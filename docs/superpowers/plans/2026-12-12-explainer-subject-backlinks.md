@@ -276,8 +276,9 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
 2. **A subject naming a row or node that does not exist** (a typo, a renumbered row, a `proposed:` node with no
    card). Expected: no link, a ⚠ line naming page and subject from the generator (3.6, 4.5), a failure of the
    gate (5.3). BOUND: a renumbered row that now names a DIFFERENT existing row links there, confidently wrong.
-3. **A title that contains a key** (`How backlog #475 works`). Expected: one `<a>`, no `<a>` inside it, and
-   `link_html` leaves it alone (1.11, 3.7).
+3. ⟳ 12-13 RETIRED with `page_title` (a5bbaf98c; the key-bearing input is backlog #960). **A title that contains a key** (`How backlog #475 works`). Expected: one `<a>`, no `<a>` inside it, and
+   `link_html` leaves it alone (1.11, 3.7). ⟳ r4 retreat: no title is drawn any more — a link shows its file
+   name (cases 1.30, 3.11 and 4.10: a page whose `<title>` says X is drawn by its file name, never X).
 4. **A page declaring a subject twice, or in a comment or script.** Expected: two are refused naming both; one
    inside a comment or a script is not a declaration (1.5, 1.6).
 5. **A page that is unreadable, or not UTF-8, in the directory.** Expected: a note naming it; the other pages
@@ -305,11 +306,13 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
     declarations (naming both) and on a content outside Decision 1's grammar (naming the four forms). PURE;
   - `key_link("page", name)` — a new kind: `/<name>` when `name` is a page file name (`[A-Za-z0-9]` then
     `[A-Za-z0-9._-]*`, ending `.html`, not ending `.fragment.html`), else `None`;
-  - `page_title(document: str) -> str` — the text of the first `<title>`, white space folded, `""` when none
-    (first `grep -n 'title' scripts/page_markup.py scripts/explainer-serve.py`: reuse a reader that exists);
-  - `EXPLAINED_CLASS = "explained"`; `explained_html(pages: Sequence[tuple[str, str]]) -> str` — `""` for no
-    page; else ONE `<div class="explained">` holding the label `Explained by` and one `<a href>` per page, the
-    href from `key_link("page", name)`, the text the escaped title, or the file name when the title is empty. A
+  - ~~`page_title(document: str) -> str`~~ — REMOVED (⟳ 2026-12-13, S2 review r4: the pre-committed retreat of
+    `docs/reviews/architecture-review-2026-12-12-page-title.md`, *Stop condition* (4)). Its last form read the
+    title only in the frame `brief-compose.py`'s `compose` writes; r4 found it returning a title a browser does not
+    build, so no title is read and no replacement reader is written;
+  - `EXPLAINED_CLASS = "explained"`; `explained_html(pages: Sequence[str]) -> str` — `""` for no
+    page; else ONE `<div class="explained">` holding the label `Explained by` and one `<a href>` per page NAME, the
+    href from `key_link("page", name)`, the text the escaped file name (⟳ r4 retreat: never a title). A
     page `key_link` will not link is drawn as text, never a link to nothing. No count is drawn (`/goals` shows
     no counts);
   - `subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[tuple[str, str]]], list[str]]`
@@ -317,7 +320,7 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
     page, skipped BY NAME before it is opened: `<t>.html` for each `t` in `PAGE_TYPES` and not in `HAND_TYPES`
     (the four `REGENERABLE` pages; ⟳ review r1, R1-CL-L5 — in the main checkout `backlog-table.html` alone is
     several MB, and it is no explainer). Returns
-    `{(kind, key): [(page name, title), …]}` for the kinds in `SUBJECT_HOME` only, each list sorted by page name,
+    `{(kind, key): [page name, …]}` for the kinds in `SUBJECT_HOME` only, each list sorted (⟳ r4 retreat: no title),
     and NOTES, one sentence per page that was not read as declared: unreadable, not UTF-8 (read with
     `errors="replace"` is NOT used here — a page that does not decode is a note), a refused `subject`, a refused
     `page-type`, or a `subject` on a page whose type is not `topic` (Decision 2). A directory that does not
@@ -335,7 +338,7 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
 | 1.8 | the table names two kinds, and only two | `SUBJECT_HOME` against the literal `{"backlog": "backlog-table", "node": "goals"}`; every value is a key of `PAGE_TYPES` and not in `HAND_TYPES` | equal; true (the identity case, an independent literal) |
 | 1.9 | a page name links, anything else does not | `2026-12-12-topic-x.html`; `x.fragment.html`, `../x.html`, `a/b.html`, `x.md`, `""` | `/2026-12-12-topic-x.html`; `None` each |
 | 1.10 | the drawer draws nothing for nothing | `explained_html([])` | `""` |
-| 1.11 | one link per page, the title escaped, never a nested link | two pages, one titled `How backlog #475 works & <b>` | two `<a>`, hrefs from `key_link`; the title's `<` and `&` escaped; `page_tokens` of the result sees no `<a>` inside an `<a>`; `link_html` of it is unchanged |
+| 1.11 | one link per page, its file name escaped, never a nested link (⟳ r4 retreat: the title input is gone) | pages `a.html`, `b.html` and `x & <b>.html` | two `<a>`, hrefs from `key_link`, each drawn by its file name; the unlinkable name is text, its `<` and `&` escaped; `page_tokens` of the result sees no `<a>` inside an `<a>`; `link_html` of it is unchanged |
 | 1.12 | the reader groups by subject, at two inputs | a directory with pages A (`backlog #7`), B (`backlog #7`), C (`node:alpha`), D (`PR #7`), E (`concept`) — each of A–E declaring `<meta name="page-type" content="topic">` as well (Decision 2: a subject on an untyped page is a note, not a subject) — F (no subject, untyped), and A's own `.fragment.html` | `{("backlog","7"): [A, B], ("node","alpha"): [C]}`; no note; D, E, F and the fragment in no list |
 | 1.13 | a page that cannot be read as declared is a note, and the rest are still read | G not UTF-8; H with two subjects; I a walkthrough with a subject; J untyped with a subject; A as above | four notes, each naming its page and why; A still listed |
 | 1.14 | a missing directory is empty, not an error | a path that does not exist | `({}, [])` |
@@ -349,7 +352,7 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
 - [ ] **Step 4: Add 9 mutations**, each expecting the case named: two declarations accepted (1.5); a commented
   declaration read (1.6); `backlog #05` accepted (1.3); `goal:x` read as a node (1.4); `PR` added to
   `SUBJECT_HOME` (1.8); `subject_pages` returns every kind, not only `SUBJECT_HOME`'s (1.12); a refused page
-  aborts the read instead of becoming a note (1.13); the title written unescaped (1.11); the generated-name skip
+  aborts the read instead of becoming a note (1.13); the file name written unescaped (1.11; ⟳ 12-13 was the title, retired with `page_title`); the generated-name skip
   removed (1.15). Each anchors to a line Step 2 adds. Pin `page_markup.py` at **131** (122 + 9); sweep `--only scripts/page_markup.py`; run the anchor resolve.
 - [ ] **Step 5: Commit:** `Explainer subject: one reader of the declaration, one table of home pages (backlog #475)`.
 
@@ -521,7 +524,7 @@ already collects into the Refresh button's warning). `build`'s signature does no
 | 3.4 | **a `PR #7` page and a `concept` page draw nothing** | a fixture directory holding four real page files: A `backlog #7`, D `PR #7`, E `concept`, C `node:alpha`; read by `subject_pages`, attached, built | the built fragment holds `/a.html` once, inside row 7's card, and holds none of `/d.html`, `/e.html`, `/c.html` anywhere |
 | 3.5 | a closed row keeps its link | row 7 closed | its card still holds the link |
 | 3.6 | a subject naming no row is said, not dropped | `("backlog","999")` with no row 999 | no card changes; the returned sentence names the page and `backlog #999` |
-| 3.7 | the final link pass leaves the element alone | 3.2's fragment through `page_markup.link_html`, the title holding `backlog #7` | the `.explained` element is byte-equal before and after; `check-page-links.py`'s page rules report nothing for the fragment |
+| 3.7 | the final link pass leaves the element alone | 3.2's fragment through `page_markup.link_html` (⟳ 12-13: the key-bearing TITLE went with `page_title`, a5bbaf98c; a refused NAME holding `backlog #7` is backlog #960) | the `.explained` element is byte-equal before and after; `check-page-links.py`'s page rules report nothing for the fragment |
 | 3.8 | the link is on the card, not inside the folded entry | 3.2's card parsed with `page_tokens` | the `.explained` element's open tags do not include `details` |
 | 3.9 | **the attachment boundary is kind-aware** (⟳ review r1, R1-CX-H3: `subject_pages` drops `PR` keys, so only a DIRECT input can reach a kind-blind `attach_explainers`) | rows 7 and 9; `attach_explainers(rows, {("backlog","7"): [("a.html","A")], ("PR","7"): [("d.html","D")], ("concept",""): [("e.html","E")]})` | row 7's `explained` is exactly `[("a.html","A")]`; row 9's is `[]`; the returned list is empty (an entry of another kind is neither attached nor reported) |
 | 3.10 | **one subject page: exactly that card, and the rule once** | 3.2's rows built (one page, about row 7) | the whole page holds exactly ONE element of class `explained`, inside `<article id="i7">`; `EXPLAINED_RULE` occurs exactly once, inside the page's `<style>`. RED: the rule never emitted, emitted twice, or the element drawn on a second card |
@@ -581,7 +584,7 @@ one record lists it under `was`).
 | 4.4 | **`PR` and `concept` pages draw nothing; a backlog page draws nothing here** | Task 3's four-file fixture directory | the page holds `/c.html` once, inside `alpha`'s card, and none of `/a.html`, `/d.html`, `/e.html` |
 | 4.5 | a subject naming no card is said | `node:nope`; `node:old-name` where a record has `was: old-name` | no card changes; one sentence each, the second naming the current slug |
 | 4.6 | a child's link is in the child's card, not counted to the parent | `beta` a child of `alpha`, page K→beta | `alpha`'s own `.explained` element (the one not inside a `.kids` element) does not hold K |
-| 4.7 | no count is drawn | 4.2's page | the `.explained` element holds no digit outside a title |
+| 4.7 | no count is drawn | 4.2's page | the `.explained` element holds no digit (⟳ r4 retreat: the file names drawn hold none) |
 | 4.8 | **the attachment boundary is kind-aware** (the direct input, as 3.9; the reader would drop a `PR` key) | nodes `alpha` and `beta`; `attach_explainers(records, {("node","alpha"): [("c.html","C")], ("PR","beta"): [("d.html","D")], ("backlog","alpha"): [("a.html","A")]})` | `alpha`'s `explained` is exactly `[("c.html","C")]`; `beta`'s is `[]`; the returned list is empty |
 | 4.9 | **one subject page: exactly that card, and the rule once** (⟳ review r3 REDESIGN) | nodes `alpha` and `beta`, neither a child of the other; ONE page C→alpha; built | the whole page holds exactly ONE element of class `explained`, inside the element with `id` `node_id("alpha")`; `EXPLAINED_RULE` occurs exactly once, inside the page's `<style>`. RED: the rule never emitted, emitted twice, or the element drawn on `beta`'s card |
 

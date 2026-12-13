@@ -3609,7 +3609,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-11 fix-493-regen-hook-failure: 421 + 1 = 422. Gained, from backlog #493: `regen-pages.py` ->
         # `.claude/hooks/regen-backlog-page.sh` (its self-test RUNS the four regen hooks against fake runners; the
         # reader sees the one hook named as a literal path). Lost: 0.
-        pinned = (422, "775f0d8795f94251")
+        # ⟳ 2026-12-12 backlog #475 S2 Task 3 (subject-s2-backlinks): 422 + 1 = 423. Gained: `gen-backlog-page.py` ->
+        # `check-page-links.py` (case 3.7 loads it by `importlib` to run its page rules over the linked fragment).
+        # check-page-links therefore now ships in comprehensibility (its own component). Lost: 0.
+        pinned = (423, "948337847c317d11")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

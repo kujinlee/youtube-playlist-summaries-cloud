@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 95 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 105 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -104,6 +104,7 @@ def _check_features():
 
 
 DOCS = ROOT / "docs"
+EXPLAINERS = DOCS / "explainers"   # the topic pages whose `subject` names a node (backlog #475)
 SUBDIRS = ("superpowers/specs", "superpowers/plans")
 DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goals.html"
 
@@ -712,6 +713,34 @@ CSS = """
 """
 
 
+# ⛔ backlog #475: the ONE rule for a card's "Explained by" line, added to `<style>` by `build` ONLY when some card
+# carries one — so a page with no subject page is byte-for-byte the page this generator built before.
+EXPLAINED_RULE = "  .explained{font-size:.85rem;color:var(--ink-soft);margin:.35rem 0 .1rem}\n"
+
+
+def attach_explainers(records: list[dict], found: dict) -> list[str]:
+    """PURE. Sets `a["explained"]` (a list of page names, possibly empty) on every record from `found`'s `("node", slug)`
+    entries — `found` is `page_markup.subject_pages`' first value — and returns one sentence per such entry whose
+    slug has no record. An entry of any other kind (`backlog`, `PR`, `concept`) is neither attached nor said: its
+    home is another page (`page_markup.SUBJECT_HOME`). A `was:` former slug is NOT matched — the declaration names
+    the node as it is called now — and its sentence names the current slug."""
+    by_slug = {a["slug"]: a for a in records}
+    for a in records:
+        a["explained"] = []
+    said: list[str] = []
+    for (kind, slug), pages in sorted(found.items()):
+        if kind != "node":
+            continue
+        if slug in by_slug:
+            by_slug[slug]["explained"] = list(pages)
+            continue
+        now = next((a["slug"] for a in records if slug in (a.get("was") or ())), None)
+        hint = f"; `{slug}` is a former name of `{now}`, so declare `node:{now}`" if now else ""
+        said.append(f"{', '.join(pages)}: its subject `node:{slug}` names no node of "
+                    f"docs/features.md, so no card links it{hint}")
+    return said
+
+
 def excluded_count(total: int, shown: int) -> int:
     """Documents present but not rendered, because they declare no anchor. PURE.
 
@@ -826,6 +855,7 @@ def render_goal(a: dict, kids: str = "") -> str:
         return (f'<div class="goal bare" id="{cid}">{second_id_html(a)}'
                 f'<span class="slug">{esc(a["slug"])}</span> {xview_html(a["slug"])} '
                 f'<span class="sentence">{inline_md(a["goal"])}</span>'
+                + page_markup.explained_html(a.get("explained") or [])
                 + (f'<div class="kids">{kids}</div>' if kids else "") + "</div>")
     quiet = "" if a["spine"] else " quiet"
     parts = [f'<article class="goal{quiet}" id="{cid}">{second_id_html(a)}',
@@ -834,6 +864,9 @@ def render_goal(a: dict, kids: str = "") -> str:
              xview_html(a["slug"]),
              "</div>",
              f'<p class="sentence">{inline_md(a["goal"])}</p>']
+    explained = page_markup.explained_html(a.get("explained") or [])
+    if explained:                       # never an empty line: a card with no explain page is unchanged
+        parts.append(explained)
     if a.get("was"):
         parts.append('<div class="band"><span class="blab">Was</span><div class="chips">'
                      + "".join(f'<span class="chip">{esc(w)}</span>' for w in a["was"])
@@ -946,9 +979,10 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     hidden = excluded_count(total_docs, docs)
     body = render_cards(anchors)
     bare = sum(1 for a in anchors if a.get("bare"))
+    explained_rule = EXPLAINED_RULE if any(a.get("explained") for a in anchors) else ""
     # ⛔ backlog #886: the head carries the mark that tells the Ask answerer this page is REBUILT on every Refresh.
     return f"""{ask_answerer.regenerated_head("Goals — what this project is pursuing, and where each stands", "gen-goals-page.py")}
-<style>{CSS}
+<style>{CSS}{explained_rule}
 {page_chrome.chrome_css()}</style>
 <div class="wrap">
 <header class="mast">
@@ -1701,6 +1735,194 @@ def _self_test_body() -> int:
         for f_ in (_gf, _gf2)],
        [("gen-goals-page.py", 0, 1)] * 2)
 
+    # ── backlog #475 Task 4: a node links to the pages that explain it. `attach_explainers` is PURE and fed a
+    # `found` dict directly (the reader, `page_markup.subject_pages`, has its own cases); 4.4 reads a real fixture
+    # directory through it. ⛔ backlog #949: every case that calls `build` points `DOCS` at its OWN temporary
+    # fixture while it builds (`_docs_at`) and restores it afterwards, so `build`'s spec/plan count reads no live
+    # file; the count the page then prints is asserted, which is what shows the fixture was the one read.
+    import copy
+    import contextlib
+
+    @contextlib.contextmanager
+    def _docs_at(n_docs: int):
+        """`DOCS` -> a temporary fixture holding `n_docs` specs, restored afterwards whatever happens."""
+        saved = globals()["DOCS"]
+        with tempfile.TemporaryDirectory() as td_:
+            d_ = pathlib.Path(td_) / "docs"
+            for sub_ in SUBDIRS:
+                (d_ / sub_).mkdir(parents=True)
+            for i_ in range(n_docs):
+                (d_ / SUBDIRS[0] / f"2026-01-0{i_ + 1}-fixture.md").write_text("# fixture\n")
+            globals()["DOCS"] = d_
+            try:
+                yield d_
+            finally:
+                globals()["DOCS"] = saved
+
+    def _rec(slug: str, parent=None, bare: bool = False, was=()) -> dict:
+        return {"slug": slug, "goal": f"The {slug} purpose.", "parent": parent, "spine": None, "adrs": [],
+                "backlog": [], "docs": [], "threads": [], "was": list(was), "done": None, "requests": [],
+                "bare": bare, "head": "abc", "fanout": {}}
+
+    def _explained(page: str) -> list:
+        """(the id of the nearest enclosing `goal` element, its hrefs, its text) per element of class
+        `explained`, read with `page_markup.page_tokens` — the element and its links, never the bare word."""
+        toks = page_markup.page_tokens(page)[0]
+        stack: list = []           # (tag, id when it is a goal card, index into `out` when it is .explained)
+        out: list = []
+        for t in toks:
+            if t.kind in ("start", "startend"):
+                a_ = dict(t.attrs or [])
+                cls = (a_.get("class") or "").split()
+                if "explained" in cls:
+                    gid = next((s[1] for s in reversed(stack) if s[1]), None)
+                    out.append([gid, [], ""])
+                for s in stack:
+                    if s[2] is not None and t.tag == "a" and a_.get("href"):
+                        out[s[2]][1].append(a_["href"])
+                if t.kind == "start" and t.tag not in page_markup.VOID:
+                    stack.append((t.tag, a_.get("id") if "goal" in cls else None,
+                                  len(out) - 1 if "explained" in cls else None))
+            elif t.kind == "end":
+                tags = [s[0] for s in stack]
+                if t.tag in tags:
+                    del stack[len(tags) - 1 - tags[::-1].index(t.tag):]
+            elif t.kind == "data":
+                for s in stack:
+                    if s[2] is not None:
+                        out[s[2]][2] += t.text
+        return [tuple(e) for e in out]
+
+    def _try_(fn):
+        try:
+            return fn()
+        except Exception as e:  # a missing name is a red case, never a crashed suite
+            return f"{type(e).__name__}: {e}"
+
+    _nid = page_markup.node_id
+
+    # 4.1 — no subject page: no element, no rule (a property of the code, read from no live file)
+    def _c41():
+        records = [copy.deepcopy(_busy)]
+        attach_explainers(records, {})
+        with _docs_at(3):
+            page = build(records, "abc1234", "2026-02-02", "generated 2026-02-02 10:00")
+        return (_explained(page), EXPLAINED_RULE in page, ".explained" in page, records[0]["explained"],
+                "2 more under docs/superpowers/specs" in page)
+    eq("4.1: no subject page — the built goals page holds no element of class explained and no .explained rule "
+       "(DOCS is the case's own fixture)", _try_(_c41), ([], False, False, [], True))
+
+    # 4.2 — a node's card links its page, at two inputs
+    def _c42():
+        recs = [_rec("alpha"), _rec("beta")]
+        attach_explainers(recs, {("node", "alpha"): ["c.html"],
+                                 ("node", "beta"): ["k.html", "l.html"]})
+        return sorted((g, h) for g, h, _ in _explained(render_cards(recs)))
+    eq("4.2: a node's card links the pages that explain it, at two nodes",
+       _try_(_c42), [(_nid("alpha"), ["/c.html"]), (_nid("beta"), ["/k.html", "/l.html"])])
+
+    # 4.3 — a bare node links too, and stays bare (Decision 8)
+    def _c43():
+        node = _check_features().parse_features("# F\n## P\n### alpha\nfor: A.\n")[0]
+        node = next(n for n in node if n.slug == "alpha")
+        recs = [_rec("alpha", bare=True)]
+        bare_before = sum(1 for a in recs if a.get("bare"))
+        attach_explainers(recs, {("node", "alpha"): ["c.html"]})
+        h_ = render_goal(recs[0])
+        return ([(g, hs) for g, hs, _ in _explained(h_)], h_.startswith(f'<div class="goal bare" id="{_nid("alpha")}"'),
+                "\n" in h_, is_bare(node, {}, {}), sum(1 for a in recs if a.get("bare")) == bare_before)
+    eq("4.3: a bare node's one-line card links its page and stays bare",
+       _try_(_c43), ([(_nid("alpha"), ["/c.html"])], True, False, True, True))
+
+    # 4.4 — PR and concept pages draw nothing; a backlog page draws nothing here (a real four-file directory)
+    def _c44():
+        topic = '<meta name="page-type" content="topic">'
+        with tempfile.TemporaryDirectory() as td_:
+            d_ = pathlib.Path(td_)
+            for name, subj in (("a.html", "backlog #7"), ("d.html", "PR #7"), ("e.html", "concept"),
+                               ("c.html", "node:alpha")):
+                (d_ / name).write_text(f'<!doctype html><html><head><title>Page {name[0].upper()}</title>{topic}'
+                                       f'<meta name="subject" content="{subj}"></head><body><p>x</p></body></html>')
+            found, notes = page_markup.subject_pages(d_)
+        recs = [_rec("alpha"), _rec("beta")]
+        unplaced = attach_explainers(recs, found)
+        page = render_cards(recs)
+        hrefs = [dict(t.attrs or []).get("href") for t in page_markup.page_tokens(page)[0]
+                 if t.kind == "start" and t.tag == "a"]
+        return ([(g, hs) for g, hs, _ in _explained(page)], hrefs.count("/c.html"),
+                [h for h in ("/a.html", "/d.html", "/e.html") if h in page], notes, unplaced)
+    eq("4.4: a PR, concept or backlog subject page draws nothing on the goals page; the node page draws once",
+       _try_(_c44), ([(_nid("alpha"), ["/c.html"])], 1, [], [], []))
+
+    # 4.5 — a subject naming no card is said; a former (`was:`) slug names the current one
+    def _c45():
+        recs = [_rec("alpha"), _rec("beta", was=("old-name",))]
+        said = attach_explainers(recs, {("node", "nope"): ["n.html"],
+                                        ("node", "old-name"): ["o.html"]})
+        return ([r["explained"] for r in recs], len(said),
+                len(said) == 2 and "n.html" in said[0] and "node:nope" in said[0],
+                len(said) == 2 and "o.html" in said[1] and "node:old-name" in said[1] and "node:beta" in said[1])
+    eq("4.5: a subject naming no node changes no card and is said, a former slug naming the current one",
+       _try_(_c45), ([[], []], 2, True, True))
+
+    # 4.6 — a child's link is in the child's card, not counted to the parent
+    def _c46():
+        recs = [_rec("alpha"), _rec("beta", parent="alpha")]
+        attach_explainers(recs, {("node", "beta"): ["k.html"]})
+        return [(g, hs) for g, hs, _ in _explained(render_cards(recs))]
+    eq("4.6: a child's explain link sits in the child's card, and the parent's own card holds none",
+       _try_(_c46), [(_nid("beta"), ["/k.html"])])
+
+    # 4.7 — no count is drawn
+    def _c47():
+        recs = [_rec("alpha"), _rec("beta")]
+        attach_explainers(recs, {("node", "alpha"): ["c.html"],
+                                 ("node", "beta"): ["k.html", "l.html"]})
+        texts = [x for _, _, x in _explained(render_cards(recs))]
+        return (len(texts), [x for x in texts if re.search(r"\d", x)])
+    # ⟳ backlog #475 S2 r4 (the retreat): a page is drawn by its file name, and these names hold no digit, so any
+    # digit in the element would be a count.
+    eq("4.7: the explained element draws no count — no digit in it", _try_(_c47), (2, []))
+
+    # 4.8 — the attachment boundary is kind-aware (the direct input: the reader would drop a PR key)
+    def _c48():
+        recs = [_rec("alpha"), _rec("beta")]
+        said = attach_explainers(recs, {("node", "alpha"): ["c.html"], ("PR", "beta"): ["d.html"],
+                                        ("backlog", "alpha"): ["a.html"]})
+        return (recs[0]["explained"], recs[1]["explained"], said)
+    eq("4.8: attach_explainers attaches node subjects only — a PR or backlog entry is neither attached nor said",
+       _try_(_c48), (["c.html"], [], []))
+
+    # 4.9 — one subject page: exactly that card, and the rule once
+    def _c49():
+        recs = [_rec("alpha"), _rec("beta")]
+        attach_explainers(recs, {("node", "alpha"): ["c.html"]})
+        with _docs_at(2):
+            page = build(recs, "abc1234", "2026-02-02", "generated 2026-02-02 10:00")
+        style = page.split("<style>", 1)[-1].split("</style>", 1)[0] if "<style>" in page else ""
+        return ([(g, hs) for g, hs, _ in _explained(page)], page.count(EXPLAINED_RULE), style.count(EXPLAINED_RULE),
+                "2 more under docs/superpowers/specs" in page)
+    eq("4.9: one subject page — exactly one explained element, in that node's card, and the rule once in the style",
+       _try_(_c49), ([(_nid("alpha"), ["/c.html"])], 1, 1, True))
+
+    # 4.10 — ⟳ backlog #475 S2 r4, the pre-committed retreat (architecture-review-2026-12-12-page-title.md, *Stop
+    # condition* (4)): no title is read. A page whose <title> says "Title X", in the composer's own frame, is linked
+    # from its node's card by its FILE NAME; the title's text appears nowhere in the element. Through the real reader.
+    def _c410():
+        with tempfile.TemporaryDirectory() as td_:
+            d_ = pathlib.Path(td_)
+            (d_ / "c.html").write_text('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Title X'
+                                       '</title><meta name="page-type" content="topic"><meta name="subject" '
+                                       'content="node:alpha"></head><body><p>x</p></body></html>')
+            found, notes = page_markup.subject_pages(d_)
+        recs = [_rec("alpha"), _rec("beta")]
+        attach_explainers(recs, found)
+        els = _explained(render_cards(recs))
+        return ([(g, hs) for g, hs, _ in els], [x.split("Explained by", 1)[-1].strip() for _, _, x in els],
+                ["Title X" in x for _, _, x in els], notes)
+    eq("4.10: a page whose <title> says X is linked from its node's card by its file name, never X",
+       _try_(_c410), ([(_nid("alpha"), ["/c.html"])], ["c.html"], [False], []))
+
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
@@ -1746,6 +1968,11 @@ def main() -> int:
         print(warn, file=sys.stderr)
 
     anchors = collect(DOCS, gen.read_text(), nodes, threads.read_text())
+    # backlog #475: a node's card links the topic pages that declare it their subject. The reader's notes and the
+    # unplaced sentences are `⚠` lines on stdout, the channel `explainer-serve._regenerate` collects.
+    found, notes = page_markup.subject_pages(EXPLAINERS)
+    for line in notes + attach_explainers(anchors, found):
+        print(f"⚠ {line}")
     fragment = build(anchors, sha, stamp,
                      page_chrome.provenance(
                          _dt.datetime.now().strftime('%Y-%m-%d %H:%M'), ROOT))

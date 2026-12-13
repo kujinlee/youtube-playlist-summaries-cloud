@@ -482,5 +482,60 @@
       ]
     ],
     "expect": "⛔ backlog #886: an ask on the goals page never reaches the composer — its fragment names gen-goals-page.py as its generator — while the same fragment without the mark is recomposed as before"
+  },
+  {
+    "name": "backlog #475: a bare node's one-line card draws no explain link, so a topic page about a name-only node is linked nowhere",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "                + page_markup.explained_html(a.get(\"explained\") or [])\n",
+        ""
+      ]
+    ],
+    "expect": "4.3: a bare node's one-line card links its page and stays bare"
+  },
+  {
+    "name": "backlog #475: attach_explainers attaches every entry by its key, whatever its kind, so a PR or backlog page lands on a node card",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        if kind != \"node\":\n            continue\n",
+        ""
+      ]
+    ],
+    "expect": "4.8: attach_explainers attaches node subjects only — a PR or backlog entry is neither attached nor said"
+  },
+  {
+    "name": "backlog #475: a subject naming a former (was:) slug is attached to the current node silently, never said",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        now = next((a[\"slug\"] for a in records if slug in (a.get(\"was\") or ())), None)\n",
+        "        now = next((a[\"slug\"] for a in records if slug in (a.get(\"was\") or ())), None)\n        if now:\n            by_slug[now][\"explained\"] = list(pages)\n            continue\n"
+      ]
+    ],
+    "expect": "4.5: a subject naming no node changes no card and is said, a former slug naming the current one"
+  },
+  {
+    "name": "backlog #475: a subject naming no node is dropped without a sentence",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        said.append(f\"{', '.join(pages)}",
+        "        str(f\"{', '.join(pages)}"
+      ]
+    ],
+    "expect": "4.5: a subject naming no node changes no card and is said, a former slug naming the current one"
+  },
+  {
+    "name": "backlog #475: the .explained rule is emitted on every goals page, so a page with no subject page changes",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "EXPLAINED_RULE if any(a.get(\"explained\") for a in anchors) else \"\"",
+        "EXPLAINED_RULE"
+      ]
+    ],
+    "expect": "4.1: no subject page — the built goals page holds no element of class explained and no .explained rule (DOCS is the case's own fixture)"
   }
 ]

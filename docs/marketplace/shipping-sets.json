@@ -190,6 +190,7 @@
     "scripts/check-docs.py",
     "scripts/check-features.py",
     "scripts/check-goal-status.py",
+    "scripts/check-page-links.py",
     "scripts/check-regen-features-hook.py",
     "scripts/explainer-pages.json",
     "scripts/explainer-serve.py",
@@ -259,6 +260,12 @@
     "check-goal-status": {
      "files": [
       "scripts/check-goal-status.py"
+     ],
+     "expected_count": 1
+    },
+    "check-page-links": {
+     "files": [
+      "scripts/check-page-links.py"
      ],
      "expected_count": 1
     },

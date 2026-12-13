@@ -1589,6 +1589,47 @@
       "notes": "Imported by gen-backlog-page (exercised, failed on S1 in its own code) and the check-anchors library (not exercised): spec 4 \u2192 grade none. It is this repository's documentation-integrity guard; its importers load it for one rule (CELL_SPLIT, gen-backlog-page.py:96). Named defect: check-docs:4:1-:4:3 (lines 368, 477, 534), ROOT / \"docs/backlog.md\" with ROOT from its own path (line 42) \u2014 S1 and a host convention (C4 fail, argued). Hours are agent-implemented work including review to convergence under the round cap (r1 both halves, then alternating halves), argued: nothing was run to price them. next_project_hours prices copying the component into the owner's next repository as files, where the install directory IS the project and ~/explainers already holds tray pages, so S1, S2 and S3 do not bite. Basis (public bar): the portable core is the cell-split rule its importers use; shipping that alone removes :4:1-:4:3 from the package. The public bar is the fix in place for D3's plugin channel, a route D10 does not name (backlog #703); the route below is the cheapest of D10's four. Routes compared (D10, all argued; round 2 X1: each figure is this component's COMPLETE cost by that route, every dependency it needs included; work shared with other rows is named with the row that owns it, so the figures are not to be summed across rows): decouple-config does not apply: its work is path resolution, and spec 4 rejected a user-configurable path for that class (more surface, same class); template-repository 4.5 h = 0.5 h the next_project reasoning: the files live in the stranger's own repository, so ROOT is the stranger's repository, and the template ships docs/backlog.md + 4 h the template repository (shared; owned and described in skill-explain-topic's row); limit: a template serves a stranger starting a NEW repository, not one adding the package to an existing one, and it is not D3's plugin channel; portable-core 2 h = 2 h the cell-split rule alone, leaving the documentation guard and :4:1-:4:3 behind; practice does not apply: no practice is identified in it (harvest none; spec 4c needs a written entry). Cheapest: portable-core, 2 h."
     },
     {
+      "id": "check-page-links",
+      "effort": 3,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "verdict": "NEEDS-WORK",
+      "grade": "argued",
+      "scenario": null,
+      "rests_on": [
+        {
+          "kind": "spec",
+          "section": "4"
+        },
+        {
+          "kind": "spec",
+          "section": "4b"
+        }
+      ],
+      "harvest": "none",
+      "practice_entry": null,
+      "criteria": {
+        "C1": "pass",
+        "C2": "pass",
+        "C3": "pass",
+        "C4": "unanswered",
+        "C5": "pass"
+      },
+      "cost": {
+        "public_bar_hours": 0.25,
+        "next_project_hours": 0.25,
+        "grade": "argued"
+      },
+      "route": {
+        "kind": "template-repository",
+        "cost_hours": 4.25,
+        "grade": "argued"
+      },
+      "notes": "Added at the backlog #475 S2 fold (e043015b6), when gen-backlog-page's self-test case 3.7 began loading this script by importlib to run its page rules over the linked fragment: that self-test load is its only importer. At runtime it is a guard run on its own (ci.yml: --self-test, --sources, --build --ci). It reads pages with page_markup (page-markup) and the feature tree with check-features (both ship in this package), and builds or loads gen-backlog-page, gen-goals-page, gen-features-page and goal-tree, which ship here too. No experiment scenario has reached it (it did not exist when the experiment ran), so C4 is unanswered and the grade is argued, as for page-chrome and fixture-git: SHIP would be spec 9's first falsifier (a library no passing scenario reached; check-inventory's [ship-experiment]), and DON'T-SHIP has no reason. \u00a74b: unreached; files no backlog row. UNANSWERED, said rather than graded: read from the source and not measured, its page modes read ROOT / docs/features.md with ROOT from the script's own path (read_nodes, FEATURES_REL), the shape (S1) gen-features-page was measured failing on in a plugin install, and with no --dir it reads ~/explainers; only --sources and --self-test avoid both. Whether a stranger's install fails on it is what a scenario would measure, so it is not entered as a C4 fail. C3 pass, argued: every script it loads ships in comprehensibility; docs/features.md is the project's own document, read as gen-features-page reads it. C2 pass: no service; finding :6:1 is node (rule 5; absent is CANNOT RUN), a host tool a stranger has, and --build needs gh, the Ask tray and the goal-tree log, which are local, not services. Findings :2:1 to :2:3 load or run sibling scripts from ROOT/scripts, which ship beside it; :4:1 is check-features, which ships beside it: not grounds. Hours are agent-implemented work including review to convergence under the round cap, argued: nothing was run to price them. Basis (public bar): none of its own priced: no defect is measured, and \u00a74b files no work for an unreached component; 0.25 h is the record's floor (the guard refuses 0 h). Routes compared (D10, all argued; each figure is this component's complete cost by that route; shared work is named with the row that owns it, so the figures are not to be summed across rows): decouple-config does not apply: its work, if a scenario confirms S1, is path resolution, which spec 4 rejected a user-configurable path for; template-repository 4.25 h = 0.25 h none of its own + 4 h the template repository (shared; owned and described in skill-explain-topic's row); limit: a template serves a stranger starting a NEW repository and is not D3's plugin channel; portable-core does not apply: it has no project-specific part to leave behind beyond the path read above; practice does not apply: no practice is identified in it (harvest none). Cheapest: template-repository, 4.25 h."
+    },
+    {
       "id": "check-anchors",
       "effort": 3,
       "roles": [

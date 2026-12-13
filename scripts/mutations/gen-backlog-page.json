@@ -1043,5 +1043,53 @@
       ]
     ],
     "expect": "⛔ backlog #886: an ask on the backlog-table page never reaches the composer — its fragment names gen-backlog-page.py as its generator — while the same fragment without the mark is recomposed as before"
+  },
+  {
+    "name": "backlog #475: attach_explainers attaches every entry whose NUMBER matches, whatever its kind (draws PR #7 on row 7)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        if kind != \"backlog\":\n            continue\n        row = by_num.get(key)",
+        "        row = by_num.get(key)\n        if row is None and kind != \"backlog\":\n            continue"
+      ]
+    ],
+    "expect": "3.9: attach_explainers is kind-aware: a PR #7 and a concept entry are neither attached nor reported"
+  },
+  {
+    "name": "backlog #475: the explained element moved inside the folded <details> entry",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "{meta}{stamp}</div>{explained}\n",
+        "{meta}{stamp}</div>\n"
+      ],
+      [
+        "    <details><summary>the full entry, as filed</summary>\n      <div class=\"prose\">",
+        "    <details><summary>the full entry, as filed</summary>{explained}\n      <div class=\"prose\">"
+      ]
+    ],
+    "expect": "3.8: the explained element sits on the card, not inside the folded <details> entry"
+  },
+  {
+    "name": "backlog #475: a subject naming no row is dropped in silence (the unplaced sentence removed)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        if row is None:\n            unplaced.append(",
+        "        if row is None:\n            0 and unplaced.append("
+      ]
+    ],
+    "expect": "3.6: a subject naming no row changes no card, and the returned sentence names the page and backlog #999"
+  },
+  {
+    "name": "backlog #475: EXPLAINED_RULE emitted unconditionally, so a page with no subject page holds it",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    explained_css = EXPLAINED_RULE + \"\\n\" if any(r.get(\"explained\") for r in rows) else \"\"",
+        "    explained_css = EXPLAINED_RULE + \"\\n\""
+      ]
+    ],
+    "expect": "3.1: with no subject page the page holds no explained element and no .explained rule"
   }
 ]

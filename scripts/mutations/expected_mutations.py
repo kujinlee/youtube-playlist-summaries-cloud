@@ -552,7 +552,7 @@ EXPECTED_MUTATIONS = {
     # and a bare card's one line loses both (+3).
     # ⟳ 2026-11-29, goal node tree S4 r1 fold (M1): 39 -> 41. `done:` and `was:` each keep a node off the bare line.
     # ⟳ 2026-12-09, backlog #886: 41 -> 42. The fragment opens with a plain <title>, no regenerated mark (+1).
-    "scripts/gen-goals-page.py": 42,
+    "scripts/gen-goals-page.py": 47,
     # ⟳ 2026-09-19, the feature hub. TEN. ⚠ The plan assumed this file would need the
     # `NO-MUTATIONS:` escape instead — "it renders; it decides nothing" — and that was wrong on
     # its own terms: seven of the ten revert a DECISION the renderer makes (which band a fragment
@@ -624,7 +624,9 @@ EXPECTED_MUTATIONS = {
     # REVERTED with its three entries (-3); only the FIRST status mark is state — the last mark read instead (+1).
     # PR #637 r3 F3: +1 — `node_slugs` returning proposed nodes again, so an `epic:` may name one: 84 -> 85.
     # ⟳ 2026-12-09, backlog #886: 85 -> 86. The fragment opens with a plain <title>, no regenerated mark (+1).
-    "scripts/gen-backlog-page.py": 86,
+    # ⟳ 2026-12-12, backlog #475 S2 Task 3: 86 -> 90. attach_explainers kind-blind (3.9); the explained element
+    # moved inside <details> (3.8); the unplaced sentence dropped (3.6); EXPLAINED_RULE emitted unconditionally (3.1).
+    "scripts/gen-backlog-page.py": 90,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
@@ -743,7 +745,28 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-12, backlog #475 S1 review r2 fold (R2-CX-M1): 135 -> 136. The regular-file check dropped, so a FIFO
     # is opened (case 1.17 bounds the read). The generated-name and is_file() entries re-anchored onto the skip line,
     # which no longer carries `path.is_dir()` (the directory test moved after `stat()`), same intent.
-    "scripts/page_markup.py": 136,
+    # ⟳ 2026-12-12, backlog #950 + backlog #951 (S2 Task 3 builder): 136 -> 138. The open descriptor's fstat refusal
+    # dropped, so a page swapped for a FIFO after the type check is read (case 1.18); the directory skip dropped (case
+    # 1.16). The r2 regular-file entry now dies by case 1.17's recorded `_open_page` calls (the FIFO is opened), not
+    # by a hang: the fstat refusal would otherwise mask it.
+    # ⟳ 2026-12-12, backlog #475 S2 review r1 fold: 138 -> 149. O_NONBLOCK dropped (case 1.18, hangs then released);
+    # the descriptor not closed (case 1.19); the fstat refusal reusing the never-opened note (1.18); the page-size cap:
+    # its call-site note dropped, raised, lowered (1.20), and `_read_bounded` never refusing, refusing at the limit, or
+    # reading unbounded (1.21); no note for a page name key_link will not link (1.22); page_title reading past the
+    # head (1.23) (+11). The r2 regular-file entry renamed (it no longer blocks; 1.17 records the open), and the
+    # #950 / CL-F4 entries re-pointed at case 1.18's new label, same intent.
+    # ⟳ 2026-12-12, backlog #475 S2 review r2 fold: 149 -> 152. page_title not skipping a head <template>'s content,
+    # and its template depth never falling (case 1.24); subject_pages reading up to 1 GiB before the cap, Codex r2's
+    # mutant (case 1.25, which sees the bytes read through a dup of the page's descriptor) (+3).
+    # ⟳ 2026-12-12, page_title Phase 6 redesign (architecture-review-2026-12-12-page-title.md): 152 -> 154. Retired
+    # with the head scan they anchored in: the CL-F5 head bound and the two R2-CX-L1 template entries (-3). New: the
+    # frame not anchored (`\A` and `match` dropped together, case 1.26), markup in the title (1.27), the <meta>
+    # alternative widened to any tag (1.24), references not decoded (1.28), the refused-title note removed (1.30) (+5).
+    # ⟳ 2026-12-13, backlog #475 S2 r4 — the pre-committed retreat (*Stop condition* (4)): 154 -> 150. `page_title`
+    # and `_TITLE_FRAME` are deleted, so the four frame entries die with them (R3, R4, R2, R5: -4). The R7 note entry
+    # is REPLACED by one that reads a `<title>` again in `subject_pages` (case 1.30, rebound: a page is drawn by its
+    # file name, never its title); the unescaped entry is rebound onto the file name (case 1.11). Net -4.
+    "scripts/page_markup.py": 150,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
