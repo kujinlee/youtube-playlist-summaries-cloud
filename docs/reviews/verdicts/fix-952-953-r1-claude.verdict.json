@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-952-953-r1-claude.md": "100644 0c7eb20fa46f294cb0fea88999a9baa7c9ddf883",
+    "docs/reviews/codex/fix-952-953-r1-codex.md": "100644 3a2a4d7b2fccf2f3a81c07f8fbcd8266f350ffa0",
+    "docs/reviews/verdicts/fix-952-953-r1-codex.verdict.json": "100644 1e6bd666683b6c76c1b47e16a13bdae4907dac35"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "13333a876bc7894163ead48d9577788b2b91e112",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "Claude half r1 fix-952-953 (team-lead brief)",
+  "reason": "claude half filed: 8356 chars, names 13333a876bc7",
+  "refused": false,
+  "review": "fix-952-953-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-952-953-zombie-running",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

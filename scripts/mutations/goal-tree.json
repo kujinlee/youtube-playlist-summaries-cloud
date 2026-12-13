@@ -7864,8 +7864,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        if b[\"state\"] == \"quiet\":\n            continue\n        if b[\"state\"] == \"ahead\":",
-        "        if False:\n            continue\n        if b[\"state\"] == \"ahead\":"
+        "        if b[\"state\"] == \"quiet\":\n            continue\n        ids = [str(i)",
+        "        if False:\n            continue\n        ids = [str(i)"
       ]
     ],
     "expect": "⭐ backlog #815: ONE undeclared checkout at two ages — 5 min (listed) and 3 h (not running) — in ONE case; and the 5-min snapshot READ 3 h later no longer lists it (judged at the reader's clock)"
@@ -7897,8 +7897,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (\"\" if run or unread else \"<li>nothing running</li>\")",
-        "+ (\"\" if run else \"<li>nothing running</li>\")"
+        "+ (\"\" if run or unread or d.get(\"checkouts_not_read\") else \"<li>nothing running</li>\")",
+        "+ (\"\" if run or d.get(\"checkouts_not_read\") else \"<li>nothing running</li>\")"
       ]
     ],
     "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
@@ -8157,28 +8157,6 @@
     "expect": "⭐ backlog #815 FALSIFIER: an active checkout NO ledger entry declares is listed under Running now by its branch, marked UNDECLARED, with its path and how recently it changed — never hidden"
   },
   {
-    "name": "R1-CL-L3: a NOT READ checkout counted as running",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "\"running\": b[\"state\"] == \"building\", \"waits\": None,",
-        "\"running\": True, \"waits\": None,"
-      ]
-    ],
-    "expect": "R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ and NOT counted as running (as a declared one in that state is Owed)"
-  },
-  {
-    "name": "R1-CL-L3: a future-stamped checkout not read as NOT READ",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "        if b[\"state\"] == \"ahead\":\n            b = {\"state\": \"unread\"",
-        "        if False:\n            b = {\"state\": \"unread\""
-      ]
-    ],
-    "expect": "R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ and NOT counted as running (as a declared one in that state is Owed)"
-  },
-  {
     "name": "R1-CL-L3: the recap counts every checkout line as running",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -8187,7 +8165,7 @@
         "        if False:\n            continue\n        keys"
       ]
     ],
-    "expect": "R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ and NOT counted as running (as a declared one in that state is Owed)"
+    "expect": "owner 15:45: the recap counts running (an undeclared PR too) and owed, apart"
   },
   {
     "name": "R2-CX-B1: the measuring pass resolves every path BEFORE its deadline starts",
@@ -9566,6 +9544,110 @@
     ],
     "expect": [
       "the QUIET line stands after every goal section and before UNDECLARED, on the page `write_page` writes — two trees, ONE case"
+    ]
+  },
+  {
+    "name": "953: a NOT READ checkout is a Running-now ROW again (the pre-#953 shape)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if b[\"state\"] in (\"ahead\", \"unread\"):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #953 FALSIFIER (R1-CL-L3): an undeclared checkout whose time is in the FUTURE, or that cannot be read, is NOT a Running-now row — it is named on ONE `N checkouts NOT READ` line under the section (kept, never dropped), in --print too; a BUILDING undeclared checkout beside them stays a row; neither NOT READ one is counted running or owed"
+    ]
+  },
+  {
+    "name": "953: a checkout stamped in the FUTURE (ahead) is a Running-now row, only an unreadable one goes to the NOT READ line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\"ahead\", \"unread\"):\n            why = b[\"text\"]",
+        "(\"unread\",):\n            why = b[\"text\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #953 FALSIFIER (R1-CL-L3): an undeclared checkout whose time is in the FUTURE, or that cannot be read, is NOT a Running-now row — it is named on ONE `N checkouts NOT READ` line under the section (kept, never dropped), in --print too; a BUILDING undeclared checkout beside them stays a row; neither NOT READ one is counted running or owed"
+    ]
+  },
+  {
+    "name": "953: the page drops the NOT READ line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f'<p class=\"warn not-read\">{html.escape(nrl)}</p>'",
+        "\"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #953 FALSIFIER (R1-CL-L3): an undeclared checkout whose time is in the FUTURE, or that cannot be read, is NOT a Running-now row — it is named on ONE `N checkouts NOT READ` line under the section (kept, never dropped), in --print too; a BUILDING undeclared checkout beside them stays a row; neither NOT READ one is counted running or owed"
+    ]
+  },
+  {
+    "name": "953: --print drops the NOT READ line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "out.append((\"notread\", nrl))",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #953 FALSIFIER (R1-CL-L3): an undeclared checkout whose time is in the FUTURE, or that cannot be read, is NOT a Running-now row — it is named on ONE `N checkouts NOT READ` line under the section (kept, never dropped), in --print too; a BUILDING undeclared checkout beside them stays a row; neither NOT READ one is counted running or owed"
+    ]
+  },
+  {
+    "name": "953: the NOT READ line groups by label, not by why",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "groups.setdefault(str(r[\"why\"]), [])",
+        "groups.setdefault(str(r[\"label\"]), [])"
+      ]
+    ],
+    "expect": [
+      "backlog #953 (fixture variation): the NOT READ line groups the checkouts by WHY, in first-seen order, and says the count; none -> no line; ONE -> singular"
+    ]
+  },
+  {
+    "name": "953: the NOT READ line says `checkouts` for ONE",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{'s' if n != 1 else ''} NOT READ (not counted",
+        "s NOT READ (not counted"
+      ]
+    ],
+    "expect": [
+      "backlog #953 (fixture variation): the NOT READ line groups the checkouts by WHY, in first-seen order, and says the count; none -> no line; ONE -> singular"
+    ]
+  },
+  {
+    "name": "953: the recap says nothing of the NOT READ checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    elif d.get(\"checkouts_not_read\"):   # backlog #953",
+        "    elif False:   # backlog #953"
+      ]
+    ],
+    "expect": [
+      "backlog #953: with ONLY a NOT READ checkout, Running now never says `nothing running`, and the recap never says Nothing — it says the count"
+    ]
+  },
+  {
+    "name": "953: Running now says `nothing running` while checkouts are NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (\"\" if run or unread or d.get(\"checkouts_not_read\") else",
+        "+ (\"\" if run or unread else"
+      ]
+    ],
+    "expect": [
+      "backlog #953: with ONLY a NOT READ checkout, Running now never says `nothing running`, and the recap never says Nothing — it says the count"
     ]
   }
 ]

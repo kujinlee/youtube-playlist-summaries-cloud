@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1365 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-13T10:28:54Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3b38405a08309495dfb2c7aad496aff1c0e71332",
+  "intrusions": [],
+  "loosening_answers": {
+    "0f88b432a286": "finding",
+    "7fdd42b83e94": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-746-r4.txt",
+  "reason": "1365 chars",
+  "refused": false,
+  "review": "fix-952-953-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-13T10:27:04Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-952-953-zombie-running"
+}
