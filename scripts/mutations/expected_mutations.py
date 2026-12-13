@@ -624,7 +624,9 @@ EXPECTED_MUTATIONS = {
     # REVERTED with its three entries (-3); only the FIRST status mark is state — the last mark read instead (+1).
     # PR #637 r3 F3: +1 — `node_slugs` returning proposed nodes again, so an `epic:` may name one: 84 -> 85.
     # ⟳ 2026-12-09, backlog #886: 85 -> 86. The fragment opens with a plain <title>, no regenerated mark (+1).
-    "scripts/gen-backlog-page.py": 86,
+    # ⟳ 2026-12-12, backlog #475 S2 Task 3: 86 -> 90. attach_explainers kind-blind (3.9); the explained element
+    # moved inside <details> (3.8); the unplaced sentence dropped (3.6); EXPLAINED_RULE emitted unconditionally (3.1).
+    "scripts/gen-backlog-page.py": 90,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
