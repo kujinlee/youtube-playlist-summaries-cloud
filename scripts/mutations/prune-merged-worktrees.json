@@ -17,8 +17,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        " and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]",
-        " and r[\"headRefOid\"]"
+        "        elif r[\"state\"] == \"MERGED\" and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]:",
+        "        elif r[\"state\"] == \"MERGED\" and r[\"headRefOid\"]:"
       ]
     ],
     "expect": [
@@ -30,8 +30,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "        if 0 not in reach:\n",
-        "        if False:\n"
+        "            r.append(\"HEAD moved past the merged PR\")\n",
+        "            pass\n"
       ]
     ],
     "expect": [
@@ -39,7 +39,7 @@
     ]
   },
   {
-    "name": "the reuse rule asks the ancestry BACKWARDS: an ancestor of the merged head is kept",
+    "name": "the reuse rule asks the ancestry BACKWARDS: a branch whose HEAD moved past its merged PR is archived",
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
@@ -48,7 +48,7 @@
       ]
     ],
     "expect": [
-      "ARCHIVED older"
+      "KEPT reuse: HEAD moved past the merged PR"
     ]
   },
   {
@@ -692,5 +692,214 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "952: a FORK's merged batch PR counts as the batch a branch landed in",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if r[\"state\"] == \"MERGED\" and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]:\n            t, o = parse_time(r[\"mergedAt\"]), r[\"headRefOid\"]\n            if o not in merged",
+        "        if r[\"state\"] == \"MERGED\" and r[\"headRefOid\"]:\n            t, o = parse_time(r[\"mergedAt\"]), r[\"headRefOid\"]\n            if o not in merged"
+      ]
+    ],
+    "expect": [
+      "952: KEPT bfork (no merged PR)"
+    ]
+  },
+  {
+    "name": "952: the batch clause forgets origin/master, so a fresh branch at a master commit counts as landed",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "+ \"--not\\nrefs/remotes/origin/master\\n\")",
+        ")"
+      ]
+    ],
+    "expect": [
+      "952: KEPT inmaster (no merged PR)"
+    ]
+  },
+  {
+    "name": "952: the 2 h hold asks only the branch's OWN merged PRs, never the batch it landed in",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "for t in heads.values()):",
+        "for t in e[\"merged\"].values()):"
+      ]
+    ],
+    "expect": [
+      "952: KEPT brecent (merged under 2 h ago)"
+    ]
+  },
+  {
+    "name": "952: contained_by matches a head only when it IS a merged PR head, never an ancestor of one",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        hits = {o: merged[o] for o in seen if o in merged}",
+        "        hits = {h: merged[h]} if h in merged else {}"
+      ]
+    ],
+    "expect": [
+      "952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)"
+    ]
+  },
+  {
+    "name": "952: the live-HEAD re-check (remote branch gone) asks only the branch's own merged PRs",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "\"--is-ancestor\", \"HEAD\", oid)[0] for oid in sorted(heads)]",
+        "\"--is-ancestor\", \"HEAD\", oid)[0] for oid in sorted(e[\"merged\"])]"
+      ]
+    ],
+    "expect": [
+      "952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)"
+    ]
+  },
+  {
+    "name": "952: a merged head this clone never fetched is passed to rev-list (which then fails: CANNOT RUN)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "present = [ln.split()[0] for ln in out.splitlines() if ln.split()[1:2] == [\"commit\"]]",
+        "present = [ln.split()[0] for ln in out.splitlines() if ln.split()]"
+      ]
+    ],
+    "expect": [
+      "952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H1: merged_heads keeps the LAST record at a shared head, not the newest merge",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "            if o not in merged or t > merged[o][0]:",
+        "            if True:"
+      ]
+    ],
+    "expect": [
+      "952: KEPT bdup (merged under 2 h ago)"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H1: pr_index keeps the LAST record at a shared head of one branch, not the newest merge",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "            if o not in e[\"merged\"] or t > e[\"merged\"][o]:",
+        "            if True:"
+      ]
+    ],
+    "expect": [
+      "pr_index (952 r1 CX-H1): two merged PRs of one branch at ONE head keep the NEWEST merge time, whichever comes last; a second head on the branch is its own entry"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H2: an unfetched merged head merged under 2 h ago no longer holds a batch-admitted row",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "            if late:   # 952 r1 CX-H2",
+        "            if False:   # 952 r1 CX-H2"
+      ]
+    ],
+    "expect": [
+      "952 r1 CX-H2: an UNFETCHED batch head merged 30 min ago -> `in` is KEPT"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H2: EVERY unfetched merged head holds a batch-admitted row, however old (the 2 h window dropped)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "                          if now - t < datetime.timedelta(seconds=RECENT_S))",
+        "                          if True)"
+      ]
+    ],
+    "expect": [
+      "952 r1 CX-H2: an UNFETCHED batch head merged 3 h ago -> `in` is WOULD-ARCHIVE"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: the own-commit test is never asked, so a fresh branch inside a merged PR's history is admitted as landed",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        fresh = own_commit(b, path, br, wt[\"head\"]) if batch else None\n",
+        "        fresh = None\n"
+      ]
+    ],
+    "expect": [
+      "952: KEPT freshint (no commit of its own)",
+      "952: KEPT freshsq (no commit of its own)"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: made_here counts EVERY reflog entry (a creation or reset at another PR's commit reads as made here)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if msg.startswith((\"commit\", \"cherry-pick\")) or \": Merge made by\" in msg:\n",
+        "        if msg:\n"
+      ]
+    ],
+    "expect": [
+      "952: KEPT freshint (no commit of its own)"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: made_here no longer counts a merge that made a commit",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        " or \": Merge made by\" in msg:\n",
+        ":\n"
+      ]
+    ],
+    "expect": [
+      "made_here: commit, amend, merge commits and cherry-picks count; creation, reset, fast-forward, rebase do not"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: a commit the reflog records made here admits the row even when it is NOT in HEAD",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if rc == 0 and mine & set(out.split()):\n",
+        "        if rc == 0:\n"
+      ]
+    ],
+    "expect": [
+      "evaluate (952 r2 CX-M1): a commit the reflog records made here, NOT in HEAD -> KEPT"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: an unreadable reflog fails OPEN (the row is admitted as landed)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    mine = made_here(out) if rc == 0 else set()\n",
+        "    if rc != 0:\n        return None\n    mine = made_here(out)\n"
+      ]
+    ],
+    "expect": [
+      "evaluate (952 r2 CX-M1): a commit the reflog records made here, NOT in HEAD (no readable reflog) -> KEPT"
+    ]
+  },
+  {
+    "name": "952 r1 CL-L2: the re-check before the move asks only that HEAD resolves, not that it is the evaluated one",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if rc != 0 or live.strip() != row.head:",
+        "    if rc != 0:"
+      ]
+    ],
+    "expect": [
+      "952 r1 CL-L2: remote branch present, a commit pushed after the listing: KEPT"
+    ]
   }
 ]

@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-952-953-r3-claude.md": "100644 31b7c00cfcaa1629f90eb57e24701885088230c4"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0e0584f6d837974e4260c26ccd510d168697df2b",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8241 chars, names 0e0584f6d837",
+  "refused": false,
+  "review": "fix-952-953-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-952-953-zombie-running",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
