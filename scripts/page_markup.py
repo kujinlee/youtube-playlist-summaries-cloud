@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 272 cases
+    python3 scripts/page_markup.py --self-test  # 308 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -75,6 +75,7 @@ import functools
 import html as _html
 import pathlib
 import re
+import stat
 import string
 import sys
 from html.parser import HTMLParser
@@ -111,6 +112,7 @@ DEL_AT = re.compile(r"~~([^~]+)~~")
 # it could be a row, a PR or an issue, and a link that guesses which is worse than none.
 KEY_REF = re.compile(r"\b(backlog|PR) #(\d+)\b")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+PAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html")   # an explain page's file name (key_link "page")
 GITHUB_REMOTE = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 # The repo PR links point at, or None. ⛔ None renders `PR #N` as PLAIN TEXT, never a guessed URL.
@@ -247,7 +249,8 @@ def key_link(kind: str, key, repo: str | None = None, *, view: str | None = None
     no honest link exists — the caller then renders the key as plain text.
 
     kind: `backlog` (row number) · `PR` (number; needs `repo`) · `node` (slug; needs `view`, one of
-    `NODE_VIEWS`) · `thread` (`backlog-N` / `pr-N`). (⟳ dashboard-retire S3: the `dashboard` kind retired
+    `NODE_VIEWS`) · `thread` (`backlog-N` / `pr-N`) · `page` (an explain page's file name, `/<name>`; never a
+    fragment, never a path — backlog #475). (⟳ dashboard-retire S3: the `dashboard` kind retired
     with its page. ⟳ goal node tree Task 21, G8: the `goal` and `feature` kinds are gone — a node is ONE
     kind with a view, and its old ids live on only as `second_ids`.)
     An unknown kind RAISES: a caller with a new kind of key must add it here, not build its own.
@@ -262,6 +265,8 @@ def key_link(kind: str, key, repo: str | None = None, *, view: str | None = None
         return f"https://github.com/{repo}/pull/{key}" if repo and key.isdigit() else None
     if kind == "thread":
         return f"/goal-tree#{thread_id(key)}" if re.fullmatch(r"(?:backlog|pr)-\d+", key) else None
+    if kind == "page":
+        return f"/{key}" if PAGE_NAME.fullmatch(key) and not key.endswith(".fragment.html") else None
     raise ValueError(f"key_link: unknown key kind {kind!r}")
 
 
@@ -946,6 +951,127 @@ def walk_repo(served_root: pathlib.Path, fallback: pathlib.Path | None) -> pathl
     if served_root.name == "explainers" and served_root.parent.name == "docs":
         return served_root.parent.parent
     return fallback
+
+
+# ─────────────────────────────────────────────────────────── an explainer's subject (backlog #475)
+#
+# A topic page says what it is about in ONE `<meta name="subject">`, declared in its fragment beside the page type
+# (spec 2026-12-02 §2-§4; plan 2026-12-12-explainer-subject-backlinks). `subject` is the one reader; `SUBJECT_HOME`
+# the one table of which generated page links a subject back; `subject_pages` the one directory reader the home-page
+# generators ask; `explained_html` the one drawer of the links they draw.
+
+SUBJECT_META = "subject"
+SUBJECT_FORMS = ("backlog #N", "node:<slug>", "PR #N", "concept")
+# a subject kind -> the page type whose card links back. A kind absent here (`PR`, `concept`) gets no link: that
+# absence is the whole of "they get none".
+SUBJECT_HOME: dict[str, str] = {"backlog": "backlog-table", "node": "goals"}
+_SUBJECT_NUMBERED = re.compile(r"(backlog|PR) #([1-9][0-9]*)")
+EXPLAINED_CLASS = "explained"
+
+
+def subject(document: str) -> tuple[str, str] | None:
+    """PURE. The one `<meta name="subject">` as `(kind, key)` — `("backlog", "475")`, `("node", "<slug>")`,
+    `("PR", "12")`, `("concept", "")` — or None when there is none. Read as a TAG (`_meta_contents`), so one inside
+    a comment or a script is not a declaration. The content is trimmed of ASCII white space at both ends; the rest
+    must be exactly one of `SUBJECT_FORMS` (case matters, no leading zero). RAISES ValueError on two declarations
+    (naming both) and on any other content (naming the four forms; `goal:`/`feature:` say `node:<slug>`)."""
+    found = _meta_contents(document, SUBJECT_META)
+    if len(found) > 1:
+        raise ValueError(f"two {SUBJECT_META} declarations: {found[0]!r} and {found[1]!r}")
+    if not found:
+        return None
+    value = found[0].strip(ASCII_WHITESPACE)
+    m = _SUBJECT_NUMBERED.fullmatch(value)
+    if m:
+        return (m[1], m[2])
+    kind, sep, rest = value.partition(":")
+    if sep and kind == "node" and SLUG.fullmatch(rest):
+        return ("node", rest)
+    if value == "concept":
+        return ("concept", "")
+    forms = ", ".join(f"`{f}`" for f in SUBJECT_FORMS)
+    if sep and kind in ("goal", "feature"):
+        raise ValueError(f"{SUBJECT_META} {value!r}: a node is declared `node:<slug>` (one of {forms})")
+    raise ValueError(f"{SUBJECT_META} {value!r} is not one of {forms}")
+
+
+def page_title(document: str) -> str:
+    """PURE. The text of the first `<title>`, white space folded; "" when there is none."""
+    inside, parts = False, []
+    for kind, _at, tag_or_text, _attrs, _raw in _events(document):
+        if not inside:
+            if kind == "start" and tag_or_text == "title":
+                inside = True
+        elif kind == "data":
+            parts.append(tag_or_text)
+        elif kind == "end" and tag_or_text == "title":
+            break
+    return " ".join("".join(parts).split())
+
+
+def explained_html(pages) -> str:
+    """PURE. "" for no page; else ONE `<div class="explained">` holding the label `Explained by` and one link per
+    `(page name, title)`, its href from `key_link("page", name)` and its text the escaped title (the file name when
+    the title is empty). A page `key_link` will not link is drawn as text, never a link to nothing. No count."""
+    if not pages:
+        return ""
+    drawn = []
+    for name, title in pages:
+        text = escape(title or name)
+        href = key_link("page", name)
+        drawn.append(f'<a href="{escape(href)}">{text}</a>' if href else f"<span>{text}</span>")
+    return f'<div class="{EXPLAINED_CLASS}"><span>Explained by</span> ' + " · ".join(drawn) + "</div>"
+
+
+def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[tuple[str, str]]], list[str]]:
+    """IO. Which explain pages in `directory` declare which subject: `{(kind, key): [(page name, title), …]}` for
+    the kinds in `SUBJECT_HOME` only, each list sorted by page name, and one NOTE per page that could not be read
+    as declared — unreadable, not a regular file (never opened), not UTF-8, a refused `subject` or `page-type`, or a `subject` on a page that is not a
+    `topic` (only a topic page declares one). Reads every `*.html` directly in `directory` except a
+    `*.fragment.html` and a GENERATED page, which is skipped BY NAME before it is opened (`<t>.html` for each
+    generated type: no explainer, and several MB). A directory that does not exist is `({}, [])`."""
+    if not directory.is_dir():
+        return {}, []
+    generated = {f"{t}.html" for t in PAGE_TYPES if t not in HAND_TYPES}
+    found: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    notes: list[str] = []
+    for path in sorted(directory.glob("*.html")):
+        name = path.name
+        if name.endswith(".fragment.html") or name in generated:
+            continue
+        # ⟳ r2 (R2-CX-M1): `stat()` (following links) BEFORE any open. r1 skipped only a directory, so a FIFO named
+        # `*.html` was opened and `read_bytes()` blocked forever. A dangling link or a stat error raises OSError and
+        # becomes the "could not be read" note; a directory is skipped; any other non-regular file (FIFO, socket,
+        # device) is a note naming it and is NEVER opened; only a regular file is read.
+        try:
+            mode = path.stat().st_mode
+            if stat.S_ISDIR(mode):
+                continue
+            if not stat.S_ISREG(mode):
+                notes.append(f"{name}: is not a regular file (a FIFO, socket or device), so it is not opened and "
+                             f"its subject is unknown")
+                continue
+            text = path.read_bytes().decode("utf-8")
+        except OSError as exc:
+            notes.append(f"{name}: could not be read ({exc}), so its subject is unknown")
+            continue
+        except UnicodeDecodeError:
+            notes.append(f"{name}: is not UTF-8, so its subject is unknown")
+            continue
+        try:
+            subj, typ = subject(text), page_type(text)
+        except ValueError as exc:
+            notes.append(f"{name}: {exc}")
+            continue
+        if subj is None:
+            continue
+        if typ != "topic":
+            notes.append(f"{name}: declares a {SUBJECT_META} but is not a topic page (its page-type is "
+                         f"{typ or 'undeclared'}); only a topic page declares a subject")
+            continue
+        if subj[0] in SUBJECT_HOME:
+            found.setdefault(subj, []).append((name, page_title(text)))
+    return {k: sorted(v, key=lambda p: p[0]) for k, v in found.items()}, notes
 
 
 # ─────────────────────────────────────────────────────────── the document-Status grammar
@@ -1738,12 +1864,203 @@ def _self_test_body() -> int:
          (walk_repo(_pl.Path("/u/me/explainers"), None), walk_repo(_pl.Path("/w/proj/docs/explainers"), None)),
          (None, _pl.Path("/w/proj")))
 
+    _subject_cases(case, _head)
+
     _status_grammar_cases(case)
 
     for f in failures:
         print(f)
     print(f"\n{passed}/{passed + len(failures)} passed")
     return 1 if failures else 0
+
+
+def _subject_cases(case, head: str) -> None:
+    """The explainer-subject cases (backlog #475, plan 2026-12-12 Task 1: 1.1-1.15). Every call goes through
+    `_try`, so a missing name or a raise that a mutation lets through is a `[FAIL]` line naming its case, never a
+    crash that hides which case it was."""
+    import tempfile
+
+    def _try(fn, *args):
+        try:
+            return fn(*args)
+        except Exception as exc:          # noqa: BLE001 — reported as the case's value, never swallowed as a pass
+            return ("raised", type(exc).__name__, str(exc))
+
+    def _subj(content: str) -> str:
+        return head.format(f'<meta name="subject" content="{escape(content)}">')
+
+    def _refused(content_or_doc: str, *, doc: bool = False):
+        got = _try(lambda: subject(content_or_doc if doc else _subj(content_or_doc)))
+        return got[2] if isinstance(got, tuple) and got[:2] == ("raised", "ValueError") else None
+
+    def _names_forms(msg) -> bool:
+        return msg is not None and all(f in msg for f in ("backlog #N", "node:<slug>", "PR #N", "concept"))
+
+    # 1.1 each of the four forms is read
+    case("1.1: subject reads each of the four forms",
+         [_try(lambda c=c: subject(_subj(c))) for c in ("backlog #475", "node:page-suite", "PR #12", "concept")],
+         [("backlog", "475"), ("node", "page-suite"), ("PR", "12"), ("concept", "")])
+    # 1.2 white space at the ends is trimmed, inside is not
+    case("1.2: subject trims ASCII white space at the ends", _try(lambda: subject(_subj("  backlog #5 "))),
+         ("backlog", "5"))
+    case("1.2: subject refuses white space inside, and none at all",
+         [_refused("backlog  #5") is not None, _refused("backlog#5") is not None], [True, True])
+    # ⟳ r1 (R1-CL-L3): ONLY ASCII white space is trimmed — a non-ASCII space (NBSP, U+2003) at either end is kept,
+    # so the value is refused; a bare `.strip()` would trim it and accept the subject.
+    case("1.2: subject trims only ASCII white space — a non-ASCII space at an end is kept, so refused",
+         [_refused(c) is not None for c in ("backlog #5 ", " backlog #5", "concept ")],
+         [True, True, True])
+    # 1.3 the grammar is exact
+    for _bad in ("Backlog #5", "backlog #05", "backlog 5", "PR 12", "node: x", "node:X", "concepts", ""):
+        case(f"1.3: subject refuses {_bad!r}, naming the four forms", _names_forms(_refused(_bad)), True)
+    # 1.4 the retired spellings say what replaced them
+    for _bad in ("goal:x", "feature:x"):
+        _msg = _refused(_bad)
+        case(f"1.4: subject refuses {_bad!r}, saying a node is declared node:<slug>",
+             _msg is not None and "node:<slug>" in _msg, True)
+    # 1.5 two declarations are refused
+    for _a, _b in (("concept", "concept"), ("backlog #5", "PR #6")):
+        _msg = _refused(head.format(f'<meta name="subject" content="{_a}"><meta name="subject" content="{_b}">'),
+                        doc=True)
+        case(f"1.5: subject refuses two declarations ({_a!r}, {_b!r}), naming both",
+             _msg is not None and f"{_a!r} and {_b!r}" in _msg, True)
+    # 1.6 a declaration that is not a tag is none
+    case("1.6: subject: a declaration inside a comment is none",
+         _try(lambda: subject(head.format('<!-- <meta name="subject" content="concept"> -->'))), None)
+    case("1.6: subject: a declaration inside a script is none",
+         _try(lambda: subject(head.format('<script>var s = \'<meta name="subject" content="concept">\';</script>'))),
+         None)
+    # 1.7 none is none
+    case("1.7: subject: a page with a page-type and no subject is None",
+         _try(lambda: subject(head.format('<meta name="page-type" content="topic">'))), None)
+    # 1.8 the table names two kinds, and only two (an independent literal + the identity case)
+    _home = _try(lambda: SUBJECT_HOME)
+    case("1.8: SUBJECT_HOME is exactly backlog -> backlog-table and node -> goals",
+         _home, {"backlog": "backlog-table", "node": "goals"})
+    case("1.8: every SUBJECT_HOME value is a generated page type",
+         isinstance(_home, dict) and all(v in PAGE_TYPES and v not in HAND_TYPES for v in _home.values()), True)
+    case("1.8: the meta name and the four forms",
+         _try(lambda: (SUBJECT_META, SUBJECT_FORMS)),
+         ("subject", ("backlog #N", "node:<slug>", "PR #N", "concept")))
+    # 1.9 a page name links, anything else does not
+    case("1.9: key_link page: a page file name links to /<name>",
+         _try(lambda: key_link("page", "2026-12-12-topic-x.html")), "/2026-12-12-topic-x.html")
+    case("1.9: key_link page: a fragment, a path, a non-page or nothing does not link",
+         [_try(lambda n=n: key_link("page", n)) for n in ("x.fragment.html", "../x.html", "a/b.html", "x.md", "")],
+         [None] * 5)
+    # 1.10 the drawer draws nothing for nothing
+    case("1.10: explained_html draws nothing for no page", _try(lambda: explained_html([])), "")
+    # 1.11 one link per page, the title escaped, never a nested link
+    _drawn = _try(lambda: explained_html([("a.html", "How backlog #475 works & <b>"), ("b.html", "")]))
+    _ok = isinstance(_drawn, str)
+    _toks = page_tokens(_drawn)[0] if _ok else []
+    _anchors = [t for t in _toks if t.kind == "start" and t.tag == "a"]
+    case("1.11: explained_html: one <a> per page, hrefs from key_link, in one explained element",
+         ([dict(t.attrs).get("href") for t in _anchors], _ok and _drawn.count(f'class="{EXPLAINED_CLASS}"')),
+         (["/a.html", "/b.html"], 1))
+    case("1.11: explained_html: the title escaped, the file name for an empty title",
+         (_ok and "How backlog #475 works &amp; &lt;b&gt;" in _drawn, _ok and ">b.html</a>" in _drawn,
+          _ok and "<b>" not in _drawn), (True, True, True))
+    case("1.11: explained_html: no <a> inside an <a>, and link_html leaves it unchanged",
+         (any(t.in_a for t in _anchors), _try(lambda: link_html(_drawn)) == _drawn if _ok else False), (False, True))
+
+    # 1.12-1.15 the reader, over a real directory
+    _topic = '<meta name="page-type" content="topic">'
+
+    def _page(title: str, metas: str) -> str:
+        return f'<!doctype html><html><head><title>{title}</title>{metas}</head><body><p>x</p></body></html>'
+
+    _made: list[pathlib.Path] = []
+
+    def _dir(files: dict) -> pathlib.Path:
+        d = pathlib.Path(tempfile.mkdtemp(prefix="subject-pages-"))
+        _made.append(d)
+        for name, body in files.items():
+            (d / name).write_bytes(body if isinstance(body, bytes) else body.encode("utf-8"))
+        return d
+
+    _base = {
+        "a.html": _page("Page A", _topic + '<meta name="subject" content="backlog #7">'),
+        "a.fragment.html": _page("Page A", _topic + '<meta name="subject" content="backlog #7">'),
+        "b.html": _page("Page  B\n", _topic + '<meta name="subject" content="backlog #7">'),
+        "c.html": _page("Page C", _topic + '<meta name="subject" content="node:alpha">'),
+        "d.html": _page("Page D", _topic + '<meta name="subject" content="PR #7">'),
+        "e.html": _page("Page E", _topic + '<meta name="subject" content="concept">'),
+        "f.html": _page("Page F", ""),
+    }
+    _want12 = ({("backlog", "7"): [("a.html", "Page A"), ("b.html", "Page B")], ("node", "alpha"): [("c.html", "Page C")]},
+               [])
+    case("1.12: subject_pages groups row and node subjects, drops PR, concept, untyped and fragments",
+         _try(lambda: subject_pages(_dir(_base))), _want12)
+    _bad13 = dict(_base)
+    _bad13.update({
+        "g.html": b"<!doctype html><title>G</title>\xff\xfe not utf-8",
+        "h.html": _page("H", _topic + '<meta name="subject" content="concept"><meta name="subject" content="PR #1">'),
+        "i.html": _page("I", '<meta name="page-type" content="walkthrough"><meta name="subject" content="backlog #7">'),
+        "j.html": _page("J", '<meta name="subject" content="backlog #7">'),
+    })
+    _got13 = _try(lambda: subject_pages(_dir(_bad13)))
+    _shape = isinstance(_got13, tuple) and len(_got13) == 2 and isinstance(_got13[1], list)
+    case("1.13: subject_pages: four notes, each naming its page, and the readable pages still listed",
+         (_shape and sorted(n.split(":", 1)[0] for n in _got13[1]), _shape and _got13[0] == _want12[0]),
+         (["g.html", "h.html", "i.html", "j.html"], True))
+    _why = {n.split(":", 1)[0]: n for n in _got13[1]} if _shape else {}
+    case("1.13: subject_pages: each note says why",
+         ("UTF-8" in _why.get("g.html", ""), "two" in _why.get("h.html", ""),
+          "topic" in _why.get("i.html", ""), "topic" in _why.get("j.html", "")),
+         (True, True, True, True))
+    case("1.14: subject_pages: a missing directory is empty, not an error",
+         _try(lambda: subject_pages(pathlib.Path(tempfile.gettempdir()) / "no-such-dir-subject-pages-475")), ({}, []))
+    _gen15 = dict(_base)
+    _gen15.update({
+        "backlog-table.html": _page("generated", _topic + '<meta name="subject" content="backlog #7">'),
+        "goals.html": _page("generated", _topic + '<meta name="subject" content="backlog #7">').encode() + b"\xff",
+    })
+    case("1.15: subject_pages skips a generated page by name, before opening it",
+         _try(lambda: subject_pages(_dir(_gen15))), _want12)
+    # ⟳ r1 (R1-CL-L2 + R1-CX-L1): a page whose READ raises OSError — a dangling `*.html` symlink, deterministic and
+    # needing no chmod — is a note naming it, never a silent skip and never an abort; a directory named `*.html` is
+    # still skipped (no note); the readable pages are still listed.
+    _d16 = _dir(_base)
+    _made16 = _try(lambda: ((_d16 / "k.html").symlink_to(_d16 / "no-such-target.html"),
+                            (_d16 / "sub.html").mkdir()))
+    _got16 = _try(lambda: subject_pages(_d16))
+    _shape16 = isinstance(_got16, tuple) and len(_got16) == 2 and isinstance(_got16[1], list)
+    case("1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it "
+         "could not be read; a directory is skipped; the readable pages still listed",
+         (_made16, _shape16 and [(n.split(":", 1)[0], "could not be read" in n) for n in _got16[1]],
+          _shape16 and _got16[0] == _want12[0]),
+         ((None, None), [("k.html", True)], True))
+    # ⟳ r2 (R2-CX-M1): a FIFO named `*.html` is a note naming it and is NEVER opened. The read runs in a daemon thread
+    # joined with a timeout, so a regression that opens the FIFO (no writer: the open blocks forever) turns this case
+    # RED instead of hanging the suite; a reader left blocked is released by a non-blocking writer open + close.
+    import os
+    import threading
+    _d17 = _dir(_base)
+    _made17 = _try(lambda: os.mkfifo(_d17 / "p.html"))
+    _box17: list = []
+    _t17 = threading.Thread(target=lambda: _box17.append(_try(lambda: subject_pages(_d17))), daemon=True)
+    _t17.start()
+    _t17.join(5)
+    _hung17 = _t17.is_alive()
+    if _hung17:
+        try:
+            os.close(os.open(_d17 / "p.html", os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+        _t17.join(5)
+    _got17 = _box17[0] if _box17 and not _hung17 else None
+    _shape17 = isinstance(_got17, tuple) and len(_got17) == 2 and isinstance(_got17[1], list)
+    case("1.17: subject_pages: a FIFO named *.html returns promptly (bounded, never a hang) with one note naming it "
+         "as not a regular file; it is never opened; the readable pages still listed",
+         (_made17, _hung17, _shape17 and [(n.split(":", 1)[0], "not a regular file" in n) for n in _got17[1]],
+          _shape17 and _got17[0] == _want12[0]),
+         (None, False, [("p.html", True)], True))
+    case("1.12: page_title folds white space and is empty with no title",
+         (_try(lambda: page_title(_page("  a \n b ", ""))), _try(lambda: page_title("<p>no title</p>"))), ("a b", ""))
+    import shutil
+    for d in _made:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def _status_grammar_cases(case) -> None:

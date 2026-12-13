@@ -1956,8 +1956,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "                                 page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd()))\n",
-        "                                 pathlib.Path.cwd())\n"
+        "    repo = page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd())\n",
+        "    repo = pathlib.Path.cwd()\n"
       ]
     ],
     "expect": [
@@ -2392,5 +2392,119 @@
       ]
     ],
     "expect": "backlog #918 (review r1): a tray that cannot be joined to the seed's fragment, where either may be at fault, names the page as well as the fragment, and --reship-seed names the page"
+  },
+  {
+    "name": "backlog #475 Task 2: a topic with no subject composes",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if subj is None:\n            return None, (f\"brief-compose: a topic page declares its subject.",
+        "        if False:\n            return None, (f\"brief-compose: a topic page declares its subject."
+      ]
+    ],
+    "expect": "backlog #475 2.2: a NEW topic page with no subject is refused, exit 2, the message holding the meta line and the four forms, the output directory unchanged"
+  },
+  {
+    "name": "backlog #475 Task 2: a refused subject composes, read as concept",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        return None, f\"brief-compose: the fragment's subject is refused — {exc}\"",
+        "        subj = in_head = (\"concept\", \"\")"
+      ],
+   [
+    "subject_line_html(page_markup.subject(content), ",
+    "subject_line_html(None, "
+   ]
+    ],
+    "expect": "backlog #475 2.3: a NEW topic page with an unknown subject (goal:x; backlog 5) is refused, exit 2 each, naming the four forms, nothing written"
+  },
+  {
+    "name": "backlog #475 Task 2: a walkthrough's subject is accepted",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if subj is not None:\n            return None, (f\"brief-compose: a walkthrough declares",
+        "        if False:\n            return None, (f\"brief-compose: a walkthrough declares"
+      ]
+    ],
+    "expect": "backlog #475 2.6: a walkthrough declaring a subject is refused, exit 2, naming walks, nothing written"
+  },
+  {
+    "name": "backlog #475 Task 2: an untyped fragment's subject is accepted",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if subj is not None:\n        return None, (f\"brief-compose: this fragment declares a subject",
+        "    if False:\n        return None, (f\"brief-compose: this fragment declares a subject"
+      ]
+    ],
+    "expect": "backlog #475 2.7: an untyped fragment declaring a subject is refused, exit 2, the existing page unchanged and no fragment copy written"
+  },
+  {
+    "name": "backlog #475 Task 2: the head-placement check removed, so a subject after the first </style> composes",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if in_head is None:",
+        "        if False:"
+      ]
+    ],
+    "expect": "backlog #475 2.12: a subject after the fragment's first </style> is refused, exit 2, the message holding </style>, the output directory unchanged"
+  },
+  {
+    "name": "backlog #475 Task 2b: the backlog arm of the subject line draws nothing",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        text, href = f\"backlog #{key}\", page_markup.key_link(\"backlog\", key)",
+        "        return \"\""
+      ]
+    ],
+    "expect": "backlog #475 2b.1: a row subject links to its row — one subject-of element, the body's first element after the composer's provenance bar, holding one <a href=\"/backlog-table#i475\">backlog #475</a>"
+  },
+  {
+    "name": "backlog #475 Task 2b: the node subject linked to /features instead of /goals",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "page_markup.key_link(\"node\", key, view=\"goals\")",
+        "page_markup.key_link(\"node\", key, view=\"features\")"
+      ]
+    ],
+    "expect": "backlog #475 2b.2: a node subject links to its node on /goals"
+  },
+  {
+    "name": "backlog #475 Task 2b: a None href drawn as a link",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    inner = f'<a href=\"{html_escape(href)}\">{html_escape(text)}</a>' if href else html_escape(text)",
+        "    inner = f'<a href=\"{href}\">{html_escape(text)}</a>'"
+      ]
+    ],
+    "expect": "backlog #475 2b.4: a PR with no GitHub origin is text, not a link"
+  },
+  {
+    "name": "backlog #475 Task 2b: the line drawn into the fragment content itself, so the fragment copy holds it",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    drawn = (with_subject_line(content, ",
+        "    content = drawn = (with_subject_line(content, "
+      ]
+    ],
+    "expect": "backlog #475 2b.6: the fragment copied beside the page holds no subject-of, and a recompose from that copy holds exactly one subject-of element"
+  },
+  {
+    "name": "backlog #475 S1 r1 (R1-CL-M1): main draws a PR subject with no origin (origin_repo(repo) -> None)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "page_markup.origin_repo(repo)))",
+        "None))"
+      ]
+    ],
+    "expect": "backlog #475 2b.10: a PR subject composed through main links to the PR on the origin of the repository the served root is in"
   }
 ]

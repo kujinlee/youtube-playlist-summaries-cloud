@@ -418,7 +418,7 @@ CONTRACT = ".agents/skills/shared/explainer-delivery.md"
 # Comprehensibility suite Task 8 (R2-CO-1): a first page is a NEW hand-written page, so it declares its type; it
 # composes with no `--out`, and its page is found by the suffix `first-page.html`, which `<date>-topic-first-page.html`
 # keeps.
-FIRST_FRAGMENT = '<meta name="page-type" content="topic">' + "<title>A first page</title><style>p{margin:0}</style>\n<h2>An invented section</h2><p>Invented words about nothing.</p>\n"
+FIRST_FRAGMENT = '<meta name="page-type" content="topic"><meta name="subject" content="concept">' + "<title>A first page</title><style>p{margin:0}</style>\n<h2>An invented section</h2><p>Invented words about nothing.</p>\n"
 
 
 def fetch_page_root(ctx):

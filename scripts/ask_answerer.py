@@ -2599,11 +2599,12 @@ sys.exit(mode.get("rc", 0))
             "<style>#tray{position:fixed}\n#qbox{width:100%}\n.askbtn{cursor:pointer}</style>"
             '<div id="tray"><div class="inner"><textarea id="qbox"></textarea></div></div>'
             "<script>fetch('/questions')</script>")
-        # Comprehensibility suite Task 8: a NEW hand-written page declares its type, so both fixture fragments do.
-        (fx / "body.html").write_text('<meta name="page-type" content="topic">'
+        # Comprehensibility suite Task 8: a NEW hand-written page declares its type, so both fixture fragments do;
+        # backlog #475: a topic also declares its subject.
+        (fx / "body.html").write_text('<meta name="page-type" content="topic"><meta name="subject" content="concept">'
                                       "<title>An invented page</title><style>p{margin:0}</style>"
                                       "<h2>An invented section</h2><p>Invented words about nothing.</p>")
-        (fx / "no-h2.html").write_text('<meta name="page-type" content="topic">'
+        (fx / "no-h2.html").write_text('<meta name="page-type" content="topic"><meta name="subject" content="concept">'
                                        "<title>An invented page</title><style>p{margin:0}</style>"
                                        "<h3>Not a section</h3><p>Invented.</p>")
         for _body, _slug in (("body.html", "ask-fixture"), ("no-h2.html", "ask-fixture-bad")):
@@ -2654,6 +2655,7 @@ sys.exit(mode.get("rc", 0))
         # legacy (untyped) page — which composes only because `--replaces` names it — and a legacy fragment whose
         # page is gone, which is a new untyped page and refused.
         _A_META = '<meta name="page-type" content="topic">'
+        _A_SUBJ = '<meta name="subject" content="concept">'  # backlog #475: a legacy page declares neither
         _a_page = fx / "2026-01-02-brief-ask-fixture.html"
         if src.is_file() and _a_page.is_file():
             _a_saved = os.environ.get("EXPLAINER_SERVE_ROOT")
@@ -2683,8 +2685,8 @@ sys.exit(mode.get("rc", 0))
             check("comp-suite A1: an answer is written into a TYPED page through the real composer, which keeps "
                   "exactly one page-type meta",
                   (_w1, 'data-ask-id="a1q"' in _p1, _p1.count('<meta name="page-type"')), (True, True, 1))
-            _legacy_frag = (_a1 / src.name).read_text().replace(_A_META, "")
-            _a2 = _a_root("a2", {"2026-01-02-brief-legacy.html": _p1.replace(_A_META, ""),
+            _legacy_frag = (_a1 / src.name).read_text().replace(_A_META, "").replace(_A_SUBJ, "")
+            _a2 = _a_root("a2", {"2026-01-02-brief-legacy.html": _p1.replace(_A_META, "").replace(_A_SUBJ, ""),
                                  "2026-01-02-brief-legacy.fragment.html": _legacy_frag})
             _w2, _why2 = _a_write(_a2, "2026-01-02-brief-legacy", "a2q")
             _p2 = (_a2 / "2026-01-02-brief-legacy.html").read_text()
