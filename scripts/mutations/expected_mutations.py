@@ -552,7 +552,7 @@ EXPECTED_MUTATIONS = {
     # and a bare card's one line loses both (+3).
     # ⟳ 2026-11-29, goal node tree S4 r1 fold (M1): 39 -> 41. `done:` and `was:` each keep a node off the bare line.
     # ⟳ 2026-12-09, backlog #886: 41 -> 42. The fragment opens with a plain <title>, no regenerated mark (+1).
-    "scripts/gen-goals-page.py": 42,
+    "scripts/gen-goals-page.py": 47,
     # ⟳ 2026-09-19, the feature hub. TEN. ⚠ The plan assumed this file would need the
     # `NO-MUTATIONS:` escape instead — "it renders; it decides nothing" — and that was wrong on
     # its own terms: seven of the ten revert a DECISION the renderer makes (which band a fragment
