@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/subject-s2-backlinks-r3-claude.md": "100644 e8a904bc9ac019c19ed7cabb4e82eb0f5ef766fa"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0347397879d863dff3fa8ab96e013f6a537812af",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8102 chars, names 0347397879d8",
+  "refused": false,
+  "review": "subject-s2-backlinks-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/subject-s2-backlinks",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
