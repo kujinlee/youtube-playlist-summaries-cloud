@@ -279,8 +279,8 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "**({} if built is None else built_pages(built, generated))}",
-        "**({} if built is None else {k: v for k, v in built_pages(built, generated).items() if k == GOAL_TREE})}"
+        "    out += section_problems({**hand, **site})",
+        "    out += section_problems({**hand, **{k: v for k, v in site.items() if k == GOAL_TREE}})"
       ]
     ],
     "expect": "12.1 a built page other than the goal tree holding NEEDS YOU fails, naming page and mark"
