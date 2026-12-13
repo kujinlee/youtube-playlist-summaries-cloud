@@ -276,7 +276,7 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
 2. **A subject naming a row or node that does not exist** (a typo, a renumbered row, a `proposed:` node with no
    card). Expected: no link, a ⚠ line naming page and subject from the generator (3.6, 4.5), a failure of the
    gate (5.3). BOUND: a renumbered row that now names a DIFFERENT existing row links there, confidently wrong.
-3. **A title that contains a key** (`How backlog #475 works`). Expected: one `<a>`, no `<a>` inside it, and
+3. ⟳ 12-13 RETIRED with `page_title` (a5bbaf98c; the key-bearing input is backlog #960). **A title that contains a key** (`How backlog #475 works`). Expected: one `<a>`, no `<a>` inside it, and
    `link_html` leaves it alone (1.11, 3.7). ⟳ r4 retreat: no title is drawn any more — a link shows its file
    name (cases 1.30, 3.11 and 4.10: a page whose `<title>` says X is drawn by its file name, never X).
 4. **A page declaring a subject twice, or in a comment or script.** Expected: two are refused naming both; one
@@ -352,7 +352,7 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
 - [ ] **Step 4: Add 9 mutations**, each expecting the case named: two declarations accepted (1.5); a commented
   declaration read (1.6); `backlog #05` accepted (1.3); `goal:x` read as a node (1.4); `PR` added to
   `SUBJECT_HOME` (1.8); `subject_pages` returns every kind, not only `SUBJECT_HOME`'s (1.12); a refused page
-  aborts the read instead of becoming a note (1.13); the title written unescaped (1.11); the generated-name skip
+  aborts the read instead of becoming a note (1.13); the file name written unescaped (1.11; ⟳ 12-13 was the title, retired with `page_title`); the generated-name skip
   removed (1.15). Each anchors to a line Step 2 adds. Pin `page_markup.py` at **131** (122 + 9); sweep `--only scripts/page_markup.py`; run the anchor resolve.
 - [ ] **Step 5: Commit:** `Explainer subject: one reader of the declaration, one table of home pages (backlog #475)`.
 
@@ -524,7 +524,7 @@ already collects into the Refresh button's warning). `build`'s signature does no
 | 3.4 | **a `PR #7` page and a `concept` page draw nothing** | a fixture directory holding four real page files: A `backlog #7`, D `PR #7`, E `concept`, C `node:alpha`; read by `subject_pages`, attached, built | the built fragment holds `/a.html` once, inside row 7's card, and holds none of `/d.html`, `/e.html`, `/c.html` anywhere |
 | 3.5 | a closed row keeps its link | row 7 closed | its card still holds the link |
 | 3.6 | a subject naming no row is said, not dropped | `("backlog","999")` with no row 999 | no card changes; the returned sentence names the page and `backlog #999` |
-| 3.7 | the final link pass leaves the element alone | 3.2's fragment through `page_markup.link_html`, the title holding `backlog #7` | the `.explained` element is byte-equal before and after; `check-page-links.py`'s page rules report nothing for the fragment |
+| 3.7 | the final link pass leaves the element alone | 3.2's fragment through `page_markup.link_html` (⟳ 12-13: the key-bearing TITLE went with `page_title`, a5bbaf98c; a refused NAME holding `backlog #7` is backlog #960) | the `.explained` element is byte-equal before and after; `check-page-links.py`'s page rules report nothing for the fragment |
 | 3.8 | the link is on the card, not inside the folded entry | 3.2's card parsed with `page_tokens` | the `.explained` element's open tags do not include `details` |
 | 3.9 | **the attachment boundary is kind-aware** (⟳ review r1, R1-CX-H3: `subject_pages` drops `PR` keys, so only a DIRECT input can reach a kind-blind `attach_explainers`) | rows 7 and 9; `attach_explainers(rows, {("backlog","7"): [("a.html","A")], ("PR","7"): [("d.html","D")], ("concept",""): [("e.html","E")]})` | row 7's `explained` is exactly `[("a.html","A")]`; row 9's is `[]`; the returned list is empty (an entry of another kind is neither attached nor reported) |
 | 3.10 | **one subject page: exactly that card, and the rule once** | 3.2's rows built (one page, about row 7) | the whole page holds exactly ONE element of class `explained`, inside `<article id="i7">`; `EXPLAINED_RULE` occurs exactly once, inside the page's `<style>`. RED: the rule never emitted, emitted twice, or the element drawn on a second card |
