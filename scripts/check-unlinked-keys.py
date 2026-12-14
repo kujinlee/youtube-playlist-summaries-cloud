@@ -35,9 +35,10 @@ tag across a hand-kept block list, and each move hid a key. Two rules replace th
      the text before the `#` does not glue to it (`<span>open</span><span>#12</span>` and two SVG labels are
      reported), a tag after the digits may end the key (`<b>#12</b><b>th</b>`), and digits a tag cut off
      straight after the `#` are still read (`backlog #<font>123</font>`, whatever `font` is). The `#`'s own
-     block is read first and wins whenever it yields a key, so once a digit sits in that block the key ends at
-     the block's end (backlog #944). Only when the block holds no digit after the `#` does the reading run on
-     past it, through any further tags in reach, longest first.
+     block, read to its end, is tried first and wins whenever it yields a key (backlog #944). Only if it yields
+     none are the other ends tried, longest first: every tag joint within reach, inside the block or past it,
+     and the reach limit. So `<p>#1<b>2x</b></p>` reports `#1` (the whole block `#12x` is no key; the end at
+     `<b>` is), and `<td>#</td><td>1</td><td>2</td>` reports `#12`.
 So the list decides only how far a QUALIFIER and a backtick span reach. A tag missing from it costs a key its
 kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font>`); it never hides a key.
   ⚠ BOUND, toward a report: a `#N` a tag separates from a word, slash or `#` is reported (`v1<b>#2</b>`), and
@@ -240,9 +241,9 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
         here, at_hash = at_hash, text.find("#", at_hash + 1)
         # A tag before the `#` means the reader may see a gap there: what precedes it does not glue to it.
         before = "" if here in joints else text[here - 1:here]
-        # Where the key may end: the block's own text first, and it wins whenever it yields a key -- a tag after
-        # the digits may end them. Only if it yields none (no digit after the `#` in its block) are the ends past
-        # the block tried, through every tag inside the reach, longest first.
+        # Where the key may end: the block's own text, read to its end, first; it wins whenever it yields a key.
+        # Only if it yields none are the other ends tried, longest first: every tag joint inside the reach (in the
+        # block or past it) and the reach limit -- so a tag after the digits may still end them (`#1<b>2x`).
         own = min(len(text), here + KEY_REACH + 1)
         ends = [own] + sorted(({j for j in joints if here < j <= here + KEY_REACH}
                                | {min(len(seen), here + KEY_REACH + 1)}) - {own}, reverse=True)
