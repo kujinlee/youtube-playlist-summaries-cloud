@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-944-unlinked-keys-r1-claude.md": "100644 14e006af82628ac7a60e42cfc7550468f542e1d8",
+    "docs/reviews/codex/fix-944-unlinked-keys-r1-codex.md": "100644 3b5da530e0f68d86a06c7ef6a096f33294fb9240",
+    "docs/reviews/verdicts/fix-944-unlinked-keys-r1-codex.verdict.json": "100644 a381712205f73b9e8dd696e8977ded76b6cb6991"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "bedd14179b4cab7746c7f8a1a463a796ae0376a5",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8076 chars, names bedd14179b4c",
+  "refused": false,
+  "review": "fix-944-unlinked-keys-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agent-a723ac39848937e45",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

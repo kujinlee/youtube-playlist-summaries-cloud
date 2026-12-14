@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1740 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-14T07:44:10Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "95df02e251679178f4aa87edc4db3edb12b05004",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-fix944-r2-codex.txt",
+  "reason": "1740 chars",
+  "refused": false,
+  "review": "fix-944-unlinked-keys-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-14T07:43:10Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agent-a723ac39848937e45"
+}
