@@ -2990,7 +2990,12 @@ EXPECTED_MUTATIONS = {
     "scripts/check-page-types.py": 88,
     # ⟳ 2026-12-13, backlog #814: the explainer inventory check gets its manifest in the commit that creates it — 31
     # entries over R1-R6, the stamp, stamp_reason and main (its exit codes, --rev, the working inventory).
-    "scripts/check-explainer-inventory.py": 31,
+    # ⟳ 2026-12-14 r1 fold: 38 (31 + 7; one re-targeted). ADDED: a subdirectory name a member again, and a listed one
+    # judged as gone (R1-CX-M1); no page and an empty inventory judged instead of CANNOT RUN (R1-CX-H1); --stamp blind
+    # to a working fragment (R1-CX-M2); --stamp writing as it goes, and its refusal naming no page (R1-CL-L3).
+    # RE-TARGETED: the case-sensitive TITLE_END regex is gone, so its entry restores the text search (R1-CL-L2); the
+    # stamp no longer gathers HEAD, so 'reads the committed inventory' now reads it with `git show`.
+    "scripts/check-explainer-inventory.py": 38,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

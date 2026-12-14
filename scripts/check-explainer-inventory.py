@@ -3,7 +3,7 @@
 
     python3 scripts/check-explainer-inventory.py               # judge HEAD's pages against the inventory
     python3 scripts/check-explainer-inventory.py --stamp       # write the mark (and banner) the inventory owes
-    python3 scripts/check-explainer-inventory.py --self-test   # 35 cases
+    python3 scripts/check-explainer-inventory.py --self-test   # 43 cases
 
 Backlog #814. A composed page under `docs/explainers/` is rebuilt from the fragment beside it; a page with NO
 fragment can only be hand-edited, and a fragment with NO page is an input nothing composes. Counted again at
@@ -23,15 +23,18 @@ THE RULES, each a FAIL line naming the file:
   R6  over EVERY tracked page: a page declaring the mark shows the banner, and a banner never shows without the mark.
 
 THE POPULATION is read from git at `--rev` (HEAD) by check-page-types' own readers (`snapshot`, `fragment_texts`), never
-re-derived: a page is a tracked regular `*.html` under docs/explainers/ that is not `*.fragment.html`; the node slugs
+re-derived: a page is a tracked regular `*.html` DIRECTLY under docs/explainers/ (the spec's command has no `-r`) that
+is not `*.fragment.html`; the node slugs
 are read from the WORKING features.md by gen-goals-page's tree reader, as check-page-types reads them.
 
-`--stamp` writes, into the WORKING tree, the mark each `historical` member of the WORKING inventory lacks (after its first `</title>`) and, on a
+`--stamp` writes, into the WORKING tree, the mark each `historical` member of the WORKING inventory lacks (after its first `</title>` tag) and, on a
 page, the banner (`page_markup.with_historical_banner`: after `<body>`, else after the first `</style>`). A page is
 stamped because no composer rebuilds it; that is the least invasive edit that makes the page say what it is. The reason
-written is `stamp_reason(name)`. Already-stamped files are left byte for byte.
+written is `stamp_reason(name)`. Already-stamped files are left byte for byte. It reads membership from the WORKING tree
+(it is what it writes; `--rev` is not read), and computes every stamp before it writes one.
 
-Exit: 0 clean, 1 a FAIL line, 2 CANNOT RUN (a file git cannot read, no inventory at `--rev`, no node tree).
+Exit: 0 clean, 1 a FAIL line, 2 CANNOT RUN (a file git cannot read, no inventory at `--rev`, an inventory listing no
+name, no page directly under docs/explainers/, no node tree).
 BOUNDS: it judges what HEAD tracks, not the working tree — an unstaged stamp is not seen until it is committed. It does
 not judge whether a page marked historical IS stale, nor that a `node:` owner is the right one: those are decisions,
 recorded in the inventory, that this only holds to their shape.
@@ -56,7 +59,6 @@ INVENTORY_REL = "scripts/explainer-inventory.txt"
 PAGES_REL = "docs/explainers/"
 FRAGMENT_SUFFIX = ".fragment.html"
 HISTORICAL, NODE = "historical", "node:"
-TITLE_END = re.compile(r"</title\s*>", re.IGNORECASE)
 DATED = re.compile(r"^(\d{4}-\d{2}-\d{2})-")
 
 
@@ -77,7 +79,9 @@ CannotRun = _page_types().CannotRun
 def population(pages: "dict[str, str]", fragments: "dict[str, str]") -> "dict[str, str]":
     """PURE. {member name: 'page' | 'fragment'}. `pages` is {page name: text}; `fragments` is `fragment_texts`'s
     {the page name it belongs to: text}. A page with no fragment is a member by its own name; a fragment with no page
-    is a member by its file name (`x.html` -> `x.fragment.html`)."""
+    is a member by its file name (`x.html` -> `x.fragment.html`). Only names DIRECTLY under docs/explainers/ count:
+    the backlog #384 §1 command lists that directory without `-r`, so a name with a `/` is outside the population."""
+    pages, fragments = ({name for name in names if "/" not in name} for names in (pages, fragments))
     out = {name: "page" for name in pages if name not in fragments}
     out.update({name[:-len(".html")] + FRAGMENT_SUFFIX: "fragment" for name in fragments if name not in pages})
     return out
@@ -120,7 +124,9 @@ def evaluate(pages: "dict[str, str]", fragments: "dict[str, str]", inventory: st
                         f"`{name}\\t{NODE}<slug>`")
     for name, (n, mark) in sorted(entries.items()):
         if name not in members:
-            why = ("has a fragment now — it is composed, so its line goes" if name in pages else
+            why = ("is in a subdirectory, outside the population (docs/explainers/ only, backlog #384 §1) — remove "
+                   "its line" if "/" in name else
+                   "has a fragment now — it is composed, so its line goes" if name in pages else
                    "has a page now — remove its line" if name in texts else "is no longer tracked — remove its line")
             problems.append(f"{INVENTORY_REL}:{n}: {name} {why}")
             continue
@@ -159,14 +165,17 @@ def stamp_reason(name: str) -> str:
 
 
 def stamped(text: str, reason: str, is_page: bool) -> str:
-    """PURE. `text` with the historical mark after its first `</title>` (when it declares none) and, for a page, the
-    banner. Idempotent. RAISES ValueError when there is no `</title>`, or the banner has nowhere to go."""
+    """PURE. `text` with the historical mark after its first `</title>` end TAG (when it declares none) and, for a page,
+    the banner. The end tag is read as html.parser reads it (`page_markup._events`), the reading `historical` uses, so
+    a `</title>` in a comment or a script is not one and a second stamp finds the first mark. Idempotent. RAISES
+    ValueError when there is no `</title>` tag, or the banner has nowhere to go."""
     if page_markup.historical(text) is None:
-        end = TITLE_END.search(text)
-        if end is None:
+        at = next((text.index(">", pos) + 1 for kind, pos, tag, _attrs, _raw in page_markup._events(text)
+                   if kind == "end" and tag == "title"), None)
+        if at is None:
             raise ValueError("no </title> to put the historical mark after")
         meta = f'<meta name="{page_markup.HISTORICAL_META}" content="{page_markup.escape(reason)}">'
-        text = text[:end.end()] + meta + text[end.end():]
+        text = text[:at] + meta + text[at:]
     return page_markup.with_historical_banner(text) if is_page else text
 
 
@@ -187,27 +196,45 @@ def gather(repo: pathlib.Path, rev: str) -> "tuple[dict[str, str], dict[str, str
     return pages, fragments, inventory, nodes
 
 
-def stamp(repo: pathlib.Path, rev: str) -> "list[str]":
+def working_population(repo: pathlib.Path) -> "dict[str, str]":
+    """IO. `population` over the WORKING tree's regular files directly under docs/explainers/, read by the same suffix
+    rules as check-page-types' readers. --stamp writes the working tree, so it decides membership there: a fragment
+    added but not committed makes its page no member. RAISES CannotRun when the directory cannot be listed."""
+    try:
+        names = [p.name for p in (repo / PAGES_REL).iterdir() if p.is_file() and not p.is_symlink()]
+    except OSError as exc:
+        raise CannotRun(f"the working {PAGES_REL} was not listed ({type(exc).__name__})") from None
+    pages = {n for n in names if n.lower().endswith(".html") and not n.lower().endswith(FRAGMENT_SUFFIX)}
+    fragments = {n[:-len(FRAGMENT_SUFFIX)] + n[-len(".html"):] for n in names if n.lower().endswith(FRAGMENT_SUFFIX)}
+    return population(dict.fromkeys(pages, ""), dict.fromkeys(fragments, ""))
+
+
+def stamp(repo: pathlib.Path) -> "list[str]":
     """IO. Stamp, in the working tree, every `historical` member the WORKING inventory lists (so a line can be stamped
-    before it is committed). Returns the names written. A file whose stamp would change nothing is not written."""
-    pages, fragments, _committed, _nodes = gather(repo, rev)
+    before it is committed), membership read from the WORKING tree (`working_population`). Every stamp is computed
+    before ANY file is written, so a page that cannot be stamped stops the run with nothing written, and is named.
+    Returns the names written. A file whose stamp would change nothing is not written."""
+    members = working_population(repo)
     try:
         inventory = (repo / INVENTORY_REL).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise CannotRun(f"the working {INVENTORY_REL} was not read ({type(exc).__name__})") from None
-    members = population(pages, fragments)
     entries, _ = parse_inventory(inventory)
-    written = []
+    due = []
     for name, (_n, mark) in sorted(entries.items()):
         if mark != HISTORICAL or name not in members:
             continue
         path = repo / PAGES_REL / name
-        before = path.read_text(encoding="utf-8")
-        after = stamped(before, stamp_reason(name), members[name] == "page")
+        try:
+            before = path.read_text(encoding="utf-8")
+            after = stamped(before, stamp_reason(name), members[name] == "page")
+        except (OSError, ValueError) as exc:
+            raise CannotRun(f"{PAGES_REL}{name}: {exc} — nothing was written") from None
         if after != before:
-            path.write_text(after, encoding="utf-8")
-            written.append(name)
-    return written
+            due.append((name, path, after))
+    for _name, path, after in due:
+        path.write_text(after, encoding="utf-8")
+    return [name for name, _path, _after in due]
 
 
 def main(argv: "list[str] | None" = None, root: pathlib.Path = ROOT) -> int:
@@ -220,7 +247,7 @@ def main(argv: "list[str] | None" = None, root: pathlib.Path = ROOT) -> int:
         return self_test()
     try:
         if a.stamp:
-            names = stamp(root, a.rev)
+            names = stamp(root)
             for name in names:
                 print(f"stamped {PAGES_REL}{name}")
             print(f"explainer inventory: stamped {len(names)} file(s); commit them, then run the check")
@@ -228,6 +255,10 @@ def main(argv: "list[str] | None" = None, root: pathlib.Path = ROOT) -> int:
         pages, fragments, inventory, nodes = gather(root, a.rev)
         if inventory is None:
             raise CannotRun(f"{a.rev} tracks no {INVENTORY_REL}, so no orphan can be judged")
+        if not any("/" not in name for name in pages):
+            raise CannotRun(f"{a.rev} tracks no page directly under {PAGES_REL}: the population is lost, not empty")
+        if parse_inventory(inventory) == ({}, []):
+            raise CannotRun(f"{INVENTORY_REL} at {a.rev} lists no name: an emptied inventory is not a clean one")
         found = evaluate(pages, fragments, inventory, nodes)
     except CannotRun as exc:
         print(f"CANNOT RUN: {exc} — treat this as NOT RUN", file=sys.stderr)
@@ -304,15 +335,19 @@ def _cases(shelf: pathlib.Path) -> int:
          "composed page in neither", population(PAGES, FRAGS),
          {"2026-08-17-brief-old.html": "page", "owned.html": "page", "2026-10-15-brief-lone.fragment.html": "fragment"})
     case("I.1b: population — a second world: every page composed and no fragment alone gives no member; a page "
-         "alone and a fragment alone in a subdirectory are both members by their own names",
+         "alone and a fragment alone in a subdirectory are NOT members (backlog #384 §1 lists docs/explainers/ "
+         "only, without -r), while the same two names at the top are",
          [population({"a.html": page()}, {"a.html": "<p>a</p>"}),
-          population({"sub/p.html": page()}, {"sub/q.html": FRAG})],
-         [{}, {"sub/p.html": "page", "sub/q.fragment.html": "fragment"}])
+          population({"sub/p.html": page()}, {"sub/q.html": FRAG}),
+          population({"p.html": page()}, {"q.html": FRAG})],
+         [{}, {}, {"p.html": "page", "q.fragment.html": "fragment"}])
     case("I.2: the clean world has no problem", ev(), [])
     case("I.3 (R1): an orphan page no line lists is named, with the line to add",
-         ev(pages={**PAGES, "sub/new.html": page()}),
-         [f"docs/explainers/sub/new.html is a page with no fragment and is not in {INVENTORY_REL}: add "
-          "`sub/new.html\\thistorical` or `sub/new.html\\tnode:<slug>`"])
+         ev(pages={**PAGES, "new.html": page()}),
+         [f"docs/explainers/new.html is a page with no fragment and is not in {INVENTORY_REL}: add "
+          "`new.html\\thistorical` or `new.html\\tnode:<slug>`"])
+    case("I.3b (R1): a page with no fragment in a SUBDIRECTORY is no orphan — no line is asked for it",
+         ev(pages={**PAGES, "sub/new.html": page()}), [])
     _r4 = ev(frags={**FRAGS, "x2.html": FRAG})
     case("I.4 (R1): an orphan fragment no line lists is named by its FILE name",
          (len(_r4), "x2.fragment.html is a fragment with no page" in _r4[0]), (1, True))
@@ -322,6 +357,10 @@ def _cases(shelf: pathlib.Path) -> int:
     _r6 = ev(inv=INV + "gone.html\thistorical\n")
     case("I.6 (R2): a listed name no longer tracked is named with its line number",
          _r6, [f"{INVENTORY_REL}:6: gone.html is no longer tracked — remove its line"])
+    case("I.6c (R2): a listed name in a subdirectory is outside the population, and is told so",
+         ev(pages={**PAGES, "sub/x.html": page()}, inv=INV + "sub/x.html\thistorical\n"),
+         [f"{INVENTORY_REL}:6: sub/x.html is in a subdirectory, outside the population (docs/explainers/ only, "
+          "backlog #384 §1) — remove its line"])
     _r6b = ev(pages={**PAGES, "2026-10-15-brief-lone.html": page()},
               inv=INV + "2026-10-15-brief-lone.html\thistorical\n")
     case("I.6b (R2): a listed fragment whose page now exists is no member — its line goes",
@@ -402,6 +441,18 @@ def _cases(shelf: pathlib.Path) -> int:
          (stamp_reason("2026-11-30-topic-z.html"), stamp_reason("legacy.html")),
          ("written 2026-11-30 and kept as it was then", "kept as it was when it was retired"))
 
+    def _s7() -> list:
+        out = []
+        for decoy in ("<!-- draft: <title>old</title> -->", "<script>var s = '</title>';</script>"):
+            text = f"<!doctype html><html><head>{decoy}<title>t</title></head><body><p>b</p></body></html>"
+            for _ in range(3):
+                text = stamped(text, "z", True)
+            out.append((page_markup.historical(text), text.count('name="historical"'), banners(text),
+                        text.index('name="historical"') > text.index("<title>t</title>")))
+        return out
+    case("S.7: a </title> inside a comment or a script before the real title is no title — three stamps write ONE "
+         "mark, after the real </title>, and one banner", _s7, [("z", 1, 1, True)] * 2)
+
     # End to end, through `main`, over a git repository built per case
     TREE = "# F\n## PRODUCT\n### alpha\nfor: A.\n### beta\nfor: B.\n"
 
@@ -436,7 +487,7 @@ def _cases(shelf: pathlib.Path) -> int:
          (1, "FAIL: docs/explainers/new.html is a pa"))
     _rc3, _o3, _e3 = run([], repo("noinv", {k: v for k, v in WORLD.items() if k != INVENTORY_REL}))
     case("M.3: no inventory at the revision is CANNOT RUN, exit 2, nothing judged",
-         (_rc3, _o3, "CANNOT RUN" in _e3 and INVENTORY_REL in _e3), (2, "", True))
+         (_rc3, _o3, f"tracks no {INVENTORY_REL}" in _e3), (2, "", True))
     _r4 = repo("notree", WORLD)
     (_r4 / "docs/features.md").write_text("no nodes here\n", encoding="utf-8")
     case("M.4: a features.md declaring no node is CANNOT RUN, exit 2, saying the node tree was not read",
@@ -471,6 +522,33 @@ def _cases(shelf: pathlib.Path) -> int:
     _rc8, _, _e8 = run([], pathlib.Path(tempfile.mkdtemp(prefix="norepo-", dir=shelf)))
     case("M.8: main over a fresh directory that is no git repository is CANNOT RUN, exit 2",
          (_rc8, "CANNOT RUN" in _e8), (2, True))
+
+    _r9 = repo("nopages", {"docs/features.md": TREE, INVENTORY_REL: INV, "docs/other/x.html": page()})
+    _rc9, _o9, _e9 = run([], _r9)
+    case("M.9: a revision that tracks no page under docs/explainers/ is CANNOT RUN, exit 2 — a lost population is "
+         "no clean one", (_rc9, _o9, "CANNOT RUN" in _e9 and "no page" in _e9), (2, "", True))
+    _rc9b, _o9b, _e9b = run([], repo("bothempty", {"docs/features.md": TREE, INVENTORY_REL: "# empty\n",
+                                                   "docs/other/x.html": page()}))
+    case("M.9b: no page AND an empty inventory (round 1's exit-0 shape) is CANNOT RUN, exit 2, never 0 problems",
+         (_rc9b, _o9b, "CANNOT RUN" in _e9b), (2, "", True))
+    _r10 = repo("emptyinv", {**WORLD, INVENTORY_REL: "# nothing listed\n\n"})
+    _rc10, _o10, _e10 = run([], _r10)
+    case("M.10: an inventory that lists no name is CANNOT RUN, exit 2 — an emptied inventory is no clean one",
+         (_rc10, _o10, "CANNOT RUN" in _e10 and "lists no name" in _e10), (2, "", True))
+    _r11 = repo("wtfrag", {**WORLD, PAGES_REL + "2026-08-17-brief-old.html": page("old")})
+    (_r11 / PAGES_REL / "2026-08-17-brief-old.fragment.html").write_text("<title>o</title><p>o</p>", encoding="utf-8")
+    _rc11, _o11, _ = run(["--stamp"], _r11)
+    case("M.11: --stamp takes membership from the WORKING tree — a page whose fragment exists only there is no "
+         "member, and is not stamped",
+         (_rc11, _o11.count("stamped docs/explainers/2026-08-17-brief-old"),
+          (_r11 / PAGES_REL / "2026-08-17-brief-old.html").read_text(encoding="utf-8") == page("old")), (0, 0, True))
+    _r12 = repo("notitle", {**WORLD, PAGES_REL + "2026-08-17-brief-old.html": page("old"),
+                            PAGES_REL + "zz-late.html": "<p>no title</p>",
+                            INVENTORY_REL: INV + "zz-late.html\thistorical\n"})
+    _rc12, _o12, _e12 = run(["--stamp"], _r12)
+    case("M.12: a member with no </title> stops --stamp BEFORE any page is written, and the error names that page",
+         (_rc12, (_r12 / PAGES_REL / "2026-08-17-brief-old.html").read_text(encoding="utf-8") == page("old"),
+          "docs/explainers/zz-late.html" in _e12, "CANNOT RUN" in _e12), (2, True, True, True))
 
     print(f"{ran - failures}/{ran} passed")
     return 1 if failures else 0

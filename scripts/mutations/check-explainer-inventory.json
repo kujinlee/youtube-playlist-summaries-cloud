@@ -191,7 +191,7 @@
   "file": "scripts/check-explainer-inventory.py",
   "edits": [
    [
-    "        text = text[:end.end()] + meta + text[end.end():]",
+    "        text = text[:at] + meta + text[at:]",
     "        pass"
    ]
   ],
@@ -220,22 +220,22 @@
   "expect": "S.3: a stamped fragment holds the mark, escaped, and no banner"
  },
  {
-  "name": "the stamp's title search is case-sensitive",
+  "name": "the stamp finds </title> as TEXT again, so a decoy in a comment takes the mark (R1-CL-L2)",
   "file": "scripts/check-explainer-inventory.py",
   "edits": [
    [
-    "TITLE_END = re.compile(r\"</title\\s*>\", re.IGNORECASE)",
-    "TITLE_END = re.compile(r\"</title\\s*>\")"
+    "        at = next((text.index(\">\", pos) + 1 for kind, pos, tag, _attrs, _raw in page_markup._events(text)\n                   if kind == \"end\" and tag == \"title\"), None)",
+    "        at = (lambda m: m and m.end())(re.search(r\"</title\\s*>\", text, re.IGNORECASE))"
    ]
   ],
-  "expect": "S.4: a page with no <body> gets its banner after the first </style>; the mark goes after a </TITLE >"
+  "expect": "S.7: a </title> inside a comment or a script before the real title is no title — three stamps write ONE mark, after the real </title>, and one banner"
  },
  {
   "name": "no </title>: the mark is put at the start instead of refused",
   "file": "scripts/check-explainer-inventory.py",
   "edits": [
    [
-    "        if end is None:\n            raise ValueError",
+    "        if at is None:\n            raise ValueError",
     "        if False:\n            raise ValueError"
    ]
   ],
@@ -301,8 +301,8 @@
   "file": "scripts/check-explainer-inventory.py",
   "edits": [
    [
-    "            path.write_text(after, encoding=\"utf-8\")\n",
-    "            pass\n"
+    "    for _name, path, after in due:\n        path.write_text(after, encoding=\"utf-8\")\n",
+    "    for _name, path, after in due:\n        pass\n"
    ]
   ],
   "expect": "M.5: --stamp writes the two historical members and leaves the owned page alone; the check then passes"
@@ -335,9 +335,86 @@
   "edits": [
    [
     "        inventory = (repo / INVENTORY_REL).read_text(encoding=\"utf-8\")\n",
-    "        inventory = _committed or \"\"\n"
+    "        inventory = subprocess.run([\"git\", \"-C\", str(repo), \"show\", f\"HEAD:{INVENTORY_REL}\"], capture_output=True,\n                                   text=True).stdout\n"
    ]
   ],
   "expect": "M.7: --stamp reads the WORKING inventory — a line not yet committed is stamped"
+ },
+ {
+  "name": "a page or fragment in a subdirectory is a member again (R1-CX-M1)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    pages, fragments = ({name for name in names if \"/\" not in name} for names in (pages, fragments))",
+    "    pages, fragments = ({name for name in names} for names in (pages, fragments))"
+   ]
+  ],
+  "expect": "I.1b: population — a second world: every page composed and no fragment alone gives no member; a page alone and a fragment alone in a subdirectory are NOT members (backlog #384 §1 lists docs/explainers/ only, without -r), while the same two names at the top are"
+ },
+ {
+  "name": "a listed subdirectory name is judged as a member gone, not as outside the population (R1-CX-M1)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "\"its line\" if \"/\" in name else",
+    "\"its line\" if False else"
+   ]
+  ],
+  "expect": "I.6c (R2): a listed name in a subdirectory is outside the population, and is told so"
+ },
+ {
+  "name": "no page under docs/explainers/ is judged instead of CANNOT RUN (R1-CX-H1)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if not any(\"/\" not in name for name in pages):",
+    "        if False:"
+   ]
+  ],
+  "expect": "M.9: a revision that tracks no page under docs/explainers/ is CANNOT RUN, exit 2 — a lost population is no clean one"
+ },
+ {
+  "name": "an inventory listing no name is judged instead of CANNOT RUN (R1-CX-H1)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if parse_inventory(inventory) == ({}, []):",
+    "        if False:"
+   ]
+  ],
+  "expect": "M.10: an inventory that lists no name is CANNOT RUN, exit 2 — an emptied inventory is no clean one"
+ },
+ {
+  "name": "--stamp reads no working fragment, so a page that gained one is still stamped (R1-CX-M2)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    fragments = {n[:-len(FRAGMENT_SUFFIX)] + n[-len(\".html\"):] for n in names if n.lower().endswith(FRAGMENT_SUFFIX)}",
+    "    fragments = set()"
+   ]
+  ],
+  "expect": "M.11: --stamp takes membership from the WORKING tree — a page whose fragment exists only there is no member, and is not stamped"
+ },
+ {
+  "name": "--stamp writes each page as it goes, so a later refusal leaves earlier pages written (R1-CL-L3)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "            due.append((name, path, after))",
+    "            path.write_text(after, encoding=\"utf-8\")\n            due.append((name, path, after))"
+   ]
+  ],
+  "expect": "M.12: a member with no </title> stops --stamp BEFORE any page is written, and the error names that page"
+ },
+ {
+  "name": "--stamp's refusal does not name the page (R1-CL-L3)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "raise CannotRun(f\"{PAGES_REL}{name}: {exc} — nothing was written\")",
+    "raise CannotRun(f\"{exc} — nothing was written\")"
+   ]
+  ],
+  "expect": "M.12: a member with no </title> stops --stamp BEFORE any page is written, and the error names that page"
  }
 ]
