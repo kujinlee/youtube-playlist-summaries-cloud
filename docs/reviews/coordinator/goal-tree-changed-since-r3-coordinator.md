@@ -41,3 +41,13 @@ Claude: CONVERGED, with 1 Low, at head 3ec91f586. Both self-tests pass (goal-tre
   change, so the stale-page window is short.
 
 Round 3 made no code change, so the tree it reviewed is the tree that merges.
+
+**Thrashing answered — a false positive, not thrashing.** After this round, `check-review-decision.py` returned
+ARCHITECTURE_REVIEW, because `since-route` carried fix-induced findings in r2 and r3. The narrow review
+`architecture-review-2026-12-14-since-route.md` found two unrelated chains that only share the label:
+- R2-CX-M2 came from the r1 fold's answer validator.
+- R3-CL-L1 came from the r2 fold's request admission.
+
+Neither finding re-opened an earlier fix, no line was written twice, and severity fell every round (High, Medium,
+Low). No code change was made in this PR. The two classes are filed: backlog #962 (one hostile-answer corpus for both
+validators) and backlog #963 (one ordered refusal table, including this round's declined Low).
