@@ -1,0 +1,13 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+**BLOCKER — The 96-shard matrix makes the required CI capacity self-test fail.** [.github/workflows/ci.yml:1630](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-747-sweep-reprice/.github/workflows/ci.yml:1630) changes the count to 96, but [ci-capacity.json:4](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-747-sweep-reprice/scripts/ci-capacity.json:4) still records 81 heavy jobs per run, and [ci-capacity.py:3922](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-747-sweep-reprice/scripts/ci-capacity.py:3922) and adjacent cases expect 81. The workflow runs that self-test in `verify`. It reports **893/899 passed**: the actual count is 97, and six cases fail. Consequently this PR’s required CI cannot pass, and backlog row 961’s “FIXED” status is premature.
+
+The other checks did not reveal another finding:
+
+- Halving is correct: [check-plan-code.py:428](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-747-sweep-reprice/scripts/check-plan-code.py:428) runs the suite for every seed, including after a kill; seeded mutants do not use early stopping. Controls likewise run under each seed.
+- Recomputed per-seed medians are **26.706 s** for batch-ci, **12.912 s** for goal-tree, and **1.386 s** for agent-watchdog, consistent with the new prices. The other identifiable targets have medians of **10.321 s** for ask_answerer and **0.608 s** for backfill-work-lines, respectively 1.06× and 1.17× their old prices. Three truncated progress labels could not be uniquely attributed from the current manifest; no additional target was identified above 1.3×.
+- `--fit` passes: 7% schedule and 8% other-event headroom. `check-sweep-growth.py --base origin/master` passes: 8,638.6 s growth covered by 8,639 s. The completion job uses the matrix aggregate, and the record reader derives the shard count from records; no fixed-80 enumeration was found there.
+- The cost JSON is valid; outside the three rows and their source notes, content is preserved apart from necessary comma changes. The new notes match the `hand-timed:<target>@` parser format. Row 961 has the expected columns, area and kind marker.
+- Self-tests passed for sweep-costs, check-sweep-growth, ci-durations, check-main-drivable, check-merge-ready and sweep-red-alert. The check-plan-code self-test reported **655/658**; its three failures concern missing local `node_modules`, so that run does not fully validate the harness.
+
+VERDICT: NOT CONVERGED
