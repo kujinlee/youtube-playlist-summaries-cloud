@@ -7,7 +7,9 @@
 named below; review round 1 (both halves NOT CONVERGED) folded at `adbac7b58`; rounds 2 and 3 thrashed, and the
 Phase 6 review `docs/reviews/coordinator/architecture-review-2026-12-13-backlog-status-migration.md` (design (c),
 "a pending set that only shrinks") is folded here; redesign round 1 (both halves NOT CONVERGED, 26 findings,
-`docs/reviews/coordinator/plan-471-status-redesign-r1-coordinator.md`) is folded on top of it. **One owner gate:**
+`docs/reviews/coordinator/plan-471-status-redesign-r1-coordinator.md`) is folded on top of it; redesign round 2
+(Codex half, 7 findings, all caused by the round-1 fold, `docs/reviews/coordinator/plan-471-status-redesign-r2-coordinator.md`)
+is folded on top of that. **One owner gate:**
 S2's merge is a HOLD until the owner confirms Open question 5 (design (c) departs from three sentences of the
 approved spec, so it is a goal change, not a mechanical choice). After that the owner answers AFTER S2 lands, row
 by row, and S3 waits on the pending set being empty. *History, so a grep for it finds this line and nothing
@@ -146,7 +148,7 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
 | `check-docs` : `backlog_marker_errors`, `check_backlog_closed_markers` | ✅ in Status with a bare severity leading the Item | inverted: a ✅ leading an Item cell is the error, except on a pending row | Task 5 (S2); the exemption deleted in Task 7 |
 | `check-docs` : `backlog_shape_errors` | row shape only | unchanged; listed because it walks the same rows | — |
 | `gen-features-page` (`closed`, `sev`, `was` at its row readers) | via `parse` | `was` exists only on a pending row; reads `sev`, and `closed` for openness during the window (a pending closed row has `state` `None`; R1-CL-M5) | Task 5 (S2); the open-gap count moves to `state != "done"` in Task 7 |
-| `gen-goals-page`, `check-features`, `check-page-types`, `regen-pages`, `brief-compose`, `check-publishability`, `check-shipping-sets`, `check-reference-namespace`, `check-review-recorded`, `check-goal-status`, `ci-capacity` | via `parse` (or a fixture row passed to it) | inherit; their fixtures gain a facet word; no suite binds anything (Decision 11: a fixture line is never byte-identical to a real pending line) | Task 5 (S2) |
+| `gen-goals-page`, `check-features`, `check-page-types`, `regen-pages`, `brief-compose`, `check-publishability`, `check-shipping-sets`, `check-reference-namespace`, `check-review-recorded`, `check-goal-status`, `ci-capacity` | via `parse` (or a fixture row passed to it) | inherit; their fixtures gain a facet word; no suite binds anything (Decision 11: a fixture line that copies a real pending line is refused by `fixture_collisions` on every `--check`) | Task 5 (S2) |
 | `batch-ci` | merges backlog row LINES as text | INFERRED agnostic; Task 5 Step 1's strict red run confirms or refutes | Task 5 (S2) |
 | `backlog_status` : `PENDING`, `is_pending`, `--check`, `--verify` | — (new) | the pending set, its gate and the migration PR's count pin (Decisions 8–10) | Task 3 (S2); deleted in Task 7 |
 | CI declarations: `docs/marketplace/components.json`, `docs/marketplace/shipping-sets.json`, `check-explain-wave1.TARGETS` (`closure-generator`, `closure-runner`), `check-fixture-variation`'s per-script key sets and its population pin | the files and parameters this plan adds, imports or deletes | updated in the task that adds, imports or deletes them (`check-explain-wave1.TARGETS` in Task 3, where `gen-backlog-page` first imports `backlog_status`) | Tasks 1, 3, 4, 5, 7 |
@@ -223,8 +225,9 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
      real-file `--migrate --write` that creates the record; Task 6 then refuses a non-pending first token outside
      the four.
    - **A row filed after the migration.** Its filer writes its facet word, and the strict parser in that PR's CI
-     refuses it until they do; the pending set cannot grow (Decision 10, clause 4), and `--migrate` refuses to add
-     to a record its base already holds (Task 3, R1-CX-9), so no new row is ever the migration's. A row that reaches
+     refuses it until they do; the pending set cannot grow (Decision 10, clause 4), and `--migrate` refuses to run
+     once the migration has LANDED — judged against the fixed ref `LANDING_REF = "origin/master"`, whatever
+     `--base` the caller gives (Task 3, R1-CX-9, R2-CX-3) — so no new row is ever the migration's. A row that reaches
      S2 from master BEFORE S2 merges is classified by re-running `--migrate --write --base origin/master` (Task 6
      Step 5): a clean row gets its word, any other row joins the set. Who may write `needs-you` on a new row is Open
      question 6.
@@ -261,7 +264,11 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
    file (measured above; R1-CX-4), so moving a row to another section or renaming a heading changes no key.
    `row_lines` refuses a repeated number while building its index. A **pin** is `row_pin` of the row's line
    (Task 2). An **ask path** is repo-relative POSIX (`docs/asks/x.md`), normalised from whatever was typed, in
-   every flag and clause that takes one (R1-CL-L2). `load_record(path)` loads it with an `object_pairs_hook` that
+   every flag and clause that takes one (R1-CL-L2). **Inside the record every ask path is already canonical**
+   (R2-CX-5): `load_record` refuses any key of `asks` and any value of `decided` that does not equal its own
+   `norm_ask_path`, naming it. So two spellings of one ask (`./docs/asks/x.md` and `docs/asks/x.md`) can never both
+   be keys — the non-canonical one is refused before any map is built — and the record's ask order is the order on
+   disk, never one rebuilt by normalising. `load_record(path)` loads it with an `object_pairs_hook` that
    RAISES on a repeated key at any depth (Python's `json` keeps the last one in silence; case 3.15), which also
    refuses a row listed twice in `pending`.
    - **Where it is read from** (R1-CL-L7): `RECORD_PATH = pathlib.Path(__file__).resolve().parent /
@@ -297,28 +304,45 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
     4. **Only shrinks, PR-only.** Every head `pending` key is a base `pending` key with the SAME pin.
     5. **Every departure is its answer applied, PR-only.** For each key in base `pending` and not in head `pending`:
        either the row is absent from the head file (deleted, and named so), or ALL of these hold — (a) head
-       `decided[key]` is a path, and that path is the newest ask in `record["asks"]` insertion order whose map lists
-       the key; (b) `asks[path][key]` equals the base `pending` pin, and the base file's line has that pin; (c) the
+       `decided[key]` is a path, and that path is the newest ask whose map lists the key, newest by the ORDER of
+       base `record["asks"]` followed by the asks the head appends after them (clause 6) — never by the head's own
+       order, so a head that reorders its asks cannot promote an older answer (R2-CX-2); (b) `asks[path][key]` equals the base `pending` pin, and the base file's line has that pin; (c) the
        head line equals `migrate_line(base_line, read_answers(head ask text)[key], answered=True)` byte for byte.
        So the departing word is exactly the answer, written onto exactly the pinned bytes, and nothing else on the
        line changed. A departure whose head line differs gets *"backlog #N left `pending` but its line is not its
        answer applied to its pinned line"*.
-    6. **History is carried, PR-only.** Every base `decided` entry and every base `asks` entry is in the head record
-       unchanged, and the keys head `decided` adds are exactly the departed, non-deleted keys of clause 5.
+    6. **History is carried, in ORDER, PR-only** (R2-CX-2). Clause 5's "newest ask" is decided by the order of
+       `record["asks"]`, and Python's `dict` equality ignores insertion order (`{A: …, B: …} == {B: …, A: …}`), so
+       the comparison is of SEQUENCES, never mappings: `list(head["asks"].items())[:n] == list(base["asks"].items())`
+       where `n = len(base["asks"])` — the head's asks begin with the base's asks, the same paths with the same
+       `{row key: pin}` maps, in the same order, and any further asks come after them (only appends). A head that
+       reorders, drops or edits a base ask gets *"the record's asks were reordered or rewritten: an ask is only ever
+       appended"*. Every base `decided` entry is in head `decided` unchanged, and the keys head `decided` adds are
+       exactly the departed, non-deleted keys of clause 5. `--ask --write` refuses a path already in
+       `record["asks"]`, so the CLI itself only appends.
     A base with no record makes 4–6 not apply, and the step says so in words (`first record — the shrink rule does
     not apply`); a base that HAS a record while the head has none is a failure; a base that cannot be read is a
     failure, never a pass. With no record on either side (the commits of S2 before Task 5) `--check` prints `no
     migration record — the migration has not run` and exits 0. Clause 5 is the falsifier of "no default": no
     pending row can acquire a word, or any other change, without its answer on file.
-11. **No suite binds the pending set; membership is pin-matched** (R1-CL-H3). Nine pending rows are numbered 60 or
-    below (backlog #13, #17, #20, #23, #31, #39, #54, #56, #60, measured by the Phase 6 review at `1c3281e71`) — the
-    range self-test fixtures use. A fixture row numbered 13 is NOT read by today's rule under the real record,
-    because `is_pending` requires the line's pin to equal the recorded pin of real backlog #13's line, and a fixture
-    line is never byte-identical to a real 300-character row. So the binding set is defined statically by the
-    record's pins, and no suite depends on remembering a binding or on the parser refusing. A case that NEEDS
-    pending rows binds its own `{num: pin}` with `with _BS.bound_pending({...}):` (Task 3; restores the old value on
-    exit, even when the body raises). A case that reads the REAL `docs/backlog.md` uses the real record as loaded.
-    Case 6.11 is the falsifier: a fixture line numbered 13 that differs from the pinned line reads strictly.
+11. **No suite binds the pending set; membership is pin-matched, and a collision is refused by a check, not
+    assumed away** (R1-CL-H3, R2-CX-4). Nine pending rows are numbered 60 or below (backlog #13, #17, #20, #23, #31,
+    #39, #54, #56, #60, measured by the Phase 6 review at `1c3281e71`) — the range self-test fixtures use. A fixture
+    row numbered 13 is NOT read by today's rule under the real record, because `is_pending` requires the line's pin
+    to equal the recorded pin of real backlog #13's line. **That a fixture line differs from every real pending
+    line is ENFORCED, not assumed:** `fixture_collisions(text, record, sources)` (Task 3, case 3.30) runs inside
+    `--check` on every CI run and names every file under `scripts/` (the record excepted) that contains the text of
+    a pending row's line — the line itself, trailing white space stripped, or its `json.dumps` body (the form a
+    Python string literal escapes quotes and backslashes in). A suite that copied a real pending line into a
+    fixture would read it as pending today and strictly once the row is answered, so the copy is refused at the
+    commit that makes it. **BOUND, stated:** a fixture that ASSEMBLES a pending line at run time (concatenation, a
+    format string) is not seen by the scan; such a fixture reads pending until the real row is answered and then
+    strictly, which turns that answer PR's suite red — a loud failure, never a silent pass. So the binding set is
+    defined statically by the record's pins, and no suite depends on remembering a binding or on the parser
+    refusing. A case that NEEDS pending rows binds its own `{num: pin}` with `with _BS.bound_pending({...}):` (Task
+    3; restores the old value on exit, even when the body raises). A case that reads the REAL `docs/backlog.md` uses
+    the real record as loaded. Case 6.11 is the falsifier of the pin match (a fixture line numbered 13 that differs
+    from the pinned line reads strictly, an identical one reads pending), and case 3.30 of the collision refusal.
 
 ## Global constraints
 
@@ -581,7 +605,8 @@ branch adds a file under `docs/asks/`.
 **Files:**
 - Modify: `scripts/backlog_status.py`, `scripts/gen-backlog-page.py` (the pending branch, `state`/`prose`, the
   import), `scripts/mutations/backlog_status.json`, `scripts/mutations/gen-backlog-page.json`,
-  `scripts/mutations/expected_mutations.py`, `scripts/check-fixture-variation.py` (key sets),
+  `scripts/mutations/expected_mutations.py`, `scripts/check-fixture-variation.py` (key sets, among them
+  `landed_state.show`/`landed_state.base_ref` and `fixture_collisions.text`/`.record`/`.sources`),
   `scripts/check-explain-wave1.py` (`TARGETS`: the `closure-generator` and `closure-runner` expects gain
   `backlog-status`, their component counts move by one, with a ⟳ line saying why — moved here from Task 5, since
   this is the commit where `gen-backlog-page` first imports `backlog_status`), `.github/workflows/ci.yml` (three
@@ -605,7 +630,9 @@ by this commit: every commit of S2 is green.
     suite binds at its entry (Decision 11); a case that needs pending rows binds its own pins;
   - `classify_rows(text) -> list[Row]` — `parse` under `bound_pending(EVERY_ROW)`, raising if `unread` is
     non-empty. The classifier's only reader; `--owner-list` switches to it;
-  - `load_record(path) -> dict` — Decision 9, refusing a repeated key at any depth, and normalising every ask path;
+  - `load_record(path) -> dict` — Decision 9, refusing a repeated key at any depth, and refusing (never rewriting)
+    an ask path that is not canonical — a key of `asks` or a value of `decided` unequal to its own `norm_ask_path`
+    raises `ValueError` naming it (R2-CX-5). It builds no second map, so the order of `asks` is the order on disk;
   - `norm_ask_path(p) -> str` — PURE. Repo-relative POSIX: an absolute path inside the repository is made relative,
     `./` and `\` are removed, a path outside the repository raises (R1-CL-L2);
   - `answered_rows(ask_text) -> set[int]` — PURE, never raises: every number on a line matching
@@ -624,11 +651,20 @@ by this commit: every commit of S2 is green.
     (was <g>) ` → `<g> `; a decided `item` replaces the leading `✅` and any `(was …)` after it with `<glyph> ` or
     nothing; a leading `✅` with no single-glyph `(was …)` and no `item` raises). Every other byte is kept; cells
     are located with `gen-backlog-page.CELL_SPLIT` (a constant, not the parser);
-  - `migrate(text, record_or_None, base_has_record: bool) -> (text, record)` — PURE. With no record, every row is
+  - `LANDING_REF = "origin/master"` and `landed_state(show, base_ref) -> bool` — PURE given `show(ref)`, which
+    returns the record's text at `ref` or `None` when the ref has no record and raises when the ref cannot be read
+    (R2-CX-3). True when `show(LANDING_REF)` holds a record OR (`base_ref` is given and `show(base_ref)` holds one).
+    The landing question is asked of the fixed `LANDING_REF` ALWAYS, so a caller who passes an older, record-free
+    `--base` cannot make a landed migration look unlanded; `--base` can only add a reason to refuse. An unreadable
+    `LANDING_REF` raises (cannot run is a failure, never "not landed"). **BOUND, stated:** `origin/master` is the
+    local remote-tracking ref, so a clone that has not fetched since the landing reads it as unlanded; the PR gate's
+    clause 4, run in CI against the PR's real base, refuses the growth that would follow;
+  - `migrate(text, record_or_None, landed: bool) -> (text, record)` — PURE. With no record, every row is
     classified through `classify_rows`; with a record, only the rows that are not pending and whose Status cell's
     first token is not in `STATUSES` (rows that arrived by a merge of master — exactly what the strict parser
-    refuses). **With a record AND `base_has_record`** it raises `ValueError`: *"the migration has landed: a new row
-    gets its word from its filer"* (R1-CX-9) — once master holds the record, no later PR can add to `pending`. A
+    refuses). **When `landed`** (the CLI passes `landed_state(...)`) it raises `ValueError` whether or not a record
+    is on disk: *"the migration has landed: a new row gets its word from its filer"* (R1-CX-9, R2-CX-3) — once
+    master holds the record, no later run can add to `pending`. A
     classified clean row gets its word through `migrate_line(..., answered=False)`; any other classified row is left
     byte for byte and joins `pending` with its pin. A row already carrying a word and not pending is never touched.
     Returns the new text and the record with `build_commit`, `counts` (recomputed over the new text) and `pending`
@@ -639,8 +675,11 @@ by this commit: every commit of S2 is green.
     and `owner_entry(row, needs_owner)` — or, when the row has no reason today, an entry with empty `reasons`
     (listed under `pending, no reason now`). `pins` is `{key: pending[key]}`. A row with a reason that is NOT
     pending (a worded row) is never listed;
-  - `apply(text, record, ask_path, ask_text) -> (text, record, report)` — PURE. `read_answers` first (a malformed
-    section refuses the whole apply). Then, in order (R1-CX-5, R1-CL-L5):
+  - `apply(text, record, ask_path, ask_text) -> (text, record, report)` — PURE. First, `norm_ask_path(ask_path)`
+    must be a key of `record["asks"]`; otherwise the whole apply refuses with `ValueError`: *"`<path>` is not a
+    registered ask — an ask is registered by `--ask --write`, which records its rows and pins"*, and nothing is
+    rewritten or reported (R2-CX-6; never a `KeyError`). Then `read_answers` (a malformed section refuses the whole
+    apply). Then, in order (R1-CX-5, R1-CL-L5):
     1. every pending key whose row is absent from `row_lines(text)` is removed from `pending` and reported
        `deleted` (before any pin lookup, so a deletion never raises);
     2. for each answer line, skipped and reported with its reason when: the row is not pending (`not pending`);
@@ -657,12 +696,19 @@ by this commit: every commit of S2 is green.
   - `pending_errors(text, record, base_text, base_record) -> list[str]` — PURE. Decision 10's six clauses;
     `base_record` is `None` for "no record on base" (the `first record` sentence, never `[]`); a head record
     missing while the base has one is a failure; an unreadable base raises;
-  - the CLI: `--migrate [--write] [--base REF]` (with a record on disk `--base` is required, and `migrate` refuses
-    when REF holds the record; with `--write` it rewrites `docs/backlog.md` and the record, re-reads the file
+  - `fixture_collisions(text, record, sources: dict[str, str]) -> list[str]` — PURE (R2-CX-4). For each pending key,
+    its line in `text` by `row_lines`, trailing white space stripped (`L`), and `json.dumps(L)[1:-1]` (`J`); one
+    sentence per source path whose text contains `L` or `J`: *"`<path>` holds the text of pending backlog #N's
+    line: a fixture must not copy a real pending row — change any byte of it"*. `--check` calls it over every
+    `scripts/*.py` (read from the working tree), after `pending_errors`; with no record it is not run;
+  - the CLI: `--migrate [--write] [--base REF]` (with a record on disk `--base` is required; `migrate` is passed
+    `landed_state(git-show, REF)`, so it refuses when `LANDING_REF` OR REF holds the record; with `--write` it
+    rewrites `docs/backlog.md` and the record, re-reads the file
     through `parse` under the new record's pins and compares per-value counts and the pending count with what it
     computed; a mismatch restores both files and exits non-zero); `--ask --write PATH` (`ask_entries`, then
-    `ask_text` to PATH through `write_ask`, and the pins into `record["asks"][norm_ask_path(PATH)]`; refuses if an
-    ask pin differs from its `pending` pin); `--apply --ask PATH` (prints the report); `--check [--base REF]`;
+    `ask_text` to PATH through `write_ask`, and the pins APPENDED as the last entry of
+    `record["asks"]` under `norm_ask_path(PATH)`; refuses if that path is already a key, or if an ask pin differs
+    from its `pending` pin); `--apply --ask PATH` (prints the report); `--check [--base REF]`;
     `--verify --base REF`; `--probe-identity` (prints whether `sys.modules["backlog_status"]` is this module and
     whether `gen-backlog-page._BS` is it, for case 3.22; deleted in Task 7).
 - Produces in `gen-backlog-page.py`:
@@ -690,7 +736,7 @@ by this commit: every commit of S2 is green.
 | 3.13 | `the pending set only loses rows, and only to an answer or a deletion` | base pending {2, 3}: head {2} with 3 decided by its answer; head {2} with 3 neither decided nor deleted; head {2, 3, 4}; head {2, 3} with 2's pin changed in the record; base record absent; head record absent with base present; base unreadable | `[]`; names 3; names 4; names 2; the `first record` sentence, not `[]`; names the missing record; raises |
 | 3.14 | `a decided row names an ask that answers it` | `decided` names an ask that is missing; an ask present without the row's line; an ask with the line whose `record["asks"]` entry does not list the row; with both | names the ask; names the row; names the row; `[]` |
 | 3.15 | `a record with a repeated key is refused` | a record text with `"pending"` twice; one with a row key twice inside `pending`; one with a row key twice inside `asks` | `ValueError` each |
-| 3.16 | `a re-run classifies only what the parser refuses, and never after landing` | a record present, base without it: a new clean row; a new unsettled row; an existing worded row whose prose would now read differently; then the same with `base_has_record` true | the clean row gains its word; the unsettled row joins `pending`; the worded row is untouched; then `ValueError` with the words `the migration has landed` and nothing written |
+| 3.16 | `a re-run classifies only what the parser refuses, and never after landing` | a record present, `landed` false: a new clean row; a new unsettled row; an existing worded row whose prose would now read differently; then the same with `landed` true; then `landed` true and no record | the clean row gains its word; the unsettled row joins `pending`; the worded row is untouched; then `ValueError` with the words `the migration has landed` and nothing written, twice |
 | 3.17 | `a departing row's word is exactly its answer` | base pending {2} answered `open` in its ask; head line written `done …`; head line written as `migrate_line(base, open, answered=True)`; head line its answer plus an edited title | names 2; `[]`; names 2 |
 | 3.18 | `a pending row's text changes only by its answer` | a pending row's Status cell edited, its key still in `pending` (no answer); the same row deleted and its key removed; unchanged | names 2 with the words `changes only by --apply`; `[]`; `[]` |
 | 3.19 | `an answer is prepended even to a legacy first word` | a pending row whose cell is `open ✅ landed`, answered `done`; the same row answered `open` | `done open ✅ landed`; `open open ✅ landed`; `parse` reads `done` then `open`; neither raises |
@@ -698,11 +744,17 @@ by this commit: every commit of S2 is green.
 | 3.21 | `the ask lists exactly the pending rows` | pending {2, 5}: row 2 has a reason, row 5 has none today; row 9 is worded and has a reason; row 5's line differs from its pin | entries for 2 and 5 only, 5 under `pending, no reason now`; pins equal `pending`; then `ValueError` naming 5 |
 | 3.22 | `the CLI and the page parser share one module object` | run `python3 scripts/backlog_status.py --probe-identity` in a child process | prints `same module: yes` twice |
 | 3.23 | `an ask path is stored in one spelling` | `--ask --write` given `./docs/asks/x.md`, the absolute path, and `docs/asks/x.md`; a path outside the repository | each records `docs/asks/x.md`; the outside path raises |
-| 3.24 | `the record is found from the script, not the current directory` | import the module in a child whose cwd is a temp directory holding a decoy `backlog-status-migration.json`, the real directory holding a fixture record | `PENDING` equals the fixture record's pins |
+| 3.24 | `the record is found from the script, not the current directory` | copy `backlog_status.py` into a temp directory `T/scripts/` with a fixture record `T/scripts/backlog-status-migration.json` beside it (the repository's own `scripts/` is never written, R2-CX-7); in a child process whose cwd is a SECOND temp directory `D` holding a decoy record with different pins, import the copy by `T/scripts` on `sys.path`; print `RECORD_PATH` resolved and `PENDING` | `RECORD_PATH == T/scripts/backlog-status-migration.json` (resolved); `PENDING` equals the fixture record's pins, not the decoy's; `git status --porcelain scripts/` is unchanged by the case |
 | 3.25 | `with no migration record every row is read by today's rule` (in `gen-backlog-page`'s suite) | `bound_pending(EVERY_ROW)` (the no-record state): rows `OPEN ✅ x`, `open ✅ landed`, `BUILT`; then a record binding only the first | `closed` today's value for all three, `state` `None`; then the second and third read strictly (`open`, `None`) |
+| 3.26 | `an ask is only ever appended, never reordered` | base asks A then B, both listing row 3 pending with the same pin; heads: A, B, C (C appended); B, A (the same two maps, reordered — equal as Python dicts); A alone; A, B with B's map edited; and, for clause 5, the reordered head with row 3 decided by A's answer | `[]`; the sentence `an ask is only ever appended`; the same sentence; the same sentence; the same sentence, and row 3's departure is NOT accepted as A's answer |
+| 3.27 | `landing is judged against the fixed ref, whatever base is given` | `landed_state` with a stub `show`: `LANDING_REF` holds a record and the given base is an older ref without one; neither holds one; only the base holds one; `LANDING_REF` raises | `True`; `False`; `True`; raises (never `False`) |
+| 3.28 | `a record holding a non-canonical or doubled ask path is refused` | record texts: `asks` holding both `./docs/asks/x.md` and `docs/asks/x.md` (distinct JSON keys); `asks` holding only `docs\\asks\\x.md`; `decided` naming `./docs/asks/x.md`; all canonical, asks A then B | `ValueError` naming `./docs/asks/x.md`; `ValueError` naming it; `ValueError` naming it; loads, and `list(record["asks"])` is `[A, B]` |
+| 3.29 | `an answer from an ask the record does not hold refuses the whole apply` | an existing ask file at `docs/asks/y.md` with two answer lines, not a key of `record["asks"]`; the same ask registered | `ValueError` with the words `not a registered ask`, not `KeyError`, the text and record unchanged; applied |
+| 3.30 | `a script that copies a pending row's line is named` | `fixture_collisions` with pending {13: pin of L}: a source holding L verbatim; one holding `json.dumps(L)` inside a string literal (L contains a `"`); one holding a line numbered 13 that differs from L in one byte; the first source with `record` `None`; then `python3 T/scripts/backlog_status.py --check` in a child over a temp tree `T` (the script copied as in 3.24, a fixture `T/docs/backlog.md` holding L, the record pinning it, and `T/scripts/x.py` holding L) | names the first two files, each with `backlog #13`; names nothing for the third; `[]` (no row is pending); the child exits non-zero and its output names `scripts/x.py` |
 
-- [ ] **Step 1: Write the failing cases** 3.1–3.24 in `backlog_status.py` and 3.25 in `gen-backlog-page.py`, with no
-  binding at either suite's entry (Decision 11; 3.3, 3.10, 3.11, 3.13, 3.16–3.21 and 3.25 bind their own pins); move
+- [ ] **Step 1: Write the failing cases** 3.1–3.24 and 3.26–3.30 in `backlog_status.py` and 3.25 in
+  `gen-backlog-page.py`, with no
+  binding at either suite's entry (Decision 11; 3.3, 3.10, 3.11, 3.13, 3.16–3.21, 3.25, 3.26 and 3.28–3.30 bind their own pins); move
   both case counts. Run. Expected: FAIL for missing names.
 - [ ] **Step 2: Implement.** Add to `.github/workflows/ci.yml`, beside `backlog_status.py --self-test`'s step:
   `python3 scripts/backlog_status.py --check` (every run); `--check --base "origin/$GITHUB_BASE_REF"` and
@@ -716,7 +768,7 @@ by this commit: every commit of S2 is green.
   scripts/check-explain-wave1.py --run --require closure-generator,closure-runner`, and `python3
   scripts/backlog_status.py --check` (expected: the no-record
   sentence, exit 0). Expected: PASS.
-- [ ] **Step 4: Add 24 mutations** (23 in `backlog_status`, 1 in `gen-backlog-page`), each `expect` the exact case
+- [ ] **Step 4: Add 29 mutations** (28 in `backlog_status`, 1 in `gen-backlog-page`), each `expect` the exact case
   title. The original twelve: answers read from the whole file (3.1's); a repeated answer keeps the last (3.2's); an
   answer for a row not pending is applied (3.3's); the old cell is re-normalised instead of kept (3.4's); a worded
   row is rewritten on a second run (3.6's); `verify` skips the closed-reading comparison (3.9's); the pin comparison
@@ -728,8 +780,12 @@ by this commit: every commit of S2 is green.
   (3.20's); `ask_entries` takes its universe from `owner_list` (3.21's); the `sys.modules.setdefault` line removed
   (3.22's); `norm_ask_path` returns its input (3.23's); `RECORD_PATH` resolved from the current directory (3.24's);
   an older ask's answer applied (3.3's); a deleted row's key kept in `pending` (3.11's); `migrate` ignores
-  `base_has_record` (3.16's). In `gen-backlog-page`: with no record, `PENDING` defaults to an empty map, so rows
-  read strictly (3.25's). Pin `scripts/backlog_status.py` at **38** (15 + 23) and `scripts/gen-backlog-page.py` at
+  `landed` (3.16's). The five from redesign round 2: clause 6 compares `dict(head["asks"])` with
+  `dict(base["asks"])` key by key (order ignored) instead of as a sequence prefix (3.26's); `landed_state`
+  consults only the given base, never `LANDING_REF` (3.27's first input); `load_record` skips the canonical-path
+  check (3.28's); `apply` drops the registered-ask check, so the lookup raises `KeyError` (3.29's); `--check` does not call
+  `fixture_collisions` (3.30's last input). In `gen-backlog-page`: with no record, `PENDING` defaults to an empty map, so rows
+  read strictly (3.25's). Pin `scripts/backlog_status.py` at **43** (15 + 28) and `scripts/gen-backlog-page.py` at
   its current pin + 1; sweep `--only scripts/backlog_status.py` (the `gen-backlog-page` manifest does not fit the
   10-minute local budget: its one new entry is killed on a copy, per *Global constraints*, and the full manifest
   runs in CI); `--anchors`.
@@ -737,7 +793,9 @@ by this commit: every commit of S2 is green.
 
 **FAILS IF:** a listed case is red; a mutation survives; `--apply` writes a word on a row that is not pending, that
 a newer ask lists, or whose text differs from its recorded pin; `--check` passes a head whose pending set gained a
-row, or whose departing row is not exactly its answer applied; or any suite other than these two changes its result
+row, whose departing row is not exactly its answer applied, whose asks were reordered or rewritten, or whose
+`scripts/` holds a copy of a pending row's line; `--migrate` runs while `LANDING_REF` holds the record, whatever
+`--base` says; `--apply` raises anything but its named `ValueError` for an unregistered ask; or any suite other than these two changes its result
 in this commit.
 
 ---
@@ -902,6 +960,24 @@ executed; its one call site is asserted as text, not executed. A call written an
 included — is a false red, never a false green (R1-CL-L6). The explain suite's browser cases, not this one, see the
 page run.
 
+**The two groups the strict probe's red run splits into** (R2-CX-1). The probe treats the pending set as empty, so
+under it EVERY legacy row of the real `docs/backlog.md` is refused — before the migration and after it alike (after
+it, the 90-odd pending rows are still legacy). A case that reads the real file therefore cannot be green under the
+probe at any step, and is never asked to be. The groups, named at `695d03256` by reading every self-test that opens
+the working file (a `grep -n "BACKLOG.read_text\|backlog_rows()\|_real = BACKLOG"` over `scripts/*.py`, then each
+hit read in its function to tell a self-test site from a CLI one; the CLI readers that go through `BACKLOG_REL` or a
+`repo /` path are listed by hand below. Re-run it at the build commit and add any new site):
+
+| Group | Members | Must pass | How |
+|---|---|---|---|
+| **A — fixture failures** | every red case of Step 1's probe run that parses only text the case builds (a fixture string, a temp tree) | at the end of **Step 2**, under `BACKLOG_STATUS_PROBE=strict` | Step 2 repairs its fixture rows |
+| **B — real-file failures** | the cases of `gen-backlog-page`'s suite that call `parse(BACKLOG.read_text()…)` or read `BACKLOG.read_text()` (fourteen sites inside `_self_test_body`, `scripts/gen-backlog-page.py:3330`–`4146`, among them `_REAL_ROWS`); `check-features`' case reading `_real = BACKLOG.read_text()` (`scripts/check-features.py:915`); `gen-features-page`'s cases that call `backlog_rows()` (`scripts/gen-features-page.py:1494`). And the real-file runs that are not self-tests: `python3 scripts/gen-backlog-page.py`, `check-docs.py`, `check-features.py`, `gen-features-page.py`, `check-group-claims.py`, `check-backlog-closure.py`, `check-page-types.py` (its `subject_keys`), `goal-tree.py --snapshot --print` | after **Step 3**, WITHOUT the probe, under the real record Step 3 wrote | Step 3 migrates the file; Step 4's one-off `parse` check is the strict reading of the real file (no non-pending row with `state` `None`), and Task 6 Step 3 runs group B again with the refusal unconditional |
+
+A red case of Step 1 that is in neither list is a reader this inventory missed: read the case, put it in A if it
+builds its own text and in B (and in the inventory table above) if it opens the working file, and name it in the
+commit message. A group-B case is not edited to pass in Step 2 (its red under the probe is the legacy rows, not a
+fixture), and it is never run under the probe after Step 3.
+
 - [ ] **Step 1: Write the failing cases** 5.1–5.17 in their scripts, with no binding at any suite's entry
   (5.3, 5.6 and 5.14–5.17 bind their own fixture pins); delete the `status_closed` cases that
   assert a non-pending row's reading, and the marker-rule cases of `goal-tree` that the facet replaces (`an open
@@ -909,20 +985,25 @@ page run.
   describe `legacy_needs_owner`; move each docstring count. Run each suite. Expected: FAIL. Then implement the strict
   probe and run the self-test of EVERY script in `scripts/check-selftest-counts.py`'s list with
   `BACKLOG_STATUS_PROBE=strict` in the environment (without it there is no record yet, every row is pending and
-  nothing would go red: the probe is what makes the red run complete, R1-CL-H3); write down each suite that goes
-  red. That list is the measurement the *INFERRED* line above could not
-  give; put it in the commit message.
-- [ ] **Step 2: Implement** the reader changes above, and repair each red fixture by giving its rows a facet word that says what the fixture meant (a row the case treats as
-  closed gets `done`), until the whole list is green under `BACKLOG_STATUS_PROBE=strict`. A case asserting the OLD reading of state for a non-pending row (a ✅ in the prose closes a
-  row) is deleted with its mutation in this step, never left red.
+  nothing would go red: the probe is what makes the red run complete, R1-CL-H3); write down each red case and its
+  group (A or B, by the table above). That list is the measurement the *INFERRED* line above could not give; put
+  it in the commit message, in its two groups.
+- [ ] **Step 2: Implement** the reader changes above, and repair each GROUP-A fixture by giving its rows a facet
+  word that says what the fixture meant (a row the case treats as closed gets `done`), until every group-A case is
+  green under `BACKLOG_STATUS_PROBE=strict`. Group B is expected still red under the probe here, and only there. A
+  case asserting the OLD reading of state for a non-pending row (a ✅ in the prose closes a row) is deleted with its
+  mutation in this step, never left red. Without the probe, every suite is green at the end of this step (no
+  record yet, so every row reads by today's rule).
 - [ ] **Step 3: Migrate the real file.** `git merge origin/master`; then `python3 scripts/backlog_status.py
   --migrate --write`. It writes `docs/backlog.md` and the record and re-reads both (Decision 8); a non-zero exit is
   a STOP — report it, never edit to make it pass. Record the printed per-value counts and pending count for the
-  commit message. Real-file cases are NOT edited to pass: they are green because this step migrated the file.
+  commit message. Then run every group-B member WITHOUT the probe: each passes. Group-B cases are NOT edited to
+  pass: they are green because this step migrated the file. If one is red, it is a STOP, reported with its output.
 - [ ] **Step 4: Verify on the real file**, each a command with its expected output: `python3
   scripts/gen-backlog-page.py` exits 0; a one-off `python3 -c` over `parse` (under the real record) prints no
   non-pending row whose `state` is `None`; `python3 scripts/backlog_status.py --self-test` passes; `python3
-  scripts/backlog_status.py --check` exits 0; `python3 scripts/backlog_status.py --verify --base origin/master`
+  scripts/backlog_status.py --check` exits 0 and prints no `fixture_collisions` line (no script copies a pending
+  row, R2-CX-4); `python3 scripts/backlog_status.py --verify --base origin/master`
   exits 0 and names no row; `git diff --stat` shows only `docs/backlog.md`, the record and this task's
   files; `python3 scripts/goal-tree.py --snapshot --print`'s NEEDS YOU section lists exactly the rows whose status
   is `needs-you` plus the pending rows `legacy_needs_owner` selects (cross-check by eye with `grep -c "| needs-you "
@@ -968,7 +1049,8 @@ page run.
 **FAILS IF:** `gen-backlog-page.py` refuses the real file or a non-pending real row reads `state is None`; or
 `--verify --base origin/master` reports a violation; or an Item cell of a non-pending row in `docs/backlog.md` leads
 with ✅; or the goal tree lists a row whose status is not `needs-you` and that is not a pending row
-`legacy_needs_owner` selects, or omits one that is; or any suite is red under `BACKLOG_STATUS_PROBE=strict`; or a
+`legacy_needs_owner` selects, or omits one that is; or a group-A case is red under `BACKLOG_STATUS_PROBE=strict` at the end of Step 2; or a group-B
+member is red without the probe after Step 3; or a
 listed case is red.
 
 ---
@@ -998,7 +1080,7 @@ listed case is red.
 | 6.8 | `the refusal follows the one vocabulary` | rebind `_BS.STATUSES` (restored in `finally`) to `("open", "parked", "needs-you", "done", "zz-test")`; parse a row `zz-test x` and a row `blocked x` | the first row parses with `state == "zz-test"`; the second's message holds `zz-test` |
 | 6.9 | `a fifth facet is refused three ways` | a seventh header column; an unknown `⟦x:…⟧` field; a fifth status value | `ShapeError` each (the first two are today's refusals, pinned beside the new one) |
 | 6.10 | `a pending row is read by today's rule whatever its first token` | `OPEN ✅ x` pending; the same not pending; `open ✅ x` pending; the same not pending | closed, `state` `None`; refused; closed, `state` `None`; `open`, not closed |
-| 6.11 | `the pending set is read at each call, and a fixture row is not a pending row by its number` | rebind `_BS.PENDING` between two calls on the same text; then a temp record holding `pending {"13": <row_pin of line L>}`, loaded with `load_record` and bound with `bound_pending`, where L is a long `OPEN ✅ y` line numbered 13: parse L, and parse a different fixture line numbered 13, `open ✅ x` (R1-CL-M4) | the two calls read the row differently; L reads by today's rule (closed, `state` `None`); the fixture line reads strictly: `state` `open`, not closed |
+| 6.11 | `the pending set is read at each call, and a fixture row is not a pending row by its number` | rebind `_BS.PENDING` between two calls on the same text; then a temp record holding `pending {"13": <row_pin of line L>}`, loaded with `load_record` and bound with `bound_pending`, where L is a long `OPEN ✅ y` line numbered 13: parse L, and parse a different fixture line numbered 13, `open ✅ x` (R1-CL-M4). The first of the two is the collision Decision 11 names: a fixture holding L byte for byte IS read as pending — that is the bound, and case 3.30's `fixture_collisions` is what refuses such a fixture in `--check` (R2-CX-4) | the two calls read the row differently; L reads by today's rule (closed, `state` `None`); the fixture line reads strictly: `state` `open`, not closed |
 
 - [ ] **Step 1: Write the failing cases** 6.1–6.11; move the docstring count. Run. Expected: FAIL.
 - [ ] **Step 2: Implement.**
@@ -1034,7 +1116,7 @@ is still pending, STOP: this task does not start, and the S2a ask's stop conditi
   `classify_rows`, `EVERY_ROW`), `owner_entry`, `owner_list`, `counts`, `row_lines`, `row_pin`, `ask_text`,
   `ask_entries`, `write_ask`, `--owner-list`, `read_answers`, `answered_rows`, `norm_ask_path`, `migrate_line`,
   `migrate`, `apply`, `verify`, `pending_errors`, `load_record`, `RECORD_PATH`, `PENDING`, `is_pending`,
-  `bound_pending`, the `sys.modules.setdefault` line, and their CLI flags (`--probe-identity` included); keep the vocabulary and
+  `bound_pending`, `LANDING_REF`, `landed_state`, `fixture_collisions`, the `sys.modules.setdefault` line, and their CLI flags (`--probe-identity` included); keep the vocabulary and
   `scripts/backlog-status-migration.json` as history. Its manifest and pin.
 - Modify: `.github/workflows/ci.yml` — remove Task 3's three steps.
 - Modify: `scripts/gen-backlog-page.py` — remove the pending branch of `parse`, `status_closed` (:1483),
@@ -1072,7 +1154,7 @@ is still pending, STOP: this task does not start, and the S2a ask's stop conditi
 | 7.1 | `every reader reports the state the row states` | see *Case 7.1's harness* below: a five-row fixture (one per value, plus an `open` row with no area); the real `READERS`; then 17 stubs: for each of the six entries a DROP stub and an OUTSIDE stub, and for each entry but `needs_from_backlog` (which reports presence only, so it has no value to get wrong) a WRONG stub (R1-CX-7) | `[]` for the real table; for each stub, a sentence beginning `<that reader>: backlog #<that row> missing` (DROP), `… outside its universe` (OUTSIDE) or `… wrong value` (WRONG) |
 | 7.2 | `the real backlog's readers agree, and an unreadable one is not agreement` | `readers_agree` over `docs/backlog.md` in the working tree; and over a text holding a row `blocked x` | `[]`; one sentence beginning `CANNOT RUN` |
 | 7.3 | `the prose that names the four values names exactly those four` | the value list in `docs/backlog.md`'s preamble and `CONTEXT.md`'s entry, each read by a marker line | equal to `STATUSES` |
-| 7.4 | `the one-time code is gone` | `hasattr(module, name)` for each name deleted above (the classifier, `owner_entry`, `owner_list`, `counts`, `row_lines`, `row_pin`, `ask_text`, `ask_entries`, `write_ask`, `read_answers`, `answered_rows`, `norm_ask_path`, `migrate_line`, `migrate`, `apply`, `verify`, `pending_errors`, `load_record`, `RECORD_PATH`, `PENDING`, `is_pending`, `bound_pending`, `legacy_needs_owner`, `status_closed`, `OPEN_MARKS`, `contradiction_errors`); an AST walk of `scripts/*.py` for a call to any of them; `grep` of `.github/workflows/ci.yml` for `backlog_status.py --check` and `--verify` | none |
+| 7.4 | `the one-time code is gone` | `hasattr(module, name)` for each name deleted above (the classifier, `owner_entry`, `owner_list`, `counts`, `row_lines`, `row_pin`, `ask_text`, `ask_entries`, `write_ask`, `read_answers`, `answered_rows`, `norm_ask_path`, `migrate_line`, `migrate`, `apply`, `verify`, `pending_errors`, `load_record`, `RECORD_PATH`, `PENDING`, `is_pending`, `bound_pending`, `LANDING_REF`, `landed_state`, `fixture_collisions`, `legacy_needs_owner`, `status_closed`, `OPEN_MARKS`, `contradiction_errors`); an AST walk of `scripts/*.py` for a call to any of them; `grep` of `.github/workflows/ci.yml` for `backlog_status.py --check` and `--verify` | none |
 
 **Case 7.1's harness** (executable as written: run while folding the redesign round 1 with stand-in readers, the
 build uses the real six; `skip` is the harness's own way of applying each mutation, R1-CX-7):
@@ -1159,8 +1241,8 @@ second input reads `[]`. Every mutation is killed.
 
 - [ ] **Step 1: Check the precondition**; write the failing cases; move the count. Run. Expected: 7.1, 7.3, 7.4 FAIL.
 - [ ] **Step 2: Implement** `readers_agree` and `READERS`; delete the one-time code and the pending machinery
-  listed under *Files*, with their cases (1.3–1.15, 2.1–2.12, 3.1–3.25, 5.14–5.17, 6.10, 6.11: 13 + 12 + 25 + 4 + 2
-  = 56) and their mutations;
+  listed under *Files*, with their cases (1.3–1.15, 2.1–2.12, 3.1–3.30, 5.14–5.17, 6.10, 6.11: 13 + 12 + 30 + 4 + 2
+  = 61) and their mutations;
   write the `CONTEXT.md` entry (*status facet*: the four words, defined in `scripts/backlog_status.py`; *needs-you*
   the facet value vs the goal tree's NEEDS YOU section).
 - [ ] **Step 3: Run** every registered self-test, `python3 scripts/check-docs.py`, `python3 scripts/check-anchors.py`,
@@ -1169,9 +1251,9 @@ second input reads `[]`. Every mutation is killed.
 - [ ] **Step 4: Mutations (5)**, each `expect` the exact case title: `readers_agree` compares a reader with itself
   (7.1's); it skips rows a reader does not return (7.1's, the DROP stubs); it ignores rows a reader returns outside
   its universe (7.1's, the OUTSIDE stubs); it ignores a differing value (7.1's, the WRONG stubs); a refused file
-  returns `[]` (7.2's: its second input then reads `[]`). Pin `backlog_status.py` at **7** (Task 3's 38, less the
-  36 entries anchored in the deleted code — Task 1's six for 1.3–1.15, Task 2's seven, Task 3's twenty-three — plus
-  these 5: 38 − 36 + 5 = 7; Task 1's two vocabulary entries stay). Re-pin
+  returns `[]` (7.2's: its second input then reads `[]`). Pin `backlog_status.py` at **7** (Task 3's 43, less the
+  41 entries anchored in the deleted code — Task 1's six for 1.3–1.15, Task 2's seven, Task 3's twenty-eight — plus
+  these 5: 43 − 41 + 5 = 7; Task 1's two vocabulary entries stay). Re-pin
   `gen-backlog-page`, `goal-tree` and `check-docs` by count; sweep `--only`; `--anchors`.
 - [ ] **Step 5: Close the row**: backlog #471's status becomes `done` with the PR numbers; tick the roadmap.
 - [ ] **Step 6: Commit:** `Backlog status facet: every reader agrees with the row; the one-time code is deleted (backlog #471)`.
@@ -1260,7 +1342,7 @@ Settled earlier and removed:
     which gates S2's merge.
   - Counts pinned where CI sees them: Task 3's `--verify` step, case 3.9, Decision 8.
   - The pending set only shrinks, and every departure is its answer applied: Task 3's `--check` steps, cases 3.13,
-    3.17, 3.18, Decision 10.
+    3.17, 3.18, 3.26 (asks only appended), Decision 10.
   - Filter semantics: Task 5, case 5.2.
   - Goal tree predicate (12-02 spec): Task 5.
   - No page differs: Task 7.
@@ -1281,7 +1363,8 @@ Settled earlier and removed:
     and `pending` (row keys); `STATUSES`, `CLOSED`, `NEEDS_YOU`, `reasons`, `owner_entry`, `owner_list`,
     `row_lines`, `row_pin`, `ask_text`, `ask_entries`, `write_ask`, `RECORD_PATH`, `PENDING`, `EVERY_ROW`,
     `is_pending`, `bound_pending`, `classify_rows`, `load_record`, `norm_ask_path`, `answered_rows`,
-    `read_answers`, `migrate_line`, `migrate`, `apply`, `verify`, `pending_errors`, `state_shown`, `SHOWN_CLOSED`,
+    `read_answers`, `migrate_line`, `migrate`, `apply`, `verify`, `pending_errors`, `LANDING_REF`, `landed_state`,
+    `fixture_collisions`, `state_shown`, `SHOWN_CLOSED`,
     `STATE_SHOWN_JS`, `BACKLOG_STATUS_PROBE`, `legacy_needs_owner`, `readers_agree`, `READERS`.
 - **Numbers.**
   - Every count in *What was measured* was computed at `adbac7b58`, except the self-test totals and the pins,
@@ -1292,17 +1375,19 @@ Settled earlier and removed:
 
 | Total | Sum | Value |
 |---|---|---|
-| New cases | 15 (T1) + 12 (T2) + 25 (T3: 24 in `backlog_status`, 1 in `gen-backlog-page`) + 4 (T4) + 17 (T5) + 11 (T6) + 4 (T7) | **88** |
-| New mutations | 8 (T1) + 7 (T2) + 24 (T3: 23 + 1) + 2 (T4) + 17 (T5: 6 + 2 + 2 + 7) + 9 (T6) + 5 (T7) | **72** |
+| New cases | 15 (T1) + 12 (T2) + 30 (T3: 29 in `backlog_status`, 1 in `gen-backlog-page`) + 4 (T4) + 17 (T5) + 11 (T6) + 4 (T7) | **93** |
+| New mutations | 8 (T1) + 7 (T2) + 29 (T3: 28 + 1) + 2 (T4) + 17 (T5: 6 + 2 + 2 + 7) + 9 (T6) + 5 (T7) | **77** |
 | `backlog_status.py` pin after Task 1 | 8 | **8** |
 | … after Task 2 | 8 + 7 | **15** |
-| … after Task 3 | 15 + 23 | **38** |
-| … after Task 7 | 38 − (6 (T1, 1.3–1.15) + 7 (T2) + 23 (T3)) + 5 (T7) | **7** |
-| Cases deleted in Task 7 | 13 (1.3–1.15) + 12 (2.1–2.12) + 24 (3.1–3.24) + 1 (3.25) + 4 (5.14–5.17) + 2 (6.10, 6.11) | **56** |
+| … after Task 3 | 15 + 28 | **43** |
+| … after Task 7 | 43 − (6 (T1, 1.3–1.15) + 7 (T2) + 28 (T3)) + 5 (T7) | **7** |
+| Cases deleted in Task 7 | 13 (1.3–1.15) + 12 (2.1–2.12) + 29 (3.1–3.24, 3.26–3.30) + 1 (3.25) + 4 (5.14–5.17) + 2 (6.10, 6.11) | **61** |
 
   The Phase 6 review's change list gives 54 new mutations and 14 for Task 5. Before redesign round 1 this plan
   counted 55 and 15 (R3-CX-7 names three mutations for case 5.2 where the change list counted one). Redesign round 1
   adds 17: Task 2 +1 (`row_lines`' duplicate), Task 3 +12 (eleven in `backlog_status` for the one gate, the answer
   rules, identity, paths and landed-record refusal, one in `gen-backlog-page` for the no-record default), Task 5 +2
   (the window's open-gap count, goal-tree's import), Task 6 +1 (`is_pending` by number only), Task 7 +1 (the WRONG
-  stubs): 55 + 1 + 12 + 2 + 1 + 1 = 72.
+  stubs): 55 + 1 + 12 + 2 + 1 + 1 = 72. Redesign round 2 adds 5, all in Task 3's `backlog_status` (asks reordered,
+  landing judged against `LANDING_REF`, the canonical-path check, the registered-ask check, the fixture-collision
+  scan): 72 + 5 = 77, with five new cases 3.26–3.30 (88 + 5 = 93).
