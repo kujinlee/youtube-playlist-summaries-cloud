@@ -41,4 +41,14 @@ re-run, the `add` line, the `migrated_blob` pin. The r3 fold REMOVES that machin
 - R2-CX-7 — execute the emitted filter with `node` (CI has Node 22) in case 5.2; no node → CANNOT RUN.
 - R2-CX-8 — case 7.1 drops, per subset reader, a row that reader is expected to show, and tests wrong inclusion separately.
 
-Round 3: Claude (alternation); round 3 is the last before the cap (review-method §0 Q4c).
+FOLD: coordinator — the rulings above are the spec (each names its change); the fold edits only what R2-CX-1..8
+name (the pre-facet reader replaces the archived one, per-row pins and revised asks replace `list-rows`/`add`, the
+blob pin becomes a one-time check with a BOUND, the full-reason `item` rule, `node` in case 5.2, per-reader drop and
+add stubs in case 7.1); the Post-Plan Gate refuses a fold agent while the plan is unconverged. `check-plan-code.py
+--anchors` ran after the fold (every anchor resolves). Divergences from the rulings, for round 3 to judge: (1) a row
+reaching S2 from master before it merges goes to a hand-written ADDENDUM ask (Task 6 Step 5), because the migration
+cannot re-run once the parser reads the facet; (2) the migration runs in Task 5 Step 0, before the reader edits, and
+`pre_facet_rows` refuses a parser whose rows carry `state` (case 1.16).
+
+Round 3: Codex (the coordinator-fold exception requires the next round to go to Codex); round 3 is the last before
+the cap (review-method §0 Q4c).

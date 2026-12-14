@@ -19,7 +19,7 @@ unmigrated file through). `scripts/gen-backlog-page.py`'s `parse` stays the ONE 
 not the migration: it reads the facet into a new `state` key and the text after it into `prose`, derives `closed`
 from `state`, and refuses a row whose first word is not one of the four. Every other reader either already goes
 through `parse` (and inherits the change) or is switched to it, in the same slice as the data change it depends
-on. After the migration lands the classifier, its word map and the legacy reader are deleted (architecture review
+on. After the migration lands the classifier, its word map and the pre-facet reader are deleted (architecture review
 of 2026-11-02, decision A: normalisation is a one-time migration step, not a permanent parse).
 
 **Tech stack:** Python 3 standard library only; each script's own `--self-test` and case helper; mutation manifests
@@ -158,11 +158,14 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
    that already say `open`), unless its Item cell needs a decision (Decision 7).
 3. **No default, anywhere; every listed row answered on its own line.** The ask SHOWS a proposed value per row
    (what the row reads as today) and never applies one. The migration refuses unless every row on the list the
-   owner was shown has its own answer line, and refuses an ordinary answer line for a row not on that list. The
-   list's identity is pinned in the ask itself: the commit it was computed at and its row numbers (Task 2). A row
-   the owner wants to name that is not on the list is answered with the distinct `- add backlog #N: <value>`
-   line, which is applied and reported; it is the only way to set an unlisted row, so a mistyped row number in an
-   ordinary line refuses instead of silently setting the wrong row.
+   owner was shown has its own answer line, and refuses an answer line for a row not on that list. The list's
+   identity is pinned in the ask itself, ROW BY ROW: each listed row's number and a pin of its row text
+   (`row_pin`, Task 2), plus the commit it was computed at (informative). At migration time a listed row whose pin
+   no longer matches (edited or closed since), and a row that is not listed but has a reason now (filed since),
+   are both refused by name and go to a REVISED ask (`--owner-list --revise`, Task 2) listing only those rows; the
+   revised ask's answers join the first ask's. There is no other way to answer an unlisted row: a row the owner
+   wants to make needs-you that the list does not hold is named in the owner's reply, and a revised ask lists it,
+   so every answered row passes the same reasons, the same `item` requirement and the same pin.
 4. **`parse` returns the facet as `state` and the rest as `prose`**; the raw cell stays `status`. `prose` is the
    cell after its first token and the white space after it. `closed` stays as a derived key (`state in CLOSED`)
    because eleven scripts read it. `status_closed` is deleted, not kept as a fallback: a fallback is a second
@@ -181,8 +184,16 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
      one.
    - Task 6, after the migration, turns `None` into the refusal.
    So the strict refusal is in the same slice as, and after, the real-file migration, and every self-test that
-   reads the real backlog is green on every commit of S2. The migration never reads through `parse`: it reads
-   through its own LEGACY reader (Task 1), so it can still read a file that `parse` refuses.
+   reads the real backlog is green on every commit of S2. **The migration reads through `parse` as it stands
+   BEFORE Task 5's parser change** — Task 5 Step 1 runs the migration first, then edits the readers, then commits
+   once — so the parser it reads with is the one S1's owner list was computed with, and no archived or second
+   reader exists. `--migrate` refuses when the rows `parse` returns already carry a `state` key (it is being run
+   after the parser change; case 1.16). It is never run again after Task 5: rows filed later are new rows (below).
+   - **A row filed after the migration.** After S2 merges, its filer writes its facet word, as every future row
+     will, and the strict parser in that PR's CI refuses it until they do; a filer writes `open`, `parked` or
+     `done`, never `needs-you` (every needs-you row is the owner's, spec §4). A row that reaches S2 from master
+     BEFORE S2 merges (Task 6 Step 5's merge) has no word and is refused there; it goes to an ADDENDUM ask (Task 6
+     Step 5), never a default and never a re-run of the migration.
 7. **What replaces a removed Item ✅** (Open question 2; this is the plan's proposal): `✅ (was 🟡) **Title**`
    becomes `🟡 **Title**` — the severity the row had, with no owner reason. A leading ✅ with no single-glyph
    `(was …)` (10 rows measured) puts the row on the owner list under `item-tick-without-severity`, and its answer
@@ -191,15 +202,15 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
 8. **The pinned counts** (spec §4: "row 2's test pins the per-value counts its code computed on its build
    commit"). A pin over the live file would redden unrelated PRs, so the pin is over the MIGRATION's output.
    `scripts/backlog-status-migration.json` records `read_commit` (the commit the migration read), `answers` (every
-   owner-decided row with its value), `counts` per value, and `migrated_blob` — the `git hash-object` of the
-   `docs/backlog.md` the migration wrote. **The surviving case counts facet words in that blob** (`git cat-file -p
-   <blob>`, read through the strict `parse`) and compares with `counts`. Chosen over keeping an independent oracle
-   because it needs no rule: the strict parser is permanent, the classifier is not. Chosen over recording the
-   post-migration COMMIT because a squash merge gives the commit a new SHA that does not exist when the record is
-   written; the blob's hash is the same before and after the squash. If the blob is absent (the file landed
-   different from what the migration wrote), the case FAILS saying so — never a pass. While the rule still exists
-   (S2), a second half of the case also re-derives `counts` from `read_commit` and `answers`; Task 7 deletes that
-   half with the rule.
+   owner-decided row with its value) and `counts` per value. **The pin is a ONE-TIME check of a one-time
+   migration.** `count_check(text, record)` counts the facet words of a migrated text and compares them with
+   `counts`; case 3.9 drives it over `migrate`'s output in a fixture, and Task 5 Step 4 runs it over the real
+   migrated file in the migration's own commit, where CI sees it. Task 7 deletes `count_check` and case 3.9 with
+   the classifier. **BOUND, stated:** after Task 7 nothing re-checks the counts; the record stays in the repository
+   as history (what was read, what the owner answered, what was counted), and later edits to `docs/backlog.md`
+   legitimately change the live counts, so a permanent pin over the live file would redden unrelated PRs and a
+   permanent pin over a stored blob depends on that object surviving every clone (review round 2). The migration
+   commit is where the property is checkable, and it is checked there.
 
 ## Global constraints
 
@@ -236,7 +247,7 @@ changes the reader's input. "Via `parse`" means the script calls `gen-backlog-pa
 | S1 the list | 1, 2 | `status-s1-classify` | a new module nothing imports, registered in CI and the component map, and one new file under `docs/asks/`; `docs/backlog.md` and every reader are untouched |
 | ⛔ OWNER GATE | — | — | the owner answers the ask (`## Answer`, one line per listed row). Nothing in S2 starts before it |
 | S2 the migration | 3, 4, 5, 6 | `status-s2-migrate` | Task 3 is inert code; Task 4 moves two readers onto `parse` with the data unchanged; Task 5 migrates the data and switches every reader of what it changed in one commit; Task 6 then refuses anything else. Every commit green against the real file |
-| S3 the falsifier and the clean-up | 7 | `status-s3-agree` | reads only what S2 produced: the cross-reader case lands, the one-time classifier and legacy reader are deleted, the row closes |
+| S3 the falsifier and the clean-up | 7 | `status-s3-agree` | reads only what S2 produced: the cross-reader case lands, the one-time classifier and pre-facet reader are deleted, the row closes |
 
 **Deviation from the brief, stated so it is not silent.** The brief put `check-backlog-closure`, the goal tree's
 owner predicate and the group-claims reader in its third slice. Here every one of them moves into S2, because S2
@@ -249,30 +260,33 @@ touch disjoint files and may run in parallel; Task 5 follows both, and Task 6 fo
 split by file (`gen-backlog-page`/`check-docs`/`gen-features-page` and the fixtures one builder; `goal-tree` the
 other), but the work lands as ONE commit with the migration, reviewed as one.
 
-**S2 must land in one sitting.** Between the migration's run and the merge, every other PR that adds a backlog
-row adds one without a facet word, which the parser refuses after Task 6. Task 6 Step 5 therefore re-runs the
-migration on the merged tree immediately before the push (it is idempotent, case 3.6), and the coordinator lands
-S2 through `batch-ci.py` with nothing else touching `docs/backlog.md` in that batch.
+**S2 must land in one sitting.** Between the migration's run and the merge, another PR that adds a backlog row
+adds one without a facet word, which the parser refuses after Task 6. The migration is NOT re-run for it (review
+round 2: a re-run would recompute reasons over cells it already rewrote). Task 6 Step 5 merges master and runs the
+strict parser: each refused row goes to an addendum ask and is written by hand from its answer (Decision 6,
+*a row filed after the migration*). The coordinator lands S2 through `batch-ci.py` with nothing else touching
+`docs/backlog.md` in that batch, which keeps that list empty in the ordinary case.
 
 ## Review focus
 
 Inputs the row implies and its FAILS IF does not name. Each has a case in the task that owns the code.
 
-1. **A row added between the ask and the migration.** If its first word is mapped (or already a value) and its
-   Item needs no decision, it takes that value; otherwise the migration refuses, naming it, and writes nothing
-   (case 3.3) — never a silent default.
+1. **A row added or changed between the ask and the migration.** A row filed since the ask takes its mapped value
+   only if it has no reason; a row with a reason that the ask does not pin, and a pinned row whose text changed
+   (edited, or closed) since, are refused by name and go to a revised ask (cases 3.3, 3.11) — never a silent
+   default.
 2. **A Status cell that already begins with a value** (10 rows today say `open`; all future rows will). Expected:
    the migration leaves it exactly as it is when the value equals its decided value, and refuses when it differs
-   (cases 3.5, 3.6), so a re-run cannot produce `open open …`.
+   (cases 3.5, 3.6), so a cell can never become `open open …`.
 3. **A near-miss token**: `Open`, `**done**`, `done.`, `needs you`, `needs-you:`, `closed`. Expected: each refused,
    the message naming the row and the four values (case 6.3). `closed` is the likeliest slip, since the page's
    filter says "closed".
 4. **An answer line that names a row twice, a value outside the four, a row not on the list, or a listed row left
    unanswered.** Expected: a row answered twice refuses (naming both lines — the owner said two things); an
-   unknown value refuses; an ordinary line for an unlisted row refuses; an `add` line for an unlisted row is
-   applied and reported; an unanswered listed row refuses, naming every such row (cases 3.2, 3.3).
+   unknown value refuses; a line for an unlisted row refuses (the owner's way to name another row is a revised
+   ask); an unanswered listed row refuses, naming every such row (cases 3.2, 3.3).
 5. **A Status cell holding a pipe inside code or a `(was …)` parenthetical holding a nested parenthesis.**
-   Expected: the classifier reads the cell the legacy reader returns, never its own split, and the skip stops at
+   Expected: the classifier reads the cell `pre_facet_rows` returns, never its own split, and the skip stops at
    the matching parenthesis (cases 1.6, 1.7).
 6. **A row in the second table** (`Found during testing`, three columns). Expected: classified, migrated and
    refused by the same rule; counted in the same pin (cases 1.9, 6.6).
@@ -282,7 +296,7 @@ Inputs the row implies and its FAILS IF does not name. Each has a case in the ta
 
 ---
 
-### Task 1: the vocabulary, the legacy reader and the one-time classifier (slice S1)
+### Task 1: the vocabulary, the pre-facet reader and the one-time classifier (slice S1)
 
 **Files:**
 - Create: `scripts/backlog_status.py`, `scripts/mutations/backlog_status.json`
@@ -291,15 +305,15 @@ Inputs the row implies and its FAILS IF does not name. Each has a case in the ta
   `docs/marketplace/shipping-sets.json` (the new file and its manifest, beside `gen-backlog-page`'s entries)
 
 **Interfaces:**
-- Consumes: nothing of `gen-backlog-page.parse` at run time except through `legacy_rows`.
+- Consumes: `gen-backlog-page.parse` as it stands before Task 5 (loaded by path, as `goal-tree._sibling` loads
+  siblings), whose rows carry `num`, `section`, `status`, `sev`, `was`, `closed`; the caller raises if its
+  `unread` list is non-empty.
 - Produces:
   - `STATUSES: tuple[str, ...] = ("open", "parked", "needs-you", "done")`; `NEEDS_YOU = "needs-you"`;
     `CLOSED: frozenset[str] = frozenset({"done"})`;
-  - `legacy_rows(root: Path, commit: str, text: str) -> list[Row]` — ONE-TIME (deleted in Task 7). The parser as
-    it stood at `commit`: `git archive <commit> scripts | tar -x -C <tmp>`, load `<tmp>/scripts/gen-backlog-page.py`
-    by path, call its `parse(text.split("\n"), unread)`, raise if `unread` is non-empty. Never the working tree's
-    parser, so it reads an unmigrated file after Task 6 makes `parse` refuse one. `commit` is the ask's list commit
-    (Task 2); its `parse` returns `num`, `section`, `status`, `sev`, `was`, `closed`;
+  - `pre_facet_rows(root: Path, text: str) -> list[Row]` — ONE-TIME (deleted in Task 7). Calls the working
+    tree's `parse`; RAISES if any row it returns has a `state` key (the parser has already been changed, so the
+    unmigrated reading is gone) or `unread` is non-empty. The only reader the classifier and the migration use;
   - `WORD_MAP: dict[str, str]` — Decision 2's map, keys upper case. ONE-TIME;
   - `first_word(cell: str) -> str` — PURE, as an algorithm: from position 0, repeat: if the character is `(` and
     `(was` or `(filed` (case-insensitive, then a word boundary) starts there, skip to the MATCHING `)` by depth
@@ -308,7 +322,7 @@ Inputs the row implies and its FAILS IF does not name. Each has a case in the ta
     digit has no word and returns `""` (12 rows measured; a `re.search` reading would find a later word instead);
   - `classify(cell: str) -> str | None` — the cell's first token if it is exactly in `STATUSES`, else
     `WORD_MAP.get(first_word(cell).upper())`;
-  - `Row = dict` as `legacy_rows` returns it; `reasons(row: Row, needs_owner) -> list[str]` — PURE, the owner
+  - `Row = dict` as `pre_facet_rows` returns it; `reasons(row: Row, needs_owner) -> list[str]` — PURE, the owner
     reasons that apply, in this fixed order, from the closed set `REASONS = ("unmapped", "contradicted-by-tick",
     "done-word-reads-open", "needs-you-candidate", "item-tick-without-severity")`:
     `unmapped` when `classify` is `None`; `contradicted-by-tick` when it maps to `open` or `parked` and (`"✅"` is
@@ -327,14 +341,14 @@ Inputs the row implies and its FAILS IF does not name. Each has a case in the ta
 | 1.6 | `the skip stops at the matching parenthesis` | `(was OPEN (see PR 12) then BUILT) FIXED`; `(was OPEN FIXED` (never closed) | `FIXED`; `""` |
 | 1.7 | `a parenthetical that is not was or filed is not skipped` | `(partly) DONE` | `partly` |
 | 1.8 | `a cell with no word has none` | `""`, `✅`, `— 2026`, `✅ 2026-12-10 (branch x)` | `""` each |
-| 1.9 | `the map is read without regard to case, in both tables` | rows `Open`, `fixed`, `Deferred`, `BUILT`, `parked x` in the six-column table and one `pending` in the three-column table, through `legacy_rows` at a temp repo's commit | `open`, `done`, `parked`, `None`, `parked`, `open` |
+| 1.9 | `the map is read without regard to case, in both tables` | rows `Open`, `fixed`, `Deferred`, `BUILT`, `parked x` in the six-column table and one `pending` in the three-column table, through `pre_facet_rows` over a fixture text | `open`, `done`, `parked`, `None`, `parked`, `open` |
 | 1.10 | `an unmapped first word is the owner's` | Status `BUILT 12-01`, open | `["unmapped"]` |
 | 1.11 | `an open word beside a tick is the owner's` | Status `OPEN ✅ landed`; Status `OPEN`, Item `✅ (was 🟡) …`; Status `OPEN`, Item `🟡 …` | `["contradicted-by-tick"]` twice; `[]` |
 | 1.12 | `a done word on a row that reads open is the owner's` | Status `🟢 fixed on branch, ⏳ not merged` (reads open) | `["done-word-reads-open"]` |
 | 1.13 | `only an unanswered owner marker makes a candidate` | through the real `goal-tree.needs_owner`: an open row `OPEN — NEEDS-OWNER pick A`; an open row `OPEN — NEEDS-OWNER answered — the owner chose A`; the first text on a row that reads closed | `["needs-you-candidate"]`; `[]`; no such reason |
 | 1.14 | `reasons stack in a fixed order` | Status `BUILT — NEEDS-OWNER pick`, open, Item `✅ **T**` | `["unmapped", "needs-you-candidate", "item-tick-without-severity"]` |
 | 1.15 | `an item tick without one recorded severity is the owner's` | Items `✅ **T**`; `✅ (was 🟡, then 🔴) **T**`; `✅ (was 🟡) **T**`; `🟡 **T** ✅ later`, each with Status `DONE`, closed | `["item-tick-without-severity"]` twice; `[]`; `[]` |
-| 1.16 | `the legacy reader is the parser at the named commit` | a temp repo: commit A holds a `gen-backlog-page.py` whose `parse` tags rows `v="A"`; commit B changes it to `v="B"`; `legacy_rows(root, A, text)` | rows tagged `A`; and at a commit with no such script, a raised error naming the commit |
+| 1.16 | `the classifier refuses a parser that already reads the facet` | `pre_facet_rows` with a stub `parse` whose rows carry `state`; with one whose rows do not; with one that fills `unread` | `ValueError` naming `state`; rows returned; `ValueError` naming the unread line |
 
 - [ ] **Step 1: Write the failing cases** 1.1–1.16 in a new `scripts/backlog_status.py` holding only the suite, a
   `case(name, got, want=True)` helper as in `check-group-claims.py`, a docstring line `--self-test  # 16 cases`
@@ -385,23 +399,32 @@ Step 3 command fails.
   optional `decision: backlog #N` line); the format in `.agents/skills/needs-you/SKILL.md`.
 - Produces:
   - `owner_list(rows: list[Row], needs_owner) -> list[dict]` — PURE. One dict per row with a non-empty `reasons`:
-    `num`, `section`, `reasons`, `first_word`, `proposed` (SHOWN only: `"done"` if the row reads closed today,
-    else `"open"`), `proposed_item` (for `item-tick-without-severity` only: the first severity glyph in `was`, or
-    `none`), `status_head` (the cell's first 80 characters, pipes and backticks neutralised). Sorted by first
+    `num`, `section`, `reasons` (the FULL list, every reason the row has, in `REASONS` order), `first_word`,
+    `proposed` (SHOWN only: `"done"` if the row reads closed today, else `"open"`), `needs_item` (true iff
+    `item-tick-without-severity` is ANY of its reasons, not only the first), `proposed_item` (when `needs_item`:
+    the first severity glyph in `was`, or `none`), `pin` (`row_pin` of its line), `status_head` (the cell's first 80 characters, pipes and backticks neutralised). Sorted by first
     reason in `REASONS` order, then `num`;
   - `counts(rows, needs_owner) -> dict` — PURE: `rows`, `clean` per value, `owner` per first reason;
+  - `row_lines(text) -> dict[tuple[str, int], str]` — PURE. Walks lines tracking `## ` sections; each line matching
+    `^\|\s*(\d+)\s*\|` keyed by `(section, num)`. The one way `row_pin`, `decide` and `migrate` find a row's line;
+  - `row_pin(line: str) -> str` — PURE: the first 12 hex digits of the SHA-256 of the line's bytes, trailing
+    whitespace stripped. Any edit to the row — its Status, its Item, a closing ✅ — changes it;
   - `ask_text(rows, needs_owner, commit: str) -> str` — PURE. The ask: a question; the measured counts with
     `measured at <commit>`; the word map; `decision: backlog #471`; a `**Decide:**` block (`- answer every listed
     row on its own line [recommended]`, `- change the word map first and re-run the list`); the LIST IDENTITY as
-    two exact lines, `list-commit: <commit>` and `list-rows: backlog #N, backlog #M, …` (every listed row, in list
-    order); one table per reason with each row's proposal SHOWN; a sentence stating that no row is needs-you
-    unless the owner answers it so, that today's rule found the candidates it found (zero at `adbac7b58`), and
-    that the owner may name any other row with an `add` line; and the answer grammar: after `## Answer`, exactly
-    one line per listed row, `- backlog #N: <value>`, and for a row listed under `item-tick-without-severity`
-    `- backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>`; optionally `- add backlog #N: <value>` for an unlisted row;
-  - `--owner-list [--write PATH]` — reads `docs/backlog.md` in the working tree through `legacy_rows(root, HEAD)`
-    and `git rev-parse --short HEAD`, prints `counts` and, with `--write`, writes `ask_text` to PATH. Refuses if
-    PATH exists (an ask only grows) or if the text would exceed 64 KiB, in which case it prints the size and stops.
+    `list-commit: <commit>` (informative) and one exact line per listed row, `pin: backlog #N <row_pin>`, in list
+    order; one table per FIRST reason with each row's proposal SHOWN, its full reason list, and `item required`
+    on every row whose `needs_item` is true (whichever table it sits in); a sentence stating that no row is
+    needs-you unless the owner answers it so, that today's rule found the candidates it found (zero at
+    `adbac7b58`), and that to make any other row needs-you the owner names it in their reply and a revised ask
+    lists it; and the answer grammar: after `## Answer`, exactly one line per listed row, `- backlog #N: <value>`,
+    and for a row whose `needs_item` is true `- backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>`;
+  - `--owner-list [--revise ASK ...] [--write PATH]` — reads `docs/backlog.md` in the working tree through
+    `pre_facet_rows` and `git rev-parse --short HEAD`, prints `counts` and, with `--write`, writes `ask_text` to
+    PATH. With `--revise`, the list is only the rows `decide` would refuse against those asks (a pinned row whose
+    pin changed, a row with a reason that no ask pins, or a row the owner's reply named, given as
+    `--name backlog #N`), and the ask declares `revises: <each ask>`. Refuses if PATH exists (an ask only grows)
+    or if the text would exceed 64 KiB, in which case it prints the size and stops.
 
 | # | Case title (exact) | Trigger | Expected |
 |---|---|---|---|
@@ -410,21 +433,25 @@ Step 3 command fails.
 | 2.3 | `the list is grouped by first reason then row number` | six rows out of order across two reasons | the order named |
 | 2.4 | `the counts add up to the rows read` | 2.2's rows plus 2.1's | `sum(clean) + sum(owner) == rows` |
 | 2.5 | `the ask is one the ask store accepts` | `ask_text` of 2.2's rows written to a temp store, read by `check-ask-store`'s reader | accepted; it declares `backlog #471`; it holds no `## Answer` |
-| 2.6 | `the ask states the list it was computed from` | `ask_text(rows, stub, "abc1234")` at two row sets | holds `list-commit: abc1234` and a `list-rows:` line equal to the listed rows, in order; every count in the text equals `counts(rows)` |
+| 2.6 | `the ask pins each listed row's text` | `ask_text(rows, stub, "abc1234")` at two row sets | holds `list-commit: abc1234` and one `pin:` line per listed row, in order, each equal to `row_pin` of that row's line; every count in the text equals `counts(rows)` |
 | 2.7 | `a status holding a pipe or a backtick cannot break the ask's table` | a row whose `status_head` holds both | each table line has the header's cell count |
 | 2.8 | `the ask offers no blanket answer` | `ask_text` of 2.2's rows | holds no line matching `all proposed` (any case) and its grammar names one line per row |
 | 2.9 | `an existing ask is never overwritten` | `--write` to a path that exists | refused, the file's bytes unchanged |
 | 2.10 | `producing the list does not write the backlog` | run `--owner-list --write` in a temp repo; hash `docs/backlog.md` before and after | equal |
+| 2.11 | `an item answer is asked for whichever reason the item tick stacks under` | a row with reasons `contradicted` and `item-tick-without-severity` (first reason `contradicted`), and a row with the item reason alone | both entries `needs_item` true; the ask's line for each says `item required` and its grammar line shows the `; item` form |
+| 2.12 | `a revised ask lists only the rows that changed or were named` | a first ask over rows 2, 3; then row 3's text edited, a row 4 filed with a reason, and `--name backlog #5` for a clean row 5 | the revised ask pins 3, 4 and 5 only, declares `revises:` the first, and pins 3 at its NEW text |
 
-- [ ] **Step 1: Write the failing cases** 2.1–2.10; move the docstring's case count. Run the suite. Expected: FAIL
+- [ ] **Step 1: Write the failing cases** 2.1–2.12; move the docstring's case count. Run the suite. Expected: FAIL
   for the missing names.
 - [ ] **Step 2: Implement.** **Step 3: Run** the suite, `python3 scripts/check-selftest-counts.py` and `python3
   scripts/check-fixture-variation.py`. Expected: PASS.
-- [ ] **Step 4: Add 5 mutations**, each `expect` the exact case title: the item reason does not set `proposed_item`
+- [ ] **Step 4: Add 7 mutations**, each `expect` the exact case title: the item reason does not set `proposed_item`
   (`each reason puts its row on the list`); the sort drops the reason key (`the list is grouped by first reason
-  then row number`); the `list-rows:` line omits the last row (`the ask states the list it was computed from`);
-  the pipe is not neutralised (`a status holding a pipe or a backtick cannot break the ask's table`); the exists
-  check is removed (`an existing ask is never overwritten`). Pin `scripts/backlog_status.py` at **13** (8 + 5);
+  then row number`); the `pin:` lines omit the last row (`the ask pins each listed row's text`); the pipe is not
+  neutralised (`a status holding a pipe or a backtick cannot break the ask's table`); the exists check is removed
+  (`an existing ask is never overwritten`); `needs_item` reads only the FIRST reason (`an item answer is asked for
+  whichever reason the item tick stacks under`); `--revise` lists every row with a reason, not only the changed ones
+  (`a revised ask lists only the rows that changed or were named`). Pin `scripts/backlog_status.py` at **15** (8 + 7);
   sweep `--only scripts/backlog_status.py`; `--anchors`.
 - [ ] **Step 5: Produce the ask.** Run `python3 scripts/backlog_status.py --owner-list --write
   docs/asks/$(date +%F)-backlog-status-facet.md`. Then: commit, and run `python3 scripts/check-ask-store.py --base
@@ -436,11 +463,11 @@ Step 3 command fails.
   then notifies the owner; S2 does not start.
 
 **FAILS IF:** a listed case is red; or `docs/backlog.md` differs from `origin/master`'s on the S1 branch; or the
-ask's stated counts or `list-rows:` differ from what `owner_list` gives at its `list-commit`.
+ask's stated counts or `pin:` lines differ from what `owner_list` gives over the committed tree.
 
 ---
 
-### Task 3: the migration, as pure functions over the legacy reader (slice S2, after the owner's answer)
+### Task 3: the migration, as pure functions over the pre-facet reader (slice S2, after the owner's answer)
 
 **Files:**
 - Modify: `scripts/backlog_status.py`, `scripts/mutations/backlog_status.json`, `scripts/mutations/expected_mutations.py`,
@@ -448,19 +475,25 @@ ask's stated counts or `list-rows:` differ from what `owner_list` gives at its `
 - Created later by Task 5 Step 3 running the script: `scripts/backlog-status-migration.json`
 
 **Interfaces:**
-- Consumes: Task 1 and Task 2's names; the ask file, its `list-commit:`/`list-rows:` lines and its `## Answer`.
+- Consumes: Task 1 and Task 2's names; each ask file (the first and any revisions), its `pin:` lines and its
+  `## Answer`.
 - Produces:
   - `read_answers(ask_text: str) -> Answers` — PURE. Reads only lines AFTER the exact line `## Answer`. Returns
-    `values: {row: value}`, `items: {row: glyph-or-"none"}`, `added: {row: value}`, `list_commit`, `list_rows`.
+    `values: {row: value}`, `items: {row: glyph-or-"none"}`, `pins: {row: pin}` (from the `pin:` lines, which sit
+    above `## Answer`; the one exception to "only after the heading", and they are read only from the exact
+    `pin: backlog #N <12 hex>` form). Several asks are merged by `merge_answers(list)`: a row in a later ask
+    (a revision) replaces that row's pin and answer from an earlier one; a row answered in two asks neither of
+    which revises the other RAISES.
     RAISES `ValueError`, naming the line, on: a value outside `STATUSES`; a row answered twice (both lines named);
     an `item …` part that is not one of 🔴🟠🟡🟢/`none`; a line in no recognised form after `## Answer`;
-  - `decide(rows, answers, listed: list[dict]) -> dict[int, Decision]` — PURE. `listed` is `owner_list` recomputed
-    at `list_commit` by the caller; FIRST it must equal `list_rows` exactly (else RAISES: the list the owner saw
-    is not the list this code computes). Then, collecting every problem before raising once: a listed row with no
-    answer line is undecided; an ordinary line for a row not in `list_rows` is refused; an `item` part on a row not
-    listed under `item-tick-without-severity`, or a missing one on a row that is, is refused; a row that is NOT
-    listed and not answered takes `classify` if it is clean NOW, and is undecided otherwise (a row filed after the
-    ask). `added` rows take their value. RAISES `ValueError` naming every problem (never the first only).
+  - `decide(rows, lines, answers, listed: list[dict]) -> dict[int, Decision]` — PURE. `listed` is `owner_list`
+    over the CURRENT rows, `lines` is `row_lines` of the current text. Collecting every problem before raising
+    once: a pinned row whose `row_pin(lines[row])` differs from its pin is refused as `changed since the ask`
+    (edited, or closed, or gone — each named); a row in `listed` that no ask pins is refused as `not on the list`
+    (filed or given a reason since); a pinned row with no answer line is undecided; an answer line for a row with
+    no pin is refused; an `item` part on a row whose `needs_item` is false, or a missing one on a row whose
+    `needs_item` is true (over its FULL reason list), is refused; every other row takes `classify`. RAISES
+    `ValueError` naming every problem (never the first only), each refused row with the words `revise the ask`.
     A `Decision` is `(value, item)`;
   - `migrate_line(line: str, decision) -> str` — PURE. Rewrites one table row line: the Status cell gains
     `<value> ` at its start unless its first token already equals `value` (a first token that is a DIFFERENT
@@ -471,41 +504,43 @@ ask's stated counts or `list-rows:` differ from what `owner_list` gives at its `
     `^\|\s*(\d+)\s*\|` whose `(section, num)` is in `decided` goes through `migrate_line`; every other line is
     untouched. It RAISES if the number of rewritten lines differs from `len(decided)` (completeness against the
     reader, not against itself);
-  - `record(...)` and `--migrate --ask PATH [--write]` — reads the tree through `legacy_rows(root, list_commit)`,
-    refuses on any `ValueError`, prints the per-value counts, and with `--write` rewrites `docs/backlog.md` and
-    writes `scripts/backlog-status-migration.json` (`read_commit`, `answers`, `counts`, `migrated_blob` per
-    Decision 8);
-  - `count_check(root, record) -> list[str]` — the pin. Reads `git cat-file -p <migrated_blob>`, parses it with the
-    working tree's `parse`, counts `state`, returns one sentence per value whose count differs from `counts`, and
-    one sentence `CANNOT RUN: blob <h> not in this repository` when the blob is absent (never `[]`). While the rule
-    exists it also re-derives `counts` from `legacy_rows(read_commit)` + `answers` and reports a difference.
+  - `record(...)` and `--migrate --ask PATH [--ask PATH ...] [--write]` — reads the working tree through
+    `pre_facet_rows` (so it refuses once the parser reads the facet, case 1.16), refuses on any `ValueError`,
+    prints the per-value counts, and with `--write` rewrites `docs/backlog.md` and writes
+    `scripts/backlog-status-migration.json` (`read_commit`, `answers`, `counts`, per Decision 8);
+  - `count_check(text, record) -> list[str]` — ONE-TIME (Decision 8). Counts the first token of every Status cell
+    of `text` (located by `row_lines` and `CELL_SPLIT`, not by a parser), returns one sentence per value whose
+    count differs from `record["counts"]`, and `CANNOT RUN: <why>` when a row's first token is not in `STATUSES`
+    or no row is found (never `[]`).
 
 | # | Case title (exact) | Trigger | Expected |
 |---|---|---|---|
 | 3.1 | `only lines after the answer heading are answers` | an ask whose body holds `- backlog #5: done` above `## Answer` and `- backlog #6: parked` below | `values == {6: "parked"}` |
 | 3.2 | `a repeated answer, an unknown value, or a stray line refuses` | `#7` answered `open` then `done`; `- backlog #8: closed`; `- backlog #9: done; item 🟣`; `yes all` | `ValueError` naming both lines; naming the line; naming the line; naming the line |
-| 3.3 | `every listed row needs its own answer, and only listed rows take ordinary answers` | list `[2, 3]`: answers for neither; for `2` only; for `2`, `3` and `4` (unlisted); for `2`, `3` and `- add backlog #4: needs-you`; and the first with a row `5` filed after the ask whose word is unmapped | `ValueError` naming `2` and `3`; naming `3`; naming `4`; decided, `4` reported as added; naming `2`, `3` and `5`; nothing written in any refusal |
+| 3.3 | `every pinned row needs its own answer, and only pinned rows take answers` | pins `[2, 3]`: answers for neither; for `2` only; for `2`, `3` and `4` (unpinned); and both answered with a row `5` filed after the ask whose word is unmapped | `ValueError` naming `2` and `3`; naming `3`; naming `4`; naming `5` with `revise the ask`; nothing written in any refusal |
 | 3.4 | `the old cell is kept verbatim after the value` | `🟡 **OPEN** — a \| b in code` decided `open` | the new cell is `open ` + the old cell, byte for byte; every other cell identical |
 | 3.5 | `a cell already starting with a different value refuses` | cell `open — x` decided `done` | `ValueError` naming the row |
 | 3.6 | `migrating twice changes nothing the second time` | `migrate(migrate(text, d), d)` at two texts | equals `migrate(text, d)` |
 | 3.7 | `the item tick becomes the severity it replaced` | `✅ (was 🟡) **T**`; `🟡 **T** — fixed ✅ 12-01`; `✅ **T**` decided `item 🟢`; `✅ (was 🟡, then 🔴) **T**` decided `item none`; `✅ **T**` with no item decision | `🟡 **T**`; unchanged; `🟢 **T**`; `**T**`; `ValueError` |
 | 3.8 | `a clean row takes the map's value and a listed row takes its answer` | rows `FIXED` (clean), `BUILT` listed and answered `done`, `OPEN ✅` listed and answered `open` | `done`, `done`, `open` |
-| 3.9 | `the recorded counts are the facet words of the file the migration wrote` | a temp repo: commit a backlog, migrate, record, commit. Inputs: the record as written; the record with one count changed; the record with `migrated_blob` replaced by a hash not in the repo | `[]`; the value and both counts named; `CANNOT RUN` named |
-| 3.10 | `the open set changes only for rows the owner decided` | before (legacy `closed`) and after (`state in CLOSED`) sets of not-closed rows over a fixture with clean and owner rows | the symmetric difference is a subset of the owner-decided rows |
-| 3.11 | `the list the owner saw must be the list computed` | an ask whose `list-rows:` omits one row `owner_list` gives at `list_commit` | `ValueError` naming the row |
+| 3.9 | `the recorded counts are the facet words of the file the migration wrote` | `migrate` a fixture, then `count_check(out, record)` with: the record as written; one count changed; the output with one Status cell's word replaced by `blocked` | `[]`; the value and both counts named; `CANNOT RUN` naming the row |
+| 3.10 | `the open set changes only for rows the owner decided` | before (`pre_facet_rows`' `closed`) and after (`state in CLOSED`) sets of not-closed rows over a fixture with clean and owner rows | the symmetric difference is a subset of the owner-decided rows |
+| 3.11 | `a pinned row changed since the ask is refused, naming it` | pins over rows 2, 3, 4, all answered; then row 2's Status edited, row 3 closed by a ✅ appended to its Item, row 4 deleted | `ValueError` naming `2`, `3` and `4` each as `changed since the ask`; and with a revised ask pinning 2, 3 at their new text and answering them, decided |
+| 3.12 | `an item answer is required wherever a row's reasons include the item reason` | 2.11's stacked row answered without `; item`; then with it; the item-alone row answered with it | `ValueError` naming the stacked row; decided; decided |
 
-- [ ] **Step 1: Write the failing cases** 3.1–3.11; move the case count. Run. Expected: FAIL for missing names.
+- [ ] **Step 1: Write the failing cases** 3.1–3.12; move the case count. Run. Expected: FAIL for missing names.
 - [ ] **Step 2: Implement.** **Step 3: Run** the suite, `check-selftest-counts.py` and `check-fixture-variation.py`.
   Expected: PASS.
-- [ ] **Step 4: Add 7 mutations**, each `expect` the exact case title: answers read from the whole file (3.1's);
+- [ ] **Step 4: Add 8 mutations**, each `expect` the exact case title: answers read from the whole file (3.1's);
   a repeated answer keeps the last (3.2's); an unlisted ordinary line is applied (3.3's); the old cell is
   re-normalised instead of kept (3.4's); the already-migrated check removed (3.6's); `count_check` returns `[]` when
-  the blob is absent (3.9's); the list-identity comparison removed (3.11's). Pin at **20** (13 + 7); sweep
+  a token is outside `STATUSES` (3.9's); the pin comparison removed (3.11's); the item requirement reads only the
+  first reason (3.12's). Pin at **23** (15 + 8); sweep
   `--only`; `--anchors`.
 - [ ] **Step 5: Commit:** `Backlog status facet: the migration refuses an unanswered row and keeps each cell verbatim (backlog #471)`.
 
 **FAILS IF:** a listed case is red; a mutation survives; or `--migrate` exits 0 while any listed row lacks its own
-answer line.
+answer line, or while a pinned row's text differs from its pin.
 
 ---
 
@@ -564,7 +599,8 @@ answer line.
   - `card`'s `data-state` is `state`, its badge shows it, its text shows `prose`; `build` counts from `state`;
   - the page's state filter is a named function in the emitted script, `stateShown(filter, state)`, and the
     Python side holds the same rule as `state_shown(filter: str, state: str) -> bool` from which the emitted JS
-    table is generated (one rule, emitted; no JS runtime is needed by the suite);
+    table is generated (one rule, emitted); case 5.2 EXECUTES the emitted function with `node` (CI's unit job has
+    Node 22), and a missing `node` makes the case print `CANNOT RUN` and fail — never a pass;
   - `check-docs.backlog_marker_errors` reports an Item cell that LEADS with ✅;
   - `goal-tree.needs_owner(row) = row["state"] == _BS.NEEDS_YOU`; the `NEEDS_OWNER` constant is kept ONLY as the
     marker text `needs_from_backlog` reads for the kind; `needs_from_backlog`: let `p = row["prose"]` and `i =
@@ -578,7 +614,7 @@ answer line.
 | # | Case title (exact) | Script | Trigger → expected |
 |---|---|---|---|
 | 5.1 | `a card's state is the row's status word` | gen-backlog-page | four rows, one per value → each card's `data-state` equals it, its text is the prose |
-| 5.2 | `the open filter shows open, parked and needs-you` | gen-backlog-page | `state_shown` over the four values × `open`/`closed`/`all` → `open` true for three, `closed` for one, `all` for four; and the emitted page's `stateShown` table equals `state_shown`'s, read from the HTML |
+| 5.2 | `the open filter shows open, parked and needs-you` | gen-backlog-page | `state_shown` over the four values × `open`/`closed`/`all` → `open` true for three, `closed` for one, `all` for four; and the emitted page's `<script>` text, run by `node -e` with a driver calling `stateShown` over the same 12 pairs, prints the same 12 answers; with `node` absent from `PATH`, `CANNOT RUN` and a failure |
 | 5.3 | `the counts on the page are counted from the status word` | gen-backlog-page | 2 open, 1 parked, 1 needs-you, 3 done → the built page's counts say so, at a second input with different numbers too |
 | 5.4 | `the item cell no longer carries a state` | gen-backlog-page | Item `🟡 **T**` with status `done` → card drawn closed, severity still `med` |
 | 5.5 | `a tick leading an item cell is refused` | check-docs | Item `✅ (was 🟡) **T**`; Item `🟡 **T** ✅ later` → error naming the row; none |
@@ -591,6 +627,12 @@ answer line.
 | 5.12 | `a fate marker is read after the status word` | goal-tree | `done **SUPERSEDED by backlog #9**`; `done ✅ **WITHDRAWN**`; `done — once **SUPERSEDED** was proposed` (not leading, no ✅) → superseded → backlog #9; withdrawn; None |
 | 5.13 | `settled prose is read from the whole prose when there is no marker` | goal-tree | `settled_in_prose("pick A — DECIDED 12-01")` → a flag; `settled_in_prose("pick A")` → None |
 
+- [ ] **Step 0: Migrate the real file FIRST, before any reader changes** (Decision 6: the migration reads through
+  `parse` as S1 knew it). `git merge origin/master` first. Run `python3 scripts/backlog_status.py --migrate --ask
+  docs/asks/<the ask> [--ask <each revision>] --write`. If it refuses (a row changed or filed since the ask, an
+  unanswered row), STOP: run `--owner-list --revise <the asks> --write docs/asks/<date>-backlog-status-facet-r<N>.md`,
+  commit it, and the coordinator notifies the owner — never an edit to make it pass. On success leave the result
+  UNCOMMITTED (Step 7 makes ONE commit), and record the printed per-value counts for the commit message.
 - [ ] **Step 1: Write the failing cases** 5.1–5.13 in their scripts; delete the `status_closed` cases, the
   `contradiction_errors` cases and the marker-rule cases of `goal-tree` (`an open row marked NEEDS-OWNER waits on
   the owner` and its siblings), each with its mutations; move each docstring count. Run each suite. Expected:
@@ -600,14 +642,13 @@ answer line.
 - [ ] **Step 2: Implement** the reader changes above, and repair each red fixture by giving its rows a facet word
   that says what the fixture meant (a row the case treats as closed gets `done`). A case asserting the OLD reading
   of state (a ✅ in the prose closes a row) is deleted with its mutation in this step, never left red. Real-file
-  cases are NOT edited to pass: they go green when Step 3 migrates the file.
-- [ ] **Step 3: Migrate the real file.** `git merge origin/master` first. Run `python3 scripts/backlog_status.py
-  --migrate --ask docs/asks/<the ask> --write`. If it refuses (a row added since the ask, an unanswered row, a
-  list that no longer matches), STOP: the coordinator appends the rows to the ask as a note and asks the owner —
-  never an edit to make it pass. On success record the printed per-value counts in the commit message.
+  cases are NOT edited to pass: they are green because Step 0 migrated the file.
+- [ ] **Step 3: The one-time count check.** A one-off `python3 -c` calls `backlog_status.count_check` over the
+  migrated `docs/backlog.md` and `scripts/backlog-status-migration.json`; it prints nothing. Its output goes in
+  the commit message (Decision 8: this commit is where the pin is checked).
 - [ ] **Step 4: Verify on the real file**, each a command with its expected output: `python3
   scripts/gen-backlog-page.py` exits 0; a one-off `python3 -c` over `parse` prints no row whose `state` is `None`;
-  `python3 scripts/backlog_status.py --self-test` passes and `count_check` over the real record prints nothing;
+  `python3 scripts/backlog_status.py --self-test` passes;
   `git diff --stat` shows only `docs/backlog.md`, the record and this task's files; a one-off check prints the
   set of rows whose open/closed reading changed against `origin/master` and it is a subset of the record's
   `answers` rows (case 3.10's property, on the real file); `python3 scripts/goal-tree.py --snapshot --print`'s
@@ -680,8 +721,13 @@ the goal tree lists a row whose status is not `needs-you`, or omits one that is;
   defaults to `open` (6.4's); `closed` also true for `parked` (6.7's); the message and membership use a literal
   tuple instead of `_BS.STATUSES` (6.8's: the rebind then has no effect and both assertions fail). Re-pin by
   count; kill the new entries by the worktree procedure; `--anchors`.
-- [ ] **Step 5: Immediately before the push**, `git merge origin/master`, re-run Task 5 Step 3's command
-  (idempotent) and Task 5 Step 4. A new refusal here is a row another PR added: back to Task 5 Step 3's STOP.
+- [ ] **Step 5: Immediately before the push**, `git merge origin/master`, then `python3 scripts/gen-backlog-page.py`
+  (the strict parser) and Task 5 Step 4. The migration is NOT re-run (review round 2). Each row the parser refuses
+  came from master without a facet word: the coordinator writes an ADDENDUM ask (`docs/asks/<date>-backlog-status-
+  facet-addendum.md`, by hand through `/needs-you`) listing each refused row with its Status head and a proposed
+  word, notifies the owner, and on the answer writes each cell's word by hand (`<value> ` prepended, every other
+  byte kept), in a commit naming the addendum. A row the owner answers `needs-you` is no different from any other.
+  Then this step runs again from the merge.
 - [ ] **Step 6: Commit:** `Backlog status facet: the parser reads one of four words and refuses anything else (backlog #471)`.
 
 **FAILS IF:** `parse` returns a row whose `state` is not in `STATUSES`; or any registered self-test is red.
@@ -693,8 +739,8 @@ the goal tree lists a row whose status is not `needs-you`, or omits one that is;
 **Files:**
 - Modify: `scripts/backlog_status.py` (delete `WORD_MAP`, `first_word`, `classify`, `reasons`, `owner_list`,
   `counts`, `ask_text`, `--owner-list`, `read_answers`, `decide`, `migrate_line`, `migrate`, `--migrate`,
-  `legacy_rows`, and the re-derivation half of `count_check`; keep the vocabulary, `count_check`'s blob half and
-  case 3.9), its manifest and pin; `scripts/check-fixture-variation.py` (the deleted functions' keys); `CONTEXT.md`;
+  `pre_facet_rows`, `row_lines`, `row_pin`, `merge_answers`, `count_check` and `record`; keep the vocabulary and
+  `scripts/backlog-status-migration.json` as history), its manifest and pin; `scripts/check-fixture-variation.py` (the deleted functions' keys); `CONTEXT.md`;
   `docs/backlog.md` (backlog #471's own row to `done`); `docs/roadmap-to-launch.md` if it names the row.
 
 **Interfaces:**
@@ -717,26 +763,26 @@ the goal tree lists a row whose status is not `needs-you`, or omits one that is;
 
 | # | Case title (exact) | Trigger | Expected |
 |---|---|---|---|
-| 7.1 | `every reader reports the state the row states` | a fixture with one row per value, each row's prose carrying the OTHER values' old signals (`open ✅`, `done ⏳ NEEDS-OWNER pick`, `parked ✅`, `needs-you ✅`); second input: the same with two rows swapped; third: each reader stubbed in turn to (a) the old prose rule and (b) dropping one row | `[]` at the first two; for each stub, that reader and that row named |
+| 7.1 | `every reader reports the state the row states` | a fixture with one row per value, each row's prose carrying the OTHER values' old signals (`open ✅`, `done ⏳ NEEDS-OWNER pick`, `parked ✅`, `needs-you ✅`); second input: the same with two rows swapped; third: each reader stubbed in turn to the old prose rule; fourth: each reader stubbed in turn to DROP a row inside its own universe (for `needs_from_backlog`, the `needs-you` row; for `gen-features-page`, a row carrying an area; for the rest, any row); fifth: `needs_from_backlog` stubbed to ADD the `open` row and `gen-features-page` to count a row with no area | `[]` at the first two; for each stub, that reader and that row named (fourth: as missing; fifth: as wrongly included) |
 | 7.2 | `the real backlog's readers agree, and an unreadable one is not agreement` | `readers_agree` over `docs/backlog.md` in the working tree; and over a text holding a row `blocked x` | `[]`; one sentence beginning `CANNOT RUN` |
 | 7.3 | `the prose that names the four values names exactly those four` | the value list in `docs/backlog.md`'s preamble and `CONTEXT.md`'s entry, each read by a marker line | equal to `STATUSES` |
 | 7.4 | `the one-time code is gone` | `hasattr(module, name)` for each deleted name; an AST walk of `scripts/*.py` for a call to any of them | none |
 
 - [ ] **Step 1: Write the failing cases**; move the count. Run. Expected: 7.1, 7.3, 7.4 FAIL.
-- [ ] **Step 2: Implement** `readers_agree`; delete the one-time code with its cases (1.3–1.16, 2.x, 3.1–3.8, 3.10,
-  3.11, and 3.9's re-derivation input) and their mutations; write the `CONTEXT.md` entry (*status facet*: the four
+- [ ] **Step 2: Implement** `readers_agree`; delete the one-time code with its cases (1.3–1.16, 2.x, 3.x) and
+  their mutations; write the `CONTEXT.md` entry (*status facet*: the four
   words, defined in `scripts/backlog_status.py`; *needs-you* the facet value vs the goal tree's NEEDS YOU section).
 - [ ] **Step 3: Run** every registered self-test, `python3 scripts/check-docs.py`, `python3 scripts/check-anchors.py`,
   `python3 scripts/check-ratchet-contract.py`, `python3 scripts/check-fixture-variation.py`, `python3
   scripts/check-shipping-sets.py --map docs/marketplace/components.json`. Expected: PASS.
 - [ ] **Step 4: Mutations**, each `expect` the exact case title: `readers_agree` compares a reader with itself
-  (7.1's); it skips rows a reader does not return (7.1's, the dropped-row stub); a refused file returns `[]`
+  (7.1's); it skips rows a reader does not return (7.1's, the dropped-row stub); it ignores rows a reader returns
+  outside its universe (7.1's, the added-row stub); a refused file returns `[]`
   (7.2's: its second input then reads `[]`). Re-pin `backlog_status.py` by count; sweep `--only`; `--anchors`.
 - [ ] **Step 5: Close the row**: backlog #471's status becomes `done` with the three PR numbers; tick the roadmap.
 - [ ] **Step 6: Commit:** `Backlog status facet: every reader agrees with the row; the one-time code is deleted (backlog #471)`.
 
-**FAILS IF:** `readers_agree` over the real backlog is non-empty; or a deleted name is still callable; or
-`count_check` over the real record is non-empty.
+**FAILS IF:** `readers_agree` over the real backlog is non-empty; or a deleted name is still callable.
 
 ---
 
@@ -745,8 +791,9 @@ the goal tree lists a row whose status is not `needs-you`, or omits one that is;
 Each has the plan's working answer so the build is not blocked on S1; each is for the reviewers and, where it
 changes what the owner is asked, the owner. None is decided silently. (Settled by review round 1 and removed:
 whether a proposal may be applied — no, every listed row is answered on its own line, Decision 3; who is a
-needs-you candidate — `goal-tree.needs_owner`, zero at `adbac7b58`, Task 1; what the pin pins — the migrated blob,
-Decision 8.)
+needs-you candidate — `goal-tree.needs_owner`, zero at `adbac7b58`, Task 1. Settled by review round 2 and removed:
+what the count pin pins — a one-time check at the migration commit, Decision 8; how the owner names an unlisted
+row — a revised ask, never an `add` line, Decision 3.)
 
 1. **The word map.** Spec §4 says "map the first word to a value" and gives no map. Decision 2's map sets the
    size of the owner list: with PENDING and FILED read as `open` the list is 90 rows (measured at `adbac7b58`);
@@ -761,27 +808,22 @@ Decision 8.)
 4. **Is `parked` shown as open?** Spec §4 says the filter treats `open`, `parked`, `needs-you` as not closed;
    whether the page also offers a filter per value is not stated. Working answer: the three buttons stay; the
    badge shows the value.
-5. **The `add` line.** Rulings for round 1 require refusing an answer for a row not on the list, and keeping the
-   owner able to name any row needs-you. Working answer: a distinct `- add backlog #N: <value>` line does the
-   second without weakening the first (Decision 3). A reviewer may prefer that an unlisted row be added to the ask
-   as a list revision instead.
-
 ## Self-review
 
 - **Spec coverage.** Four closed values, first word, prose after: Tasks 1, 5, 6. Migration rule (strip, map,
   prepend, keep verbatim): Tasks 1, 3. Owner decides unmapped / contradicted / every needs-you, no default: Tasks
-  2, 3. Item ✅ removed: Tasks 3, 5. Parser refuses: Task 6. Counts pinned at the build commit: Task 3 case 3.9,
-  Decision 8. Filter semantics: Task 5 case 5.2. Goal tree predicate (12-02 spec): Task 5. No page differs: Task 7.
+  2, 3. Item ✅ removed: Tasks 3, 5. Parser refuses: Task 6. Counts checked once at the migration commit: Task 3 case 3.9,
+  Task 5 Step 3, Decision 8 (the bound stated there). Filter semantics: Task 5 case 5.2. Goal tree predicate (12-02 spec): Task 5. No page differs: Task 7.
   Normaliser deleted after migration (architecture review, decision A): Task 7.
 - **Reader order.** Every row of the inventory names the task that switches it; each switch sits in or before the
   commit that changes its input (Decision 6).
 - **Gap, stated:** the generated pages on disk (`docs/explainers/*.html`) are rebuilt by `regen-pages.py`; Task 7
   case 7.2 checks the readers' functions, not the HTML files a browser has open. A stale built page is backlog
   work of the page pipeline, not of this row.
-- **Types.** `state`, `prose` (row keys), `STATUSES`, `CLOSED`, `NEEDS_YOU`, `legacy_rows`, `reasons`,
-  `owner_list`, `read_answers`, `decide`, `migrate_line`, `migrate`, `record`, `count_check`, `state_shown`,
+- **Types.** `state`, `prose` (row keys), `STATUSES`, `CLOSED`, `NEEDS_YOU`, `pre_facet_rows`, `reasons`,
+  `owner_list`, `row_lines`, `row_pin`, `read_answers`, `merge_answers`, `decide`, `migrate_line`, `migrate`, `record`, `count_check`, `state_shown`,
   `readers_agree` are each defined in one task's Interfaces and used under the same name later.
 - **Numbers.** Every count in *What was measured* was computed at `adbac7b58` except the self-test totals and pins,
   which are `0e5ca1eb0`'s (`scripts/` identical). Pins after removals are written as "count, do not estimate"
   because the number of entries anchored in deleted code was not measured. New-entry totals for
-  `backlog_status.py` (8, 13, 20) are sums of the entries this plan lists.
+  `backlog_status.py` (8, 15, 23) are sums of the entries this plan lists.
