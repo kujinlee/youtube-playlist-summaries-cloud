@@ -3,7 +3,7 @@
 
     python3 scripts/check-explainer-inventory.py               # judge HEAD's pages against the inventory
     python3 scripts/check-explainer-inventory.py --stamp       # write the mark (and banner) the inventory owes
-    python3 scripts/check-explainer-inventory.py --self-test   # 32 cases
+    python3 scripts/check-explainer-inventory.py --self-test   # 34 cases
 
 Backlog #814. A composed page under `docs/explainers/` is rebuilt from the fragment beside it; a page with NO
 fragment can only be hand-edited, and a fragment with NO page is an input nothing composes. Counted again at
@@ -303,6 +303,11 @@ def _cases(shelf: pathlib.Path) -> int:
     case("I.1: population — a page with no fragment by its name, a fragment with no page by its file name, a "
          "composed page in neither", population(PAGES, FRAGS),
          {"2026-08-17-brief-old.html": "page", "owned.html": "page", "2026-10-15-brief-lone.fragment.html": "fragment"})
+    case("I.1b: population — a second world: every page composed and no fragment alone gives no member; a page "
+         "alone and a fragment alone in a subdirectory are both members by their own names",
+         [population({"a.html": page()}, {"a.html": "<p>a</p>"}),
+          population({"sub/p.html": page()}, {"sub/q.html": FRAG})],
+         [{}, {"sub/p.html": "page", "sub/q.fragment.html": "fragment"}])
     case("I.2: the clean world has no problem", ev(), [])
     case("I.3 (R1): an orphan page no line lists is named, with the line to add",
          ev(pages={**PAGES, "sub/new.html": page()}),
@@ -392,6 +397,10 @@ def _cases(shelf: pathlib.Path) -> int:
                                     "2026-01-01-d/archive.html")],
          ["written 2026-08-12 and kept as it was then", "written 2026-09-05 and kept as it was then",
           "kept as it was when it was retired", "kept as it was when it was retired"])
+
+    case("S.6b: stamp_reason called directly on a dated and an undated name gives each its own reason",
+         (stamp_reason("2026-11-30-topic-z.html"), stamp_reason("legacy.html")),
+         ("written 2026-11-30 and kept as it was then", "kept as it was when it was retired"))
 
     # End to end, through `main`, over a git repository built per case
     TREE = "# F\n## PRODUCT\n### alpha\nfor: A.\n### beta\nfor: B.\n"
