@@ -33,8 +33,10 @@ tag across a hand-kept block list, and each move hid a key. Two rules replace th
      known or not, ends a block. `script`, `style` and `title` are not rendered, so they are no boundary at all.
   2. WHETHER A KEY EXISTS NEVER DEPENDS ON THAT LIST. Where a tag sits beside a `#N`, both readings are tried:
      the text before the `#` does not glue to it (`<span>open</span><span>#12</span>` and two SVG labels are
-     reported), a tag after the digits may end the key (`<b>#12</b><b>th</b>`), and digits a tag cut off are
-     still read (`backlog #<font>123</font>`, whatever `font` is).
+     reported), a tag after the digits may end the key (`<b>#12</b><b>th</b>`), and digits a tag cut off
+     straight after the `#` are still read (`backlog #<font>123</font>`, whatever `font` is). Once a digit
+     precedes a tag that ends the block, the key ends at that tag (backlog #944): the block's own reading is
+     tried first, then the ends past it, longest first.
 So the list decides only how far a QUALIFIER and a backtick span reach. A tag missing from it costs a key its
 kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font>`); it never hides a key.
   ⚠ BOUND, toward a report: a `#N` a tag separates from a word, slash or `#` is reported (`v1<b>#2</b>`), and
@@ -45,6 +47,11 @@ kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font
   a backtick across (`<span>next task</span> <span>#4</span>` is `task #4`, as the same words in plain text
   are), and a tag NOT in `INLINE` inside a backtick span splits the span, which can change which side of a
   backtick a later key in that block is on. No tag rule can see CSS.
+  ⚠ BOUND, toward a wrong NUMBER (backlog #944, R4-M1): digits after a tag that is not in `INLINE` are dropped
+  once a digit came before it, so `#1<font>23</font>` is reported as `#1`, not the `#123` a reader sees. It is
+  still reported. The other order is worse: a table cell's key would take the next cell's digits, and two real
+  rows (`<td>PR #394</td><td>8 → 12</td>`, `PR #522`) would read `PR #3948` and `PR #5226`. The check cannot
+  tell `font` from `td` without a tag list, which rule 1 forbids. No `#1<font>23` shape is in the 44 fragments.
 
 WHAT COUNTS AS A KEY (each reported once, with its file and line):
   * `backlog #N` and `PR #N` / `pull request #N` -- the qualifier names a namespace a page can link to;
@@ -65,6 +72,11 @@ WHAT IS NOT JUDGED, BY CONSTRUCTION:
   ⚠ BOUND: an UNCLOSED element of either kind hides every key after it; that is REPORTED as its own line
   (`unclosed`), never silent. A key whose qualifier sits more than `QUALIFIER_WINDOW` characters before it
   is read as bare -- the namespace rule's own window.
+  ⚠ BOUND (backlog #944, R4-L2): a reported LINE counts newlines in the decoded text, so a newline written as
+  an entity (`x&#10;#12`) moves the line down by one per entity. ⚠ BOUND (R4-L3): a nested `<a>` (invalid
+  HTML) keeps the outer link open, so text after the inner one stays masked although a browser shows it
+  unlinked. On 2026-12-13 neither is in the 44 fragments (no `&#10;`/`&#xA;`/`&NewLine;`, no `<a>` inside an
+  `<a>`).
   ⚠ BOUND: a key is at most FOUR digits, because the shared `BARE` stops there and the namespace rule
   depends on it (r1 CX1-H2, declined as a bound). On 2026-12-11 the highest backlog row is 941 and the
   highest PR 739, so no key reaches five digits; a `#12345` is not reported.
@@ -440,6 +452,18 @@ def _self_test_body() -> int:
          (labels("<p>backlog #<font>123</font></p>"), labels("<p>see <tt>#</tt>45 here</p>"),
           labels("<tr><td>#12</td><td>34</td></tr>")),
          (["line 1: backlog #123"], ["line 1: #45"], ["line 1: #12"]))
+    # ⟳ backlog #944 (R4-M1): the block's own reading is tried first, so a digit before a tag that ends the block
+    # ends the key there. The table row is a real one (`2026-11-08-topic-ci-sweep-speed`, line 389): read the
+    # other way it reports `PR #3948`. The cost is the declared bound `#1<font>23</font>` -> `#1`.
+    case("R4-M1: once a digit precedes a tag that ends the block, the key ends at that tag",
+         (labels("<p>#1<font>23</font></p>"), labels("<p>#<font>123</font></p>"),
+          labels("<tr><td>10-24</td><td>PR #394</td><td>8 → 12</td></tr>")),
+         (["line 1: #1"], ["line 1: #123"], ["line 1: PR #394"]))
+    # ⟳ backlog #944 (R4-L1): of the ends a key may have past its own block, the LONGEST is tried first.
+    case("R4-L1: of the ends past a tag, the longest is tried first",
+         (labels("<p>#<font>1</font><font>2</font> x</p>"),
+          labels("<p>backlog #<font>3</font><font>4</font><font>5</font></p>")),
+         (["line 1: #12"], ["line 1: backlog #345"]))
     case("P6: a tag that is not in INLINE ends a block, so a qualifier before it never suppresses the key",
          (labels("<x-card>next task</x-card> <x-card>#12</x-card>"), labels("<svg><text>task</text>\n<text>#12</text></svg>"),
           labels("<p>task <font>#4</font></p>")),
