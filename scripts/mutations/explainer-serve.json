@@ -976,5 +976,174 @@
   {"name": "fix-493 r1 (Codex H2 / H1): mark_failed ignores since_ns, so a timeout's marker covers a page rebuilt after the click", "file": "scripts/explainer-serve.py", "edits": [["    if since_ns is not None:\n        os.utime(mark, ns=(since_ns, since_ns))\n", ""]], "expect": ["⛔ fix-493 r1 (Codex H2): a Refresh TIMEOUT marks the page it asked to rebuild FAILED — and a page the runner did rewrite before the deadline outranks that marker"]},
   {"name": "fix-493 r2 (Codex H1): a back-dated marker write overwrites a NEWER marker, so a later failure is re-dated under a page rebuilt in between and its banner vanishes", "file": "scripts/explainer-serve.py", "edits": [["    if since_ns is not None:\n        try:\n            if mark.stat().st_mtime_ns >= since_ns:\n                return mark                    # a later failure's marker: keep its date AND its note\n        except FileNotFoundError:\n            pass\n", ""]], "expect": ["⛔ fix-493 r2 (Codex H1): a back-dated marker write never lowers a NEWER marker's date — a later failure stays visible over a page rebuilt in between; an OLDER marker is still replaced and back-dated"]},
   {"name": "fix-493 r2: mark_failed's suite refusal compares paths lexically, so a symlink to the real generated directory is written through", "file": "scripts/explainer-serve.py", "edits": [["    if _IN_SUITE and page.parent.resolve() == _HOME_GENERATED.resolve():", "    if _IN_SUITE and page.parent == _HOME_GENERATED:"]], "expect": ["fix-493 r2: inside the suite, mark_failed refuses a SYMLINK to the real generated directory, not only its literal path"]},
-  {"name": "fix-493 fold (check-fixture-variation): generated_page ignores its name and spells one page, so every marker lands beside that page", "file": "scripts/explainer-serve.py", "edits": [["    return GENERATED_DIR / f\"{name}.html\"", "    return GENERATED_DIR / f\"{sorted(REGENERABLE)[0]}.html\""]], "expect": ["fix-493 fold: generated_page names the file each page's generator writes — two names, two files in GENERATED_DIR"]}
+  {"name": "fix-493 fold (check-fixture-variation): generated_page ignores its name and spells one page, so every marker lands beside that page", "file": "scripts/explainer-serve.py", "edits": [["    return GENERATED_DIR / f\"{name}.html\"", "    return GENERATED_DIR / f\"{sorted(REGENERABLE)[0]}.html\""]], "expect": ["fix-493 fold: generated_page names the file each page's generator writes — two names, two files in GENERATED_DIR"]},
+  {
+    "name": "392: T is passed to goal-tree.py on its command line",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "p = run([sys.executable, str(real), \"--since-query\"], input=",
+        "p = run([sys.executable, str(real), \"--since-query\", t], input="
+      ]
+    ],
+    "expect": [
+      "392 /goal-tree/since passes the answer through, with T on stdin and never on argv"
+    ]
+  },
+  {
+    "name": "392: a since child that times out is answered as nothing",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "        return 504, _since_unread(f\"goal-tree.py --since-query did not answer",
+        "        return 200, b\"{}\" or _since_unread(f\"goal-tree.py --since-query did not answer"
+      ]
+    ],
+    "expect": [
+      "392 /goal-tree/since: a child that times out is NOT read, 504"
+    ]
+  },
+  {
+    "name": "392: any JSON object from the since child is passed through as an answer",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    why = since_fault(answer, p.returncode)",
+        "    why = None"
+      ]
+    ],
+    "expect": [
+      "392 /goal-tree/since: JSON that is not an answer is NOT read"
+    ]
+  },
+  {
+    "name": "392: /goal-tree/since answers another site",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "                                        or cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))",
+        "                                        or False and cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))"
+      ]
+    ],
+    "expect": [
+      "392 GET /goal-tree/since from another site is refused, and says NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer of an unknown kind is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if kind not in SINCE_FIELDS:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer of an unknown kind is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer whose ok disagrees with its kind is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if answer.get(\"ok\") is not (kind == \"answer\"):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer whose ok disagrees with its kind is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer whose exit disagrees with its kind is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if rc != SINCE_EXIT[kind]:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer whose exit disagrees with its kind is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer missing a field its kind requires is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "        if not _SINCE_TYPES[typ](answer.get(name)):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer missing what its kind requires is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 M2: a second query runs while one holds the slot",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if not lock.acquire(blocking=False):",
+        "    if not (lock.acquire(blocking=False) or lock.locked()):"
+      ]
+    ],
+    "expect": [
+      "392 r1 M2: a second query while one runs is busy, NOT read, and runs no child"
+    ]
+  },
+  {
+    "name": "392 r1 M2: the one-at-a-time slot is never given back",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    finally:\n        lock.release()\n",
+        "    finally:\n        pass\n"
+      ]
+    ],
+    "expect": [
+      "392 r1 M2: the one-at-a-time slot is given back after an answer and after a failed child"
+    ]
+  },
+  {
+    "name": "392 r1 M2: a no-Origin request naming another site in Sec-Fetch-Site is answered",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "not in (\"same-origin\", \"none\")):",
+        "not in (\"same-origin\", \"none\", \"cross-site\", \"same-site\")):"
+      ]
+    ],
+    "expect": [
+      "392 r1 M2: a cross-site request with no Origin but Sec-Fetch-Site is refused before any child runs"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M1: a request without the page's own header is answered",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "        if path == GOAL_TREE_SINCE and (not (self.headers.get(GOAL_TREE_SINCE_HEADER) or \"\").strip()",
+        "        if path == GOAL_TREE_SINCE and (False and not (self.headers.get(GOAL_TREE_SINCE_HEADER) or \"\").strip()"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M1: a request without the page's own header is refused before any child runs"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M2: a kind that is not a string reaches the dict lookup",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if not isinstance(kind, str):     # r2 CX-M2",
+        "    if False:     # r2 CX-M2"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M2: a child answer whose kind is not a string is NOT read, never a crash"
+    ]
+  }
 ]
