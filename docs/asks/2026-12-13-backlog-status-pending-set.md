@@ -12,3 +12,6 @@ plan rewrite and its review go ahead now; this is needed before that code merges
 **Decide:** how your answers are taken
 - A pending list you answer at your own pace, after the code lands (the review's design) [recommended]
 - One full list answered at a single commit, asked again in full whenever the list changes (about 0.8 changes a day, measured over 14 days)
+
+## Answer
+A — the pending list: the rule words the rows it settles, and the rows it cannot settle stay on a committed pending list, read as today until the owner answers them, any subset at any time, after the code lands. The list only shrinks; every other row and every new row carries one of the four words. (Owner in chat, 2026-12-14 09:10: "go A".)
