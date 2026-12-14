@@ -257,8 +257,8 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "{type(exc).__name__}: {exc} \u2014 treat this as NOT RUN\", file=sys.stderr)\n        return 2",
-        "{type(exc).__name__}: {exc} \u2014 treat this as NOT RUN\", file=sys.stderr)\n        return 1"
+        "{type(exc).__name__}: {exc} — treat this as NOT RUN\", file=sys.stderr)\n        return 2",
+        "{type(exc).__name__}: {exc} — treat this as NOT RUN\", file=sys.stderr)\n        return 1"
       ]
     ],
     "expect": "anything else that raises is CANNOT RUN, not the exit code of a finding"
@@ -279,8 +279,8 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "**({} if built is None else built_pages(built, generated))}",
-        "**({} if built is None else {k: v for k, v in built_pages(built, generated).items() if k == GOAL_TREE})}"
+        "    out += section_problems({**hand, **site})",
+        "    out += section_problems({**hand, **{k: v for k, v in site.items() if k == GOAL_TREE}})"
       ]
     ],
     "expect": "12.1 a built page other than the goal tree holding NEEDS YOU fails, naming page and mark"
@@ -768,5 +768,203 @@
       ]
     ],
     "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
+  },
+  {
+    "name": "5.1: a topic page with no subject passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        if kind == \"topic\" and subj is None:",
+        "        if False:"
+      ]
+    ],
+    "expect": "5.1 a typed topic page with no subject fails, naming the page and the line to add"
+  },
+  {
+    "name": "5.3: a subject naming no row passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if subj is not None and subj[0] == \"backlog\" and int(subj[1]) not in rows:",
+        "if subj is not None and subj[0] == \"backlog\" and False:"
+      ]
+    ],
+    "expect": "5.3 a subject naming no row or no node fails, naming page and subject; an existing row and node pass"
+  },
+  {
+    "name": "5.4: a subject on a page that is not a topic passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        if kind != \"topic\" and subj is not None:",
+        "        if False:"
+      ]
+    ],
+    "expect": "5.4 a refused subject fails with its reason: goal:x, two subjects, a walkthrough's, a legacy page's"
+  },
+  {
+    "name": "5.5: a page and its fragment that disagree pass",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "            if theirs != subj:",
+        "            if False:"
+      ]
+    ],
+    "expect": "5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked; a fragment's refused subject fails, naming the fragment"
+  },
+  {
+    "name": "5.6: a card that does not link its subject's page passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if subj is not None and subj[0] in page_markup.SUBJECT_HOME and name not in seen and _card_id(subj):",
+        "if False:"
+      ]
+    ],
+    "expect": "5.6 with --built, a row's card that does not link the page about it fails; one that does passes"
+  },
+  {
+    "name": "5.8: a PR or concept page linked back passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "            if subj is None or subj[0] not in page_markup.SUBJECT_HOME:\n",
+        "            if subj is None or subj[0] not in page_markup.SUBJECT_HOME:\n                continue\n"
+      ]
+    ],
+    "expect": "5.8 a PR #N or concept page that a card links fails: only a row or node subject is linked back"
+  },
+  {
+    "name": "5.9: a link on any card counts as the subject's",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if subj is not None and card == subj and page_markup.SUBJECT_HOME.get(subj[0]) == home:",
+        "if subj is not None and True and page_markup.SUBJECT_HOME.get(subj[0]) == home:"
+      ]
+    ],
+    "expect": "5.9 a link on the wrong card fails twice: its own card does not link it, and the other links another subject"
+  },
+  {
+    "name": "5.10: a link to an untracked page is not counted",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "                untracked += 1",
+        "                untracked += 0"
+      ]
+    ],
+    "expect": "5.10 a drawn link to a page HEAD does not track is counted, not failed, and the last line says so"
+  },
+  {
+    "name": "5.12: no --built does not say the links back are NOT CHECKED",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "\"and whether each row or node subject is linked back\")",
+        "\"\")"
+      ]
+    ],
+    "expect": "5.12 without --built the last line adds whether each row or node subject is linked back to NOT CHECKED"
+  },
+  {
+    "name": "5.13: a backlog with no row is read as no subject row",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if not rows:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "5.13 a missing or empty backlog, or a missing or empty node tree, is CANNOT RUN"
+  },
+  {
+    "name": "5.15: the fragments are pages for the SINCE and legacy rules",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    fragments = fragment_texts(repo, \"HEAD\")\n",
+        "    fragments = fragment_texts(repo, \"HEAD\")\n    pages.update({k[:-5] + FRAGMENT_SUFFIX: v for k, v in fragments.items()})\n"
+      ]
+    ],
+    "expect": "5.15 a fragment added since the fork is not a page, and is compared with its page"
+  },
+  {
+    "name": "5.17: any element with a card's id is a card (its tag not asked)",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if tag not in tags or mark not in classes:",
+        "    if mark not in classes:"
+      ]
+    ],
+    "expect": "5.17 only the element a generator draws a card as is a card: a row's id nested in another row's card on another tag, or without the card's class, is on that card; an old id kept on a node's card is no card"
+  },
+  {
+    "name": "5.17: any element with a card's id is a card (its class not asked)",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    tags, mark = CARD_ELEMENTS[home]\n    if tag not in tags or mark not in classes:",
+        "    tags, mark = CARD_ELEMENTS[home]\n    if tag not in tags:"
+      ]
+    ],
+    "expect": "5.17 only the element a generator draws a card as is a card: a row's id nested in another row's card on another tag, or without the card's class, is on that card; an old id kept on a node's card is no card"
+  },
+  {
+    "name": "5.16: a page link anywhere is read as inside `explained`",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "            inside = any(s[2] for s in stack)",
+        "            inside = True"
+      ]
+    ],
+    "expect": "5.16 a page link on its subject's card but outside the `explained` element is no link back; a page link outside any `explained` element is not judged"
+  },
+  {
+    "name": "5.16: every element is read as an `explained` element",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "page_markup.EXPLAINED_CLASS in classes))",
+        "True))"
+      ]
+    ],
+    "expect": "5.16 a page link on its subject's card but outside the `explained` element is no link back; a page link outside any `explained` element is not judged"
+  },
+  {
+    "name": "5.5: a fragment's refused subject is not reported",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "                out.append(f\"{frag}: {exc}\")\n                continue",
+        "                continue"
+      ]
+    ],
+    "expect": "5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked; a fragment's refused subject fails, naming the fragment"
+  },
+  {
+    "name": "5.18: a card id is not read back through key_link",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return (kind, key) if key and _card_id((kind, key)) == ident else None",
+        "return (kind, key) if key else None"
+      ]
+    ],
+    "expect": "5.18 an id `key_link` would not build is no card, and a void element is never open around a link"
+  },
+  {
+    "name": "5.18: a void element is pushed as open",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if t.kind == \"start\" and t.tag not in page_markup.VOID:",
+        "if t.kind == \"start\":"
+      ]
+    ],
+    "expect": "5.18 an id `key_link` would not build is no card, and a void element is never open around a link"
   }
 ]

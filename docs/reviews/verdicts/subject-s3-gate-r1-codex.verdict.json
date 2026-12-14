@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1010 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-13T18:48:45Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "03c8c567b9b868c1b991bdc88589cae125915a5e",
+  "intrusions": [],
+  "loosening_answers": {
+    "30b93d07670e": "not a loosening",
+    "3bc6eaed4220": "not a loosening",
+    "8fbf00ff13b4": "not a loosening",
+    "c283e27c6fd3": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-s3-r1-codex.txt",
+  "reason": "1010 chars",
+  "refused": false,
+  "review": "subject-s3-gate-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-13T18:45:29Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/subject-s3-gate"
+}

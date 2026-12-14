@@ -3612,7 +3612,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-12 backlog #475 S2 Task 3 (subject-s2-backlinks): 422 + 1 = 423. Gained: `gen-backlog-page.py` ->
         # `check-page-links.py` (case 3.7 loads it by `importlib` to run its page rules over the linked fragment).
         # check-page-links therefore now ships in comprehensibility (its own component). Lost: 0.
-        pinned = (423, "948337847c317d11")
+        # ⟳ 2026-12-13 backlog #475 S3 Task 5 (subject-s3-gate): 423 + 2 = 425. Gained: `check-page-types.py` ->
+        # `gen-backlog-page.py` (the row numbers a `backlog #N` subject must name) and -> `gen-goals-page.py` (the node
+        # slugs a `node:` subject must name), each asked of its owner through `_sibling`. Lost: 0.
+        pinned = (425, "fef715c576a438b1")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

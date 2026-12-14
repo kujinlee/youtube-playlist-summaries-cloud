@@ -728,8 +728,10 @@ fragments into its `blobs` would make them pages for those rules. Rule 5.5 reads
 
 **BOUND.** CI runs this gate without `--built` (it builds no pages), so part (b) on the REAL pages is checked
 where the pages are built: locally from HEAD (Step 6's recipe), and in each generator's suite on fixtures (3.4,
-3.9, 4.4, 4.8), which CI does run. Lagging observation: a MERGED topic page about a row whose card shows no link
-after a rebuild (Decision 5).
+3.9, 4.4, 4.8), which CI does run. ⚠ **POPULATION (r1, R1-CL-L3):** at this slice's close HEAD tracks no typed topic page: its typed pages are 7 walkthroughs (14 files with their fragments), and no file declares a `subject`. So
+Step 6's run on the real pages checks SUBJECT and part (b) over ZERO pages until the first topic page merges; until
+then the generator suites' fixtures are the real check, and the first real one is that page's PR. Lagging
+observation: a MERGED topic page about a row whose card shows no link after a rebuild (Decision 5).
 
 ### Task 6: the documents and the rows
 
