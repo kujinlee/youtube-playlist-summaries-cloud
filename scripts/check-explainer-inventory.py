@@ -3,7 +3,7 @@
 
     python3 scripts/check-explainer-inventory.py               # judge HEAD's pages against the inventory
     python3 scripts/check-explainer-inventory.py --stamp       # write the mark (and banner) the inventory owes
-    python3 scripts/check-explainer-inventory.py --self-test   # 34 cases
+    python3 scripts/check-explainer-inventory.py --self-test   # 35 cases
 
 Backlog #814. A composed page under `docs/explainers/` is rebuilt from the fragment beside it; a page with NO
 fragment can only be hand-edited, and a fragment with NO page is an input nothing composes. Counted again at
@@ -406,7 +406,7 @@ def _cases(shelf: pathlib.Path) -> int:
     TREE = "# F\n## PRODUCT\n### alpha\nfor: A.\n### beta\nfor: B.\n"
 
     def repo(tag: str, files: "dict[str, str]") -> pathlib.Path:
-        root = shelf / tag
+        root = pathlib.Path(tempfile.mkdtemp(prefix=f"{tag}-", dir=shelf))   # a fresh world per case (ADR-0014)
         for path, text in {"docs/features.md": TREE, **files}.items():
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(text, encoding="utf-8")
@@ -468,6 +468,9 @@ def _cases(shelf: pathlib.Path) -> int:
          (_rc7, _o7.splitlines()[0], page_markup.historical(
              (_r7 / PAGES_REL / "2026-08-17-brief-old.html").read_text(encoding="utf-8"))),
          (0, "stamped docs/explainers/2026-08-17-brief-old.html", "written 2026-08-17 and kept as it was then"))
+    _rc8, _, _e8 = run([], pathlib.Path(tempfile.mkdtemp(prefix="norepo-", dir=shelf)))
+    case("M.8: main over a fresh directory that is no git repository is CANNOT RUN, exit 2",
+         (_rc8, "CANNOT RUN" in _e8), (2, True))
 
     print(f"{ran - failures}/{ran} passed")
     return 1 if failures else 0
