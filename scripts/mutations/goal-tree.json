@@ -9655,8 +9655,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        if _instant(log[i][\"at\"]) <= at:",
-        "        if _instant(log[i][\"at\"]) < at:"
+        "        if _stamp_end(log[i][\"at\"]) <= at:",
+        "        if _stamp_end(log[i][\"at\"]) < at:"
       ]
     ],
     "expect": [
@@ -9817,6 +9817,149 @@
     ],
     "expect": [
       "392 --since-query answers on stdout, and exits 2 with NOT read when the log is missing"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H1: only the newest snapshot's stamp is read, so an unread one passed over answers",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        stamps = [_instant(s[\"at\"]) for s in log]",
+        "        stamps = [_instant(s[\"at\"]) for s in log[-1:]]"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H1: a snapshot stamp that cannot be read is NOT read, wherever it is"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H1: snapshots out of time order are answered",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if stamps[k] < stamps[k - 1]), None)",
+        "if stamps[k] < stamps[k - 1] and False), None)"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H1: snapshots out of time order are NOT read; in order, or in one minute, they are"
+    ]
+  },
+  {
+    "name": "392 r1 CL-H1: a minute stamp ends at its start, so a snapshot after a seconds T is its base",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "strptime(text, MINUTE_FMT) + _dt.timedelta(minutes=1)",
+        "strptime(text, MINUTE_FMT) + _dt.timedelta(0)"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-H1: a snapshot stamped in T's minute is not taken as at or before a seconds T"
+    ]
+  },
+  {
+    "name": "392 r1 CL-H1: a seconds stamp ends at its start",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "strptime(text, SECOND_FMT) + _dt.timedelta(seconds=1)",
+        "strptime(text, SECOND_FMT) + _dt.timedelta(0)"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-H1: a minute stamp ends with its minute, a seconds stamp with its second"
+    ]
+  },
+  {
+    "name": "392 r1 CL-M1: a T before the log begins is headlined from T",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    since = t if i is not None else log[0][\"at\"]",
+        "    since = t"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-M1: a T before the log begins is worded from the log's start, never from T"
+    ]
+  },
+  {
+    "name": "392 r1 CL-M1: a T before the log begins gets no NOT-known warning in its headline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    head = \"\" if i is not None else (",
+        "    head = \"\" if True else ("
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-M1: a T before the log begins is worded from the log's start, never from T"
+    ]
+  },
+  {
+    "name": "392 r1 CL-L1: an age too large for a date crashes instead of being refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        except (OverflowError, ValueError):       # r1 CL-L1",
+        "        except ZeroDivisionError:       # r1 CL-L1"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-L1: a count too large for a date is refused, never a crash"
+    ]
+  },
+  {
+    "name": "392 r1 CL-L1: a failure computing the answer escapes --since-query as a traceback",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except Exception as exc:                      # noqa: BLE001 - the answer, not the log",
+        "    except ZeroDivisionError as exc:                      # noqa: BLE001 - the answer, not the log"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-L1: --since-query turns any failure computing the answer into NOT read, exit 2"
+    ]
+  },
+  {
+    "name": "392 r1 CX-M1 bound: the answer does not name the zone T was read in",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    understood = f\"{p['understood']} (this machine's time zone, {zone})\"",
+        "    understood = p[\"understood\"]"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-M1 bound: an answer names the time zone T was read in"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: the page shows any JSON object as an answer",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "      if(!valid(j))throw new Error",
+        "      if(!j)throw new Error"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: the page shows only a whole answer; anything else says NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: goal-tree's schema drifts from the copy explainer-serve checks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"lines\": \"strs\", \"between\": \"steps\", \"note\": \"str\", \"asked_at\": \"str\"},\n                \"refused\"",
+        "\"lines\": \"strs\", \"between\": \"steps\", \"asked_at\": \"str\"},\n                \"refused\""
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: explainer-serve checks answers by THIS file's schema and exit codes"
     ]
   }
 ]

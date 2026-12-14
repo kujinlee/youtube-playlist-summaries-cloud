@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 812 cases
+    python3 scripts/goal-tree.py --self-test                 # 823 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2686,6 +2686,14 @@ SINCE_FORMS = ("a date or time (2026-12-12 14:30, 12-12 14:30, dec 12 3pm, 14:30
 SINCE_FORGOTTEN = ("no last query is remembered in this browser — it was cleared, or nothing has been asked "
                    "here yet")
 NOT_NOTHING = "this is NOT “nothing changed”"
+# ⛔ r1 CX-H2: the answer's SCHEMA, per kind — what explainer-serve checks before it passes a child's answer on, and the
+# page before it shows one (filled into SINCE_JS). explainer-serve keeps a copy (two files, no import), and a case
+# here reads that copy and requires it EQUAL. "str" text; "strs" a list of text; "steps" a list of {at, story} texts.
+SINCE_FIELDS = {"answer": {"say": "str", "asked": "str", "t": "str", "understood": "str", "base": "str", "newest": "str",
+                           "lines": "strs", "between": "steps", "note": "str", "asked_at": "str"},
+                "refused": {"say": "str", "asked": "str", "error": "str", "asked_at": "str"},
+                "unread": {"say": "str", "error": "str"}}
+SINCE_EXIT = {"answer": 0, "refused": 0, "unread": 2}     # `--since-query`'s exit code per kind
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _WD_SHORT = {"mon": 0, "tue": 1, "tues": 1, "wed": 2, "thu": 3, "thur": 3, "thurs": 3, "fri": 4, "sat": 5, "sun": 6}
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
@@ -2747,6 +2755,8 @@ def _day_of(m: "re.Match", today: _dt.date) -> tuple:
         day = today - _dt.timedelta(days=back)
         return day, f"{'last ' if g.get('last') else ''}{_WEEKDAYS[wd]} ({day.isoformat()})"
     month = int(g["mo"]) if g.get("mo") else _MONTH_OF[g["mon"]]
+    # ⚠ BOUND (r1 CL-L2): a date with no year is read in THIS year, so one later this year is refused as after now,
+    # never read as last year's — refused, not misread
     year = int(g["y"]) if g.get("y") else today.year
     try:
         day = _dt.date(year, month, int(g["d"]))
@@ -2782,7 +2792,9 @@ def parse_since(text, now: _dt.datetime, log: list[dict] = (), last_query=None) 
     """PURE. The reader's T → {"at": a local time, "understood": what it was read as[, "index"]} or {"refused": why}.
     `now` is the asker's clock; `log` serves "the last merge"; `last_query` is what the BROWSER remembers (None when
     it remembers nothing). ⛔ Every form is matched WHOLE, so a phrase with words this rule does not know is refused,
-    never read by its first recognised word; a time after `now` is refused too."""
+    never read by its first recognised word; a time after `now` is refused too.
+    ⚠ BOUND (r1 CL-L3): times are NAIVE local, like the log's stamps — across a DST change an age computed by
+    subtraction can be an hour off, and a stamp in the repeated hour names two instants."""
     raw = str(text if text is not None else "")
     t = re.sub(r"\s+", " ", raw.strip().lower()).strip(" ?.!")
     t = re.sub(r"^since\b ?", "", t)
@@ -2817,7 +2829,10 @@ def parse_since(text, now: _dt.datetime, log: list[dict] = (), last_query=None) 
             return {"refused": f"“{raw.strip()}” could mean the past 7 days or the calendar week before this one — "
                                "type “the past week” or a date"}
         count = 1 if n is None else (int(n) if n.isdigit() else _COUNT_WORDS[n])
-        at = now - _dt.timedelta(seconds=count * _UNIT_SECONDS[unit])
+        try:
+            at = now - _dt.timedelta(seconds=count * _UNIT_SECONDS[unit])
+        except (OverflowError, ValueError):       # r1 CL-L1: "1000000 days ago" is before any date, so REFUSED
+            return {"refused": f"“{raw.strip()}” reaches back further than a date can — type a date instead"}
         return ok(at, f"{count} {dict(m='minute', h='hour', d='day', w='week')[unit]}{'s' if count != 1 else ''} "
                       f"before now = {_since_stamp(at)}")
     m = re.fullmatch(r"(?P<which>this|yesterday) (?P<part>morning|afternoon|evening|night)|(?P<tonight>tonight)"
@@ -2851,11 +2866,24 @@ def parse_since(text, now: _dt.datetime, log: list[dict] = (), last_query=None) 
     return {"refused": refused}
 
 
+def _stamp_end(stamp) -> _dt.datetime:
+    """PURE (r1 CL-H1). The END of the interval a stamp names: a MINUTE_FMT stamp was taken anywhere in its minute
+    (`read_clock` floors it), so it ends a minute later; a SECOND_FMT stamp a second later. ValueError/TypeError when
+    it is neither."""
+    text = str(stamp)
+    try:
+        return _dt.datetime.strptime(text, SECOND_FMT) + _dt.timedelta(seconds=1)
+    except ValueError:
+        return _dt.datetime.strptime(text, MINUTE_FMT) + _dt.timedelta(minutes=1)
+
+
 def pick_base(log: list[dict], at: _dt.datetime) -> "int | None":
     """PURE. The index of the newest snapshot logged at or before `at`, or None when every one is after it.
-    ValueError/TypeError when a snapshot's time cannot be read (the caller says the log was NOT read)."""
+    ⛔ r1 CL-H1: a snapshot counts as at or before `at` only when its WHOLE stamp is — the stamp 15:20 against a
+    query at 15:20:20 may have been taken at 15:20:40, after it — so the base only moves EARLIER and the window only
+    widens. ValueError/TypeError when a snapshot's time cannot be read (the caller says the log was NOT read)."""
     for i in reversed(range(len(log))):
-        if _instant(log[i]["at"]) <= at:
+        if _stamp_end(log[i]["at"]) <= at:
             return i
     return None
 
@@ -2873,6 +2901,17 @@ def since_answer(log: list[dict], text, now: _dt.datetime, last_query=None) -> d
     stamp = {"asked_at": now.strftime(SECOND_FMT)}
     if not log:
         return _since_unread(asked, "the log holds no snapshot, so nothing could be compared", **stamp)
+    # ⛔ r1 CX-H1: EVERY stamp is read and must be in time order before any is used — a stamp passed over by the walk
+    # back from the newest could belong inside the window, and an unread one could be anywhere
+    try:
+        stamps = [_instant(s["at"]) for s in log]
+    except (ValueError, TypeError, KeyError) as exc:
+        return _since_unread(asked, f"a logged snapshot's time could not be read ({type(exc).__name__}: {exc})",
+                             **stamp)
+    late = next((k for k in range(1, len(stamps)) if stamps[k] < stamps[k - 1]), None)
+    if late is not None:
+        return _since_unread(asked, f"the log's snapshots are not in time order ({log[late]['at']} is logged after "
+                                    f"{log[late - 1]['at']})", **stamp)
     p = parse_since(text, now, log, last_query)
     if "refused" in p:
         return {"ok": False, "kind": "refused", "asked": asked, "error": p["refused"],
@@ -2890,24 +2929,36 @@ def since_answer(log: list[dict], text, now: _dt.datetime, last_query=None) -> d
     note = "" if i is not None else (
         f"the log begins at {log[0]['at']}, after {t}: what changed between the two is NOT in the log, so it is not "
         "in this answer — compared from the first snapshot")
+    # ⛔ r1 CL-M1: with T before the log begins, the headline is worded from the log's START — the log cannot say what
+    # changed between T and its first snapshot, so neither "nothing changed since T" nor "changed since T" is said
+    since = t if i is not None else log[0]["at"]
+    head = "" if i is not None else (f"⚠ The log begins at {log[0]['at']}, which is not at or before {t}: what "
+                                      f"changed before {log[0]['at']} is NOT known. ")
     if lines == [NO_READER_CHANGE]:
         # ⛔ the tree came BACK: base and newest read alike, but every snapshot between them is a change since T
-        say = (f"Changed since {t}, then changed back: the newest snapshot ({log[-1]['at']}) reads as the one at "
+        say = (f"Changed since {since}, then changed back: the newest snapshot ({log[-1]['at']}) reads as the one at "
                f"{log[lo]['at']} does, but {len(between)} snapshot(s) were logged in between — each is listed below.")
     elif lines:
-        say = (f"Changed since {t}: {story(lines)} ({len(between)} snapshot(s) logged after {log[lo]['at']}; "
+        say = (f"Changed since {since}: {story(lines)} ({len(between)} snapshot(s) logged after {log[lo]['at']}; "
                f"compared with the newest, {log[-1]['at']}.)")
     else:
-        say = (f"Nothing changed since {t}: no snapshot was logged after {log[lo]['at']}, which is the newest. "
+        say = (f"Nothing changed since {since}: no snapshot was logged after {log[lo]['at']}, which is the newest. "
                "(A change since the newest snapshot shows once the next one is taken — Refresh takes one.)")
-    return {"ok": True, "kind": "answer", "asked": asked, "t": t, "understood": p["understood"], "base": log[lo]["at"],
+    say = head + say
+    # r1 CX-M1, DECLINED with a visible bound: T and the stamps are this machine's local time (the server binds
+    # 127.0.0.1, so the browser shares the machine and its zone); the zone used is NAMED in what T was read as
+    zone = now.astimezone().tzname() or "local"
+    understood = f"{p['understood']} (this machine's time zone, {zone})"
+    return {"ok": True, "kind": "answer", "asked": asked, "t": t, "understood": understood, "base": log[lo]["at"],
             "newest": log[-1]["at"], "lines": lines, "between": between, "note": note, "say": say, **stamp}
 
 
 def since_request(body: str, root: pathlib.Path, run=None, clock=None) -> tuple:
     """(exit code, answer) for `--since-query`: the request is JSON on stdin — `{"t": text, "last": time or null}` —
     so nothing the browser sends reaches a command line. The log is the MAIN checkout's, read through `was:` like the
-    page's. ⛔ Every failure is an `unread` answer naming why, exit 2; never an empty list of changes."""
+    page's. ⛔ Every failure is an `unread` answer naming why, exit 2; never an empty list of changes.
+    ⚠ BOUND (r1 CL-L4): every query reads and resolves the WHOLE log — the r1 review measured about 3 s and 750 MB
+    RSS on the 62 MB log — so explainer-serve runs one at a time; reading from the end is the later fix."""
     try:
         req = json.loads(body)
         t, last = req["t"], req.get("last")
@@ -2927,8 +2978,11 @@ def since_request(body: str, root: pathlib.Path, run=None, clock=None) -> tuple:
         log = [resolve_snapshot(s, nodes) for s in read_log(path)]
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "nothing changed"
         return 2, _since_unread(t, f"{LOG_REL} could not be read ({type(exc).__name__}: {_SS.clean(exc, 160)})")
-    ans = since_answer(log, t, now, last)
-    return (2 if ans["kind"] == "unread" else 0), ans
+    try:                                          # r1 CL-L1: a failure COMPUTING the answer is NOT read too, named
+        ans = since_answer(log, t, now, last)
+    except Exception as exc:                      # noqa: BLE001 - the answer, not the log: NOT READ, never a traceback
+        return 2, _since_unread(t, f"the answer could not be computed ({type(exc).__name__}: {_SS.clean(exc, 160)})")
+    return SINCE_EXIT[ans["kind"]], ans
 
 
 def since_html() -> str:
@@ -2950,7 +3004,7 @@ def since_html() -> str:
 
 
 SINCE_JS = r"""(function(){
-var KEY=__KEY__,ROUTE=__ROUTE__,FORGOTTEN=__FORGOTTEN__,NOTN=__NOTN__;
+var KEY=__KEY__,ROUTE=__ROUTE__,FORGOTTEN=__FORGOTTEN__,NOTN=__NOTN__,FIELDS=__FIELDS__;
 var form=document.getElementById('since-form');if(!form)return;
 var inp=document.getElementById('since-t'),out=document.getElementById('since-out'),
     mem=document.getElementById('since-mem'),forget=document.getElementById('since-forget');
@@ -2958,6 +3012,13 @@ function recall(){try{return window.localStorage.getItem(KEY);}catch(e){return n
 function keep(v){try{window.localStorage.setItem(KEY,v);}catch(e){}}
 function showMem(){var v=recall();mem.textContent=v?('Your last query here was at '+v+'; “my last query” means that time.'):
   ('“My last query”: '+FORGOTTEN+'.');}
+function valid(j){if(!j||typeof j!=='object'||!Object.prototype.hasOwnProperty.call(FIELDS,j.kind))return false;
+  if(j.ok!==(j.kind==='answer'))return false;var f=FIELDS[j.kind];
+  return Object.keys(f).every(function(k){var v=j[k],t=f[k];
+    if(t==='str')return typeof v==='string';
+    if(t==='strs')return Array.isArray(v)&&v.every(function(x){return typeof x==='string';});
+    if(t==='steps')return Array.isArray(v)&&v.every(function(x){return !!x&&typeof x.at==='string'&&typeof x.story==='string';});
+    return false;});}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function clear(){while(out.firstChild)out.removeChild(out.firstChild);}
 function unread(why){clear();out.appendChild(el('p','warn','⚠ The goal-tree log was NOT read: '+why+' — '+NOTN+'.'));}
@@ -2972,7 +3033,7 @@ form.addEventListener('submit',function(ev){ev.preventDefault();var t=inp.value,
   clear();out.appendChild(el('p','quiet','Reading the log…'));
   var p;try{p=fetch(url,{headers:{'Accept':'application/json'}});}catch(e){p=Promise.reject(e);}
   p.then(function(r){return r.text().then(function(b){var j;try{j=JSON.parse(b);}catch(e){j=null;}
-      if(!j||typeof j.ok!=='boolean'||typeof j.say!=='string')throw new Error('the server answered '+r.status+' with no answer this page can read');
+      if(!valid(j))throw new Error('the server answered '+r.status+' with no answer this page can read');
       return j;});})
    .then(function(j){show(j);if(j.ok&&j.asked_at){keep(j.asked_at);showMem();}})
    .catch(function(e){unread('the explainer server could not be asked ('+((e&&e.message)||String(e))+')');});});
@@ -2986,7 +3047,7 @@ def since_script() -> str:
     """PURE. `SINCE_JS` with its constants filled from this file's, as JSON literals (never retyped in the JS)."""
     js = SINCE_JS
     for k, v in (("__KEY__", SINCE_STORE), ("__ROUTE__", SINCE_ROUTE), ("__FORGOTTEN__", SINCE_FORGOTTEN),
-                 ("__NOTN__", NOT_NOTHING)):
+                 ("__NOTN__", NOT_NOTHING), ("__FIELDS__", SINCE_FIELDS)):
         js = js.replace(k, json.dumps(v).replace("</", "<\\/"))
     return js
 
@@ -7250,11 +7311,14 @@ def _cases_392(case) -> None:
                        for a in (ans("12-12 12:00"), ans("this morning"))]),
          [(True, "2026-12-12 10:00", ["[fix] PR #1: open → ✅ merged — first fix", "added [fix] PR #2: ⏳ second fix"]),
           (True, "2026-12-12 20:00", ["added [fix] PR #2: ⏳ second fix"])])
+    # ⟳ r1 CL-H1: a minute stamp ENDS with its minute, so the snapshot stamped 20:00 is at or before T from 20:01 on —
+    # the boundary is now the end of its stamp, at or before (not before)
     case("392 the snapshot logged AT T is the base (at or before, not before)",
-         _try(lambda: [ans("12-12 20:00")["base"], pick_base(log, _dt.datetime(2026, 12, 12, 19, 59)),
-                       pick_base(log[1:], _dt.datetime(2026, 12, 12, 19, 59)),
-                       pick_base(log[1:], _dt.datetime(2026, 12, 12, 20, 0))]),
-         ["2026-12-12 20:00", 0, None, 0])
+         _try(lambda: [ans("12-12 20:01")["base"], ans("12-12 20:00")["base"],
+                       pick_base(log, _dt.datetime(2026, 12, 12, 19, 59)),
+                       pick_base(log[1:], _dt.datetime(2026, 12, 12, 20, 0)),
+                       pick_base(log[1:], _dt.datetime(2026, 12, 12, 20, 1))]),
+         ["2026-12-12 20:00", "2026-12-12 10:00", 0, None, 0])
     flicker = [snap("2026-12-12 10:00", "aaa1", one), snap("2026-12-12 20:00", "aaa1", one_merged),
                snap("2026-12-13 09:00", "aaa1", one)]
     case("392 a change undone before now still shows in the steps between",
@@ -7409,6 +7473,7 @@ var MODE='__MODE__';
 G.fetch=function(u){fetched.push(u);if(MODE==='down')return Promise.reject(new Error('connection refused'));
   if(MODE==='html')return Promise.resolve({status:404,text:function(){return Promise.resolve('<html>nope</html>');}});
   return Promise.resolve({status:200,text:function(){return Promise.resolve(JSON.stringify({ok:true,kind:'answer',
+    asked:'my last query',t:'X',understood:'X',base:'b',newest:'n',note:'',
     say:'Changed since X',asked_at:'2026-12-13 15:30:00',lines:['added a'],between:[]}));}});};
 """
     tail = r"""
@@ -7434,6 +7499,178 @@ setTimeout(function(){var first=text(els['since-out']),mem1=text(els['since-mem'
          _try(lambda: (lambda d: (d["kept"], "last=2026-12-13%2015%3A30%3A00" in d["second"],
                                   "15:30:00" in d["mem1"], SINCE_FORGOTTEN in d["after"], d["left"]))(drive("ok"))),
          ("2026-12-13 15:30:00", True, True, True, None))
+
+
+def _cases_392_r1(case) -> None:
+    """backlog #392 r1 fold: the review's findings, each reproduced red before its fix. CX-H1 a stamp that cannot be
+    read or is out of order; CL-H1 a minute stamp against a seconds T; CL-M1 a T before the log begins; CL-L1 a count
+    too large for a date, and any failure computing the answer; CX-M1's bound (the zone is named); CX-H2 the page
+    shows only a WHOLE answer, by the schema both files share."""
+    import ast as _ast
+    import subprocess as sp
+    import tempfile
+
+    def _try(fn):
+        try:
+            return fn()
+        except Exception as exc:                  # noqa: BLE001 - reported as the case's value
+            return f"RAISED {type(exc).__name__}: {exc}"
+    now = _dt.datetime(2026, 12, 13, 15, 30)
+
+    def thread(key, state, detail):
+        return {"key": f"g · {key}", "relation": "fix", "state": state, "detail": detail, "what": detail,
+                "refs": [["PR", int(key.split("#")[1])]]}
+
+    def snap(stamp, head, *threads):
+        return {"at": stamp, "head": head, "goals": [{"slug": "g", "requests": [], "threads": list(threads)}],
+                "undeclared": [], "inflight_loose": [], "needs": [], "cannot": [], "repo": "o/r"}
+    one, one_merged = thread("PR #1", "open", "first fix"), thread("PR #1", "merged", "first fix")
+
+    def said(a):
+        return (a["ok"], a["kind"], "Nothing changed" in a["say"])
+
+    # ── CX-H1: every stamp the answer rests on is read, and in order ─────────────────────────────────────────────
+    bad = {"first": [snap("garbage", "a", one), snap("2026-12-13 12:00", "a", one)],
+           "middle": [snap("2026-12-13 10:00", "a", one), snap("12:00 today", "a", one_merged),
+                      snap("2026-12-13 12:00", "a", one)],
+           "no at": [{k: v for k, v in snap("x", "a", one).items() if k != "at"}, snap("2026-12-13 12:00", "a", one)]}
+    case("392 r1 CX-H1: a snapshot stamp that cannot be read is NOT read, wherever it is",
+         {k: _try(lambda lg=lg: said(since_answer(lg, "2026-12-13 13:00", now))) for k, lg in bad.items()},
+         {k: (False, "unread", False) for k in bad})
+    case("392 r1 CX-H1: snapshots out of time order are NOT read; in order, or in one minute, they are",
+         _try(lambda: [said(since_answer(lg, "2026-12-13 13:00", now)) + (
+             "order" in since_answer(lg, "2026-12-13 13:00", now).get("error", ""),) for lg in (
+             [snap("2026-12-13 14:00", "a", one), snap("2026-12-13 12:00", "a", one_merged)],
+             [snap("2026-12-13 12:00", "a", one), snap("2026-12-13 14:00", "a", one_merged)],
+             [snap("2026-12-13 12:00", "a", one), snap("2026-12-13 12:00", "a", one)])]),
+         [(False, "unread", False, True), (True, "answer", False, False), (True, "answer", True, False)])
+
+    # ── CL-H1: a minute stamp is at or before T only when its WHOLE minute is ────────────────────────────────────
+    # the reviewer's scenario: asked at 15:20:20, Refresh at 15:20:40 logs a snapshot stamped 15:20 with PR #1 merged
+    seq = [snap("2026-12-13 15:00", "a", one), snap("2026-12-13 15:20", "a", one_merged)]
+    case("392 r1 CL-H1: a snapshot stamped in T's minute is not taken as at or before a seconds T",
+         _try(lambda: (lambda a: (a["base"], [ln for ln in a["lines"] if "PR #1" in ln]))(
+             since_answer(seq, "my last query", _dt.datetime(2026, 12, 13, 15, 25), last_query="2026-12-13 15:20:20"))),
+         ("2026-12-13 15:00", ["[fix] PR #1: open → ✅ merged — first fix"]))
+    case("392 r1 CL-H1: a minute stamp ends with its minute, a seconds stamp with its second",
+         _try(lambda: [pick_base(seq[1:], _dt.datetime(2026, 12, 13, 15, 20, 59)),
+                       pick_base(seq[1:], _dt.datetime(2026, 12, 13, 15, 21)),
+                       pick_base([snap("2026-12-13 15:20:20", "a", one)], _dt.datetime(2026, 12, 13, 15, 20, 20)),
+                       pick_base([snap("2026-12-13 15:20:20", "a", one)], _dt.datetime(2026, 12, 13, 15, 20, 21))]),
+         [None, 0, None, 0])
+
+    # ── CL-M1: a T before the log begins is never "nothing changed since T", nor "changed since T" ───────────────
+    lone = [snap("2026-12-13 09:00", "a", one)]
+    two = [snap("2026-12-13 09:00", "a", one), snap("2026-12-13 10:00", "a", one_merged)]
+    case("392 r1 CL-M1: a T before the log begins is worded from the log's start, never from T",
+         _try(lambda: [(a["kind"], "since 2026-12-12 00:00" in a["say"], "NOT known" in a["say"],
+                        "The log begins at 2026-12-13 09:00" in a["say"])
+                       for a in (since_answer(lone, "yesterday", now), since_answer(two, "yesterday", now))]),
+         [("answer", False, True, True)] * 2)
+
+    # ── CL-L1: a count too large for a date is refused; any failure computing the answer is NOT read ─────────────
+    huge = ("1000000 days ago", "99999999999 weeks ago", "the past 999999999 weeks")
+    case("392 r1 CL-L1: a count too large for a date is refused, never a crash",
+         {h: _try(lambda h=h: (sorted(parse_since(h, now)), since_answer(lone, h, now)["kind"])) for h in huge},
+         {h: (["refused"], "refused") for h in huge})
+
+    def request(body):
+        with tempfile.TemporaryDirectory() as dx:
+            r = pathlib.Path(dx).resolve()
+            (r / "docs").mkdir()
+            (r / ".git").mkdir()
+            (r / FEATURES_REL).write_text("# Feature map\n## PRODUCT\n### g\nfor: g.\n", encoding="utf-8")
+            (r / LOG_REL).parent.mkdir(parents=True, exist_ok=True)
+            (r / LOG_REL).write_text("".join(json.dumps(s) + "\n" for s in two), encoding="utf-8")
+
+            def run(cmd, cwd, timeout=None):
+                return (0, str(r / ".git") + "\n") if cmd[:2] == ["git", "rev-parse"] else (1, "")
+            return since_request(body, r, run=run, clock=lambda: now)
+
+    def broken(*a, **kw):
+        raise RuntimeError("the answer blew up")
+
+    def with_broken_answer():
+        saved = globals()["since_answer"]
+        globals()["since_answer"] = broken
+        try:
+            rc, a = request(json.dumps({"t": "yesterday", "last": None}))
+        finally:
+            globals()["since_answer"] = saved
+        return rc, a["kind"], "blew up" in a["error"], "Nothing changed" in a["say"]
+    case("392 r1 CL-L1: --since-query turns any failure computing the answer into NOT read, exit 2",
+         _try(lambda: [with_broken_answer(), (lambda r: (r[0], r[1]["kind"]))(
+             request(json.dumps({"t": "1000000 days ago", "last": None})))]),
+         [(2, "unread", True, False), (0, "refused")])
+
+    # ── CX-M1, declined with a visible bound: the answer names the zone it read T in ─────────────────────────────
+    zone = time.strftime("%Z", time.localtime(time.mktime(now.timetuple())))
+    case("392 r1 CX-M1 bound: an answer names the time zone T was read in",
+         _try(lambda: [a["understood"].endswith(f"(this machine's time zone, {zone})")
+                       for a in (since_answer(two, "yesterday", now), since_answer(two, "09:30", now))]),
+         [True, True])
+
+    # ── CX-H2: the answer's schema is ONE table, shared with explainer-serve and filled into the page ────────────
+    def conforms(a, rc):
+        typ = {"str": lambda v: isinstance(v, str),
+               "strs": lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v),
+               "steps": lambda v: isinstance(v, list) and all(isinstance(x, dict) and isinstance(x.get("at"), str)
+                                                             and isinstance(x.get("story"), str) for x in v)}
+        return (a["ok"] is (a["kind"] == "answer") and rc == SINCE_EXIT[a["kind"]]
+                and all(typ[t](a.get(k)) for k, t in SINCE_FIELDS[a["kind"]].items()))
+    case("392 r1 CX-H2: every answer goal-tree.py gives fits the schema the server checks",
+         _try(lambda: [conforms(a, rc) for rc, a in (
+             request(json.dumps({"t": "yesterday", "last": None})), request(json.dumps({"t": "whenever"})),
+             request(json.dumps({"t": "08:00", "last": None})), request("not json"))]
+              + [conforms(since_answer([], "yesterday", now), 2)]), [True] * 5)
+
+    def served(name):
+        tree = _ast.parse((SCRIPTS / "explainer-serve.py").read_text(encoding="utf-8"))
+        return next(_ast.literal_eval(n.value) for n in tree.body if isinstance(n, _ast.Assign)
+                    and [getattr(t, "id", None) for t in n.targets] == [name])
+    case("392 r1 CX-H2: explainer-serve checks answers by THIS file's schema and exit codes",
+         _try(lambda: [served("SINCE_FIELDS") == SINCE_FIELDS, served("SINCE_EXIT") == SINCE_EXIT]), [True, True])
+
+    js = _try(since_script)
+    stub = r"""
+var els={},G=globalThis;
+function E(id){return {id:id,value:'',textContent:'',className:'',children:[],h:{},
+  get firstChild(){return this.children[0]||null;},removeChild:function(c){this.children.splice(this.children.indexOf(c),1);},
+  appendChild:function(c){this.children.push(c);return c;},addEventListener:function(t,f){this.h[t]=f;}};}
+['since-form','since-t','since-out','since-mem','since-forget'].forEach(function(i){els[i]=E(i);});
+G.document={getElementById:function(i){return els[i]||null;},createElement:function(t){return E(t);}};
+G.window=G;G.localStorage={getItem:function(){return null;},setItem:function(){},removeItem:function(){}};
+function text(e){return e.textContent+e.children.map(text).join(' ');}
+var BODY=__BODY__;
+G.fetch=function(u){return Promise.resolve({status:200,text:function(){return Promise.resolve(JSON.stringify(BODY));}});};
+"""
+    tail = r"""
+els['since-t'].value='yesterday';els['since-form'].h.submit({preventDefault:function(){}});
+setTimeout(function(){console.log(JSON.stringify(text(els['since-out'])));},20);
+"""
+    whole = {"ok": True, "kind": "answer", "asked": "yesterday", "t": "2026-12-12 00:00", "understood": "yesterday",
+             "base": "b", "newest": "n", "lines": ["added a"], "between": [{"at": "n", "story": "s"}], "note": "",
+             "say": "Changed since X", "asked_at": "2026-12-13 15:30:00"}
+    bodies = {"whole": whole, "partial": {"ok": True, "say": "Nothing changed"},
+              "ok beside refused": dict(whole, kind="refused", error="e"),
+              "unknown kind": dict(whole, kind="maybe"), "lines not text": dict(whole, lines=[1]),
+              "a step without its story": dict(whole, between=[{"at": "n"}])}
+
+    def shown(body):
+        with tempfile.TemporaryDirectory() as dx:
+            f = pathlib.Path(dx) / "p.js"
+            f.write_text(stub.replace("__BODY__", json.dumps(body)) + js + tail, encoding="utf-8")
+            try:
+                r = sp.run(["node", str(f)], capture_output=True, text=True, timeout=30)
+            except FileNotFoundError:
+                return "CANNOT RUN: node is not on PATH — treat this as NOT RUN"
+            if r.returncode:
+                return f"CANNOT RUN: node rc={r.returncode} {r.stderr.strip()[:200]}"
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+            return ("NOT read" in out, "Nothing changed" in out or "Changed since X" in out)
+    case("392 r1 CX-H2: the page shows only a whole answer; anything else says NOT read",
+         {k: _try(lambda b=b: shown(b)) for k, b in bodies.items()},
+         {k: ((False, True) if k == "whole" else (True, False)) for k in bodies})
 
 
 def _cases_862_p6(case) -> None:
@@ -11892,6 +12129,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_862_r2(case)
     _cases_862_p6(case)
     _cases_392(case)      # backlog #392: changed since T
+    _cases_392_r1(case)   # backlog #392 r1 fold: the review's findings
 
 
 if __name__ == "__main__":

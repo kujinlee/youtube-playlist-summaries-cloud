@@ -1008,8 +1008,8 @@
     "file": "scripts/explainer-serve.py",
     "edits": [
       [
-        "        if not (isinstance(answer, dict) and isinstance(answer.get(\"ok\"), bool)\n                and isinstance(answer.get(\"say\"), str)):",
-        "        if not isinstance(answer, dict):"
+        "    why = since_fault(answer, p.returncode)",
+        "    why = None"
       ]
     ],
     "expect": [
@@ -1021,12 +1021,103 @@
     "file": "scripts/explainer-serve.py",
     "edits": [
       [
-        "        if path == GOAL_TREE_SINCE and cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\")):",
-        "        if False and cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\")):"
+        "        if path == GOAL_TREE_SINCE and (cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))",
+        "        if path == GOAL_TREE_SINCE and (False and cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))"
       ]
     ],
     "expect": [
       "392 GET /goal-tree/since from another site is refused, and says NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer of an unknown kind is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if kind not in SINCE_FIELDS:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer of an unknown kind is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer whose ok disagrees with its kind is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if answer.get(\"ok\") is not (kind == \"answer\"):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer whose ok disagrees with its kind is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer whose exit disagrees with its kind is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if rc != SINCE_EXIT[kind]:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer whose exit disagrees with its kind is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: a child answer missing a field its kind requires is passed on",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "        if not _SINCE_TYPES[typ](answer.get(name)):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: a child answer missing what its kind requires is NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 M2: a second query runs while one holds the slot",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if not lock.acquire(blocking=False):",
+        "    if not (lock.acquire(blocking=False) or lock.locked()):"
+      ]
+    ],
+    "expect": [
+      "392 r1 M2: a second query while one runs is busy, NOT read, and runs no child"
+    ]
+  },
+  {
+    "name": "392 r1 M2: the one-at-a-time slot is never given back",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    finally:\n        lock.release()\n",
+        "    finally:\n        pass\n"
+      ]
+    ],
+    "expect": [
+      "392 r1 M2: the one-at-a-time slot is given back after an answer and after a failed child"
+    ]
+  },
+  {
+    "name": "392 r1 M2: a no-Origin request naming another site in Sec-Fetch-Site is answered",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "not in (\"same-origin\", \"none\")):",
+        "not in (\"same-origin\", \"none\", \"cross-site\", \"same-site\")):"
+      ]
+    ],
+    "expect": [
+      "392 r1 M2: a cross-site request with no Origin but Sec-Fetch-Site is refused before any child runs"
     ]
   }
 ]
