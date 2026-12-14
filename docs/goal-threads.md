@@ -113,6 +113,7 @@ PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these det
 - fix · backlog #611 · an agenda step naming a backlog row is ticked by the row's status, not by the PR that filed it
 - fix · backlog #612 · a declared wait whose date has passed is flagged, not shown as a reason
 - fix · backlog #689 · a tree leaf whose row is ✅ in its Status cell reads done, not queued, when no merge subject names it
+- fix · backlog #471, PR #752 · the plan for a backlog status word every row carries (four closed values), with the rows its rule cannot settle kept in a pending set the owner answers at their own pace
 ## GOAL hooks-and-session-continuity
 > 2026-10-28 04:03 "let's pause currently running works and finish the safety guards for auto compaction"
 > 2026-10-28 04:12 "when auto-compaction-guard is fully built, continue the works and test the effectiveness of the guard"
