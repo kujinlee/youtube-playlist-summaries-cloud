@@ -49,3 +49,5 @@ are NOT part of the thrash; they go to whoever rewrites those cases.
 
 **Disposition:** all nine are `filed` — into the Phase 6 architecture review of this plan (its document lists each and rules on it); none is folded by patch. The plan is
 NOT converged and is NOT opened as a PR. The Post-Plan Gate stays armed.
+
+REDESIGNED → plan-471-status-redesign. Phase 6 (`docs/reviews/coordinator/architecture-review-2026-12-13-backlog-status-migration.md`) replaced the one-commit owner ask with a pending set that only shrinks (design c); fold `3c1d40532`, reviewed as `plan-471-status-redesign-r1`.
