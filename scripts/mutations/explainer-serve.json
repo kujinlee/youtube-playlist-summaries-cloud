@@ -1021,8 +1021,8 @@
     "file": "scripts/explainer-serve.py",
     "edits": [
       [
-        "        if path == GOAL_TREE_SINCE and (cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))",
-        "        if path == GOAL_TREE_SINCE and (False and cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))"
+        "                                        or cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))",
+        "                                        or False and cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))"
       ]
     ],
     "expect": [
@@ -1118,6 +1118,32 @@
     ],
     "expect": [
       "392 r1 M2: a cross-site request with no Origin but Sec-Fetch-Site is refused before any child runs"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M1: a request without the page's own header is answered",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "        if path == GOAL_TREE_SINCE and (not (self.headers.get(GOAL_TREE_SINCE_HEADER) or \"\").strip()",
+        "        if path == GOAL_TREE_SINCE and (False and not (self.headers.get(GOAL_TREE_SINCE_HEADER) or \"\").strip()"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M1: a request without the page's own header is refused before any child runs"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M2: a kind that is not a string reaches the dict lookup",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    if not isinstance(kind, str):     # r2 CX-M2",
+        "    if False:     # r2 CX-M2"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M2: a child answer whose kind is not a string is NOT read, never a crash"
     ]
   }
 ]

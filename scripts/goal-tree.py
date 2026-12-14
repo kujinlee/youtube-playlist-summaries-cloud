@@ -2675,6 +2675,10 @@ def append_if_changed(path: pathlib.Path, snap: dict, nodes=None) -> bool:
 # explainer-serve's `GET /goal-tree/since` runs). The snapshots are NOT embedded in the page: the log is 62 MB
 # (measured 2026-12-13, 603 snapshots) against a 26 MB page, and an embedded copy would move the rule into JS.
 SINCE_ROUTE = "/goal-tree/since"
+# ⛔ r2 CX-M1: the CUSTOM header the page's fetch sends, and explainer-serve requires (its GOAL_TREE_SINCE_HEADER; a case
+# here reads that literal and requires the page to send it). Another site's fetch would need a CORS preflight to send
+# it, which the server never grants; an <img> or a form cannot send it at all.
+SINCE_HEADER = "X-Goal-Tree-Since"
 SINCE_STORE = "goal-tree:last-query"      # localStorage key: the browser keeps "my last query", never the server
 SINCE_PRESETS = ("yesterday", "this morning", "the last merge", "my last query", "1 hour ago", "3 days ago",
                  "last monday")
@@ -3004,7 +3008,7 @@ def since_html() -> str:
 
 
 SINCE_JS = r"""(function(){
-var KEY=__KEY__,ROUTE=__ROUTE__,FORGOTTEN=__FORGOTTEN__,NOTN=__NOTN__,FIELDS=__FIELDS__;
+var KEY=__KEY__,ROUTE=__ROUTE__,HEADER=__HEADER__,FORGOTTEN=__FORGOTTEN__,NOTN=__NOTN__,FIELDS=__FIELDS__;
 var form=document.getElementById('since-form');if(!form)return;
 var inp=document.getElementById('since-t'),out=document.getElementById('since-out'),
     mem=document.getElementById('since-mem'),forget=document.getElementById('since-forget');
@@ -3012,7 +3016,7 @@ function recall(){try{return window.localStorage.getItem(KEY);}catch(e){return n
 function keep(v){try{window.localStorage.setItem(KEY,v);}catch(e){}}
 function showMem(){var v=recall();mem.textContent=v?('Your last query here was at '+v+'; “my last query” means that time.'):
   ('“My last query”: '+FORGOTTEN+'.');}
-function valid(j){if(!j||typeof j!=='object'||!Object.prototype.hasOwnProperty.call(FIELDS,j.kind))return false;
+function valid(j){if(!j||typeof j!=='object'||typeof j.kind!=='string'||!Object.prototype.hasOwnProperty.call(FIELDS,j.kind))return false;
   if(j.ok!==(j.kind==='answer'))return false;var f=FIELDS[j.kind];
   return Object.keys(f).every(function(k){var v=j[k],t=f[k];
     if(t==='str')return typeof v==='string';
@@ -3031,7 +3035,8 @@ function show(j){clear();out.appendChild(el('p',j.ok?'since-say':'warn',j.say));
 form.addEventListener('submit',function(ev){ev.preventDefault();var t=inp.value,last=recall();
   var url=ROUTE+'?t='+encodeURIComponent(t)+(last?'&last='+encodeURIComponent(last):'');
   clear();out.appendChild(el('p','quiet','Reading the log…'));
-  var p;try{p=fetch(url,{headers:{'Accept':'application/json'}});}catch(e){p=Promise.reject(e);}
+  var h={'Accept':'application/json'};h[HEADER]='1';
+  var p;try{p=fetch(url,{headers:h});}catch(e){p=Promise.reject(e);}
   p.then(function(r){return r.text().then(function(b){var j;try{j=JSON.parse(b);}catch(e){j=null;}
       if(!valid(j))throw new Error('the server answered '+r.status+' with no answer this page can read');
       return j;});})
@@ -3046,7 +3051,8 @@ showMem();
 def since_script() -> str:
     """PURE. `SINCE_JS` with its constants filled from this file's, as JSON literals (never retyped in the JS)."""
     js = SINCE_JS
-    for k, v in (("__KEY__", SINCE_STORE), ("__ROUTE__", SINCE_ROUTE), ("__FORGOTTEN__", SINCE_FORGOTTEN),
+    for k, v in (("__KEY__", SINCE_STORE), ("__ROUTE__", SINCE_ROUTE), ("__HEADER__", SINCE_HEADER),
+                 ("__FORGOTTEN__", SINCE_FORGOTTEN),
                  ("__NOTN__", NOT_NOTHING), ("__FIELDS__", SINCE_FIELDS)):
         js = js.replace(k, json.dumps(v).replace("</", "<\\/"))
     return js
@@ -7457,8 +7463,9 @@ def _cases_392(case) -> None:
                         f.index('<section class="since"') < f.index("<h2>Now</h2>")] for f in (frag, frag2)]),
          [[1, True, True]] * 2)
     case("392 the since script fills its constants from this file's",
-         _try(lambda: [json.dumps(v) in js for v in (SINCE_STORE, SINCE_ROUTE, SINCE_FORGOTTEN, NOT_NOTHING)]
-              + ["__" not in js]), [True] * 5)
+         _try(lambda: [json.dumps(v) in js for v in (SINCE_STORE, SINCE_ROUTE, SINCE_HEADER, SINCE_FORGOTTEN,
+                                                      NOT_NOTHING)]
+              + ["__" not in js]), [True] * 6)
     stub = r"""
 var store={},els={},G=globalThis,fetched=[];
 function E(id){return {id:id,value:'',textContent:'',className:'',children:[],h:{},
@@ -7642,7 +7649,7 @@ G.document={getElementById:function(i){return els[i]||null;},createElement:funct
 G.window=G;G.localStorage={getItem:function(){return null;},setItem:function(){},removeItem:function(){}};
 function text(e){return e.textContent+e.children.map(text).join(' ');}
 var BODY=__BODY__;
-G.fetch=function(u){return Promise.resolve({status:200,text:function(){return Promise.resolve(JSON.stringify(BODY));}});};
+G.fetch=function(u,o){G.SENT=(o&&o.headers)||null;return Promise.resolve({status:200,text:function(){return Promise.resolve(JSON.stringify(BODY));}});};
 """
     tail = r"""
 els['since-t'].value='yesterday';els['since-form'].h.submit({preventDefault:function(){}});
@@ -7655,11 +7662,16 @@ setTimeout(function(){console.log(JSON.stringify(text(els['since-out'])));},20);
               "ok beside refused": dict(whole, kind="refused", error="e"),
               "unknown kind": dict(whole, kind="maybe"), "lines not text": dict(whole, lines=[1]),
               "a step without its story": dict(whole, between=[{"at": "n"}])}
+    # r2 CX-M2: JavaScript coerces ["unread"] to the key "unread", so an array kind was looked up and its say shown
+    not_text = {"an array (Codex's)": {"kind": ["unread"], "ok": False, "say": "Nothing changed", "error": "x"},
+                "an array beside ok": dict(whole, kind=["answer"]),
+                "an object": {"kind": {"unread": 1}, "ok": False, "say": "Nothing changed", "error": "x"},
+                "an object beside ok": dict(whole, kind={"answer": 1})}
 
-    def shown(body):
+    def shown(body, end=tail):
         with tempfile.TemporaryDirectory() as dx:
             f = pathlib.Path(dx) / "p.js"
-            f.write_text(stub.replace("__BODY__", json.dumps(body)) + js + tail, encoding="utf-8")
+            f.write_text(stub.replace("__BODY__", json.dumps(body)) + js + end, encoding="utf-8")
             try:
                 r = sp.run(["node", str(f)], capture_output=True, text=True, timeout=30)
             except FileNotFoundError:
@@ -7667,10 +7679,19 @@ setTimeout(function(){console.log(JSON.stringify(text(els['since-out'])));},20);
             if r.returncode:
                 return f"CANNOT RUN: node rc={r.returncode} {r.stderr.strip()[:200]}"
             out = json.loads(r.stdout.strip().splitlines()[-1])
-            return ("NOT read" in out, "Nothing changed" in out or "Changed since X" in out)
+            return out if end is not tail else ("NOT read" in out, "Nothing changed" in out or "Changed since X" in out)
     case("392 r1 CX-H2: the page shows only a whole answer; anything else says NOT read",
          {k: _try(lambda b=b: shown(b)) for k, b in bodies.items()},
          {k: ((False, True) if k == "whole" else (True, False)) for k in bodies})
+    case("392 r2 CX-M2: the page refuses a kind that is not a string, and says NOT read",
+         {k: _try(lambda b=b: shown(b)) for k, b in not_text.items()}, {k: (True, False) for k in not_text})
+    # r2 CX-M1: the server refuses a request without its own CUSTOM header, so the page must send it — by the name
+    # explainer-serve defines (two files: this suite reads the other's literal), with a value that is not blank
+    sent = tail.replace("JSON.stringify(text(els['since-out']))", "JSON.stringify(G.SENT)")
+    case("392 r2 CX-M1: the page's fetch sends the header explainer-serve requires, by the server's own name",
+         _try(lambda: (lambda h, name: [name in (h or {}), bool(str((h or {}).get(name, "")).strip()),
+                                        (h or {}).get("Accept")])(shown(whole, sent), served("GOAL_TREE_SINCE_HEADER"))),
+         [True, True, "application/json"])
 
 
 def _cases_862_p6(case) -> None:

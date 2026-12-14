@@ -1708,6 +1708,10 @@ TRANSCRIPTS_REFRESH = "/transcripts/refresh"
 # never an empty one, which the page could show as "nothing changed". It names the log's path, so it gets the
 # `/__whoami` rule: a rebound Host or another site's Origin is refused.
 GOAL_TREE_SINCE = "/goal-tree/since"
+# ⛔ r2 CX-M1: the page's fetch sends this CUSTOM header (goal-tree.py's SINCE_HEADER; its suite requires the two equal),
+# and a request without it is refused before any child runs. Another site's fetch would need a CORS preflight to send
+# it, which this server never grants; an <img> or a form cannot send it at all.
+GOAL_TREE_SINCE_HEADER = "X-Goal-Tree-Since"
 SINCE_TIMEOUT = 60          # seconds; the real 62 MB log answered in 2.3 s (measured 2026-12-13, 603 snapshots)
 SINCE_MAX_TEXT = 200        # characters of T, and of the remembered last query
 # ⛔ r1 CX-H2: the answer's schema — goal-tree.py's SINCE_FIELDS and SINCE_EXIT, copied (two files, no import); its
@@ -1738,6 +1742,8 @@ def since_fault(answer, rc: int) -> "str | None":
     if not isinstance(answer, dict):
         return "it is not a JSON object"
     kind = answer.get("kind")
+    if not isinstance(kind, str):     # r2 CX-M2: a list or an object as a dict key raised TypeError
+        return f"its kind {kind!r} is not a string"
     if kind not in SINCE_FIELDS:
         return f"its kind {kind!r} is not one this server knows"
     if answer.get("ok") is not (kind == "answer"):
@@ -3704,7 +3710,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             code, body, headers = tb.page_response()
             return self._send(code, body, "text/html; charset=utf-8", headers=headers)
         # #392; r1 M2: a no-Origin GET (an <img> on another site) still names its site in Sec-Fetch-Site
-        if path == GOAL_TREE_SINCE and (cross_site(self.headers.get("Origin"), self.headers.get("Host"))
+        # r2 CX-M1: a client sending neither says nothing about its site, so the page's own header is required too
+        if path == GOAL_TREE_SINCE and (not (self.headers.get(GOAL_TREE_SINCE_HEADER) or "").strip()
+                                        or cross_site(self.headers.get("Origin"), self.headers.get("Host"))
                                         or (self.headers.get("Sec-Fetch-Site") or "same-origin").strip().lower()
                                         not in ("same-origin", "none")):
             return self._send(403, _since_unread("refused: cross-site"), "application/json; charset=utf-8")
@@ -6182,6 +6190,12 @@ def _since_cases(case) -> None:
     case("392 r1 CX-H2: a child answer of an unknown kind is NOT read",
          lambda: refused_as_unread(dict(whole, kind="maybe")) and refused_as_unread(dict(whole, kind=None))
          and refused_as_unread(dict(refused, kind="maybe")))     # ok false, so only the kind check stands in its way
+    # r2 CX-M2: a kind that is not a string was used as a dict key (a list raised TypeError, an object too)
+    case("392 r2 CX-M2: a child answer whose kind is not a string is NOT read, never a crash",
+         lambda: all(refused_as_unread(b, rc) for b, rc in (
+             ({"kind": ["unread"], "ok": False, "say": "Nothing changed", "error": "x"}, 2),
+             (dict(unread_child, kind=["unread"]), 2), (dict(unread_child, kind={"unread": 1}), 2),
+             (dict(whole, kind=["answer"]), 0), (dict(whole, kind={"kind": "answer"}), 0))))
 
     # ── r1 M2: one query at a time — a second finds it busy and is NOT read, and the slot is given back ──────────
     def busy_then_free(raise_=None):
@@ -6203,11 +6217,13 @@ def _since_cases(case) -> None:
          lambda: busy_then_free()[1:] == (200, 200, False)
          and busy_then_free(subprocess.TimeoutExpired("x", SINCE_TIMEOUT))[1:] == (504, 200, False))
 
-    def drive(origin, fetch_site=None):
+    def drive(origin, fetch_site=None, marked="1"):
+        """`marked`: the value of the page's own request header (r2 CX-M1), or None to send none."""
         got, h = {}, object.__new__(Handler)
         h.path = GOAL_TREE_SINCE + "?" + q
         h.headers = {"Host": "127.0.0.1:7391", **({"Origin": origin} if origin else {}),
-                     **({"Sec-Fetch-Site": fetch_site} if fetch_site else {})}
+                     **({"Sec-Fetch-Site": fetch_site} if fetch_site else {}),
+                     **({GOAL_TREE_SINCE_HEADER: marked} if marked is not None else {})}
         h._send = lambda code, body, ctype, headers=None: got.update(code=code, body=body, ctype=ctype)
         saved = globals()["since_response"]
         globals()["since_response"] = lambda query: (200, json.dumps({"query": query}).encode())
@@ -6228,6 +6244,20 @@ def _since_cases(case) -> None:
     case("392 r1 M2: a same-origin or typed request (Sec-Fetch-Site same-origin or none) is answered",
          lambda: all((lambda g: g["code"] == 200 and json.loads(g["body"]) == {"query": q})(drive(None, site))
                      for site in ("same-origin", "none")))
+    # r2 CX-M1: a client that sends neither Origin nor Sec-Fetch-Site said nothing about its site, and was answered.
+    # The page's own header is a CUSTOM one, so another site's fetch needs a CORS preflight this server never grants,
+    # and an <img> or a form cannot send it at all.
+    def refused_before_child(g):
+        return unread((g["code"], g["body"]), 403) and "query" not in json.loads(g["body"])
+    case("392 r2 CX-M1: a request without the page's own header is refused before any child runs",
+         lambda: all(refused_before_child(drive(None, site, marked)) for site in (None, "same-origin", "none")
+                     for marked in (None, "", "  ")))
+    case("392 r2 CX-M1: the page's own header does not let a cross-site request through",
+         lambda: all(refused_before_child(g) for g in (drive(None, "cross-site"), drive(None, "same-site"),
+                                                       drive("http://evil.example", "same-origin"))))
+    case("392 r2 CX-M1: the page's own header, same-origin or with no Fetch Metadata, is answered",
+         lambda: all((lambda g: g["code"] == 200 and json.loads(g["body"]) == {"query": q})(drive(origin, site))
+                     for origin, site in ((None, "same-origin"), (None, None), ("http://127.0.0.1:7391", None))))
 
 
 def _transcript_cases(case) -> None:

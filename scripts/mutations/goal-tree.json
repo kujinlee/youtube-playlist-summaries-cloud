@@ -9961,5 +9961,44 @@
     "expect": [
       "392 r1 CX-H2: explainer-serve checks answers by THIS file's schema and exit codes"
     ]
+  },
+  {
+    "name": "392 r2 CX-M1: the page's fetch sends no header of its own",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "  var h={'Accept':'application/json'};h[HEADER]='1';",
+        "  var h={'Accept':'application/json'};"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M1: the page's fetch sends the header explainer-serve requires, by the server's own name"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M1: goal-tree's header name drifts from the one explainer-serve requires",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "SINCE_HEADER = \"X-Goal-Tree-Since\"",
+        "SINCE_HEADER = \"X-Goal-Tree-Query\""
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M1: the page's fetch sends the header explainer-serve requires, by the server's own name"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M2: the page looks a non-string kind up, so an array kind is shown",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "typeof j!=='object'||typeof j.kind!=='string'||",
+        "typeof j!=='object'||"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M2: the page refuses a kind that is not a string, and says NOT read"
+    ]
   }
 ]
