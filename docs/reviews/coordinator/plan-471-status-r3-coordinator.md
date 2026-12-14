@@ -8,15 +8,15 @@ halves:
   claude: gap
   codex: ran
 findings:
-  - {id: R3-CX-1, severity: High, aim: deliverable, fix_induced: true, component: status-plan-migration-window, disposition: deferred}
-  - {id: R3-CX-2, severity: High, aim: deliverable, fix_induced: true, component: status-plan-owner-answer, disposition: deferred}
-  - {id: R3-CX-3, severity: High, aim: deliverable, fix_induced: true, component: status-plan-owner-answer, disposition: deferred}
-  - {id: R3-CX-4, severity: Medium, aim: deliverable, fix_induced: true, component: status-plan-owner-answer, disposition: deferred}
-  - {id: R3-CX-5, severity: High, aim: deliverable, fix_induced: true, component: status-plan-count-pin, disposition: deferred}
-  - {id: R3-CX-6, severity: High, aim: deliverable, fix_induced: true, component: status-plan-migration-window, disposition: deferred}
-  - {id: R3-CX-7, severity: Medium, aim: deliverable, fix_induced: true, component: status-plan-readers-agree, disposition: deferred}
-  - {id: R3-CX-8, severity: Medium, aim: deliverable, fix_induced: true, component: status-plan-readers-agree, disposition: deferred}
-  - {id: R3-CX-9, severity: Low, aim: deliverable, fix_induced: true, component: status-plan-migration-window, disposition: deferred}
+  - {id: R3-CX-1, severity: High, aim: deliverable, fix_induced: true, component: status-plan-migration-window, disposition: filed}
+  - {id: R3-CX-2, severity: High, aim: deliverable, fix_induced: true, component: status-plan-owner-answer, disposition: filed}
+  - {id: R3-CX-3, severity: High, aim: deliverable, fix_induced: true, component: status-plan-owner-answer, disposition: filed}
+  - {id: R3-CX-4, severity: Medium, aim: deliverable, fix_induced: true, component: status-plan-owner-answer, disposition: filed}
+  - {id: R3-CX-5, severity: High, aim: deliverable, fix_induced: true, component: status-plan-count-pin, disposition: filed}
+  - {id: R3-CX-6, severity: High, aim: deliverable, fix_induced: true, component: status-plan-migration-window, disposition: filed}
+  - {id: R3-CX-7, severity: Medium, aim: deliverable, fix_induced: true, component: status-plan-readers-agree, disposition: filed}
+  - {id: R3-CX-8, severity: Medium, aim: deliverable, fix_induced: true, component: status-plan-readers-agree, disposition: filed}
+  - {id: R3-CX-9, severity: Low, aim: deliverable, fix_induced: true, component: status-plan-migration-window, disposition: filed}
 ```
 
 ## REVIEW GAP: claude — alternation (and the coordinator-fold exception: the round after a coordinator fold goes to Codex)
@@ -47,5 +47,5 @@ and migrate in bulk only the clean rows, leaving the owner's rows open-with-a-fl
 the review finds. The readers-agree findings (R3-CX-7, R3-CX-8) are test-construction defects in Task 5/7 cases and
 are NOT part of the thrash; they go to whoever rewrites those cases.
 
-**Disposition:** all nine are `deferred` to the architecture review's redesign; none is folded by patch. The plan is
+**Disposition:** all nine are `filed` — into the Phase 6 architecture review of this plan (its document lists each and rules on it); none is folded by patch. The plan is
 NOT converged and is NOT opened as a PR. The Post-Plan Gate stays armed.
