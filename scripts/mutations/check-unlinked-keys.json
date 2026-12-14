@@ -306,5 +306,27 @@
       ]
     ],
     "expect": "#943 r1: a list needs a key for its head, at four digits too, and a tag before the head starts a list"
+  },
+  {
+    "name": "backlog #944 (R4-L1): the ends past a tag are tried shortest first, so `#<font>1</font><font>2</font>` reports `#1`",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "| {min(len(seen), here + KEY_REACH + 1)}) - {own}, reverse=True)",
+        "| {min(len(seen), here + KEY_REACH + 1)}) - {own}, reverse=False)"
+      ]
+    ],
+    "expect": "R4-L1: of the ends past a tag, the longest is tried first"
+  },
+  {
+    "name": "backlog #944 (R4-M1): the block's own reading is not tried first, so a table cell's `PR #394` reads the next cell's digits as `PR #3948`",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        ends = [own] + sorted(({j for j in joints if here < j <= here + KEY_REACH}\n                               | {min(len(seen), here + KEY_REACH + 1)}) - {own}, reverse=True)",
+        "        ends = sorted(({own} | {j for j in joints if here < j <= here + KEY_REACH}\n                               | {min(len(seen), here + KEY_REACH + 1)}), reverse=True)"
+      ]
+    ],
+    "expect": "R4-M1: once a digit precedes a tag that ends the block, the key ends at that tag"
   }
 ]
