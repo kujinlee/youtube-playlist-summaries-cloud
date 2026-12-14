@@ -64,4 +64,4 @@ explainer-serve.py), then fixed and green.
 Mutations: goal-tree 769 → 780 (11 new, 1 re-bound), explainer-serve 305 → 312 (7 new, 2 re-bound). Each of the 21 new or re-bound
 mutants was killed by the case it names, on a tree staged by the sweep's own `stage_tree` outside the repository,
 with a green control per file (823/823, 559/559). Anchors, fixture-variation, ratchet-contract and check-docs are OK;
-the 408 s sweep growth is recorded in `scripts/sweep-growth.jsonl`.
+the 1053 s sweep growth of the whole branch is recorded in `scripts/sweep-growth.jsonl`.
