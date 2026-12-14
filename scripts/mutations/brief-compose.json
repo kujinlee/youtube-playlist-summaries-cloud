@@ -2506,5 +2506,64 @@
       ]
     ],
     "expect": "backlog #475 2b.10: a PR subject composed through main links to the PR on the origin of the repository the served root is in"
+  },
+  {
+    "name": "backlog #814: main never draws the historical banner",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        drawn = page_markup.with_historical_banner(drawn)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "backlog #814 H.c1: an untyped fragment declaring historical, recomposed over its legacy page, shows ONE banner for its reason as the body's first element after the provenance bar; the fragment copied beside it keeps the mark and holds no banner"
+  },
+  {
+    "name": "backlog #814: main draws the banner into the content too, so the copied fragment carries it",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        drawn = page_markup.with_historical_banner(drawn)\n    except ValueError as exc:\n",
+        "        drawn = content = page_markup.with_historical_banner(drawn)\n    except ValueError as exc:\n"
+      ]
+    ],
+    "expect": "backlog #814 H.c1: an untyped fragment declaring historical, recomposed over its legacy page, shows ONE banner for its reason as the body's first element after the provenance bar; the fragment copied beside it keeps the mark and holds no banner"
+  },
+  {
+    "name": "backlog #814: main draws the banner only on topic pages",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    try:\n        drawn = page_markup.with_historical_banner(drawn)\n",
+        "    try:\n        drawn = page_markup.with_historical_banner(drawn) if kind == \"topic\" else drawn\n"
+      ]
+    ],
+    "expect": "backlog #814 H.c1: an untyped fragment declaring historical, recomposed over its legacy page, shows ONE banner for its reason as the body's first element after the provenance bar; the fragment copied beside it keeps the mark and holds no banner"
+  },
+  {
+    "name": "backlog #814: main draws the banner before the subject line, so it sits below it",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    drawn = (with_subject_line(content,",
+        "    content = page_markup.with_historical_banner(content)\n    drawn = (with_subject_line(content,"
+      ],
+      [
+        "        drawn = page_markup.with_historical_banner(drawn)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "backlog #814 H.c2: a topic page declaring historical shows the banner for ITS reason first, above its subject line; the same topic with no mark shows none"
+  },
+  {
+    "name": "backlog #814: a refused historical mark is composed anyway",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "is refused — {exc}\", file=sys.stderr)\n        return 2\n",
+        "is refused — {exc}\", file=sys.stderr)\n"
+      ]
+    ],
+    "expect": "backlog #814 H.c4: a fragment declaring historical twice is refused, exit 2, naming the mark and both reasons, nothing written"
   }
 ]

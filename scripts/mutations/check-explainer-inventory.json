@@ -1,0 +1,343 @@
+[
+ {
+  "name": "a composed page counts as a member",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    out = {name: \"page\" for name in pages if name not in fragments}",
+    "    out = {name: \"page\" for name in pages}"
+   ]
+  ],
+  "expect": "I.1: population — a page with no fragment by its name, a fragment with no page by its file name, a composed page in neither"
+ },
+ {
+  "name": "a page-less fragment is no member",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "for name in fragments if name not in pages})",
+    "for name in fragments if False})"
+   ]
+  ],
+  "expect": "I.4 (R1): an orphan fragment no line lists is named by its FILE name"
+ },
+ {
+  "name": "an unlisted orphan is not reported (R1 off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    for name in sorted(set(members) - set(entries)):",
+    "    for name in sorted(set()):"
+   ]
+  ],
+  "expect": "I.3 (R1): an orphan page no line lists is named, with the line to add"
+ },
+ {
+  "name": "a listed name that is no member is judged as one instead of reported (R2 off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if name not in members:\n            why =",
+    "        if name not in texts:\n            why ="
+   ]
+  ],
+  "expect": "I.5 (R2): a listed page that gained a fragment is no member — its line goes"
+ },
+ {
+  "name": "a listed fragment whose page now exists reads as untracked",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "\"has a page now — remove its line\" if name in texts",
+    "\"has a page now — remove its line\" if False"
+   ]
+  ],
+  "expect": "I.6b (R2): a listed fragment whose page now exists is no member — its line goes"
+ },
+ {
+  "name": "any node: slug is accepted (R3 off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "            if mark[len(NODE):] not in nodes:",
+    "            if False:"
+   ]
+  ],
+  "expect": "I.7 (R3): a node: slug features.md does not declare is named"
+ },
+ {
+  "name": "the slug is read with its node: prefix",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "mark[len(NODE):] not in nodes",
+    "mark not in nodes"
+   ]
+  ],
+  "expect": "I.7b (R3): the same inventory against a tree that declares that slug is clean"
+ },
+ {
+  "name": "a mark other than historical or node: is accepted",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "mark == HISTORICAL or mark.startswith(NODE) and len(mark) > len(NODE)):",
+    "True):"
+   ]
+  ],
+  "expect": "I.8 (R3): a line that is not `<name>\\t<mark>` is refused, by line number, and does not count as a listing"
+ },
+ {
+  "name": "a name listed twice: the second silently wins",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if name in entries:\n            problems.append",
+    "        if False:\n            problems.append"
+   ]
+  ],
+  "expect": "I.9 (R3): a name listed twice is named, with the line it was first on"
+ },
+ {
+  "name": "a historical page with no mark passes (R4 mark off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        elif declared is None and not refused:",
+    "        elif False:"
+   ]
+  ],
+  "expect": "I.10 (R4): a historical page with no mark is told to stamp"
+ },
+ {
+  "name": "a historical page with no banner passes (R4 banner off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        elif members[name] == \"page\" and not page_markup.has_historical_banner(texts[name]):",
+    "        elif False:"
+   ]
+  ],
+  "expect": "I.11 (R4): a historical page with the mark and no banner is told to stamp"
+ },
+ {
+  "name": "a historical fragment is required to show a banner too",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "elif members[name] == \"page\" and not",
+    "elif not"
+   ]
+  ],
+  "expect": "I.2: the clean world has no problem"
+ },
+ {
+  "name": "a node-owned page may declare itself historical (R5 off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "            if declared is not None:\n                problems.append",
+    "            if False:\n                problems.append"
+   ]
+  ],
+  "expect": "I.13 (R5): a node-owned page declaring itself historical is named"
+ },
+ {
+  "name": "a composed page declaring the mark with no banner passes (R6 off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        elif declared is not None and not banner:",
+    "        elif False:"
+   ]
+  ],
+  "expect": "I.14 (R6): a composed page declaring the mark with no banner is named"
+ },
+ {
+  "name": "a banner with no mark passes (R6 off)",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        elif declared is None and banner:",
+    "        elif False:"
+   ]
+  ],
+  "expect": "I.15 (R6): a banner with no mark is named, on a member and off one"
+ },
+ {
+  "name": "R6 skips every listed member, as it first did",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        elif declared is None and banner:\n            problems.append",
+    "        elif declared is None and banner and not judged:\n            problems.append"
+   ]
+  ],
+  "expect": "I.15 (R6): a banner with no mark is named, on a member and off one"
+ },
+ {
+  "name": "a refused mark is never reported",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if refused:\n            problems.append(refused)\n        if mark.startswith(NODE):",
+    "        if mark.startswith(NODE):"
+   ]
+  ],
+  "expect": "I.16: a page declaring the mark twice is named for page_markup's refusal"
+ },
+ {
+  "name": "the stamp writes no mark",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        text = text[:end.end()] + meta + text[end.end():]",
+    "        pass"
+   ]
+  ],
+  "expect": "S.1: a stamped page reads its reason back, shows ONE banner as body's first element, and parses"
+ },
+ {
+  "name": "the stamp does not escape its reason",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "content=\"{page_markup.escape(reason)}\">'",
+    "content=\"{reason}\">'"
+   ]
+  ],
+  "expect": "S.3: a stamped fragment holds the mark, escaped, and no banner"
+ },
+ {
+  "name": "the stamp draws a banner on a fragment too",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    return page_markup.with_historical_banner(text) if is_page else text",
+    "    return page_markup.with_historical_banner(text)"
+   ]
+  ],
+  "expect": "S.3: a stamped fragment holds the mark, escaped, and no banner"
+ },
+ {
+  "name": "the stamp's title search is case-sensitive",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "TITLE_END = re.compile(r\"</title\\s*>\", re.IGNORECASE)",
+    "TITLE_END = re.compile(r\"</title\\s*>\")"
+   ]
+  ],
+  "expect": "S.4: a page with no <body> gets its banner after the first </style>; the mark goes after a </TITLE >"
+ },
+ {
+  "name": "no </title>: the mark is put at the start instead of refused",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if end is None:\n            raise ValueError",
+    "        if False:\n            raise ValueError"
+   ]
+  ],
+  "expect": "S.5: no </title> is refused"
+ },
+ {
+  "name": "stamp_reason reads every name as undated",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    dated = DATED.match(name.rsplit(\"/\", 1)[-1])\n    return",
+    "    dated = None\n    return"
+   ]
+  ],
+  "expect": "S.6: stamp_reason — two dated names give their own dates; an undated one says it was retired; a path's directory is not read for a date"
+ },
+ {
+  "name": "stamp_reason reads a date from a directory",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "DATED.match(name.rsplit(\"/\", 1)[-1])",
+    "DATED.match(name)"
+   ]
+  ],
+  "expect": "S.6: stamp_reason — two dated names give their own dates; an undated one says it was retired; a path's directory is not read for a date"
+ },
+ {
+  "name": "a finding exits 0",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    return 1 if found else 0\n",
+    "    return 0\n"
+   ]
+  ],
+  "expect": "M.2: main with an unlisted orphan exits 1 with a FAIL line naming it"
+ },
+ {
+  "name": "no inventory at the revision is judged as an empty one",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if inventory is None:\n            raise CannotRun",
+    "        if inventory is None:\n            inventory = \"\"\n        if False:\n            raise CannotRun"
+   ]
+  ],
+  "expect": "M.3: no inventory at the revision is CANNOT RUN, exit 2, nothing judged"
+ },
+ {
+  "name": "an unreadable node tree is not caught",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    except (anchors.TreeUnreadable, OSError, UnicodeDecodeError) as exc:\n        raise CannotRun(f\"the node tree was not read ({exc}), so no node: owner",
+    "    except (OSError, UnicodeDecodeError) as exc:\n        raise CannotRun(f\"the node tree was not read ({exc}), so no node: owner"
+   ]
+  ],
+  "expect": "M.4: a features.md declaring no node is CANNOT RUN, exit 2, saying the node tree was not read"
+ },
+ {
+  "name": "the stamp writes nothing",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "            path.write_text(after, encoding=\"utf-8\")\n",
+    "            pass\n"
+   ]
+  ],
+  "expect": "M.5: --stamp writes the two historical members and leaves the owned page alone; the check then passes"
+ },
+ {
+  "name": "the stamp also marks node-owned members",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        if mark != HISTORICAL or name not in members:",
+    "        if name not in members:"
+   ]
+  ],
+  "expect": "M.5: --stamp writes the two historical members and leaves the owned page alone; the check then passes"
+ },
+ {
+  "name": "the check reads the working inventory",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "    inventory = (pt._decoded(pt._git(repo, \"show\", f\"{rev}:{INVENTORY_REL}\"), f\"{INVENTORY_REL} at {rev}\")\n                 if pt._git(repo, \"ls-tree\", rev, \"--\", INVENTORY_REL).strip() else None)",
+    "    inventory = (repo / INVENTORY_REL).read_text(encoding=\"utf-8\") if (repo / INVENTORY_REL).exists() else None"
+   ]
+  ],
+  "expect": "M.6: the check judges --rev, never the working tree — an emptied working inventory changes nothing"
+ },
+ {
+  "name": "the stamp reads the committed inventory",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "        inventory = (repo / INVENTORY_REL).read_text(encoding=\"utf-8\")\n",
+    "        inventory = _committed or \"\"\n"
+   ]
+  ],
+  "expect": "M.7: --stamp reads the WORKING inventory — a line not yet committed is stamped"
+ }
+]

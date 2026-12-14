@@ -1212,6 +1212,15 @@ jobs:
       - name: page-types guard's own cases
         run: python3 scripts/check-page-types.py --self-test
 
+      # backlog #814: every explainer page with no fragment, and every fragment with no page, is listed in
+      # scripts/explainer-inventory.txt as owned by a features.md node or historical, and a historical one says so on
+      # the page. Every event: it reads HEAD, not a diff, so it needs no base ref.
+      - name: explainer inventory (orphan pages and fragments owned or historical)
+        run: python3 scripts/check-explainer-inventory.py
+
+      - name: explainer-inventory guard's own cases
+        run: python3 scripts/check-explainer-inventory.py --self-test
+
       # backlog #754 C1: the cut's HEADROOM. The shards are balanced on the cost table's prices, and the runner is up
       # to 1.44x slower than them (`sweep-costs.py`'s SLOWDOWN, measured). Every event: the subject is the committed
       # manifest, table and this file's limits, N and seeds, not a diff. RED when 60 s setup + seeds x (the worst

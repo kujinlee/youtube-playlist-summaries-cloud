@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 339 cases
+    python3 scripts/brief-compose.py --self-test  # 343 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2261,6 +2261,13 @@ def main(argv: list[str]) -> int:
     # into `content` — the fragment copied beside the page stays undrawn, so a recompose from it draws the line once.
     drawn = (with_subject_line(content, subject_line_html(page_markup.subject(content), page_markup.origin_repo(repo)))
              if kind == "topic" else content)
+    # backlog #814 part 2: a fragment that declares itself history shows the banner first, for every kind. Drawn into
+    # `drawn` like the subject line, never into `content`, so a recompose from the copied fragment draws it once.
+    try:
+        drawn = page_markup.with_historical_banner(drawn)
+    except ValueError as exc:
+        print(f"brief-compose: the fragment's historical mark is refused — {exc}", file=sys.stderr)
+        return 2
     doc = compose_page(drawn, a.title, src_text,
                        page_chrome.provenance(
                            _dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
@@ -5278,6 +5285,52 @@ const out = {};
              (_git10, _rc10, _l10)
              == ([0, 0], 0, ['<p class="subject-of">About <a href="https://github.com/o/r/pull/12">PR #12</a></p>']),
              f"{_git10} {_rc10} {_l10} {_err10[-300:]}")
+
+        # ── backlog #814 part 2: A HISTORICAL FRAGMENT COMPOSES WITH ITS BANNER, DRAWN ONCE ─────────────────────────
+        # `main` draws `page_markup.with_historical_banner` into what it composes, for every kind; the fragment copied
+        # beside the page stays undrawn, so a recompose from it draws the banner once. Driven END TO END through `main`.
+        def _banners(text: str) -> int:
+            return sum(1 for _k, _a, _tg, _at, _r in _pm._events(text) if _k == "start"
+                       and "historical-banner" in (dict(_at).get("class") or "").split())
+
+        def _body_h(text: str) -> str:
+            return re.sub(r'^\s*<div class="chrome-slot">.*?</div></div>', "", text.split("<body>", 1)[-1],
+                          count=1, flags=re.S).lstrip()
+
+        _HIST = '<meta name="historical" content="a status brief of 2026-08-17">'
+        _oH1 = _dir8("legacy") / "2026-08-17-brief-x.html"
+        _oH1.write_text(good, encoding="utf-8")
+        _rcH1, _errH1 = _main8(["--content", str(_frag8(_HIST)), "--slug", "x", "--out", str(_oH1)] + _src8,
+                               _dir8("served"))
+        _pH1, _copyH1 = _text8(_oH1), _text8(_oH1.parent / "2026-08-17-brief-x.fragment.html")
+        case("backlog #814 H.c1: an untyped fragment declaring historical, recomposed over its legacy page, shows ONE "
+             "banner for its reason as the body's first element after the provenance bar; the fragment copied beside "
+             "it keeps the mark and holds no banner",
+             (_rcH1, _banners(_pH1), _body_h(_pH1).startswith('<div class="historical-banner"'),
+              "a status brief of 2026-08-17." in _pH1, _banners(_copyH1), _HIST in _copyH1)
+             == (0, 1, True, True, 0, True), f"{_rcH1} {_banners(_pH1)} {_body_h(_pH1)[:160]!r} {_errH1[-300:]}")
+        _rH2 = _dir8("served")
+        _rcH2, _errH2 = _main8(["--content", str(_frag8(_TOPIC + _subj("PR #12")
+                                                        + '<meta name="historical" content="an old page">')),
+                                "--slug", "x"] + _src8, _rH2)
+        _pH2 = _text8(_rH2 / f"{_today}-topic-x.html")
+        _bH2 = _body_h(_pH2)
+        case("backlog #814 H.c2: a topic page declaring historical shows the banner for ITS reason first, above its "
+             "subject line; the same topic with no mark shows none",
+             (_rcH2, _banners(_pH2), _bH2.startswith('<div class="historical-banner"'),
+              0 <= _bH2.find("historical-banner") < _bH2.find('class="subject-of"'), "an old page." in _pH2,
+              _banners(_text8(_pages21["PR #12"][1])))
+             == (0, 1, True, True, True, 0), f"{_rcH2} {_bH2[:200]!r} {_errH2[-300:]}")
+        _oH3 = _dir8("again") / "again.html"
+        _rcH3, _ = _main8(["--content", str(_oH1.parent / "2026-08-17-brief-x.fragment.html"), "--slug", "x",
+                           "--out", str(_oH3), "--replaces", str(_oH1)] + _src8, _dir8("served"))
+        case("backlog #814 H.c3: recomposing from that copy shows exactly one banner — drawing is never cumulative",
+             (_rcH3, _banners(_text8(_oH3))) == (0, 1))
+        _rcH4, _errH4, _lsH4 = _refused8(_TOPIC + _subj("concept") + _HIST + '<meta name="historical" content="b">')
+        case("backlog #814 H.c4: a fragment declaring historical twice is refused, exit 2, naming the mark and both "
+             "reasons, nothing written",
+             (_rcH4, "historical" in _errH4 and "'b'" in _errH4 and "2026-08-17" in _errH4, _lsH4) == (2, True, []),
+             _errH4[-300:])
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s
     # harness attributes a kill with `startswith("[FAIL] ")` then `[7:]`. This printed
