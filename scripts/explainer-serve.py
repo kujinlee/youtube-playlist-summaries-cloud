@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 541 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 563 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1701,6 +1701,93 @@ STOP = "/__stop"
 # `cross_site` — it needs a present Origin naming this server (the module's `refresh_refused`).
 TRANSCRIPTS = "/transcripts"
 TRANSCRIPTS_REFRESH = "/transcripts/refresh"
+
+# backlog #392: the goal-tree page's "what changed since T". The server only FETCHES: it runs this install's
+# goal-tree.py `--since-query`, which owns the rule and reads the log, and hands its JSON back. The request reaches the
+# child as JSON on stdin, never on its command line. Every failure here is an answer that says the log was NOT read —
+# never an empty one, which the page could show as "nothing changed". It names the log's path, so it gets the
+# `/__whoami` rule: a rebound Host or another site's Origin is refused.
+GOAL_TREE_SINCE = "/goal-tree/since"
+# ⛔ r2 CX-M1: the page's fetch sends this CUSTOM header (goal-tree.py's SINCE_HEADER; its suite requires the two equal),
+# and a request without it is refused before any child runs. Another site's fetch would need a CORS preflight to send
+# it, which this server never grants; an <img> or a form cannot send it at all.
+GOAL_TREE_SINCE_HEADER = "X-Goal-Tree-Since"
+SINCE_TIMEOUT = 60          # seconds; the real 62 MB log answered in 2.3 s (measured 2026-12-13, 603 snapshots)
+SINCE_MAX_TEXT = 200        # characters of T, and of the remembered last query
+# ⛔ r1 CX-H2: the answer's schema — goal-tree.py's SINCE_FIELDS and SINCE_EXIT, copied (two files, no import); its
+# suite reads these two literals and requires them EQUAL to its own. A child's answer is passed on only WHOLE.
+SINCE_FIELDS = {"answer": {"say": "str", "asked": "str", "t": "str", "understood": "str", "base": "str", "newest": "str",
+                           "lines": "strs", "between": "steps", "note": "str", "asked_at": "str"},
+                "refused": {"say": "str", "asked": "str", "error": "str", "asked_at": "str"},
+                "unread": {"say": "str", "error": "str"}}
+SINCE_EXIT = {"answer": 0, "refused": 0, "unread": 2}
+_SINCE_TYPES = {"str": lambda v: isinstance(v, str),
+                "strs": lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v),
+                "steps": lambda v: isinstance(v, list) and all(isinstance(x, dict) and isinstance(x.get("at"), str)
+                                                              and isinstance(x.get("story"), str) for x in v)}
+# ⛔ r1 M2: ONE query at a time — each child holds about 750 MB at its peak (measured by the r1 review), and the
+# server is threaded, so a second request while one runs is answered busy, never queued behind it
+_SINCE_LOCK = threading.Lock()
+
+
+def _since_unread(why: str) -> bytes:
+    return json.dumps({"ok": False, "kind": "unread", "error": why,
+                       "say": f"⚠ The goal-tree log was NOT read: {why} — this is NOT “nothing changed”."},
+                      ensure_ascii=False).encode()
+
+
+def since_fault(answer, rc: int) -> "str | None":
+    """PURE (r1 CX-H2). Why a child's answer cannot be passed on, or None when it is WHOLE: a known kind, `ok` true
+    exactly for an answer, the exit code its kind gives, and every field its kind requires, with its type."""
+    if not isinstance(answer, dict):
+        return "it is not a JSON object"
+    kind = answer.get("kind")
+    if not isinstance(kind, str):     # r2 CX-M2: a list or an object as a dict key raised TypeError
+        return f"its kind {kind!r} is not a string"
+    if kind not in SINCE_FIELDS:
+        return f"its kind {kind!r} is not one this server knows"
+    if answer.get("ok") is not (kind == "answer"):
+        return f"ok={answer.get('ok')!r} beside kind {kind!r}"
+    if rc != SINCE_EXIT[kind]:
+        return f"exit {rc} beside kind {kind!r}"
+    for name, typ in SINCE_FIELDS[kind].items():
+        if not _SINCE_TYPES[typ](answer.get(name)):
+            return f"its {name!r} is not {typ}"
+    return None
+
+
+def since_response(query: str, scripts: pathlib.Path = SCRIPTS, run=subprocess.run, lock=_SINCE_LOCK) -> tuple:
+    """(status, JSON body) for `GET /goal-tree/since?t=…&last=…`. PURE but for `run` and `lock`, injected in the
+    self-test. ⛔ r1 M2: one child at a time — a request that finds `lock` held is answered busy, NOT read."""
+    q = urllib.parse.parse_qs(query, keep_blank_values=True)
+    t, last = q.get("t", [""])[0], (q.get("last") or [None])[0]
+    if len(t) > SINCE_MAX_TEXT or (last is not None and len(last) > SINCE_MAX_TEXT):
+        return 400, _since_unread(f"a time over {SINCE_MAX_TEXT} characters was refused")
+    real = _resolved_inside(scripts / "goal-tree.py", scripts)
+    if real is None:
+        return 404, _since_unread("not installed: goal-tree (no scripts/goal-tree.py beside this server)")
+    if not lock.acquire(blocking=False):
+        return 503, _since_unread("busy — another changed-since query is still reading the log; ask again in a moment")
+    try:
+        p = run([sys.executable, str(real), "--since-query"], input=json.dumps({"t": t, "last": last or None}),
+                capture_output=True, text=True, timeout=SINCE_TIMEOUT, cwd=str(scripts.parent))
+    except subprocess.TimeoutExpired:
+        return 504, _since_unread(f"goal-tree.py --since-query did not answer within {SINCE_TIMEOUT} s")
+    except OSError as exc:
+        return 500, _since_unread(f"goal-tree.py --since-query could not start ({type(exc).__name__}: {exc})")
+    finally:
+        lock.release()
+    try:
+        answer = json.loads(p.stdout)
+    except ValueError:
+        tail = (p.stderr or p.stdout or "").strip().splitlines()[-1:] or ["no output"]
+        return 500, _since_unread(f"goal-tree.py --since-query exited {p.returncode} with no answer "
+                                  f"({tail[0][:200]})")
+    why = since_fault(answer, p.returncode)
+    if why:
+        return 500, _since_unread(f"goal-tree.py --since-query exited {p.returncode} with an answer this server "
+                                  f"cannot vouch for: {why}")
+    return 200, json.dumps(answer, ensure_ascii=False).encode()
 
 
 NOT_INSTALLED_TRANSCRIPTS = "not installed: transcripts"
@@ -3622,6 +3709,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(failed[0], failed[1].encode(), "text/plain; charset=utf-8")
             code, body, headers = tb.page_response()
             return self._send(code, body, "text/html; charset=utf-8", headers=headers)
+        # #392; r1 M2: a no-Origin GET (an <img> on another site) still names its site in Sec-Fetch-Site
+        # r2 CX-M1: a client sending neither says nothing about its site, so the page's own header is required too
+        if path == GOAL_TREE_SINCE and (not (self.headers.get(GOAL_TREE_SINCE_HEADER) or "").strip()
+                                        or cross_site(self.headers.get("Origin"), self.headers.get("Host"))
+                                        or (self.headers.get("Sec-Fetch-Site") or "same-origin").strip().lower()
+                                        not in ("same-origin", "none")):
+            return self._send(403, _since_unread("refused: cross-site"), "application/json; charset=utf-8")
+        if path == GOAL_TREE_SINCE:     # backlog #392
+            code, body = since_response(self.path.partition("?")[2])
+            return self._send(code, body, "application/json; charset=utf-8")
         if path in ("/", "/latest"):
             # ⟳ backlog #627 r1 (Codex 3): both copies' pages, so a page merged but not in the working tree is
             # listed and can be /latest. The index names its source too.
@@ -5998,6 +6095,169 @@ def _shard_cases(case) -> None:
          "CANNOT RUN, no traceback); control: with its suite alive it is still inside the case",
          lambda: _hung_shard_stops() == {"orphan": (["inside"], True, True, False),
                                          "control": (["inside", "alive"], True, False, False)})
+
+
+def _since_cases(case) -> None:
+    """backlog #392: `GET /goal-tree/since` — the FETCH only (goal-tree.py's suite owns the rule). Every failure is an
+    answer saying the log was NOT read, never an empty one; the request reaches the child on stdin, never argv. The
+    child is a fake `run`, and the install a temporary scripts/ holding a stand-in goal-tree.py."""
+    import tempfile as _tf
+    seen: dict = {}
+
+    def answer(stdout="", rc=0, stderr="", raise_=None):
+        def run(argv, **kw):
+            seen.update(argv=argv, **kw)
+            if raise_:
+                raise raise_
+            return subprocess.CompletedProcess(argv, rc, stdout, stderr)
+        return run
+    whole = {"ok": True, "kind": "answer", "asked": "yesterday", "t": "2026-12-12 00:00", "understood": "yesterday",
+             "base": "2026-12-12 10:00", "newest": "2026-12-13 09:00", "lines": ["x"],
+             "between": [{"at": "2026-12-13 09:00", "story": "x"}], "note": "",
+             "say": "Changed since 2026-12-12 00:00: x", "asked_at": "2026-12-13 15:30:00"}
+    good = json.dumps(whole)
+
+    def unread(code_body, code):
+        c, b = code_body
+        j = json.loads(b)
+        return c == code and j["ok"] is False and j["kind"] == "unread" and "NOT “nothing changed”" in j["say"]
+
+    def with_scripts(fn, installed=True):
+        with _tf.TemporaryDirectory() as d:
+            s = pathlib.Path(d).resolve() / "scripts"
+            s.mkdir()
+            if installed:
+                (s / "goal-tree.py").write_text("# stand-in\n", encoding="utf-8")
+            return fn(s)
+    q = "t=" + urllib.parse.quote("yesterday; rm -rf /") + "&last=" + urllib.parse.quote("2026-12-13 08:00:05")
+    case("392 /goal-tree/since passes the answer through, with T on stdin and never on argv",
+         lambda: with_scripts(lambda s: (lambda r: r[0] == 200 and json.loads(r[1]) == json.loads(good)
+                                         and seen["argv"][-1] == "--since-query" and len(seen["argv"]) == 3
+                                         and json.loads(seen["input"]) == {"t": "yesterday; rm -rf /",
+                                                                           "last": "2026-12-13 08:00:05"}
+                                         and seen["timeout"] == SINCE_TIMEOUT)(
+             since_response(q, s, answer(good)))))
+    case("392 /goal-tree/since with no goal-tree.py installed is NOT read, 404",
+         lambda: with_scripts(lambda s: unread(since_response(q, s, answer(good)), 404), installed=False))
+    def linked_out(fn):
+        """An install whose goal-tree.py is a link to a file OUTSIDE its scripts/: not this server's, so not run."""
+        with _tf.TemporaryDirectory() as d:
+            root = pathlib.Path(d).resolve()
+            (root / "elsewhere.py").write_text("# not this install's\n", encoding="utf-8")
+            linked = root / "scripts"
+            linked.mkdir()
+            (linked / "goal-tree.py").symlink_to(root / "elsewhere.py")
+            return fn(linked)
+    case("392 /goal-tree/since runs only a goal-tree.py inside its own scripts/, never a link out of it",
+         lambda: linked_out(lambda linked: (seen.clear(), unread(since_response(q, linked, answer(good)), 404))[1]
+                            and "argv" not in seen))
+    case("392 /goal-tree/since: a child that times out is NOT read, 504",
+         lambda: with_scripts(lambda s: unread(since_response(q, s, answer(
+             raise_=subprocess.TimeoutExpired("x", SINCE_TIMEOUT))), 504)))
+    case("392 /goal-tree/since: a child with no answer is NOT read, naming its exit",
+         lambda: with_scripts(lambda s: (lambda r: unread(r, 500) and "exited 1" in json.loads(r[1])["say"]
+                                         and "Boom" in json.loads(r[1])["say"])(
+             since_response(q, s, answer("", 1, "Traceback\nBoom")))))
+    case("392 /goal-tree/since: JSON that is not an answer is NOT read",
+         lambda: with_scripts(lambda s: unread(since_response(q, s, answer('{"lines": []}')), 500)))
+    case("392 /goal-tree/since: an over-long T is refused before any child runs",
+         lambda: with_scripts(lambda s: (seen.clear(), unread(since_response("t=" + "x" * (SINCE_MAX_TEXT + 1), s,
+                                                                             answer(good)), 400))[1]
+                                         and "argv" not in seen))
+
+    # ── r1 CX-H2: a child's answer is passed on only WHOLE — its kind known, ok and exit agreeing with it, and every
+    # field the kind requires present with its type; anything else is NOT read ──────────────────────────────────
+    refused = {"ok": False, "kind": "refused", "asked": "x", "error": "e", "say": "Not read as a time", "asked_at": "a"}
+    unread_child = {"ok": False, "kind": "unread", "asked": "x", "error": "e", "say": "⚠ NOT read"}
+    def passed(body, rc):
+        return with_scripts(lambda s: (lambda r: r[0] == 200 and json.loads(r[1]) == body)(
+            since_response(q, s, answer(json.dumps(body), rc))))
+    def refused_as_unread(body, rc=0):
+        return with_scripts(lambda s: (lambda r: unread(r, 500) and "cannot vouch" in json.loads(r[1])["say"])(
+            since_response(q, s, answer(json.dumps(body), rc))))
+    case("392 r1 CX-H2: a whole answer of each kind passes, with its own exit code",
+         lambda: passed(whole, 0) and passed(refused, 0) and passed(unread_child, 2))
+    case("392 r1 CX-H2: a child answer missing what its kind requires is NOT read",
+         lambda: all(refused_as_unread(b) for b in (
+             {"ok": True, "say": "Nothing changed"}, {k: v for k, v in whole.items() if k != "lines"},
+             dict(whole, between=[{"at": "x"}]), dict(whole, lines=[1]), dict(whole, base=None),
+             {k: v for k, v in refused.items() if k != "error"})))
+    case("392 r1 CX-H2: a child answer whose exit disagrees with its kind is NOT read",
+         lambda: refused_as_unread(whole, 1) and refused_as_unread(refused, 2) and refused_as_unread(unread_child, 0))
+    case("392 r1 CX-H2: a child answer whose ok disagrees with its kind is NOT read",
+         lambda: refused_as_unread(dict(whole, ok=False)) and refused_as_unread(dict(refused, ok=True))
+         and refused_as_unread(dict(whole, ok=1)))
+    case("392 r1 CX-H2: a child answer of an unknown kind is NOT read",
+         lambda: refused_as_unread(dict(whole, kind="maybe")) and refused_as_unread(dict(whole, kind=None))
+         and refused_as_unread(dict(refused, kind="maybe")))     # ok false, so only the kind check stands in its way
+    # r2 CX-M2: a kind that is not a string was used as a dict key (a list raised TypeError, an object too)
+    case("392 r2 CX-M2: a child answer whose kind is not a string is NOT read, never a crash",
+         lambda: all(refused_as_unread(b, rc) for b, rc in (
+             ({"kind": ["unread"], "ok": False, "say": "Nothing changed", "error": "x"}, 2),
+             (dict(unread_child, kind=["unread"]), 2), (dict(unread_child, kind={"unread": 1}), 2),
+             (dict(whole, kind=["answer"]), 0), (dict(whole, kind={"kind": "answer"}), 0))))
+
+    # ── r1 M2: one query at a time — a second finds it busy and is NOT read, and the slot is given back ──────────
+    def busy_then_free(raise_=None):
+        lock = threading.Lock()
+        lock.acquire()
+        try:
+            seen.clear()
+            held = with_scripts(lambda s: since_response(q, s, answer(good), lock=lock))
+            ran_while_held = "argv" in seen
+        finally:
+            lock.release()
+        after = with_scripts(lambda s: since_response(q, s, answer(good, raise_=raise_), lock=lock))
+        again = with_scripts(lambda s: since_response(q, s, answer(good), lock=lock))
+        return (unread(held, 503) and "busy" in json.loads(held[1])["say"] and not ran_while_held,
+                after[0], again[0], lock.locked())
+    case("392 r1 M2: a second query while one runs is busy, NOT read, and runs no child",
+         lambda: busy_then_free()[0])
+    case("392 r1 M2: the one-at-a-time slot is given back after an answer and after a failed child",
+         lambda: busy_then_free()[1:] == (200, 200, False)
+         and busy_then_free(subprocess.TimeoutExpired("x", SINCE_TIMEOUT))[1:] == (504, 200, False))
+
+    def drive(origin, fetch_site=None, marked="1"):
+        """`marked`: the value of the page's own request header (r2 CX-M1), or None to send none."""
+        got, h = {}, object.__new__(Handler)
+        h.path = GOAL_TREE_SINCE + "?" + q
+        h.headers = {"Host": "127.0.0.1:7391", **({"Origin": origin} if origin else {}),
+                     **({"Sec-Fetch-Site": fetch_site} if fetch_site else {}),
+                     **({GOAL_TREE_SINCE_HEADER: marked} if marked is not None else {})}
+        h._send = lambda code, body, ctype, headers=None: got.update(code=code, body=body, ctype=ctype)
+        saved = globals()["since_response"]
+        globals()["since_response"] = lambda query: (200, json.dumps({"query": query}).encode())
+        try:
+            h.do_GET()
+        finally:
+            globals()["since_response"] = saved
+        return got
+    case("392 GET /goal-tree/since reaches since_response with its query, as JSON",
+         lambda: (lambda g: g["code"] == 200 and json.loads(g["body"]) == {"query": q}
+                  and g["ctype"].startswith("application/json"))(drive(None)))
+    case("392 GET /goal-tree/since from another site is refused, and says NOT read",
+         lambda: (lambda g: unread((g["code"], g["body"]), 403))(drive("http://evil.example")))
+    # r1 M2 (CX-M2, CL-M2): an <img> on another site sends no Origin, but a browser names it in Sec-Fetch-Site
+    case("392 r1 M2: a cross-site request with no Origin but Sec-Fetch-Site is refused before any child runs",
+         lambda: all((lambda g: unread((g["code"], g["body"]), 403) and "query" not in json.loads(g["body"]))(
+             drive(None, site)) for site in ("cross-site", "same-site", "CROSS-SITE")))
+    case("392 r1 M2: a same-origin or typed request (Sec-Fetch-Site same-origin or none) is answered",
+         lambda: all((lambda g: g["code"] == 200 and json.loads(g["body"]) == {"query": q})(drive(None, site))
+                     for site in ("same-origin", "none")))
+    # r2 CX-M1: a client that sends neither Origin nor Sec-Fetch-Site said nothing about its site, and was answered.
+    # The page's own header is a CUSTOM one, so another site's fetch needs a CORS preflight this server never grants,
+    # and an <img> or a form cannot send it at all.
+    def refused_before_child(g):
+        return unread((g["code"], g["body"]), 403) and "query" not in json.loads(g["body"])
+    case("392 r2 CX-M1: a request without the page's own header is refused before any child runs",
+         lambda: all(refused_before_child(drive(None, site, marked)) for site in (None, "same-origin", "none")
+                     for marked in (None, "", "  ")))
+    case("392 r2 CX-M1: the page's own header does not let a cross-site request through",
+         lambda: all(refused_before_child(g) for g in (drive(None, "cross-site"), drive(None, "same-site"),
+                                                       drive("http://evil.example", "same-origin"))))
+    case("392 r2 CX-M1: the page's own header, same-origin or with no Fetch Metadata, is answered",
+         lambda: all((lambda g: g["code"] == 200 and json.loads(g["body"]) == {"query": q})(drive(origin, site))
+                     for origin, site in ((None, "same-origin"), (None, None), ("http://127.0.0.1:7391", None))))
 
 
 def _transcript_cases(case) -> None:
@@ -11255,6 +11515,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         _copy_mechanism_cases(case)   # plan Task 2, backlog #762: the moved code's mutation cases
         _registration_cases(case)   # plan Task 3, backlog #762: the registered runner's tables
         _transcript_cases(case)   # the transcript browser's routes and index link
+        _since_cases(case)        # backlog #392: the goal tree's "changed since T" fetch
         _shard_cases(case)        # backlog #822: the suite's shards
         if shard is None:         # backlog #822 r1 (CL-H2): with shards, the PARENT runs these (`_run_partition_cases`)
             _shard_partition_cases(case)

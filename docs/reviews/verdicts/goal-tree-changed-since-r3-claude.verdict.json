@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/goal-tree-changed-since-r3-claude.md": "100644 b8dc9b8461b3656f8d36b5b38f0d3e5f66c30fa7"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3ec91f58619e21c4158647689a289919fa4c554e",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7437 chars, names 3ec91f58619e",
+  "refused": false,
+  "review": "goal-tree-changed-since-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agent-a3c9e80ebf07b66ad",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

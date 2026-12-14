@@ -9649,5 +9649,356 @@
     "expect": [
       "backlog #953: with ONLY a NOT READ checkout, Running now never says `nothing running`, and the recap never says Nothing — it says the count"
     ]
+  },
+  {
+    "name": "392: the base is the snapshot BEFORE T, not at or before it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if _stamp_end(log[i][\"at\"]) <= at:",
+        "        if _stamp_end(log[i][\"at\"]) < at:"
+      ]
+    ],
+    "expect": [
+      "392 the snapshot logged AT T is the base (at or before, not before)"
+    ]
+  },
+  {
+    "name": "392: a T after now is answered instead of refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if at > now:\n            return {\"refused\": f\"“{raw.strip()}” was read as",
+        "        if False:\n            return {\"refused\": f\"“{raw.strip()}” was read as"
+      ]
+    ],
+    "expect": [
+      "392 a T after now is refused, not answered"
+    ]
+  },
+  {
+    "name": "392: the last merge stops at a snapshot whose head was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    while j > 0 and log[j - 1].get(\"head\") in (head, None):",
+        "    while j > 0 and log[j - 1].get(\"head\") in (head,):"
+      ]
+    ],
+    "expect": [
+      "392 the last merge is the snapshot before master's head moved"
+    ]
+  },
+  {
+    "name": "392: an unread log says nothing changed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"say\": f\"⚠ The goal-tree log was NOT read: {why} — {NOT_NOTHING}.\", **kw}",
+        "\"say\": \"Nothing changed.\", **kw}"
+      ]
+    ],
+    "expect": [
+      "392 an unread log never says nothing changed"
+    ]
+  },
+  {
+    "name": "392: a forgotten last query is read as now",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            return {\"refused\": SINCE_FORGOTTEN}",
+        "            return ok(now, \"now\")"
+      ]
+    ],
+    "expect": [
+      "392 my last query reads the remembered time, and a forgotten one says so"
+    ]
+  },
+  {
+    "name": "392: a day form matches a PREFIX, so a phrase is read by its first known word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        m = re.fullmatch(form.pattern + r\"(?:,? (?:at )?(?P<tod>.+))?\", t)",
+        "        m = re.match(form.pattern + r\"(?:,? (?:at )?(?P<tod>.+))?\", t)"
+      ]
+    ],
+    "expect": [
+      "392 an unreadable T is refused, never read as some time"
+    ]
+  },
+  {
+    "name": "392: the steps between the base and the newest are dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            between.append({\"at\": log[k][\"at\"], \"story\": story(changes(log[k - 1], log[k]))})",
+        "            pass"
+      ]
+    ],
+    "expect": [
+      "392 a change undone before now still shows in the steps between"
+    ]
+  },
+  {
+    "name": "392: a tree that changed back reads as a plain change",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if lines == [NO_READER_CHANGE]:\n        # ⛔ the tree came BACK",
+        "    if False:\n        # ⛔ the tree came BACK"
+      ]
+    ],
+    "expect": [
+      "392 a change undone before now still shows in the steps between"
+    ]
+  },
+  {
+    "name": "392: the page's unread line says nothing changed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "function unread(why){clear();out.appendChild(el('p','warn','⚠ The goal-tree log was NOT read: '+why+' — '+NOTN+'.'));}",
+        "function unread(why){clear();out.appendChild(el('p','warn','Nothing changed.'));}"
+      ]
+    ],
+    "expect": [
+      "392 the page says NOT read, never nothing changed, when the server cannot answer"
+    ]
+  },
+  {
+    "name": "392: the page never remembers an answered query",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if(j.ok&&j.asked_at){keep(j.asked_at);showMem();}",
+        "if(false){keep(j.asked_at);showMem();}"
+      ]
+    ],
+    "expect": [
+      "392 the page remembers an answered query, sends it as my last query, and forgets it on request"
+    ]
+  },
+  {
+    "name": "392: the page does not carry the control",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    parts.append(since_html())    # backlog #392",
+        "    pass    # backlog #392"
+      ]
+    ],
+    "expect": [
+      "392 the built page fragment carries the control above Now, and the since script"
+    ]
+  },
+  {
+    "name": "392: the page fragment drops the since script",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"<script>{page_chrome.chrome_script()}</script><script>{since_script()}</script>\")",
+        "f\"<script>{page_chrome.chrome_script()}</script>\")"
+      ]
+    ],
+    "expect": [
+      "392 the built page fragment carries the control above Now, and the since script"
+    ]
+  },
+  {
+    "name": "392: --since-query exits 0 when the log was NOT read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        print(json.dumps(answer, ensure_ascii=False))\n        return rc",
+        "        print(json.dumps(answer, ensure_ascii=False))\n        return 0"
+      ]
+    ],
+    "expect": [
+      "392 --since-query answers on stdout, and exits 2 with NOT read when the log is missing"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H1: only the newest snapshot's stamp is read, so an unread one passed over answers",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        stamps = [_instant(s[\"at\"]) for s in log]",
+        "        stamps = [_instant(s[\"at\"]) for s in log[-1:]]"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H1: a snapshot stamp that cannot be read is NOT read, wherever it is"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H1: snapshots out of time order are answered",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if stamps[k] < stamps[k - 1]), None)",
+        "if stamps[k] < stamps[k - 1] and False), None)"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H1: snapshots out of time order are NOT read; in order, or in one minute, they are"
+    ]
+  },
+  {
+    "name": "392 r1 CL-H1: a minute stamp ends at its start, so a snapshot after a seconds T is its base",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "strptime(text, MINUTE_FMT) + _dt.timedelta(minutes=1)",
+        "strptime(text, MINUTE_FMT) + _dt.timedelta(0)"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-H1: a snapshot stamped in T's minute is not taken as at or before a seconds T"
+    ]
+  },
+  {
+    "name": "392 r1 CL-H1: a seconds stamp ends at its start",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "strptime(text, SECOND_FMT) + _dt.timedelta(seconds=1)",
+        "strptime(text, SECOND_FMT) + _dt.timedelta(0)"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-H1: a minute stamp ends with its minute, a seconds stamp with its second"
+    ]
+  },
+  {
+    "name": "392 r1 CL-M1: a T before the log begins is headlined from T",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    since = t if i is not None else log[0][\"at\"]",
+        "    since = t"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-M1: a T before the log begins is worded from the log's start, never from T"
+    ]
+  },
+  {
+    "name": "392 r1 CL-M1: a T before the log begins gets no NOT-known warning in its headline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    head = \"\" if i is not None else (",
+        "    head = \"\" if True else ("
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-M1: a T before the log begins is worded from the log's start, never from T"
+    ]
+  },
+  {
+    "name": "392 r1 CL-L1: an age too large for a date crashes instead of being refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        except (OverflowError, ValueError):       # r1 CL-L1",
+        "        except ZeroDivisionError:       # r1 CL-L1"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-L1: a count too large for a date is refused, never a crash"
+    ]
+  },
+  {
+    "name": "392 r1 CL-L1: a failure computing the answer escapes --since-query as a traceback",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except Exception as exc:                      # noqa: BLE001 - the answer, not the log",
+        "    except ZeroDivisionError as exc:                      # noqa: BLE001 - the answer, not the log"
+      ]
+    ],
+    "expect": [
+      "392 r1 CL-L1: --since-query turns any failure computing the answer into NOT read, exit 2"
+    ]
+  },
+  {
+    "name": "392 r1 CX-M1 bound: the answer does not name the zone T was read in",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    understood = f\"{p['understood']} (this machine's time zone, {zone})\"",
+        "    understood = p[\"understood\"]"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-M1 bound: an answer names the time zone T was read in"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: the page shows any JSON object as an answer",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "      if(!valid(j))throw new Error",
+        "      if(!j)throw new Error"
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: the page shows only a whole answer; anything else says NOT read"
+    ]
+  },
+  {
+    "name": "392 r1 CX-H2: goal-tree's schema drifts from the copy explainer-serve checks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"lines\": \"strs\", \"between\": \"steps\", \"note\": \"str\", \"asked_at\": \"str\"},\n                \"refused\"",
+        "\"lines\": \"strs\", \"between\": \"steps\", \"asked_at\": \"str\"},\n                \"refused\""
+      ]
+    ],
+    "expect": [
+      "392 r1 CX-H2: explainer-serve checks answers by THIS file's schema and exit codes"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M1: the page's fetch sends no header of its own",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "  var h={'Accept':'application/json'};h[HEADER]='1';",
+        "  var h={'Accept':'application/json'};"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M1: the page's fetch sends the header explainer-serve requires, by the server's own name"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M1: goal-tree's header name drifts from the one explainer-serve requires",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "SINCE_HEADER = \"X-Goal-Tree-Since\"",
+        "SINCE_HEADER = \"X-Goal-Tree-Query\""
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M1: the page's fetch sends the header explainer-serve requires, by the server's own name"
+    ]
+  },
+  {
+    "name": "392 r2 CX-M2: the page looks a non-string kind up, so an array kind is shown",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "typeof j!=='object'||typeof j.kind!=='string'||",
+        "typeof j!=='object'||"
+      ]
+    ],
+    "expect": [
+      "392 r2 CX-M2: the page refuses a kind that is not a string, and says NOT read"
+    ]
   }
 ]

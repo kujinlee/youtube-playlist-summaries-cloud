@@ -53,6 +53,7 @@
       "scripts/mutations/check-docs.json",
       "scripts/mutations/check-explain-wave1.json",
       "scripts/mutations/check-explainer-delivery.json",
+      "scripts/mutations/check-explainer-inventory.json",
       "scripts/mutations/check-features.json",
       "scripts/mutations/check-fixture-git-isolation.json",
       "scripts/mutations/check-fixture-variation.json",
@@ -143,7 +144,7 @@
       "scripts/mutations/sweep-red-alert.json",
       "scripts/mutations/transcript_browser.json"
      ],
-     "expected_count": 117
+     "expected_count": 118
     },
     "mutation-sweep-job": {
      "files": [

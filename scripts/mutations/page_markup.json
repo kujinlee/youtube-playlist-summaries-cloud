@@ -1672,8 +1672,8 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "    value = found[0].strip(ASCII_WHITESPACE)\n",
-    "    value = found[0].strip()\n"
+    "    value = found[0].strip(ASCII_WHITESPACE)\n    m = _SUBJECT_NUMBERED",
+    "    value = found[0].strip()\n    m = _SUBJECT_NUMBERED"
    ]
   ],
   "expect": [
@@ -1860,6 +1860,123 @@
   ],
   "expect": [
    "1.25: subject_pages reads no more than 16 MiB + 1 bytes of a sparse 64 MiB page (seen through a dup of its descriptor); the page of exactly 16 MiB is read to its end"
+  ]
+ },
+ {
+  "name": "backlog #814: historical accepts two declarations (reads the first)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if len(found) > 1:\n        raise ValueError(f\"two {HISTORICAL_META}",
+    "    if False:\n        raise ValueError(f\"two {HISTORICAL_META}"
+   ]
+  ],
+  "expect": [
+   "H.2: two declarations, and an empty (or blank) one, are refused naming the declaration"
+  ]
+ },
+ {
+  "name": "backlog #814: historical does not trim its reason",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    value = found[0].strip(ASCII_WHITESPACE)\n    if not value:\n        raise ValueError(f\"the {HISTORICAL_META}",
+    "    value = found[0]\n    if not value.strip():\n        raise ValueError(f\"the {HISTORICAL_META}"
+   ]
+  ],
+  "expect": [
+   "H.1: historical reads the one <meta name=\"historical\">'s content, trimmed; None with none; one inside a comment or a script is no declaration"
+  ]
+ },
+ {
+  "name": "backlog #814: the banner does not escape its reason",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            f\"{escape(reason)}. A record of its time",
+    "            f\"{reason}. A record of its time"
+   ]
+  ],
+  "expect": [
+   "H.3: the banner PARSES as exactly one element of the banner class with role note, says HISTORICAL and its reason (escaped: `<` never opens a tag), and links where things stand now"
+  ]
+ },
+ {
+  "name": "backlog #814: has_historical_banner matches the class as a substring of the raw text",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return any(kind in (\"start\", \"startend\") and HISTORICAL_CLASS in (dict(attrs).get(\"class\") or \"\").split()\n               for kind, _at, _tag, attrs, _raw in _events(document))",
+    "    return HISTORICAL_CLASS in document"
+   ]
+  ],
+  "expect": [
+   "H.4: has_historical_banner sees an element of the class as a TAG, the class one of several; the class named in a comment, a script or as text is not a banner"
+  ]
+ },
+ {
+  "name": "backlog #814: with_historical_banner draws again over a banner already there",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if reason is None or has_historical_banner(document):\n        return document\n    at = None",
+    "    if reason is None:\n        return document\n    at = None"
+   ]
+  ],
+  "expect": [
+   "H.7: a document that declares nothing is returned unchanged; one already carrying the banner too, so drawing twice is drawing once"
+  ]
+ },
+ {
+  "name": "backlog #814: the banner goes BEFORE the body start tag",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            at = pos + len(raw)\n            break",
+    "            at = pos\n            break"
+   ]
+  ],
+  "expect": [
+   "H.5: a page with a <body> gets the banner right after the body's start tag (a <body> in a comment is not it), and the rest of the page is byte for byte what it was"
+  ]
+ },
+ {
+  "name": "backlog #814: with no <body>, the banner goes before the first </style>",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "                at = document.index(\">\", pos) + 1\n",
+    "                at = pos\n"
+   ]
+  ],
+  "expect": [
+   "H.6: a document with no <body> (a fragment, or a page that never wrote one) gets it right after its FIRST </style> — where brief-compose splits head from body"
+  ]
+ },
+ {
+  "name": "backlog #814: no <body> and no </style>: the banner is put at the start instead of refused",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if at is None:\n        raise ValueError(f\"the document declares {HISTORICAL_META} but has neither",
+    "    if at is None:\n        at = 0\n    if at is None:\n        raise ValueError(f\"the document declares {HISTORICAL_META} but has neither"
+   ]
+  ],
+  "expect": [
+   "H.8: a declaring document with neither a <body> nor a </style> is refused — there is no place a reader would see the banner first"
+  ]
+ },
+ {
+  "name": "backlog #814: the banner is drawn for a fixed reason, not the document's own",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return document[:at] + historical_banner_html(reason) + document[at:]",
+    "    return document[:at] + historical_banner_html(\"history\") + document[at:]"
+   ]
+  ],
+  "expect": [
+   "H.9: the banner drawn is the one for THIS document's own reason (two documents, two reasons)"
   ]
  }
 ]

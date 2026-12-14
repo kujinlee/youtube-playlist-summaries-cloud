@@ -1,0 +1,51 @@
+# Explainer pages with no fragment, and fragments with no page: each OWNED (node:<slug>, a node of
+# docs/features.md) or HISTORICAL. One line per file: <name under docs/explainers/>, a TAB, the mark.
+# Checked by scripts/check-explainer-inventory.py (backlog #814); its --stamp writes the mark and banner a
+# historical line owes. Marked 2026-12-13: none of these is the current answer of a feature node.
+
+2026-08-12-explanation-absence-protection-enforced-5cbedcf.html	historical
+2026-08-12-explanation-sidebar-refresh-after-ingest-49045e5.html	historical
+2026-08-12-explanation-verify-counts-delete-anchor-995d7e4.html	historical
+2026-08-13-explanation-m3-1-cloud-e2e-70f7ab1.html	historical
+2026-08-13-explanation-money-guard-converged-8ba3183.html	historical
+2026-08-13-explanation-money-guard-review-a45e375.html	historical
+2026-08-17-brief-backlog-36.html	historical
+2026-08-17-brief-brief-deploy-v7.html	historical
+2026-08-18-brief-brief-two-prs.html	historical
+2026-08-18-explanation-deploy-falsifier-7cb22de.html	historical
+2026-08-19-brief-backlog-state.html	historical
+2026-08-21-brief-instruments-were-the-story.html	historical
+2026-08-22-brief-brief-23-design-state.html	historical
+2026-08-22-brief-brief-backlog-19-chimera-row.html	historical
+2026-08-22-brief-brief-backlog-23-corrections.html	historical
+2026-08-22-brief-brief-m1-two-rounds-one-decision.html	historical
+2026-08-23-brief-brief-23-spec-round1.html	historical
+2026-08-24-brief-corrections-slice-a-status.html	historical
+2026-08-24-brief-design-gate-closed.html	historical
+2026-08-24-brief-shim-dark-probe.html	historical
+2026-08-24-brief-slice-a-merged.html	historical
+2026-08-24-brief-status-slice-a-closed.html	historical
+2026-08-24-findings-slice-a-file-or-not.html	historical
+2026-08-25-brief-explanation-pr152-derived-manifest-903004d.html	historical
+2026-08-25-brief-m4-round4-findings.html	historical
+2026-08-25-brief-m4-three-rounds.html	historical
+2026-08-25-brief-phase6-verdicts.html	historical
+2026-08-26-brief-m4-0027-proven.html	historical
+2026-08-26-brief-m4-fork-a-steps-1-2.html	historical
+2026-08-26-brief-m4-round8-closed.html	historical
+2026-08-27-brief-explanation-m4-0027-c5f00bf.html	historical
+2026-08-27-brief-parallel-agents-shared-state.html	historical
+2026-08-27-explainer-rls.html	historical
+2026-08-28-brief-entry-gate-cost.html	historical
+2026-08-28-brief-explanation-four-gates-d077327.html	historical
+2026-08-28-brief-status-all-green-four-decisions.html	historical
+2026-08-29-brief-plan-as-ci-dependency.html	historical
+2026-08-30-brief-brief-inline-renderer-seam.html	historical
+2026-08-30-brief-phase6-architecture-review.html	historical
+2026-09-03-brief-guard-inventory-slice-state.html	historical
+2026-09-05-brief-pr225-reviews.html	historical
+2026-10-15-brief-status-alignment.fragment.html	historical
+2026-10-28-topic-suite-roles-review.fragment.html	historical
+dashboard-archive.html	historical
+frag-plan-mode-question.html	historical
+work-lines-archive.html	historical
