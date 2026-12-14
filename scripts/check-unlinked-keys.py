@@ -34,9 +34,10 @@ tag across a hand-kept block list, and each move hid a key. Two rules replace th
   2. WHETHER A KEY EXISTS NEVER DEPENDS ON THAT LIST. Where a tag sits beside a `#N`, both readings are tried:
      the text before the `#` does not glue to it (`<span>open</span><span>#12</span>` and two SVG labels are
      reported), a tag after the digits may end the key (`<b>#12</b><b>th</b>`), and digits a tag cut off
-     straight after the `#` are still read (`backlog #<font>123</font>`, whatever `font` is). Once a digit
-     precedes a tag that ends the block, the key ends at that tag (backlog #944): the block's own reading is
-     tried first, then the ends past it, longest first.
+     straight after the `#` are still read (`backlog #<font>123</font>`, whatever `font` is). The `#`'s own
+     block is read first and wins whenever it yields a key, so once a digit sits in that block the key ends at
+     the block's end (backlog #944). Only when the block holds no digit after the `#` does the reading run on
+     past it, through any further tags in reach, longest first.
 So the list decides only how far a QUALIFIER and a backtick span reach. A tag missing from it costs a key its
 kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font>`); it never hides a key.
   ⚠ BOUND, toward a report: a `#N` a tag separates from a word, slash or `#` is reported (`v1<b>#2</b>`), and
@@ -47,11 +48,14 @@ kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font
   a backtick across (`<span>next task</span> <span>#4</span>` is `task #4`, as the same words in plain text
   are), and a tag NOT in `INLINE` inside a backtick span splits the span, which can change which side of a
   backtick a later key in that block is on. No tag rule can see CSS.
-  ⚠ BOUND, toward a wrong NUMBER (backlog #944, R4-M1): digits after a tag that is not in `INLINE` are dropped
-  once a digit came before it, so `#1<font>23</font>` is reported as `#1`, not the `#123` a reader sees. It is
-  still reported. The other order is worse: a table cell's key would take the next cell's digits, and two real
+  ⚠ BOUND, toward a wrong NUMBER (backlog #944, R4-M1): digits after the tag that ends the `#`'s block are
+  dropped once a digit came before it IN that block, so `#1<font>23</font>` is reported as `#1`, not the `#123`
+  a reader sees. It is still reported. The other order is worse: a table cell's key would take the next cell's digits, and two real
   rows (`<td>PR #394</td><td>8 → 12</td>`, `PR #522`) would read `PR #3948` and `PR #5226`. The check cannot
-  tell `font` from `td` without a tag list, which rule 1 forbids. No `#1<font>23` shape is in the 44 fragments.
+  tell `font` from `td` without a tag list, which rule 1 forbids. On 2026-12-13 no `#1<font>23` shape is in the
+  44 fragments.
+  ⚠ BOUND, toward a wrong NUMBER (backlog #944, the converse): a `#` that ends its block alone takes digits
+  from as many following blocks as fall within `KEY_REACH`, so `<td>#</td><td>1</td><td>2</td>` is `#12`.
 
 WHAT COUNTS AS A KEY (each reported once, with its file and line):
   * `backlog #N` and `PR #N` / `pull request #N` -- the qualifier names a namespace a page can link to;
@@ -72,8 +76,10 @@ WHAT IS NOT JUDGED, BY CONSTRUCTION:
   ⚠ BOUND: an UNCLOSED element of either kind hides every key after it; that is REPORTED as its own line
   (`unclosed`), never silent. A key whose qualifier sits more than `QUALIFIER_WINDOW` characters before it
   is read as bare -- the namespace rule's own window.
-  ⚠ BOUND (backlog #944, R4-L2): a reported LINE counts newlines in the decoded text, so a newline written as
-  an entity (`x&#10;#12`) moves the line down by one per entity. ⚠ BOUND (R4-L3): a nested `<a>` (invalid
+  ⚠ BOUND (backlog #944, R4-L2): a reported LINE counts newlines in the decoded text of the key's own text
+  segment only, so a newline written as an entity in that segment moves the line down by one per entity
+  (`<p>x&#10;#12</p>` is line 2), while one in an earlier segment does not (`<p>x&#10;<b>#12</b></p>` is
+  line 1). ⚠ BOUND (R4-L3): a nested `<a>` (invalid
   HTML) keeps the outer link open, so text after the inner one stays masked although a browser shows it
   unlinked. On 2026-12-13 neither is in the 44 fragments (no `&#10;`/`&#xA;`/`&NewLine;`, no `<a>` inside an
   `<a>`).
@@ -234,8 +240,9 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
         here, at_hash = at_hash, text.find("#", at_hash + 1)
         # A tag before the `#` means the reader may see a gap there: what precedes it does not glue to it.
         before = "" if here in joints else text[here - 1:here]
-        # Where the key may end: the block's own text first, then each tag inside its reach, longest first --
-        # a tag after the digits may end them, and digits past a tag that ended the block are still read.
+        # Where the key may end: the block's own text first, and it wins whenever it yields a key -- a tag after
+        # the digits may end them. Only if it yields none (no digit after the `#` in its block) are the ends past
+        # the block tried, through every tag inside the reach, longest first.
         own = min(len(text), here + KEY_REACH + 1)
         ends = [own] + sorted(({j for j in joints if here < j <= here + KEY_REACH}
                                | {min(len(seen), here + KEY_REACH + 1)}) - {own}, reverse=True)
@@ -462,8 +469,9 @@ def _self_test_body() -> int:
     # ⟳ backlog #944 (R4-L1): of the ends a key may have past its own block, the LONGEST is tried first.
     case("R4-L1: of the ends past a tag, the longest is tried first",
          (labels("<p>#<font>1</font><font>2</font> x</p>"),
-          labels("<p>backlog #<font>3</font><font>4</font><font>5</font></p>")),
-         (["line 1: #12"], ["line 1: backlog #345"]))
+          labels("<p>backlog #<font>3</font><font>4</font><font>5</font></p>"),
+          labels("<tr><td>#</td><td>1</td><td>2</td></tr>")),
+         (["line 1: #12"], ["line 1: backlog #345"], ["line 1: #12"]))
     case("P6: a tag that is not in INLINE ends a block, so a qualifier before it never suppresses the key",
          (labels("<x-card>next task</x-card> <x-card>#12</x-card>"), labels("<svg><text>task</text>\n<text>#12</text></svg>"),
           labels("<p>task <font>#4</font></p>")),
