@@ -1,3 +1,5 @@
+Reviewed head: e4cae699b3fada29167a98df8707d16f333d9672
+
 # Redesign round 3, Claude half: `plan-471-status-redesign` (backlog #471 plan)
 
 Subject: `docs/superpowers/plans/2026-12-13-backlog-status-facet.md` at `1f19c01b3`. The round-2 fold is
