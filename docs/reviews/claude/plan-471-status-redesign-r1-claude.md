@@ -1,3 +1,5 @@
+Reviewed head: 2a212636940b826fdbceca7d0bb512d724206cac
+
 # Plan backlog #471 (status facet) — redesign round 1, Claude half
 
 **Subject:** `docs/superpowers/plans/2026-12-13-backlog-status-facet.md` at `6f50557d6` (fold `3c1d40532`, design (c),
