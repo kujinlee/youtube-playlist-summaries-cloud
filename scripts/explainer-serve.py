@@ -8580,6 +8580,12 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
             def runner(*_a, **_k):
                 if rebuilt:
+                    # ⛔ issue #747 (nightly sweep red, control run 540/541): the click is stamped by time.time_ns(),
+                    # but Linux dates a file write from the kernel's COARSE clock, up to one tick (~4-10 ms) behind
+                    # it — so a page rewritten microseconds after the click could carry an EARLIER mtime and lose to
+                    # the marker. A real rebuild takes seconds; 50 ms puts this one past any tick, and keeps the page
+                    # OLDER than a marker written after the runner returns (the "ignores since_ns" mutant still dies).
+                    time.sleep(0.05)
                     pg.write_text("<p>new</p>")
                 raise subprocess.TimeoutExpired(cmd="x", timeout=REGEN_TIMEOUT)
             code = _drive_regen({"page": _page}, runner)[0]
