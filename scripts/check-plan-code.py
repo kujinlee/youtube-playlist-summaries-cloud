@@ -7094,6 +7094,8 @@ def _self_test_body() -> int:
                                       # the pinned-to-a-past-event counts elsewhere in this file,
                                       # which must NOT be "corrected" to today's number.
                                       "scripts/check-explainer-delivery.py",
+                                      # backlog #814: the explainer inventory guard, with its manifest.
+                                      "scripts/check-explainer-inventory.py",
                                       "scripts/check-features.py",
                                       "scripts/check-fixture-git-isolation.py",
                                       "scripts/check-fixture-variation.py",

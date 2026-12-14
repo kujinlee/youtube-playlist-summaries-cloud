@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 314 cases
+    python3 scripts/page_markup.py --self-test  # 323 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -1309,6 +1309,81 @@ def approval(text: str) -> str | None:
     return f"{year}-{month}-{day}" + (f" {hour}:{minute}" if hour is not None else "")
 
 
+# ─────────────────────────────────────────────────────────── a historical page (backlog #814 part 2)
+#
+# A page that records how things stood when it was written — an old status brief, an archive — says so in ONE
+# `<meta name="historical" content="<why>">`, and shows it as a banner at the top of its body, so a reader who lands
+# on it (often through a link from a live page) cannot take it for a current answer. `historical` is the one reader;
+# `historical_banner_html` the one drawer; `with_historical_banner` the one place the banner is put — brief-compose
+# calls it on what it composes, and `check-explainer-inventory.py --stamp` on a page no composer builds.
+# `has_historical_banner` is what the inventory check asks of a page that declares the mark.
+
+HISTORICAL_META = "historical"
+HISTORICAL_CLASS = "historical-banner"
+# The banner's own colours, never the page's palette: legacy pages each declare different variables, and a
+# variable a page does not declare would leave the banner unstyled (or unreadable) there. Dark text on a light amber
+# box reads in either colour scheme, because the box brings its own background.
+_HISTORICAL_STYLE = ("margin:0 0 1.2rem;padding:.7rem 1rem;border:2px solid #8f6410;border-radius:.4rem;"
+                     "background:#fbf3dc;color:#3a2c05;font:500 15px/1.5 -apple-system,BlinkMacSystemFont,"
+                     "'Segoe UI',Roboto,sans-serif")
+
+
+def historical(document: str) -> str | None:
+    """PURE. The content of the one `<meta name="historical">`, trimmed of ASCII white space — the reason the page
+    is history — or None when there is none. Read as a TAG (`_meta_contents`), so one in a comment or a script is not
+    a declaration. RAISES ValueError on two declarations (naming both) and on an empty or blank one."""
+    found = _meta_contents(document, HISTORICAL_META)
+    if len(found) > 1:
+        raise ValueError(f"two {HISTORICAL_META} declarations: {found[0]!r} and {found[1]!r}")
+    if not found:
+        return None
+    value = found[0].strip(ASCII_WHITESPACE)
+    if not value:
+        raise ValueError(f"the {HISTORICAL_META} declaration is empty: its content says why the page is history "
+                         "(e.g. `a status brief of 2026-08-17`)")
+    return value
+
+
+def historical_banner_html(reason: str) -> str:
+    """PURE. ONE `<div class="historical-banner" role="note">`: HISTORICAL, the reason, and a link to where things
+    stand now. The reason is escaped; the colours are the banner's own (`_HISTORICAL_STYLE`)."""
+    return (f'<div class="{HISTORICAL_CLASS}" role="note" style="{_HISTORICAL_STYLE}"><strong>HISTORICAL</strong> — '
+            f"{escape(reason)}. A record of its time, not a current answer. Where things stand now: "
+            '<a href="/goal-tree" style="color:#5a3d00">/goal-tree</a></div>')
+
+
+def has_historical_banner(document: str) -> bool:
+    """PURE. Whether an element whose class list holds `HISTORICAL_CLASS` is a TAG of the document (html.parser's
+    reading): the class named in a comment, a script or as text is not a banner."""
+    return any(kind in ("start", "startend") and HISTORICAL_CLASS in (dict(attrs).get("class") or "").split()
+               for kind, _at, _tag, attrs, _raw in _events(document))
+
+
+def with_historical_banner(document: str) -> str:
+    """PURE. `document` unchanged when it declares no `historical` mark, or already carries the banner (so drawing
+    twice is drawing once); else the banner for ITS reason inserted where a reader sees the body begin: right after
+    the `<body>` start TAG when the document has one, else right after its FIRST `</style>` (where brief-compose
+    splits a fragment's head from its body, and where a page that never wrote `<body>` starts one). Nothing else in
+    the document changes. RAISES ValueError when it declares the mark and has neither (and as `historical` does)."""
+    reason = historical(document)
+    if reason is None or has_historical_banner(document):
+        return document
+    at = None
+    for kind, pos, tag, _attrs, raw in _events(document):
+        if kind in ("start", "startend") and tag == "body":
+            at = pos + len(raw)
+            break
+    if at is None:
+        for kind, pos, tag, _attrs, _raw in _events(document):
+            if kind == "end" and tag == "style":
+                at = document.index(">", pos) + 1
+                break
+    if at is None:
+        raise ValueError(f"the document declares {HISTORICAL_META} but has neither a <body> nor a </style>, so no "
+                         "place is the top of its body")
+    return document[:at] + historical_banner_html(reason) + document[at:]
+
+
 # ───────────────────────────────────────────────────────────────── self-test
 
 def _self_test() -> int:
@@ -1910,6 +1985,8 @@ def _self_test_body() -> int:
 
     _subject_cases(case, _head)
 
+    _historical_cases(case)
+
     _status_grammar_cases(case)
 
     for f in failures:
@@ -2263,6 +2340,113 @@ def _subject_cases(case, head: str) -> None:
     import shutil
     for d in _made:
         shutil.rmtree(d, ignore_errors=True)
+
+
+def _historical_cases(case) -> None:
+    """The historical-page cases (backlog #814 part 2: H.1-H.9). Every call goes through `_try`, so a missing name or
+    a raise a mutation lets through is a `[FAIL]` line naming its case, never a crash that hides which case it was."""
+
+    def _try(fn, *args):
+        try:
+            return fn(*args)
+        except Exception as exc:          # noqa: BLE001 — reported as the case's value, never swallowed as a pass
+            return ("raised", type(exc).__name__, str(exc))
+
+    g = globals()
+    hist = lambda d: _try(lambda: g["historical"](d))                    # noqa: E731
+    banner = lambda r: _try(lambda: g["historical_banner_html"](r))      # noqa: E731
+    has = lambda d: _try(lambda: g["has_historical_banner"](d))          # noqa: E731
+    put = lambda d: _try(lambda: g["with_historical_banner"](d))         # noqa: E731
+    cls = g.get("HISTORICAL_CLASS", "MISSING")
+
+    def _parsed(doc) -> "tuple | str":
+        """(the banner elements html.parser sees as TAGS, each (tag, its class, role), and the text inside the first
+        one), or a string saying why the document did not parse. ⭐ The emitted markup is PARSED, never matched."""
+        if not isinstance(doc, str):
+            return f"not a string: {doc!r}"
+        p = _Tokens(doc)
+        try:
+            p.feed(doc)
+            p.close()
+        except Exception as exc:          # noqa: BLE001
+            return f"did not parse: {exc}"
+        found, depth, text = [], 0, []
+        for kind, _at, tag, attrs, _raw in p.events:
+            a = dict(attrs)
+            if kind == "start" and cls in (a.get("class") or "").split():
+                found.append((tag, a.get("class"), a.get("role")))
+                depth = 1 if len(found) == 1 else depth
+                continue
+            if depth:
+                if kind == "start" and tag not in VOID:
+                    depth += 1
+                elif kind == "end":
+                    depth -= 1
+                elif kind == "data":
+                    text.append(tag)
+        return found, " ".join("".join(text).split())
+
+    def _meta(reason: str) -> str:
+        return f'<meta name="historical" content="{escape(reason)}">'
+
+    case("H.1: historical reads the one <meta name=\"historical\">'s content, trimmed; None with none; one inside a "
+         "comment or a script is no declaration",
+         [hist(d) for d in (f"<title>t</title>{_meta('  a status brief of 2026-08-17 ')}<p>x</p>",
+                            f"<title>t</title>{_meta('a frozen archive')}",
+                            "<p>no mark</p>",
+                            f"<!-- {_meta('x')} --><script>var s='{_meta('y')}'</script><p>z</p>")],
+         ["a status brief of 2026-08-17", "a frozen archive", None, None])
+    _two, _empty = hist(_meta("a") + _meta("b")), hist(_meta("  "))
+    case("H.2: two declarations, and an empty (or blank) one, are refused naming the declaration",
+         (_two[:2] if isinstance(_two, tuple) else _two, "'a'" in str(_two) and "'b'" in str(_two),
+          _empty[:2] if isinstance(_empty, tuple) else _empty, "historical" in str(_empty)),
+         (("raised", "ValueError"), True, ("raised", "ValueError"), True))
+    _b1, _b2 = banner("a status brief of 2026-08-17"), banner("an <archive> & more")
+    case("H.3: the banner PARSES as exactly one element of the banner class with role note, says HISTORICAL and its "
+         "reason (escaped: `<` never opens a tag), and links where things stand now",
+         (_parsed(_b1), _parsed(_b2)[1] if isinstance(_parsed(_b2), tuple) else _parsed(_b2),
+          isinstance(_b1, str) and '<a href="/goal-tree"' in _b1, isinstance(_b2, str) and "&lt;archive&gt;" in _b2),
+         (([("div", cls, "note")], "HISTORICAL — a status brief of 2026-08-17. A record of its time, not a current "
+           "answer. Where things stand now: /goal-tree"),
+          "HISTORICAL — an <archive> & more. A record of its time, not a current answer. Where things stand now: "
+          "/goal-tree", True, True))
+    case("H.4: has_historical_banner sees an element of the class as a TAG, the class one of several; the class "
+         "named in a comment, a script or as text is not a banner",
+         [has(d) for d in (f'<p>a</p><div class="x {cls}">b</div>', f'<section class="{cls}"></section>',
+                           f'<!-- <div class="{cls}"> --><script>"<div class={cls}>"</script><p>{cls}</p>',
+                           f'<div class="{cls}-not">c</div>')],
+         [True, True, False, False])
+    _page = (f"<!doctype html><html><head><title>t</title>{_meta('a status brief of 2026-08-17')}<style>b{{}}</style>"
+             "</head><!-- <body class=\"fake\"> --><body class=\"k\"><h1>H</h1></body></html>")
+    _put = put(_page)
+    _at = _put.find("<h1>") if isinstance(_put, str) else -1
+    case("H.5: a page with a <body> gets the banner right after the body's start tag (a <body> in a comment is not "
+         "it), and the rest of the page is byte for byte what it was",
+         (isinstance(_put, str) and _put.startswith(_page[:_page.index('<body class="k">') + len('<body class="k">')]
+                                                    + "<div"),
+          isinstance(_put, str) and _put[_at:] == _page[_page.index("<h1>"):],
+          isinstance(_put, str) and _put.replace(banner("a status brief of 2026-08-17"), "", 1) == _page,
+          _parsed(_put)[0] if isinstance(_parsed(_put), tuple) else _parsed(_put)),
+         (True, True, True, [("div", cls, "note")]))
+    _frag = f"<title>t</title>{_meta('a frozen archive')}<style>a{{}}</style><main><p>x</p></main><style>c{{}}</style>"
+    _pf = put(_frag)
+    case("H.6: a document with no <body> (a fragment, or a page that never wrote one) gets it right after its FIRST "
+         "</style> — where brief-compose splits head from body",
+         _pf, f"<title>t</title>{_meta('a frozen archive')}<style>a{{}}</style>"
+              + str(banner("a frozen archive")) + "<main><p>x</p></main><style>c{}</style>")
+    case("H.7: a document that declares nothing is returned unchanged; one already carrying the banner too, so "
+         "drawing twice is drawing once",
+         (put("<style>a{}</style><p>x</p>"), put(_pf) == _pf, put(_put) == _put),
+         ("<style>a{}</style><p>x</p>", True, True))
+    _nowhere = put(f"<title>t</title>{_meta('r')}<p>x</p>")
+    case("H.8: a declaring document with neither a <body> nor a </style> is refused — there is no place a reader "
+         "would see the banner first",
+         (_nowhere[:2] if isinstance(_nowhere, tuple) else _nowhere), ("raised", "ValueError"))
+    _r1, _r2 = put(_page.replace("2026-08-17", "2026-09-01")), put(_frag.replace("a frozen archive", "an old page"))
+    case("H.9: the banner drawn is the one for THIS document's own reason (two documents, two reasons)",
+         (isinstance(_r1, str) and str(banner("a status brief of 2026-09-01")) in _r1 and "2026-08-17" not in _r1,
+          isinstance(_r2, str) and str(banner("an old page")) in _r2 and "a frozen archive" not in _r2),
+         (True, True))
 
 
 def _status_grammar_cases(case) -> None:

@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2202 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-14T09:22:58Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "593853d38a2ee8b3bfae4047c439f8388e6f61b9",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-inv814-r2-codex.txt",
+  "reason": "2202 chars",
+  "refused": false,
+  "review": "legacy-explainer-inventory-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-14T09:20:12Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agent-a50db5996e9305472"
+}
