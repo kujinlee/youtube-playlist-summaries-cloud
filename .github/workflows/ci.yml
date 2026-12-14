@@ -1394,8 +1394,8 @@ jobs:
       # `sweep-costs.py --fit`; the wave arithmetic above is from a lighter manifest). Every other event keeps today's behaviour: 256 is GitHub's
       # matrix maximum, so it caps nothing. `strategy` accepts the `github` context (GitHub's documented context
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).
-      # ⟳ 2026-12-09: the wave arithmetic above stops at 63; at 80 shards (the matrix note) it is 80 / 12 = 7 waves
-      # (ceil 6.67; 73 is the first count past 72 = 6 x 12). The cap and its 8 free slots for PR CI are unchanged.
+      # ⟳ 2026-12-09: the wave arithmetic above stops at 63; at 96 shards (the matrix note, ⟳ 12-13 issue #747) it is 96 / 12 = 8 waves
+      # (exactly; 85 is the first count past 84 = 7 x 12). The cap and its 8 free slots for PR CI are unchanged.
       max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}
       matrix:
         # ⛔ ONLY THE LENGTH OF THIS LIST MATTERS. The step below takes I from
