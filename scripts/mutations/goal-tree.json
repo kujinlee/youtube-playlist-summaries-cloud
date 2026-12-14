@@ -9649,5 +9649,174 @@
     "expect": [
       "backlog #953: with ONLY a NOT READ checkout, Running now never says `nothing running`, and the recap never says Nothing — it says the count"
     ]
+  },
+  {
+    "name": "392: the base is the snapshot BEFORE T, not at or before it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if _instant(log[i][\"at\"]) <= at:",
+        "        if _instant(log[i][\"at\"]) < at:"
+      ]
+    ],
+    "expect": [
+      "392 the snapshot logged AT T is the base (at or before, not before)"
+    ]
+  },
+  {
+    "name": "392: a T after now is answered instead of refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if at > now:\n            return {\"refused\": f\"“{raw.strip()}” was read as",
+        "        if False:\n            return {\"refused\": f\"“{raw.strip()}” was read as"
+      ]
+    ],
+    "expect": [
+      "392 a T after now is refused, not answered"
+    ]
+  },
+  {
+    "name": "392: the last merge stops at a snapshot whose head was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    while j > 0 and log[j - 1].get(\"head\") in (head, None):",
+        "    while j > 0 and log[j - 1].get(\"head\") in (head,):"
+      ]
+    ],
+    "expect": [
+      "392 the last merge is the snapshot before master's head moved"
+    ]
+  },
+  {
+    "name": "392: an unread log says nothing changed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"say\": f\"⚠ The goal-tree log was NOT read: {why} — {NOT_NOTHING}.\", **kw}",
+        "\"say\": \"Nothing changed.\", **kw}"
+      ]
+    ],
+    "expect": [
+      "392 an unread log never says nothing changed"
+    ]
+  },
+  {
+    "name": "392: a forgotten last query is read as now",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            return {\"refused\": SINCE_FORGOTTEN}",
+        "            return ok(now, \"now\")"
+      ]
+    ],
+    "expect": [
+      "392 my last query reads the remembered time, and a forgotten one says so"
+    ]
+  },
+  {
+    "name": "392: a day form matches a PREFIX, so a phrase is read by its first known word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        m = re.fullmatch(form.pattern + r\"(?:,? (?:at )?(?P<tod>.+))?\", t)",
+        "        m = re.match(form.pattern + r\"(?:,? (?:at )?(?P<tod>.+))?\", t)"
+      ]
+    ],
+    "expect": [
+      "392 an unreadable T is refused, never read as some time"
+    ]
+  },
+  {
+    "name": "392: the steps between the base and the newest are dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            between.append({\"at\": log[k][\"at\"], \"story\": story(changes(log[k - 1], log[k]))})",
+        "            pass"
+      ]
+    ],
+    "expect": [
+      "392 a change undone before now still shows in the steps between"
+    ]
+  },
+  {
+    "name": "392: a tree that changed back reads as a plain change",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if lines == [NO_READER_CHANGE]:\n        # ⛔ the tree came BACK",
+        "    if False:\n        # ⛔ the tree came BACK"
+      ]
+    ],
+    "expect": [
+      "392 a change undone before now still shows in the steps between"
+    ]
+  },
+  {
+    "name": "392: the page's unread line says nothing changed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "function unread(why){clear();out.appendChild(el('p','warn','⚠ The goal-tree log was NOT read: '+why+' — '+NOTN+'.'));}",
+        "function unread(why){clear();out.appendChild(el('p','warn','Nothing changed.'));}"
+      ]
+    ],
+    "expect": [
+      "392 the page says NOT read, never nothing changed, when the server cannot answer"
+    ]
+  },
+  {
+    "name": "392: the page never remembers an answered query",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if(j.ok&&j.asked_at){keep(j.asked_at);showMem();}",
+        "if(false){keep(j.asked_at);showMem();}"
+      ]
+    ],
+    "expect": [
+      "392 the page remembers an answered query, sends it as my last query, and forgets it on request"
+    ]
+  },
+  {
+    "name": "392: the page does not carry the control",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    parts.append(since_html())    # backlog #392",
+        "    pass    # backlog #392"
+      ]
+    ],
+    "expect": [
+      "392 the built page fragment carries the control above Now, and the since script"
+    ]
+  },
+  {
+    "name": "392: the page fragment drops the since script",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"<script>{page_chrome.chrome_script()}</script><script>{since_script()}</script>\")",
+        "f\"<script>{page_chrome.chrome_script()}</script>\")"
+      ]
+    ],
+    "expect": [
+      "392 the built page fragment carries the control above Now, and the since script"
+    ]
+  },
+  {
+    "name": "392: --since-query exits 0 when the log was NOT read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        print(json.dumps(answer, ensure_ascii=False))\n        return rc",
+        "        print(json.dumps(answer, ensure_ascii=False))\n        return 0"
+      ]
+    ],
+    "expect": [
+      "392 --since-query answers on stdout, and exits 2 with NOT read when the log is missing"
+    ]
   }
 ]

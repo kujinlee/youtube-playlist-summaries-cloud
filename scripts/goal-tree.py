@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 784 cases
+    python3 scripts/goal-tree.py --self-test                 # 812 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2664,6 +2664,332 @@ def append_if_changed(path: pathlib.Path, snap: dict, nodes=None) -> bool:
     with path.open("a") as fh:
         fh.write(json.dumps(snap, sort_keys=True, ensure_ascii=False) + "\n")
     return True
+# ── changed since T (backlog #392) ───────────────────────────────────────────────────────────
+# The owner, 2026-10-28 19:12 / 19:17: *"It would be enough if I can query what has been changed since T. The T can
+# be yesterday, last merge, this morning or last query."* — *"these are just examples not directives. The reader can
+# specify since T in free form or select from dropdown list".* So T is FREE TEXT, read by ONE rule here
+# (`parse_since`), with a dropdown of examples on the page; the four phrases are cases of it, not a closed list.
+# ⛔ A text this rule cannot read is REFUSED with what it did understand — never read as some other time. The answer
+# compares the newest snapshot with the newest one at or before T, through `changes()`, unchanged (`since_answer`).
+# ⛔ WHERE IT RUNS: here, as a PURE rule, and the page asks it through the explainer server (`--since-query`, which
+# explainer-serve's `GET /goal-tree/since` runs). The snapshots are NOT embedded in the page: the log is 62 MB
+# (measured 2026-12-13, 603 snapshots) against a 26 MB page, and an embedded copy would move the rule into JS.
+SINCE_ROUTE = "/goal-tree/since"
+SINCE_STORE = "goal-tree:last-query"      # localStorage key: the browser keeps "my last query", never the server
+SINCE_PRESETS = ("yesterday", "this morning", "the last merge", "my last query", "1 hour ago", "3 days ago",
+                 "last monday")
+SINCE_FORMS = ("a date or time (2026-12-12 14:30, 12-12 14:30, dec 12 3pm, 14:30, 3pm)",
+               "a day (today, yesterday, monday, last friday)",
+               "a part of a day (this morning, this afternoon, this evening, last night, yesterday afternoon)",
+               "an age (2 hours ago, 3 days ago, the past week, the last 24 hours)",
+               "the last merge", "my last query")
+SINCE_FORGOTTEN = ("no last query is remembered in this browser — it was cleared, or nothing has been asked "
+                   "here yet")
+NOT_NOTHING = "this is NOT “nothing changed”"
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_WD_SHORT = {"mon": 0, "tue": 1, "tues": 1, "wed": 2, "thu": 3, "thur": 3, "thurs": 3, "fri": 4, "sat": 5, "sun": 6}
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+           "november", "december")
+_MONTH_OF = {**{m: i for i, m in enumerate(_MONTHS, 1)}, **{m[:3]: i for i, m in enumerate(_MONTHS, 1)},
+             "sept": 9}
+_MON_RE = "|".join(sorted(_MONTH_OF, key=len, reverse=True))
+_WD_RE = "|".join(sorted(list(_WEEKDAYS) + list(_WD_SHORT), key=len, reverse=True))
+_COUNT_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                "eight": 8, "nine": 9, "ten": 10}
+_UNIT_RE = r"(?P<u>minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|wks?|w)"
+_UNIT_SECONDS = {"m": 60, "h": 3600, "d": 86400, "w": 7 * 86400}
+_N_RE = r"(?P<n>\d+|" + "|".join(_COUNT_WORDS) + ")"
+_DAYPART = {"morning": 0, "afternoon": 12, "evening": 18, "night": 18}
+_DAY_FORMS = (
+    re.compile(r"(?P<word>today|yesterday)"),
+    re.compile(r"(?:(?P<last>last) )?(?P<wd>" + _WD_RE + ")"),
+    re.compile(r"(?P<y>\d{4})-(?P<mo>\d{1,2})-(?P<d>\d{1,2})"),
+    re.compile(r"(?P<mo>\d{1,2})-(?P<d>\d{1,2})"),
+    re.compile(r"(?P<mon>" + _MON_RE + r")\.? (?P<d>\d{1,2})(?:st|nd|rd|th)?(?:,? (?P<y>\d{4}))?"),
+    re.compile(r"(?P<d>\d{1,2})(?:st|nd|rd|th)? (?P<mon>" + _MON_RE + r")\.?(?:,? (?P<y>\d{4}))?"),
+)
+
+
+def _since_stamp(at: _dt.datetime) -> str:
+    """A time as the log writes one: to the minute, or to the second when it has seconds."""
+    return at.strftime(SECOND_FMT if at.second else MINUTE_FMT)
+
+
+def _time_of_day(text: str) -> "_dt.time | None":
+    """PURE. `14:30`, `14:30:05`, `3pm`, `3:15 pm`, `noon`, `midnight` → a time; anything else None."""
+    t = text.strip()
+    if t in ("noon", "midday"):
+        return _dt.time(12, 0)
+    if t == "midnight":
+        return _dt.time(0, 0)
+    m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))? ?([ap])\.?m\.?", t)
+    if m:
+        h, mi = int(m[1]), int(m[2] or 0)
+        if not (1 <= h <= 12 and mi <= 59):
+            return None
+        return _dt.time(h % 12 + (12 if m[3] == "p" else 0), mi)
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", t)
+    if m and int(m[1]) <= 23 and int(m[2]) <= 59 and int(m[3] or 0) <= 59:
+        return _dt.time(int(m[1]), int(m[2]), int(m[3] or 0))
+    return None
+
+
+def _day_of(m: "re.Match", today: _dt.date) -> tuple:
+    """PURE. (date, label) for a matched `_DAY_FORMS` entry, or (None, why) when it names no real date."""
+    g = m.groupdict()
+    if g.get("word"):
+        return (today, "today") if g["word"] == "today" else (today - _dt.timedelta(days=1), "yesterday")
+    if g.get("wd"):
+        wd = _WD_SHORT.get(g["wd"], _WEEKDAYS.index(g["wd"]) if g["wd"] in _WEEKDAYS else None)
+        back = (today.weekday() - wd) % 7
+        if g.get("last") and back == 0:
+            back = 7                               # "last sunday" on a Sunday is a week ago; "sunday" is today
+        day = today - _dt.timedelta(days=back)
+        return day, f"{'last ' if g.get('last') else ''}{_WEEKDAYS[wd]} ({day.isoformat()})"
+    month = int(g["mo"]) if g.get("mo") else _MONTH_OF[g["mon"]]
+    year = int(g["y"]) if g.get("y") else today.year
+    try:
+        day = _dt.date(year, month, int(g["d"]))
+    except ValueError:
+        return None, f"“{m.group(0)}” is not a date"
+    return day, day.isoformat()
+
+
+def _since_merge(log: list[dict]) -> dict:
+    """PURE. "The last merge", read from the snapshots' recorded master `head`: the newest head, walked back to the
+    first snapshot that recorded it (a snapshot whose head was not read is passed over — it cannot say master had
+    not moved yet, so the window only WIDENS); T is the snapshot before that, the last one at the previous head."""
+    if not log:
+        return {"refused": "the log holds no snapshot, so the last merge cannot be read from it"}
+    head = log[-1].get("head")
+    if not head:
+        return {"refused": f"the newest snapshot ({log[-1]['at']}) did not record master's head, so the last merge "
+                           "cannot be read from the log — type a time instead"}
+    j = len(log) - 1
+    while j > 0 and log[j - 1].get("head") in (head, None):
+        j -= 1
+    if j == 0:
+        return {"refused": f"every logged snapshot back to {log[0]['at']} records master at {head}, so the log does "
+                           "not show when the last merge happened — type a time instead"}
+    first = next(k for k in range(j, len(log)) if log[k].get("head") == head)
+    prev = log[j - 1]
+    return {"at": _instant(prev["at"]), "index": j - 1,
+            "understood": f"the last merge — master moved {prev['head']} → {head}, first recorded in the snapshot at "
+                          f"{log[first]['at']}; compared from the last snapshot at {prev['head']} ({prev['at']})"}
+
+
+def parse_since(text, now: _dt.datetime, log: list[dict] = (), last_query=None) -> dict:
+    """PURE. The reader's T → {"at": a local time, "understood": what it was read as[, "index"]} or {"refused": why}.
+    `now` is the asker's clock; `log` serves "the last merge"; `last_query` is what the BROWSER remembers (None when
+    it remembers nothing). ⛔ Every form is matched WHOLE, so a phrase with words this rule does not know is refused,
+    never read by its first recognised word; a time after `now` is refused too."""
+    raw = str(text if text is not None else "")
+    t = re.sub(r"\s+", " ", raw.strip().lower()).strip(" ?.!")
+    t = re.sub(r"^since\b ?", "", t)
+    t = re.sub(r"^(\d{4}-\d{1,2}-\d{1,2})t(?=\d)", r"\1 ", t)       # ISO 2026-12-12T14:30
+    refused = (f"could not read “{raw.strip()}” as a time. Understood: " + "; ".join(SINCE_FORMS) + ".")
+    if not t:
+        return {"refused": "nothing was typed. Understood: " + "; ".join(SINCE_FORMS) + "."}
+
+    def ok(at: _dt.datetime, understood: str, **kw) -> dict:
+        if at > now:
+            return {"refused": f"“{raw.strip()}” was read as {_since_stamp(at)}, which is after now "
+                               f"({_since_stamp(now)}) — nothing can have changed since a time still to come"}
+        return {"at": at, "understood": understood, **kw}
+    if re.fullmatch(r"(?:the )?(?:last|latest|most recent|previous) merge", t):
+        return _since_merge(list(log))
+    if re.fullmatch(r"(?:my )?(?:the )?(?:last|latest|previous) (?:query|question|ask|check)"
+                    r"|(?:the )?last time i (?:asked|checked|looked)", t):
+        if not last_query:
+            return {"refused": SINCE_FORGOTTEN}
+        try:
+            at = _instant(last_query)
+        except (ValueError, TypeError):
+            return {"refused": f"the remembered last query “{last_query}” is not a time this page wrote — "
+                               "forget it and ask again"}
+        return ok(at, f"your last query here, at {_since_stamp(at)}")
+    m = (re.fullmatch(_N_RE + " ?" + _UNIT_RE + " ago", t)
+         or re.fullmatch(r"(?:in )?(?:the )?(?P<p>last|past) (?:" + _N_RE + " ?)?" + _UNIT_RE, t))
+    if m:
+        n = m["n"]
+        unit = m["u"][0]
+        if n is None and m.groupdict().get("p") == "last" and not t.startswith(("the ", "in ")) and unit == "w":
+            return {"refused": f"“{raw.strip()}” could mean the past 7 days or the calendar week before this one — "
+                               "type “the past week” or a date"}
+        count = 1 if n is None else (int(n) if n.isdigit() else _COUNT_WORDS[n])
+        at = now - _dt.timedelta(seconds=count * _UNIT_SECONDS[unit])
+        return ok(at, f"{count} {dict(m='minute', h='hour', d='day', w='week')[unit]}{'s' if count != 1 else ''} "
+                      f"before now = {_since_stamp(at)}")
+    m = re.fullmatch(r"(?P<which>this|yesterday) (?P<part>morning|afternoon|evening|night)|(?P<tonight>tonight)"
+                     r"|(?P<ln>last night)", t)
+    if m:
+        day = now.date() - _dt.timedelta(days=1 if (m["which"] == "yesterday" or m["ln"]) else 0)
+        hour = _DAYPART[m["part"] or "night"]
+        at = _dt.datetime.combine(day, _dt.time(hour, 0))
+        return ok(at, f"{m.group(0)} — from {_since_stamp(at)}"
+                      + (" (the start of the day, so nothing from its early hours is missed)" if hour == 0 else ""))
+    tod = _time_of_day(t)
+    if tod is not None:
+        at = _dt.datetime.combine(now.date(), tod)
+        return ok(at, f"today at {tod.strftime('%H:%M')} = {_since_stamp(at)}")
+    for form in _DAY_FORMS:
+        m = re.fullmatch(form.pattern + r"(?:,? (?:at )?(?P<tod>.+))?", t)
+        if not m:
+            continue
+        day, label = _day_of(m, now.date())
+        if day is None:
+            return {"refused": f"{label}. Understood: " + "; ".join(SINCE_FORMS) + "."}
+        if m["tod"] is None:
+            at = _dt.datetime.combine(day, _dt.time(0, 0))
+            return ok(at, f"{label}, from its start = {_since_stamp(at)}")
+        tt = _time_of_day(m["tod"])
+        if tt is None:
+            return {"refused": f"understood the day “{m.group(0)[:len(m.group(0)) - len(m['tod'])].strip(' ,')}” "
+                               f"({label}), but not “{m['tod']}” as a time of day (14:30, 3pm, noon)"}
+        at = _dt.datetime.combine(day, tt)
+        return ok(at, f"{label} at {tt.strftime('%H:%M')} = {_since_stamp(at)}")
+    return {"refused": refused}
+
+
+def pick_base(log: list[dict], at: _dt.datetime) -> "int | None":
+    """PURE. The index of the newest snapshot logged at or before `at`, or None when every one is after it.
+    ValueError/TypeError when a snapshot's time cannot be read (the caller says the log was NOT read)."""
+    for i in reversed(range(len(log))):
+        if _instant(log[i]["at"]) <= at:
+            return i
+    return None
+
+
+def _since_unread(asked, why: str, **kw) -> dict:
+    return {"ok": False, "kind": "unread", "asked": asked, "error": why,
+            "say": f"⚠ The goal-tree log was NOT read: {why} — {NOT_NOTHING}.", **kw}
+
+
+def since_answer(log: list[dict], text, now: _dt.datetime, last_query=None) -> dict:
+    """PURE. What changed between T and the newest snapshot — the JSON the page shows. `kind` is "answer",
+    "refused" (T not read; nothing compared) or "unread" (the log could not be used). ⛔ "Nothing changed" is said
+    ONLY on an answer, i.e. when the log was read and no snapshot was logged after the one at or before T."""
+    asked = str(text if text is not None else "")
+    stamp = {"asked_at": now.strftime(SECOND_FMT)}
+    if not log:
+        return _since_unread(asked, "the log holds no snapshot, so nothing could be compared", **stamp)
+    p = parse_since(text, now, log, last_query)
+    if "refused" in p:
+        return {"ok": False, "kind": "refused", "asked": asked, "error": p["refused"],
+                "say": f"Not read as a time, so nothing was compared: {p['refused']}", **stamp}
+    try:
+        i = p["index"] if p.get("index") is not None else pick_base(log, p["at"])
+        between = []
+        lo = 0 if i is None else i
+        for k in range(lo + 1, len(log)):
+            between.append({"at": log[k]["at"], "story": story(changes(log[k - 1], log[k]))})
+        lines = changes(log[lo], log[-1]) if lo < len(log) - 1 else []
+    except (ValueError, TypeError, KeyError) as exc:
+        return _since_unread(asked, f"a logged snapshot could not be read ({type(exc).__name__}: {exc})", **stamp)
+    t = _since_stamp(p["at"])
+    note = "" if i is not None else (
+        f"the log begins at {log[0]['at']}, after {t}: what changed between the two is NOT in the log, so it is not "
+        "in this answer — compared from the first snapshot")
+    if lines == [NO_READER_CHANGE]:
+        # ⛔ the tree came BACK: base and newest read alike, but every snapshot between them is a change since T
+        say = (f"Changed since {t}, then changed back: the newest snapshot ({log[-1]['at']}) reads as the one at "
+               f"{log[lo]['at']} does, but {len(between)} snapshot(s) were logged in between — each is listed below.")
+    elif lines:
+        say = (f"Changed since {t}: {story(lines)} ({len(between)} snapshot(s) logged after {log[lo]['at']}; "
+               f"compared with the newest, {log[-1]['at']}.)")
+    else:
+        say = (f"Nothing changed since {t}: no snapshot was logged after {log[lo]['at']}, which is the newest. "
+               "(A change since the newest snapshot shows once the next one is taken — Refresh takes one.)")
+    return {"ok": True, "kind": "answer", "asked": asked, "t": t, "understood": p["understood"], "base": log[lo]["at"],
+            "newest": log[-1]["at"], "lines": lines, "between": between, "note": note, "say": say, **stamp}
+
+
+def since_request(body: str, root: pathlib.Path, run=None, clock=None) -> tuple:
+    """(exit code, answer) for `--since-query`: the request is JSON on stdin — `{"t": text, "last": time or null}` —
+    so nothing the browser sends reaches a command line. The log is the MAIN checkout's, read through `was:` like the
+    page's. ⛔ Every failure is an `unread` answer naming why, exit 2; never an empty list of changes."""
+    try:
+        req = json.loads(body)
+        t, last = req["t"], req.get("last")
+        if not isinstance(t, str) or not (last is None or isinstance(last, str)):
+            raise ValueError("t must be text and last text or null")
+    except (ValueError, KeyError, TypeError) as exc:
+        return 2, _since_unread("", f"the request was not {{\"t\": text, \"last\": time or null}} ({exc})")
+    try:
+        now = (clock or _dt.datetime.now)().replace(microsecond=0)
+        main_root, why = _SS.main_checkout(root, run or _SS._run)
+        if why:
+            return 2, _since_unread(t, f"the log lives in the MAIN checkout's {LOG_REL}, and {why}")
+        path = main_root / LOG_REL
+        if not path.is_file():
+            return 2, _since_unread(t, f"{path} does not exist")
+        nodes = read_tree(root)
+        log = [resolve_snapshot(s, nodes) for s in read_log(path)]
+    except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "nothing changed"
+        return 2, _since_unread(t, f"{LOG_REL} could not be read ({type(exc).__name__}: {_SS.clean(exc, 160)})")
+    ans = since_answer(log, t, now, last)
+    return (2 if ans["kind"] == "unread" else 0), ans
+
+
+def since_html() -> str:
+    """PURE. The "changed since" control: one free-text field with a dropdown of examples (a `<datalist>`, so a typed
+    phrase and a picked one go through the same rule), the reader's remembered last query, and the answer area."""
+    opts = "".join(f'<option value="{html.escape(p)}"></option>' for p in SINCE_PRESETS)
+    return ('<section class="since" id="since"><h2>What changed since…</h2>'
+            '<form id="since-form"><label for="since-t">Since</label> '
+            '<input id="since-t" name="t" list="since-presets" autocomplete="off" required '
+            'placeholder="yesterday, this morning, the last merge, 12-12 14:30 …">'
+            f'<datalist id="since-presets">{opts}</datalist> '
+            '<button type="submit">Show changes</button> '
+            '<button type="button" id="since-forget">Forget my last query</button></form>'
+            '<p class="quiet" id="since-mem"></p>'
+            '<p class="quiet">Type a time in your own words or pick one. Understood: '
+            + html.escape("; ".join(SINCE_FORMS)) + '. A time that cannot be read is refused, never guessed. '
+            'Asked of the explainer server, which reads the log; opened from a file, the page cannot ask.</p>'
+            '<div id="since-out" aria-live="polite"></div></section>')
+
+
+SINCE_JS = r"""(function(){
+var KEY=__KEY__,ROUTE=__ROUTE__,FORGOTTEN=__FORGOTTEN__,NOTN=__NOTN__;
+var form=document.getElementById('since-form');if(!form)return;
+var inp=document.getElementById('since-t'),out=document.getElementById('since-out'),
+    mem=document.getElementById('since-mem'),forget=document.getElementById('since-forget');
+function recall(){try{return window.localStorage.getItem(KEY);}catch(e){return null;}}
+function keep(v){try{window.localStorage.setItem(KEY,v);}catch(e){}}
+function showMem(){var v=recall();mem.textContent=v?('Your last query here was at '+v+'; “my last query” means that time.'):
+  ('“My last query”: '+FORGOTTEN+'.');}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function clear(){while(out.firstChild)out.removeChild(out.firstChild);}
+function unread(why){clear();out.appendChild(el('p','warn','⚠ The goal-tree log was NOT read: '+why+' — '+NOTN+'.'));}
+function show(j){clear();out.appendChild(el('p',j.ok?'since-say':'warn',j.say));
+  if(j.understood)out.appendChild(el('p','quiet','Read as: '+j.understood+'.'));
+  if(j.note)out.appendChild(el('p','warn','⚠ '+j.note+'.'));
+  if(j.lines&&j.lines.length){var ul=el('ul','lines');j.lines.forEach(function(c){ul.appendChild(el('li',null,c));});out.appendChild(ul);}
+  if(j.between&&j.between.length){var d=el('details','snap');d.appendChild(el('summary',null,'Each snapshot logged since ('+j.between.length+')'));
+    var u=el('ul','lines');j.between.forEach(function(b){u.appendChild(el('li',null,b.at+' · '+b.story));});d.appendChild(u);out.appendChild(d);}}
+form.addEventListener('submit',function(ev){ev.preventDefault();var t=inp.value,last=recall();
+  var url=ROUTE+'?t='+encodeURIComponent(t)+(last?'&last='+encodeURIComponent(last):'');
+  clear();out.appendChild(el('p','quiet','Reading the log…'));
+  var p;try{p=fetch(url,{headers:{'Accept':'application/json'}});}catch(e){p=Promise.reject(e);}
+  p.then(function(r){return r.text().then(function(b){var j;try{j=JSON.parse(b);}catch(e){j=null;}
+      if(!j||typeof j.ok!=='boolean'||typeof j.say!=='string')throw new Error('the server answered '+r.status+' with no answer this page can read');
+      return j;});})
+   .then(function(j){show(j);if(j.ok&&j.asked_at){keep(j.asked_at);showMem();}})
+   .catch(function(e){unread('the explainer server could not be asked ('+((e&&e.message)||String(e))+')');});});
+forget.addEventListener('click',function(){try{window.localStorage.removeItem(KEY);}catch(e){}showMem();clear();
+  out.appendChild(el('p','quiet','Your last query was forgotten; “my last query” will say so until you ask again.'));});
+showMem();
+})();"""
+
+
+def since_script() -> str:
+    """PURE. `SINCE_JS` with its constants filled from this file's, as JSON literals (never retyped in the JS)."""
+    js = SINCE_JS
+    for k, v in (("__KEY__", SINCE_STORE), ("__ROUTE__", SINCE_ROUTE), ("__FORGOTTEN__", SINCE_FORGOTTEN),
+                 ("__NOTN__", NOT_NOTHING)):
+        js = js.replace(k, json.dumps(v).replace("</", "<\\/"))
+    return js
+
 
 
 # ── the agenda (backlog #499) ────────────────────────────────────────────────────────────────
@@ -4498,6 +4824,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
     parts.insert(7, agenda_html(newest, built if judge is None else judge))   # PR #606 r1 Codex MAJOR 1: the BUILD's clock
     # backlog #497: the current tree is bucketed at the BUILD time, as --print is at its run, so the two agree.
     qa, seen = answers_by_key(list(answers)), set()
+    parts.append(since_html())    # backlog #392: "what changed since T", asked of the server, above the tree
     parts += ['<h2>Now</h2>', render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,
                                                      open_rows=open_rows)]
     if answers_error:
@@ -4600,6 +4927,14 @@ section.needs ul{margin:.3rem 0;padding-left:1.1rem;font-size:.9rem}
 section.needs li{margin:.2rem 0}
 section.needs ul.opts{margin:.15rem 0;font-size:.85rem}
 section.needs p.warn{margin:.15rem 0;font-size:.85rem}
+section.since{background:var(--card);border:1px solid var(--rule);border-radius:.5rem;padding:.4rem 1.1rem .7rem;
+              margin:1rem 0}
+section.since h2{margin:.5rem 0}
+section.since form{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;font-family:var(--ui)}
+section.since input{flex:1 1 18rem;padding:.3rem .5rem;font:inherit}
+section.since p{margin:.3rem 0}
+section.since ul.lines{margin:.2rem 0;padding-left:1.1rem;font-size:.88rem}
+section.since .since-say{font-weight:600}
 section.agenda{background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--accent);
                border-radius:.5rem;padding:.4rem 1.1rem .7rem;margin:1rem 0}
 section.agenda.none{border-left-color:var(--rule)}
@@ -4668,7 +5003,7 @@ def page_fragment(log: list[dict], built: str, live: dict | None = None, answers
     # answers file — never from this fragment — so it must not recompose it (~27 MB) or write an answer into it.
     return (f"<title>{PAGE_TITLE}</title>{ask_answerer.regenerated_mark('goal-tree.py')}"
             f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
-            f"<script>{page_chrome.chrome_script()}</script>")
+            f"<script>{page_chrome.chrome_script()}</script><script>{since_script()}</script>")
 
 
 def _replace_into(path: pathlib.Path, text: str) -> None:
@@ -4834,6 +5169,10 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     ap.add_argument("--owed-idle", action="store_true",
                     help="print the Owed items with no reason or a finished blocker, from the newest LOGGED snapshot "
                          "(no network; the SessionStart hook's mode, backlog #650)")
+    ap.add_argument("--since-query", action="store_true",
+                    help="answer 'what changed since T' from the log: the request is JSON on stdin, "
+                         '{"t": text, "last": time or null}; the answer JSON on stdout (backlog #392; '
+                         "explainer-serve's GET /goal-tree/since runs it)")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--suite-stop", metavar="JSON",
                     help="with --self-test only: the mutation harness's early stop (backlog #481, `suite_stop.py`)")
@@ -4841,6 +5180,10 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     a = ap.parse_args(raw)
     if a.self_test:
         return _self_test(suite_stop.stop_arg(raw))
+    if a.since_query:    # reads the log only: no fetch, no derive, no write (backlog #392)
+        rc, answer = since_request(sys.stdin.read(), root, run=run, clock=clock)
+        print(json.dumps(answer, ensure_ascii=False))
+        return rc
     fixed = now
 
     def read_clock() -> tuple:
@@ -6820,6 +7163,277 @@ def _cases_862_r2(case) -> None:
              "are NOT READ, named",
              (given, after < 0.3 + 0.9, f"{ASKS_REL}/ in this checkout NOT READ (not read within 0.3 s" in err),
              ([60], True, True))
+
+
+def _cases_392(case) -> None:
+    """backlog #392: "changed since T". Its FAILS IF line, one case per clause: a T read as a time other than the one
+    it names; an unreadable T accepted; a change between T and now missing from the answer; "nothing changed" said
+    when the log could not be read. Every value is computed through `_try`, so a case that RAISES is a red case,
+    never a crashed suite. The clock is fixed: Sunday 2026-12-13 15:30."""
+    import subprocess as sp
+    import tempfile
+
+    def _try(fn):
+        try:
+            return fn()
+        except Exception as exc:                  # noqa: BLE001 - reported as the case's value
+            return f"RAISED {type(exc).__name__}: {exc}"
+    now = _dt.datetime(2026, 12, 13, 15, 30)
+
+    def at(text, **kw):
+        p = parse_since(text, now, **kw)
+        return _since_stamp(p["at"]) if "at" in p else "REFUSED"
+
+    def thread(key, state, detail):
+        return {"key": f"g · {key}", "relation": "fix", "state": state, "detail": detail, "what": detail,
+                "refs": [["PR", int(key.split("#")[1])]]}
+
+    def snap(stamp, head, *threads):   # the shape the page renders too (requests, cannot, repo)
+        return {"at": stamp, "head": head, "goals": [{"slug": "g", "requests": [], "threads": list(threads)}],
+                "undeclared": [], "inflight_loose": [], "needs": [], "cannot": [], "repo": "o/r"}
+    one = thread("PR #1", "open", "first fix")
+    one_merged = thread("PR #1", "merged", "first fix")
+    two = thread("PR #2", "open", "second fix")
+    log = [snap("2026-12-12 10:00", "aaa1", one),
+           snap("2026-12-12 20:00", "aaa1", one_merged),
+           snap("2026-12-13 09:00", "bbb2", one_merged, two)]
+
+    # ── clause 1: a T is read as the time it names — two distinct inputs in ONE case, then every form ─────────────
+    case("392 two typed T read as two distinct instants",
+         _try(lambda: (at("yesterday"), at("12-12 14:30"))), ("2026-12-12 00:00", "2026-12-12 14:30"))
+    case("392 one T read at two nows is two instants, each against its own now",
+         _try(lambda: [_since_stamp(parse_since("yesterday", d)["at"])
+                       for d in (now, _dt.datetime(2027, 1, 1, 0, 30))]), ["2026-12-12 00:00", "2026-12-31 00:00"])
+    forms = {
+        "yesterday": "2026-12-12 00:00", "Since yesterday?": "2026-12-12 00:00", "this morning": "2026-12-13 00:00",
+        "this afternoon": "2026-12-13 12:00", "last night": "2026-12-12 18:00",
+        "yesterday afternoon": "2026-12-12 12:00", "today": "2026-12-13 00:00",
+        "1 hour ago": "2026-12-13 14:30", "3 days ago": "2026-12-10 15:30", "two hours ago": "2026-12-13 13:30",
+        "45 min ago": "2026-12-13 14:45", "the last 24 hours": "2026-12-12 15:30", "the past week": "2026-12-06 15:30",
+        "last monday": "2026-12-07 00:00", "friday": "2026-12-11 00:00", "sunday": "2026-12-13 00:00",
+        "last sunday": "2026-12-06 00:00", "friday 3pm": "2026-12-11 15:00", "yesterday at 14:05": "2026-12-12 14:05",
+        "14:30": "2026-12-13 14:30", "9am": "2026-12-13 09:00", "noon": "2026-12-13 12:00",
+        "2026-12-12 14:30": "2026-12-12 14:30", "2026-12-12T14:30:05": "2026-12-12 14:30:05",
+        "12-12 14:30": "2026-12-12 14:30", "dec 12 3pm": "2026-12-12 15:00", "12 december": "2026-12-12 00:00",
+        "december 1st, 2026": "2026-12-01 00:00",
+    }
+    case("392 every example and form reads its exact instant",
+         {k: _try(lambda k=k: at(k)) for k in forms}, forms)
+
+    # ── clause 2: an unreadable T is refused, saying what was understood ──────────────────────────────────────────
+    junk = ("whenever", "yesterday-ish", "last week", "25:00", "2026-02-30", "the dawn of time", "", "  ",
+            "yesterday at teatime", "3 fortnights ago", "since since", "12-12 99:99", "monday next")
+    case("392 an unreadable T is refused, never read as some time",
+         {j: _try(lambda j=j: sorted(parse_since(j, now))) for j in junk}, {j: ["refused"] for j in junk})
+    case("392 a refusal says what was understood",
+         _try(lambda: ["last monday" in parse_since("last monday at teatime", now)["refused"],
+                       "teatime" in parse_since("last monday at teatime", now)["refused"],
+                       "the last merge" in parse_since("whenever", now)["refused"],
+                       "the past week" in parse_since("last week", now)["refused"]]), [True] * 4)
+    case("392 a T after now is refused, not answered",
+         _try(lambda: [sorted(parse_since(t, now)) for t in ("16:00", "today at 23:00", "2027-01-01")]),
+         [["refused"]] * 3)
+
+    # ── clause 3: a change between T and now is in the answer ────────────────────────────────────────────────────
+    def ans(text, lg=log, **kw):
+        return since_answer(lg, text, now, **kw)
+    # the SAME word read at two nows, over two logs (and a remembered query beside them): "yesterday" at 12-13 15:30 is before the log begins, so the base
+    # is its first snapshot; at 12-14 08:00, over the log from 12-12 20:00, it is 12-13 00:00 — the 20:00 snapshot
+    case("392 one T asked at two nows is read against each now, over each log",
+         _try(lambda: [(a["kind"], a.get("base")) for a in (
+             since_answer(log, "yesterday", now),
+             since_answer(log[1:], "Yesterday", _dt.datetime(2026, 12, 14, 8, 0)),
+             since_answer(log, "my last query", now, last_query="2026-12-12 21:00:00"))]),
+         [("answer", "2026-12-12 10:00"), ("answer", "2026-12-12 20:00"), ("answer", "2026-12-12 20:00")])
+    case("392 a change between T and now is in the answer, and none before it",
+         _try(lambda: [(a["ok"], a["base"], [ln for ln in a["lines"] if "PR #" in ln])
+                       for a in (ans("12-12 12:00"), ans("this morning"))]),
+         [(True, "2026-12-12 10:00", ["[fix] PR #1: open → ✅ merged — first fix", "added [fix] PR #2: ⏳ second fix"]),
+          (True, "2026-12-12 20:00", ["added [fix] PR #2: ⏳ second fix"])])
+    case("392 the snapshot logged AT T is the base (at or before, not before)",
+         _try(lambda: [ans("12-12 20:00")["base"], pick_base(log, _dt.datetime(2026, 12, 12, 19, 59)),
+                       pick_base(log[1:], _dt.datetime(2026, 12, 12, 19, 59)),
+                       pick_base(log[1:], _dt.datetime(2026, 12, 12, 20, 0))]),
+         ["2026-12-12 20:00", 0, None, 0])
+    flicker = [snap("2026-12-12 10:00", "aaa1", one), snap("2026-12-12 20:00", "aaa1", one_merged),
+               snap("2026-12-13 09:00", "aaa1", one)]
+    case("392 a change undone before now still shows in the steps between",
+         _try(lambda: [len(ans("12-12 12:00", flicker)["between"]),
+                       "Landed PR #1" in ans("12-12 12:00", flicker)["between"][0]["story"],
+                       ans("12-12 12:00", flicker)["say"].startswith("Changed since 2026-12-12 12:00, then changed back")]),
+         [2, True, True])
+    case("392 a T before the log begins says what the log cannot show",
+         _try(lambda: [ans("3 days ago")["base"], "NOT in the log" in ans("3 days ago")["note"],
+                       ans("12-12 12:00")["note"]]), ["2026-12-12 10:00", True, ""])
+    case("392 nothing changed only when no snapshot was logged after the base",
+         _try(lambda: [(a["ok"], a["lines"], a["say"].startswith("Nothing changed since 2026-12-13 15:00"))
+                       for a in (ans("15:00"),)] + [ans("12-12 12:00")["say"].startswith("Changed since")]),
+         [(True, [], True), True])
+
+    # "the last merge": read from the recorded master head, walked back over unread heads
+    heads = [snap("2026-12-12 10:00", "aaa1", one), snap("2026-12-12 20:00", "aaa1", one_merged),
+             snap("2026-12-13 09:00", None, one_merged), snap("2026-12-13 10:00", "bbb2", one_merged, two),
+             snap("2026-12-13 11:00", "bbb2", one_merged, two, thread("PR #3", "open", "third"))]
+    case("392 the last merge is the snapshot before master's head moved",
+         _try(lambda: [(p.get("index"), _since_stamp(p["at"]))
+                       for p in (parse_since("the last merge", now, heads), parse_since("last merge", now, log))]),
+         [(1, "2026-12-12 20:00"), (1, "2026-12-12 20:00")])
+    case("392 the last merge answer compares from that snapshot",
+         _try(lambda: (lambda a: (a["base"], len(a["between"]), any("PR #2" in ln for ln in a["lines"])))(
+             ans("the last merge", heads))), ("2026-12-12 20:00", 3, True))
+    case("392 the last merge is refused when the log cannot show it",
+         _try(lambda: [sorted(parse_since("the last merge", now, lg))
+                       for lg in ([snap("2026-12-13 09:00", None, one)], log[:2], [])]), [["refused"]] * 3)
+
+    # "my last query": the browser's remembered time, and a forgotten one says so
+    case("392 my last query reads the remembered time, and a forgotten one says so",
+         _try(lambda: [at("my last query", last_query="2026-12-13 08:00:05"),
+                       parse_since("my last query", now, last_query=None)["refused"],
+                       ans("my last query")["kind"], SINCE_FORGOTTEN in ans("my last query")["say"],
+                       sorted(parse_since("my last query", now, last_query="garbage"))]),
+         ["2026-12-13 08:00:05", SINCE_FORGOTTEN, "refused", True, ["refused"]])
+    case("392 an answer carries the time it was asked, for the browser to remember",
+         _try(lambda: [ans("yesterday")["asked_at"], ans("whenever")["asked_at"]]),
+         ["2026-12-13 15:30:00", "2026-12-13 15:30:00"])
+
+    # ── clause 4: an unread log never says "nothing changed" ──────────────────────────────────────────────────────
+    def unread_ok(a):
+        return (a["ok"], a["kind"], "Nothing changed" in a["say"], NOT_NOTHING in a["say"])
+    bad_at = [dict(log[0], at="not a time"), log[2]]
+    case("392 an unread log never says nothing changed",
+         _try(lambda: [unread_ok(ans("yesterday", [])), unread_ok(ans("12-12 12:00", bad_at))]),
+         [(False, "unread", False, True)] * 2)
+
+    def request(world, body, cli=False):
+        with tempfile.TemporaryDirectory() as dx:
+            r = pathlib.Path(dx).resolve()
+            (r / "docs").mkdir()
+            (r / ".git").mkdir()     # main_checkout refuses a common dir that does not exist
+            (r / FEATURES_REL).write_text("# Feature map\n## PRODUCT\n### g\nfor: g.\n", encoding="utf-8")
+            (r / LOG_REL).parent.mkdir(parents=True, exist_ok=True)
+            if world is not None:
+                (r / LOG_REL).write_text(world, encoding="utf-8")
+
+            def run(cmd, cwd, timeout=None):
+                return (0, str(r / ".git") + "\n") if cmd[:2] == ["git", "rev-parse"] else (1, "")
+            if cli:   # the CALL SITE: `--since-query` reads stdin and prints the answer (unit coverage does not compose)
+                buf, saved = io.StringIO(), sys.stdin
+                sys.stdin = io.StringIO(body)
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        rc = main(["--since-query"], root=r, run=run, clock=lambda: now)
+                finally:
+                    sys.stdin = saved
+                a = json.loads(buf.getvalue())
+            else:
+                rc, a = since_request(body, r, run=run, clock=lambda: now)
+            return rc, a["ok"], a["kind"], "Nothing changed" in a["say"]
+    good = "".join(json.dumps(s) + "\n" for s in log)
+    q = json.dumps({"t": "this morning", "last": None})
+    case("392 --since-query answers on stdout, and exits 2 with NOT read when the log is missing",
+         _try(lambda: [request(good, q, cli=True), request(None, q, cli=True)]),
+         [(0, True, "answer", False), (2, False, "unread", False)])
+    case("392 the request reads the main checkout's log; a missing or malformed one is NOT read",
+         _try(lambda: [request(good, q), request(None, q), request(good + "{not json\n", q),
+                       request(good, "not json"), request(good, json.dumps({"t": 5}))]),
+         [(0, True, "answer", False), (2, False, "unread", False), (2, False, "unread", False),
+          (2, False, "unread", False), (2, False, "unread", False)])
+
+    def from_worktree(clock_at):
+        """A checkout that is NOT the main one, with no log of its own: the answer reads the MAIN checkout's log (as
+        `run` names it), and is asked at the clock's time — driven at two clocks, so neither can be a constant."""
+        with tempfile.TemporaryDirectory() as dx:
+            w, m = pathlib.Path(dx).resolve() / "wt", pathlib.Path(dx).resolve() / "main"
+            for d in (w, m):
+                (d / "docs").mkdir(parents=True)
+                (d / FEATURES_REL).write_text("# Feature map\n## PRODUCT\n### g\nfor: g.\n", encoding="utf-8")
+            (m / ".git").mkdir()
+            (m / LOG_REL).parent.mkdir(parents=True)
+            (m / LOG_REL).write_text(good, encoding="utf-8")
+
+            def run_wt(cmd, cwd, timeout=None):
+                return (0, str(m / ".git") + "\n") if cmd[:2] == ["git", "rev-parse"] else (1, "")
+            rc, a = since_request(q, w, run=run_wt, clock=lambda: clock_at)
+            return rc, a["kind"], a.get("asked_at")
+    later = now + _dt.timedelta(minutes=75)
+    case("392 from a worktree the request reads the main checkout's log, asked at its clock's time",
+         _try(lambda: [from_worktree(now), from_worktree(later)]),
+         [(0, "answer", now.strftime(SECOND_FMT)), (0, "answer", later.strftime(SECOND_FMT))])
+
+    # ── the page: the control is there, its JS parses, and under node it never turns a failure into an answer ────
+    page = _try(since_html)
+    case("392 the page carries a free-text field with a dropdown of examples",
+         _try(lambda: [x in page for x in ('id="since-t"', 'list="since-presets"', '<datalist id="since-presets">',
+                                           'id="since-forget"', 'id="since-out"', "the last merge", "my last query",
+                                           "this morning", "yesterday")]), [True] * 9)
+
+    def node(prog):
+        with tempfile.TemporaryDirectory() as dx:
+            f = pathlib.Path(dx) / "p.js"
+            f.write_text(prog, encoding="utf-8")
+            try:
+                r = sp.run(["node", *(["--check"] if prog is js else []), str(f)], capture_output=True, text=True,
+                           timeout=30)
+            except FileNotFoundError:
+                return "CANNOT RUN: node is not on PATH — treat this as NOT RUN"
+            return r.returncode, r.stdout.strip(), r.stderr.strip()[:300]
+    js = _try(since_script)
+    # an EMPTY script parses too (measured on the red run), so the case also asks that it binds the form
+    case("392 the since script PARSES (node --check)",
+         _try(lambda: (node(js)[0], "getElementById('since-form')" in js)), (0, True))
+    # the page fetches SINCE_ROUTE and the server answers GOAL_TREE_SINCE: two files, so the suite reads the other's
+    case("392 the page asks the route explainer-serve answers",
+         _try(lambda: re.findall(r'^GOAL_TREE_SINCE = "([^"]*)"$',
+                                 (SCRIPTS / "explainer-serve.py").read_text(encoding="utf-8"), re.M)),
+         [SINCE_ROUTE])
+    frag = _try(lambda: page_fragment(log, "2026-12-13 15:30"))
+    frag2 = _try(lambda: page_fragment(log[:2], "2026-12-12 20:05"))   # another log and build time: still there
+    case("392 the built page fragment carries the control above Now, and the since script",
+         _try(lambda: [[f.count('id="since-form"'), f"<script>{js}</script>" in f,
+                        f.index('<section class="since"') < f.index("<h2>Now</h2>")] for f in (frag, frag2)]),
+         [[1, True, True]] * 2)
+    case("392 the since script fills its constants from this file's",
+         _try(lambda: [json.dumps(v) in js for v in (SINCE_STORE, SINCE_ROUTE, SINCE_FORGOTTEN, NOT_NOTHING)]
+              + ["__" not in js]), [True] * 5)
+    stub = r"""
+var store={},els={},G=globalThis,fetched=[];
+function E(id){return {id:id,value:'',textContent:'',className:'',children:[],h:{},
+  get firstChild(){return this.children[0]||null;},removeChild:function(c){this.children.splice(this.children.indexOf(c),1);},
+  appendChild:function(c){this.children.push(c);return c;},addEventListener:function(t,f){this.h[t]=f;}};}
+['since-form','since-t','since-out','since-mem','since-forget'].forEach(function(i){els[i]=E(i);});
+G.document={getElementById:function(i){return els[i]||null;},createElement:function(t){return E(t);}};
+G.window=G;G.localStorage={getItem:function(k){return k in store?store[k]:null;},setItem:function(k,v){store[k]=String(v);},
+  removeItem:function(k){delete store[k];}};
+function text(e){return e.textContent+e.children.map(text).join(' ');}
+var MODE='__MODE__';
+G.fetch=function(u){fetched.push(u);if(MODE==='down')return Promise.reject(new Error('connection refused'));
+  if(MODE==='html')return Promise.resolve({status:404,text:function(){return Promise.resolve('<html>nope</html>');}});
+  return Promise.resolve({status:200,text:function(){return Promise.resolve(JSON.stringify({ok:true,kind:'answer',
+    say:'Changed since X',asked_at:'2026-12-13 15:30:00',lines:['added a'],between:[]}));}});};
+"""
+    tail = r"""
+els['since-t'].value='my last query';
+els['since-form'].h.submit({preventDefault:function(){}});
+setTimeout(function(){var first=text(els['since-out']),mem1=text(els['since-mem']),kept=store[__KEY__]||null;
+  els['since-form'].h.submit({preventDefault:function(){}});
+  setTimeout(function(){var second=fetched[1]||'';els['since-forget'].h.click();
+    console.log(JSON.stringify({first:first,mem1:mem1,kept:kept,second:second,after:text(els['since-mem']),
+      left:store[__KEY__]||null}));},20);},20);
+"""
+
+    def drive(mode):
+        out = node(stub.replace("__MODE__", mode) + js + tail.replace("__KEY__", json.dumps(SINCE_STORE)))
+        if isinstance(out, str) or out[0]:
+            return out
+        return json.loads(out[1].splitlines()[-1])
+    case("392 the page says NOT read, never nothing changed, when the server cannot answer",
+         _try(lambda: [(lambda d: ("NOT read" in d["first"], NOT_NOTHING in d["first"], "Nothing changed" in d["first"],
+                                   d["kept"]))(drive(m)) for m in ("down", "html")]),
+         [(True, True, False, None)] * 2)
+    case("392 the page remembers an answered query, sends it as my last query, and forgets it on request",
+         _try(lambda: (lambda d: (d["kept"], "last=2026-12-13%2015%3A30%3A00" in d["second"],
+                                  "15:30:00" in d["mem1"], SINCE_FORGOTTEN in d["after"], d["left"]))(drive("ok"))),
+         ("2026-12-13 15:30:00", True, True, True, None))
 
 
 def _cases_862_p6(case) -> None:
@@ -11277,6 +11891,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_862_r1(case)
     _cases_862_r2(case)
     _cases_862_p6(case)
+    _cases_392(case)      # backlog #392: changed since T
 
 
 if __name__ == "__main__":
