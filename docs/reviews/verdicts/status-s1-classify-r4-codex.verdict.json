@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: try_next \u2014 final message was only 32 chars (< 200) \u2014 this is the silent no-op, NOT a clean review",
+    "  gpt-6.1-sol: try_next \u2014 final message was only 32 chars (< 200) \u2014 this is the silent no-op, NOT a clean review",
+    "  gpt-6-astra: try_next \u2014 final message was only 32 chars (< 200) \u2014 this is the silent no-op, NOT a clean review",
+    "  gpt-6-sol: ok \u2014 274 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-15T14:53:45Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "7948a1843a2ce7846a435cc18ba7ce87e4dfa6a3",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6-sol",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-status-s1-r4.txt",
+  "reason": "274 chars",
+  "refused": false,
+  "review": "status-s1-classify-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-15T14:47:57Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/status-s1-classify"
+}
