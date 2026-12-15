@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 58 cases
+    python3 scripts/transcript_browser.py --self-test  # 65 cases
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ BUILD_WAIT = 240          # seconds a first GET waits for a build already runnin
 GIT_TIMEOUT = 30
 CAP = 1500
 # Overrides for the self-tests (and nothing else): None means the default path.
-CONFIG: dict[str, pathlib.Path | None] = {"out": None, "projects": None}
+CONFIG: dict[str, object] = {"out": None, "projects": None}
 LOCK = threading.Lock()   # ONE build at a time
 STATE: dict[str, object] = {"error": None}   # (when, message) of the last FAILED build, cleared by a good one
 
@@ -396,6 +396,72 @@ def parse_title_reply(raw: str) -> tuple[str, str]:
     if not title or not gist:
         raise TitleFailed("the reply's title or gist was blank")
     return title, gist
+
+
+TITLE_CALL_TIMEOUT = 45
+KILL_DRAIN = 5            # seconds a killed process is given to be reaped, and a group kill to read empty
+# What a FAILED call is said to be. ⟳ r1 (R1-CX-H3): a fixed sentence per known ending, never text the run printed.
+CALL_ENDS = {"error_max_turns": "the call ran out of turns", "error_during_execution": "the call failed while running",
+             "success": "the call answered with an error or an empty reply"}
+
+
+def title_argv(binary: str, model: str) -> list[str]:
+    """PURE. The argv of one headless call. It ASKS the CLI for no tool, no MCP server outside an empty strict
+    config, no slash command, no setting source and no saved session, because the section text is untrusted.
+    Case 2.2 pins this argv; Task 6 Step 2 reads `tools: []` and `mcp_servers: []` from a real run's init event.
+    ⟳ r2 (Codex 4): what the CLI does with each flag is the CLI's. Nothing here shows that the user's own hooks,
+    or the environment the call inherits, are excluded."""
+    return [binary, "-p", "--model", model, "--output-format", "json", "--max-turns", "1", "--tools", "",
+            "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
+            "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"]
+
+
+def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
+               timeout: float = TITLE_CALL_TIMEOUT) -> str:
+    """The model's reply text to `prompt`, sent on STDIN (never argv: `ps` shows argv). Runs in a fresh EMPTY
+    directory outside any repository, so no PROJECT hook or project settings file is found from it. TitleFailed,
+    naming a CLASS of failure, for anything but a `success` result with text.
+    ⟳ Phase 6 (2026-12-15): the call runs in its CALLER'S process group — inside a pass, the pass child's — and at
+    `timeout` only the call itself is killed. Anything it started dies with the pass's group, which the PARENT
+    kills at the pass's end (`end_pass`). Nothing here is shared with another call: no registry, no flag."""
+    root = CONFIG.get("suite_bin")
+    if root is not None:
+        # ⟳ r1 (R1-CX-H4, R1-CL-H1): an ABSOLUTE path whose resolved file is under the suite's directory. A bare
+        # name is refused, since Popen would look it up on PATH and could reach the real binary; a symlink out of
+        # the directory is refused by the resolve
+        real = pathlib.Path(binary).resolve()
+        if not pathlib.Path(binary).is_absolute() or pathlib.Path(str(root)).resolve() not in real.parents:
+            raise RuntimeError(f"inside --self-test the model call runs only a fake under the suite's directory, "
+                               f"named by an absolute path — never {binary!r}")
+    with tempfile.TemporaryDirectory(prefix="tb-title-") as cwd:
+        try:
+            p = subprocess.Popen(title_argv(binary, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True, cwd=cwd)
+        except OSError as exc:
+            raise TitleFailed(f"the claude binary did not start ({type(exc).__name__})") from None
+        try:
+            out, _ = p.communicate(prompt, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            try:
+                # reap it; never drain its pipe, which a process it started may hold open until the group dies
+                p.wait(timeout=KILL_DRAIN)
+            except subprocess.TimeoutExpired:
+                pass
+            finally:
+                p.stdout.close()
+            raise TitleFailed(f"no answer in {timeout:g} s") from None
+    try:
+        d = json.loads(out)
+    except ValueError:
+        d = None
+    if not isinstance(d, dict) or d.get("type") != "result":
+        raise TitleFailed(f"the call printed no result (exit {p.returncode})")
+    if d.get("is_error") or d.get("subtype") != "success" or not str(d.get("result") or "").strip():
+        sub = d.get("subtype")
+        why = CALL_ENDS.get(sub, "") if isinstance(sub, str) else ""
+        raise TitleFailed(f"{why or 'the call ended in a way this module does not know'} (exit {p.returncode})")
+    return str(d["result"])
 
 
 ICON = {"event": "⚙", "owner": "💬", "mid-turn": "💬↪", "scheduled": "⏰", "compaction": "📦"}
@@ -855,6 +921,7 @@ def _self_test_body() -> int:
         td = pathlib.Path(tmp)
         proj = _world(td, t0)
         try:
+            CONFIG["suite_bin"] = td   # backlog #967: inside the suite a model call runs only a fake under td
             # ── the render of a fixture ──
             out = td / "repo" / OUT_REL
             (td / "repo").mkdir()
@@ -1242,6 +1309,88 @@ def _self_test_body() -> int:
             case("1.9 prompt: the ask comes first and the section sits between the tags",
                  (title_prompt(a).startswith(TITLE_ASK),
                   "<section>\nMESSAGE (owner):\nfixture ask alpha" in title_prompt(a)), (True, True))
+            # ── titles: the one call, driven with a FAKE executable — never the real one ──
+            def fake_claude(body: str) -> str:
+                f = td / f"claude-{len(list(td.iterdir()))}"
+                f.write_text("#!" + sys.executable + "\nimport sys, json, os, time\n" + body, encoding="utf-8")
+                f.chmod(0o755)
+                return str(f)
+            rec = td / "seen.json"
+            good = fake_claude(
+                f"json.dump({{'argv': sys.argv[1:], 'stdin': sys.stdin.read(), 'cwd': os.getcwd(), "
+                f"'ls': os.listdir('.')}}, open({str(rec)!r}, 'w'))\n"
+                "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, "
+                "'result': 'fixture model reply'}))\n")
+            got = attempt(lambda: call_model("fixture prompt text", binary=good, model="fixture-model"))
+            seen = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
+            case("2.1 call: the reply text comes back; the prompt went on STDIN and is in no argument; the run "
+                 "had an EMPTY directory outside the repository",
+                 (got, seen.get("stdin"), any("fixture prompt" in x for x in seen.get("argv", ["fixture prompt"])),
+                  seen.get("ls"), str(REPO) in seen.get("cwd", str(REPO))),
+                 ("fixture model reply", "fixture prompt text", False, [], False))
+            case("2.2 call: the argv names the model it was GIVEN, allows NO tool, and loads no settings, MCP server, "
+                 "skill or saved session",
+                 seen.get("argv"),
+                 ["-p", "--model", "fixture-model", "--output-format", "json", "--max-turns", "1", "--tools", "",
+                  "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
+                  "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"])
+            # 2.3 (Phase 6): the call is killed by its OWN pid and reaped — observed on the launched object, so the
+            # case reads no file the fake must have written in time. What the call started dies with the pass's
+            # group (P6, P8), not here: this call runs in the CALLER's group, so it starts no session of its own.
+            slow = fake_claude("time.sleep(600)\n")
+            launched: list = []
+            real_popen = subprocess.Popen
+
+            class Recorded(real_popen):
+                def __init__(self, *a, **k):
+                    super().__init__(*a, **k)
+                    launched.append((self, k.get("start_new_session", False), k.get("process_group")))
+            subprocess.Popen = Recorded
+            try:
+                why = title_failed(lambda: call_model("p", binary=slow, timeout=1))
+            finally:
+                subprocess.Popen = real_popen
+            case("2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs "
+                 "in its caller's process group",
+                 (why, [(p.returncode, new, grp) for p, new, grp in launched]),
+                 ("no answer in 1 s", [(-signal.SIGKILL, False, None)]))
+            bad = ("sys.exit(3)\n", "print('fixture not json')\n",
+                   "print(json.dumps({'type': 'result', 'subtype': 'error_max_turns', 'is_error': True, 'result': 'x'}))\n",
+                   "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': '  '}))\n")
+            case("2.4 call: exit 3, output that is not JSON, an error result and an empty answer are each TitleFailed",
+                 [title_failed(lambda b=b: call_model("p", binary=fake_claude(b))) is not None for b in bad], [True] * 4)
+            case("2.5 call: a binary that does not exist is TitleFailed, not a crash",
+                 title_failed(lambda: call_model("p", binary=str(td / "absent"))),
+                 "the claude binary did not start (FileNotFoundError)")
+            leak = fake_claude("print(json.dumps({'type': 'result', 'subtype': 'SECRETFIXTURE', 'is_error': True, "
+                               "'result': 'RESULTFIXTURE', 'error': 'ERRORFIXTURE', 'message': 'MESSAGEFIXTURE'}))\n")
+            w = title_failed(lambda: call_model("PROMPTFIXTURE", binary=leak)) or "SECRETFIXTURE"
+            turns = fake_claude("print(json.dumps({'type': 'result', 'subtype': 'error_max_turns', 'is_error': True, "
+                                "'result': 'RESULTFIXTURE'}))\n")
+            case("2.6 call: a failure's reason is a FIXED sentence — no prompt, no field the run printed, not even "
+                 "an unknown subtype; a known one has its own sentence",
+                 (w, title_failed(lambda: call_model("p", binary=turns))),
+                 ("the call ended in a way this module does not know (exit 0)", "the call ran out of turns (exit 0)"))
+            # 2.7: each input may reach ONLY a recording fake — never the real binary, even with the guard removed
+            with tempfile.TemporaryDirectory() as other:
+                odir, hit = pathlib.Path(other), pathlib.Path(other) / "hit"
+                outside = odir / "claude"
+                outside.write_text("#!" + sys.executable + f"\nopen({str(hit)!r}, 'a').write('x')\n", encoding="utf-8")
+                outside.chmod(0o755)
+                keep_cwd, keep_path = os.getcwd(), os.environ.get("PATH", "")
+                try:
+                    os.chdir(td)
+                    os.environ["PATH"] = other + os.pathsep + keep_path
+                    refused = [attempt(lambda b=b: call_model("p", binary=b))
+                               for b in (str(outside), "claude", "claude-relative-fixture")]
+                finally:
+                    os.chdir(keep_cwd)
+                    os.environ["PATH"] = keep_path
+                ran = hit.is_file()
+            case("2.7 call: inside the suite only an ABSOLUTE path under the suite's directory runs — a fake "
+                 "elsewhere, a bare name PATH would find, and a relative name are each refused before anything "
+                 "starts",
+                 ([r.split(":")[0] for r in refused], ran), (["raised RuntimeError"] * 3, False))
         finally:
             CONFIG.clear(); CONFIG.update(saved[0])
             STATE.clear(); STATE.update(saved[1])

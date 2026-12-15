@@ -662,5 +662,113 @@
     "expect": [
       "1.10 input: an 18,000-character MESSAGE is cut to its own cap too — its start and end are kept, the replies keep their end, and the whole stays under the cap"
     ]
+  },
+  {
+    "name": "the title prompt is appended to the argv instead of written to stdin (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            p = subprocess.Popen(title_argv(binary, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE,",
+        "            p = subprocess.Popen(title_argv(binary, model) + [prompt], stdin=subprocess.PIPE, stdout=subprocess.PIPE,"
+      ],
+      [
+        "            out, _ = p.communicate(prompt, timeout=timeout)",
+        "            out, _ = p.communicate(\"\", timeout=timeout)"
+      ]
+    ],
+    "expect": [
+      "2.1 call: the reply text comes back; the prompt went on STDIN and is in no argument; the run had an EMPTY directory outside the repository"
+    ]
+  },
+  {
+    "name": "--tools \"\" is dropped from title_argv, so the title call may use tools (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return [binary, \"-p\", \"--model\", model, \"--output-format\", \"json\", \"--max-turns\", \"1\", \"--tools\", \"\",",
+        "    return [binary, \"-p\", \"--model\", model, \"--output-format\", \"json\", \"--max-turns\", \"1\","
+      ]
+    ],
+    "expect": [
+      "2.2 call: the argv names the model it was GIVEN, allows NO tool, and loads no settings, MCP server, skill or saved session"
+    ]
+  },
+  {
+    "name": "a timed-out title call is not killed — p.kill() removed (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            p.kill()\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
+    ]
+  },
+  {
+    "name": "the title call starts a session of its own, so it would leave the pass's process group (backlog #967, Phase 6)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                                 stderr=subprocess.DEVNULL, text=True, cwd=cwd)",
+        "                                 stderr=subprocess.DEVNULL, text=True, cwd=cwd, start_new_session=True)"
+      ]
+    ],
+    "expect": [
+      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
+    ]
+  },
+  {
+    "name": "an error result's text is returned as the title reply (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if d.get(\"is_error\") or d.get(\"subtype\") != \"success\" or not str(d.get(\"result\") or \"\").strip():",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "2.4 call: exit 3, output that is not JSON, an error result and an empty answer are each TitleFailed"
+    ]
+  },
+  {
+    "name": "the CLI's subtype is echoed into a failed title's reason (backlog #967, r1 Codex 3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        raise TitleFailed(f\"{why or 'the call ended in a way this module does not know'} (exit {p.returncode})\")",
+        "        raise TitleFailed(f\"{why or sub} (exit {p.returncode})\")"
+      ]
+    ],
+    "expect": [
+      "2.6 call: a failure's reason is a FIXED sentence — no prompt, no field the run printed, not even an unknown subtype; a known one has its own sentence"
+    ]
+  },
+  {
+    "name": "the suite's refusal of a model binary outside its directory is removed (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if root is not None:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "2.7 call: inside the suite only an ABSOLUTE path under the suite's directory runs — a fake elsewhere, a bare name PATH would find, and a relative name are each refused before anything starts"
+    ]
+  },
+  {
+    "name": "the suite's refusal drops its is_absolute test — a bare or relative binary name passes (backlog #967, r1 Codex 4, Claude H1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if not pathlib.Path(binary).is_absolute() or pathlib.Path(str(root)).resolve() not in real.parents:",
+        "        if pathlib.Path(str(root)).resolve() not in real.parents:"
+      ]
+    ],
+    "expect": [
+      "2.7 call: inside the suite only an ABSOLUTE path under the suite's directory runs — a fake elsewhere, a bare name PATH would find, and a relative name are each refused before anything starts"
+    ]
   }
 ]
