@@ -642,8 +642,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    if not title or not gist:",
-        "    if not gist:"
+        "    if not any(ch.isalnum() for ch in title) or not any(ch.isalnum() for ch in gist):",
+        "    if not any(ch.isalnum() for ch in gist):"
       ]
     ],
     "expect": [
@@ -711,8 +711,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "                                 stderr=subprocess.DEVNULL, text=True, cwd=cwd)",
-        "                                 stderr=subprocess.DEVNULL, text=True, cwd=cwd, start_new_session=True)"
+        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
+        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd, start_new_session=True)"
       ]
     ],
     "expect": [
@@ -917,6 +917,110 @@
     ],
     "expect": [
       "3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; each new entry's `last` is its section's start, in UTC"
+    ]
+  },
+  {
+    "name": "section_key encodes with replace again, so a lone surrogate and `?` share a key (Codex M1) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return hashlib.sha256(blob.encode(\"utf-8\", \"surrogatepass\")).hexdigest()",
+        "    return hashlib.sha256(blob.encode(\"utf-8\", \"replace\")).hexdigest()"
+      ]
+    ],
+    "expect": [
+      "1.11 key: a lone surrogate and the `?` that would replace it give different keys; an ordinary section's key is unchanged"
+    ]
+  },
+  {
+    "name": "the title prompt is encoded strictly, so a lone surrogate raises inside communicate (Claude M1) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
+        "encoding=\"utf-8\", cwd=cwd)"
+      ]
+    ],
+    "expect": [
+      "2.8 call: a section holding a lone surrogate is sent and answered — no encoding error, the child is reaped"
+    ]
+  },
+  {
+    "name": "only a timeout kills and reaps the title call; any other exception leaves it running (Claude M1) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        except BaseException as exc:\n            exited = p.poll() is not None\n",
+        "        except subprocess.TimeoutExpired as exc:\n            exited = p.poll() is not None\n"
+      ]
+    ],
+    "expect": [
+      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+    ]
+  },
+  {
+    "name": "a non-timeout exception from communicate is reported as no answer instead of raised (Claude M1) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            if not isinstance(exc, subprocess.TimeoutExpired):\n                raise\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+    ]
+  },
+  {
+    "name": "a success-shaped reply from a run that exits non-zero is accepted (Codex M2) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if p.returncode != 0:\n        raise TitleFailed(",
+        "    if False:\n        raise TitleFailed("
+      ]
+    ],
+    "expect": [
+      "2.10 call: a success-shaped reply from a run that exits non-zero is TitleFailed, never a title"
+    ]
+  },
+  {
+    "name": "a run that exited with its output held open is reported as no answer (Claude L3) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            exited = p.poll() is not None\n",
+        "            exited = False\n"
+      ]
+    ],
+    "expect": [
+      "2.11 call: a run that EXITED while something it started holds its output open is told apart from one that never answered"
+    ]
+  },
+  {
+    "name": "_utc writes local time with a local offset instead of UTC (L1, both halves) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return t.astimezone(dt.timezone.utc).isoformat(timespec=\"seconds\")",
+        "    return t.isoformat(timespec=\"seconds\")"
+      ]
+    ],
+    "expect": [
+      "3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; each new entry's `last` is its section's start, in UTC"
+    ]
+  },
+  {
+    "name": "parse_title_reply accepts a title or gist with no letter or digit, the template's `...` (Claude L2) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not any(ch.isalnum() for ch in title) or not",
+        "    if not title or not"
+      ]
+    ],
+    "expect": [
+      "1.7 parse: no object, a non-string or missing field, or a blank title or gist is TitleFailed — never a blank title"
     ]
   }
 ]

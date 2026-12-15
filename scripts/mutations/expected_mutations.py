@@ -3123,7 +3123,11 @@ EXPECTED_MUTATIONS = {
     # origin and only as http(s) — each killed by a case seen red by hand first.
     # ⟳ 42 -> 44 in the round-3 fold (R3-CL-H1): the DNS-prefetch-off meta first in <head>, and the same header on the
     # page response — each killed by a case seen red first.
-    "scripts/transcript_browser.py": 70,
+    # ⟳ 70 -> 78 in the backlog #967 S1 round-1 fold: the lossless key (Codex M1), the prompt's lossy-safe encoding
+    # and the kill-and-reap on ANY exception, kept re-raised (Claude M1, two), a non-zero exit refusing a success
+    # (Codex M2), the exited-but-held-open reason (Claude L3), `_utc`'s own body (L1), the no-letter title (Claude L2)
+    # — each killed by its named case, seen red first.
+    "scripts/transcript_browser.py": 78,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's

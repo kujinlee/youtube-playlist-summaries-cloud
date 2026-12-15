@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 79 cases
+    python3 scripts/transcript_browser.py --self-test  # 84 cases
 """
 from __future__ import annotations
 
@@ -341,10 +341,13 @@ def needs_title(sec: dict) -> bool:
 
 def section_key(sec: dict) -> str:
     """The cache key: every character the title could depend on — the kind, the WHOLE message, EVERY reply text —
-    and the prompt version and model. Not the time and not the session: equal text is one title."""
+    and the prompt version and model. Not the time and not the session: equal text is one title.
+    ⟳ r1 (Codex M1): encoded LOSSLESSLY. A lone surrogate (a `\\ud800` escape in a transcript) is kept as its own
+    bytes, never replaced by `?`, so two different texts cannot share a key. Text without one encodes exactly as
+    before, so every ordinary key is unchanged (case 1.11 pins one)."""
     blob = json.dumps([TITLE_PROMPT_V, TITLE_MODEL, sec["kind"], sec["text"],
                        [v for kind, _t, v in sec["items"] if kind == "text"]], ensure_ascii=False)
-    return hashlib.sha256(blob.encode("utf-8", "replace")).hexdigest()
+    return hashlib.sha256(blob.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _squeeze(text: str, room: int, head: int) -> str:
@@ -394,7 +397,8 @@ def parse_title_reply(raw: str) -> tuple[str, str]:
     if not isinstance(d, dict) or not isinstance(d.get("title"), str) or not isinstance(d.get("gist"), str):
         raise TitleFailed("the reply was not the JSON object asked for")
     title, gist = _one_line(d["title"], TITLE_MAX), _one_line(d["gist"], GIST_MAX)
-    if not title or not gist:
+    # ⟳ r1 (Claude L2): a title or gist with no letter or digit (the prompt's own `...`, echoed back) is blank too
+    if not any(ch.isalnum() for ch in title) or not any(ch.isalnum() for ch in gist):
         raise TitleFailed("the reply's title or gist was blank")
     return title, gist
 
@@ -423,8 +427,13 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
     directory outside any repository, so no PROJECT hook or project settings file is found from it. TitleFailed,
     naming a CLASS of failure, for anything but a `success` result with text.
     ⟳ Phase 6 (2026-12-15): the call runs in its CALLER'S process group — inside a pass, the pass child's — and at
-    `timeout` only the call itself is killed. Anything it started dies with the pass's group, which the PARENT
-    kills at the pass's end (`end_pass`). Nothing here is shared with another call: no registry, no flag."""
+    `timeout` only the call itself is killed. Anything it started is left to the group's owner: the plan's PARENT
+    is to kill the pass's group at the pass's end (slice S2; no such code exists in S1). Nothing here is shared with
+    another call: no registry, no flag.
+    ⟳ r1 (Claude M1, Codex M2, Claude L3): the prompt is encoded with `replace`, so a lone surrogate in a section
+    cannot raise; ANY exception out of `communicate` kills and reaps the call before it is raised again; a run that
+    exits non-zero is a failure even when it printed a success; a run that EXITED while its output stayed open (held
+    by something it started) is said to have done that, not to have given no answer."""
     root = CONFIG.get("suite_bin")
     if root is not None:
         # ⟳ r1 (R1-CX-H4, R1-CL-H1): an ABSOLUTE path whose resolved file is under the suite's directory. A bare
@@ -437,12 +446,13 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
     with tempfile.TemporaryDirectory(prefix="tb-title-") as cwd:
         try:
             p = subprocess.Popen(title_argv(binary, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True, cwd=cwd)
+                                 stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", cwd=cwd)
         except OSError as exc:
             raise TitleFailed(f"the claude binary did not start ({type(exc).__name__})") from None
         try:
             out, _ = p.communicate(prompt, timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except BaseException as exc:
+            exited = p.poll() is not None
             p.kill()
             try:
                 # reap it; never drain its pipe, which a process it started may hold open until the group dies
@@ -451,6 +461,10 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
                 pass
             finally:
                 p.stdout.close()
+            if not isinstance(exc, subprocess.TimeoutExpired):
+                raise
+            if exited:
+                raise TitleFailed(f"the call exited but its output stayed open for {timeout:g} s") from None
             raise TitleFailed(f"no answer in {timeout:g} s") from None
     try:
         d = json.loads(out)
@@ -462,6 +476,8 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
         sub = d.get("subtype")
         why = CALL_ENDS.get(sub, "") if isinstance(sub, str) else ""
         raise TitleFailed(f"{why or 'the call ended in a way this module does not know'} (exit {p.returncode})")
+    if p.returncode != 0:
+        raise TitleFailed(f"the call answered but exited {p.returncode}")
     return str(d["result"])
 
 
@@ -469,7 +485,7 @@ TITLE_CALLS = 60          # model calls ONE pass may start
 TITLE_WORKERS = 6
 TITLE_DEADLINE = 90       # seconds after which a pass starts no further call
 TITLE_FAIL_STOP = 5       # failed calls after which a pass starts no further call (up to WORKERS - 1 more may end)
-TITLE_PASS_LIMIT = TITLE_DEADLINE + TITLE_CALL_TIMEOUT + KILL_DRAIN   # the PARENT's bound on one pass (`run_pass`)
+TITLE_PASS_LIMIT = TITLE_DEADLINE + TITLE_CALL_TIMEOUT + KILL_DRAIN   # the bound the PARENT is to hold one pass to (S2)
 KIND_FIRST = {"owner": 0, "mid-turn": 0, "scheduled": 1, "event": 2, "compaction": 2}
 
 
@@ -504,8 +520,9 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
     under the KEY of the text it was made from, with `last` = the newest start of a section carrying that key (UTC).
     ⟳ Phase 6 (2026-12-15): ONE loop on the CALLING thread owns the queue, the counts, the cache and `on_new` (called
     with the cache itself). The pool's threads only run `call` and return what it gave; nothing is shared with them,
-    so there is no lock, no flag and no limit here: the pass ends when its calls end, each by its own timeout, and
-    the PARENT bounds the whole pass from outside (`run_pass`). Every section gets its `sum` (`title_states`)."""
+    so there is no lock, no flag and no limit here: the pass ends when its calls end, each by its own timeout. The
+    plan's PARENT is to bound the whole pass from outside (slice S2; nothing in S1 does yet). Every section gets its
+    `sum` (`title_states`)."""
     todo: dict[str, list[dict]] = {}
     for s in secs:
         if needs_title(s):
@@ -1346,6 +1363,12 @@ def _self_test_body() -> int:
                   len({section_key(x) for x in (a, b, _sec("fixture ask alphb", "fixture reply one"),
                                                 _sec("fixture ask alpha", "fixture reply one", kind="event"))})),
                  (True, 4))
+            # 1.11 (r1 Codex M1): the key is LOSSLESS — a lone surrogate (a `\ud800` escape in a transcript) is not
+            # the `?` it would be replaced by, and an ordinary section's key is the very hash it had before r1
+            case("1.11 key: a lone surrogate and the `?` that would replace it give different keys; an ordinary "
+                 "section's key is unchanged",
+                 (section_key(_sec("fixture ask \ud800")) == section_key(_sec("fixture ask ?")), section_key(a)),
+                 (False, "2a741b2a1c210473dd8e78dbea47743ccbe89e92bff0f68037e2a61d23c4c4bd"))
             tool = {**a, "items": a["items"] + [("tool", _T0, ("Bash", "fixture label", {"command": "fixture-cmd"},
                                                                "fixture-tool-output"))]}
             case("1.2 key and input: a tool call and its output change neither — only the message and the reply "
@@ -1389,8 +1412,10 @@ def _self_test_body() -> int:
                  "— never a blank title",
                  [title_failed(lambda r=r: parse_title_reply(r)) is not None for r in
                   ("", "Mostly right.", '{"title": "x"}', '{"title": 7, "gist": "g"}',
-                   '{"title": "  ", "gist": "g"}', '{"title": "t", "gist": "\\n"}', '["title", "gist"]')],
-                 [True] * 7)
+                   '{"title": "  ", "gist": "g"}', '{"title": "t", "gist": "\\n"}', '["title", "gist"]',
+                   '{"title": "...", "gist": "..."}', '{"title": "...", "gist": "Fixture gist."}',
+                   '{"title": "Fixture title", "gist": "—"}')],
+                 [True] * 10)
             t1, g1 = parse_title_reply(json.dumps({"title": "line one\nline two\x07 " + "x" * 300, "gist": "g" * 900}))
             case("1.8 parse: a title is ONE line, control characters dropped, capped; the gist is capped",
                  ("\n" in t1, "\x07" in t1, len(t1), t1.endswith("…"), len(g1)),
@@ -1480,6 +1505,65 @@ def _self_test_body() -> int:
                  "elsewhere, a bare name PATH would find, and a relative name are each refused before anything "
                  "starts",
                  ([r.split(":")[0] for r in refused], ran), (["raised RuntimeError"] * 3, False))
+
+            def recorded(fn, communicate=None):
+                """Run `fn` with Popen recorded (and its `communicate` replaced, if given): (what fn gave, each
+                launched child's returncode). A child still running is killed AFTER its returncode is read."""
+                kids: list = []
+
+                class Rec(real_popen):
+                    def __init__(self, *a, **k):
+                        super().__init__(*a, **k)
+                        kids.append(self)
+                if communicate is not None:
+                    Rec.communicate = communicate
+                subprocess.Popen = Rec
+                try:
+                    got = attempt(fn)
+                finally:
+                    subprocess.Popen = real_popen
+                codes = [k.returncode for k in kids]
+                for k in kids:
+                    if k.poll() is None:
+                        k.kill()
+                        k.wait()
+                return got, codes
+            # 2.8 (r1 Claude M1): a lone surrogate in a section reaches the prompt; the call still answers
+            case("2.8 call: a section holding a lone surrogate is sent and answered — no encoding error, the child "
+                 "is reaped",
+                 recorded(lambda: call_model(title_prompt(_sec("fixture ask \ud83d split", "fixture reply")),
+                                             binary=good)),
+                 ("fixture model reply", [0]))
+
+            class FixtureBoom(Exception):
+                pass
+
+            def boom(self, *a, **k):
+                raise FixtureBoom("fixture")
+            case("2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was",
+                 recorded(lambda: call_model("p", binary=slow, timeout=1), communicate=boom),
+                 ("raised FixtureBoom: fixture", [-signal.SIGKILL]))
+            liar = fake_claude("print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, "
+                               "'result': 'fixture model reply'}))\nsys.stdout.flush()\nsys.exit(2)\n")
+            case("2.10 call: a success-shaped reply from a run that exits non-zero is TitleFailed, never a title",
+                 title_failed(lambda: call_model("p", binary=liar)), "the call answered but exited 2")
+            gpid = td / "grandchild.pid"
+            held = fake_claude(
+                "import subprocess\n"
+                "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+                f"open({str(gpid)!r}, 'w').write(str(g.pid))\n"
+                "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'r'}))\n")
+            try:
+                why11 = title_failed(lambda: call_model("p", binary=held, timeout=2))
+            finally:
+                if gpid.is_file():
+                    try:
+                        os.kill(int(gpid.read_text(encoding="utf-8")), signal.SIGKILL)
+                    except (OSError, ValueError):
+                        pass
+            case("2.11 call: a run that EXITED while something it started holds its output open is told apart from "
+                 "one that never answered",
+                 why11, "the call exited but its output stayed open for 2 s")
             # ── titles: the bounded pass, with a FAKE call ──
             def marker(prompt: str) -> str:
                 return re.search(r"fixture ask (\w+)", prompt).group(1)
@@ -1602,12 +1686,14 @@ def _self_test_body() -> int:
                 calls19.append(threading.get_ident())
                 return json.dumps({"title": "fixture t", "gist": "fixture g"})
             s19 = tworld(4)
+            # r1 L1: an explicit -05:00 start, so the expected `last` is a literal, not the code's own `_utc`
+            s19[2] = {**s19[2], "t": dt.datetime(2026, 1, 2, 12, 2, tzinfo=dt.timezone(dt.timedelta(hours=-5)))}
             c19 = {}
             title_sections(s19, c19, call19, on_new=lambda c: on19.append((threading.get_ident(), c is c19)))
             case("3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; "
                  "each new entry's `last` is its section's start, in UTC",
                  (on19, me in calls19, c19[section_key(s19[2])]["last"]),
-                 ([(me, True)] * 4, False, _utc(s19[2]["t"])))
+                 ([(me, True)] * 4, False, "2026-01-02T17:02:00+00:00"))
         finally:
             CONFIG.clear(); CONFIG.update(saved[0])
             STATE.clear(); STATE.update(saved[1])

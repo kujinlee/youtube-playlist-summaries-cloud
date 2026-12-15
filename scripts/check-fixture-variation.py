@@ -1564,7 +1564,6 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 EXEMPT: dict[str, str] = {
     # 2026-12-15, backlog #967 S1 (transcript titles, plan Task 6 Step 4's list, the two S1 needs).
     "transcript_browser.py:needs_title.sec": "a one-line comprehension over the section's own items: case 1.5 passes four different sections through ONE call site, so the guard sees one argument name",
-    "transcript_browser.py:title_prompt.sec": "1.9 checks the shape; the text varies through 3.1, where title_sections builds each prompt from the section its key names",
     # 2026-12-11, backlog #476: check-unlinked-keys.py.
     "check-unlinked-keys.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (none, and an unknown flag, which is CANNOT RUN)",
     "check-unlinked-keys.py:main.root": "main() has ONE call site in the suite, the `run` helper, which hands it a fresh temporary root per call; its callers vary what that root holds (fragments with keys beside a composed page, no explainer directory, no fragment, a fragment that is not UTF-8), and `run.files` is what the cases vary",
