@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/plan-967-titles-r5-claude.md": "100644 9bd9216e7620cf618d7de85d94c9a82a99aa433e"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8ee98e1391e7db9fa951746541a046176fcb25a3",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9262 chars, names 8ee98e1391e7",
+  "refused": false,
+  "review": "plan-967-titles-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-967-titles",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
