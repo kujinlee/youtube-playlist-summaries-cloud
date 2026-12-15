@@ -326,30 +326,36 @@ def write_ask(path, text: str) -> None:
 
 
 def owner_list_main(root: pathlib.Path) -> int:
-    """`--owner-list`: the counts over `docs/backlog.md` in `root`'s working tree, labelled with its HEAD — and
-    `<HEAD>+dirty` when that file's bytes differ from HEAD's copy or HEAD holds none (untracked or git-ignored),
-    so the label never names a commit whose file was not the one counted. Writes nothing. Refuses (rc 2, CANNOT
-    RUN) a backlog it cannot read WHOLE: bytes that are not UTF-8, a parse error, a line
+    """`--owner-list`: the counts over HEAD's `docs/backlog.md` in `root`, labelled with that commit. HEAD is
+    resolved ONCE to a full commit id and the file is read from that commit (`git show <id>:./docs/backlog.md`),
+    so the label and the count come from one object: the working tree is never read, and an uncommitted edit is
+    not counted (Phase 6, `docs/reviews/architecture-review-2026-12-15-backlog-status-owner-list.md`). The
+    repository is the one `git -C root` resolves — with no `.git` of its own, an enclosing repository's, and
+    under `GIT_DIR`, that one's — and the line names the commit whose file it counted. Writes nothing. Refuses
+    (rc 2, CANNOT RUN) when HEAD does not resolve, when that commit holds no `docs/backlog.md` (untracked,
+    git-ignored or absent), or a backlog it cannot read WHOLE: bytes that are not UTF-8, a parse error, a line
     the parser left unread, no rows at all, or rows that do not reconcile with the file's numbered table lines
     (`row_lines`, read from the text itself, not from the parse)."""
     GB = _load("gen-backlog-page")
     GT = _load("goal-tree")
-    path = root / "docs" / "backlog.md"
 
     def refuse(why: str) -> int:
         print(f"CANNOT RUN — {why}. NOT CHECKED.")
         return 2
 
     try:
-        raw = path.read_bytes()
-        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "HEAD^{commit}"],
                            capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             return refuse(f"git rev-parse in {root} exited {r.returncode}: {r.stderr.strip()}")
-        # The file's BYTES against HEAD's copy, not `git status`: an untracked or git-ignored backlog is absent
-        # from HEAD (`git show` fails), and `git status --porcelain` does not list an ignored file at all.
-        h = subprocess.run(["git", "-C", str(root), "show", "HEAD:./docs/backlog.md"],
+        sha = r.stdout.strip()
+        path = f"{sha[:9]}:docs/backlog.md"
+        h = subprocess.run(["git", "-C", str(root), "show", f"{sha}:./docs/backlog.md"],
                            capture_output=True, timeout=60)
+        if h.returncode != 0:
+            return refuse(f"{sha[:9]} holds no docs/backlog.md (git show exited {h.returncode}: "
+                          f"{h.stderr.decode('utf-8', 'replace').strip()})")
+        raw = h.stdout
     except (OSError, subprocess.SubprocessError) as e:
         return refuse(str(e))
     try:
@@ -367,8 +373,7 @@ def owner_list_main(root: pathlib.Path) -> int:
     if not rows or sorted(r_["num"] for r_ in rows) != sorted(numbered):
         return refuse(f"{path} has {len(numbered)} numbered table line(s) and the parser read {len(rows)} row(s): "
                       "the backlog was not read whole")
-    commit = r.stdout.strip() + ("" if h.returncode == 0 and h.stdout == raw else "+dirty")
-    print(_counts_line(counts(rows, GT.needs_owner), commit))
+    print(_counts_line(counts(rows, GT.needs_owner), sha[:9]))
     return 0
 
 
@@ -376,9 +381,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--owner-list", action="store_true",
-                    help="print the counts over docs/backlog.md, measured at HEAD; writes nothing")
+                    help="print the counts over HEAD's docs/backlog.md, labelled with that commit; writes nothing")
     ap.add_argument("--root", type=pathlib.Path, default=ROOT,
-                    help="the checkout whose docs/backlog.md is read (default: this one)")
+                    help="the checkout whose HEAD's docs/backlog.md is read (default: this one)")
     a = ap.parse_args(argv)
     if a.self_test:
         return _self_test()
@@ -741,17 +746,20 @@ def _self_test_body() -> int:
                      "short row": two + "| 3 | 🟡 **C** | x | S | OPEN |\n"}
             for name, text in texts.items():
                 out.append((name,) + _run(_repo(str(d / name.replace(" ", "-")), text)))
-            # Bytes that are not UTF-8, inside a row's cell: refused, never a traceback (R2-CX-L2).
-            bad = _repo(str(d / "notutf8"), two)
-            (pathlib.Path(bad) / "docs" / "backlog.md").write_bytes(
+            # Bytes that are not UTF-8, inside a row's cell, COMMITTED (the count reads the commit's file):
+            # refused, never a traceback (R2-CX-L2).
+            (d / "notutf8" / "docs").mkdir(parents=True)
+            (d / "notutf8" / "docs" / "backlog.md").write_bytes(
                 two.encode("utf-8") + "| 3 | 🟡 **C** | x | S | — | OPEN ".encode("utf-8") + b"\xff\xfe |\n")
-            out.append(("not utf-8",) + _run(bad))
+            out.append(("not utf-8",) + _run(_repo(str(d / "notutf8"), None)))
             out.append(("no git",) + _run(_repo(str(d / "nogit"), two, commit=False)))
-            # A repository with no commit yet: `rev-parse HEAD` fails inside a real repository (without its
-            # refusal the count would read `+dirty`, rc 0).
+            # A repository with no commit yet, its backlog STAGED: `rev-parse HEAD` fails inside a real repository
+            # and there is no commit to name. Staged, because without that refusal the id is empty and
+            # `git show :./docs/backlog.md` reads the INDEX's file — counted, rc 0, with no commit.
             unborn = _repo(str(d / "unborn"), two, commit=False)
             import subprocess as _sp
             _sp.run(["git", "-C", unborn, "init", "-q"], check=True, capture_output=True)
+            _sp.run(["git", "-C", unborn, "add", "-A"], check=True, capture_output=True)
             out.append(("no commit",) + _run(unborn))
             # A parser that DROPS a row and says nothing: the numbered lines are the independent count.
             real = _load("gen-backlog-page")
@@ -768,28 +776,76 @@ def _self_test_body() -> int:
          [(n, 2, True, False) for n in ("empty", "no table", "unread", "short row", "not utf-8", "no git",
                                         "no commit", "drops a row")])
 
-    def _dirty():
+    def _commits_file():
+        # Phase 6 (architecture-review-2026-12-15-backlog-status-owner-list.md): the count is the bytes of the
+        # commit the line names, whatever the working tree holds. Five inputs: clean; a third row edited in,
+        # unstaged; the same, staged; that row committed (the label and the count both move); and a commit that
+        # lands between the command's two git calls (a stand-in `git` on PATH commits a staged fourth row once
+        # `rev-parse` has answered) — the line still names the commit whose file it counted.
+        import os
         import re as _re
+        import shutil
+        import subprocess as _sp
         import tempfile
-        with tempfile.TemporaryDirectory() as td:
-            root = _repo(td, two)
-            clean_rc, clean = _run(root)
-            (pathlib.Path(td) / "docs" / "backlog.md").write_text(
-                two + "| 3 | 🟡 **C** | x | S | — | OPEN |\n", encoding="utf-8")
-            dirty_rc, dirty = _run(root)
+        three = two + "| 3 | 🟡 **C** | x | S | — | OPEN |\n"
+        four = three + "| 4 | 🟡 **D** | x | S | — | OPEN |\n"
         label = lambda s: (_re.search(r"Measured at (\S+?):", s) or [None, None])[1]   # noqa: E731
-        return (clean_rc, label(clean).endswith("+dirty"), "2 rows read" in clean,
-                dirty_rc, label(dirty).endswith("+dirty"), "3 rows read" in dirty)
+        out = []
+        with tempfile.TemporaryDirectory() as td:
+            root = _repo(str(pathlib.Path(td) / "r"), two)
+            b = pathlib.Path(root) / "docs" / "backlog.md"
+            git = lambda *a: _sp.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@e", *a],  # noqa: E731
+                                     check=True, capture_output=True, text=True).stdout.strip()
+            head = lambda: git("rev-parse", "HEAD")[:9]   # noqa: E731
 
-    case("a count over an edited backlog says its file is not the commit's", _dirty, (0, False, True, 0, True, True))
+            def look(name: str, rows: int, want_head: str) -> None:
+                rc, said = _run(root)
+                out.append((name, rc, label(said) == want_head, f"{rows} rows read" in said))
+
+            first = head()
+            look("clean", 2, first)
+            b.write_text(three, encoding="utf-8")
+            look("edited", 2, first)
+            git("add", "-A")
+            look("staged", 2, first)
+            git("commit", "-qm", "three")
+            second = head()
+            look("committed", 3, second)
+            b.write_text(four, encoding="utf-8")
+            git("add", "-A")
+            bin_dir = pathlib.Path(td) / "bin"
+            bin_dir.mkdir()
+            stand_in = bin_dir / "git"
+            stand_in.write_text(
+                '#!/bin/sh\n"$REAL_GIT" "$@"; rc=$?\n'
+                'case " $* " in *" rev-parse "*) if [ ! -e "$RACE_DONE" ]; then : > "$RACE_DONE"; '
+                '"$REAL_GIT" -C "$RACE_ROOT" -c user.name=t -c user.email=t@e commit -qm race >/dev/null 2>&1; '
+                'fi;; esac\nexit $rc\n', encoding="utf-8")
+            stand_in.chmod(0o755)
+            saved = {k: os.environ.get(k) for k in ("PATH", "REAL_GIT", "RACE_DONE", "RACE_ROOT")}
+            os.environ.update(PATH=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                              REAL_GIT=shutil.which("git") or "git", RACE_DONE=str(pathlib.Path(td) / "raced"),
+                              RACE_ROOT=root)
+            try:
+                look("raced", 3, second)
+            finally:
+                for k, v in saved.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+            out.append(("race happened", head() != second))
+        return out
+
+    case("a count is the file of the commit it names, whatever the working tree holds", _commits_file,
+         [("clean", 0, True, True), ("edited", 0, True, True), ("staged", 0, True, True),
+          ("committed", 0, True, True), ("raced", 0, True, True), ("race happened", True)])
 
     def _not_in_head():
         # R2-CX-L1: a backlog HEAD does not hold — untracked, or git-ignored, which
-        # `git status --porcelain` does not list at all — is not the commit's file either.
-        import re as _re
+        # `git status --porcelain` does not list at all — is refused, and the refusal names the commit.
         import subprocess as _sp
         import tempfile
-        label = lambda s: (_re.search(r"Measured at (\S+?):", s) or [None, None])[1]   # noqa: E731
         out = []
         with tempfile.TemporaryDirectory() as td:
             for name, ignore in (("untracked", False), ("ignored", True)):
@@ -802,11 +858,14 @@ def _self_test_body() -> int:
                              "ignore"], check=True, capture_output=True)
                 (root / "docs" / "backlog.md").write_text(two, encoding="utf-8")
                 rc, said = _run(str(root))
-                out.append((name, rc, "2 rows read" in said, (label(said) or "").endswith("+dirty")))
+                sha = _sp.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, capture_output=True,
+                              text=True).stdout.strip()[:9]
+                out.append((name, rc, "CANNOT RUN" in said, f"{sha} holds no docs/backlog.md" in said,
+                            "rows read" in said))
         return out
 
-    case("a count over a backlog HEAD does not hold says its file is not the commit's", _not_in_head,
-         [("untracked", 0, True, True), ("ignored", 0, True, True)])
+    case("a backlog HEAD does not hold is refused, naming the commit", _not_in_head,
+         [("untracked", 2, True, True, False), ("ignored", 2, True, True, False)])
 
     def _item_whichever():
         rows = _rows([(21, "✅ **T**", "OPEN"), (22, "✅ **T**", "✅ DONE")])

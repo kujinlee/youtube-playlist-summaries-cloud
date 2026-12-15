@@ -297,26 +297,37 @@
   "expect": "the owner list refuses a backlog it cannot read whole"
  },
  {
-  "name": "an edited backlog is labelled with the bare HEAD",
+  "name": "the count reads the working-tree file, not the named commit's",
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "commit = r.stdout.strip() + (\"\" if h.returncode == 0 and h.stdout == raw else \"+dirty\")",
-    "commit = r.stdout.strip()"
+    "        raw = h.stdout\n",
+    "        raw = (root / \"docs\" / \"backlog.md\").read_bytes()\n"
    ]
   ],
-  "expect": "a count over an edited backlog says its file is not the commit's"
+  "expect": "a count is the file of the commit it names, whatever the working tree holds"
  },
  {
-  "name": "a backlog HEAD does not hold is labelled with the bare HEAD",
+  "name": "the file is read at HEAD resolved a second time, not at the commit named",
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "(\"\" if h.returncode == 0 and h.stdout == raw else \"+dirty\")",
-    "(\"\" if h.returncode != 0 or h.stdout == raw else \"+dirty\")"
+    "\"show\", f\"{sha}:./docs/backlog.md\"]",
+    "\"show\", \"HEAD:./docs/backlog.md\"]"
    ]
   ],
-  "expect": "a count over a backlog HEAD does not hold says its file is not the commit's"
+  "expect": "a count is the file of the commit it names, whatever the working tree holds"
+ },
+ {
+  "name": "a commit that holds no backlog is not refused by name",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if h.returncode != 0:\n            return refuse(f\"{sha[:9]} holds no",
+    "        if False:\n            return refuse(f\"{sha[:9]} holds no"
+   ]
+  ],
+  "expect": "a backlog HEAD does not hold is refused, naming the commit"
  },
  {
   "name": "bytes that are not UTF-8 are read with replacement, not refused",

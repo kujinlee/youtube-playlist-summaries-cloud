@@ -3128,7 +3128,14 @@ EXPECTED_MUTATIONS = {
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's
     # repeated-number refusal, the ask's no-overwrite, and the item flag read over every reason.
+    # ⟳ 15 -> 28 in the round-1 fold: NEEDS_YOU's value, the word map's FILED, the walker's suite-name prefix, a
+    # parked or needs-you value beside a tick, counts and the sort under the LAST reason, the ask's size cap, the
+    # status head's cut, and the owner list's refusals (an unread line, a failed rev-parse, rows that do not
+    # reconcile) and its +dirty label (R1-CL-L5) — each killed by its named case (R3-CL-L3 recorded the gap).
     # ⟳ 28 -> 30 in the round-2 fold: a backlog HEAD does not hold (untracked or git-ignored) is labelled +dirty
     # (R2-CX-L1), and bytes that are not UTF-8 are refused (R2-CX-L2) — each killed by its named case, seen red first.
-    "scripts/backlog_status.py": 30,
+    # ⟳ 30 -> 31 in S2 (Phase 6, architecture-review-2026-12-15-backlog-status-owner-list.md): the two +dirty label
+    # mutations are REPLACED by three for the new rule — the count read from the working tree, the file read at a
+    # second resolution of HEAD, and a commit holding no backlog not refused by name — each killed by its named case.
+    "scripts/backlog_status.py": 31,
 }

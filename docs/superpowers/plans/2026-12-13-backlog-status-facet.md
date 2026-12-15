@@ -586,8 +586,9 @@ Step 3 command fails.
     after `## Answer` is read as a note and ignored. The text holds NO pin: pins live in the record (Decision 9);
   - `write_ask(path, text)` — refuses if PATH exists (an ask only grows) or the text exceeds 64 KiB, printing the
     size;
-  - `--owner-list` — reads `docs/backlog.md` in the working tree through `parse` and `git rev-parse --short HEAD`,
-    and prints `counts`. It writes nothing (the ask is written by Task 3's `--ask --write`, in slice S2a).
+  - `--owner-list` — reads HEAD's `docs/backlog.md` (HEAD resolved once to a commit id, the file read with
+    `git show <id>:./docs/backlog.md`) through `parse`, and prints `counts` labelled with that commit; a commit
+    holding no `docs/backlog.md` is refused (Phase 6, `architecture-review-2026-12-15-backlog-status-owner-list.md`). It writes nothing (the ask is written by Task 3's `--ask --write`, in slice S2a).
 
 | # | Case title (exact) | Trigger | Expected |
 |---|---|---|---|
