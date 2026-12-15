@@ -220,7 +220,7 @@ def main() -> int:
         print(f"  ? #{item}: a commit closes it, but no row with that id exists")
         print(f"      {closes[item]}")
     for item in stale:
-        print(f"  ⚠ #{item}: MERGED but its row reads open")
+        print(f"  ⚠ #{item}: MERGED but its row's status is not `done`")
         print(f"      {closes[item]}")
     if stale or orphan:
         # ⛔ WARN-ONLY BY DESIGN (backlog #56's measured verdict). Exit 0 with findings printed.
@@ -270,10 +270,12 @@ def _self_test_body() -> int:
     # ── reading closedness through the ONE row parser (backlog #471 Task 4) ───────────────
     # ⚠ A FIXTURE IS A TABLE, header and delimiter included: `gen-backlog-page.parse` reads rows only under a
     # declared `| # |` header, exactly as it reads `docs/backlog.md`, and refuses a block that opens with anything else.
+    # ⟳ backlog #471 Task 5: each fixture row leads its Status cell with its status word, as a migrated row does;
+    # the suite runs isolated, so the row is read by the word (closed = `done`), never by today's markers.
     HEAD = "| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
-    NORMAL = HEAD + "| 71 | ✅ (was 🟠) **Done thing** | files | M | (tag) | ✅ CLOSED |"
-    OPENR = HEAD + "| 82 | 🟡 **Open thing** | files | S | (tag) | **OPEN — filed** |"
-    WIDE = HEAD + "| 103 | 🟠 **Has a `a \\| b` pipe** | files | S–M | (tag) | **OPEN** |"
+    NORMAL = HEAD + "| 71 | ✅ (was 🟠) **Done thing** | files | M | (tag) | done ✅ CLOSED |"
+    OPENR = HEAD + "| 82 | 🟡 **Open thing** | files | S | (tag) | open **OPEN — filed** |"
+    WIDE = HEAD + "| 103 | 🟠 **Has a `a \\| b` pipe** | files | S–M | (tag) | open **OPEN** |"
     case("closed marker read", row_markers(NORMAL), {"71": True})
     case("open marker read", row_markers(OPENR), {"82": False})
     # ⚠ THE ROW-WIDTH CASE. A literal `|` inside backticks makes this row parse WIDER; the marker
@@ -292,14 +294,14 @@ def _self_test_body() -> int:
     case("a too-short row is refused, not read", _short_row(), "raised ShapeError")
     # backlog #14's shape: closed by ✅ in its STATUS cell under a bare-severity Item cell. The retired reader took
     # the Item cell's first character and read it OPEN, so a merged subject closing it was warned as stale.
-    ROW14 = HEAD + "| 14 | 🟡 **Closed in its status** | files | S | (tag) | ✅ FIXED — PR #40 |"
+    ROW14 = HEAD + "| 14 | 🟡 **Closed in its status** | files | S | (tag) | done ✅ FIXED — PR #40 |"
     case("closure is read from the one parser",
          (row_markers(ROW14), findings({"14": "Close it (backlog #14) (#40)"}, row_markers(ROW14))),
          ({"14": True}, ([], [])))
     # A pipe inside code in the Item cell, and a number cell the retired `^\| (\d+) ` regex (exactly one space)
     # never matched: both read, by the parser that reads the page.
-    MISSED = (HEAD + "| 104 | 🟠 **Has a `a \\| b` pipe** | files | S | (tag) | ✅ FIXED |\n"
-              + "|105| 🟡 **Tight number cell** | files | S | (tag) | **OPEN** |")
+    MISSED = (HEAD + "| 104 | 🟠 **Has a `a \\| b` pipe** | files | S | (tag) | done ✅ FIXED |\n"
+              + "|105| 🟡 **Tight number cell** | files | S | (tag) | open **OPEN** |")
     case("closure reads rows the old regex missed", row_markers(MISSED), {"104": True, "105": False})
 
     # ── the verdict ────────────────────────────────────────────────────────────────────────
@@ -311,8 +313,8 @@ def _self_test_body() -> int:
 
     # ⭐ BACKLOG #98's OWN FALSIFIER, quoted from the row: "restore row 88's stale wording and the
     # check must FAIL naming #88 specifically; against the corrected wording it must pass."
-    STALE_88 = HEAD + "| 88 | 🟡 **A /brief page outlives its session** | f | S | (tag) | **OPEN — not started** |"
-    FIXED_88 = HEAD + "| 88 | ✅ (was 🟡) **A /brief page outlives its session** | f | S | (tag) | ✅ FIXED — PR #224 |"
+    STALE_88 = HEAD + "| 88 | 🟡 **A /brief page outlives its session** | f | S | (tag) | open **OPEN — not started** |"
+    FIXED_88 = HEAD + "| 88 | ✅ (was 🟡) **A /brief page outlives its session** | f | S | (tag) | done ✅ FIXED — PR #224 |"
     CLOSE_88 = {"88": "A /brief page can be answered tomorrow (backlog #88) (#224)"}
     case("FALSIFIER: stale row 88 fires, naming #88",
          findings(CLOSE_88, row_markers(STALE_88)), (["88"], []))

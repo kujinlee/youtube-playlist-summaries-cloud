@@ -792,9 +792,12 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
         "append_if_changed.path", "append_if_changed.snap", "changes.cur", "changes.prev",
         "collect.root", "collect.run", "consolidate.items", "counts_conflict.item", "derive.goals",
         "derive.now", "derive.src", "derive_thread.src", "derive_thread.t", "identity.text",
+        # ⟳ backlog #471 Task 5: `needs_owner.row` left the suite's call sites — the cases drive the WORD reader
+        # through `needs_from_backlog`, and today's marker rule is `legacy_needs_owner`, examined in its place.
+        "legacy_needs_owner.row",
         "main.argv", "main.now", "main.root", "main.run", "multiplicity.text",
         "needs_from_asks.directory", "needs_from_backlog.text", "needs_from_ledger.entries",
-        "needs_html.snap", "needs_lines.snap", "needs_owner.row", "needs_state.snap",
+        "needs_html.snap", "needs_lines.snap", "needs_state.snap",
         "parse_threads.text", "read_log.path", "render_page.built", "render_page.live",
         "render_page.log", "render_text.snap", "row_fates.text",
         # ⟳ backlog #470: `segments.*` leave — `segments` moved into `page_markup.key_segments` (the

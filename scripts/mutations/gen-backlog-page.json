@@ -867,8 +867,8 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "{layout_body(md(r['status']))}",
-        "{md(r['status'])}"
+        "{layout_body(md(r['prose']))}",
+        "{md(r['prose'])}"
       ]
     ],
     "expect": "the Status cell is laid out by the same rules as the body (owner 2026-11-05, backlog #40)"
@@ -1097,10 +1097,76 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "if _BS.is_pending(int(num), line):",
-        "if False:"
+        "pending = _BS.is_pending(int(num), line)",
+        "pending = False"
       ]
     ],
     "expect": "with no migration record every row is read by today's rule"
+  },
+  {
+    "name": "backlog #471 T5: a card's data-state is written from `closed`, not the status word",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    return r.get(\"state\") or (\"done\" if r[\"closed\"] else \"open\")",
+        "    return \"done\" if r[\"closed\"] else \"open\""
+      ]
+    ],
+    "expect": "a card's state is the row's status word"
+  },
+  {
+    "name": "backlog #471 T5: `state_shown` treats `parked` as closed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "(state in SHOWN_CLOSED)",
+        "(state in SHOWN_CLOSED | {\"parked\"})"
+      ]
+    ],
+    "expect": "the open filter shows open, parked and needs-you"
+  },
+  {
+    "name": "backlog #471 T5: the page's stateShown is built from a literal list, not SHOWN_CLOSED",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "% json.dumps(sorted(SHOWN_CLOSED)))",
+        "% json.dumps([\"done\", \"parked\", \"undecided-closed\"]))"
+      ]
+    ],
+    "expect": "the open filter shows open, parked and needs-you"
+  },
+  {
+    "name": "backlog #471 T5: the page's filter compares the state word to the filter value again",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "var okS = stateShown(f.state, st);",
+        "var okS = f.state === 'all' || st === f.state;"
+      ]
+    ],
+    "expect": "the open filter shows open, parked and needs-you"
+  },
+  {
+    "name": "backlog #471 T5: the page's counts read the severity, not the status word",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "if not r.get(\"pending\") and card_state(r) == v)",
+        "if not r.get(\"pending\") and r[\"sev\"] == v)"
+      ]
+    ],
+    "expect": "the counts on the page are counted from the status word"
+  },
+  {
+    "name": "backlog #471 T5: the undecided badge is drawn for a worded row too",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    if r.get(\"pending\"):\n        statechip = (",
+        "    if True:\n        statechip = ("
+      ]
+    ],
+    "expect": "a pending row's card shows today's reading and says it is undecided"
   }
 ]

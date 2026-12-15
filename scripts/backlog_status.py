@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 63 cases
+    python3 scripts/backlog_status.py --self-test  # 65 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
     python3 scripts/backlog_status.py --migrate [--write] [--base REF]
     python3 scripts/backlog_status.py --ask --write PATH          # an ask over exactly the pending rows
     python3 scripts/backlog_status.py --apply --ask PATH          # one ask's answers onto their own rows
+    python3 scripts/backlog_status.py --probe-copy DIR            # Task 5's strict probe's migrated copy (DIR outside)
 
 Plan: `docs/superpowers/plans/2026-12-13-backlog-status-facet.md`, Task 1 (slice S1) and Task 3 (slice S2).
 """
@@ -20,6 +21,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import posixpath
 import re
@@ -120,7 +122,7 @@ def classify(cell: str) -> str | None:
 
 def reasons(row: Row, needs_owner) -> list[str]:
     """PURE (given a pure `needs_owner`). Every owner reason that applies to a row as `gen-backlog-page.parse`
-    returns it, in `REASONS` order. An empty list is a CLEAN row. `needs_owner` is `goal-tree.needs_owner`,
+    returns it, in `REASONS` order. An empty list is a CLEAN row. `needs_owner` is `goal-tree.legacy_needs_owner`,
     passed in (one rule, one place)."""
     status = row["status"]
     value = classify(status)
@@ -401,10 +403,25 @@ def load_record(path) -> dict:
     return rec
 
 
+# THE STRICT PROBE (Task 5; deleted in Task 6). `BACKLOG_STATUS_PROBE=DIR`, read ONCE at import, names a migrated
+# scratch copy outside the repository (`--probe-copy DIR` writes it). With NO record at `RECORD_PATH`, `PENDING` is
+# DIR's record's pins instead of `EVERY_ROW`: the no-record default, and nothing else, is replaced. A record on disk
+# wins over the probe, and an explicit `bound_pending(...)` always wins (case 5.18). `gen-backlog-page` reads
+# `PROBE_DIR` to repoint its `BACKLOG` and to refuse a non-pending row whose first token is not a value.
+PROBE_RECORD = "backlog-status-migration.json"
+PROBE_DIR = (pathlib.Path(os.environ["BACKLOG_STATUS_PROBE"]).resolve()
+             if os.environ.get("BACKLOG_STATUS_PROBE") else None)
+
+
 def _initial_pending():
-    if not RECORD_PATH.exists():
-        return EVERY_ROW
-    return {int(k): v for k, v in load_record(RECORD_PATH)["pending"].items()}
+    if RECORD_PATH.exists():
+        return {int(k): v for k, v in load_record(RECORD_PATH)["pending"].items()}
+    if PROBE_DIR is not None:
+        if not (PROBE_DIR / PROBE_RECORD).exists():
+            raise RuntimeError(f"BACKLOG_STATUS_PROBE={PROBE_DIR} holds no {PROBE_RECORD}: "
+                               f"run `backlog_status.py --probe-copy {PROBE_DIR}` first")
+        return {int(k): v for k, v in load_record(PROBE_DIR / PROBE_RECORD)["pending"].items()}
+    return EVERY_ROW
 
 
 PENDING = _initial_pending()
@@ -603,7 +620,7 @@ def migrate(text: str, record, landed: bool):
     token is not a value. Refuses when `landed`: a new row then gets its word from its filer."""
     if landed:
         raise ValueError("the migration has landed: a new row gets its word from its filer")
-    needs_owner = _load("goal-tree").needs_owner
+    needs_owner = _load("goal-tree").legacy_needs_owner
     rec = copy.deepcopy(record) if record is not None else {"build_commit": None, "counts": {}, "pending": {},
                                                             "asks": {}, "decided": {}}
     pending = dict(rec["pending"])
@@ -678,7 +695,7 @@ def apply(text: str, record: dict, ask_path, ask_text: str):
     order = list(rec["asks"])
     later = order[order.index(path) + 1:]
     rows = None
-    needs_owner = _load("goal-tree").needs_owner
+    needs_owner = _load("goal-tree").legacy_needs_owner
     for num in sorted(answers.values):
         key = str(num)
         if key not in rec["pending"]:
@@ -713,7 +730,9 @@ def verify(base_text: str, head_text: str, record: dict) -> list[str]:
     base, head = row_lines(base_text), row_lines(head_text)
     closed = {r["num"]: r["closed"] for r in classify_rows(base_text)}
     GB = _load("gen-backlog-page")
-    with bound_pending(record["pending"]):
+    # A pending row is read as pending by its NUMBER here, whatever its line: a pending line that changed is the
+    # violation reported below, never a refusal from the strict parser (backlog #471 Task 5, found by the probe).
+    with bound_pending({n: row_pin(head[n]) for n in map(int, record["pending"]) if n in head}):
         state = {r["num"]: r["state"] for r in GB.parse(head_text.split("\n"))}
     for n in sorted(set(base) | set(head)):
         if n not in head or n not in base:
@@ -898,6 +917,40 @@ def verify_main(base: str) -> int:
     return 1 if errs else 0
 
 
+def _reread_counts(text: str, pending) -> dict:
+    """The per-value counts the page parser reads from `text` under `pending`'s pins, plus the pending count."""
+    GB = _load("gen-backlog-page")
+    with bound_pending(pending):
+        rows = GB.parse(text.split("\n"))
+    got = {v: sum(1 for r in rows if r["state"] == v) for v in STATUSES}
+    got["pending"] = sum(1 for r in rows if r["state"] is None)
+    return got
+
+
+def probe_copy_main(dir_: str) -> int:
+    """`--probe-copy DIR` (Task 5; deleted in Task 6): the working tree's backlog, migrated by the pure `migrate`,
+    written to `DIR/docs/backlog.md` with its record at `DIR/backlog-status-migration.json`, and nothing else is
+    written. Refuses a DIR that is not absolute or that lies inside the repository. Re-reads the copy under the
+    copy's own pins and compares its counts, as `--migrate --write` does."""
+    if not pathlib.Path(dir_).is_absolute():
+        print(f"REFUSED — `{dir_}` is not absolute: nothing written")
+        return 2
+    d, root = pathlib.Path(dir_).resolve(), ROOT.resolve()
+    if d == root or root in d.parents:
+        print(f"REFUSED — `{d}` lies inside the repository {root}: nothing written")
+        return 2
+    new, rec = migrate(_backlog().read_text(encoding="utf-8"), None, landed=False)
+    (d / "docs").mkdir(parents=True, exist_ok=True)
+    (d / "docs/backlog.md").write_text(new, encoding="utf-8")
+    (d / PROBE_RECORD).write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    got = _reread_counts(new, rec["pending"])
+    if got != rec["counts"]:
+        print(f"REFUSED — re-read counts {got} differ from the computed {rec['counts']}")
+        return 1
+    print(json.dumps(rec["counts"], ensure_ascii=False))
+    return 0
+
+
 def migrate_main(write: bool, base: str | None) -> int:
     """`--migrate [--write] [--base REF]`: classify, and with `--write` rewrite the backlog and the record, then
     re-read the file under the NEW record's pins; a count that differs restores both files."""
@@ -916,11 +969,7 @@ def migrate_main(write: bool, base: str | None) -> int:
     old_record = RECORD_PATH.read_bytes() if RECORD_PATH.exists() else None
     b.write_text(new, encoding="utf-8")
     _save_record(rec)
-    GB = _load("gen-backlog-page")
-    with bound_pending(rec["pending"]):
-        rows = GB.parse(b.read_text(encoding="utf-8").split("\n"))
-    got = {v: sum(1 for r in rows if r["state"] == v) for v in STATUSES}
-    got["pending"] = sum(1 for r in rows if r["state"] is None)
+    got = _reread_counts(b.read_text(encoding="utf-8"), rec["pending"])
     if got != rec["counts"]:
         b.write_text(text, encoding="utf-8")
         if old_record is None:
@@ -941,11 +990,11 @@ def ask_main(path: str) -> int:
         print(NO_RECORD)
         return 2
     GT = _load("goal-tree")
-    entries, pins = ask_entries(text, record, GT.needs_owner)
+    entries, pins = ask_entries(text, record, GT.legacy_needs_owner)
     rec = register_ask(record, path, pins)
     sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
                          check=True).stdout.strip()
-    write_ask(ROOT / norm_ask_path(path), ask_text(entries, counts(classify_rows(text), GT.needs_owner), sha[:9]))
+    write_ask(ROOT / norm_ask_path(path), ask_text(entries, counts(classify_rows(text), GT.legacy_needs_owner), sha[:9]))
     _save_record(rec)
     print(f"{len(entries)} row(s) asked in {norm_ask_path(path)}")
     return 0
@@ -1023,7 +1072,7 @@ def owner_list_main(root: pathlib.Path) -> int:
     if not rows or sorted(r_["num"] for r_ in rows) != sorted(numbered):
         return refuse(f"{path} has {len(numbered)} numbered table line(s) and the parser read {len(rows)} row(s): "
                       "the backlog was not read whole")
-    print(_counts_line(counts(rows, GT.needs_owner), sha[:9]))
+    print(_counts_line(counts(rows, GT.legacy_needs_owner), sha[:9]))
     return 0
 
 
@@ -1045,6 +1094,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--apply", action="store_true", help="--apply --ask PATH: one ask's answers onto their rows")
     ap.add_argument("--base", default=None, help="the base ref (a PR's merge base)")
     ap.add_argument("--probe-identity", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--probe-copy", metavar="DIR", default=None,
+                    help="write the migrated backlog and its record under DIR, outside the repository (Task 5)")
     a = ap.parse_args(argv)
     if a.self_test:
         return _self_test()
@@ -1061,6 +1112,8 @@ def main(argv: list[str] | None = None) -> int:
 def _command(a, ap) -> int:
     if a.probe_identity:
         return probe_identity()
+    if a.probe_copy is not None:
+        return probe_copy_main(a.probe_copy)
     if a.check:
         return check_main(a.base)
     if a.verify:
@@ -1076,6 +1129,98 @@ def _command(a, ap) -> int:
         return ask_main(a.write)
     ap.print_help()
     return 2
+
+
+def _unprobed() -> dict:
+    """A child's environment with `BACKLOG_STATUS_PROBE` removed, so the child reads the world its case built."""
+    return {k: v for k, v in os.environ.items() if k != "BACKLOG_STATUS_PROBE"}
+
+
+def _self_test_cases_t5(case) -> None:
+    """Task 5's cases (slice S2): the strict probe and `--probe-copy` (both deleted in Task 6). Each builds its own
+    world in a child, outside the repository."""
+    import tempfile
+    head = ["## Items", "", "| # | Item | Touches | Size | Bundle | Status |", "|---|---|---|---|---|---|"]
+
+    def ln(n, item, status):
+        return f"| {n} | {item} | x | S | — | {status} |"
+
+    def tree(t: pathlib.Path) -> pathlib.Path:
+        s = t / "scripts"
+        s.mkdir(parents=True)
+        (t / "docs").mkdir()
+        # Every top-level script: the page parser loads check-docs, and `migrate` loads goal-tree and its siblings.
+        for f in SCRIPTS.glob("*.py"):
+            (s / f.name).write_bytes(f.read_bytes())
+        return s
+
+    # 5.18
+    def _probe_default_only():
+        r7, r8 = ln(7, "🟡 **A**", "BUILT ✅ x"), ln(8, "🟡 **B**", "OPEN x")
+        child = (
+            "import sys, json; sys.path.insert(0, sys.argv[1]); import backlog_status as b\n"
+            "GB = b._load('gen-backlog-page')\n"
+            "H, r7, r8 = json.loads(sys.argv[2])\n"
+            "def rd(*rows):\n"
+            "    try:\n"
+            "        return [(r['num'], r['state'], r['closed'], r['pending']) for r in GB.parse(H + list(rows))]\n"
+            "    except GB.ShapeError as e:\n"
+            "        return 'ShapeError: ' + str(e)\n"
+            "out = [str(b.PROBE_DIR), str(GB.BACKLOG.resolve()),\n"
+            "       'EVERY_ROW' if b.PENDING is b.EVERY_ROW else sorted(b.PENDING), rd(r8), rd(r7)]\n"
+            "with b.bound_pending({7: b.row_pin(r7)}):\n"
+            "    out.append(rd(r7))\n"
+            "with b.bound_pending(b.EVERY_ROW):\n"
+            "    out.append(rd(r7))\n"
+            "print(json.dumps(out))\n")
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as dd:
+            T, D = pathlib.Path(td).resolve(), pathlib.Path(dd).resolve()
+            s = tree(T)
+            (D / "docs").mkdir()
+            (D / "docs/backlog.md").write_text("\n".join(head + [r7, r8]) + "\n", encoding="utf-8")
+            (D / PROBE_RECORD).write_text(json.dumps({"pending": {"8": row_pin(r8)}}), encoding="utf-8")
+            env = dict(_unprobed(), BACKLOG_STATUS_PROBE=str(D))
+
+            def run():
+                p = subprocess.run([sys.executable, "-c", child, str(s), json.dumps([head, r7, r8])], cwd=td,
+                                   env=env, capture_output=True, text=True, timeout=120)
+                return json.loads(p.stdout) if p.returncode == 0 else p.stderr[-300:]
+
+            first = run()
+            (s / "backlog-status-migration.json").write_text(json.dumps({"pending": {"7": row_pin(r7)}}),
+                                                             encoding="utf-8")
+            second = run()
+        if isinstance(first, str) or isinstance(second, str):
+            return ("child failed", first, second)
+        return (first[0] == str(D), first[1] == str(D / "docs/backlog.md"), first[2], first[3],
+                isinstance(first[4], str) and "backlog #7" in first[4], first[5], first[6], second[2])
+
+    case("the probe replaces only the no-record default, and an explicit binding wins", _probe_default_only,
+         (True, True, [8], [[8, None, False, True]], True, [[7, None, True, True]], [[7, None, True, True]], [7]))
+
+    # 5.19
+    def _probe_copy_outside():
+        clean, held = ln(2, "🟡 **A**", "OPEN x"), ln(5, "🟡 **B**", "BUILT x")
+        text = "\n".join(head + [clean, held]) + "\n"
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as dd:
+            T, D = pathlib.Path(td).resolve(), pathlib.Path(dd).resolve()
+            s = tree(T)
+            (T / "docs/backlog.md").write_text(text, encoding="utf-8")
+            cmd = [sys.executable, str(s / "backlog_status.py"), "--probe-copy"]
+            p1 = subprocess.run(cmd + [str(D)], cwd=td, env=_unprobed(), capture_output=True, text=True,
+                                timeout=120)
+            copied = (D / "docs/backlog.md").read_text(encoding="utf-8").split("\n")
+            pins = json.loads((D / PROBE_RECORD).read_text(encoding="utf-8"))["pending"]
+            inside = T / "inside"
+            p2 = subprocess.run(cmd + [str(inside)], cwd=td, env=_unprobed(), capture_output=True, text=True,
+                                timeout=120)
+            return (p1.returncode, copied[4].split("|")[6].strip(), copied[5] == held, pins == {"5": row_pin(held)},
+                    (T / "docs/backlog.md").read_text(encoding="utf-8") == text,
+                    (s / "backlog-status-migration.json").exists(),
+                    p2.returncode != 0 and str(inside) in p2.stdout, inside.exists())
+
+    case("the probe copy is written outside the repository and nowhere else", _probe_copy_outside,
+         (0, "open OPEN x", True, True, True, False, True, False))
 
 
 def _self_test_cases_s2(case) -> None:
@@ -1388,11 +1533,11 @@ def _self_test_cases_s2(case) -> None:
     def _ask_lists_pending():
         l2, l5, l9 = ln(2, "🟡 **T**", "BUILT"), ln(5, "🟡 **T**", "✅ FIXED"), ln(9, "🟡 **T**", "open ✅ landed")
         r = rec({"2": pin(l2), "5": pin(l5)})
-        entries, pins = ask_entries(tx(l2, l5, l9), r, GT.needs_owner)
-        text = ask_text(entries, counts(classify_rows(tx(l2, l5, l9)), GT.needs_owner), "abc1234")
+        entries, pins = ask_entries(tx(l2, l5, l9), r, GT.legacy_needs_owner)
+        text = ask_text(entries, counts(classify_rows(tx(l2, l5, l9)), GT.legacy_needs_owner), "abc1234")
         lines = text.split("\n")
         at = next(i for i, l in enumerate(lines) if l.startswith("### pending, no reason now"))
-        e = err(lambda: ask_entries(tx(l2, l5.replace("FIXED", "FIXED!"), l9), r, GT.needs_owner))
+        e = err(lambda: ask_entries(tx(l2, l5.replace("FIXED", "FIXED!"), l9), r, GT.legacy_needs_owner))
         # check-fixture-variation: a STUB predicate true for row 5 only, and a record pending row 5 alone.
         stub, _ = ask_entries(tx(l2, l5, l9), rec({"5": pin(l5)}), lambda row: row["num"] == 5)
         return ([(x["num"], x["reasons"]) for x in entries], pins == r["pending"],
@@ -1405,7 +1550,8 @@ def _self_test_cases_s2(case) -> None:
     # 3.22
     case("the CLI and the page parser share one module object",
          lambda: [l for l in subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--probe-identity"],
-                                            capture_output=True, text=True, timeout=120).stdout.split("\n")
+                                            capture_output=True, text=True, timeout=120,
+                                            env=_unprobed()).stdout.split("\n")
                   if l.startswith("same module")],
          ["same module: yes", "same module: yes"])
 
@@ -1442,7 +1588,7 @@ def _self_test_cases_s2(case) -> None:
                       pathlib.Path(d) / "scripts" / "backlog-status-migration.json"):
                 f.write_text(decoy, encoding="utf-8")
             outs = [subprocess.run([sys.executable, "-c", probe, str(s)], cwd=d, capture_output=True, text=True,
-                                   timeout=120).stdout.split("\n") for s in (ts, t2s)]
+                                   timeout=120, env=_unprobed()).stdout.split("\n") for s in (ts, t2s)]
             want = str((ts / "backlog-status-migration.json").resolve())
             return (outs[0][0] == want, outs[0][1], outs[1][1:3], status() == before)
 
@@ -1542,7 +1688,7 @@ def _self_test_cases_s2(case) -> None:
             (s / "backlog-status-migration.json").write_text(json.dumps(r), encoding="utf-8")
             for f in ("x.py", "fixtures/y.txt", "__pycache__/z.pyc", "vendor/v.js"):
                 (s / f).write_text(L + "\n", encoding="utf-8")
-            env = {k: v for k, v in os.environ.items() if k != "BACKLOG_STATUS_PROBE"}
+            env = _unprobed()
             p = subprocess.run([sys.executable, str(s / "backlog_status.py"), "--check"], cwd=td, env=env,
                                capture_output=True, text=True, timeout=120)
             out = p.stdout + p.stderr
@@ -1619,7 +1765,8 @@ def _self_test_body() -> int:
             text += ["", "## Found during testing", "", "| # | Item | Status |", "|---|---|---|"]
             text += [f"| {n} | {item} | {status} |" for n, item, status in found]
         unread: list[str] = []
-        rows = GB.parse(text, unread)
+        with bound_pending(EVERY_ROW):     # the classifier's world: legacy rows, read by today's rule (Task 5)
+            rows = GB.parse(text, unread)
         if unread:
             raise AssertionError(f"the fixture left lines unread: {unread}")
         return rows
@@ -1704,7 +1851,7 @@ def _self_test_body() -> int:
     GT = _load("goal-tree")
 
     def _one(item: str, status: str, needs_owner=None) -> list[str]:
-        return reasons(_rows([(7, item, status)])[0], needs_owner or GT.needs_owner)
+        return reasons(_rows([(7, item, status)])[0], needs_owner or GT.legacy_needs_owner)
 
     case("an unmapped first word is the owner's", lambda: _one("🟡 **T**", "BUILT 12-01"), ["unmapped"])
 
@@ -1747,7 +1894,7 @@ def _self_test_body() -> int:
                         (14, "🟡 **D**", "open x")])
 
     case("a clean row is not on the list",
-         lambda: (owner_list(clean_rows, GT.needs_owner), counts(clean_rows, GT.needs_owner)["clean"]),
+         lambda: (owner_list(clean_rows, GT.legacy_needs_owner), counts(clean_rows, GT.legacy_needs_owner)["clean"]),
          ([], {"open": 2, "parked": 1, "needs-you": 0, "done": 1}))
 
     # One row per reason: 1.10's, 1.11's, 1.12's, 1.13's and 1.15's, with a STUB predicate true for row 4 only.
@@ -1769,13 +1916,13 @@ def _self_test_body() -> int:
                     (5, "🟡 **T**", "OPEN ✅"), (40, "🟡 **T**", "BUILT"), (1, "🟡 **T**", "OPEN ✅"),
                     # stacked reasons (unmapped, then the item tick): grouped by the FIRST
                     (15, "✅ **T**", "BUILT")]),
-             GT.needs_owner)],
+             GT.legacy_needs_owner)],
          [15, 20, 30, 40, 1, 5, 10])
 
     def _adds_up():
         c = counts(reason_rows + clean_rows, only_4)
         # 1.14's row: three stacked reasons, counted ONCE, under the first.
-        stacked = counts(_rows([(6, "✅ **T**", "BUILT — NEEDS-OWNER pick")]), GT.needs_owner)["owner"]
+        stacked = counts(_rows([(6, "✅ **T**", "BUILT — NEEDS-OWNER pick")]), GT.legacy_needs_owner)["owner"]
         return (c["rows"], sum(c["clean"].values()) + sum(c["owner"].values()),
                 stacked == {"unmapped": 1, "contradicted-by-tick": 0, "done-word-reads-open": 0,
                             "needs-you-candidate": 0, "item-tick-without-severity": 0})
@@ -1800,7 +1947,7 @@ def _self_test_body() -> int:
                  "needs_item": False, "proposed_item": None, "status_head": "OPEN"}
         for entries, c, commit in ((three, counts(reason_rows, only_4), "abc1234"),
                                    (owner_list(reason_rows, only_4)[1:] + [empty],
-                                    counts(reason_rows + clean_rows, GT.needs_owner), "def5678")):
+                                    counts(reason_rows + clean_rows, GT.legacy_needs_owner), "def5678")):
             text = ask_text(entries, c, commit)
             lines = text.split("\n")
             listed = sorted(int(m.group(1)) for m in (re.match(r"\| backlog #(\d+) \|", l) for l in lines) if m)
@@ -1819,7 +1966,7 @@ def _self_test_body() -> int:
     def _cells_hold():
         rows = _rows([(8, "🟡 **T**", "BUILT `x` ¦ y")])
         rows[0]["status"] = "BUILT `x` | y"          # a pipe no markdown table could carry, set after the parse
-        text = ask_text(owner_list(rows, GT.needs_owner), counts(rows, GT.needs_owner), "abc1234")
+        text = ask_text(owner_list(rows, GT.legacy_needs_owner), counts(rows, GT.legacy_needs_owner), "abc1234")
         table = [l for l in text.split("\n") if l.startswith("|")]
         return sorted({l.count("|") for l in table}), "`" in "".join(table[2:])
 
@@ -1867,7 +2014,7 @@ def _self_test_body() -> int:
     def _cut_to_80():
         long = "BUILT " + "y" * 194
         rows = _rows([(9, "🟡 **T**", long), (10, "🟡 **T**", "BUILT short")])
-        text = ask_text(owner_list(rows, GT.needs_owner), counts(rows, GT.needs_owner), "abc1234")
+        text = ask_text(owner_list(rows, GT.legacy_needs_owner), counts(rows, GT.legacy_needs_owner), "abc1234")
         cells = {n: next(l for l in text.split("\n") if l.startswith(f"| backlog #{n} |")).split("|")[2].strip()
                  for n in (9, 10)}
         return len(long), cells[9] == long[:80], cells[10]
@@ -2056,8 +2203,8 @@ def _self_test_body() -> int:
 
     def _item_whichever():
         rows = _rows([(21, "✅ **T**", "OPEN"), (22, "✅ **T**", "✅ DONE")])
-        es = owner_list(rows, GT.needs_owner)
-        text = ask_text(es, counts(rows, GT.needs_owner), "abc1234")
+        es = owner_list(rows, GT.legacy_needs_owner)
+        text = ask_text(es, counts(rows, GT.legacy_needs_owner), "abc1234")
         lines = text.split("\n")
         return ([(e["num"], e["reasons"][0], e["needs_item"], e["proposed_item"]) for e in es],
                 [("item required" in next(l for l in lines if l.startswith(f"| backlog #{n} |"))) for n in (21, 22)],
@@ -2089,10 +2236,11 @@ def _self_test_body() -> int:
          (True, 1, True, False, True))
 
     _self_test_cases_s2(case)
+    _self_test_cases_t5(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 63:
-        print(f"  [DRIFT] the docstring declares 63 cases; the suite ran {ok + fail}")
+    if ok + fail != 65:
+        print(f"  [DRIFT] the docstring declares 65 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

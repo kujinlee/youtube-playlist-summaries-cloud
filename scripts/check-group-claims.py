@@ -402,11 +402,12 @@ def _self_test_body() -> int:
     # ── the row reader: the ONE parser, over two tables of different widths (backlog #471 Task 4) ──
     # ⚠ A FIXTURE IS A TABLE, header and delimiter included: `gen-backlog-page.parse` reads rows only under a
     # declared `| # |` header, as it reads `docs/backlog.md`.
+    # ⟳ backlog #471 Task 5: a fixture row leads its Status cell with its status word, as a migrated row does.
     H6 = "| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
     H3 = "| # | Item | Status |\n|---|---|---|\n"
-    SIX = H6 + "| 5 | item | touches | S | (tag) | **OPEN** |"
-    SIX_DONE = H6 + "| 6 | item | touches | S | (tag) | ✅ **DONE** |"
-    THREE = H3 + "| 7 | item | ✅ done |"
+    SIX = H6 + "| 5 | item | touches | S | (tag) | open **OPEN** |"
+    SIX_DONE = H6 + "| 6 | item | touches | S | (tag) | done ✅ **DONE** |"
+    THREE = H3 + "| 7 | item | done ✅ done |"
     case("a six-column open row is read as open",
          lambda: load_rows(SIX), ({5}, {5}))
     case("a six-column closed row is read as closed",
@@ -417,15 +418,20 @@ def _self_test_body() -> int:
     # mark BEFORE its ✅, so `parse` closes it on the ✅ leading its ITEM cell; and the cell holds an escaped pipe,
     # so the retired reader's raw `line.split("|")[-2]` saw only the text after that pipe, found no ✅, and read
     # the row open. (All eight hold an escaped pipe in their Status cell; measured at 35f00dcc0.)
-    case("a row closed by its item tick alone is closed",
-         lambda: load_rows(H6 + "| 354 | ✅ (was 🟡) **T** | f | S | (tag) | 🟠 **OPEN — filed.** "
-                           "✅ **FIXED** — `a \\| b` |"), ({354}, set()))
+    # ⟳ backlog #471 Task 5: the item-tick reading is today's rule, so this row is PENDING — bound by its own pin (the
+    # suite runs isolated, and the real record's pin for 354 is another line's); every other fixture row is worded.
+    _r354 = "| 354 | ✅ (was 🟡) **T** | f | S | (tag) | 🟠 **OPEN — filed.** ✅ **FIXED** — `a \\| b` |"
+
+    def _ticked_354():
+        with _gen_rows()._BS.bound_pending({354: _gen_rows()._BS.row_pin(_r354)}):
+            return load_rows(H6 + _r354)
+    case("a row closed by its item tick alone is closed", _ticked_354, ({354}, set()))
 
     # A pipe inside code in a six-column Item cell, and a row of the three-column table, in one file; read at
     # two group sizes, so a reader that lost either row fails the two-member group and the three-member one.
-    PIPE = "| 21 | 🟠 **Has a `a \\| b` pipe** | files | S | (tag) | **OPEN** |\n"
-    TWO_TABLES = (H6 + PIPE + "| 23 | 🟡 **Plain** | files | S | (tag) | **OPEN** |\n\n"
-                  + H3 + "| 22 | 🟢 **Narrow** | **OPEN** |")
+    PIPE = "| 21 | 🟠 **Has a `a \\| b` pipe** | files | S | (tag) | open **OPEN** |\n"
+    TWO_TABLES = (H6 + PIPE + "| 23 | 🟡 **Plain** | files | S | (tag) | open **OPEN** |\n\n"
+                  + H3 + "| 22 | 🟢 **Narrow** | open **OPEN** |")
 
     def _two_sizes():
         all_n, open_n = load_rows(TWO_TABLES)

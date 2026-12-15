@@ -912,7 +912,7 @@ expected-because: standard for a hosted multi-tenant service.
     check("a decorated or non-integer row number is a gate FAILURE naming the line, for every shape",
           [(len(b), f"| {n} |" in " ".join(b)) for n, (_a, b) in zip(_decorated, _undecor)],
           [(1, True)] * len(_decorated))
-    _real = BACKLOG.read_text().split("\n")
+    _real = tags().BACKLOG.read_text().split("\n")   # backlog #471 Task 5: the file the backlog page reads
     _at = next(i for i, l in enumerate(_real) if l.startswith("| 381 |"))
     _inside = backlog_areas("\n".join(_real[:_at + 1] + ["| ⭐999 | 🟡 **Probe** | f | S | (not-claimed) | open |"]
                                        + _real[_at + 1:]))

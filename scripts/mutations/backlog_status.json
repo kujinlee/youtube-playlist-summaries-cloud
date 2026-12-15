@@ -675,10 +675,32 @@
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "        return EVERY_ROW\n",
-    "        return {}\n"
+    "    return EVERY_ROW\n\n",
+    "    return {}\n\n"
    ]
   ],
   "expect": "the record is found from the script, not the current directory"
+ },
+ {
+  "name": "backlog #471 T5: the probe's pins override an explicit binding",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    PENDING = pins if pins is EVERY_ROW else {int(k): v for k, v in pins.items()}",
+    "    PENDING = _initial_pending() if PROBE_DIR is not None else (pins if pins is EVERY_ROW else {int(k): v for k, v in pins.items()})"
+   ]
+  ],
+  "expect": "the probe replaces only the no-record default, and an explicit binding wins"
+ },
+ {
+  "name": "backlog #471 T5: --probe-copy writes its record to RECORD_PATH instead of DIR",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    (d / PROBE_RECORD).write_text(json.dumps(rec, indent=2",
+    "    RECORD_PATH.write_text(json.dumps(rec, indent=2"
+   ]
+  ],
+  "expect": "the probe copy is written outside the repository and nowhere else"
  }
 ]

@@ -1111,5 +1111,27 @@
    ]
   ],
   "expect": "⛔ backlog #886: an ask on the features page never reaches the composer — its fragment names gen-features-page.py as its generator — while the same fragment without the mark is recomposed as before"
+ },
+ {
+  "name": "backlog #471 T5: a needs-you row is counted closed in the band",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        \"closed\": r[\"closed\"],\n",
+    "        \"closed\": r[\"closed\"] or r.get(\"state\") == \"needs-you\",\n"
+   ]
+  ],
+  "expect": "a feature's open gaps are the rows that are not done"
+ },
+ {
+  "name": "backlog #471 T5: the open-gap count reads `state != done`, so a pending row that reads closed counts open",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        \"closed\": r[\"closed\"],\n        **({",
+    "        \"closed\": r.get(\"state\") == \"done\",\n        **({"
+   ]
+  ],
+  "expect": "a feature's open gaps are the rows that are not done"
  }
 ]
