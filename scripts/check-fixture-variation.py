@@ -311,6 +311,12 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-12-15, backlog #471 S1: the status facet's classifier, pinned in the commit that creates it. DERIVED by
+    # running `analyse()` on the delivered source: 7 keys, none exempt (the first draft passed ONE value to four of
+    # them; the suite now varies each).
+    "backlog_status.py": ("classify.cell", "first_word.cell", "reasons.needs_owner", "reasons.row",
+                          "value_statement_files.directory", "value_statement_files.skip",
+                          "value_statement_files.suite_names"),
     # 2026-12-13, backlog #814: the explainer inventory check, pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source: 13 keys; the four `evaluate` and two `main` keys are EXEMPT below, by helper.
     "check-explainer-inventory.py": ("evaluate.fragments", "evaluate.inventory", "evaluate.nodes", "evaluate.pages",

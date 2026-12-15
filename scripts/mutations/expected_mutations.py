@@ -3124,4 +3124,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 42 -> 44 in the round-3 fold (R3-CL-H1): the DNS-prefetch-off meta first in <head>, and the same header on the
     # page response — each killed by a case seen red first.
     "scripts/transcript_browser.py": 44,
+    # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
+    # reasons and the one-statement walker — each killed by its named case.
+    "scripts/backlog_status.py": 8,
 }

@@ -899,6 +899,10 @@ jobs:
       - name: check-group-claims self-test
         run: python3 scripts/check-group-claims.py --self-test
 
+      # backlog #471: the backlog status facet's four values, held in one place, and the one-time classifier.
+      - name: backlog_status self-test
+        run: python3 scripts/backlog_status.py --self-test
+
       - name: Producer enumeration matches the defining expression
         run: python3 scripts/check-producer-enumeration.py
 

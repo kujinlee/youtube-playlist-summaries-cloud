@@ -1,0 +1,90 @@
+[
+ {
+  "name": "the vocabulary gains a fifth value",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\")",
+    "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\", \"blocked\")"
+   ]
+  ],
+  "expect": "the four values are these four, in this order"
+ },
+ {
+  "name": "the word map sends a word straight to needs-you",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    \"OPEN\": \"open\", \"FILED\": \"open\",",
+    "    \"WAIT\": \"needs-you\", \"OPEN\": \"open\", \"FILED\": \"open\","
+   ]
+  ],
+  "expect": "every mapped word maps to one of the four"
+ },
+ {
+  "name": "a leading was or filed parenthetical is no longer skipped",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if ch == \"(\" and _SKIP.match(cell, i):",
+    "        if False:"
+   ]
+  ],
+  "expect": "a leading was or filed parenthetical is skipped"
+ },
+ {
+  "name": "the skip stops at the first closing parenthesis, not the matching one",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "                    if d == 0:",
+    "                    if True:"
+   ]
+  ],
+  "expect": "the skip stops at the matching parenthesis"
+ },
+ {
+  "name": "an item-cell tick no longer contradicts an open word",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "and (\"✅\" in status or row[\"sev\"] == \"done\"):",
+    "and (\"✅\" in status):"
+   ]
+  ],
+  "expect": "an open word beside a tick is the owner's"
+ },
+ {
+  "name": "any owner marker makes a candidate, answered or not",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if needs_owner(row):",
+    "    if \"NEEDS-OWNER\" in row[\"status\"]:"
+   ]
+  ],
+  "expect": "only an unanswered owner marker makes a candidate"
+ },
+ {
+  "name": "an unmapped first word reads as open",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    return WORD_MAP.get(first_word(cell).upper())",
+    "    return WORD_MAP.get(first_word(cell).upper(), \"open\")"
+   ]
+  ],
+  "expect": "an unmapped first word is the owner's"
+ },
+ {
+  "name": "the walker reads self-test bodies too",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "ast.AsyncFunctionDef)) and node.name in suite_names:",
+    "ast.AsyncFunctionDef)) and False:"
+   ]
+  ],
+  "expect": "no other script states the four values"
+ }
+]
