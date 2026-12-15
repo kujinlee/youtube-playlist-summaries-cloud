@@ -19,6 +19,10 @@ REDESIGN, candidate P). Rounds 2 and 3 each carried findings caused by the fold 
 round-3 findings are disposed of in *Phase 6: the round-3 findings* below. ONE review round reads this fold, and a
 finding it carries in this component caused by the redesign triggers the pre-fixed retreat (*Phase 6: the stop
 condition and the retreat*).
+⟳ **Round 4 FOLDED 2026-12-15** (Codex: 1 High, 2 Medium, 1 Low; `docs/reviews/codex/plan-967-titles-r4-codex.md`).
+It carried findings in the pass's bound caused by the redesign; the owner's ask on keeping the redesign
+(`docs/asks/`) stands, and these are its fixes. All four are in `read_pass`, `end_pass`'s stated bound and
+`pass_note`, in Task 4: *Round 4: the findings* below.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
 > task, per fold and per review round. Steps use checkbox (`- [ ]`) syntax. Read backlog #967 whole before
@@ -68,9 +72,9 @@ script imported `load` and `sections` from the worktree's `scripts/transcript_br
 | ONE `claude -p --model haiku` call with the slim argv of `title_argv` (below), on a 2,552-character SYNTHETIC prompt | 2.9 s; 2,297 cache-write + 2,111 cache-read + 2 input + 106 output tokens; reported cost $0.00053; the alias resolved to `claude-haiku-5-5`; the reply was the JSON object asked for | one call from an empty directory, `--output-format json`, its `usage` read |
 | The same call with NO slimming flags | 6.1 s; 35,149 cache-write tokens; $0.00713 — 13 times the cost | one call |
 | The current suite | 48 of 48 cases, 2.1 s; mutation pin 44 | `python3 scripts/transcript_browser.py --self-test`; `expected_mutations.py` |
-| The code blocks of Tasks 1 to 5, as folded at Phase 6 | assembled into a scratch copy of the whole repository and run: **114 of 114** cases (48 existing + 66 new), rc 0, 27.6 s idle (round 2: 109 cases, 15.6 s). The time is the pass-child cases (P1–P12), which start real processes; P12 alone, 40 kills of a forking group, is about 7 s. That includes the routes (4.11 to 4.14, 4.18), `main` (4.15, 4.19) and the jsdom cases (5.8) | run 2026-12-15 against the scratch copy, not in the repository. The plan's own blocks were then re-assembled, by their first lines, into the unedited script, task by task: Tasks 1 to 4 alone gave 58/58, 65/65, 79/79 and 105/105, rc 0 each, and all five gave, byte for byte, the file the mutations ran on. `build`, `refresh_response` and `main` are now whole blocks in Task 4, so no edit was transcribed by hand |
-| The same 114 cases UNDER LOAD | 6 suites at once, twice: **12 of 12** runs 114/114, rc 0, about 47 s a round (the 113-case form before P12 was also 12 of 12) | `load.py 6` in the scratch directory, on 12 cores; every Task 2–4 wait is for an EVENT (EOF, the report, a marker file a fake wrote, `ps` by group id) with a far cap, none for a duration |
-| The plan's mutations | **62**, each applied alone to the scratch copy at the Phase-6 fold: all 62 turned their named case red. Two (T3n, T4a: no save, or a `last` the loader refuses) first CRASHED the suite before its summary line, in cases 4.5 and P10, which indexed or read a cache file that was not there; both cases now read it defensively, and on the re-run all 62 printed their summary line, red. This is the 60 new mutations plus the 2 re-bound ones | run 2026-12-15, 4 suites at once; NOT run through `check-plan-code.py --mutate` (its harness), which CI runs |
+| The code blocks of Tasks 1 to 5, as folded at round 4 | assembled into a scratch copy of the whole repository and run: **117 of 117** cases (48 existing + 69 new), rc 0, 28.9 s idle (Phase 6: 114 cases, 27.6 s; round 2: 109 cases, 15.6 s). The time is the pass-child cases (P1–P15), which start real processes; P12 alone, 40 kills of a forking group, is about 7 s. That includes the routes (4.11 to 4.14, 4.18), `main` (4.15, 4.19) and the jsdom cases (5.8) | run 2026-12-15 against the scratch copy, not in the repository. The plan's own blocks were then re-assembled, by their first lines, into the unedited script, task by task: Tasks 1 to 4 alone gave 58/58, 65/65, 79/79 and 108/108, rc 0 each, and all five gave, byte for byte, the file the mutations ran on (`cmp`, after the last edit of this file). `build`, `refresh_response` and `main` are now whole blocks in Task 4, so no edit was transcribed by hand |
+| The same 117 cases UNDER LOAD | 6 suites at once, twice: **12 of 12** runs 117/117, rc 0, 47.5 and 47.6 s a round (r4 fold; the Phase-6 114-case form was also 12 of 12, about 47 s) | `load.py 6` in the scratch directory, on 12 cores; every Task 2–4 wait is for an EVENT (EOF, the report, a marker file a fake wrote, `ps` by group id) with a far cap, none for a duration |
+| The plan's mutations | **66** at the r4 fold (62 at Phase 6, plus T4z to T4ac), each applied alone to the scratch copy of the r4 code: all 66 resolved their anchor exactly once and turned their named case red, 4 at a time. ⚠ T4q ("`end_pass` kills the group ONCE") SURVIVED once, in an earlier batch of 9 run 4 at a time: P12 catches a single kill's miss by chance (40 trials, a few per cent missed each), so under load it can pass. It was red on both re-runs, alone and in the full run; it is not an r4 change (P12 and `end_pass` are untouched) and is a known weak kill. At Phase 6: 62, all red. Two (T3n, T4a: no save, or a `last` the loader refuses) first CRASHED the suite before its summary line, in cases 4.5 and P10, which indexed or read a cache file that was not there; both cases now read it defensively, and on the re-run all 62 printed their summary line, red. This is the 64 new mutations plus the 2 re-bound ones | run 2026-12-15, 4 suites at once; NOT run through `check-plan-code.py --mutate` (its harness), which CI runs |
 | `check-fixture-variation.py` on the scratch copy | `fixture variation OK`, rc 0, 53 keys examined in this script, after `call_model.model` was varied (case 2.1) and 9 EXEMPT entries were written (Task 6 Step 4); round 1's 10 became 9 at the round-2 fold (two dead, one new) | run 2026-12-15, at rounds 1 and 2. ⚠ NOT re-run at the Phase-6 fold: the new functions' defaults (`pass_main`, `start_pass`, `run_pass`, `title_rounds`) may need entries — Task 6 Step 4 runs it and records what it asks for |
 | Calls running 6 at a time | NOT MEASURED | one call at a time was run |
 | The kill of a pass's group | one `killpg` left a live member in about 9% of trials against a group that is forking (26 of 300, the Phase 6 review; 2 of 20 in this fold's probe); killing REPEATEDLY until the group reads empty left none (0 of 1,100, the review; 0 of 20 here; case P12, 40 of 40) | Darwin only; Linux NOT measured |
@@ -141,7 +145,10 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
    - **A pass is ONE child process,** `transcript_browser.py --title-pass`, started by `start_pass` in a NEW
      process group that it leads. It refuses to run otherwise (case 4.19).
    - **The parent reads the child's one-line JSON report for at most `TITLE_PASS_LIMIT` = `TITLE_DEADLINE +
-     TITLE_CALL_TIMEOUT + KILL_DRAIN` = 140 s** (`read_pass`: `select` + `os.read` until EOF or the limit). Then,
+     TITLE_CALL_TIMEOUT + KILL_DRAIN` = 140 s** (`read_pass`: `select` + `os.read` until EOF or the limit, and at
+     most `REPORT_MAX` = 1 MiB — past it the read stops and the pass is broken, case P14; r4 M1). ⟳ r4 (H1): at EOF
+     the child is given `REPORT_GRACE` = 2 s to EXIT, polled with `waitid(WNOWAIT)`, which does not reap it; only a
+     child still alive after the grace is killed (case P13). Then,
      WHATEVER happened, `end_pass` kills the child's group, REPEATEDLY until `killpg` reads empty (`ESRCH`, or
      `EPERM`, which macOS returns when only zombies are left), bounded by `KILL_DRAIN`, and only THEN reaps the
      child: while it is unreaped its pid cannot be reused, so the group id still names this pass. A pass cannot be
@@ -152,8 +159,12 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
      (case 3.19).
    - **A call past its own timeout** is killed by `call_model` (`p.kill()`, then a `KILL_DRAIN` reap). Anything
      that call started stays in the pass's group and dies with it (cases 2.3, P6, P8).
-   - **ENFORCED:** a [Refresh]'s pass ends by 140 s plus `end_pass`'s `KILL_DRAIN`; the build then runs as it does
-     today. A report `{"limit": true}` is said on the page (`pass_note`, case P7).
+   - **ENFORCED:** ⟳ r4 (M2) — round 0 to Phase 6 said "140 s plus `end_pass`'s `KILL_DRAIN`", which the code did
+     not enforce: `end_pass` spends up to one `KILL_DRAIN` killing and ANOTHER reaping. What `read_pass` enforces,
+     end to end, is `TITLE_PASS_BOUND` = `TITLE_PASS_LIMIT + REPORT_GRACE + 2 * KILL_DRAIN` = 140 + 2 + 10 =
+     **152 s**; the build then runs as it does today. A report `{"limit": true}` is said on the page (`pass_note`,
+     case P7). A child still unreaped after the second `KILL_DRAIN` is the one case that bound does not end: see
+     *Phase 6: bounds* 7.
    [Refresh] runs ONE pass. ESTIMATED: 60 calls, 6 at a time, 2.9 s each, about 30 s.
 6. **Order within the bound:** the owner's own sections first (`owner`, `mid-turn`), then `scheduled`, then
    `event` and `compaction`; newest first inside each. With 60 a pass the owner sees their own recent sections
@@ -199,7 +210,9 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
      in a `finally` (cases 4.10, P1). So an ended pass keeps everything but the last 4 titles and the calls still
      in flight (Claude L5). A save that RAISES ends the child with a nonzero exit, and the page says the pass FAILED
      (case P9; r3 L5).
-   - ⟳ Phase 6: **a page load writes NOTHING.** Round 2 made every build stamp `seen` and save; that is
+   - ⟳ Phase 6: **a page load never writes the TITLE CACHE.** ⟳ r4 (L1): it still writes the rendered page when it
+     must build one (`write_private`), as it does today; round 3's "writes NOTHING" was broader than the code.
+     Round 2 made every build stamp `seen` and save; that is
      withdrawn with `seen` (Decision 10). Only the pass child writes the cache. Case P10 holds a GET's build to the
      cache file's bytes and mtime unchanged.
 8. **Four states, each visible, none blank.** `titled`: the model's title and gist. `plain`: no reply and a
@@ -225,7 +238,7 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
       starts no call (case P3); a [Refresh] answers it 409, as a build in flight (case 4.18). The lock dies with
       the process, so an ended pass never leaves it held (case P5). With one writer there is no merge, no wait and
       no `bool` from `save_titles`.
-    - **`build` only reads** (`load_titles`), so a page load writes nothing (case P10).
+    - **`build` only reads the cache** (`load_titles`), so a page load never writes the title cache (case P10).
     - **Retention by `last`, not `seen`.** An entry records `last`: the newest START time of a section in the
       pass's window that carries the key, written by the child as UTC (`_utc`, `isoformat`). `load_titles` parses
       it with `datetime.fromisoformat` and REFUSES a `last` that does not parse or is not at UTC offset 0 (`_last`;
@@ -272,9 +285,9 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
 - **Every mutation named in a task is seen RED by hand first** against the case it names, then added to
   `scripts/mutations/transcript_browser.json`. Local runs are PARTIAL: `python3 scripts/check-plan-code.py
   --mutate . --only scripts/transcript_browser.py`.
-- **The suite's run time, MEASURED at the fold:** 114 cases take about 27 s idle (Phase-6 fold), and about 47 s
+- **The suite's run time, MEASURED at the fold:** 117 cases take about 29 s idle (r4 fold; 114 took 27.6 s at Phase 6), and about 47 s
   a round with 6 suites at once, against 2.1 s today; round 2's 109 took 15.6 s. The time goes to the cases that
-  start real processes: the kill case 2.3, the pass-child cases P1 to P12 (P12's 40 kills alone about 7 s), and
+  start real processes: the kill case 2.3, the pass-child cases P1 to P15 (P12's 40 kills alone about 7 s), and
   the routes and `main` cases 4.11 to 4.19, which run real builds. ⟳ r1 (Codex 10, Claude L6): the round-0 line said "at most ~3 s",
   which was not measured and is withdrawn. Every mutation re-runs the whole suite, so Task 6 Step 4 records the
   sweep's cost in `scripts/sweep-costs.json`, and `check-sweep-growth.py` judges it on the PR.
@@ -286,8 +299,9 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
     `        info = build(days, report=report)\n        STATE["error"] = None`.
   - Both were seen red at the fold. Run `python3 scripts/check-plan-code.py --anchors` after every task.
 - **The docstring's case count** (`--self-test  # 48 cases`) is set to the total the suite prints, in each task.
-- **Pins are arithmetic:** 44 today; the tasks add 7, 8, 11, 25 and 9, so the pin reaches **104**. All 60 new
-  mutations and the 2 re-bound ones were seen red at the Phase-6 fold, each against a scratch copy (measurement
+- **Pins are arithmetic:** 44 today; the tasks add 7, 8, 11, 29 and 9, so the pin reaches **108** (⟳ r4: Task 4
+  adds T4z to T4ac; it was 104). All 64 new
+  mutations and the 2 re-bound ones were seen red at the round-4 fold, each against a scratch copy (measurement
   table). The shared ledgers (`docs/backlog.md`, `expected_mutations.py`,
   `scripts/sweep-growth.jsonl`) are the coordinator's at landing.
 
@@ -322,7 +336,7 @@ Seven inputs the row implies and its FAILS IF does not name. Each has a case in 
 6. **A title cache that is corrupt, of another shape, or written by a later version.** Expected: said in the
    header, titles made again within the bound, the file replaced whole (4.5). A `last` that is not a UTC time is
    refused, and the prune compares times (P11). There is ONE writer: a second pass reports `busy` and starts
-   nothing (P3, 4.18); a page load writes nothing (P10); a save that fails is a failed pass, said (P9).
+   nothing (P3, 4.18); a page load never writes the title cache (P10); a save that fails is a failed pass, said (P9).
 7. **Titling switched off, or never switched on** (another install). Expected: no call anywhere, the cached
    titles shown, no section marked pending. The header names the switch FILE, and no "Refresh titles" is offered
    (4.4, 4.15, 5.9). The switch takes effect at the next build, with no restart (4.4).
@@ -1024,6 +1038,8 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
   - `TITLES_SWITCH = "titles.on"`, `titles_switch(path)`, `titles_on(path) -> bool`, `titles_how(path) -> str`
     (the sentence that says how to turn titling on) and `TITLE_SAVE_EVERY = 5`. `path` is the page or its title
     cache: they share one directory.
+  - ⟳ r4: `REPORT_GRACE = 2` (H1), `REPORT_MAX = 1 << 20` (M1) and `TITLE_PASS_BOUND = TITLE_PASS_LIMIT +
+    REPORT_GRACE + 2 * KILL_DRAIN` = 152 s (M2), the bound `read_pass` enforces end to end.
   - `titles_path(out) -> pathlib.Path`, `_last(raw) -> datetime` (refuses a time that does not parse or is not
     UTC) and `load_titles(path) -> tuple[dict, str]`.
   - `save_titles(path, cache, secs, at) -> None`. It RAISES on failure. It stamps `last` on the keys `secs`
@@ -1036,8 +1052,11 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
     `calls`, `pending`, `stop`, `why`, `note`.
   - `start_pass(out, days, projects=None, *, binary=None, **knobs) -> Popen` (`start_new_session=True`, stdout a
     pipe), `end_pass(p)` (kill the group until `killpg` raises `ESRCH` or `EPERM`, within `KILL_DRAIN`; then
-    reap), `read_pass(p, limit=TITLE_PASS_LIMIT) -> dict` (`{"limit": True}` past the limit, `{"broken": rc}` on a
-    nonzero exit or no report), `run_pass(...)` = `read_pass(start_pass(...))`, `title_rounds(out, days, projects,
+    reap, within a second `KILL_DRAIN`; a child still unreaped is left, `returncode` None), `_exited(p, wait)`
+    (whether the child has exited, WITHOUT reaping it), `read_pass(p, limit=TITLE_PASS_LIMIT) -> dict`
+    (`{"limit": True}` past the limit; at EOF the child gets `REPORT_GRACE` to exit before `end_pass`;
+    `{"broken": rc}` on a nonzero exit, no report, or a child alive after the grace; `{"broken": rc, "big": True}`
+    past `REPORT_MAX` bytes; `{"broken": None}` unreaped), `run_pass(...)` = `read_pass(start_pass(...))`, `title_rounds(out, days, projects,
     rounds, **knobs) -> dict` and `pass_note(report) -> str`.
   - `build(days, out=None, projects=None, *, report=None) -> dict`, whose answer gains `"titles"`. It READS the
     cache and the report; it calls nothing.
@@ -1293,6 +1312,44 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
                   isinstance(r8, dict) and TITLE_FAIL_STOP <= r8["failed"] <= TITLE_FAIL_STOP + TITLE_WORKERS - 1,
                   isinstance(r8, dict) and r8["new"], left8 > 0, until(lambda: not members(a8.pid))),
                  ("failures", True, 0, True, True))
+            # r4: what the PARENT reads. A stand-in child (no `--title-pass`, no call) in its own group: it prints,
+            # closes its stdout, then lingers — exiting 0 after a moment, or never.
+
+            def child(prog: str) -> subprocess.Popen:
+                return subprocess.Popen([sys.executable, "-S", "-c", "import os, sys, time\n" + prog],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        start_new_session=True)
+
+            def linger(report: str, then: str) -> str:
+                return f"os.write(1, {report!r}.encode())\nos.close(1)\ntime.sleep(0.2)\n{then}\n"
+            ok13 = {"new": 1, "failed": 0, "calls": 1, "pending": 0, "stop": "", "why": {}, "note": ""}
+            got13 = [read_pass(child(linger(json.dumps(ok13) + "\n", "sys.exit(0)")), limit=30),
+                     read_pass(child(linger('{"busy": true}\n', "sys.exit(0)")), limit=30)]
+            hang13 = child(linger(json.dumps(ok13) + "\n", "time.sleep(600)"))
+            got13.append(read_pass(hang13, limit=30))
+            case("P13 read_pass (r4 H1): a pass that printed its report and closed stdout is given REPORT_GRACE to "
+                 "EXIT — its report, or `busy`, is read as sent; one still alive after the grace is killed, broken",
+                 (got13, until(lambda: not members(hang13.pid))),
+                 ([ok13, {"busy": True}, {"broken": -signal.SIGKILL}], True))
+            big14 = child(f"os.write(1, b'x' * {3 * REPORT_MAX})\ntime.sleep(600)\n")
+            r14 = read_pass(big14, limit=10)
+            case("P14 read_pass (r4 M1): a pass printing more than REPORT_MAX bytes is ended once the cap is passed "
+                 "— broken, said as too big — and leaves nothing",
+                 (r14, until(lambda: not members(big14.pid)), f"over {REPORT_MAX} bytes" in pass_note(r14)),
+                 ({"broken": -signal.SIGKILL, "big": True}, True, True))
+            stuck15 = child("os.write(1, b'{}')\n")
+
+            def never_reaped(timeout=None):
+                raise subprocess.TimeoutExpired("fixture", timeout)
+            stuck15.wait = never_reaped        # as a child that ignores SIGKILL looks to end_pass
+            r15 = read_pass(stuck15, limit=30)
+            del stuck15.wait                   # the real one again: the suite reaps what it started
+            stuck15.wait(timeout=30)
+            case("P15 read_pass (r4 M2): a pass that cannot be reaped after its kill is broken with no exit code, "
+                 "and the page says it did not exit",
+                 (r15, pass_note(r15)),
+                 ({"broken": None}, "the title pass FAILED (it did not exit when killed) — the titles it saved are "
+                                    "shown"))
             # who may start a call: the world of `_world` has one section with a reply ("fixture question about widgets")
             out4 = switched(td / "t4c" / OUT_REL)
             CONFIG["out"], CONFIG["projects"] = out4, proj
@@ -1358,7 +1415,7 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
 
   Four page checks go green only with Task 5's render, which is what writes a title, the pending mark and the
   pass's note into the page. In THIS task write them in their interim forms; Task 5 Step 1 restores the forms
-  above (the assembly at the fold made exactly these four substitutions, and gave 105/105):
+  above (the assembly at the fold made exactly these four substitutions, and gave 108/108 at the r4 fold):
   - 4.13: `out4.is_file() and "title for widgets" in out4.read_text(encoding="utf-8")` → `out4.is_file()`.
   - 4.14: `out4.is_file() and "· not yet titled" in out4.read_text(encoding="utf-8")` → `out4.is_file()`.
   - P9: `o9.is_file() and "the title pass FAILED (exit 1)" in o9.read_text(encoding="utf-8")` → `o9.is_file()`.
@@ -1379,6 +1436,9 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
 ```python
 TITLES_SWITCH = "titles.on"   # titling is OFF unless this FILE is beside the page (r2 Codex 5)
 TITLE_SAVE_EVERY = 5      # a pass saves the cache after every this-many new titles, and once more at its end
+REPORT_GRACE = 2          # seconds a pass that has closed its stdout is given to EXIT before end_pass (r4 H1)
+REPORT_MAX = 1 << 20      # bytes of a pass's report read at most; the one-line report is a few KB (r4 M1)
+TITLE_PASS_BOUND = TITLE_PASS_LIMIT + REPORT_GRACE + 2 * KILL_DRAIN   # 152 s: what read_pass ENFORCES (r4 M2)
 
 
 def titles_switch(path: pathlib.Path) -> pathlib.Path:
@@ -1506,7 +1566,10 @@ def end_pass(p: subprocess.Popen) -> None:
     """Kill the pass's whole group UNTIL IT READS EMPTY — `killpg` raises ESRCH, or EPERM, which macOS returns when
     only zombies are left — bounded by KILL_DRAIN, and only THEN reap the child: while it is unreaped its pid cannot
     be reused, so the group id still names this pass. One kill is not enough against a group that is forking
-    (Phase 6 review: 26 of 300 single kills left a child; the repeat, 0 of 1,100)."""
+    (Phase 6 review: 26 of 300 single kills left a child; the repeat, 0 of 1,100). At most 2 * KILL_DRAIN: one for
+    the kills, one for the reap. ⟳ r4 (M2): a child still UNREAPED after both — it ignored SIGKILL, stuck in the
+    kernel — is left: `p.returncode` stays None, `read_pass` reports {"broken": None}, and the page says it did not
+    exit. Until it exits it holds the cache's lock, so a later press reads `busy`."""
     give_up = time.monotonic() + KILL_DRAIN
     while time.monotonic() < give_up:
         try:
@@ -1520,10 +1583,26 @@ def end_pass(p: subprocess.Popen) -> None:
         pass
 
 
+def _exited(p: subprocess.Popen, wait: float) -> bool:
+    """Whether the child has EXITED within `wait` seconds — WITHOUT reaping it (`WNOWAIT`), so its pid, and so the
+    group id `end_pass` kills, still names this pass."""
+    give_up = time.monotonic() + wait
+    while os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+        if time.monotonic() >= give_up:
+            return False
+        time.sleep(0.01)
+    return True
+
+
 def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
-    """The pass's report: read its stdout until EOF or `limit` seconds, then — however that ended — `end_pass`.
-    {"limit": True} when it ran past the limit; {"broken": rc} when it exited nonzero or printed no report."""
-    buf, give_up, late = b"", time.monotonic() + limit, False
+    """The pass's report: read its stdout until EOF, `limit` seconds or REPORT_MAX bytes, then — however that
+    ended — `end_pass`. {"limit": True} when it ran past the limit; {"broken": rc} when it exited nonzero or printed
+    no report. ⟳ r4 (H1): at EOF the child is given REPORT_GRACE s to EXIT first — a child that printed its report
+    and closed stdout may still be exiting, and killed then its valid report read as {"broken": -9}; one still alive
+    after the grace is killed, and is broken. ⟳ r4 (M1): past REPORT_MAX bytes the read stops and the pass is
+    ended, {"broken": rc, "big": True}. ⟳ r4 (M2): ENFORCED end to end, `limit` + REPORT_GRACE + 2 * KILL_DRAIN
+    (TITLE_PASS_BOUND at the default limit)."""
+    buf, give_up, late, big = b"", time.monotonic() + limit, False, False
     try:
         while True:
             left = give_up - time.monotonic()
@@ -1533,13 +1612,19 @@ def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
             if select.select([p.stdout], [], [], left)[0]:
                 chunk = os.read(p.stdout.fileno(), 65536)
                 if not chunk:
+                    _exited(p, REPORT_GRACE)
                     break
                 buf += chunk
+                if len(buf) > REPORT_MAX:
+                    big = True
+                    break
     finally:
         end_pass(p)
         p.stdout.close()
     if late:
         return {"limit": True}
+    if big:
+        return {"broken": p.returncode, "big": True}
     try:
         rep = json.loads(buf.decode("utf-8", "replace"))
     except ValueError:
@@ -1575,7 +1660,9 @@ def pass_note(report: dict | None) -> str:
         return (f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit and was ended — the titles it saved "
                 f"are shown")
     if "broken" in r:
-        return f"the title pass FAILED (exit {r['broken']}) — the titles it saved are shown"
+        why = ("it did not exit when killed" if r["broken"] is None
+               else f"its report was over {REPORT_MAX} bytes" if r.get("big") else f"exit {r['broken']}")
+        return f"the title pass FAILED ({why}) — the titles it saved are shown"
     return r.get("note") or ""
 ```
 
@@ -1705,10 +1792,11 @@ def main(argv: list[str] | None = None) -> int:
   under a lock it holds for its life. `title_all`, `CONFIG["titler"]`, `TITLE_SAVE_WAIT` and `TITLE_BUILD_ROOM`
   are deleted.
 
-- [ ] **Step 4: Run the suite.** Expected: `105/105`, rc 0 (RUN at the fold, with the interim forms of Step 1).
+- [ ] **Step 4: Run the suite.** Expected: `108/108`, rc 0 (RUN at the r4 fold, with the interim forms of Step 1;
+  105 at the Phase-6 fold, before P13 to P15).
 
-- [ ] **Step 5: Add 25 mutations,** and re-bind the anchor of *"a good refresh does not clear the failure"*
-  (Global constraints). Pin 70 → 95.
+- [ ] **Step 5: Add 29 mutations,** and re-bind the anchor of *"a good refresh does not clear the failure"*
+  (Global constraints). Pin 70 → 99.
 
 | Mutation | Case |
 |---|---|
@@ -1737,6 +1825,10 @@ def main(argv: list[str] | None = None) -> int:
 | `end_pass` kills nothing once the pass has exited (its grandchild lives on) | P8 |
 | a pass past its limit is not said (`pass_note` drops `limit`) | P7 |
 | the parent's limit leaves out the call timeout | P7 |
+| ⟳ r4 (H1): `read_pass` gives no grace at EOF — a child that printed its report and closed stdout is killed before it exits | P13 |
+| ⟳ r4 (M1): `read_pass` reads with no size cap | P14 |
+| ⟳ r4 (M1): a report over the cap is not said as too big (`big` dropped) | P14 |
+| ⟳ r4 (M2): a pass that could not be reaped is not said (`pass_note`'s `None` branch removed) | P15 |
 
 - [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 4: a title pass is one child process; titles.json beside the page; only Refresh and --title-rounds start a pass"`.
 
@@ -1893,10 +1985,10 @@ def titles_line(t: dict | None) -> str:
   `return html.escape(head), mark, "", False` → `return head, mark, "", False` in `section_head`. It is the same
   mutation, `html.escape(` removed from the clipped title, and its `expect` is unchanged.
 
-- [ ] **Step 4: Run the suite, then the anchors.** Expected: `114/114`, rc 0 (RUN at the fold);
+- [ ] **Step 4: Run the suite, then the anchors.** Expected: `117/117`, rc 0 (RUN at the r4 fold);
   `python3 scripts/check-plan-code.py --anchors` rc 0 (NOT RUN at the fold: the manifest was not edited there).
 
-- [ ] **Step 5: Add 9 mutations.** Pin 95 → 104.
+- [ ] **Step 5: Add 9 mutations.** Pin 99 → 108.
 
 | Mutation | Case |
 |---|---|
@@ -1927,14 +2019,16 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
   reply texts of a section, at most 6,000 characters, to the model provider through the local `claude` command);
   when (only [Refresh] and `--title-rounds`, and only when the file `titles.on` is beside the page); the bounds
   (60 calls a pass, 6 at a time, 45 s a call, no call started after 90 s, the pass's child ended by its parent at
-  140 s, no call started after 5 failures with at most 10 failed); that a pass is ONE child process in its own
+  140 s and ended within `TITLE_PASS_BOUND` = 152 s, no call started after 5 failures with at most 10 failed); that a pass is ONE child process in its own
   group, holding the cache's lock for its life, and that the server never calls the model; the cache file, its
   key, and its retention by `last` (UTC); that a title is model output and is shown as escaped text; and the
-  BOUNDS (*Phase 6: bounds*, below, 1–6), at least:
+  BOUNDS (*Phase 6: bounds*, below, 1–8), at least:
   - POSIX only (`fcntl`, `select`, `os.killpg`).
   - An ended pass loses up to `TITLE_SAVE_EVERY - 1` titles and the calls in flight. A SIGKILL of the SERVER
     (not of the pass) leaves a running pass to finish on its own, bounded by its own deadline and call timeouts,
     with no parent to end it at 140 s.
+  - ⟳ r4 (M2): a pass child that cannot be reaped after its kill is left, holds the lock, and is said
+    (*Phase 6: bounds* 7).
   - The user's own `~/.claude` hooks are not shown to be excluded.
   Update the usage block (`--title-rounds N`, which needs the switch) and the case count.
 
@@ -1959,7 +2053,8 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
   - ⟳ r1 (Codex 6), ⟳ Phase 6: the second press's `calls` is above 0 though the transcripts did not change
     between the presses, so a cached section was sent again; or any key present BEFORE a press has a different
     `title` or `gist` after it. (`made` is gone with the schema; Decision 10.)
-  - A press's pass takes longer than `TITLE_PASS_LIMIT + KILL_DRAIN` = 145 s, read from the module, not retyped.
+  - A press's pass takes longer than `TITLE_PASS_BOUND` = 152 s (`TITLE_PASS_LIMIT + REPORT_GRACE + 2 *
+    KILL_DRAIN`; ⟳ r4 M2, was 145 s), read from the module, not retyped.
     Record the build's own time beside it.
   - `git status --porcelain` differs before and after.
   - ⟳ **Phase 6, THE FALSIFIER of "a pass is one group":** during the first press, while a call is running, read
@@ -2003,11 +2098,11 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
     scripts/transcript_browser.py` prints the count). MEASURED at the round-2 fold: `fixture variation OK`, rc 0,
     and `--self-test` 87/87.
   - `scripts/sweep-costs.json`: its hand-timed entry for this script says 3 s per mutant. Re-time the suite three
-    times and write the median, the same way, and set its `mutations` to 104 (r1, Claude L3). MEASURED at the
-    Phase-6 fold: 27.6 s idle per suite run, so the sweep's cost for this script is about 104 × 28 s.
+    times and write the median, the same way, and set its `mutations` to 108 (r1, Claude L3; r4: was 104). MEASURED at the
+    r4 fold: 28.9 s idle per suite run, so the sweep's cost for this script is about 108 × 29 s.
   - `docs/marketplace/inventory.json`: rewrite the `transcript-browser` grade's C2 sentence (Decision 12).
-  - `expected_mutations.py`: `"scripts/transcript_browser.py": 104`, with a comment line naming backlog #967 and
-    the five tasks' counts (7, 8, 11, 25, 9). Append the line
+  - `expected_mutations.py`: `"scripts/transcript_browser.py": 108`, with a comment line naming backlog #967 and
+    the five tasks' counts (7, 8, 11, 29, 9). Append the line
   `python3 scripts/check-sweep-growth.py --base origin/master` asks for to `scripts/sweep-growth.jsonl`, with the
   seconds it prints. `docs/backlog.md` row 967: `✅` with the PR number, the measured counts of Step 2, and the
   correction that a 7-day backfill is ESTIMATED at 4 to 6 M tokens, not 0.7 M (this plan's measurement table).
@@ -2019,7 +2114,7 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
   `python3 scripts/check-fixture-variation.py`; `python3 scripts/check-fixture-variation.py --self-test`.
   The mutation sweep runs in CI on the draft PR.
 
-- [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 6: the live Refresh's counts, the pin at 104, the row closed"`.
+- [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 6: the live Refresh's counts, the pin at 108, the row closed"`.
 
 ---
 
@@ -2042,6 +2137,29 @@ P2), 4.7 and 4.8 (the merge), 4.16 (the lock wait), 4.17 (the `seen` stamp); cas
 its form (the call kills its own process; what it started dies with the group). **Cases added:** 3.19, P1 to P12,
 4.18, 4.19.
 
+## Round 4: the findings
+
+Round 4 (`docs/reviews/codex/plan-967-titles-r4-codex.md`) read the Phase-6 fold. Each fix below is in Task 4's
+`read_pass` block, its constants and `pass_note`; the cases are P13 to P15, the mutations T4z to T4ac.
+
+| Finding | Disposition at this fold |
+|---|---|
+| **H1** — at EOF `read_pass` called `end_pass` at once, so a child that had printed its report and closed stdout but not yet EXITED was killed, and its report read `{"broken": -9}` | FIXED. At EOF the child gets `REPORT_GRACE` = 2 s to exit, polled with `os.waitid(P_PID, pid, WEXITED | WNOHANG | WNOWAIT)` (`_exited`), which does not reap it, so `end_pass`'s group id still names the pass. Only a child still alive after the grace is killed and read as broken. Case **P13**: an ok report and a `busy` report, each from a child that closes stdout and lingers 0.2 s before exiting, are read as sent; a child that closes stdout and never exits is broken with SIGKILL, and its group is empty. **RED on the Phase-6 code** (scratch, 2026-12-15): all three read `{"broken": -9}`. Mutation T4z. |
+| **M1** — the report was read with no byte cap | FIXED. `REPORT_MAX` = 1 MiB; past it the read stops, the pass is ended and read `{"broken": rc, "big": True}`, and the page says the report was over the cap. Case **P14** (a child printing 3 MiB). RED on the Phase-6 code: it read `{"limit": True}` after 10 s. Mutations T4aa, T4ab. |
+| **M2** — the stated bound, "140 s plus `KILL_DRAIN`", was not what the code enforced | FIXED IN THE STATEMENT; the code is unchanged. `TITLE_PASS_BOUND` = `TITLE_PASS_LIMIT + REPORT_GRACE + 2 * KILL_DRAIN` = **152 s** is named in the module and used by Task 6's check. A child still unreaped after both `KILL_DRAIN`s is DECIDED: it is left, read `{"broken": None}`, said on the page ("it did not exit when killed"), and holds the lock, so later presses read `busy` (*Phase 6: bounds* 7). Case **P15** (a `wait` that never reaps). Mutation T4ac. |
+| **L1** — "a page load never writes" was broader than the code: a first GET builds and writes the page | FIXED IN THE STATEMENT: "a page load never writes the TITLE CACHE" (Decisions 7 and 10, Review focus, Self-review). |
+
+**Why the Phase-6 suite (114/114) did not see H1.** In every pass case the child's stdout has ONE writer, the
+`--title-pass` process itself: the calls it starts get pipes of their own, and `Popen` closes every other
+descriptor. Such a process closes the pipe only by EXITING, and its exit status is set before its descriptors are
+closed, so by the time the parent reads EOF the status is already final and the SIGKILL that follows cannot change
+it. The window H1 names opens only for a child that closes stdout and keeps running, which no Phase-6 case built;
+Codex's reproduction did, with a fake that closed stdout early. P13 builds it. MEASURED here: a child that prints
+`{"busy": true}` and exits normally read `{"busy": True}` 100 of 100 times on the Phase-6 `read_pass`.
+
+**`BUILD_WAIT`** (240 s, a first GET with no page waiting on `LOCK`) is not spent by a pass: passes run outside
+`LOCK` (*Phase 6: bounds* 8).
+
 ## Phase 6: bounds
 
 1. **A process that leaves the group is not killed** (`setsid`, `setpgid`) — the bound this repository already
@@ -2053,9 +2171,24 @@ its form (the call kills its own process; what it started dies with the group). 
    measurement; not measured for 30.
 4. **The lock is advisory and local**: a pass against a different cache directory is a different pass. A network
    file system is out of scope.
-5. **A hung child holds the lock until the parent's limit**, about 140 s, during which a press answers `busy`.
+5. **A hung child holds the lock until the parent ends it**, at most `TITLE_PASS_BOUND` = 152 s, during which a
+   press answers `busy`.
 6. **If the SERVER dies mid-pass**, nobody ends the child; it finishes on its own bounds (60 calls, the 90 s
    deadline, 45 s a call) and releases the lock when it exits.
+7. ⟳ r4 (M2) — **the time bound, as the code enforces it.** `read_pass` returns within `TITLE_PASS_BOUND` =
+   `TITLE_PASS_LIMIT + REPORT_GRACE + 2 * KILL_DRAIN` = 140 + 2 + 5 + 5 = **152 s** (plus the `time.sleep(0.01)`
+   granularity of the kill loop): the read ends by the limit; at EOF the grace adds at most 2 s; `end_pass` spends
+   at most one `KILL_DRAIN` killing and one reaping. Round 0 to Phase 6 stated "140 s plus one `KILL_DRAIN`", which
+   was stronger than the code. **An UNREAPED child** — still not reaped after SIGKILL and the second `KILL_DRAIN`,
+   i.e. stuck in the kernel (an uninterruptible wait) — is the one case the bound does NOT end: `end_pass` returns
+   anyway, the pass reads `{"broken": None}`, and the page says "it did not exit when killed" (case P15). The
+   process is left to the kernel; until it exits it holds the cache's lock, so every later press answers `busy`, and
+   nothing in this plan kills it again. A zombie is not that case: a zombie is reaped by the wait. Not observed in
+   any run; no case can make a real one.
+8. ⟳ **`BUILD_WAIT` (240 s) is not spent by a pass.** A [Refresh] runs its pass BEFORE it takes `LOCK`, and
+   `--title-rounds` runs its passes before `with LOCK`, so a GET that must build the first page waits on `LOCK` for
+   at most one BUILD, never for a pass. A press as a whole takes at most `TITLE_PASS_BOUND` + one build: 152 s + the
+   build (3.6 s for 7 days measured). Even were the pass inside the lock, 152 + a build is under 240.
 
 **Linux — NOT verified.** Every kill measurement is Darwin. There `killpg` on a group of zombies raises `EPERM`,
 which `end_pass` treats as empty. If on Linux `killpg` on a zombie-only group instead returns 0 (no error),
@@ -2064,7 +2197,8 @@ child is reaped after. Not measured.
 
 ## Phase 6: the stop condition and the retreat
 
-1. This fold applies the review to Tasks 2, 3 and 4 and re-derives the cases (114) and the pin (104).
+1. This fold applies the review to Tasks 2, 3 and 4 and re-derives the cases (114) and the pin (104). ⟳ r4: 117
+   and 108.
 2. ONE review round reads the fold. The round cap applies (`docs/review-method.md` §0 Q4c).
 3. **The pre-fixed retreat — to candidate C.** If that round carries a finding in this component caused by the
    redesign — a new guard needed on something shared between the parent and the child, or a case red on correct
@@ -2082,7 +2216,7 @@ child is reaped after. Not measured.
    window's start, so a section that straddles the cut has less text, a new key and a new call as the window
    moves or `days` changes.
 2. **`BUILD_WAIT` binds only a first page load with no page on disk.** The round-2 bound arithmetic read as if
-   every load waited.
+   every load waited. ⟳ r4: and it waits on a build, never on a pass (*Phase 6: bounds* 8).
 3. **`kill_live` killed EVERY call in `LIVE`,** a registry shared by all passes in the process — harmless only
    while one pass ran at a time, which was not said. Gone with `kill_live`; the lifetime lock now SAYS one pass
    at a time.
@@ -2090,8 +2224,8 @@ child is reaped after. Not measured.
    guard at the boundary (`--suite-bin`); this fold decides that (Decision 1).
 5. **"Never hangs" was met by abandoning threads, not by ending work.** A pass at its limit left threads alive in
    the server for the life of their calls. Now the limit ENDS the pass's group (Decision 5).
-6. **A page load was allowed to write.** Round 2 gave up "a GET changes nothing" without saying so. It is
-   restored and held (P10).
+6. **A page load was allowed to write the title cache.** Round 2 gave that up without saying so. It is restored
+   and held (P10). ⟳ r4 (L1): a GET that must build the first page still writes that page, as today.
 7. **On macOS one `killpg` is not enough against a process that is forking** (measurement table). The
    repository's other group kill, `run_in_group` in `scripts/explainer-serve.py`, was not examined against this —
    a lead, not a finding; this plan does not change it.
@@ -2129,31 +2263,35 @@ backfill (measurement table above). Nothing in this plan backfills unasked: a Re
 | the brief: bounded calls per Refresh, timeouts | Decision 5; 3.5, 3.7, 3.8, 3.13, 2.3; the parent's limit and the group kill P4, P6, P7, P8, P12 |
 | coordinator Q2: off by default, says so, offers no "Refresh titles" | Decision 7; 4.4, 4.15, 5.9; Task 6 Step 1b |
 | retention never drops a title a build still shows (r2 Codex 2) | Decision 10; 4.6, P11 (by `last`; the bound in Decision 10) |
-| a page load never spends and never writes | Decision 7; 4.13, 4.14, P10 |
+| a page load never spends and never writes the title cache (r4 L1: it writes the page) | Decision 7; 4.13, 4.14, P10 |
 | ONE writer of the cache; a second pass is `busy` | Decision 10; P3, P5, 4.18 |
 
-**Checked against a scratch copy, at the Phase-6 fold (2026-12-15).** The plan's code blocks were assembled into
+**Checked against a scratch copy, at the round-4 fold (2026-12-15).** The plan's code blocks were assembled into
 a scratch copy of the whole repository, and run there:
-- **The suite:** 114 of 114, rc 0, 27.6 s idle, including the routes (4.11 to 4.14, 4.18), `main` (4.15, 4.19),
-  the pass-child cases P1 to P12 and jsdom (5.8).
-- **Under load:** 6 suites at once, twice — 12 of 12 runs 114/114.
-- **The mutations:** each of the 62 (60 new, 2 re-bound) was applied alone, and each turned its named case red.
-  Two first crashed the suite before its summary line (cases 4.5 and P10 read a cache file that a mutant never
-  wrote); those cases were made defensive, and all 62 then printed the summary line.
+- **The suite:** 117 of 117, rc 0, 28.9 s idle, including the routes (4.11 to 4.14, 4.18), `main` (4.15, 4.19),
+  the pass-child cases P1 to P15 and jsdom (5.8). (Phase 6: 114 of 114, 27.6 s.)
+- **The r4 cases against the Phase-6 code:** the r4 suite run with the Phase-6 `read_pass` gave 115/117: P13
+  (H1) and P14 (M1) red, P15 green (its `{"broken": None}` was already read; only the page's sentence is new, and
+  T4ac holds it).
+- **Under load:** 6 suites at once, twice — 12 of 12 runs 117/117, about 47.5 s a round.
+- **The mutations:** each of the 66 (64 new, 2 re-bound) was applied alone, and each turned its named case red
+  (T4q once survived under load — see the measurement table). At Phase 6, two first crashed the suite before its
+  summary line (cases 4.5 and P10 read a cache file that a mutant never wrote); those cases were made defensive.
 - **Per task:** the blocks were re-assembled from this file, by their first lines, task by task. The suites gave
-  58, 65, 79 and 105 (Task 4 with the interim forms Step 1 names), and all five tasks gave, byte for byte, the
+  58, 65, 79 and 108 (Task 4 with the interim forms Step 1 names), and all five tasks gave, byte for byte, the
   file above. `build`, `refresh_response` and `main` are whole blocks, so nothing was transcribed by hand.
 - ⟳ r1 (Codex 10, Claude L6): round 0's "46 of 46", and its "27 + 11 + 8", were partial runs, and are withdrawn.
 - **NOT run at the fold:**
   - `check-fixture-variation.py` (run at rounds 1 and 2; Task 6 Step 4 runs it);
   - the mutations against each intermediate (only against the whole);
-  - `check-plan-code.py --mutate` and `--anchors`, since the manifest was not edited;
+  - `check-plan-code.py --mutate` and `--anchors`, since the manifest was not edited (nor `check-plan-code.py`:
+    this fold edits only this file);
   - `explainer-serve.py --self-test`;
   - Linux;
   - any real model call, any real transcript, the owner's server.
 
-**Case counts per task:** 48 today, plus 10, 7, 14, 26 and 9, so `58`, `65`, `79`, `105` and `114`, each RUN at
-the fold. A case inside a loop counts once per iteration; the implementer writes the total the suite prints.
+**Case counts per task:** 48 today, plus 10, 7, 14, 29 and 9, so `58`, `65`, `79`, `108` and `117`, each RUN at
+the r4 fold (Task 4 gained P13 to P15). A case inside a loop counts once per iteration; the implementer writes the total the suite prints.
 
 **Not built by this plan:** the range summary (backlog #968); a title made when a section is opened (the row
 chose [Refresh]); retrying a failed section sooner than the next Refresh; a count of tokens spent (the CLI
@@ -2164,5 +2302,5 @@ to the provider the transcript already came from.
 page (Review focus 1); a section that always fails costs a call per Refresh (Decision 9); an ended pass loses up to 4 titles and
 the calls in flight (Decision 7); the user's own hooks are not shown excluded from the call (Decision 4); POSIX only
 (Decision 10); a key shown only through an identical newer section no pass has loaded can be pruned and
-titled again, one call (Decision 10); and *Phase 6: bounds* 1–6. ⟳ Phase 6: the round-2 bound on ISO-string
+titled again, one call (Decision 10); and *Phase 6: bounds* 1–8. ⟳ Phase 6: the round-2 bound on ISO-string
 comparison is gone — `last` is UTC and compared as a time (P11) — and there is one writer, so no merge.
