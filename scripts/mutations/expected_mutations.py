@@ -626,7 +626,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-09, backlog #886: 85 -> 86. The fragment opens with a plain <title>, no regenerated mark (+1).
     # ⟳ 2026-12-12, backlog #475 S2 Task 3: 86 -> 90. attach_explainers kind-blind (3.9); the explained element
     # moved inside <details> (3.8); the unplaced sentence dropped (3.6); EXPLAINED_RULE emitted unconditionally (3.1).
-    "scripts/gen-backlog-page.py": 90,
+    # ⟳ 2026-12-15, backlog #471 S2 Task 3: 90 -> 91. `parse`'s pending test reads `num in _BS.PENDING` instead of
+    # calling `_BS.is_pending`, so the no-record EVERY_ROW is not honoured (3.25).
+    "scripts/gen-backlog-page.py": 91,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
@@ -3137,5 +3139,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ 30 -> 31 in S2 (Phase 6, architecture-review-2026-12-15-backlog-status-owner-list.md): the two +dirty label
     # mutations are REPLACED by three for the new rule — the count read from the working tree, the file read at a
     # second resolution of HEAD, and a commit holding no backlog not refused by name — each killed by its named case.
-    "scripts/backlog_status.py": 31,
+    # ⟳ 31 -> 62 in S2 Task 3 (the pending set, the migration, the answer and the gate): the plan's 31 entries
+    # (Step 4 of docs/superpowers/plans/2026-12-13-backlog-status-facet.md, which counted from 15 and so said 46),
+    # each killed by its named case 3.1-3.31.
+    "scripts/backlog_status.py": 62,
 }

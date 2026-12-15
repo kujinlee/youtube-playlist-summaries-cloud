@@ -1,20 +1,35 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 33 cases
+    python3 scripts/backlog_status.py --self-test  # 63 cases
 
-Plan: `docs/superpowers/plans/2026-12-13-backlog-status-facet.md`, Task 1 (slice S1).
+    python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
+    python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
+    python3 scripts/backlog_status.py --migrate [--write] [--base REF]
+    python3 scripts/backlog_status.py --ask --write PATH          # an ask over exactly the pending rows
+    python3 scripts/backlog_status.py --apply --ask PATH          # one ask's answers onto their own rows
+
+Plan: `docs/superpowers/plans/2026-12-13-backlog-status-facet.md`, Task 1 (slice S1) and Task 3 (slice S2).
 """
 from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
+import copy
 import hashlib
 import importlib.util
+import json
 import pathlib
+import posixpath
 import re
 import subprocess
 import sys
+from typing import NamedTuple
+
+# ONE module object (Decision 9): run as `__main__`, this module is ALSO `backlog_status`, so the
+# `import backlog_status` inside `gen-backlog-page` returns this object and its `PENDING`, never a second copy.
+sys.modules.setdefault("backlog_status", sys.modules[__name__])
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
@@ -325,6 +340,642 @@ def write_ask(path, text: str) -> None:
         raise ValueError(f"{path} exists, and an ask is never overwritten: not written") from None
 
 
+# ── TASK 3: THE PENDING SET, THE MIGRATION, AN ANSWER APPLIED TO ITS OWN ROW, AND THE GATE (slice S2) ──────────
+# Decisions 3, 6, 8, 9, 10 and 11 of the plan. `PENDING` is read at CALL time by `is_pending`; with no record on
+# disk it is `EVERY_ROW`, so `gen-backlog-page.parse` reads every row by today's rule (the branch is inert).
+RECORD_PATH = pathlib.Path(__file__).resolve().parent / "backlog-status-migration.json"
+RECORD_REL = "scripts/backlog-status-migration.json"
+LANDING_REF = "origin/master"
+NO_RECORD = "no migration record — the migration has not run"
+FIRST_RECORD = "first record — the shrink rule does not apply"
+APPENDED_ONLY = "the record's asks were reordered or rewritten: an ask is only ever appended"
+NO_BASE = object()                    # `pending_errors`: no base compared (the every-run clauses only)
+_ANSWER = re.compile(r"^- backlog #(\d+): (\S+)(?:; item (\S+))?\s*$")
+_ANSWERED = re.compile(r"^- backlog #(\d+):")
+
+
+class _EveryRow:
+    """The pending set that holds every row: today's rule for all of them (no record, or the classifier)."""
+
+    def __repr__(self) -> str:
+        return "EVERY_ROW"
+
+
+EVERY_ROW = _EveryRow()
+
+
+def _no_repeat(pairs) -> dict:
+    out: dict = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f"the record repeats the key {k!r}")
+        out[k] = v
+    return out
+
+
+def norm_ask_path(p) -> str:
+    """PURE. An ask path, repo-relative POSIX: an absolute path inside the repository made relative, every `\\`
+    made `/`, a leading `./` removed. A path outside the repository raises."""
+    s = str(p).replace("\\", "/")
+    root = ROOT.as_posix()
+    if s.startswith("/"):
+        s = posixpath.normpath(s)
+        if not s.startswith(root + "/"):
+            raise ValueError(f"`{p}` is outside the repository {root}")
+        s = s[len(root) + 1:]
+    s = posixpath.normpath(s)
+    if s == "." or s == ".." or s.startswith("../"):
+        raise ValueError(f"`{p}` is outside the repository {root}")
+    return s
+
+
+def load_record(path) -> dict:
+    """The record (Decision 9), refusing a repeated key at any depth and an ask path that is not canonical — a key
+    of `asks` or a value of `decided` unequal to its own `norm_ask_path` raises, naming it. No second map is built,
+    so the order of `asks` is the order on disk."""
+    rec = json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=_no_repeat)
+    for p in list(rec.get("asks", {})) + list(rec.get("decided", {}).values()):
+        if norm_ask_path(p) != p:
+            raise ValueError(f"the record holds the ask path `{p}`, which is not canonical "
+                             f"(`{norm_ask_path(p)}`)")
+    return rec
+
+
+def _initial_pending():
+    if not RECORD_PATH.exists():
+        return EVERY_ROW
+    return {int(k): v for k, v in load_record(RECORD_PATH)["pending"].items()}
+
+
+PENDING = _initial_pending()
+
+
+def is_pending(num: int, line: str) -> bool:
+    """Is row `num` (whose line is `line`) read by today's rule? Reads the module's `PENDING` at call time: every
+    row under `EVERY_ROW`, else a listed number whose line still has its pinned bytes."""
+    return PENDING is EVERY_ROW or PENDING.get(num) == row_pin(line)
+
+
+@contextlib.contextmanager
+def bound_pending(pins):
+    """Rebind `PENDING` to `pins` (`{num: pin}`, keys int or decimal strings, or `EVERY_ROW`) for the body, and
+    restore it on exit, even when the body raises."""
+    global PENDING
+    saved = PENDING
+    PENDING = pins if pins is EVERY_ROW else {int(k): v for k, v in pins.items()}
+    try:
+        yield
+    finally:
+        PENDING = saved
+
+
+class Unread(ValueError):
+    """The parser left a line unread: the backlog was not read whole."""
+
+
+def classify_rows(text: str) -> list[Row]:
+    """The classifier's only reader: `gen-backlog-page.parse` with every row pending (today's rule). Raises if the
+    parser leaves a line unread."""
+    GB = _load("gen-backlog-page")
+    unread: list[str] = []
+    with bound_pending(EVERY_ROW):
+        rows = GB.parse(text.split("\n"), unread)
+    if unread:
+        raise Unread(f"the parser left {len(unread)} line(s) unread, first: {unread[0]!r}")
+    return rows
+
+
+def answered_rows(ask_text: str) -> set[int]:
+    """PURE, never raises: every number on a line matching `- backlog #N:` after the exact line `## Answer`."""
+    lines = ask_text.split("\n")
+    if "## Answer" not in lines:
+        return set()
+    return {int(m.group(1)) for m in map(_ANSWERED.match, lines[lines.index("## Answer") + 1:]) if m}
+
+
+class Answers(NamedTuple):
+    values: dict
+    items: dict
+
+    def __getitem__(self, num):                       # noqa: D105 - `answers[num]` is the decision for one row
+        if isinstance(num, int) and not isinstance(num, bool) and num in self.values:
+            return self.values[num], self.items.get(num)
+        return tuple.__getitem__(self, num)
+
+
+def read_answers(ask_text: str) -> Answers:
+    """PURE. The answer lines after the exact line `## Answer`; of those, only lines beginning `- backlog` — any
+    other line is a note. Raises `ValueError`, naming the line, on a malformed `- backlog` line, a value outside
+    `STATUSES`, an item outside the four glyphs and `none`, and a row answered twice (both lines named)."""
+    lines = ask_text.split("\n")
+    start = lines.index("## Answer") + 1 if "## Answer" in lines else len(lines)
+    values: dict[int, str] = {}
+    items: dict[int, str] = {}
+    where: dict[int, int] = {}
+    for i in range(start, len(lines)):
+        line = lines[i]
+        if not line.startswith("- backlog"):
+            continue
+        m = _ANSWER.match(line)
+        if not m:
+            raise ValueError(f"line {i + 1} is not `- backlog #N: <value>[; item <glyph>]`: {line!r}")
+        num, value, item = int(m.group(1)), m.group(2), m.group(3)
+        if value not in STATUSES:
+            raise ValueError(f"line {i + 1}: `{value}` is not one of {', '.join(STATUSES)}: {line!r}")
+        if item is not None and item not in SEVERITY_GLYPHS + ("none",):
+            raise ValueError(f"line {i + 1}: item `{item}` is not one of {' '.join(SEVERITY_GLYPHS)} none: {line!r}")
+        if num in values:
+            raise ValueError(f"backlog #{num} is answered twice: line {where[num]} and line {i + 1}")
+        values[num], where[num] = value, i + 1
+        if item is not None:
+            items[num] = item
+    return Answers(values, items)
+
+
+def _cells(line: str) -> list[tuple[int, int]]:
+    """The (start, end) of each cell's raw text between unescaped pipes, by `gen-backlog-page.CELL_SPLIT`."""
+    bars = [m.start() for m in _load("gen-backlog-page").CELL_SPLIT.finditer(line)]
+    return [(a + 1, b) for a, b in zip(bars, bars[1:])]
+
+
+def _was_end(s: str, i: int) -> int | None:
+    """The index just past a `(was …)` starting at `s[i]`, its parenthesis matched; None if there is none."""
+    if not s.startswith("(was", i):
+        return None
+    d = 0
+    for j in range(i, len(s)):
+        d += {"(": 1, ")": -1}.get(s[j], 0)
+        if d == 0:
+            return j + 1
+    return None
+
+
+def migrate_line(line: str, decision, answered: bool) -> str:
+    """PURE. One table row's line with its decision written in. `decision` is a value or `(value, item)`. With
+    `answered=False` (the migration) the Status cell gains `<value> ` unless its first token already is the value; a
+    first token that is a DIFFERENT value raises. With `answered=True` (the owner's answer) the Status cell always
+    gains `<value> `, whatever its first token. The Item cell follows Decision 7 in both modes. Every other byte is
+    kept."""
+    value, item = decision if isinstance(decision, tuple) else (decision, None)
+    num = (_ROW.match(line) or [None, "?"])[1]
+    cells = _cells(line)
+    if len(cells) < 3:
+        raise ValueError(f"backlog #{num}: not a table row: {line[:70]!r}")
+    (i0, i1), (s0, s1) = cells[1], cells[-1]
+    status = line[s0:s1]
+    body = status.lstrip()
+    lead = len(status) - len(body)
+    first = (body.split() or [""])[0]
+    if answered or first != value:
+        if not answered and first in STATUSES:
+            raise ValueError(f"backlog #{num}: its Status cell already begins `{first}`, not `{value}`")
+        status = status[:lead] + f"{value} " + body
+    cell = line[i0:i1]
+    rest = cell.lstrip()
+    ilead = cell[:len(cell) - len(rest)]
+    if rest.startswith("✅"):
+        j = len("✅")
+        k = j + len(rest[j:]) - len(rest[j:].lstrip())
+        end = _was_end(rest, k)
+        after = rest[end:].lstrip() if end is not None else rest[k:]
+        if item is not None:
+            rest = ("" if item == "none" else f"{item} ") + after
+        elif end is not None and rest[k + len("(was"):end - 1].strip() in SEVERITY_GLYPHS:
+            rest = f"{rest[k + len('(was'):end - 1].strip()} " + after
+        else:
+            raise ValueError(f"backlog #{num}: its Item cell leads with ✅ and no single-glyph (was …): "
+                             "an item decision is required")
+        cell = ilead + rest
+    return line[:i0] + cell + line[i1:s0] + status + line[s1:]
+
+
+def landed_state(show, base_ref) -> bool:
+    """PURE given `show(ref)` (the record's text at `ref`, None when the ref holds none; raises when the ref cannot
+    be read). Has the migration landed? Asked of the fixed `LANDING_REF` ALWAYS; `base_ref` can only add a reason."""
+    if show(LANDING_REF) is not None:
+        return True
+    return base_ref is not None and show(base_ref) is not None
+
+
+def _git_show(ref: str, rel: str, root=None) -> str | None:
+    """`rel`'s text at `ref` in `root`'s repository; None when the ref holds no such file; RAISES when the ref is
+    not a commit (never "no file" for a ref that cannot be read)."""
+    root = str(root or ROOT)
+    r = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise ValueError(f"cannot read `{ref}`: no such commit")
+    sha = r.stdout.strip()
+    if subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}:{rel}"], capture_output=True,
+                      timeout=60).returncode != 0:
+        return None
+    return subprocess.run(["git", "-C", root, "show", f"{sha}:{rel}"], capture_output=True, check=True,
+                          timeout=60).stdout.decode("utf-8")
+
+
+def git_show_record(ref: str, root=None) -> str | None:
+    """The record's text at `ref`, None when that commit holds none; raises when `ref` is not a commit."""
+    return _git_show(ref, RECORD_REL, root)
+
+
+def _status_token(status: str) -> str:
+    return (status.split() or [""])[0]
+
+
+def _token_counts(text: str, pending) -> dict:
+    """Per value, the rows outside `pending` whose Status cell's first token is that value; plus `pending`."""
+    out = {v: 0 for v in STATUSES}
+    for row in classify_rows(text):
+        tok = _status_token(row["status"])
+        if str(row["num"]) not in pending and tok in out:
+            out[tok] += 1
+    out["pending"] = len(pending)
+    return out
+
+
+def _row_index(lines: list[str]) -> dict[int, int]:
+    return {int(m.group(1)): i for i, m in ((i, _ROW.match(l)) for i, l in enumerate(lines)) if m}
+
+
+def migrate(text: str, record, landed: bool):
+    """PURE. `(text, record)` with every clean row given its word and every other classified row left byte for byte
+    in `pending` with its pin. With no record every row is classified; with one, only rows not pending whose first
+    token is not a value. Refuses when `landed`: a new row then gets its word from its filer."""
+    if landed:
+        raise ValueError("the migration has landed: a new row gets its word from its filer")
+    needs_owner = _load("goal-tree").needs_owner
+    rec = copy.deepcopy(record) if record is not None else {"build_commit": None, "counts": {}, "pending": {},
+                                                            "asks": {}, "decided": {}}
+    pending = dict(rec["pending"])
+    lines = text.split("\n")
+    at = _row_index(lines)
+    for row in classify_rows(text):
+        key = str(row["num"])
+        if record is not None and (key in pending or _status_token(row["status"]) in STATUSES):
+            continue
+        line = lines[at[row["num"]]]
+        if reasons(row, needs_owner):
+            pending[key] = row_pin(line)
+            continue
+        lines[at[row["num"]]] = migrate_line(line, classify(row["status"]), answered=False)
+    rec["pending"] = {k: pending[k] for k in sorted(pending, key=int)}
+    new = "\n".join(lines)
+    rec["counts"] = _token_counts(new, rec["pending"])
+    return new, rec
+
+
+def ask_entries(text: str, record: dict, needs_owner):
+    """PURE. `(entries, pins)` for an ask over EXACTLY `record["pending"]`: each row's `owner_entry`, or an entry
+    with no reason (listed under `pending, no reason now`). A pending row missing, or whose pin differs, raises."""
+    rows = {r["num"]: r for r in classify_rows(text)}
+    lines = row_lines(text)
+    universe = sorted(int(k) for k in record["pending"])
+    entries = []
+    for n in universe:
+        if n not in lines or row_pin(lines[n]) != record["pending"][str(n)]:
+            raise ValueError(f"backlog #{n} is pending and its line is missing or differs from its pin")
+        row = rows[n]
+        e = owner_entry(row, needs_owner) or {
+            "num": n, "section": row["section"], "reasons": [], "first_word": first_word(row["status"]),
+            "proposed": "done" if row["closed"] else "open", "needs_item": False, "proposed_item": None,
+            "status_head": _neutral(row["status"][:80])}
+        entries.append(e)
+    return entries, {k: record["pending"][k] for k in record["pending"]}
+
+
+def register_ask(record: dict, path, pins: dict) -> dict:
+    """PURE. The record with `pins` APPENDED as the last ask under `norm_ask_path(path)`. Refuses a path already
+    registered, and a pin that differs from its row's `pending` pin."""
+    p = norm_ask_path(path)
+    if p in record["asks"]:
+        raise ValueError(f"`{p}` is already a registered ask: an ask is only ever appended")
+    for k, pin in pins.items():
+        if record["pending"].get(k) != pin:
+            raise ValueError(f"backlog #{k}: the ask's pin differs from its `pending` pin")
+    rec = copy.deepcopy(record)
+    rec["asks"][p] = dict(pins)
+    return rec
+
+
+def apply(text: str, record: dict, ask_path, ask_text: str):
+    """PURE. `(text, record, report)`: the answers of one REGISTERED ask written onto their own pending rows. A
+    deleted pending row leaves `pending` and is reported `deleted`; an answer line is skipped (and reported) when
+    its row is not pending, not in this ask, listed by a newer ask, or changed since the ask; else its row is
+    rewritten with `migrate_line(..., answered=True)` and moves to `decided`."""
+    path = norm_ask_path(ask_path)
+    if path not in record["asks"]:
+        raise ValueError(f"`{path}` is not a registered ask — an ask is registered by `--ask --write`, which "
+                         "records its rows and pins")
+    answers = read_answers(ask_text)
+    rec = copy.deepcopy(record)
+    lines = text.split("\n")
+    at = _row_index(lines)
+    report: list[str] = []
+    for key in list(rec["pending"]):
+        if int(key) not in at:
+            del rec["pending"][key]
+            report.append(f"backlog #{key}: deleted")
+    order = list(rec["asks"])
+    later = order[order.index(path) + 1:]
+    rows = None
+    needs_owner = _load("goal-tree").needs_owner
+    for num in sorted(answers.values):
+        key = str(num)
+        if key not in rec["pending"]:
+            why = "not pending"
+        elif key not in rec["asks"][path]:
+            why = "not in this ask"
+        elif any(key in rec["asks"][p] for p in later):
+            why = "asked again later"
+        elif row_pin(lines[at[num]]) != rec["asks"][path][key]:
+            why = "changed since the ask"
+        else:
+            why = None
+        if why:
+            report.append(f"backlog #{num}: skipped, {why}")
+            continue
+        if rows is None:
+            rows = {r["num"]: r for r in classify_rows(text)}
+        needs_item = ITEM_REASON in reasons(rows[num], needs_owner)
+        if needs_item != (num in answers.items):
+            raise ValueError(f"backlog #{num}: an `item` part is required exactly when its reasons include "
+                             f"{ITEM_REASON}")
+        lines[at[num]] = migrate_line(lines[at[num]], answers[num], answered=True)
+        del rec["pending"][key]
+        rec["decided"][key] = path
+        report.append(f"backlog #{num}: {answers.values[num]}")
+    return "\n".join(lines), rec, report
+
+
+def verify(base_text: str, head_text: str, record: dict) -> list[str]:
+    """PURE. Decision 8's (i)-(v) over the PR that creates the record, one sentence per violation."""
+    out: list[str] = []
+    base, head = row_lines(base_text), row_lines(head_text)
+    closed = {r["num"]: r["closed"] for r in classify_rows(base_text)}
+    GB = _load("gen-backlog-page")
+    with bound_pending(record["pending"]):
+        state = {r["num"]: r["state"] for r in GB.parse(head_text.split("\n"))}
+    for n in sorted(set(base) | set(head)):
+        if n not in head or n not in base:
+            out.append(f"backlog #{n} is {'added' if n in head else 'deleted'}: the creating PR adds and deletes "
+                       "no row")
+            continue
+        if str(n) in record["pending"]:
+            if head[n].rstrip() != base[n].rstrip():
+                out.append(f"backlog #{n} is pending and its line differs from the base")
+            continue
+        word = state.get(n)
+        try:
+            want = migrate_line(base[n], word, answered=False) if word else None
+        except ValueError:
+            want = None
+        if want is None or head[n].rstrip() != want.rstrip():
+            out.append(f"backlog #{n} gained a word but its line is not the base line with that word written in")
+        if (word == "done") != closed[n]:
+            out.append(f"backlog #{n} reads `{word}` but the base reads it {'closed' if closed[n] else 'open'}")
+    have = {v: 0 for v in STATUSES}
+    for n, w in state.items():
+        if w in have:
+            have[w] += 1
+    have["pending"] = len(record["pending"])
+    for v, c in have.items():
+        if record["counts"].get(v) != c:
+            out.append(f"the count of `{v}` is {c} in the file and {record['counts'].get(v)} in the record")
+    return out
+
+
+def _read_ask_file(path: str) -> str | None:
+    f = ROOT / path
+    return f.read_text(encoding="utf-8") if f.is_file() else None
+
+
+def pending_errors(text: str, record, base_text=NO_BASE, base_record=None, read_ask=_read_ask_file) -> list[str]:
+    """PURE given `read_ask` (an ask path's text, or None). Decision 10's six clauses. `base_text` is `NO_BASE` for
+    the every-run clauses alone; a base `docs/backlog.md` that cannot be read (None) RAISES; `base_record` None
+    with a base means the base has no record (the `FIRST_RECORD` sentence)."""
+    has_base = base_text is not NO_BASE
+    if has_base and base_text is None:
+        raise ValueError("the base's docs/backlog.md cannot be read: NOT CHECKED")
+    if record is None:
+        return ["the base has a migration record and this tree has none"] if has_base and base_record else []
+    out: list[str] = []
+    rows = row_lines(text)
+    for key, pin in record["pending"].items():
+        if int(key) not in rows:
+            out.append(f"backlog #{key} is pending and no longer in the file: remove it from `pending` in this PR "
+                       "— a deleted row needs no word")
+        elif row_pin(rows[int(key)]) != pin:
+            out.append(f"backlog #{key} is pending and its line changed: a pending row changes only by --apply of "
+                       "its answer — revert the edit, or delete the row")
+    for key, path in record["decided"].items():
+        body = read_ask(path)
+        if body is None:
+            out.append(f"backlog #{key} is decided by `{path}`, which does not exist")
+        elif key not in record["asks"].get(path, {}) or int(key) not in answered_rows(body):
+            out.append(f"backlog #{key} is decided by `{path}`, which does not list or answer it")
+    for key in sorted(set(record["pending"]) & set(record["decided"]), key=int):
+        out.append(f"backlog #{key} is both pending and decided")
+    if not has_base:
+        return out
+    if base_record is None:
+        return out + [FIRST_RECORD]
+    bp, hp = base_record["pending"], record["pending"]
+    for key, pin in hp.items():
+        if bp.get(key) != pin:
+            out.append(f"backlog #{key} is pending here and not, with this pin, on the base: the pending set only "
+                       "shrinks")
+    ba, ha = base_record["asks"], record["asks"]
+    if list(ha.items())[:len(ba)] != list(ba.items()):
+        out.append(APPENDED_ONLY)
+    order = list(ba) + [p for p in ha if p not in ba]
+    maps = {**{p: ha[p] for p in ha}, **ba}
+    base_rows = row_lines(base_text)
+    departed = []
+    for key in sorted(set(bp) - set(hp), key=int):
+        if int(key) not in rows:
+            continue
+        departed.append(key)
+        path = record["decided"].get(key)
+        newest = next((p for p in reversed(order) if key in maps.get(p, {})), None)
+        body = read_ask(path) if path else None
+        answers = read_answers(body) if body is not None else Answers({}, {})
+        ok = (path is not None and path == newest and maps[path].get(key) == bp[key]
+              and int(key) in base_rows and row_pin(base_rows[int(key)]) == bp[key] and int(key) in answers.values)
+        if ok:
+            ok = rows[int(key)] == migrate_line(base_rows[int(key)], answers[int(key)], answered=True)
+        if not ok:
+            out.append(f"backlog #{key} left `pending` but its line is not its answer applied to its pinned line")
+    bd, hd = base_record["decided"], record["decided"]
+    if any(hd.get(k) != v for k, v in bd.items()) or sorted(set(hd) - set(bd), key=int) != departed:
+        out.append("the record's decided rows are not the base's plus exactly the rows that left `pending` by an "
+                   "answer")
+    return out
+
+
+def fixture_collisions(text: str, record, sources: dict) -> list[str]:
+    """PURE. Every source (path -> bytes) holding a pending row's line `L` (trailing white space stripped) or its
+    double-quoted literal body `J` (`json.dumps(L, ensure_ascii=False)[1:-1]`), one sentence each."""
+    if record is None:
+        return []
+    rows = row_lines(text)
+    out: list[str] = []
+    for key in sorted(record["pending"], key=int):
+        if int(key) not in rows:
+            continue
+        L = rows[int(key)].rstrip()
+        J = json.dumps(L, ensure_ascii=False)[1:-1]
+        for path in sorted(sources):
+            if L.encode("utf-8") in sources[path] or J.encode("utf-8") in sources[path]:
+                out.append(f"`{path}` holds the text of pending backlog #{key}'s line: a fixture must not copy a "
+                           "real pending row — change any byte of it")
+    return out
+
+
+def scan_sources(root: pathlib.Path) -> dict[str, bytes]:
+    """Decision 11's scan scope: every file under `root/scripts/`, recursively, but the record, any `__pycache__/`
+    and `scripts/vendor/`, as bytes, keyed by its repo-relative POSIX path."""
+    out: dict[str, bytes] = {}
+    for f in sorted((root / "scripts").rglob("*")):
+        rel = f.relative_to(root).as_posix()
+        if (not f.is_file() or rel == RECORD_REL or "__pycache__" in f.relative_to(root).parts
+                or rel.startswith("scripts/vendor/")):
+            continue
+        out[rel] = f.read_bytes()
+    return out
+
+
+def _backlog() -> pathlib.Path:
+    b = ROOT / "docs/backlog.md"
+    print(f"backlog: {b.resolve()}")
+    return b
+
+
+def _head_record():
+    return load_record(RECORD_PATH) if RECORD_PATH.exists() else None
+
+
+def _save_record(rec: dict) -> None:
+    RECORD_PATH.write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def check_main(base: str | None) -> int:
+    """`--check [--base REF]`: Decision 10's gate, then the fixture-collision scan (Decision 11)."""
+    text = _backlog().read_text(encoding="utf-8")
+    record = _head_record()
+    base_text, base_record = NO_BASE, None
+    if base:
+        b = git_show_record(base)
+        base_record = json.loads(b, object_pairs_hook=_no_repeat) if b is not None else None
+        base_text = _git_show(base, "docs/backlog.md")
+    if record is None and base_record is None:
+        print(NO_RECORD)
+        return 0
+    errs = pending_errors(text, record, base_text, base_record)
+    if FIRST_RECORD in errs:
+        print(FIRST_RECORD)
+        errs.remove(FIRST_RECORD)
+    errs += fixture_collisions(text, record, scan_sources(ROOT))
+    for e in errs:
+        print(f"  ✗ {e}")
+    print(f"{len(errs)} problem(s)")
+    return 1 if errs else 0
+
+
+def verify_main(base: str) -> int:
+    """`--verify --base REF`: Decision 8's count pin, on the PR whose base has no record."""
+    text = _backlog().read_text(encoding="utf-8")
+    record = _head_record()
+    if record is None:
+        print(NO_RECORD)
+        return 0
+    if git_show_record(base) is not None:
+        print("not a migration PR")
+        return 0
+    errs = verify(_git_show(base, "docs/backlog.md") or "", text, record)
+    for e in errs:
+        print(f"  ✗ {e}")
+    print(f"{len(errs)} problem(s)")
+    return 1 if errs else 0
+
+
+def migrate_main(write: bool, base: str | None) -> int:
+    """`--migrate [--write] [--base REF]`: classify, and with `--write` rewrite the backlog and the record, then
+    re-read the file under the NEW record's pins; a count that differs restores both files."""
+    b = _backlog()
+    text = b.read_text(encoding="utf-8")
+    record = _head_record()
+    if record is not None and not base:
+        print("REFUSED — a record exists: --migrate needs --base REF")
+        return 2
+    new, rec = migrate(text, record, landed_state(git_show_record, base))
+    if not write:
+        print(json.dumps(rec["counts"], ensure_ascii=False))
+        return 0
+    rec["build_commit"] = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True,
+                                         text=True, check=True).stdout.strip()
+    old_record = RECORD_PATH.read_bytes() if RECORD_PATH.exists() else None
+    b.write_text(new, encoding="utf-8")
+    _save_record(rec)
+    GB = _load("gen-backlog-page")
+    with bound_pending(rec["pending"]):
+        rows = GB.parse(b.read_text(encoding="utf-8").split("\n"))
+    got = {v: sum(1 for r in rows if r["state"] == v) for v in STATUSES}
+    got["pending"] = sum(1 for r in rows if r["state"] is None)
+    if got != rec["counts"]:
+        b.write_text(text, encoding="utf-8")
+        if old_record is None:
+            RECORD_PATH.unlink()
+        else:
+            RECORD_PATH.write_bytes(old_record)
+        print(f"REFUSED — re-read counts {got} differ from the computed {rec['counts']}: both files restored")
+        return 1
+    print(json.dumps(rec["counts"], ensure_ascii=False))
+    return 0
+
+
+def ask_main(path: str) -> int:
+    """`--ask --write PATH`: an ask over exactly the pending rows, its pins appended to the record."""
+    text = _backlog().read_text(encoding="utf-8")
+    record = _head_record()
+    if record is None:
+        print(NO_RECORD)
+        return 2
+    GT = _load("goal-tree")
+    entries, pins = ask_entries(text, record, GT.needs_owner)
+    rec = register_ask(record, path, pins)
+    sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    write_ask(ROOT / norm_ask_path(path), ask_text(entries, counts(classify_rows(text), GT.needs_owner), sha[:9]))
+    _save_record(rec)
+    print(f"{len(entries)} row(s) asked in {norm_ask_path(path)}")
+    return 0
+
+
+def apply_main(path: str) -> int:
+    """`--apply --ask PATH`: one ask's answers written onto their own rows."""
+    b = _backlog()
+    record = _head_record()
+    if record is None:
+        print(NO_RECORD)
+        return 2
+    new, rec, report = apply(b.read_text(encoding="utf-8"), record, path,
+                             (ROOT / norm_ask_path(path)).read_text(encoding="utf-8"))
+    b.write_text(new, encoding="utf-8")
+    _save_record(rec)
+    print("\n".join(report))
+    return 0
+
+
+def probe_identity() -> int:
+    """`--probe-identity` (case 3.22; deleted in Task 7): is this process's module the one `backlog_status`?"""
+    _backlog()
+    me = sys.modules[__name__]
+    GB = _load("gen-backlog-page")
+    print("same module: " + ("yes" if sys.modules.get("backlog_status") is me else "no"))
+    print("same module: " + ("yes" if GB._BS is me else "no"))
+    return 0
+
+
 def owner_list_main(root: pathlib.Path) -> int:
     """`--owner-list`: the counts over HEAD's `docs/backlog.md` in `root`, labelled with that commit. HEAD is
     resolved ONCE to a full commit id and the file is read from that commit (`git show <id>:./docs/backlog.md`),
@@ -362,14 +1013,13 @@ def owner_list_main(root: pathlib.Path) -> int:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as e:
         return refuse(f"{path} is not UTF-8: {e}")
-    unread: list[str] = []
     try:
-        rows = GB.parse(text.split("\n"), unread)
+        rows = classify_rows(text)
         numbered = row_lines(text)
+    except Unread as e:
+        return refuse(str(e))
     except (GB.ShapeError, ValueError) as e:
         return refuse(f"{path} does not parse: {e}")
-    if unread:
-        return refuse(f"the parser left {len(unread)} line(s) unread, first: {unread[0]!r}")
     if not rows or sorted(r_["num"] for r_ in rows) != sorted(numbered):
         return refuse(f"{path} has {len(numbered)} numbered table line(s) and the parser read {len(rows)} row(s): "
                       "the backlog was not read whole")
@@ -384,13 +1034,550 @@ def main(argv: list[str] | None = None) -> int:
                     help="print the counts over HEAD's docs/backlog.md, labelled with that commit; writes nothing")
     ap.add_argument("--root", type=pathlib.Path, default=ROOT,
                     help="the checkout whose HEAD's docs/backlog.md is read (default: this one)")
+    ap.add_argument("--check", action="store_true",
+                    help="the pending-set gate (Decision 10) and the fixture-collision scan (Decision 11)")
+    ap.add_argument("--verify", action="store_true", help="the migration PR's count pin (Decision 8); needs --base")
+    ap.add_argument("--migrate", action="store_true", help="classify; with --write, rewrite backlog and record")
+    ap.add_argument("--write", nargs="?", const=True, default=None,
+                    help="with --migrate: write; with --ask: the ask's path")
+    ap.add_argument("--ask", nargs="?", const=True, default=None,
+                    help="with --write PATH: write an ask over the pending rows; with --apply: the ask's path")
+    ap.add_argument("--apply", action="store_true", help="--apply --ask PATH: one ask's answers onto their rows")
+    ap.add_argument("--base", default=None, help="the base ref (a PR's merge base)")
+    ap.add_argument("--probe-identity", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.self_test:
         return _self_test()
     if a.owner_list:
         return owner_list_main(a.root)
+    try:
+        return _command(a, ap)
+    except (ValueError, OSError, subprocess.SubprocessError) as e:
+        # A command that cannot read what it measures FAILS, loudly: never a quiet pass (rc 2, NOT CHECKED).
+        print(f"CANNOT RUN — {e}. NOT CHECKED.")
+        return 2
+
+
+def _command(a, ap) -> int:
+    if a.probe_identity:
+        return probe_identity()
+    if a.check:
+        return check_main(a.base)
+    if a.verify:
+        if not a.base:
+            print("REFUSED — --verify needs --base REF")
+            return 2
+        return verify_main(a.base)
+    if a.migrate:
+        return migrate_main(a.write is True, a.base)
+    if a.apply and isinstance(a.ask, str):
+        return apply_main(a.ask)
+    if a.ask is True and isinstance(a.write, str):
+        return ask_main(a.write)
     ap.print_help()
     return 2
+
+
+def _self_test_cases_s2(case) -> None:
+    """Task 3's cases (slice S2): the pending set, the migration, an answer applied to its own row, and the gate.
+    No binding at entry (Decision 11): a case that needs pending rows binds its own pins."""
+    import os
+    import tempfile
+    GB = _load("gen-backlog-page")
+    GT = _load("goal-tree")
+    head = ["## Items", "", "| # | Item | Touches | Size | Bundle | Status |", "|---|---|---|---|---|---|"]
+
+    def ln(n, item, status):
+        return f"| {n} | {item} | x | S | — | {status} |"
+
+    def tx(*lines):
+        return "\n".join(head + list(lines)) + "\n"
+
+    def err(fn):
+        try:
+            fn()
+            return "no error"
+        except Exception as e:                                # noqa: BLE001
+            return f"{type(e).__name__}: {e}"
+
+    def rec(pending=None, asks=None, decided=None, counts=None):
+        return {"build_commit": "x", "counts": counts or {}, "pending": pending or {}, "asks": asks or {},
+                "decided": decided or {}}
+
+    def ask(*answers, above=()):
+        return "\n".join(["# backlog status", "", *above, "", "## Answer", "", *answers]) + "\n"
+
+    def status_of(line):
+        return line[[m.start() for m in GB.CELL_SPLIT.finditer(line)][-2] + 1:].rsplit("|", 1)[0].strip()
+
+    def item_of(line):
+        return [c.strip() for c in GB.CELL_SPLIT.split(line)][2]
+
+    A, B, C = "docs/asks/a.md", "docs/asks/b.md", "docs/asks/c.md"
+    pin = row_pin
+
+    # 3.1
+    case("only lines after the answer heading are answers",
+         lambda: read_answers(ask("- backlog #6: parked", above=("- backlog #5: done",))).values, {6: "parked"})
+
+    # 3.2
+    def _refusals():
+        twice = err(lambda: read_answers("# a\n## Answer\n- backlog #7: open\n- backlog #7: done\n"))
+        out = [("line 3" in twice and "line 4" in twice, twice.startswith("ValueError"))]
+        for bad in ("- backlog #8: closed", "- backlog #9: done; item 🟣", "- backlog #10 done"):
+            e = err(lambda: read_answers(ask(bad)))
+            out.append(e.startswith("ValueError") and bad in e)
+        return out
+
+    case("a repeated answer, an unknown value, or a malformed backlog line refuses", _refusals,
+         [(True, True), True, True, True])
+
+    # 3.3
+    def _reaches():
+        l2, l3, l4 = ln(2, "🟡 **T**", "BUILT a"), ln(3, "🟡 **T**", "BUILT b"), ln(4, "🟡 **T**", "open fine")
+        t = tx(l2, l3, l4)
+        p = {"2": pin(l2), "3": pin(l3)}
+        out = []
+        new, r, rep = apply(t, rec(p, {A: dict(p)}), A,
+                            ask("- backlog #2: open", "- backlog #3: done", "- backlog #4: done"))
+        out.append((r["decided"], r["pending"], "backlog #4: skipped, not pending" in rep,
+                    row_lines(new)[2] == migrate_line(l2, "open", True), row_lines(new)[3] == migrate_line(l3, "done", True),
+                    row_lines(new)[4] == l4))
+        new, r, rep = apply(t, rec(p, {A: dict(p)}), A, ask("- backlog #2: open"))
+        out.append((sorted(r["pending"]), r["decided"]))
+        new, r, rep = apply(t, rec(p, {A: dict(p), B: {"3": pin(l3)}}), A, ask("- backlog #3: done"))
+        out.append(("backlog #3: skipped, asked again later" in rep, sorted(r["pending"]), row_lines(new)[3] == l3))
+        edited = l2.replace("BUILT a", "BUILT a!")
+        new, r, rep = apply(tx(edited, l3, l4), rec({"2": pin(edited), "3": pin(l3)}, {A: dict(p)}), A,
+                            ask("- backlog #2: open"))
+        out.append(("backlog #2: skipped, changed since the ask" in rep, sorted(r["pending"]), row_lines(new)[2] == edited))
+        return out
+
+    case("an answer reaches only a pending row whose newest ask lists it and whose pin matches", _reaches,
+         [({"2": A, "3": A}, {}, True, True, True, True), (["3"], {"2": A}), (True, ["2", "3"], True),
+          (True, ["2", "3"], True)])
+
+    # 3.4
+    def _verbatim():
+        line = ln(4, "🟡 **T**", "🟡 **OPEN**  —  a \\| b in code")
+        new = migrate_line(line, "open", False)
+        return new == line.replace("| 🟡 **OPEN**", "| open 🟡 **OPEN**"), new != line
+
+    case("the old cell is kept verbatim after the value", _verbatim, (True, True))
+
+    # 3.5
+    case("a cell already starting with a different value refuses",
+         lambda: (lambda e: (e.startswith("ValueError"), "backlog #5" in e))(
+             err(lambda: migrate_line(ln(5, "🟡 **T**", "open — x"), "done", False))), (True, True))
+
+    # 3.6
+    def _second_run():
+        t = tx(ln(1, "🟡 **T**", "OPEN x"), ln(2, "🟡 **T**", "✅ FIXED"), ln(3, "🟡 **T**", "BUILT"))
+        once, r = migrate(t, None, False)
+        twice, _ = migrate(once, r, False)
+        worded = tx(ln(1, "🟡 **T**", "open x"), ln(2, "🟡 **T**", "done ✅ y"), ln(3, "🟡 **T**", "parked z"))
+        again, _ = migrate(worded, None, False)
+        return twice == once, once != t, again == worded
+
+    case("a second run touches no row that has its word", _second_run, (True, True, True))
+
+    # 3.7
+    def _item_tick():
+        out = []
+        for item, decision in (("✅ (was 🟡) **T**", "done"), ("🟡 **T** — fixed ✅ 12-01", "done"),
+                               ("✅ **T**", ("done", "🟢")), ("✅ (was 🟡, then 🔴) **T**", ("done", "none")),
+                               ("✅ **T**", "done")):
+            e = err(lambda: out.append(item_of(migrate_line(ln(7, item, "✅ DONE"), decision, False))))
+            if e != "no error":
+                out.append(e.split(":")[0])
+        return out
+
+    case("the item tick becomes the severity it replaced", _item_tick,
+         ["🟡 **T**", "🟡 **T** — fixed ✅ 12-01", "🟢 **T**", "**T**", "ValueError"])
+
+    # 3.8
+    def _clean_takes_word():
+        l1, l2, l3 = ln(1, "🟡 **T**", "✅ FIXED"), ln(2, "🟡 **T**", "BUILT"), ln(3, "🟡 **T**", "OPEN ✅")
+        new, r = migrate(tx(l1, l2, l3), None, False)
+        rows = row_lines(new)
+        return rows[1] == l1.replace("| ✅ FIXED", "| done ✅ FIXED"), rows[2] == l2, rows[3] == l3, r["pending"]
+
+    case("a clean row takes the map's word and any other row is left byte for byte and listed", _clean_takes_word,
+         (True, True, True, {"2": pin(ln(2, "🟡 **T**", "BUILT")), "3": pin(ln(3, "🟡 **T**", "OPEN ✅"))}))
+
+    # 3.9
+    def _agree():
+        base = tx(ln(1, "🟡 **T**", "OPEN x"), ln(2, "🟡 **T**", "✅ FIXED"), ln(3, "🟡 **T**", "BUILT"))
+        h, r = migrate(base, None, False)
+        flipped = h.replace("| open OPEN x", "| done OPEN x")
+        touched = h.replace("| BUILT |", "| BUILT! |")
+        miscount = dict(r, counts=dict(r["counts"], open=r["counts"]["open"] + 1))
+        added = h + ln(4, "🟡 **T**", "open y") + "\n"
+        return (verify(base, h, r), any("backlog #1" in s for s in verify(base, flipped, r)),
+                any("backlog #3" in s for s in verify(base, touched, r)),
+                any("`open`" in s for s in verify(base, h, miscount)),
+                any("backlog #4" in s for s in verify(base, added, r)),
+                any("backlog #1" in s for s in verify(base.replace("OPEN x", "OPEN z"), h, r)))
+
+    case("the written words agree with the base file's reading", _agree, ([], True, True, True, True, True))
+
+    # 3.10
+    def _open_set():
+        t = tx(ln(1, "🟡 **T**", "OPEN x"), ln(2, "🟡 **T**", "OPEN ✅"), ln(3, "🟡 **T**", "✅ FIXED"),
+               ln(4, "🟡 **T**", "BUILT"))
+        before = {r_["num"] for r_ in classify_rows(t) if not r_["closed"]}
+        t1, r1 = migrate(t, None, False)
+        r1 = register_ask(r1, A, dict(r1["pending"]))
+        t2, r2, _ = apply(t1, r1, A, ask("- backlog #2: open"))
+        with bound_pending(r2["pending"]):
+            after = {r_["num"] for r_ in GB.parse(t2.split("\n")) if not r_["closed"]}
+        diff = before ^ after
+        return diff, diff <= {int(k) for k in r2["decided"]}
+
+    case("the open set changes only for rows the owner decided", _open_set, ({2}, True))
+
+    # 3.11
+    def _deleted():
+        l2, l4 = ln(2, "🟡 **T**", "BUILT a"), ln(4, "🟡 **T**", "BUILT b")
+        p = {"2": pin(l2), "4": pin(l4)}
+        r = rec(p, {A: dict(p)})
+        t = tx(l2)
+        new, r2, rep = apply(t, r, A, ask("- backlog #2: open", "- backlog #4: done"))
+        before = pending_errors(t, r, read_ask=lambda _p: None)
+        return (row_lines(new)[2] == migrate_line(l2, "open", True), r2["pending"], "backlog #4: deleted" in rep,
+                [("backlog #4" in s and "a deleted row needs no word" in s) for s in before])
+
+    case("a deleted pending row is removed and named, never raised", _deleted, (True, {}, True, [True]))
+
+    # 3.12
+    def _item_required():
+        stacked, alone = ln(11, "✅ **T**", "BUILT"), ln(12, "✅ (was 🟡, then 🔴) **T**", "✅ DONE")
+        p = {"11": pin(stacked), "12": pin(alone)}
+        r = rec(p, {A: dict(p)})
+        t = tx(stacked, alone)
+        out = [(lambda e: (e.startswith("ValueError"), "backlog #11" in e))(
+            err(lambda: apply(t, r, A, ask("- backlog #11: done"))))]
+        out.append(apply(t, r, A, ask("- backlog #11: done; item 🟡"))[1]["decided"])
+        out.append(apply(t, r, A, ask("- backlog #12: done; item 🔴"))[1]["decided"])
+        return out
+
+    case("an item answer is required wherever a row's reasons include the item reason", _item_required,
+         [(True, True), {"11": A}, {"12": A}])
+
+    # 3.13
+    def _shrinks():
+        l2, l3 = ln(2, "🟡 **T**", "BUILT a"), ln(3, "🟡 **T**", "BUILT b")
+        base = tx(l2, l3)
+        p = {"2": pin(l2), "3": pin(l3)}
+        br = rec(p, {A: dict(p)})
+        ans = {A: ask("- backlog #3: open")}
+        ra = ans.get
+        out = []
+        decided = tx(l2, migrate_line(l3, "open", True))
+        out.append(pending_errors(decided, rec({"2": p["2"]}, {A: dict(p)}, {"3": A}), base, br, ra))
+        out.append(any("backlog #3" in s for s in pending_errors(base, rec({"2": p["2"]}, {A: dict(p)}), base, br, ra)))
+        l4 = ln(4, "🟡 **T**", "BUILT c")
+        grown = rec(dict(p, **{"4": pin(l4)}), {A: dict(p)})
+        out.append(any("backlog #4" in s for s in pending_errors(tx(l2, l3, l4), grown, base, br, ra)))
+        out.append(any("backlog #2" in s for s in pending_errors(base, rec(dict(p, **{"2": "0" * 12}), {A: dict(p)}),
+                                                                  base, br, ra)))
+        first = pending_errors(base, br, base, None, ra)
+        out.append((FIRST_RECORD in first, first != []))
+        out.append(any("has none" in s for s in pending_errors(base, None, base, br, ra)))
+        out.append(err(lambda: pending_errors(base, br, None, br, ra)).startswith("ValueError"))
+        return out
+
+    case("the pending set only loses rows, and only to an answer or a deletion", _shrinks,
+         [[], True, True, True, (True, True), True, True])
+
+    # 3.14
+    def _decided_names_ask():
+        l3 = ln(3, "🟡 **T**", "open BUILT")
+        t = tx(l3)
+        with_line, without = ask("- backlog #3: open"), ask("- backlog #9: open")
+        return (any(A in s for s in pending_errors(t, rec({}, {A: {"3": "p"}}, {"3": A}), read_ask=lambda _p: None)),
+                any("backlog #3" in s for s in pending_errors(t, rec({}, {A: {"3": "p"}}, {"3": A}),
+                                                              read_ask=lambda _p: without)),
+                any("backlog #3" in s for s in pending_errors(t, rec({}, {A: {"9": "p"}}, {"3": A}),
+                                                              read_ask=lambda _p: with_line)),
+                pending_errors(t, rec({}, {A: {"3": "p"}}, {"3": A}), read_ask=lambda _p: with_line))
+
+    case("a decided row names an ask that answers it", _decided_names_ask, (True, True, True, []))
+
+    # 3.15
+    def _repeated_key():
+        out = []
+        with tempfile.TemporaryDirectory() as td:
+            for i, body in enumerate( ('{"build_commit": "x", "counts": {}, "pending": {}, "pending": {}, "asks": {}, "decided": {}}',
+                         '{"build_commit": "x", "counts": {}, "pending": {"2": "a", "2": "b"}, "asks": {}, "decided": {}}',
+                         '{"build_commit": "x", "counts": {}, "pending": {}, "asks": {"docs/asks/a.md": '
+                         '{"2": "a", "2": "b"}}, "decided": {}}')):
+                (pathlib.Path(td) / f"r{i}.json").write_text(body, encoding="utf-8")
+                out.append(err(lambda: load_record(pathlib.Path(td) / f"r{i}.json")).startswith("ValueError"))
+        return out
+
+    case("a record with a repeated key is refused", _repeated_key, [True, True, True])
+
+    # 3.16
+    def _rerun():
+        l2 = ln(2, "🟡 **T**", "BUILT a")
+        r = rec({"2": pin(l2)})
+        t = tx(l2, ln(5, "🟡 **T**", "✅ FIXED"), ln(6, "🟡 **T**", "BUILT b"), ln(7, "🟡 **T**", "open ✅ landed"))
+        new, r2 = migrate(t, r, False)
+        rows = row_lines(new)
+        landed = [err(lambda: migrate(t, r, True)), err(lambda: migrate(t, None, True))]
+        return (status_of(rows[5]), sorted(r2["pending"], key=int), rows[7] == ln(7, "🟡 **T**", "open ✅ landed"),
+                [("the migration has landed" in e, e.startswith("ValueError")) for e in landed])
+
+    case("a re-run classifies only what the parser refuses, and never after landing", _rerun,
+         ("done ✅ FIXED", ["2", "6"], True, [(True, True), (True, True)]))
+
+    # 3.17
+    def _departure():
+        l2 = ln(2, "🟡 **T**", "BUILT a")
+        base = tx(l2)
+        br = rec({"2": pin(l2)}, {A: {"2": pin(l2)}})
+        hr = rec({}, {A: {"2": pin(l2)}}, {"2": A})
+        ra = {A: ask("- backlog #2: open")}.get
+        ok = migrate_line(l2, "open", True)
+        return (any("backlog #2" in s for s in pending_errors(tx(l2.replace("| BUILT a", "| done BUILT a")), hr, base,
+                                                              br, ra)),
+                pending_errors(tx(ok), hr, base, br, ra),
+                any("backlog #2" in s for s in pending_errors(tx(ok.replace("**T**", "**T2**")), hr, base, br, ra)))
+
+    case("a departing row's word is exactly its answer", _departure, (True, [], True))
+
+    # 3.18
+    def _frozen():
+        l2 = ln(2, "🟡 **T**", "BUILT a")
+        r = rec({"2": pin(l2)})
+        edited = pending_errors(tx(l2.replace("BUILT a", "BUILT a, edited")), r, read_ask=lambda _p: None)
+        return ([("backlog #2" in s and "changes only by --apply" in s) for s in edited],
+                pending_errors(tx(ln(3, "🟡 **T**", "open x")), rec(), read_ask=lambda _p: None),
+                pending_errors(tx(l2), r, read_ask=lambda _p: None))
+
+    case("a pending row's text changes only by its answer", _frozen, ([True], [], []))
+
+    # 3.19
+    def _legacy_first_word():
+        l9 = ln(9, "🟡 **T**", "open ✅ landed")
+        r = rec({"9": pin(l9)}, {A: {"9": pin(l9)}})
+        out = []
+        for value in ("done", "open"):
+            new, _, _ = apply(tx(l9), r, A, ask(f"- backlog #9: {value}"))
+            with bound_pending({}):
+                state = GB.parse(new.split("\n"))[0]["state"]
+            out.append((status_of(row_lines(new)[9]), state))
+        return out
+
+    case("an answer is prepended even to a legacy first word", _legacy_first_word,
+         [("done open ✅ landed", "done"), ("open open ✅ landed", "open")])
+
+    # 3.20
+    def _note_ignored():
+        body = ask("- backlog #6: parked", "I checked these with Bob.", "Thanks")
+        l6 = ln(6, "🟡 **T**", "parked BUILT")
+        appended = body + "- backlog #6: parked\n"
+        return (read_answers(body).values,
+                pending_errors(tx(l6), rec({}, {A: {"6": "p"}}, {"6": A}), read_ask=lambda _p: appended))
+
+    case("a note after the answer heading is ignored, and an applied ask stays valid", _note_ignored,
+         ({6: "parked"}, []))
+
+    # 3.21
+    def _ask_lists_pending():
+        l2, l5, l9 = ln(2, "🟡 **T**", "BUILT"), ln(5, "🟡 **T**", "✅ FIXED"), ln(9, "🟡 **T**", "open ✅ landed")
+        r = rec({"2": pin(l2), "5": pin(l5)})
+        entries, pins = ask_entries(tx(l2, l5, l9), r, GT.needs_owner)
+        text = ask_text(entries, counts(classify_rows(tx(l2, l5, l9)), GT.needs_owner), "abc1234")
+        lines = text.split("\n")
+        at = next(i for i, l in enumerate(lines) if l.startswith("### pending, no reason now"))
+        e = err(lambda: ask_entries(tx(l2, l5.replace("FIXED", "FIXED!"), l9), r, GT.needs_owner))
+        # check-fixture-variation: a STUB predicate true for row 5 only, and a record pending row 5 alone.
+        stub, _ = ask_entries(tx(l2, l5, l9), rec({"5": pin(l5)}), lambda row: row["num"] == 5)
+        return ([(x["num"], x["reasons"]) for x in entries], pins == r["pending"],
+                any(l.startswith("| backlog #5 |") for l in lines[at:]), (e.startswith("ValueError"), "backlog #5" in e),
+                [(x["num"], x["reasons"]) for x in stub])
+
+    case("the ask lists exactly the pending rows", _ask_lists_pending,
+         ([(2, ["unmapped"]), (5, [])], True, True, (True, True), [(5, ["needs-you-candidate"])]))
+
+    # 3.22
+    case("the CLI and the page parser share one module object",
+         lambda: [l for l in subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--probe-identity"],
+                                            capture_output=True, text=True, timeout=120).stdout.split("\n")
+                  if l.startswith("same module")],
+         ["same module: yes", "same module: yes"])
+
+    # 3.23
+    def _one_spelling():
+        out = []
+        for p in ("./docs/asks/x.md", str(ROOT / "docs/asks/x.md"), "docs/asks/x.md", "docs\\asks\\x.md"):
+            out.append(list(register_ask(rec({"2": "p"}), p, {"2": "p"})["asks"]))
+        out.append(err(lambda: register_ask(rec({"2": "p"}), "/elsewhere/x.md", {"2": "p"})).startswith("ValueError"))
+        return out
+
+    case("an ask path is stored in one spelling", _one_spelling, [["docs/asks/x.md"]] * 4 + [True])
+
+    # 3.24
+    def _found_from_script():
+        probe = ("import sys; sys.path.insert(0, sys.argv[1]); import backlog_status as b; "
+                 "print(b.RECORD_PATH.resolve()); "
+                 "print('EVERY_ROW' if b.PENDING is b.EVERY_ROW else sorted(b.PENDING.items())); "
+                 "print('yes' if b.PENDING is b.EVERY_ROW else 'no')")
+        status = lambda: subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "scripts/"],  # noqa: E731
+                                        capture_output=True, text=True).stdout
+        before = status()
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as d, \
+                tempfile.TemporaryDirectory() as t2:
+            ts, t2s = pathlib.Path(t) / "scripts", pathlib.Path(t2) / "scripts"
+            for s in (ts, t2s, pathlib.Path(d) / "scripts"):
+                s.mkdir()
+            for s in (ts, t2s):
+                (s / "backlog_status.py").write_bytes(pathlib.Path(__file__).read_bytes())
+            mine = json.dumps(rec({"3": "aaaaaaaaaaaa"}))
+            (ts / "backlog-status-migration.json").write_text(mine, encoding="utf-8")
+            decoy = json.dumps(rec({"4": "bbbbbbbbbbbb"}))
+            for f in (pathlib.Path(d) / "backlog-status-migration.json",
+                      pathlib.Path(d) / "scripts" / "backlog-status-migration.json"):
+                f.write_text(decoy, encoding="utf-8")
+            outs = [subprocess.run([sys.executable, "-c", probe, str(s)], cwd=d, capture_output=True, text=True,
+                                   timeout=120).stdout.split("\n") for s in (ts, t2s)]
+            want = str((ts / "backlog-status-migration.json").resolve())
+            return (outs[0][0] == want, outs[0][1], outs[1][1:3], status() == before)
+
+    case("the record is found from the script, not the current directory", _found_from_script,
+         (True, "[(3, 'aaaaaaaaaaaa')]", ["EVERY_ROW", "yes"], True))
+
+    # 3.26
+    def _appended_only():
+        l3 = ln(3, "🟡 **T**", "BUILT b")
+        p = {"3": pin(l3)}
+        base = tx(l3)
+        br = rec(p, {A: dict(p), B: dict(p)})
+        ra = {A: ask("- backlog #3: open"), B: ask()}.get
+        out = [pending_errors(base, rec(p, {A: dict(p), B: dict(p), C: dict(p)}), base, br, ra)]
+        for asks in ({B: dict(p), A: dict(p)}, {A: dict(p)}, {A: dict(p), B: {"3": "x" * 12}}):
+            out.append(APPENDED_ONLY in pending_errors(base, rec(p, asks), base, br, ra))
+        errs = pending_errors(tx(migrate_line(l3, "open", True)), rec({}, {B: dict(p), A: dict(p)}, {"3": A}), base,
+                              br, ra)
+        out.append((APPENDED_ONLY in errs, any("backlog #3 left `pending`" in s for s in errs)))
+        return out
+
+    case("an ask is only ever appended, never reordered", _appended_only, [[], True, True, True, (True, True)])
+
+    # 3.27
+    def _landing():
+        def show(refs):
+            def s(ref):
+                if refs.get(ref) == "raise":
+                    raise ValueError(f"cannot read `{ref}`: no such commit")
+                return refs.get(ref)
+            return s
+        return (landed_state(show({LANDING_REF: "{}"}), "old"), landed_state(show({}), "old"),
+                landed_state(show({"old": "{}"}), "old"),
+                err(lambda: landed_state(show({LANDING_REF: "raise", "old": None}), "old")).startswith("ValueError"),
+                landed_state(show({"old": "{}"}), None))
+
+    case("landing is judged against the fixed ref, whatever base is given", _landing, (True, False, True, True, False))
+
+    # 3.28
+    def _canonical():
+        out = []
+        bodies = ({"asks": {"./docs/asks/x.md": {}, "docs/asks/x.md": {}}}, {"asks": {"docs\\asks\\x.md": {}}},
+                  {"decided": {"2": "./docs/asks/x.md"}}, {"asks": {B: {}, A: {}}})
+        with tempfile.TemporaryDirectory() as td:
+            for i, extra in enumerate(bodies):
+                f = pathlib.Path(td) / f"c{i}.json"
+                f.write_text(json.dumps(dict(rec(), **extra)), encoding="utf-8")
+                if i < 3:
+                    e = err(lambda: load_record(pathlib.Path(td) / f"c{i}.json"))
+                    bad = "docs\\asks\\x.md" if i == 1 else "./docs/asks/x.md"
+                    out.append((e.startswith("ValueError"), bad in e))
+                else:
+                    out.append(list(load_record(f)["asks"]))
+        return out
+
+    case("a record holding a non-canonical or doubled ask path is refused", _canonical,
+         [(True, True), (True, True), (True, True), [B, A]])
+
+    # 3.29
+    def _unregistered():
+        l2, l3 = ln(2, "🟡 **T**", "BUILT a"), ln(3, "🟡 **T**", "BUILT b")
+        p = {"2": pin(l2), "3": pin(l3)}
+        r, t, y = rec(p, {A: dict(p)}), tx(l2, l3), "docs/asks/y.md"
+        snap = copy.deepcopy(r)
+        body = ask("- backlog #2: open", "- backlog #3: done")
+        e = err(lambda: apply(t, r, y, body))
+        return ((e.startswith("ValueError"), "not a registered ask" in e, r == snap),
+                apply(t, register_ask(r, y, dict(p)), y, body)[1]["decided"])
+
+    case("an answer from an ask the record does not hold refuses the whole apply", _unregistered,
+         ((True, True, True), {"2": "docs/asks/y.md", "3": "docs/asks/y.md"}))
+
+    # 3.30
+    def _copied_line():
+        # L is ASSEMBLED, so neither it nor its literal body appears in this file (a copy of it is scanned below).
+        L = "| 13 | 🟡 **T** | x | S | — | BUILT " + '"q" ' + "\\" + " z |"
+        r = rec({"13": pin(L)})
+        t = tx(L)
+        lit = 'X = "' + L.replace("\\", "\\\\").replace('"', '\\"') + '"\n'
+        near = L.replace("z |", "y |")
+        srcs = {"a.py": L.encode("utf-8"), "b.py": lit.encode("utf-8"), "c.py": near.encode("utf-8")}
+        named = [s for s in fixture_collisions(t, r, srcs)]
+        pure = (sorted(s.split("`")[1] for s in named), all("backlog #13" in s for s in named),
+                fixture_collisions(t, None, srcs),
+                # check-fixture-variation: the line as the file holds it NOW is what is searched for, in each source.
+                [s.split("`")[1] for s in fixture_collisions(tx(near), r, srcs)],
+                fixture_collisions(t, r, {"d.py": b"no row here"}))
+        with tempfile.TemporaryDirectory() as td:
+            T = pathlib.Path(td).resolve()
+            s = T / "scripts"
+            for sub in ("fixtures", "__pycache__", "vendor"):
+                (s / sub).mkdir(parents=True)
+            (T / "docs").mkdir()
+            for n in ("backlog_status.py", "gen-backlog-page.py", "page_chrome.py", "page_markup.py", "ask_answerer.py"):
+                (s / n).write_bytes((SCRIPTS / n).read_bytes())
+            (T / "docs/backlog.md").write_text(t, encoding="utf-8")
+            (s / "backlog-status-migration.json").write_text(json.dumps(r), encoding="utf-8")
+            for f in ("x.py", "fixtures/y.txt", "__pycache__/z.pyc", "vendor/v.js"):
+                (s / f).write_text(L + "\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k != "BACKLOG_STATUS_PROBE"}
+            p = subprocess.run([sys.executable, str(s / "backlog_status.py"), "--check"], cwd=td, env=env,
+                               capture_output=True, text=True, timeout=120)
+            out = p.stdout + p.stderr
+            child = (p.returncode != 0, out.split("\n")[0] == f"backlog: {T / 'docs/backlog.md'}",
+                     sorted(set(re.findall(r"`(scripts/[^`]+)` holds", out))),
+                     any(w in out for w in ("Traceback", "ImportError")))
+        return pure, child
+
+    case("a script that copies a pending row's line is named", _copied_line,
+         ((["a.py", "b.py"], True, [], ["c.py"], []), (True, True, ["scripts/fixtures/y.txt", "scripts/x.py"], False)))
+
+    # 3.31
+    def _real_adapter():
+        with tempfile.TemporaryDirectory() as td:
+            g = ["git", "-C", td, "-c", "user.name=t", "-c", "user.email=t@t"]
+            run = lambda *a: subprocess.run(g + list(a), capture_output=True, check=True)   # noqa: E731
+            run("init", "-q")
+            (pathlib.Path(td) / "a").write_text("a\n")
+            run("add", "a")
+            run("commit", "-qm", "a")
+            missing = err(lambda: git_show_record(LANDING_REF, td))
+            run("update-ref", "refs/remotes/origin/master", "HEAD")
+            absent = git_show_record(LANDING_REF, td)
+            (pathlib.Path(td) / "scripts").mkdir()
+            (pathlib.Path(td) / RECORD_REL).write_text('{"pending": {}}\n')
+            run("add", RECORD_REL)
+            run("commit", "-qm", "r")
+            run("update-ref", "refs/remotes/origin/master", "HEAD")
+            with tempfile.TemporaryDirectory() as bare:
+                not_a_repo = err(lambda: git_show_record(LANDING_REF, bare))
+            return (missing.startswith("ValueError"), absent, git_show_record(LANDING_REF, td),
+                    git_show_record("HEAD~1", td), not_a_repo.startswith("ValueError"))
+
+    case("the real landing adapter raises on a missing ref and reads an absent record as none", _real_adapter,
+         (True, None, '{"pending": {}}\n', None, True))
 
 
 def _self_test() -> int:
@@ -901,9 +2088,11 @@ def _self_test_body() -> int:
     case("a row is keyed by its number alone, and a repeated number is refused", _keyed_by_number,
          (True, 1, True, False, True))
 
+    _self_test_cases_s2(case)
+
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 33:
-        print(f"  [DRIFT] the docstring declares 33 cases; the suite ran {ok + fail}")
+    if ok + fail != 63:
+        print(f"  [DRIFT] the docstring declares 63 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 265 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 266 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -83,6 +83,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
 import ask_answerer  # noqa: E402  (backlog #886: the regenerated mark)
+import backlog_status as _BS  # noqa: E402  (backlog #471: the four values and the pending set, read at call time)
 import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -1604,10 +1605,19 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
         m = re.search(r"\*\*(.+?)\*\*", rest[:400], re.S)
         title = m.group(1) if m and m.start() <= 60 else rest[:80]
 
+        # backlog #471 (Decision 3): a PENDING row (every row while no record exists) is read by today's rule; any
+        # other row's state is its Status cell's first token when that token is one of the four values.
+        if _BS.is_pending(int(num), line):
+            state, prose, closed = None, status, status_closed(status, sev)
+        else:
+            tok = (status.split() or [""])[0]
+            state = tok if tok in _BS.STATUSES else None
+            prose = status[len(tok):].lstrip() if state else status
+            closed = state in _BS.CLOSED
         rows.append(dict(
             num=int(num), sev=sev, title=title, body=rest, section=section, was=was,
             touches=col.get("touches", ""), size=col.get("size", ""), bundle=col.get("bundle", ""),
-            status=status, closed=status_closed(status, sev), kind=kind, parents=parents,
+            status=status, closed=closed, state=state, prose=prose, kind=kind, parents=parents,
             # ⚠ read, not inferred. The first version of this flag WAS an inference ("says MERGED
             # but has no ✅") and it fired on #46, #50 and #54 — all genuinely open, all merely
             # DESCRIBING a wrong closure. A derived flag that is wrong is worse than no flag.
@@ -4513,6 +4523,22 @@ def _self_test_body() -> int:
         return ([(art, _hrefs(el)) for _t, art, el in _els], [">a.html</a>" in el for *_x, el in _els],
                 ["Title X" in el for *_x, el in _els], notes) == ([("i7", ["/a.html"])], [True], [False], [])
     case("3.11: a page whose <title> says X is linked from its row by its file name, never X", _case_3_11)
+
+    # backlog #471 Task 3 (case 3.25): with no migration record (`EVERY_ROW`) every row is read by today's rule, and
+    # `state` is None; a record binding only the first row reads the other two strictly. The case binds its own pins.
+    def _no_record_reads_today() -> tuple:
+        _rs = ["| 1 | 🟡 **T** | x | S | — | OPEN ✅ x |", "| 2 | 🟡 **T** | x | S | — | open ✅ landed |",
+               "| 3 | 🟡 **T** | x | S | — | BUILT |"]
+        _src = ["## Items", "", "| # | Item | Touches | Size | Bundle | Status |", "|---|---|---|---|---|---|", *_rs]
+        with _BS.bound_pending(_BS.EVERY_ROW):
+            every = [(r["closed"], r["state"]) for r in parse(_src)]
+        with _BS.bound_pending({1: _BS.row_pin(_rs[0])}):
+            some = [(r["closed"], r["state"]) for r in parse(_src)]
+        today = [status_closed(s, "med") for s in ("OPEN ✅ x", "open ✅ landed", "BUILT")]
+        return every, some, today
+    case("with no migration record every row is read by today's rule",
+         lambda: _no_record_reads_today() == ([(True, None), (True, None), (False, None)],
+                                              [(True, None), (False, "open"), (False, None)], [True, True, False]))
 
     failed = 0
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s

@@ -3625,7 +3625,11 @@ def _self_test_body() -> int:
         # pinned count). Lost: 0.
         # ⟳ 2026-12-15 backlog #471 S2 Task 4 (status-s2-migrate): 434 + 1 = 435. Gained: `check-backlog-closure.py`
         # -> `gen-backlog-page.py` (`parse`, the one row parser its closedness is now read from). Lost: 0.
-        pinned = (435, "97119ded145fc699")
+        # ⟳ 2026-12-15 backlog #471 S2 Task 3 (status-s2-migrate): 435 + 5 = 440. Gained: `gen-backlog-page.py` ->
+        # `backlog_status.py` (`parse` reads the pending set), `backlog_status.py` -> itself (the `sys.modules` name
+        # the CLI and the page parser share), and -> `ask_answerer.py`, `page_chrome.py`, `page_markup.py` (case 3.24
+        # copies gen-backlog-page's imports beside the script it relocates). Lost: 0.
+        pinned = (440, "1e3b14dfb4ecda50")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
