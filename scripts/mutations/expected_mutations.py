@@ -630,7 +630,11 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-15, backlog #471 S2 Task 3: 90 -> 91. `parse`'s pending test reads `num in _BS.PENDING` instead of
     # calling `_BS.is_pending`, so the no-record EVERY_ROW is not honoured (3.25).
     # ⟳ 2026-12-15, backlog #471 S2 Task 5: 91 -> 97. six new — data-state from `closed`, `parked` shown closed, stateShown from a literal list, the page's filter by equality, the counts from `sev`, the undecided badge on a worded row; killed by cases 5.1/5.2/5.3/5.14 on a copy by the worktree procedure (the full manifest does not fit locally). Two re-bound to the moved lines (the Status cell's prose; `parse`'s pending read), same intent.
-    "scripts/gen-backlog-page.py": 97,
+    # ⟳ 2026-12-15, backlog #471 S2 Task 6: 97 -> 106. nine new — the membership test accepting any word (6.2), the
+    # token lower-cased (6.3), an empty token defaulting to open (6.4), parked closed (6.7), a literal tuple for
+    # `_BS.STATUSES` (6.8), the pending test removed and moved after the word test (6.10), PENDING captured at import
+    # and is_pending reading the number only (6.11); each killed by its named case.
+    "scripts/gen-backlog-page.py": 106,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
@@ -3145,6 +3149,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ 31 -> 62 in S2 Task 3 (the pending set, the migration, the answer and the gate): the plan's 31 entries
     # (Step 4 of docs/superpowers/plans/2026-12-13-backlog-status-facet.md, which counted from 15 and so said 46),
     # each killed by its named case 3.1-3.31.
-    # ⟳ 2026-12-15, backlog #471 S2 Task 5: 62 -> 64. two new — the probe's pins overriding an explicit binding (5.18), `--probe-copy` writing its record to RECORD_PATH (5.19). One re-bound to the moved no-record default, same intent.
-    "scripts/backlog_status.py": 64,
+    # ⟳ 2026-12-15, backlog #471 S2 Task 5: 62 -> 64. two new — the probe's pins overriding an explicit binding (5.18), the probe's copy command writing its record to RECORD_PATH (5.19). One re-bound to the moved no-record default, same intent.
+    # ⟳ 2026-12-15, backlog #471 S2 Task 6: 64 -> 62. the strict probe is deleted with its copy command, so its two
+    # entries (5.18, 5.19) go with it. The plan says 46 (48 - 2); it counted from Task 3's planned 46, not the 64 built.
+    "scripts/backlog_status.py": 62,
 }

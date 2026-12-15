@@ -1168,5 +1168,112 @@
       ]
     ],
     "expect": "a pending row's card shows today's reading and says it is undecided"
+  },
+  {
+    "name": "backlog #471 T6: the membership test accepts any word",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if tok not in _BS.STATUSES:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "a status word outside the four is refused, naming the row"
+  },
+  {
+    "name": "backlog #471 T6: the token is lower-cased before the membership test",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            tok = (status.split() or [\"\"])[0]\n",
+        "            tok = (status.split() or [\"\"])[0].lower()\n"
+      ]
+    ],
+    "expect": "a near miss is refused, not repaired"
+  },
+  {
+    "name": "backlog #471 T6: an empty Status cell defaults to open",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "[\"\"])[0]\n            if tok not in",
+        "[\"open\"])[0]\n            if tok not in"
+      ]
+    ],
+    "expect": "a missing status word is refused"
+  },
+  {
+    "name": "backlog #471 T6: closed is also true for parked",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            closed = state in _BS.CLOSED\n",
+        "            closed = state in _BS.CLOSED or state == \"parked\"\n"
+      ]
+    ],
+    "expect": "parked and needs-you are not closed"
+  },
+  {
+    "name": "backlog #471 T6: the membership test and the refusal message read a literal tuple, not _BS.STATUSES",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if tok not in _BS.STATUSES:\n",
+        "            if tok not in (\"open\", \"parked\", \"needs-you\", \"done\"):\n"
+      ],
+      [
+        "f\"{', '.join(_BS.STATUSES)}, and the row is not pending\")",
+        "f\"{', '.join((\"open\", \"parked\", \"needs-you\", \"done\"))}, and the row is not pending\")"
+      ]
+    ],
+    "expect": "the refusal follows the one vocabulary"
+  },
+  {
+    "name": "backlog #471 T6: the pending test removed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        pending = _BS.is_pending(int(num), line)\n",
+        "        pending = False\n"
+      ]
+    ],
+    "expect": "a pending row is read by today's rule whatever its first token"
+  },
+  {
+    "name": "backlog #471 T6: the pending test moved after the word test",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        if pending:\n            state, prose, closed = None, status, status_closed(status, sev)\n",
+        "        if pending and (status.split() or [\"\"])[0] not in _BS.STATUSES:\n            state, prose, closed = None, status, status_closed(status, sev)\n"
+      ]
+    ],
+    "expect": "a pending row is read by today's rule whatever its first token"
+  },
+  {
+    "name": "backlog #471 T6: PENDING captured at import",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:",
+        "def parse(lines: Sequence[str], unread: list[str] | None = None, _pend=_BS.PENDING) -> list[dict]:"
+      ],
+      [
+        "        pending = _BS.is_pending(int(num), line)\n",
+        "        pending = _pend is _BS.EVERY_ROW or _pend.get(int(num)) == _BS.row_pin(line)\n"
+      ]
+    ],
+    "expect": "the pending set is read at each call, and a fixture row is not a pending row by its number"
+  },
+  {
+    "name": "backlog #471 T6: is_pending tests the number only, not the pin",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        pending = _BS.is_pending(int(num), line)\n        if pending:\n",
+        "        pending = _BS.PENDING is _BS.EVERY_ROW or int(num) in _BS.PENDING\n        if pending:\n"
+      ]
+    ],
+    "expect": "the pending set is read at each call, and a fixture row is not a pending row by its number"
   }
 ]
