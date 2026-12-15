@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 27 cases
+    python3 scripts/backlog_status.py --self-test  # 32 cases
 
 Plan: `docs/superpowers/plans/2026-12-13-backlog-status-facet.md`, Task 1 (slice S1).
 """
@@ -112,7 +112,7 @@ def reasons(row: Row, needs_owner) -> list[str]:
     out: list[str] = []
     if value is None:
         out.append("unmapped")
-    if value in ("open", "parked") and ("✅" in status or row["sev"] == "done"):
+    if value in STATUSES and value not in CLOSED and ("✅" in status or row["sev"] == "done"):
         out.append("contradicted-by-tick")
     if value == "done" and not row["closed"]:
         out.append("done-word-reads-open")
@@ -131,8 +131,9 @@ def _whole_words(s: str) -> bool:
 def value_statements(source: str, suite_names) -> list[str]:
     """PURE. Where `source` states the four values: a tuple, list or set literal holding all four; a dict whose
     keys or values hold all four; a string (not a docstring) holding all four as whole words; or four
-    module-level string constants, one per value. The bodies of functions named in `suite_names` (and every
-    def nested in them) are skipped: a self-test holds an independent literal of the four on purpose."""
+    module-level string constants, one per value. The bodies of functions whose names START with one of
+    `suite_names` (and every def nested in them) are skipped: a self-test holds an independent literal of the four
+    on purpose, and a suite lives in `_self_test`, its `_self_test_body` and any `_self_test_cases*` it splits."""
     tree = ast.parse(source)
     want = set(STATUSES)
     docs = set()
@@ -150,7 +151,7 @@ def value_statements(source: str, suite_names) -> list[str]:
     stack = [tree]
     while stack:
         node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in suite_names:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(tuple(suite_names)):
             continue
         line = getattr(node, "lineno", 0)
         if isinstance(node, (ast.Tuple, ast.List, ast.Set)) and want <= strs(node.elts):
@@ -175,7 +176,8 @@ def value_statement_files(directory: pathlib.Path, suite_names, skip: str) -> li
             if f.name != skip and value_statements(f.read_text(encoding="utf-8"), suite_names)]
 
 
-# The self-test function names case 1.2's walker skips. ⚠ A COPY of `check-fixture-variation.SUITE_NAMES`, and
+# The self-test function-name PREFIXES case 1.2's walker skips (`_self_test`, `_self_test_body`,
+# `_self_test_cases_768` and `self_test` all start with one). ⚠ The two spellings are a COPY of `check-fixture-variation.SUITE_NAMES`, and
 # deliberately not a load of it: this file ships in the comprehensibility plugin, and that guard is excluded from
 # every package as governance ("never by an executable edge from a package entry-point",
 # `docs/marketplace/components.json`), so `check-shipping-sets.py --closure` refused the load as a gap. If the
@@ -324,25 +326,44 @@ def write_ask(path, text: str) -> None:
 
 
 def owner_list_main(root: pathlib.Path) -> int:
-    """`--owner-list`: the counts over `docs/backlog.md` at `root`, measured at its HEAD. Writes nothing."""
+    """`--owner-list`: the counts over `docs/backlog.md` in `root`'s working tree, labelled with its HEAD — and
+    `<HEAD>+dirty` when that file differs from HEAD's, so the label never names a commit whose file was not the
+    one counted. Writes nothing. Refuses (rc 2, CANNOT RUN) a backlog it cannot read WHOLE: a parse error, a line
+    the parser left unread, no rows at all, or rows that do not reconcile with the file's numbered table lines
+    (`row_lines`, read from the text itself, not from the parse)."""
     GB = _load("gen-backlog-page")
     GT = _load("goal-tree")
+    path = root / "docs" / "backlog.md"
+
+    def refuse(why: str) -> int:
+        print(f"CANNOT RUN — {why}. NOT CHECKED.")
+        return 2
+
     try:
-        text = (root / "docs" / "backlog.md").read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
         r = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
                            capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            return refuse(f"git rev-parse in {root} exited {r.returncode}: {r.stderr.strip()}")
+        d = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--", "docs/backlog.md"],
+                           capture_output=True, text=True, timeout=60)
+        if d.returncode != 0:
+            return refuse(f"git status in {root} exited {d.returncode}: {d.stderr.strip()}")
     except (OSError, subprocess.SubprocessError) as e:
-        print(f"CANNOT RUN — {e}. NOT CHECKED.")
-        return 2
-    if r.returncode != 0:
-        print(f"CANNOT RUN — git rev-parse in {root} exited {r.returncode}: {r.stderr.strip()}. NOT CHECKED.")
-        return 2
+        return refuse(str(e))
     unread: list[str] = []
-    rows = GB.parse(text.split("\n"), unread)
+    try:
+        rows = GB.parse(text.split("\n"), unread)
+        numbered = row_lines(text)
+    except (GB.ShapeError, ValueError) as e:
+        return refuse(f"{path} does not parse: {e}")
     if unread:
-        print(f"CANNOT RUN — the parser left {len(unread)} line(s) unread, first: {unread[0]!r}. NOT CHECKED.")
-        return 2
-    print(_counts_line(counts(rows, GT.needs_owner), r.stdout.strip()))
+        return refuse(f"the parser left {len(unread)} line(s) unread, first: {unread[0]!r}")
+    if not rows or sorted(r_["num"] for r_ in rows) != sorted(numbered):
+        return refuse(f"{path} has {len(numbered)} numbered table line(s) and the parser read {len(rows)} row(s): "
+                      "the backlog was not read whole")
+    commit = r.stdout.strip() + ("+dirty" if d.stdout.strip() else "")
+    print(_counts_line(counts(rows, GT.needs_owner), commit))
     return 0
 
 
@@ -407,8 +428,8 @@ def _self_test_body() -> int:
         return rows
 
     case("the four values are these four, in this order",
-         lambda: (STATUSES == four, CLOSED == frozenset({"done"}), NEEDS_YOU in STATUSES),
-         (True, True, True))
+         lambda: (STATUSES == four, CLOSED == frozenset({"done"}), NEEDS_YOU == "needs-you", NEEDS_YOU in STATUSES),
+         (True, True, True, True))
 
     def _walk_cases():
         import tempfile
@@ -424,6 +445,11 @@ def _self_test_body() -> int:
                                    '    def inner():\n        return {"open": 1, "parked": 2, "needs-you": 3, "done": 4}\n'
                                    '    return t, inner\n'),
             "h_docstring_only.py": '"""The values are open, parked, needs-you and done."""\nX = 1\n',
+            # Since backlog #382 a suite's body is its own top-level `_self_test_body`, and a large suite splits
+            # its cases into more top-level `_self_test_cases*` functions: each is a self-test too.
+            "i_selftest_body.py": 'def _self_test_body():\n    return ("open", "parked", "needs-you", "done")\n',
+            "j_selftest_cases.py": ('def _self_test_cases_768():\n'
+                                    '    return {"open": 2, "parked": 1, "needs-you": 0, "done": 1}\n'),
         }
         with tempfile.TemporaryDirectory() as td:
             d = pathlib.Path(td)
@@ -437,14 +463,19 @@ def _self_test_body() -> int:
 
     case("no other script states the four values", _walk_cases,
          ([], ["a_tuple.py", "b_dictkeys.py", "c_dictvalues.py", "d_split.py", "e_pipes.py", "f_consts.py"],
-          ["b_dictkeys.py", "c_dictvalues.py", "d_split.py", "e_pipes.py", "f_consts.py", "g_selftest_only.py"]))
+          ["b_dictkeys.py", "c_dictvalues.py", "d_split.py", "e_pipes.py", "f_consts.py", "g_selftest_only.py",
+           "i_selftest_body.py", "j_selftest_cases.py"]))
 
     # check-fixture-variation: `classify` is also called here on literal cells, not only through `_rows`, and these
     # two take its other branch — a cell that already opens with one of the four values is that value.
+    # An INDEPENDENT copy of the word map (spec Decision 2), entry by entry: a word moved to another value is red.
+    word_map = {"OPEN": "open", "FILED": "open", "PENDING": "open", "REOPENED": "open", "CLOSED": "done",
+                "DONE": "done", "FIXED": "done", "MERGED": "done", "RESOLVED": "done", "SHIPPED": "done",
+                "PARKED": "parked", "DEFERRED": "parked"}
     case("every mapped word maps to one of the four",
-         lambda: (set(WORD_MAP.values()) <= set(four), "needs-you" not in WORD_MAP.values(),
+         lambda: (set(WORD_MAP.values()) <= set(four), "needs-you" not in WORD_MAP.values(), WORD_MAP == word_map,
                   [classify(c) for c in ("parked since 12-01", "needs-you")]),
-         (True, True, ["parked", "needs-you"]))
+         (True, True, True, ["parked", "needs-you"]))
 
     case("the first word is read past glyphs and emphasis",
          lambda: [first_word(c) for c in ("🟡 **OPEN** — x", "✅ CLOSED 2026-10-01", "*filed* 11-02")],
@@ -483,6 +514,12 @@ def _self_test_body() -> int:
     case("an open word beside a tick is the owner's",
          lambda: [_one("🟡 **T**", "OPEN ✅ landed"), _one("✅ (was 🟡) **T**", "OPEN"), _one("🟡 **T**", "OPEN")],
          [["contradicted-by-tick"], ["contradicted-by-tick"], []])
+
+    # Every value but `done` beside a tick contradicts it — `parked` and `needs-you` as much as `open`.
+    case("a parked or needs-you value beside a tick is the owner's",
+         lambda: [_one("🟡 **T**", "PARKED ✅ landed"), _one("✅ (was 🟡) **T**", "parked"),
+                  _one("🟡 **T**", "needs-you ✅ answered"), _one("🟡 **T**", "PARKED"), _one("🟡 **T**", "needs-you x")],
+         [["contradicted-by-tick"], ["contradicted-by-tick"], ["contradicted-by-tick"], [], []])
 
     case("a done word on a row that reads open is the owner's",
          lambda: _one("🟡 **T**", "🟢 fixed on branch, ⏳ not merged"), ["done-word-reads-open"])
@@ -532,15 +569,21 @@ def _self_test_body() -> int:
     case("the list is grouped by first reason then row number",
          lambda: [e["num"] for e in owner_list(
              _rows([(30, "🟡 **T**", "BUILT"), (10, "🟡 **T**", "OPEN ✅"), (20, "🟡 **T**", "BUILT"),
-                    (5, "🟡 **T**", "OPEN ✅"), (40, "🟡 **T**", "BUILT"), (1, "🟡 **T**", "OPEN ✅")]),
+                    (5, "🟡 **T**", "OPEN ✅"), (40, "🟡 **T**", "BUILT"), (1, "🟡 **T**", "OPEN ✅"),
+                    # stacked reasons (unmapped, then the item tick): grouped by the FIRST
+                    (15, "✅ **T**", "BUILT")]),
              GT.needs_owner)],
-         [20, 30, 40, 1, 5, 10])
+         [15, 20, 30, 40, 1, 5, 10])
 
     def _adds_up():
         c = counts(reason_rows + clean_rows, only_4)
-        return c["rows"], sum(c["clean"].values()) + sum(c["owner"].values())
+        # 1.14's row: three stacked reasons, counted ONCE, under the first.
+        stacked = counts(_rows([(6, "✅ **T**", "BUILT — NEEDS-OWNER pick")]), GT.needs_owner)["owner"]
+        return (c["rows"], sum(c["clean"].values()) + sum(c["owner"].values()),
+                stacked == {"unmapped": 1, "contradicted-by-tick": 0, "done-word-reads-open": 0,
+                            "needs-you-candidate": 0, "item-tick-without-severity": 0})
 
-    case("the counts add up to the rows read", _adds_up, (9, 9))
+    case("the counts add up to the rows read", _adds_up, (9, 9, True))
 
     def _accepted():
         import tempfile
@@ -606,6 +649,34 @@ def _self_test_body() -> int:
 
     case("an existing ask is never overwritten", _never_overwritten, (True, b"# already here\n"))
 
+    def _over_cap():
+        import tempfile
+        cap = AS.MAX_ASK_BYTES
+        with tempfile.TemporaryDirectory() as td:
+            out = []
+            for size in (cap + 1, cap):
+                p = pathlib.Path(td) / f"2026-12-15-x{size}.md"
+                try:
+                    write_ask(p, "x" * size)
+                    said = "written"
+                except ValueError as e:
+                    said = str(e)
+                out.append((f"{size} bytes" in said, p.exists()))
+            return out
+
+    case("an ask over the store's cap is refused, and nothing is written", _over_cap,
+         [(True, False), (False, True)])
+
+    def _cut_to_80():
+        long = "BUILT " + "y" * 194
+        rows = _rows([(9, "🟡 **T**", long), (10, "🟡 **T**", "BUILT short")])
+        text = ask_text(owner_list(rows, GT.needs_owner), counts(rows, GT.needs_owner), "abc1234")
+        cells = {n: next(l for l in text.split("\n") if l.startswith(f"| backlog #{n} |")).split("|")[2].strip()
+                 for n in (9, 10)}
+        return len(long), cells[9] == long[:80], cells[10]
+
+    case("a long status is cut to 80 characters in the ask's table", _cut_to_80, (200, True, "BUILT short"))
+
     def _owner_list_writes_nothing():
         import contextlib
         import hashlib as _h
@@ -630,6 +701,77 @@ def _self_test_body() -> int:
             return before == _h.sha256(b.read_bytes()).hexdigest(), rc, missing, "2 rows read" in buf.getvalue()
 
     case("producing the list does not write the backlog", _owner_list_writes_nothing, (True, 0, 2, True))
+
+    def _repo(td: str, backlog: str | None, commit: bool = True) -> str:
+        import subprocess as _sp
+        root = pathlib.Path(td)
+        (root / "docs").mkdir(parents=True, exist_ok=True)
+        if backlog is not None:
+            (root / "docs" / "backlog.md").write_text(backlog, encoding="utf-8")
+        if commit:
+            for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@e", "commit",
+                                                         "--allow-empty", "-qm", "x"]):
+                _sp.run(["git", "-C", td, *args], check=True, capture_output=True)
+        return td
+
+    def _run(root: str) -> tuple[int, str]:
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["--owner-list", "--root", root])
+        return rc, buf.getvalue()
+
+    two = ("## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+           "| 1 | 🟡 **A** | x | S | — | OPEN |\n| 2 | 🟡 **B** | x | S | — | BUILT |\n")
+
+    def _refuses():
+        import tempfile
+        import types
+        out = []
+        with tempfile.TemporaryDirectory() as td:
+            d = pathlib.Path(td)
+            texts = {"empty": "", "no table": "# Backlog\n\nNothing here yet.\n",
+                     "unread": two + "| **3** | 🟡 **C** | x | S | — | OPEN |\n",
+                     "short row": two + "| 3 | 🟡 **C** | x | S | OPEN |\n"}
+            for name, text in texts.items():
+                out.append((name,) + _run(_repo(str(d / name.replace(" ", "-")), text)))
+            out.append(("no git",) + _run(_repo(str(d / "nogit"), two, commit=False)))
+            # A repository with no commit yet: `rev-parse HEAD` fails while `git status` succeeds, so this input
+            # alone tells the rev-parse refusal from the status refusal after it.
+            unborn = _repo(str(d / "unborn"), two, commit=False)
+            import subprocess as _sp
+            _sp.run(["git", "-C", unborn, "init", "-q"], check=True, capture_output=True)
+            out.append(("no commit",) + _run(unborn))
+            # A parser that DROPS a row and says nothing: the numbered lines are the independent count.
+            real = _load("gen-backlog-page")
+            _LOADED["gen-backlog-page"] = types.SimpleNamespace(
+                parse=lambda lines, unread: real.parse(lines, unread)[:-1], ShapeError=real.ShapeError)
+            try:
+                out.append(("drops a row",) + _run(_repo(str(d / "drops"), two)))
+            finally:
+                _LOADED["gen-backlog-page"] = real
+        return [(name, rc, "CANNOT RUN" in said and "NOT CHECKED" in said, "rows read" in said)
+                for name, rc, said in out]
+
+    case("the owner list refuses a backlog it cannot read whole", _refuses,
+         [(n, 2, True, False) for n in ("empty", "no table", "unread", "short row", "no git", "no commit",
+                                        "drops a row")])
+
+    def _dirty():
+        import re as _re
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = _repo(td, two)
+            clean_rc, clean = _run(root)
+            (pathlib.Path(td) / "docs" / "backlog.md").write_text(
+                two + "| 3 | 🟡 **C** | x | S | — | OPEN |\n", encoding="utf-8")
+            dirty_rc, dirty = _run(root)
+        label = lambda s: (_re.search(r"Measured at (\S+?):", s) or [None, None])[1]   # noqa: E731
+        return (clean_rc, label(clean).endswith("+dirty"), "2 rows read" in clean,
+                dirty_rc, label(dirty).endswith("+dirty"), "3 rows read" in dirty)
+
+    case("a count over an edited backlog says its file is not the commit's", _dirty, (0, False, True, 0, True, True))
 
     def _item_whichever():
         rows = _rows([(21, "✅ **T**", "OPEN"), (22, "✅ **T**", "✅ DONE")])
@@ -666,8 +808,8 @@ def _self_test_body() -> int:
          (True, 1, True, False, True))
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 27:
-        print(f"  [DRIFT] the docstring declares 27 cases; the suite ran {ok + fail}")
+    if ok + fail != 32:
+        print(f"  [DRIFT] the docstring declares 32 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

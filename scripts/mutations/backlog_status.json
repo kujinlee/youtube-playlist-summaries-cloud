@@ -81,7 +81,7 @@
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "ast.AsyncFunctionDef)) and node.name in suite_names:",
+    "ast.AsyncFunctionDef)) and node.name.startswith(tuple(suite_names)):",
     "ast.AsyncFunctionDef)) and False:"
    ]
   ],
@@ -163,5 +163,148 @@
    ]
   ],
   "expect": "an item answer is asked for whichever reason the item tick stacks under"
+ },
+ {
+  "name": "NEEDS_YOU names another value",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "NEEDS_YOU = \"needs-you\"",
+    "NEEDS_YOU = \"open\""
+   ]
+  ],
+  "expect": "the four values are these four, in this order"
+ },
+ {
+  "name": "the word map sends FILED to done",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    \"OPEN\": \"open\", \"FILED\": \"open\", \"PENDING\"",
+    "    \"OPEN\": \"open\", \"FILED\": \"done\", \"PENDING\""
+   ]
+  ],
+  "expect": "every mapped word maps to one of the four"
+ },
+ {
+  "name": "the walker skips only the exact suite names",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "node.name.startswith(tuple(suite_names))",
+    "node.name in suite_names"
+   ]
+  ],
+  "expect": "no other script states the four values"
+ },
+ {
+  "name": "a parked value beside a tick is not contradicted",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "value in STATUSES and value not in CLOSED and (",
+    "value in (\"open\", \"needs-you\") and ("
+   ]
+  ],
+  "expect": "a parked or needs-you value beside a tick is the owner's"
+ },
+ {
+  "name": "a needs-you value beside a tick is not contradicted",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if value in STATUSES and value not in CLOSED",
+    "    if value in (\"open\", \"parked\")"
+   ]
+  ],
+  "expect": "a parked or needs-you value beside a tick is the owner's"
+ },
+ {
+  "name": "counts files a row under its last reason",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            owner[rs[0]] += 1",
+    "            owner[rs[-1]] += 1"
+   ]
+  ],
+  "expect": "the counts add up to the rows read"
+ },
+ {
+  "name": "the owner list sorts on the last reason",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "REASONS.index(e[\"reasons\"][0]), e[\"num\"]",
+    "REASONS.index(e[\"reasons\"][-1]), e[\"num\"]"
+   ]
+  ],
+  "expect": "the list is grouped by first reason then row number"
+ },
+ {
+  "name": "the ask's size cap is not checked",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if len(data) > cap:",
+    "    if False:"
+   ]
+  ],
+  "expect": "an ask over the store's cap is refused, and nothing is written"
+ },
+ {
+  "name": "the status head is not cut",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "\"status_head\": _neutral(row[\"status\"][:80])",
+    "\"status_head\": _neutral(row[\"status\"])"
+   ]
+  ],
+  "expect": "a long status is cut to 80 characters in the ask's table"
+ },
+ {
+  "name": "a line the parser left unread is not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if unread:\n        return refuse(",
+    "    if False:\n        return refuse("
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
+ },
+ {
+  "name": "a failed git rev-parse is not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if r.returncode != 0:\n            return refuse(",
+    "        if False:\n            return refuse("
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
+ },
+ {
+  "name": "rows that do not reconcile with the numbered lines are not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if not rows or sorted(r_[\"num\"] for r_ in rows) != sorted(numbered):",
+    "    if False:"
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
+ },
+ {
+  "name": "an edited backlog is labelled with the bare HEAD",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "commit = r.stdout.strip() + (\"+dirty\" if d.stdout.strip() else \"\")",
+    "commit = r.stdout.strip()"
+   ]
+  ],
+  "expect": "a count over an edited backlog says its file is not the commit's"
  }
 ]
