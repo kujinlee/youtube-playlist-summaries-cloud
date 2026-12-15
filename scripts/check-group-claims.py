@@ -2,7 +2,7 @@
 """Every grouping on the backlog page is a CLAIM, and a claim has to be able to be wrong.
 
     python3 scripts/check-group-claims.py            # check the shipped GROUPS
-    python3 scripts/check-group-claims.py --self-test  # 31 cases
+    python3 scripts/check-group-claims.py --self-test  # 33 cases
 
 WHY THIS EXISTS, and it is a policy guard rather than a defect guard. Adopted from
 `docs/backlog.md` row #90 on 2026-09-11. A backlog page carries three things that all look like
@@ -72,9 +72,9 @@ the limit is stated where someone reading this guard will meet it.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import pathlib
-import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -197,27 +197,27 @@ def load_groups() -> list:
     return list(mod.GROUPS)
 
 
-ROW = re.compile(r"^\|\s*(\d+)\s*\|")
+@functools.lru_cache(maxsize=1)
+def _gen_rows():
+    """`gen-backlog-page`, imported by path as `goal-tree._sibling` does, for its `parse`."""
+    spec = importlib.util.spec_from_file_location("_gbp_rows", GEN)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot import {GEN}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def load_rows(text: str) -> tuple[set[int], set[int]]:
-    """(all numbers, open numbers). Closed iff the Status cell carries a check mark.
+    """(all numbers, open numbers). Open iff `gen-backlog-page.parse` reads the row not `closed`.
 
-    ⚠ The two tables in `docs/backlog.md` have DIFFERENT column counts, so the Status cell is
-    taken from the END of the row rather than by index. A positional read on this file has
-    previously closed two open rows by hitting the wrong cell.
-    """
-    all_nums, open_nums = set(), set()
-    for line in text.split("\n"):
-        m = ROW.match(line)
-        if not m:
-            continue
-        n = int(m.group(1))
-        all_nums.add(n)
-        cells = line.split("|")
-        status = cells[-2] if len(cells) >= 3 else ""
-        if "✅" not in status:
-            open_nums.add(n)
+    ⚠ THE ONE ROW PARSER, never a reader of its own (backlog #471 Task 4). This used to split the line itself and
+    call a row open iff its Status cell held no ✅, which counted OPEN the rows closed only by the ✅ leading their
+    Item cell (backlog #110's shape) — eight live rows that the page itself showed closed. `parse` also takes the
+    two tables' different widths from their headers, and RAISES `ShapeError` on a table it refuses."""
+    rows = _gen_rows().parse(text.split("\n"))
+    all_nums = {r["num"] for r in rows}
+    open_nums = {r["num"] for r in rows if not r["closed"]}
     return all_nums, open_nums
 
 
@@ -240,7 +240,11 @@ def main(argv: list[str] | None = None) -> int:
         print("CANNOT RUN: GROUPS is empty — a zero over an unread population is not a finding")
         return 2
 
-    all_nums, open_nums = load_rows(BACKLOG.read_text(encoding="utf-8"))
+    try:
+        all_nums, open_nums = load_rows(BACKLOG.read_text(encoding="utf-8"))
+    except Exception as e:                                    # noqa: BLE001
+        print(f"CANNOT RUN: {BACKLOG} could not be parsed: {e} — treat this as NOT RUN, not as a pass")
+        return 2
     if not all_nums:
         print(f"CANNOT RUN: parsed 0 rows from {BACKLOG} — the format moved")
         return 2
@@ -395,20 +399,46 @@ def _self_test_body() -> int:
     case("both halves can fail at once, and both are reported",
          len(index_errors(("Other stuff", "Instruments and habits."))), 2)
 
-    # ── the row reader: two tables, different widths ───────────────────────────────────────
-    SIX = "| 5 | item | touches | S | (tag) | **OPEN** |"
-    SIX_DONE = "| 6 | item | touches | S | (tag) | ✅ **DONE** |"
-    THREE = "| 7 | item | ✅ done |"
+    # ── the row reader: the ONE parser, over two tables of different widths (backlog #471 Task 4) ──
+    # ⚠ A FIXTURE IS A TABLE, header and delimiter included: `gen-backlog-page.parse` reads rows only under a
+    # declared `| # |` header, as it reads `docs/backlog.md`.
+    H6 = "| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+    H3 = "| # | Item | Status |\n|---|---|---|\n"
+    SIX = H6 + "| 5 | item | touches | S | (tag) | **OPEN** |"
+    SIX_DONE = H6 + "| 6 | item | touches | S | (tag) | ✅ **DONE** |"
+    THREE = H3 + "| 7 | item | ✅ done |"
     case("a six-column open row is read as open",
-         load_rows(SIX), ({5}, {5}))
+         lambda: load_rows(SIX), ({5}, {5}))
     case("a six-column closed row is read as closed",
-         load_rows(SIX_DONE), ({6}, set()))
+         lambda: load_rows(SIX_DONE), ({6}, set()))
     case("a THREE-column row is read from the same end, so the narrow table works too",
-         load_rows(THREE), ({7}, set()))
+         lambda: load_rows(THREE), ({7}, set()))
+    # backlog #354's shape, one of the eight rows the retired reader counted open: its Status cell names an open
+    # mark BEFORE its ✅, so `parse` closes it on the ✅ leading its ITEM cell; and the cell holds an escaped pipe,
+    # so the retired reader's raw `line.split("|")[-2]` saw only the text after that pipe, found no ✅, and read
+    # the row open. (All eight hold an escaped pipe in their Status cell; measured at 35f00dcc0.)
+    case("a row closed by its item tick alone is closed",
+         lambda: load_rows(H6 + "| 354 | ✅ (was 🟡) **T** | f | S | (tag) | 🟠 **OPEN — filed.** "
+                           "✅ **FIXED** — `a \\| b` |"), ({354}, set()))
+
+    # A pipe inside code in a six-column Item cell, and a row of the three-column table, in one file; read at
+    # two group sizes, so a reader that lost either row fails the two-member group and the three-member one.
+    PIPE = "| 21 | 🟠 **Has a `a \\| b` pipe** | files | S | (tag) | **OPEN** |\n"
+    TWO_TABLES = (H6 + PIPE + "| 23 | 🟡 **Plain** | files | S | (tag) | **OPEN** |\n\n"
+                  + H3 + "| 22 | 🟢 **Narrow** | **OPEN** |")
+
+    def _two_sizes():
+        all_n, open_n = load_rows(TWO_TABLES)
+        return (all_n, open_n,
+                claim_errors([G("t", "f", "x", [21, 22])], open_n, all_n),
+                claim_errors([G("t", "f", "x", [21, 22, 23])], open_n, all_n))
+
+    case("group claims read rows through the one parser", _two_sizes,
+         ({21, 22, 23}, {21, 22, 23}, [], []))
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 31:
-        print(f"  [DRIFT] the docstring declares 31 cases; the suite ran {ok + fail}")
+    if ok + fail != 33:
+        print(f"  [DRIFT] the docstring declares 33 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

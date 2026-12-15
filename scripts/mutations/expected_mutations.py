@@ -707,7 +707,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-09-11: backlog #90's grouping policy gets its guard, and the guard gets its
     # manifest in the SAME commit — a policy guard with no mutations is a rule nothing
     # checks back, which is the shape `check-ratchet-contract` refuses by name (R4).
-    "scripts/check-group-claims.py": 12,  # 11 -> 12 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
+    "scripts/check-group-claims.py": 12,  # 11 -> 12 (backlog #798); 12 -> 12 (backlog #471 Task 4: -1 anchored in the deleted row reader, +1 the raw-split Status read)
 
     # ⟳ 2026-11-03, backlog #470: 14 -> 23. key_link / link_keys / link_html: nine new decision
     # lines, incl. the PR-without-repo mutation MOVED here from goal-tree.json.
@@ -1006,7 +1006,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-09-09, backlog #98: a NEW guard arrives with its manifest in the SAME commit.
     # The ratchet offered to raise MANIFEST_BASELINE to 1 instead; taking that would be how
     # paid-down debt gets silently re-accrued, which is the thing the baseline exists to stop.
-    "scripts/check-backlog-closure.py": 6,
+    "scripts/check-backlog-closure.py": 5,  # 6 -> 5 (backlog #471 Task 4: -2 anchored in the deleted row reader, +1 the Item-cell read)
     # ⟳ 2026-09-10, backlog #106: 33 -> 34. The harness always REFUSED a suite whose red could
     # not be attributed to any case; what it did not do was say WHY, and that silence cost two
     # branches in one day — both diagnosed by hand from an empty list at the bottom of a

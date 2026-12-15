@@ -3623,7 +3623,9 @@ def _self_test_body() -> int:
         # rule), -> `check-ask-store.py` (the ask's byte cap, and the suite reads the ask back through its reader),
         # -> `fixture_git.py` (its suite's isolation), and `check-selftest-counts.py` -> `backlog_status.py` (its
         # pinned count). Lost: 0.
-        pinned = (434, "c54acb1b5363b79b")
+        # ⟳ 2026-12-15 backlog #471 S2 Task 4 (status-s2-migrate): 434 + 1 = 435. Gained: `check-backlog-closure.py`
+        # -> `gen-backlog-page.py` (`parse`, the one row parser its closedness is now read from). Lost: 0.
+        pinned = (435, "97119ded145fc699")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
