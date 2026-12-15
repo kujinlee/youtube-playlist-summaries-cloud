@@ -23,6 +23,9 @@ condition and the retreat*).
 It carried findings in the pass's bound caused by the redesign; the owner's ask on keeping the redesign
 (`docs/asks/`) stands, and these are its fixes. All four are in `read_pass`, `end_pass`'s stated bound and
 `pass_note`, in Task 4: *Round 4: the findings* below.
+⟳ **Round 6 FOLDED 2026-12-15** (Codex: 1 High, 1 Low; `docs/reviews/codex/plan-967-titles-r6-codex.md`), past
+the round cap: `end_pass` stops on two empty /proc scans with a kill between, not one. Any further finding in
+`end_pass` or `_group_has_live` is FILED and the build proceeds: *Round 6: the findings* below.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
 > task, per fold and per review round. Steps use checkbox (`- [ ]`) syntax. Read backlog #967 whole before
@@ -72,12 +75,12 @@ script imported `load` and `sections` from the worktree's `scripts/transcript_br
 | ONE `claude -p --model haiku` call with the slim argv of `title_argv` (below), on a 2,552-character SYNTHETIC prompt | 2.9 s; 2,297 cache-write + 2,111 cache-read + 2 input + 106 output tokens; reported cost $0.00053; the alias resolved to `claude-haiku-5-5`; the reply was the JSON object asked for | one call from an empty directory, `--output-format json`, its `usage` read |
 | The same call with NO slimming flags | 6.1 s; 35,149 cache-write tokens; $0.00713 — 13 times the cost | one call |
 | The current suite | 48 of 48 cases, 2.1 s; mutation pin 44 | `python3 scripts/transcript_browser.py --self-test`; `expected_mutations.py` |
-| The code blocks of Tasks 1 to 5, as folded at round 5 | assembled into a scratch copy of the whole repository and run: **120 of 120** cases (48 existing + 72 new), rc 0, 31.8 and 30.4 s idle, two runs (r4: 117 cases, 28.9 s; Phase 6: 114 cases, 27.6 s; round 2: 109 cases, 15.6 s). The time is the pass-child cases (P1–P18), which start real processes; P12 alone, 40 kills of a forking group, is about 7 s. That includes the routes (4.11 to 4.14, 4.18), `main` (4.15, 4.19) and the jsdom cases (5.8) | run 2026-12-15 against the scratch copy, not in the repository. The plan's own blocks were then re-assembled, by their first lines, into the unedited script, task by task: Tasks 1 to 4 alone gave 58/58, 65/65, 79/79 and 111/111, rc 0 each, and all five gave, byte for byte, the file the mutations ran on (`cmp`, after the last edit of this file; r5 fold). `build`, `refresh_response` and `main` are now whole blocks in Task 4, so no edit was transcribed by hand |
-| The same 120 cases UNDER LOAD | 6 suites at once, twice: **12 of 12** runs 120/120, rc 0, 60.3 and 54.2 s a round (r5 fold; the r4 117-case form was 12 of 12, 47.5 and 47.6 s; Phase 6's 114, 12 of 12, about 47 s) | `load.py 6` in the scratch directory, on 12 cores; every Task 2–4 wait is for an EVENT (EOF, the report, a marker file a fake wrote, `ps` by group id) with a far cap, none for a duration |
-| The plan's mutations | **74** at the r5 fold: the 8 new ones (T4ad to T4ak) each applied alone to the scratch copy of the r5 code, 4 at a time, all red on their named case; all 74 anchors resolve exactly once in the r5 code; and the six whose anchors sit beside the r5 edit or in `read_pass` (T4q, T4r, T4z to T4ac) re-run on it, all red. **66** at the r4 fold (62 at Phase 6, plus T4z to T4ac), each applied alone to the scratch copy of the r4 code: all 66 resolved their anchor exactly once and turned their named case red, 4 at a time. ⚠ T4q ("`end_pass` kills the group ONCE") SURVIVED once, in an earlier batch of 9 run 4 at a time: P12 catches a single kill's miss by chance (40 trials, a few per cent missed each), so under load it can pass. It was red on both re-runs, alone and in the full run; it is not an r4 change (P12 and `end_pass` are untouched) and is a known weak kill. ⟳ r5: on the r5 code it survived P12 once more, and P18 turned it red — P18's live-member arm wants more than one kill, with no chance in it — so its expect names P12 and P18. At Phase 6: 62, all red. Two (T3n, T4a: no save, or a `last` the loader refuses) first CRASHED the suite before its summary line, in cases 4.5 and P10, which indexed or read a cache file that was not there; both cases now read it defensively, and on the re-run all 62 printed their summary line, red. At r4 this was the 64 new mutations plus the 2 re-bound ones; at r5, 72 new plus the 2 | run 2026-12-15, 4 suites at once (r5: T4ad to T4ak 4 at once, the six re-runs 3 at once); NOT run through `check-plan-code.py --mutate` (its harness), which CI runs |
+| The code blocks of Tasks 1 to 5, as folded at round 6 | assembled into a scratch copy of the whole repository and run: **121 of 121** cases (48 existing + 73 new), rc 0, 31.1 and 32.4 s idle, two runs (r5: 120 cases, 31.8 and 30.4 s; r4: 117 cases, 28.9 s; Phase 6: 114 cases, 27.6 s; round 2: 109 cases, 15.6 s). The time is the pass-child cases (P1–P19), which start real processes; P12 alone, 40 kills of a forking group, is about 7 s. That includes the routes (4.11 to 4.14, 4.18), `main` (4.15, 4.19) and the jsdom cases (5.8) | run 2026-12-15 against the scratch copy, not in the repository. The plan's own blocks were then re-assembled, by their first lines, into the unedited script, task by task: Tasks 1 to 4 alone gave 58/58, 65/65, 79/79 and 112/112, rc 0 each, and all five gave, byte for byte, the file the mutations ran on (`cmp`, after the last edit of this file; r6 fold). `build`, `refresh_response` and `main` are now whole blocks in Task 4, so no edit was transcribed by hand |
+| The same 121 cases UNDER LOAD | 6 suites at once, twice: **12 of 12** runs 121/121, rc 0, 57.7 and 55.5 s a round (r6 fold; the r5 120-case form was 12 of 12, 60.3 and 54.2 s; the r4 117-case form was 12 of 12, 47.5 and 47.6 s; Phase 6's 114, 12 of 12, about 47 s) | `load.py 6` in the scratch directory, on 12 cores; every Task 2–4 wait is for an EVENT (EOF, the report, a marker file a fake wrote, `ps` by group id) with a far cap, none for a duration |
+| The plan's mutations | **75** at the r6 fold: all 75 anchors resolve exactly once in the r6 code (and the 44 existing ones as at r5: all once but the 2 that Tasks 4 and 5 re-bind); the new T4al, the re-bound T4ai and T4aj, and the eight beside them (T4q, T4r, T4ad to T4ah, T4ak) each applied alone to the scratch copy of the r6 code, 4 at a time: **11 of 11 red** on their named case (T4al: P18 and P19; T4q: P12, P18 and P19, so not by chance this time). **74** at the r5 fold: the 8 new ones (T4ad to T4ak) each applied alone to the scratch copy of the r5 code, 4 at a time, all red on their named case; all 74 anchors resolve exactly once in the r5 code; and the six whose anchors sit beside the r5 edit or in `read_pass` (T4q, T4r, T4z to T4ac) re-run on it, all red. **66** at the r4 fold (62 at Phase 6, plus T4z to T4ac), each applied alone to the scratch copy of the r4 code: all 66 resolved their anchor exactly once and turned their named case red, 4 at a time. ⚠ T4q ("`end_pass` kills the group ONCE") SURVIVED once, in an earlier batch of 9 run 4 at a time: P12 catches a single kill's miss by chance (40 trials, a few per cent missed each), so under load it can pass. It was red on both re-runs, alone and in the full run; it is not an r4 change (P12 and `end_pass` are untouched) and is a known weak kill. ⟳ r5: on the r5 code it survived P12 once more, and P18 turned it red — P18's live-member arm wants more than one kill, with no chance in it — so its expect names P12 and P18. At Phase 6: 62, all red. Two (T3n, T4a: no save, or a `last` the loader refuses) first CRASHED the suite before its summary line, in cases 4.5 and P10, which indexed or read a cache file that was not there; both cases now read it defensively, and on the re-run all 62 printed their summary line, red. At r4 this was the 64 new mutations plus the 2 re-bound ones; at r5, 72 new plus the 2; at r6, 73 new plus the 2 | run 2026-12-15, 4 suites at once (r6: the 11 4 at once; r5: T4ad to T4ak 4 at once, the six re-runs 3 at once); NOT run through `check-plan-code.py --mutate` (its harness), which CI runs |
 | `check-fixture-variation.py` on the scratch copy | `fixture variation OK`, rc 0, 53 keys examined in this script, after `call_model.model` was varied (case 2.1) and 9 EXEMPT entries were written (Task 6 Step 4); round 1's 10 became 9 at the round-2 fold (two dead, one new) | run 2026-12-15, at rounds 1 and 2. ⚠ NOT re-run at the Phase-6 fold: the new functions' defaults (`pass_main`, `start_pass`, `run_pass`, `title_rounds`) may need entries — Task 6 Step 4 runs it and records what it asks for |
 | Calls running 6 at a time | NOT MEASURED | one call at a time was run |
-| The kill of a pass's group | one `killpg` left a live member in about 9% of trials against a group that is forking (26 of 300, the Phase 6 review; 2 of 20 in this fold's probe); killing REPEATEDLY until the group reads empty left none (0 of 1,100, the review; 0 of 20 here; case P12, 40 of 40). ⟳ r5 (H1): on Linux the kill loop of r4 never read empty — `killpg` on a group of zombies succeeds — so every `end_pass` spent its whole 5 s `KILL_DRAIN`: the r4 suite took **359 s** (the r5 review) and **357.3 s** (this fold's control, the same r4 code), against about 30 s on macOS, with every result right. With the r5 /proc rule the r5 suite took **16.9 s** on Linux (120 cases: 111 passed, all 9 red ones the jsdom cases, `CANNOT RUN — node is not on PATH`, which that image lacks; 21.1 s on an earlier form of P18), and Task 4's suite alone 17.4 s (103 of 111, the 8 red ones the same jsdom cases); P1 to P18, P12 included, green | Darwin: this machine. Linux: Docker `python:3.12` (Python 3.12.16, kernel 6.12.5-linuxkit), the suite started by `bash -c`, so not as pid 1 |
+| The kill of a pass's group | one `killpg` left a live member in about 9% of trials against a group that is forking (26 of 300, the Phase 6 review; 2 of 20 in this fold's probe); killing REPEATEDLY until the group reads empty left none (0 of 1,100, the review; 0 of 20 here; case P12, 40 of 40). ⟳ r5 (H1): on Linux the kill loop of r4 never read empty — `killpg` on a group of zombies succeeds — so every `end_pass` spent its whole 5 s `KILL_DRAIN`: the r4 suite took **359 s** (the r5 review) and **357.3 s** (this fold's control, the same r4 code), against about 30 s on macOS, with every result right. With the r5 /proc rule the r5 suite took **16.9 s** on Linux (120 cases: 111 passed, all 9 red ones the jsdom cases, `CANNOT RUN — node is not on PATH`, which that image lacks; 21.1 s on an earlier form of P18), and Task 4's suite alone 17.4 s (103 of 111, the 8 red ones the same jsdom cases); P1 to P18, P12 included, green. ⟳ r6 (H1), with two empty scans and a kill between: the r6 suite **18.5 s** on Linux (121 cases: 112 passed, the 9 red the same jsdom cases), Task 4's alone **18.3 s** (104 of 112, the 8 red the same); P1 to P19 green | Darwin: this machine. Linux: Docker `python:3.12` (Python 3.12.16, kernel 6.12.5-linuxkit), the suite started by `bash -c`, so not as pid 1 |
 | Title quality on real sections | NOT MEASURED — no real section was sent to a model | Task 6 is its gate |
 
 **What the numbers change in the row.** The row ESTIMATED ~1,500 input tokens a section and ~0.7 M tokens to
@@ -152,7 +155,8 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
      WHATEVER happened, `end_pass` kills the child's group, REPEATEDLY until it has no live member (`killpg`
      raises `ESRCH`, or `EPERM`, which macOS returns when only zombies are left; ⟳ r5 (H1): on Linux `killpg`
      on a group of zombies succeeds, so there /proc is read too, and a group whose members are all zombies is
-     empty — cases P16 to P18), bounded by `KILL_DRAIN`, and only THEN reaps the
+     empty — ⟳ r6 (H1): on TWO consecutive scans with a kill between, since one scan can miss a child forked
+     while it reads — cases P16 to P19), bounded by `KILL_DRAIN`, and only THEN reaps the
      child: while it is unreaped its pid cannot be reused, so the group id still names this pass. A pass cannot be
      "abandoned while its threads run": ending it ends everything it owns (cases P4, P6, P7, P8, P12).
    - **Inside the child, the main thread owns the state.** `title_sections` is one loop on the calling thread
@@ -287,9 +291,9 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
 - **Every mutation named in a task is seen RED by hand first** against the case it names, then added to
   `scripts/mutations/transcript_browser.json`. Local runs are PARTIAL: `python3 scripts/check-plan-code.py
   --mutate . --only scripts/transcript_browser.py`.
-- **The suite's run time, MEASURED at the fold:** 120 cases take 30 to 32 s idle on macOS (r5 fold; 117 took 28.9 s at r4, 114 took 27.6 s at Phase 6), and 54 to 60 s
-  a round with 6 suites at once; on Linux (Docker) 16.9 s — ⟳ r5 (H1): 359 s before the /proc rule, against 2.1 s today; round 2's 109 took 15.6 s. The time goes to the cases that
-  start real processes: the kill case 2.3, the pass-child cases P1 to P18 (P12's 40 kills alone about 7 s), and
+- **The suite's run time, MEASURED at the fold:** 121 cases take 31 to 33 s idle on macOS (r6 fold; 120 took 30 to 32 s at r5, 117 took 28.9 s at r4, 114 took 27.6 s at Phase 6), and 55 to 58 s
+  a round with 6 suites at once; on Linux (Docker) 18.5 s (r5: 16.9 s) — ⟳ r5 (H1): 359 s before the /proc rule, against 2.1 s today; round 2's 109 took 15.6 s. The time goes to the cases that
+  start real processes: the kill case 2.3, the pass-child cases P1 to P19 (P12's 40 kills alone about 7 s), and
   the routes and `main` cases 4.11 to 4.19, which run real builds. ⟳ r1 (Codex 10, Claude L6): the round-0 line said "at most ~3 s",
   which was not measured and is withdrawn. Every mutation re-runs the whole suite, so Task 6 Step 4 records the
   sweep's cost in `scripts/sweep-costs.json`, and `check-sweep-growth.py` judges it on the PR.
@@ -301,10 +305,10 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
     `        info = build(days, report=report)\n        STATE["error"] = None`.
   - Both were seen red at the fold. Run `python3 scripts/check-plan-code.py --anchors` after every task.
 - **The docstring's case count** (`--self-test  # 48 cases`) is set to the total the suite prints, in each task.
-- **Pins are arithmetic:** 44 today; the tasks add 7, 8, 11, 37 and 9, so the pin reaches **116** (⟳ r5: Task 4
-  adds T4ad to T4ak; it was 108, and 104 before r4's T4z to T4ac). All 72 new
-  mutations and the 2 re-bound ones were seen red, each against a scratch copy (measurement table; the 8 r5 ones
-  at the round-5 fold, the rest at the round-4 fold). The shared ledgers (`docs/backlog.md`, `expected_mutations.py`,
+- **Pins are arithmetic:** 44 today; the tasks add 7, 8, 11, 38 and 9, so the pin reaches **117** (⟳ r6: Task 4
+  adds T4al; it was 116; r5: T4ad to T4ak, it was 108, and 104 before r4's T4z to T4ac). All 73 new
+  mutations and the 2 re-bound ones were seen red, each against a scratch copy (measurement table; T4al and the
+  ones beside `end_pass` at the round-6 fold, the other r5 ones at the round-5 fold, the rest at the round-4 fold). The shared ledgers (`docs/backlog.md`, `expected_mutations.py`,
   `scripts/sweep-growth.jsonl`) are the coordinator's at landing.
 
 ## Slices
@@ -1054,7 +1058,8 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
     `calls`, `pending`, `stop`, `why`, `note`.
   - `start_pass(out, days, projects=None, *, binary=None, **knobs) -> Popen` (`start_new_session=True`, stdout a
     pipe), `end_pass(p)` (kill the group until it has no LIVE member — `killpg` raises `ESRCH` or `EPERM`, or,
-    ⟳ r5 (H1), /proc shows only zombies — within `KILL_DRAIN`; then reap, within a second `KILL_DRAIN`; a child
+    ⟳ r5 (H1), /proc shows only zombies, ⟳ r6 (H1) on two consecutive scans with a kill between — within
+    `KILL_DRAIN`; then reap, within a second `KILL_DRAIN`; a child
     still unreaped is left, `returncode` None), ⟳ r5: `_proc_stat(text) -> (state, pgrp) | None`,
     `_group_has_live(pgid, stats) -> bool | None` (the rule; None is CANNOT TELL) and `_proc_stats()` (the /proc
     fetch; None where there is no /proc), `_exited(p, wait)`
@@ -1396,14 +1401,33 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
 
             def dead18(pid: int) -> list[tuple[int, str]]:
                 return [(pid, f"{pid} (pass) Z 1 {pid} {pid} 0"), (1, "1 (init) S 0 1 1 0")]
-            r18 = [linux_end(dead18),
-                   linux_end(lambda pid: dead18(pid) + [(pid + 1, f"{pid + 1} (kid) S {pid} {pid} {pid} 0")]),
-                   linux_end(lambda pid: None)]
-            case("P18 end_pass (r5 H1), killpg answering as Linux does: ONE kill when /proc shows the group has no "
-                 "live member; it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the "
-                 "child each time",
-                 [(n == 1, n > 1, rc) for n, rc in r18],
+
+            def live18(pid: int) -> list[tuple[int, str]]:
+                return dead18(pid) + [(pid + 1, f"{pid + 1} (kid) S {pid} {pid} {pid} 0")]
+            r18 = [linux_end(dead18), linux_end(live18), linux_end(lambda pid: None)]
+            case("P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the "
+                 "group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or "
+                 "/proc cannot be read — reaping the child each time",
+                 [(n == 2, n > 2, rc) for n, rc in r18],
                  [(True, False, 0), (False, True, 0), (False, True, 0)])
+
+            def scans19(*seq):
+                """/proc as a SEQUENCE of scans, one per call, the last repeated: each `dead18`, `live18` or None
+                (unreadable)."""
+                at = [0]
+
+                def stats(pid: int):
+                    s = seq[min(at[0], len(seq) - 1)]
+                    at[0] += 1
+                    return s(pid) if s else None
+                return stats
+            # r6 (H1): a scan lists the pids before it reads their states, so ONE scan can miss a child forked in
+            # between. The first scan here reads empty and the second shows a live member: one empty scan must not
+            # stop the kills. Kills: 1 (empty), 2 (live: count 0), 3 (empty), 4 (empty: two in a row, stop).
+            r19 = [linux_end(scans19(dead18, live18, dead18)), linux_end(scans19(dead18, None, dead18))]
+            case("P19 end_pass (r6 H1): it stops only on TWO consecutive empty scans with a kill between — an empty "
+                 "scan followed by a live member, or by /proc unreadable, starts the count again",
+                 r19, [(4, 0), (4, 0)])
             # who may start a call: the world of `_world` has one section with a reply ("fixture question about widgets")
             out4 = switched(td / "t4c" / OUT_REL)
             CONFIG["out"], CONFIG["projects"] = out4, proj
@@ -1469,7 +1493,7 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
 
   Four page checks go green only with Task 5's render, which is what writes a title, the pending mark and the
   pass's note into the page. In THIS task write them in their interim forms; Task 5 Step 1 restores the forms
-  above (the assembly at the fold made exactly these four substitutions, and gave 111/111 at the r5 fold):
+  above (the assembly at the fold made exactly these four substitutions, and gave 112/112 at the r6 fold):
   - 4.13: `out4.is_file() and "title for widgets" in out4.read_text(encoding="utf-8")` → `out4.is_file()`.
   - 4.14: `out4.is_file() and "· not yet titled" in out4.read_text(encoding="utf-8")` → `out4.is_file()`.
   - P9: `o9.is_file() and "the title pass FAILED (exit 1)" in o9.read_text(encoding="utf-8")` → `o9.is_file()`.
@@ -1669,12 +1693,18 @@ def end_pass(p: subprocess.Popen) -> None:
     while it is unreaped its pid cannot be reused, so the group id still names this pass. "No live member" is
     `killpg` raising ESRCH, or EPERM, which macOS returns when only zombies are left; ⟳ r5 (H1): on Linux `killpg`
     on a group of zombies SUCCEEDS, so there it is also /proc reading no member that is not a zombie
-    (`_group_has_live` is False). /proc unreadable, or CANNOT TELL, is not empty: the kills go on to KILL_DRAIN, as
-    before r5. One kill is not enough against a group that is forking (Phase 6 review: 26 of 300 single kills left
-    a child; the repeat, 0 of 1,100). At most 2 * KILL_DRAIN: one for the kills, one for the reap. ⟳ r4 (M2): a
-    child still UNREAPED after both — it ignored SIGKILL, stuck in the kernel — is left: `p.returncode` stays None,
-    `read_pass` reports {"broken": None}, and the page says it did not exit. Until it exits it holds the cache's
-    lock, so a later press reads `busy`. BOUND: a process that left the group (`setsid`, `setpgid`) is not killed."""
+    (`_group_has_live` is False) on TWO consecutive scans with a kill between them. ⟳ r6 (H1): ONE scan is not
+    enough — it lists the pids before it reads their states, so a member that forks after the listing and then dies
+    before its state is read leaves a live child the scan never saw. A child forked before the second kill is in the
+    group when that kill lands, so it is either killed by it or listed by the second scan, which reads it live and
+    starts the count again. /proc unreadable, or CANNOT TELL, is not empty and starts the count
+    again: the kills go on to KILL_DRAIN, as before r5. One kill is not enough against a group that is forking
+    (Phase 6 review: 26 of 300 single kills left a child; the repeat, 0 of 1,100). At most 2 * KILL_DRAIN: one for
+    the kills, one for the reap. ⟳ r4 (M2): a child still UNREAPED after both — it ignored SIGKILL, stuck in the
+    kernel — is left: `p.returncode` stays None, `read_pass` reports {"broken": None}, and the page says it did not
+    exit. Until it exits it holds the cache's lock, so a later press reads `busy`. BOUND: a process that left the
+    group (`setsid`, `setpgid`) is not killed, and the two scans do not see it."""
+    empty = 0                # consecutive scans, each after a kill, that showed the group with no live member
     give_up = time.monotonic() + KILL_DRAIN
     while time.monotonic() < give_up:
         try:
@@ -1682,7 +1712,8 @@ def end_pass(p: subprocess.Popen) -> None:
         except (ProcessLookupError, PermissionError):
             break
         stats = _proc_stats()
-        if stats is not None and _group_has_live(p.pid, stats) is False:
+        empty = empty + 1 if stats is not None and _group_has_live(p.pid, stats) is False else 0
+        if empty == 2:
             break
         time.sleep(0.01)
     try:
@@ -1900,11 +1931,12 @@ def main(argv: list[str] | None = None) -> int:
   under a lock it holds for its life. `title_all`, `CONFIG["titler"]`, `TITLE_SAVE_WAIT` and `TITLE_BUILD_ROOM`
   are deleted.
 
-- [ ] **Step 4: Run the suite.** Expected: `111/111`, rc 0 (RUN at the r5 fold, with the interim forms of Step 1;
-  108 at the r4 fold, before P16 to P18; 105 at the Phase-6 fold, before P13 to P15).
+- [ ] **Step 4: Run the suite.** Expected: `112/112`, rc 0 (RUN at the r6 fold, with the interim forms of Step 1;
+  111 at the r5 fold, before P19; 108 at the r4 fold, before P16 to P18; 105 at the Phase-6 fold, before P13 to P15).
 
-- [ ] **Step 5: Add 37 mutations,** and re-bind the anchor of *"a good refresh does not clear the failure"*
-  (Global constraints). Pin 70 → 107 (⟳ r5: 8 added; it was 99).
+- [ ] **Step 5: Add 38 mutations,** and re-bind the anchor of *"a good refresh does not clear the failure"*
+  (Global constraints). Pin 70 → 108 (⟳ r6: 1 added, and the two `end_pass` /proc ones re-bound to the two-scan
+  count; r5: 8 added; it was 99).
 
 | Mutation | Case |
 |---|---|
@@ -1929,7 +1961,7 @@ def main(argv: list[str] | None = None) -> int:
 | a Refresh while a pass runs is not refused (the `busy` 409 removed) | 4.18 |
 | `--title-rounds` runs only one pass | 4.9 |
 | `main`'s titling-off refusal is removed | 4.15 |
-| `end_pass` kills the group ONCE (Phase 6: 26 of 300 single kills left a child) | P12, ⟳ r5: P18 |
+| `end_pass` kills the group ONCE (Phase 6: 26 of 300 single kills left a child) | P12, ⟳ r5: P18 (r6: wants exactly two) |
 | `end_pass` kills nothing once the pass has exited (its grandchild lives on) | P8 |
 | a pass past its limit is not said (`pass_note` drops `limit`) | P7 |
 | the parent's limit leaves out the call timeout | P7 |
@@ -1943,8 +1975,9 @@ def main(argv: list[str] | None = None) -> int:
 | ⟳ r5 (H1): `_group_has_live` counts a dead (`X`) process as live | P17 |
 | ⟳ r5 (H1): `_group_has_live` reads a listing without the unreaped leader as empty, not CANNOT TELL | P17 |
 | ⟳ r5 (H1): `_group_has_live` skips a line it cannot parse instead of answering CANNOT TELL | P17 |
-| ⟳ r5 (H1): `end_pass` does not ask /proc (the r5 `break` removed) — on Linux every pass spends KILL_DRAIN | P18 |
-| ⟳ r5 (H1): `end_pass` reads CANNOT TELL (no /proc) as empty, so it stops after one kill | P18 (also P12 on macOS) |
+| ⟳ r5 (H1): `end_pass` does not ask /proc (⟳ r6: `if empty == 2: break` → `if False: break`) — on Linux every pass spends KILL_DRAIN | P18 |
+| ⟳ r5 (H1): `end_pass` reads CANNOT TELL (no /proc) as empty (⟳ r6: the count goes up on `not (stats and _group_has_live(...))`), so it stops after two kills | P18, P19 (also P12 on macOS) |
+| ⟳ r6 (H1): ONE empty scan stops the loop (`if empty == 2:` → `if empty == 1:`) — the fork race of the r6 review | P19 (also P18) |
 
 - [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 4: a title pass is one child process; titles.json beside the page; only Refresh and --title-rounds start a pass"`.
 
@@ -2101,10 +2134,10 @@ def titles_line(t: dict | None) -> str:
   `return html.escape(head), mark, "", False` → `return head, mark, "", False` in `section_head`. It is the same
   mutation, `html.escape(` removed from the clipped title, and its `expect` is unchanged.
 
-- [ ] **Step 4: Run the suite, then the anchors.** Expected: `120/120`, rc 0 (RUN at the r5 fold);
+- [ ] **Step 4: Run the suite, then the anchors.** Expected: `121/121`, rc 0 (RUN at the r6 fold);
   `python3 scripts/check-plan-code.py --anchors` rc 0 (NOT RUN at the fold: the manifest was not edited there).
 
-- [ ] **Step 5: Add 9 mutations.** Pin 107 → 116.
+- [ ] **Step 5: Add 9 mutations.** Pin 108 → 117.
 
 | Mutation | Case |
 |---|---|
@@ -2214,14 +2247,14 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
     scripts/transcript_browser.py` prints the count). MEASURED at the round-2 fold: `fixture variation OK`, rc 0,
     and `--self-test` 87/87.
   - `scripts/sweep-costs.json`: its hand-timed entry for this script says 3 s per mutant. Re-time the suite three
-    times and write the median, the same way, and set its `mutations` to 116 (r1, Claude L3; r4: was 104; r5: was 108). MEASURED at
-    the r5 fold: 30.4 and 31.8 s idle per suite run on macOS, so the sweep's cost for this script is about 116 × 31 s.
-    ⟳ r5 (H1): CI is Linux, where the r4 code took 359 s a run; with the /proc rule it took 16.9 s (Docker, no
-    node), so a macOS timing no longer under-prices CI. If the Linux sweep reports a mutant far over 31 s, the
+    times and write the median, the same way, and set its `mutations` to 117 (r1, Claude L3; r4: was 104; r5: was 108; r6: was 116). MEASURED at
+    the r6 fold: 31.1 and 32.4 s idle per suite run on macOS, so the sweep's cost for this script is about 117 × 32 s.
+    ⟳ r5 (H1): CI is Linux, where the r4 code took 359 s a run; with the /proc rule it took 16.9 s, and 18.5 s with
+    r6's two scans (Docker, no node), so a macOS timing no longer under-prices CI. If the Linux sweep reports a mutant far over 32 s, the
     /proc rule is not working there: stop and say so, do not re-time around it.
   - `docs/marketplace/inventory.json`: rewrite the `transcript-browser` grade's C2 sentence (Decision 12).
-  - `expected_mutations.py`: `"scripts/transcript_browser.py": 116`, with a comment line naming backlog #967 and
-    the five tasks' counts (7, 8, 11, 37, 9). Append the line
+  - `expected_mutations.py`: `"scripts/transcript_browser.py": 117`, with a comment line naming backlog #967 and
+    the five tasks' counts (7, 8, 11, 38, 9). Append the line
   `python3 scripts/check-sweep-growth.py --base origin/master` asks for to `scripts/sweep-growth.jsonl`, with the
   seconds it prints. `docs/backlog.md` row 967: `✅` with the PR number, the measured counts of Step 2, and the
   correction that a 7-day backfill is ESTIMATED at 4 to 6 M tokens, not 0.7 M (this plan's measurement table).
@@ -2233,7 +2266,7 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
   `python3 scripts/check-fixture-variation.py`; `python3 scripts/check-fixture-variation.py --self-test`.
   The mutation sweep runs in CI on the draft PR.
 
-- [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 6: the live Refresh's counts, the pin at 116, the row closed"`.
+- [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 6: the live Refresh's counts, the pin at 117, the row closed"`.
 
 ---
 
@@ -2291,6 +2324,20 @@ round cap, because H1 blocks the build. None was caused by the r4 fold.
 | **L1** — the "Linux — NOT verified … slow, not wrong" paragraph had a measurement it did not cite | REWRITTEN with the measurement and the fix (*Phase 6: bounds*). |
 | **L2** — P13 covered the grace with exit 0 only | FIXED: a fourth P13 child closes stdout, lingers, and exits 3 inside the grace; it reads `{"broken": 3}`, which holds only if `_exited` does not reap. Mutation T4ak (`WNOWAIT` dropped) turns P13 red, with 4.4 and P9. |
 
+## Round 6: the findings
+
+Round 6 (`docs/reviews/codex/plan-967-titles-r6-codex.md`, NOT CONVERGED; Claude half a `REVIEW GAP` for
+alternation) read the round-5 fold. Both findings were caused by it. The coordinator
+(`docs/reviews/coordinator/plan-967-titles-r6-coordinator.md`) folded them past the round cap because H1 is a
+correctness hole in the kill loop with a one-rule fix, and pre-committed: **any further finding in `end_pass` or
+`_group_has_live` is FILED, not folded, and the build proceeds**; if a filed one proves real in the build, the /proc
+early stop is dropped (slow on Linux, never wrong).
+
+| Finding | Disposition at this fold |
+|---|---|
+| **H1** — `_proc_stats` lists the pids before it reads their states, so a member that forks after the listing and dies before its state is read lets ONE scan read "no live member" while its child lives; `end_pass` then stopped killing (reasoned, not reproduced) | FIXED in `end_pass`: it stops only on TWO consecutive definite "no live member" answers with a `killpg` between them; a None (CANNOT TELL) or a live member starts the count again; ESRCH/EPERM still stop at once; `KILL_DRAIN` still bounds the loop, so `TITLE_PASS_BOUND` is unchanged. A child forked before the second kill is in the group when that kill lands, so it is killed by it or listed by the second scan. Case **P18** now wants exactly two kills when /proc shows nothing live; new case **P19** (/proc as a sequence: empty, then live, then empty; and empty, then unreadable, then empty — four kills each) is RED on the r5 single-scan code (`got [(1, 0), (1, 0)]`). Mutation **T4al** (one empty scan stops the loop); T4ai and T4aj re-bound. |
+| **L1** — the Linux paragraph said the leader is always a zombie when the kills start | REWORDED (*Phase 6: bounds*): that holds for a pass that exited; a pass still alive at the report grace or the limit starts with a live leader. |
+
 ## Phase 6: bounds
 
 1. **A process that leaves the group is not killed** (`setsid`, `setpgid`) — the bound this repository already
@@ -2322,27 +2369,33 @@ round cap, because H1 blocks the build. None was caused by the r4 fold.
    build (3.6 s for 7 days measured). Even were the pass inside the lock, 152 + a build is under 240.
 
 **Linux — MEASURED at round 5, and fixed (R5-CL-H1).** On Darwin `killpg` on a group of zombies raises `EPERM`,
-which `end_pass` treats as empty. On Linux it SUCCEEDS, and the leader is always a zombie when the kills start
-(`_exited` does not reap it, by design), so the r4 `end_pass` killed until `KILL_DRAIN` on EVERY pass: 5.0 s more
+which `end_pass` treats as empty. On Linux it SUCCEEDS. For a pass that EXITED — the normal end — the leader is a
+zombie when the kills start (`_exited` does not reap it, by design); ⟳ r6 (L1): a pass still alive at the report
+grace or the limit starts with a LIVE leader, which the first kill makes a zombie. Either way the group ends as
+zombies that `killpg` still answers, so the r4 `end_pass` killed until `KILL_DRAIN` on EVERY pass: 5.0 s more
 per pass, the suite 359 s on Linux against 30 s on Darwin, zero wrong results (the r5 review's Docker run; this
 fold's control of the same code, 357.3 s). Round 0 to r4 called that "slow, not wrong" without measuring it; CI is
 Linux, and the mutation sweep's shards would have been priced at the Darwin figure. **The fix:** the loop also
 stops when /proc shows the group has no LIVE member — every `/proc/<pid>/stat` whose group is the pass's reads `Z`
-or `X` (`_proc_stats` fetches, `_group_has_live` decides, `_proc_stat` parses from the last `)`). The leader stays
+or `X` (`_proc_stats` fetches, `_group_has_live` decides, `_proc_stat` parses from the last `)`). ⟳ r6 (H1): on
+TWO consecutive scans with a kill between them — a scan lists the pids before it reads their states, so one scan
+can miss a child forked while it reads, and a member that then dies leaves the scan reading empty; a child forked
+before the second kill is in the group when that kill lands, so it is killed by it or listed by the second scan
+(case P19). So a pass's group that is all zombies takes exactly two kills (P18). The leader stays
 unreaped until the loop ends, so its pid still names the group, and the rule demands to SEE it: a listing without
 the leader, or a line that does not parse, is CANNOT TELL, never empty. MEASURED after the fix: the suite 16.9 s
-on Linux (P1 to P18 green; the 9 jsdom cases CANNOT RUN there, no node). **Bounds:** (a) /proc unreadable or
+on Linux, 18.5 s with r6's two scans (P1 to P19 green; the 9 jsdom cases CANNOT RUN there, no node). **Bounds:** (a) /proc unreadable or
 CANNOT TELL falls back to the r4 behaviour — killing until `KILL_DRAIN`, slow and correct — and nothing says so on
 the page; (b) on macOS `_proc_stats` returns None and EPERM ends the loop, so the real /proc read runs only on
-Linux: there the Docker suite is its witness, and on macOS cases P16 to P18 drive the rule with synthetic stat
-lines and a `killpg` that answers as Linux does; (c) a process that leaves the group is still not killed (bound 1);
+Linux: there the Docker suite is its witness, and on macOS cases P16 to P19 drive the rule with synthetic stat
+lines and a `killpg` that answers as Linux does; (c) a process that leaves the group is still not killed, and the two scans do not see it (bound 1);
 (d) the /proc scan reads every process's stat once per 10 ms iteration while a member lives — not measured on a
 host with many processes.
 
 ## Phase 6: the stop condition and the retreat
 
 1. This fold applies the review to Tasks 2, 3 and 4 and re-derives the cases (114) and the pin (104). ⟳ r4: 117
-   and 108. ⟳ r5: 120 and 116.
+   and 108. ⟳ r5: 120 and 116. ⟳ r6: 121 and 117.
 2. ONE review round reads the fold. The round cap applies (`docs/review-method.md` §0 Q4c).
 3. **The pre-fixed retreat — to candidate C.** If that round carries a finding in this component caused by the
    redesign — a new guard needed on something shared between the parent and the child, or a case red on correct
@@ -2410,22 +2463,25 @@ backfill (measurement table above). Nothing in this plan backfills unasked: a Re
 | a page load never spends and never writes the title cache (r4 L1: it writes the page) | Decision 7; 4.13, 4.14, P10 |
 | ONE writer of the cache; a second pass is `busy` | Decision 10; P3, P5, 4.18 |
 
-**Checked against a scratch copy, at the round-5 fold (2026-12-15).** The plan's code blocks were assembled into
+**Checked against a scratch copy, at the round-6 fold (2026-12-15).** The plan's code blocks were assembled into
 a scratch copy of the whole repository, and run there:
-- **The suite:** 120 of 120, rc 0, 31.8 and 30.4 s idle on macOS, including the routes (4.11 to 4.14, 4.18), `main`
-  (4.15, 4.19), the pass-child cases P1 to P18 and jsdom (5.8). (r4: 117 of 117, 28.9 s; Phase 6: 114 of 114,
-  27.6 s.) On Linux (Docker `python:3.12`): 111 of 120 in 16.9 s, the 9 red all jsdom `CANNOT RUN` (no node);
-  the r4 code there, 357.3 s.
+- **The suite:** 121 of 121, rc 0, 31.1 and 32.4 s idle on macOS, including the routes (4.11 to 4.14, 4.18), `main`
+  (4.15, 4.19), the pass-child cases P1 to P19 and jsdom (5.8). (r5: 120 of 120, 31.8 and 30.4 s; r4: 117 of 117,
+  28.9 s; Phase 6: 114 of 114, 27.6 s.) On Linux (Docker `python:3.12`): 112 of 121 in 18.5 s, the 9 red all jsdom
+  `CANNOT RUN` (no node); r5's 111 of 120 in 16.9 s; the r4 code there, 357.3 s.
+- **The r6 case against the r5 code:** the r6 suite with the r5 single-scan `end_pass` gave 119/121: P18 red (it
+  wants two kills) and **P19 red, `got [(1, 0), (1, 0)] want [(4, 0), (4, 0)]`** — one empty scan stopped the loop.
 - **The r4 cases against the Phase-6 code:** the r4 suite run with the Phase-6 `read_pass` gave 115/117: P13
   (H1) and P14 (M1) red, P15 green (its `{"broken": None}` was already read; only the page's sentence is new, and
   T4ac holds it).
-- **Under load:** 6 suites at once, twice — 12 of 12 runs 120/120, 60.3 and 54.2 s a round (r4: 117/117, about 47.5 s).
+- **Under load:** 6 suites at once, twice — 12 of 12 runs 121/121, 57.7 and 55.5 s a round (r5: 120/120, 60.3 and 54.2 s; r4: 117/117, about 47.5 s).
 - **The mutations:** each of the 66 (64 new, 2 re-bound) was applied alone at r4, and each turned its named case red
   (T4q once survived under load — see the measurement table); at r5 the 8 new (T4ad to T4ak) were each applied
-  alone and red, and all 74 anchors resolve once in the r5 code. At Phase 6, two first crashed the suite before its
+  alone and red, and all 74 anchors resolve once in the r5 code; at r6 T4al, the re-bound T4ai and T4aj and the eight
+  beside them were each applied alone and red (11 of 11), and all 75 anchors resolve once in the r6 code. At Phase 6, two first crashed the suite before its
   summary line (cases 4.5 and P10 read a cache file that a mutant never wrote); those cases were made defensive.
 - **Per task:** the blocks were re-assembled from this file, by their first lines, task by task. The suites gave
-  58, 65, 79 and 111 (Task 4 with the interim forms Step 1 names), and all five tasks gave, byte for byte, the
+  58, 65, 79 and 112 (Task 4 with the interim forms Step 1 names), and all five tasks gave, byte for byte, the
   file above. `build`, `refresh_response` and `main` are whole blocks, so nothing was transcribed by hand.
 - ⟳ r1 (Codex 10, Claude L6): round 0's "46 of 46", and its "27 + 11 + 8", were partial runs, and are withdrawn.
 - **NOT run at the fold:**
@@ -2437,8 +2493,8 @@ a scratch copy of the whole repository, and run there:
   - the mutations on Linux, and the jsdom cases on Linux (the image has no node);
   - any real model call, any real transcript, the owner's server.
 
-**Case counts per task:** 48 today, plus 10, 7, 14, 32 and 9, so `58`, `65`, `79`, `111` and `120`, each RUN at
-the r5 fold (Task 4 gained P13 to P15 at r4 and P16 to P18 at r5). A case inside a loop counts once per iteration; the implementer writes the total the suite prints.
+**Case counts per task:** 48 today, plus 10, 7, 14, 33 and 9, so `58`, `65`, `79`, `112` and `121`, each RUN at
+the r6 fold (Task 4 gained P13 to P15 at r4, P16 to P18 at r5 and P19 at r6). A case inside a loop counts once per iteration; the implementer writes the total the suite prints.
 
 **Not built by this plan:** the range summary (backlog #968); a title made when a section is opened (the row
 chose [Refresh]); retrying a failed section sooner than the next Refresh; a count of tokens spent (the CLI
