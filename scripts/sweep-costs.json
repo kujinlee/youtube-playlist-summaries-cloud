@@ -22,7 +22,8 @@
   "hand-timed:scripts/check-explainer-inventory.py@branch legacy-explainer-inventory (new target, backlog #814, no CI cost before it merges: its 35-case self-test runs 2.14 / 2.13 / 2.13 s real locally, median 2.13 s, x1.44 for PR CI being up to 44% slower than the nightly = 3.07, rounded up to 4 s for control, re-control and each of its 31 mutations, every mutant running the whole suite; an estimate, not a CI timing)",
   "hand-timed:scripts/batch-ci.py@nightly run 49181875353 (schedule, b8a594ea, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (shard 1: control line to first mutant 54.9 s; 107 mutants with consecutive progress lines, median gap 53.42 s, mean 52.78 s; per seed 27.4 s control (also re-control, not reached) and 26.7 s a mutation, against the nightlies' 10.767 / 9.696 / 9.186 s that predate the suite growth of backlog #933 (PR #738); the shard ran out of its 7980 s budget with 10 of 452 mutants unfinished: 9 not reached, 1 stopped (issue #747); the CI timing taken whole as for check-plan-code.py; ask_answerer.py (20.64 s a gap = 10.3 per seed against 9.71) and backfill-work-lines.py (0.61 against 0.519) were under 1.3x and left as priced)",
   "hand-timed:scripts/goal-tree.py@nightly run 49181875353 (schedule, b8a594ea, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (shard 76: control line to first mutant 29.6 s; 309 consecutive mutants, median gap 25.82 s, mean 25.59 s; per seed 14.8 s control (also re-control, not reached) and 12.9 s a mutation, against 12.2 / 5.81 s hand-timed at ONE seed from PR #725 CI shard 65 (run 48326542691) — the suite slowed again after PR #735's goal-tree Running-now work landed (probably, not timed per PR); the shard ran out of its budget with 14 of 324 not reached (issue #747); the CI timing taken whole)",
-  "hand-timed:scripts/agent-watchdog.py@nightly run 49181875353 (schedule, b8a594ea, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (shard 1: control 2.84 s; 156 consecutive mutants, median gap 2.77 s, mean 3.05 s; per seed 1.42 s control (also re-control) and 1.39 s a mutation, against the nightlies' 0.168 / 0.165 / 0.29 s; 4.8x, the largest ratio in the shard that ran out (issue #747); the CI timing taken whole)"
+  "hand-timed:scripts/agent-watchdog.py@nightly run 49181875353 (schedule, b8a594ea, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (shard 1: control 2.84 s; 156 consecutive mutants, median gap 2.77 s, mean 3.05 s; per seed 1.42 s control (also re-control) and 1.39 s a mutation, against the nightlies' 0.168 / 0.165 / 0.29 s; 4.8x, the largest ratio in the shard that ran out (issue #747); the CI timing taken whole)",
+  "hand-timed:scripts/backlog_status.py@branch status-s1-classify (new target, backlog #471 S1, no CI cost before it merges: its 33-case self-test runs 7.99 / 7.74 / 7.54 s locally, median 7.74 s, x1.44 for PR CI being up to 44% slower than the nightly = 11.15, rounded up to 12 s for control, re-control and each of its 30 mutations, every mutant running the whole suite; an estimate, not a CI timing)"
  ],
  "defaults": {
   "mutation": 11.454,
@@ -49,6 +50,13 @@
    "mutation": 0.519,
    "samples": 3,
    "mutations": 324
+  },
+  "scripts/backlog_status.py": {
+   "control": 12.0,
+   "recontrol": 12.0,
+   "mutation": 12.0,
+   "samples": 1,
+   "mutations": 30
   },
   "scripts/batch-ci.py": {
    "control": 27.4,
