@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 84 cases
+    python3 scripts/transcript_browser.py --self-test  # 86 cases
 """
 from __future__ import annotations
 
@@ -56,6 +56,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.parse
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
@@ -386,6 +387,12 @@ def _one_line(s: str, cap: int) -> str:
     return s if len(s) <= cap else s[:cap - 1].rstrip() + "…"
 
 
+def _blank(s: str) -> bool:
+    """A title or gist of nothing but punctuation, spaces or controls — the prompt's own `...`, echoed back, or `—`.
+    ⟳ r2 (R2-CX-L2): a symbol is NOT blank, so an emoji-only title is kept, as are letters and digits of any script."""
+    return all(unicodedata.category(ch)[0] in "PZC" for ch in s)
+
+
 def parse_title_reply(raw: str) -> tuple[str, str]:
     """(title, gist) from the model's reply, each ONE line and capped. TitleFailed unless the reply holds a JSON
     object whose `title` and `gist` are both non-blank strings."""
@@ -397,8 +404,8 @@ def parse_title_reply(raw: str) -> tuple[str, str]:
     if not isinstance(d, dict) or not isinstance(d.get("title"), str) or not isinstance(d.get("gist"), str):
         raise TitleFailed("the reply was not the JSON object asked for")
     title, gist = _one_line(d["title"], TITLE_MAX), _one_line(d["gist"], GIST_MAX)
-    # ⟳ r1 (Claude L2): a title or gist with no letter or digit (the prompt's own `...`, echoed back) is blank too
-    if not any(ch.isalnum() for ch in title) or not any(ch.isalnum() for ch in gist):
+    # ⟳ r1 (Claude L2): a title or gist of only punctuation (the prompt's own `...`, echoed back) is blank too
+    if _blank(title) or _blank(gist):
         raise TitleFailed("the reply's title or gist was blank")
     return title, gist
 
@@ -461,6 +468,9 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
                 pass
             finally:
                 p.stdout.close()
+            # ⟳ r2 (R2-CX-L1): a child that exits on its own between that poll and the kill is a natural exit too;
+            # only the kill's own SIGKILL gives a negative code here, so a code >= 0 means it ended by itself
+            exited = exited or (p.returncode is not None and p.returncode >= 0)
             if not isinstance(exc, subprocess.TimeoutExpired):
                 raise
             if exited:
@@ -1408,14 +1418,17 @@ def _self_test_body() -> int:
                      '```json\n{"title": "Fixture title", "gist": "Fixture gist."}\n```',
                      'Here it is: {"title": "Fixture title", "gist": "Fixture gist."} — done')],
                  [("Fixture title", "Fixture gist.")] * 3)
-            case("1.7 parse: no object, a non-string or missing field, or a blank title or gist is TitleFailed "
-                 "— never a blank title",
-                 [title_failed(lambda r=r: parse_title_reply(r)) is not None for r in
-                  ("", "Mostly right.", '{"title": "x"}', '{"title": 7, "gist": "g"}',
-                   '{"title": "  ", "gist": "g"}', '{"title": "t", "gist": "\\n"}', '["title", "gist"]',
-                   '{"title": "...", "gist": "..."}', '{"title": "...", "gist": "Fixture gist."}',
-                   '{"title": "Fixture title", "gist": "—"}')],
-                 [True] * 10)
+            # ⟳ r2 (R2-CX-L2): blank means ONLY punctuation, spaces or controls — an emoji title is a title
+            case("1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or "
+                 "spaces is TitleFailed — never a blank title; an emoji-only title is kept",
+                 ([title_failed(lambda r=r: parse_title_reply(r)) is not None for r in
+                   ("", "Mostly right.", '{"title": "x"}', '{"title": 7, "gist": "g"}',
+                    '{"title": "  ", "gist": "g"}', '{"title": "t", "gist": "\\n"}', '["title", "gist"]',
+                    '{"title": "...", "gist": "..."}', '{"title": "...", "gist": "Fixture gist."}',
+                    '{"title": "Fixture title", "gist": "—"}', '{"title": "…", "gist": "Fixture gist."}',
+                    '{"title": " . ", "gist": "Fixture gist."}')],
+                  attempt(lambda: parse_title_reply('{"title": "🚀", "gist": "Fixture outcome"}'))),
+                 ([True] * 12, ("🚀", "Fixture outcome")))
             t1, g1 = parse_title_reply(json.dumps({"title": "line one\nline two\x07 " + "x" * 300, "gist": "g" * 900}))
             case("1.8 parse: a title is ONE line, control characters dropped, capped; the gist is capped",
                  ("\n" in t1, "\x07" in t1, len(t1), t1.endswith("…"), len(g1)),
@@ -1506,9 +1519,9 @@ def _self_test_body() -> int:
                  "starts",
                  ([r.split(":")[0] for r in refused], ran), (["raised RuntimeError"] * 3, False))
 
-            def recorded(fn, communicate=None):
-                """Run `fn` with Popen recorded (and its `communicate` replaced, if given): (what fn gave, each
-                launched child's returncode). A child still running is killed AFTER its returncode is read."""
+            def recorded(fn, communicate=None, poll=None):
+                """Run `fn` with Popen recorded (and its `communicate` and `poll` replaced, if given): (what fn gave,
+                each launched child's returncode). A child still running is killed AFTER its returncode is read."""
                 kids: list = []
 
                 class Rec(real_popen):
@@ -1517,6 +1530,8 @@ def _self_test_body() -> int:
                         kids.append(self)
                 if communicate is not None:
                     Rec.communicate = communicate
+                if poll is not None:
+                    Rec.poll = poll
                 subprocess.Popen = Rec
                 try:
                     got = attempt(fn)
@@ -1564,6 +1579,32 @@ def _self_test_body() -> int:
             case("2.11 call: a run that EXITED while something it started holds its output open is told apart from "
                  "one that never answered",
                  why11, "the call exited but its output stayed open for 2 s")
+
+            # ⟳ r2 (R2-CX-L1): the race between the timeout's poll and its kill, made deterministic by the seam — the
+            # FIRST poll looks while the child still runs, and the child exits (and is reaped) only after that look
+            def timed_out(self, *a, **k):
+                raise subprocess.TimeoutExpired(self.args, 1)
+
+            def stale_poll(self):
+                if not getattr(self, "fixture_looked", False):
+                    self.fixture_looked = True
+                    self.wait()          # the child ends HERE, after the poll has looked and seen it running
+                    return None
+                return real_popen.poll(self)
+            case("2.12 call: a run that exits on its own between the timeout's poll and its kill is still told apart "
+                 "from one that never answered",
+                 recorded(lambda: call_model("p", binary=fake_claude("sys.exit(0)\n"), timeout=1),
+                          communicate=timed_out, poll=stale_poll),
+                 ("raised TitleFailed: the call exited but its output stayed open for 1 s", [0]))
+
+            def ended_then_timed_out(self, *a, **k):
+                self.wait()
+                raise subprocess.TimeoutExpired(self.args, 1)
+            case("2.13 call: a run that ENDED by a signal of its own before the timeout's poll is told apart from one "
+                 "that never answered, though its returncode is negative",
+                 recorded(lambda: call_model("p", binary=fake_claude("os.kill(os.getpid(), 15)\ntime.sleep(5)\n"),
+                                             timeout=1), communicate=ended_then_timed_out),
+                 ("raised TitleFailed: the call exited but its output stayed open for 1 s", [-signal.SIGTERM]))
             # ── titles: the bounded pass, with a FAKE call ──
             def marker(prompt: str) -> str:
                 return re.search(r"fixture ask (\w+)", prompt).group(1)

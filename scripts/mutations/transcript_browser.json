@@ -642,12 +642,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    if not any(ch.isalnum() for ch in title) or not any(ch.isalnum() for ch in gist):",
-        "    if not any(ch.isalnum() for ch in gist):"
+        "    if _blank(title) or _blank(gist):",
+        "    if _blank(gist):"
       ]
     ],
     "expect": [
-      "1.7 parse: no object, a non-string or missing field, or a blank title or gist is TitleFailed — never a blank title"
+      "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
     ]
   },
   {
@@ -985,7 +985,7 @@
     ]
   },
   {
-    "name": "a run that exited with its output held open is reported as no answer (Claude L3) (backlog #967, S1 r1)",
+    "name": "a run that exited with its output held open is reported as no answer (Claude L3) (backlog #967, S1 r1); since r2 only a run ended by a SIGNAL of its own depends on it (R2-CX-L1)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
@@ -994,7 +994,7 @@
       ]
     ],
     "expect": [
-      "2.11 call: a run that EXITED while something it started holds its output open is told apart from one that never answered"
+      "2.13 call: a run that ENDED by a signal of its own before the timeout's poll is told apart from one that never answered, though its returncode is negative"
     ]
   },
   {
@@ -1011,16 +1011,55 @@
     ]
   },
   {
-    "name": "parse_title_reply accepts a title or gist with no letter or digit, the template's `...` (Claude L2) (backlog #967, S1 r1)",
+    "name": "parse_title_reply accepts a title of only punctuation, the template's `...` (Claude L2) (backlog #967, S1 r1; re-bound in r2)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    if not any(ch.isalnum() for ch in title) or not",
-        "    if not title or not"
+        "    if _blank(title) or",
+        "    if not title or"
       ]
     ],
     "expect": [
-      "1.7 parse: no object, a non-string or missing field, or a blank title or gist is TitleFailed — never a blank title"
+      "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
+    ]
+  },
+  {
+    "name": "a run that exits on its own between the timeout's poll and its kill is reported as no answer (R2-CX-L1) (backlog #967, S1 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            exited = exited or (p.returncode is not None and p.returncode >= 0)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "2.12 call: a run that exits on its own between the timeout's poll and its kill is still told apart from one that never answered"
+    ]
+  },
+  {
+    "name": "the kill's own SIGKILL is counted as a natural exit, so a call that never answered is said to have exited (R2-CX-L1) (backlog #967, S1 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "(p.returncode is not None and p.returncode >= 0)",
+        "(p.returncode is not None)"
+      ]
+    ],
+    "expect": [
+      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
+    ]
+  },
+  {
+    "name": "the blank rule is the letter-or-digit rule again, so an emoji-only title is refused (R2-CX-L2) (backlog #967, S1 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return all(unicodedata.category(ch)[0] in \"PZC\" for ch in s)",
+        "    return not any(ch.isalnum() for ch in s)"
+      ]
+    ],
+    "expect": [
+      "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
     ]
   }
 ]
