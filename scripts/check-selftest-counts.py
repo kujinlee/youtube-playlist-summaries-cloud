@@ -142,6 +142,9 @@ SCRIPTS = ROOT / "scripts"
 # separately verified against the real suites and were all ACCURATE — including the two that print
 # no total at all, whose case lines were counted by hand (10 and 11).
 POPULATION: frozenset[str] = frozenset({
+    # 2026-12-15, backlog #471 S1: the status facet's vocabulary and one-time classifier, pinned in the branch
+    # that creates it (a library, not a `check-*` guard).
+    "backlog_status.py",
     # 2026-12-04, side job transcript-page: the /transcripts page builder, pinned in the branch that creates it.
     "transcript_browser.py",
     # 2026-12-03, backlog #481 (build r1 H2): the early-stop reporter, pinned in the branch that creates it.

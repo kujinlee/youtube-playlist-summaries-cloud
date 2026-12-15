@@ -7056,6 +7056,8 @@ def _self_test_body() -> int:
                                       # backlog #625: the Ask answerer, with its manifest.
                                       "scripts/ask_answerer.py",
                                       "scripts/backfill-work-lines.py",
+                                      # backlog #471 S1: the status classifier, with its manifest.
+                                      "scripts/backlog_status.py",
                                       # backlog #534: the batch full sweep, with its manifest.
                                       "scripts/batch-ci.py",
                                       "scripts/begin-plan.py",

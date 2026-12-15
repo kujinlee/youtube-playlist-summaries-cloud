@@ -1,0 +1,332 @@
+[
+ {
+  "name": "the vocabulary gains a fifth value",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\")",
+    "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\", \"blocked\")"
+   ]
+  ],
+  "expect": "the four values are these four, in this order"
+ },
+ {
+  "name": "the word map sends a word straight to needs-you",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    \"OPEN\": \"open\", \"FILED\": \"open\",",
+    "    \"WAIT\": \"needs-you\", \"OPEN\": \"open\", \"FILED\": \"open\","
+   ]
+  ],
+  "expect": "every mapped word maps to one of the four"
+ },
+ {
+  "name": "a leading was or filed parenthetical is no longer skipped",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if ch == \"(\" and _SKIP.match(cell, i):",
+    "        if False:"
+   ]
+  ],
+  "expect": "a leading was or filed parenthetical is skipped"
+ },
+ {
+  "name": "the skip stops at the first closing parenthesis, not the matching one",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "                    if d == 0:",
+    "                    if True:"
+   ]
+  ],
+  "expect": "the skip stops at the matching parenthesis"
+ },
+ {
+  "name": "an item-cell tick no longer contradicts an open word",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "and (\"✅\" in status or row[\"sev\"] == \"done\"):",
+    "and (\"✅\" in status):"
+   ]
+  ],
+  "expect": "an open word beside a tick is the owner's"
+ },
+ {
+  "name": "any owner marker makes a candidate, answered or not",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if needs_owner(row):",
+    "    if \"NEEDS-OWNER\" in row[\"status\"]:"
+   ]
+  ],
+  "expect": "only an unanswered owner marker makes a candidate"
+ },
+ {
+  "name": "an unmapped first word reads as open",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    return WORD_MAP.get(first_word(cell).upper())",
+    "    return WORD_MAP.get(first_word(cell).upper(), \"open\")"
+   ]
+  ],
+  "expect": "an unmapped first word is the owner's"
+ },
+ {
+  "name": "the walker reads self-test bodies too",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "ast.AsyncFunctionDef)) and node.name.startswith(tuple(suite_names)):",
+    "ast.AsyncFunctionDef)) and False:"
+   ]
+  ],
+  "expect": "no other script states the four values"
+ },
+ {
+  "name": "the item reason does not set the proposed item",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            \"proposed_item\": next((g for g in was if g in SEVERITY_GLYPHS), \"none\") if needs_item else None,",
+    "            \"proposed_item\": None,"
+   ]
+  ],
+  "expect": "each reason puts its row on the list"
+ },
+ {
+  "name": "the owner list sort drops the reason key",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    return sorted(entries, key=lambda e: (REASONS.index(e[\"reasons\"][0]), e[\"num\"]))",
+    "    return sorted(entries, key=lambda e: e[\"num\"])"
+   ]
+  ],
+  "expect": "the list is grouped by first reason then row number"
+ },
+ {
+  "name": "the ask's text skips the last entry",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    for e in entries:\n        groups.setdefault(",
+    "    for e in entries[:-1]:\n        groups.setdefault("
+   ]
+  ],
+  "expect": "the ask's text holds no pin and lists every entry it is given"
+ },
+ {
+  "name": "row_lines keeps the last of a repeated number",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if n in out:\n            raise ValueError(",
+    "        if False:\n            raise ValueError("
+   ]
+  ],
+  "expect": "a row is keyed by its number alone, and a repeated number is refused"
+ },
+ {
+  "name": "the pipe is not neutralised",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    return s.replace(\"|\", \"¦\").replace(\"`\", \"'\")",
+    "    return s.replace(\"`\", \"'\")"
+   ]
+  ],
+  "expect": "a status holding a pipe or a backtick cannot break the ask's table"
+ },
+ {
+  "name": "the exists check is removed",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        with open(path, \"xb\") as f:",
+    "        with open(path, \"wb\") as f:"
+   ]
+  ],
+  "expect": "an existing ask is never overwritten"
+ },
+ {
+  "name": "needs_item reads only the first reason",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    needs_item = ITEM_REASON in rs",
+    "    needs_item = rs[0] == ITEM_REASON"
+   ]
+  ],
+  "expect": "an item answer is asked for whichever reason the item tick stacks under"
+ },
+ {
+  "name": "NEEDS_YOU names another value",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "NEEDS_YOU = \"needs-you\"",
+    "NEEDS_YOU = \"open\""
+   ]
+  ],
+  "expect": "the four values are these four, in this order"
+ },
+ {
+  "name": "the word map sends FILED to done",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    \"OPEN\": \"open\", \"FILED\": \"open\", \"PENDING\"",
+    "    \"OPEN\": \"open\", \"FILED\": \"done\", \"PENDING\""
+   ]
+  ],
+  "expect": "every mapped word maps to one of the four"
+ },
+ {
+  "name": "the walker skips only the exact suite names",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "node.name.startswith(tuple(suite_names))",
+    "node.name in suite_names"
+   ]
+  ],
+  "expect": "no other script states the four values"
+ },
+ {
+  "name": "a parked value beside a tick is not contradicted",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "value in STATUSES and value not in CLOSED and (",
+    "value in (\"open\", \"needs-you\") and ("
+   ]
+  ],
+  "expect": "a parked or needs-you value beside a tick is the owner's"
+ },
+ {
+  "name": "a needs-you value beside a tick is not contradicted",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if value in STATUSES and value not in CLOSED",
+    "    if value in (\"open\", \"parked\")"
+   ]
+  ],
+  "expect": "a parked or needs-you value beside a tick is the owner's"
+ },
+ {
+  "name": "counts files a row under its last reason",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            owner[rs[0]] += 1",
+    "            owner[rs[-1]] += 1"
+   ]
+  ],
+  "expect": "the counts add up to the rows read"
+ },
+ {
+  "name": "the owner list sorts on the last reason",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "REASONS.index(e[\"reasons\"][0]), e[\"num\"]",
+    "REASONS.index(e[\"reasons\"][-1]), e[\"num\"]"
+   ]
+  ],
+  "expect": "the list is grouped by first reason then row number"
+ },
+ {
+  "name": "the ask's size cap is not checked",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if len(data) > cap:",
+    "    if False:"
+   ]
+  ],
+  "expect": "an ask over the store's cap is refused, and nothing is written"
+ },
+ {
+  "name": "the status head is not cut",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "\"status_head\": _neutral(row[\"status\"][:80])",
+    "\"status_head\": _neutral(row[\"status\"])"
+   ]
+  ],
+  "expect": "a long status is cut to 80 characters in the ask's table"
+ },
+ {
+  "name": "a line the parser left unread is not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if unread:\n        return refuse(",
+    "    if False:\n        return refuse("
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
+ },
+ {
+  "name": "a failed git rev-parse is not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if r.returncode != 0:\n            return refuse(",
+    "        if False:\n            return refuse("
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
+ },
+ {
+  "name": "rows that do not reconcile with the numbered lines are not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if not rows or sorted(r_[\"num\"] for r_ in rows) != sorted(numbered):",
+    "    if False:"
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
+ },
+ {
+  "name": "an edited backlog is labelled with the bare HEAD",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "commit = r.stdout.strip() + (\"\" if h.returncode == 0 and h.stdout == raw else \"+dirty\")",
+    "commit = r.stdout.strip()"
+   ]
+  ],
+  "expect": "a count over an edited backlog says its file is not the commit's"
+ },
+ {
+  "name": "a backlog HEAD does not hold is labelled with the bare HEAD",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "(\"\" if h.returncode == 0 and h.stdout == raw else \"+dirty\")",
+    "(\"\" if h.returncode != 0 or h.stdout == raw else \"+dirty\")"
+   ]
+  ],
+  "expect": "a count over a backlog HEAD does not hold says its file is not the commit's"
+ },
+ {
+  "name": "bytes that are not UTF-8 are read with replacement, not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "text = raw.decode(\"utf-8\")",
+    "text = raw.decode(\"utf-8\", errors=\"replace\")"
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
+ }
+]

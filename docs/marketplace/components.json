@@ -196,6 +196,18 @@
       ]
     },
     {
+      "id": "backlog-status",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "package": "comprehensibility",
+      "files": [
+        "scripts/backlog_status.py"
+      ]
+    },
+    {
       "id": "goal-tree",
       "effort": 3,
       "roles": [

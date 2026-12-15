@@ -28,6 +28,7 @@
       "scripts/mutations/agent-watchdog.json",
       "scripts/mutations/ask_answerer.json",
       "scripts/mutations/backfill-work-lines.json",
+      "scripts/mutations/backlog_status.json",
       "scripts/mutations/batch-ci.json",
       "scripts/mutations/begin-plan.json",
       "scripts/mutations/bounded_read.json",
@@ -144,7 +145,7 @@
       "scripts/mutations/sweep-red-alert.json",
       "scripts/mutations/transcript_browser.json"
      ],
-     "expected_count": 118
+     "expected_count": 119
     },
     "mutation-sweep-job": {
      "files": [
@@ -185,6 +186,7 @@
     ".claude/hooks/run-hook.sh",
     "scripts/agent-watchdog.py",
     "scripts/ask_answerer.py",
+    "scripts/backlog_status.py",
     "scripts/brief-compose.py",
     "scripts/check-anchors.py",
     "scripts/check-ask-store.py",
@@ -225,6 +227,12 @@
     "ask-answerer": {
      "files": [
       "scripts/ask_answerer.py"
+     ],
+     "expected_count": 1
+    },
+    "backlog-status": {
+     "files": [
+      "scripts/backlog_status.py"
      ],
      "expected_count": 1
     },
