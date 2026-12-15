@@ -712,8 +712,16 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                            "red_body.sha", "red_body.sweep", "step_run_block.workflow_text"),
     # 2026-12-04, side job transcript-page: the explainer server's /transcripts page, pinned in the commit that creates
     # it. DERIVED by running `analyse()` on the delivered source: 7 keys, each varied by a case.
-    "transcript_browser.py": ("build.days", "build.out", "build.projects", "default_out.repo", "parse_days.raw",
-                              "projects_dir.repo", "refresh_response.payload"),
+    # ⟳ 2026-12-15, backlog #967 S1 (transcript titles, Tasks 1-3): re-pinned to the 30 keys `analyse()` derives,
+    # the titling core's included (`needs_title.sec` and `title_prompt.sec` are examined and EXEMPT, with reasons).
+    "transcript_browser.py": ("build.days", "build.out", "build.projects", "call_model.binary", "call_model.model",
+                              "call_model.prompt", "call_model.timeout", "default_out.repo", "load.at", "load.days",
+                              "load.projects", "model_input.sec", "needs_title.sec", "parse_days.raw",
+                              "parse_title_reply.raw", "projects_dir.repo", "refresh_refused.host",
+                              "refresh_refused.origin", "refresh_response.payload", "section_key.sec", "sections.recs",
+                              "title_prompt.sec", "title_sections.cache", "title_sections.call",
+                              "title_sections.clock", "title_sections.deadline", "title_sections.max_calls",
+                              "title_sections.on_new", "title_sections.secs", "title_sections.workers"),
     # backlog #588 (2026-11-14): the sweep cost-table builder, pinned in the PR that creates it. DERIVED by running
     # `analyse()` on the delivered source: 7 keys, each varied by a case that names what the second value decides.
     "sweep-costs.py": ("attribute.mine", "attribute.parsed", "attribute.render", "build_table.records",
@@ -1554,6 +1562,9 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-12-15, backlog #967 S1 (transcript titles, plan Task 6 Step 4's list, the two S1 needs).
+    "transcript_browser.py:needs_title.sec": "a one-line comprehension over the section's own items: case 1.5 passes four different sections through ONE call site, so the guard sees one argument name",
+    "transcript_browser.py:title_prompt.sec": "1.9 checks the shape; the text varies through 3.1, where title_sections builds each prompt from the section its key names",
     # 2026-12-11, backlog #476: check-unlinked-keys.py.
     "check-unlinked-keys.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (none, and an unknown flag, which is CANNOT RUN)",
     "check-unlinked-keys.py:main.root": "main() has ONE call site in the suite, the `run` helper, which hands it a fresh temporary root per call; its callers vary what that root holds (fragments with keys beside a composed page, no explainer directory, no fragment, a fragment that is not UTF-8), and `run.files` is what the cases vary",
