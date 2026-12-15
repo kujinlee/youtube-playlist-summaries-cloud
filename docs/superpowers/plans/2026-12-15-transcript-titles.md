@@ -9,7 +9,10 @@ round cap (`docs/review-method.md` §0 Q4c) before any task is dispatched. Nothi
 range summary) reads what this plan caches and is NOT planned here. ⟳ Round 1 FOLDED 2026-12-15 (Codex 10
 findings, Claude 14; `docs/reviews/coordinator/plan-967-titles-r1-coordinator.md`). Two coordinator decisions
 were folded in. **Q1:** the owner's own sections are titled first, inside the bound. **Q2:** titling is OFF unless
-`TRANSCRIPTS_TITLES=on`; this repository opts in (Task 6), and the page says when it is off and how to turn it on.
+an install opts in; this repository opts in (Task 6), and the page says when it is off and how to turn it on.
+⟳ Round 2 FOLDED 2026-12-15 (Codex 6 findings; `docs/reviews/coordinator/plan-967-titles-r2-coordinator.md`). The
+opt-in is now a git-ignored FILE, `titles.on`, beside the cache, read on every build (Decision 7), no longer an
+environment variable that depended on how the server was started.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
 > task, per fold and per review round. Steps use checkbox (`- [ ]`) syntax. Read backlog #967 whole before
@@ -55,9 +58,9 @@ script imported `load` and `sections` from the worktree's `scripts/transcript_br
 | ONE `claude -p --model haiku` call with the slim argv of `title_argv` (below), on a 2,552-character SYNTHETIC prompt | 2.9 s; 2,297 cache-write + 2,111 cache-read + 2 input + 106 output tokens; reported cost $0.00053; the alias resolved to `claude-haiku-5-5`; the reply was the JSON object asked for | one call from an empty directory, `--output-format json`, its `usage` read |
 | The same call with NO slimming flags | 6.1 s; 35,149 cache-write tokens; $0.00713 — 13 times the cost | one call |
 | The current suite | 48 of 48 cases, 2.1 s; mutation pin 44 | `python3 scripts/transcript_browser.py --self-test`; `expected_mutations.py` |
-| The code blocks of Tasks 1 to 5, as folded at round 1 | assembled into a scratch copy of the whole repository and run: **105 of 105** cases (48 existing + 57 new), rc 0, 12.7 s on an idle machine. That includes the routes (4.11 to 4.14), `main` (4.15) and the jsdom cases (5.8). With three suites at once, the slowest case (2.3) needs its 3-second limit: at 1 s, 3 of 3 loaded runs left both pid files unwritten | run 2026-12-15 against the scratch copy, not in the repository. The plan's own blocks were then re-assembled, by their first lines, into the unedited script, task by task: Tasks 1 to 4 alone gave 58/58, 65/65, 81/81 and 96/96, rc 0 each, and all five gave a file byte-equal to the copy the mutations ran on. The prose-only edits to `main` were transcribed by hand for that check |
-| The plan's mutations | **53**, each applied alone to the scratch copy: all 53 turned their named case red, and every red run printed its summary line (none crashed the suite). This is the 51 new mutations plus the 2 re-bound ones | run 2026-12-15, 3 suites at once; NOT run through `check-plan-code.py --mutate` (its harness), which CI runs |
-| `check-fixture-variation.py` on the scratch copy | `fixture variation OK`, rc 0, after `call_model.model` was varied (case 2.1) and 10 EXEMPT entries were written (Task 6 Step 4) | run 2026-12-15 |
+| The code blocks of Tasks 1 to 5, as folded at round 2 | assembled into a scratch copy of the whole repository and run: **109 of 109** cases (48 existing + 61 new), rc 0, median 15.6 s over three idle runs (round 1: 105 cases, 12.7 s). That includes the routes (4.11 to 4.14), `main` (4.15) and the jsdom cases (5.8). With three suites at once, the slowest case (2.3) needs its 3-second limit: at 1 s, 3 of 3 loaded runs left both pid files unwritten | run 2026-12-15 against the scratch copy, not in the repository. The plan's own blocks were then re-assembled, by their first lines, into the unedited script, task by task: Tasks 1 to 4 alone gave 58/58, 65/65, 83/83 and 100/100, rc 0 each, and all five gave the file the mutations ran on (both folds). The prose-only edits to `main` were transcribed by hand for that check |
+| The plan's mutations | **59**, each applied alone to the scratch copy at the round-2 fold: all 59 turned their named case red, and every red run printed its summary line (none crashed the suite). This is the 57 new mutations plus the 2 re-bound ones | run 2026-12-15, 3 suites at once; NOT run through `check-plan-code.py --mutate` (its harness), which CI runs |
+| `check-fixture-variation.py` on the scratch copy | `fixture variation OK`, rc 0, 53 keys examined in this script, after `call_model.model` was varied (case 2.1) and 9 EXEMPT entries were written (Task 6 Step 4); round 1's 10 became 9 at the round-2 fold (two dead, one new) | run 2026-12-15, at both folds |
 | Calls running 6 at a time | NOT MEASURED | one call at a time was run |
 | Title quality on real sections | NOT MEASURED — no real section was sent to a model | Task 6 is its gate |
 
@@ -93,8 +96,11 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
    rejected heuristic read the closing reply for the same reason). A cut is marked `[… N characters omitted …]`.
 4. **The call is ASKED not to act, and its output is untrusted.** The section text holds web pages and other
    agents' messages. `title_argv` ASKS the CLI for no tool (`--tools ""`), no MCP server, no skill, no settings
-   file, one turn and no saved session. The run happens in a fresh empty directory, so no PROJECT hook reaches it
-   (the lesson recorded in `scripts/recall-llm.py`'s `call_model`). The prompt goes on STDIN, never in argv (`ps`
+   file, one turn and no saved session. The run happens in a fresh empty directory outside any repository, so no
+   PROJECT hook or project settings file is found from it (the lesson recorded in `scripts/recall-llm.py`'s
+   `call_model`). ⟳ r2 (Codex 4): the docstrings of `title_argv`, `call_model`, `kill_live` and `title_sections`
+   now say this much and no more. Round 1's `title_argv` docstring said a run with no tool "can do nothing", which
+   no case or gate shows. The prompt goes on STDIN, never in argv (`ps`
    shows argv). What comes back is escaped with `html.escape` and is NEVER given to the page's markdown renderer.
    The title is forced to one line of at most 120 characters, and the gist to at most 400.
    ⟳ r1 (Codex 7) — what is EVIDENCED, and what is not:
@@ -108,15 +114,29 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
      rename one, and Task 6 Step 2 is the check that would see it.
 5. **A pass is bounded four ways,** all constants in the script: `TITLE_CALLS = 60` calls started per pass,
    `TITLE_WORKERS = 6` at a time, `TITLE_CALL_TIMEOUT = 45` seconds a call, `TITLE_DEADLINE = 90` seconds after
-   which no further call starts, and `TITLE_FAIL_STOP = 5` failed calls after which no further call starts (a
-   missing or logged-out `claude` fails 5 times, not 60). ⟳ r1 (Codex 8): the fail-stop is checked before a call
-   STARTS. Up to `TITLE_WORKERS - 1` = 5 calls already running may still fail, so a pass ends with at most
-   **10** failed calls, not 5. Case 3.13 holds the 10.
+   which no further call starts, and `TITLE_FAIL_STOP = 5` failed calls after which no further call starts.
+   ⟳ r1 (Codex 8): the fail-stop is checked before a call STARTS. Up to `TITLE_WORKERS - 1` = 5 calls already
+   running may still fail, so a pass ends with at most **10** failed calls, however the calls fail (a missing or
+   logged-out `claude` included). Case 3.13 holds the 10. ⟳ r2 (Codex 6): round 1's "fails 5 times" is withdrawn.
    ⟳ r1 (Codex 2, Claude L4): the time bound is ENFORCED, not just added up. `TITLE_PASS_LIMIT = TITLE_DEADLINE
    + TITLE_CALL_TIMEOUT + KILL_DRAIN` = 140 s. When that limit runs out, the pass stops waiting for its threads.
    A call still running is marked failed (`abandoned at the pass's 140 s limit`), killed (`kill_live`), and its
-   late answer is discarded, never filed. Case 3.12 holds `TITLE_PASS_LIMIT + TITLE_BUILD_ROOM <= BUILD_WAIT`
-   (140 + 60 ≤ 240). Case 3.14 holds the abandonment and 3.15 holds the kill.
+   late answer is discarded, never filed. Case 3.14 holds the abandonment and 3.15 holds the kill.
+   ⟳ r2 (Codex 1) — what can still block, and what bounds it:
+   - **No save runs under the pass's lock.** A worker files its title under the lock, then calls `on_new` with a
+     COPY of the cache after releasing it. A save that blocks therefore holds only its own worker thread, which
+     the pass already stops waiting for at its limit. Case 3.17 drives an `on_new` that blocks.
+   - **A save waits at most `TITLE_SAVE_WAIT` = 5 s for another writer's lock** (`LOCK_NB`, polled), then gives
+     up. The build's header says the titles were not saved, and the next Refresh makes them again (case 4.16).
+   - **A call whose LAUNCH is still under way when the pass ends** is killed by its own thread as soon as it
+     starts. Launch and pass closure are ordered under `LIVE_LOCK` (Decision 4's call, case 3.18; Codex 3).
+   - **ENFORCED:** the pass returns by 140 s, and each save's lock wait ends by 5 s. Case 3.12 holds
+     `TITLE_PASS_LIMIT + TITLE_SAVE_WAIT + TITLE_BUILD_ROOM <= BUILD_WAIT` (140 + 5 + 60 ≤ 240).
+   - **NOT ENFORCED, and so NOT a bound:** `TITLE_BUILD_ROOM` = 60 s is an ALLOWANCE for the rest of the build
+     (reading the transcripts, rendering, the disk reads and writes of a save). Nothing stops a build that takes
+     longer, and the 3.6 s measured for reading 7 days is its only evidence. Task 6 Step 2 is its first
+     measurement on a real Refresh. So 3.12 shows the parts that are enforced fit inside `BUILD_WAIT` with 60 s to
+     spare. It does NOT show that every Refresh ends within `BUILD_WAIT`.
    [Refresh] runs ONE pass. ESTIMATED: 60 calls, 6 at a time, 2.9 s each, about 30 s.
 6. **Order within the bound:** the owner's own sections first (`owner`, `mid-turn`), then `scheduled`, then
    `event` and `compaction`; newest first inside each. With 60 a pass the owner sees their own recent sections
@@ -125,27 +145,34 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
 7. **Titling is OFF unless switched on, and then only [Refresh] and the command line start a call.**
    ⟳ Coordinator decision Q2 (round 1; Codex 9, Claude H3). The page ships in the plugin's `transcript-browser`
    set, and a [Refresh] press in another install must not spend that person's subscription unasked.
-   - **The switch** is the environment variable `TRANSCRIPTS_TITLES`, read on every build by `titles_on()`. Only
-     `on` (any case, spaces ignored) switches titling on. Unset, `off`, `1` and `true` all mean off (case 4.4).
-   - **When titling is off,** no pass runs and cached titles are still shown. A section that would be due stays
+   - **The switch is a FILE,** `titles.on` (`TITLES_SWITCH`), in the page's own `.cache/transcripts/` directory,
+     beside `titles.json`. `titles_on(path)` asks `is_file()` of it at EVERY build. Its content is ignored. Absent,
+     or a directory of that name, means off (case 4.4).
+     ⟳ r2 (Codex 5): round 1 used the environment variable `TRANSCRIPTS_TITLES`, set in `.claude/settings.json`.
+     That reached only a server started from a Claude Code session that had loaded the setting, and only after a
+     restart. A server started any other way stayed off, and the plan's check could not tell the two apart. A
+     file read at every build depends on neither: no restart, no launching process, the same for the server and
+     the command line. Case 4.4 switches it off and on between builds in one process.
+   - **When titling is off,** no call starts and cached titles are still shown. A section that would be due stays
      on its 160-character title with no mark: it is not "pending", because nothing will title it. The header
-     says `titles: off — set TRANSCRIPTS_TITLES=on where the explainer server starts, then restart it`. The busy
-     label is plain `Refreshing…`, and the page never says "Refresh titles" (case 5.9).
-     `--title-rounds N` with titling off is CANNOT RUN, rc 2, and names the switch (case 4.15).
-   - **This repository opts in** in Task 6, in the project's `.claude/settings.json`:
-     `"env": {"TRANSCRIPTS_TITLES": "on"}`.
-   - **Why this is the smallest mechanism that also works for another install:**
-     - It adds no file, no flag to the server, and no change to `explainer-serve.py`. The server already passes
-       its environment to the build, because the module is loaded in its process.
-     - Another install opts in the same way: one line in its own `.claude/settings.json`, or the variable in the
-       shell that starts the server. No path, project name or owner identity is involved.
-     - `.claude/settings.json` belongs to no shipped set (`docs/marketplace/shipping-sets.json`), so this
-       repository's opt-in does not ship to anyone.
-     - The rejected alternative was a key in `explainer-pages.json`'s registration. That key set is closed and
-       validated, and the registration DOES ship.
+     says `titles: off — create the file <the switch's path> to turn titling on (git ignores it; no restart)`.
+     The busy label is plain `Refreshing…`, and the page never says "Refresh titles" (case 5.9).
+     `--title-rounds N` with titling off is CANNOT RUN, rc 2, and names the file (case 4.15).
+   - **This repository opts in** in Task 6, by creating that file beside the page the owner's server writes.
+   - **Why a file is the smallest mechanism that works for any install, however its server starts:**
+     - It changes nothing in `explainer-serve.py` and adds no setting anywhere. It is one empty file.
+     - It can never be committed or shipped. The directory ignores itself (`write_private` writes `*` into its
+       `.gitignore` before the first page), and this repository also ignores `/.cache/`. The page that names the
+       file is itself written in that directory, so the directory already ignores itself when the owner reads
+       the instruction.
+     - It sits beside the cache it governs. A command-line run with another `--out` has its own cache and its own
+       switch, so turning one on never spends from another.
+     - Rejected: the environment variable (above). Also rejected: a key in `explainer-pages.json`'s
+       registration. That key set is closed and validated, and the registration DOES ship.
    - **BOUND:**
-     - A server started outside Claude Code does not see `.claude/settings.json`. It is off, and its page says so.
-     - A running server must be restarted to see a changed setting, and the page's off-line says that too.
+     - `git clean -X` deletes the switch with the cache, and titling is then off. That is the safe direction.
+     - A switch created by hand BEFORE any page was written, in an install that does not ignore `.cache/`, is
+       untracked, not ignored, until the first build writes the directory's `.gitignore`.
    - With titling on: a `GET /transcripts` that must build a first page reads the cache and starts NO call,
      because a GET is not the owner's press (case 4.14). The command line starts none by default. `--title-rounds N`
      runs up to N passes, the backfill.
@@ -153,6 +180,9 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
      So an interrupted pass keeps everything but the last 4 titles and the calls still in flight (Claude L5).
      BOUND: a SIGKILL of the build's process runs no `finally`. Its in-flight calls are orphaned, and each runs on
      until its own end; no live-call registry outlives the process.
+   - ⟳ r2 (Codex 2): **EVERY build that shows a cached title stamps it `seen`,** a GET's first build and a build
+     with titling off included. Such a build saves only when a key it shows carries an older `seen`, so a build
+     with nothing cached never writes the file (case 4.17).
 8. **Four states, each visible, none blank.** `titled`: the model's title and gist. `plain`: no reply and a
    message of 160 characters or fewer — the fold line already shows the whole section, so no call is due and
    nothing is marked (65 of 1,052 measured). `pending`: a title is due and no call was started this build — the
@@ -175,8 +205,23 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
       carries, and drops entries not seen for more than `MAX_DAYS + 1` days. A long-lived, unchanged section keeps
       its title however old the title is (case 4.6).
     - **Two writers no longer lose each other's titles.** A save takes an exclusive `fcntl.flock` on the cache
-      directory (case 4.8), re-reads the file, and merges this process's entries over it (case 4.7). The server and
+      directory (case 4.8), re-reads the file, and merges this process's entries with it (case 4.7). The server and
       a command-line run can then save in any order.
+    ⟳ r2 (Codex 2): round 1 stamped `seen` only at a save made by a pass that titled, and merged a writer's own
+    entries OVER the file's. So a section shown only by GET builds, or while titling was off, kept an old `seen`,
+    and a writer that did not show it could prune it. A stale writer could also move a newer `seen` back.
+    - **Every build stamps what it shows** (Decision 7, case 4.17), so `seen` is the last time ANY build showed
+      the text, whoever built it.
+    - **The merge is MONOTONIC.** Per key, the entry with the later `seen` wins, so no writer moves `seen` back
+      (case 4.17).
+    - **Why a shown section cannot then be pruned.** Every build reads at most `MAX_DAYS` days. A build that
+      shows a section therefore stamps its key no earlier than the section's own start. An entry unseen for more
+      than `MAX_DAYS + 1` days can only belong to text that no build has shown for that long.
+    - **BOUND, the one case left:** two sections with IDENTICAL text share a key (Decision 2). A NEW twin of an
+      old section, which no build has shown yet, does not stamp the old key. If the old twin goes unseen for
+      `MAX_DAYS + 1` days before any build shows the new one, the entry is pruned. The new twin then costs one
+      call, though its text was titled once before. Pruning only by absence from the archive would close this,
+      but it means reading all `MAX_DAYS` days at every save: 3.6 s measured for 7 days.
     - **An unreadable file** is SAID in the page's header, and its titles are made again, 60 a Refresh.
     - **BOUND:** `fcntl` and `os.killpg` make the module POSIX-only. It already ran only on this macOS and Linux CI.
 11. **The page.** The fold line shows the title and, when one is due and absent, its mark. Inside an opened
@@ -190,7 +235,7 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
     pinned whole by case 2.2; a change to either argv is a decision in that file. ⟳ r1 (Claude L7): the set's grade
     text in `docs/marketplace/inventory.json` says "C2 pass: no service; it runs git and node". With titling on it
     also starts the local `claude`, which spends the user's allowance. Task 6 Step 4 rewrites that sentence to say
-    so, and to say titling is off unless `TRANSCRIPTS_TITLES=on`.
+    so, and to say titling is off unless the file `titles.on` is beside the page.
 
 ## Global constraints
 
@@ -201,15 +246,16 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
   command — the provider the transcript came from. Nothing else leaves the machine, and the page's
   Content-Security-Policy (`csp`) is unchanged.
 - **No case calls a model.** Every case passes a fake `call`, or a fake executable under the suite's temporary
-  directory, given by ABSOLUTE path (Decision 3). The suite also sets `TRANSCRIPTS_TITLES=on` for itself and
-  restores the old value in its `finally`, so the switch's state outside the suite changes nothing in it. Task 6's
+  directory, given by ABSOLUTE path (Decision 3). The suite's switch files are under its own temporary directory
+  (`switched(path)` creates one), so whether the owner's own `titles.on` exists changes nothing in it. Task 6's
   live run is the only real call in this plan, and it is the coordinator's.
 - **FAILS IF (the row), each with its case:** an unchanged section is sent a second time (3.2, 4.1, 4.12); a
   title is made from another section's text (3.1); a failed call leaves a blank title (1.7, 3.10, 5.6).
 - **Every mutation named in a task is seen RED by hand first** against the case it names, then added to
   `scripts/mutations/transcript_browser.json`. Local runs are PARTIAL: `python3 scripts/check-plan-code.py
   --mutate . --only scripts/transcript_browser.py`.
-- **The suite's run time, MEASURED at the fold:** 105 cases took 12.7 s against 2.1 s today. The time goes to
+- **The suite's run time, MEASURED at the fold:** 109 cases took 15.4 to 15.9 s (median 15.6 s, three idle runs at
+  the round-2 fold) against 2.1 s today; round 1's 105 took 12.7 s. Round 2 adds 3.18's 1.2 s wait and 4.16's lock waits. The time goes to
   the cases that start real processes: the kill case 2.3, the abandonment case 3.14, and the routes and `main`
   cases 4.11 to 4.15, which run real builds. ⟳ r1 (Codex 10, Claude L6): the round-0 line said "at most ~3 s",
   which was not measured and is withdrawn. Every mutation re-runs the whole suite, so Task 6 Step 4 records the
@@ -222,7 +268,7 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
     `        info = build(days, title_rounds=1)\n        STATE["error"] = None`.
   - Both were seen red at the fold. Run `python3 scripts/check-plan-code.py --anchors` after every task.
 - **The docstring's case count** (`--self-test  # 48 cases`) is set to the total the suite prints, in each task.
-- **Pins are arithmetic:** 44 today; the tasks add 7, 8, 12, 15 and 9, so the pin reaches **95**. All 51 new
+- **Pins are arithmetic:** 44 today; the tasks add 7, 8, 14, 19 and 9, so the pin reaches **101**. All 57 new
   mutations and the 2 re-bound ones were seen red at the fold, each against a scratch copy (measurement table). The shared ledgers (`docs/backlog.md`, `expected_mutations.py`,
   `scripts/sweep-growth.jsonl`) are the coordinator's at landing.
 
@@ -246,8 +292,8 @@ Seven inputs the row implies and its FAILS IF does not name. Each has a case in 
 2. **A model reply that is prose, a fenced object, or an object with a blank field.** Expected: a fenced or
    wrapped object is read; anything else is a FAILED title with a reason, never a blank one and never the reply's
    prose as a title (1.6, 1.7).
-3. **`claude` missing, logged out, or hung.** Expected: 5 quick failures and the pass stops, with at most 10
-   failed in all (3.13). A hung call is killed at 45 s with its process group (2.3). A call still running at the
+3. **`claude` missing, logged out, or hung.** Expected: after 5 failures the pass starts no further call, and at
+   most 10 fail in all (3.13). A hung call is killed at 45 s with its process group (2.3). A call still running at the
    pass's 140 s limit is abandoned and killed (3.14, 3.15). The page is still built and says how many failed
    (2.5, 3.7, 5.5).
 4. **A backfill larger than one pass** (987 sections due, 60 a pass). Expected: the newest 60 of the owner's own
@@ -256,10 +302,11 @@ Seven inputs the row implies and its FAILS IF does not name. Each has a case in 
    model is shown at most 6,000 characters with the END kept; a reply added later still changes the key (1.3, 1.4).
 6. **A title cache that is corrupt, of another shape, or written by a later version.** Expected: said in the
    header, titles made again within the bound, the file replaced whole (4.5). Two processes saving at once keep
-   each other's titles (4.7, 4.8).
+   each other's titles (4.7, 4.8); a writer that cannot get the lock in 5 s gives up and says so (4.16); no writer
+   moves a newer `seen` back (4.17).
 7. **Titling switched off, or never switched on** (another install). Expected: no call anywhere, the cached
-   titles shown, no section marked pending. The header names the switch, and no "Refresh titles" is offered
-   (4.4, 4.15, 5.9).
+   titles shown, no section marked pending. The header names the switch FILE, and no "Refresh titles" is offered
+   (4.4, 4.15, 5.9). The switch takes effect at the next build, with no restart (4.4).
 
 ---
 
@@ -474,9 +521,13 @@ def parse_title_reply(raw: str) -> tuple[str, str]:
   - `title_argv(binary: str, model: str) -> list[str]`.
   - `call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL, timeout: float =
     TITLE_CALL_TIMEOUT) -> str`.
-  - `_kill_group(p)`, and `kill_live() -> int`, which kills every model call in `LIVE` and returns how many it
-    killed.
-  - `TITLE_CALL_TIMEOUT = 45`, `KILL_DRAIN = 5`, `LIVE`, `LIVE_LOCK` and `CALL_ENDS`.
+  - `_kill_group(p)`, and `kill_live(shut=None) -> int`, which kills every model call in `LIVE` and returns how
+    many it killed. Given a pass's `shut` Event, it sets it under `LIVE_LOCK` first (r2 Codex 3).
+  - `TITLE_CALL_TIMEOUT = 45`, `KILL_DRAIN = 5`, `LIVE`, `LIVE_LOCK`, `PASS_LOCAL` and `CALL_ENDS`.
+  - ⟳ r2 (Codex 3): `call_model` reads its pass's `shut` Event from `PASS_LOCAL` (a pass's worker thread sets it).
+    It refuses to start once `shut` is set, and after `Popen` returns it checks `shut` again under `LIVE_LOCK`,
+    the lock `kill_live` holds while it sets `shut` and takes its snapshot. So a child is either in the snapshot
+    and killed by `kill_live`, or it sees `shut` and its own thread kills it. Case 3.18 holds it.
   - `CONFIG["suite_bin"]`, a directory set only by the suite. Inside the suite `call_model` refuses any binary that
     is not an absolute path under it (Decision 3).
 
@@ -584,14 +635,18 @@ TITLE_CALL_TIMEOUT = 45
 KILL_DRAIN = 5            # seconds a killed call is given to be reaped
 LIVE: set = set()         # the model calls running NOW: a pass's end kills any still here
 LIVE_LOCK = threading.Lock()
+PASS_LOCAL = threading.local()   # a pass's worker threads carry its `shut` Event here (r2 Codex 3)
 # What a FAILED call is said to be. ⟳ r1 (R1-CX-H3): a fixed sentence per known ending, never text the run printed.
 CALL_ENDS = {"error_max_turns": "the call ran out of turns", "error_during_execution": "the call failed while running",
              "success": "the call answered with an error or an empty reply"}
 
 
 def title_argv(binary: str, model: str) -> list[str]:
-    """PURE. One headless call with NO tool, no MCP server, no skill, no settings file and no saved session: the
-    section text is untrusted, and a run that has no tool can do nothing a section tells it to."""
+    """PURE. The argv of one headless call. It ASKS the CLI for no tool, no MCP server outside an empty strict
+    config, no slash command, no setting source and no saved session, because the section text is untrusted.
+    Case 2.2 pins this argv; Task 6 Step 2 reads `tools: []` and `mcp_servers: []` from a real run's init event.
+    ⟳ r2 (Codex 4): what the CLI does with each flag is the CLI's. Nothing here shows that the user's own hooks,
+    or the environment the call inherits, are excluded."""
     return [binary, "-p", "--model", model, "--output-format", "json", "--max-turns", "1", "--tools", "",
             "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
             "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"]
@@ -600,8 +655,9 @@ def title_argv(binary: str, model: str) -> list[str]:
 def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
                timeout: float = TITLE_CALL_TIMEOUT) -> str:
     """The model's reply text to `prompt`, sent on STDIN (never argv: `ps` shows argv). Runs in a fresh EMPTY
-    directory outside any repository, so no project hook or settings file reaches it. Kills the whole process
-    group at `timeout`. TitleFailed, naming a CLASS of failure, for anything but a `success` result with text."""
+    directory outside any repository, so no PROJECT hook or project settings file is found from it. Kills the
+    whole process group at `timeout`. TitleFailed, naming a CLASS of failure, for anything but a `success` result
+    with text. Inside a pass, a call is never left running after the pass has ended (`PASS_LOCAL.shut`)."""
     root = CONFIG.get("suite_bin")
     if root is not None:
         # ⟳ r1 (R1-CX-H4, R1-CL-H1): an ABSOLUTE path whose resolved file is under the suite's directory. A bare
@@ -611,14 +667,24 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
         if not pathlib.Path(binary).is_absolute() or pathlib.Path(str(root)).resolve() not in real.parents:
             raise RuntimeError(f"inside --self-test the model call runs only a fake under the suite's directory, "
                                f"named by an absolute path — never {binary!r}")
+    shut = getattr(PASS_LOCAL, "shut", None)
+    if shut is not None and shut.is_set():
+        raise TitleFailed("not started: its pass had ended")
     with tempfile.TemporaryDirectory(prefix="tb-title-") as cwd:
         try:
             p = subprocess.Popen(title_argv(binary, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, text=True, cwd=cwd, start_new_session=True)
         except OSError as exc:
             raise TitleFailed(f"the claude binary did not start ({type(exc).__name__})") from None
+        # ⟳ r2 (Codex 3): the launch may finish AFTER the pass ended and `kill_live` took its snapshot. Under the
+        # lock `kill_live` holds, either the child is registered before that snapshot, or `shut` is seen here
         with LIVE_LOCK:
-            LIVE.add(p)
+            late = shut is not None and shut.is_set()
+            if not late:
+                LIVE.add(p)
+        if late:
+            _kill_group(p)
+            raise TitleFailed("started after its pass had ended, and was killed")
         try:
             out, _ = p.communicate(prompt, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -654,10 +720,14 @@ def _kill_group(p: subprocess.Popen) -> None:
         pass
 
 
-def kill_live() -> int:
+def kill_live(shut: threading.Event | None = None) -> int:
     """Kill the process group of every model call still running; how many there were. A pass calls it at its end,
-    whatever ended it, so no call outlives the pass that started it (r1 R1-CX-H2, R1-CL-L5)."""
+    whatever ended it, with its `shut` Event. Setting `shut` and taking the snapshot under ONE hold of `LIVE_LOCK`
+    is what makes a call still being launched kill itself (r2 Codex 3), so no call outlives the pass that started
+    it (r1 R1-CX-H2, R1-CL-L5)."""
     with LIVE_LOCK:
+        if shut is not None:
+            shut.set()
         ps = list(LIVE)
     for p in ps:   # the signal only: the thread that started the call is still the one that reaps it
         try:
@@ -697,12 +767,12 @@ def kill_live() -> int:
   - It sets `sec["sum"]` on EVERY section to one of `{"state": "titled", "title": str, "gist": str}`,
     `{"state": "plain"}`, `{"state": "pending"}` or `{"state": "failed", "why": str}`.
   - It adds `cache[key] = {"title", "gist", "made", "seen"}` per successful call, and then calls
-    `on_new(cache)` under the pass's lock.
+    `on_new(copy)` with a COPY of the cache, AFTER releasing the pass's lock (r2 Codex 1).
   - It returns `{"cached": int, "called": int, "new": int, "failed": int, "pending": int, "stop": "" | "calls" |
     "deadline" | "failures" | "limit"}`.
   - Constants: `TITLE_CALLS = 60`, `TITLE_WORKERS = 6`, `TITLE_DEADLINE = 90`, `TITLE_FAIL_STOP = 5`,
-    `TITLE_PASS_LIMIT` (140), `TITLE_BUILD_ROOM = 60` and `KIND_FIRST`.
-  - Task 2 also gives `KILL_DRAIN`, `LIVE`, `LIVE_LOCK` and `kill_live() -> int`.
+    `TITLE_PASS_LIMIT` (140), `TITLE_SAVE_WAIT = 5`, `TITLE_BUILD_ROOM = 60` and `KIND_FIRST`.
+  - Task 2 also gives `KILL_DRAIN`, `LIVE`, `LIVE_LOCK`, `PASS_LOCAL` and `kill_live(shut=None) -> int`.
 
 - [ ] **Step 1: Write the failing cases.** The fake echoes a marker from ITS prompt, so a title proves which text
   it was made from.
@@ -793,10 +863,10 @@ def kill_live() -> int:
             case("3.11 pass: max_calls=0 starts no call — the rest is pending, a short section is plain",
                  (len(f0.prompts), [s["sum"]["state"] for s in s0], st0["stop"]),
                  (0, ["pending", "pending", "plain"], "calls"))
-            case("3.12 bounds: a pass's whole limit — its deadline, one call's timeout and the kill's drain — plus the "
-                 "room the rest of a build is allowed is within the wait a first GET allows a build",
+            case("3.12 bounds: a pass's whole limit — its deadline, one call's timeout and the kill's drain — plus a "
+                 "save's lock wait plus the room the rest of a build is allowed (NOT enforced) is within BUILD_WAIT",
                  (TITLE_PASS_LIMIT == TITLE_DEADLINE + TITLE_CALL_TIMEOUT + KILL_DRAIN,
-                  TITLE_PASS_LIMIT + TITLE_BUILD_ROOM <= BUILD_WAIT), (True, True))
+                  TITLE_PASS_LIMIT + TITLE_SAVE_WAIT + TITLE_BUILD_ROOM <= BUILD_WAIT), (True, True))
             # 3.13: four fail at once, then six are in flight together and all fail — the most a pass can fail
             gate13, n13 = threading.Barrier(TITLE_WORKERS, timeout=5), []
 
@@ -837,6 +907,33 @@ def kill_live() -> int:
             title_sections(tworld(3), {}, FakeCall(), workers=1, on_new=lambda c: seen16.append(len(c)))
             case("3.16 pass: `on_new` is called after EACH new title, with the cache that holds it",
                  seen16, [1, 2, 3])
+            # 3.17 (r2 Codex 1): a save that blocks cannot hold the pass past its limit — on_new runs OUTSIDE the lock
+            gate17 = threading.Event()
+            began17 = time.monotonic()
+            st17 = title_sections(tworld(2), {}, FakeCall(), workers=1, limit=0.5, on_new=lambda c: gate17.wait(3))
+            took17 = time.monotonic() - began17
+            gate17.set()
+            case("3.17 pass: an `on_new` (a save) that blocks holds only its own worker — the pass returns by its "
+                 "limit, with the title it made",
+                 (took17 < 2, st17["new"]), (True, 1))
+            # 3.18 (r2 Codex 3): a call whose LAUNCH ends after the pass ended is killed by its own thread
+            pid18, real_popen = td / "pid18", subprocess.Popen
+
+            class SlowLaunch(real_popen):
+                def __init__(self, *a, **k):
+                    super().__init__(*a, **k)
+                    time.sleep(1.0)      # the pass ends, and kill_live takes its snapshot, inside this launch
+            slow18 = fake_claude(f"open({str(pid18)!r}, 'w').write(str(os.getpid()))\ntime.sleep(8)\n")
+            subprocess.Popen = SlowLaunch
+            try:
+                st18 = title_sections(tworld(1), {}, lambda prompt: call_model(prompt, binary=slow18, timeout=30),
+                                      limit=0.3)
+                time.sleep(1.2)
+            finally:
+                subprocess.Popen = real_popen
+            case("3.18 pass: a model call whose launch finishes AFTER its pass ended is killed at once — the launch "
+                 "and the pass's closure are ordered under LIVE_LOCK",
+                 (st18["failed"], alive(pid18)), (1, False))
 ```
 
 - [ ] **Step 2: Run the suite and see them fail** (`NameError: title_sections`).
@@ -849,7 +946,8 @@ TITLE_WORKERS = 6
 TITLE_DEADLINE = 90       # seconds after which a pass starts no further call
 TITLE_FAIL_STOP = 5       # failed calls after which a pass starts no further call (up to WORKERS - 1 more may end)
 TITLE_PASS_LIMIT = TITLE_DEADLINE + TITLE_CALL_TIMEOUT + KILL_DRAIN   # the most a pass can take, whatever a call does
-TITLE_BUILD_ROOM = 60     # seconds allowed a build for everything but the pass (NOT measured; Task 6 Step 2 records it)
+TITLE_SAVE_WAIT = 5       # seconds a save waits for another writer's lock, then gives up (r2 Codex 1)
+TITLE_BUILD_ROOM = 60     # an ALLOWANCE, not enforced: the rest of a build (NOT measured; Task 6 Step 2 records it)
 KIND_FIRST = {"owner": 0, "mid-turn": 0, "scheduled": 1, "event": 2, "compaction": 2}
 
 
@@ -857,11 +955,12 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
                    workers: int = TITLE_WORKERS, deadline: float = TITLE_DEADLINE, limit: float = TITLE_PASS_LIMIT,
                    at: str = "", clock=time.monotonic, on_new=None) -> dict:
     """Give EVERY section its `sum` (see the four states in the plan's Decision 8). `cache` is read, and GAINS an
-    entry per successful call (`on_new(cache)` is called, under the pass's lock, after each). One call per distinct
-    key; at most `max_calls` started; none started after `deadline` seconds or after TITLE_FAIL_STOP failures. The
-    pass RETURNS by `limit` seconds whatever a call does: a call still running then is abandoned — its result is
-    dropped, its section is failed — and every model call still running is killed (r1 R1-CX-H2). A result is filed
-    under the KEY of the text it was made from, never by position."""
+    entry per successful call; after each, `on_new` is called with a COPY of it, OUTSIDE the pass's lock, so a slow
+    save holds only its own worker (r2 Codex 1). One call per distinct key; at most `max_calls` started; none
+    started after `deadline` seconds or after TITLE_FAIL_STOP failures. The pass RETURNS by `limit` seconds whatever
+    a call or an `on_new` does: a call still running then is abandoned — its result is dropped, its section is
+    failed — and `kill_live(shut)` kills every model call still running, and makes one still being launched kill
+    itself (r1 R1-CX-H2, r2 Codex 3). A result is filed under the KEY of the text it was made from."""
     todo: dict[str, list[dict]] = {}
     for s in secs:
         if not needs_title(s):
@@ -874,8 +973,10 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
     failed: dict[str, str] = {}
     running: set[str] = set()
     lock, started, stop, end, closed = threading.Lock(), [0], [""], clock() + deadline, [False]
+    shut = threading.Event()
 
     def work() -> None:
+        PASS_LOCAL.shut = shut      # call_model reads it: a call launched after the pass ends kills itself
         while True:
             with lock:
                 if not queue or closed[0]:
@@ -895,6 +996,7 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
                 got = str(exc)
             except Exception as exc:  # noqa: BLE001 — a broken call is a FAILED title, said on the page
                 got = f"error: {type(exc).__name__}"
+            snap = None
             with lock:
                 if closed[0]:
                     return          # the pass has returned: a late result changes nothing
@@ -903,8 +1005,9 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
                     failed[key] = got
                 else:
                     cache[key] = got
-                    if on_new:
-                        on_new(cache)
+                    snap = dict(cache)
+            if on_new and snap is not None:
+                on_new(snap)        # OUTSIDE the lock: a save that blocks never holds the pass (r2 Codex 1)
 
     try:
         if max_calls > 0 and queue:
@@ -922,7 +1025,7 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
             for key in running:
                 failed[key] = f"abandoned at the pass's {limit:g} s limit"
                 stop[0] = stop[0] or "limit"
-        kill_live()
+        kill_live(shut)
     for key, ss in todo.items():
         for s in ss:
             if key in cache:
@@ -939,10 +1042,13 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
   timeout. That trusted the call, and a `call` that ignores its timeout held the build past `BUILD_WAIT`. Now each
   `join` waits only until `limit`. What is still running then is abandoned and killed, and its late result is
   dropped (`closed`). Cases 3.14 and 3.15 drive a call that never returns.
+  ⟳ r2 (Codex 1, 3): round 1 still called `on_new` — a save that waits on a file lock — while HOLDING the pass's
+  lock, so the `finally`'s `with lock` waited on that save, unbounded. And a call whose `Popen` returned after
+  `kill_live` took its snapshot was never killed. Case 3.17 blocks an `on_new`, and case 3.18 delays a launch.
 
-- [ ] **Step 4: Run the suite.** Expected: `81/81`, rc 0 (RUN at the fold).
+- [ ] **Step 4: Run the suite.** Expected: `83/83`, rc 0 (RUN at the fold).
 
-- [ ] **Step 5: Add 12 mutations.** Pin 59 → 71.
+- [ ] **Step 5: Add 14 mutations.** Pin 59 → 73.
 
 | Mutation | Case |
 |---|---|
@@ -958,6 +1064,8 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
 | a late result is filed (the `closed` check removed) | 3.14 |
 | the pass's end does not call `kill_live` | 3.15 |
 | `on_new` is never called | 3.16 |
+| `on_new` is called while holding the pass's lock (r2) | 3.17 |
+| `call_model` registers a launched child without checking `shut` (r2) | 3.18 |
 
 - [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 3: a bounded pass — one call per changed section, filed by key"`.
 
@@ -973,29 +1081,33 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
 **Interfaces:**
 - Consumes: `title_sections`, `call_model`, `TITLES_NAME`, `TITLE_CALLS` (S1); `write_private`, `MAX_DAYS`, `CONFIG`.
 - Produces:
-  - `titles_on() -> bool`, `TITLES_ENV = "TRANSCRIPTS_TITLES"`, `TITLES_HOW` (the sentence that says how to turn
-    titling on) and `TITLE_SAVE_EVERY = 5`.
+  - `TITLES_SWITCH = "titles.on"`, `titles_switch(path)`, `titles_on(path) -> bool`, `titles_how(path) -> str`
+    (the sentence that says how to turn titling on) and `TITLE_SAVE_EVERY = 5`. `path` is the page or its title
+    cache: they share one directory.
   - `titles_path(out) -> pathlib.Path` and `load_titles(path) -> tuple[dict, str]`.
-  - `save_titles(path, cache, at, live) -> None`. It merges with the file under `fcntl.flock`, stamps `seen` on
-    the `live` keys, and drops entries unseen for more than `MAX_DAYS + 1` days.
+  - `save_titles(path, cache, at, live, *, wait=None) -> bool`. Under `fcntl.flock`, waited for at most
+    `TITLE_SAVE_WAIT` seconds (False: not saved), it merges with the file keeping the later `seen` per key, stamps
+    `seen` on the `live` keys, and drops entries unseen for more than `MAX_DAYS + 1` days.
   - `title_all(secs, path, at, rounds) -> dict`, returning `{"titled", "new", "failed", "pending", "calls", "on",
-    "stop", "note"}`.
+    "stop", "note", "how"}` (`how`: `titles_how(path)`, which the page's off-line shows).
   - `build(days, out=None, projects=None, *, title_rounds: int = 0) -> dict`, whose answer gains `"titles"`.
   - `CONFIG["titler"]`, and the flag `--title-rounds N`, which is CANNOT RUN when titling is off.
-  - The switch is `TRANSCRIPTS_TITLES=on`, and titling is OFF without it (Decision 7).
+  - The switch is the file `titles.on` beside the page, and titling is OFF without it (Decision 7).
 
 - [ ] **Step 1: Write the failing cases.** At the top of the suite's `try`, beside `CONFIG["suite_bin"]`, install
   the suite's default call so every EXISTING refresh case runs without a model:
   `CONFIG["titler"] = lambda prompt: json.dumps({"title": "fixture suite title", "gist": "fixture suite gist"})`.
-  The suite also opts in to titling, and restores the switch afterwards:
-  - `saved` gains a fifth member, `os.environ.get(TITLES_ENV)`.
-  - The `try` sets `os.environ[TITLES_ENV] = "on"`, on the line between `CONFIG["suite_bin"] = td` and the
-    `CONFIG["titler"]` line.
-  - The `finally` restores `saved[4]`, popping the variable when it was `None`.
+  The suite opts in to titling per directory, with `switched(p)` below: each switch file is under the suite's own
+  temporary directory, so nothing is restored afterwards (⟳ r2 Codex 5, Decision 7).
 
 ```python
             # ── titles: the cache file, and who may start a call ──
-            tp = td / "t4" / ".cache" / "transcripts" / TITLES_NAME
+            def switched(p: pathlib.Path) -> pathlib.Path:
+                """The suite's opt-in: the switch FILE beside `p`, inside the suite's temporary directory."""
+                p.parent.mkdir(parents=True, exist_ok=True)
+                titles_switch(p).write_text("", encoding="utf-8")
+                return p
+            tp = switched(td / "t4" / ".cache" / "transcripts" / TITLES_NAME)
             calls4: list[str] = []
 
             def fake4(prompt: str) -> str:
@@ -1013,20 +1125,19 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
             d4 = title_all(tworld(4), tp, _T0, 0)
             case("4.3 rounds=0 starts no call: cached titles are shown and the new section is pending",
                  (len(calls4), d4["titled"], d4["pending"], d4["stop"]), (0, 3, 1, "calls"))
-            offs = []
-            for v in (None, "off", "1", "true"):
-                if v is None:
-                    os.environ.pop(TITLES_ENV, None)
-                else:
-                    os.environ[TITLES_ENV] = v
-                offs.append(title_all(tworld(6), tp, _T0, 1))
-            os.environ[TITLES_ENV] = " ON "
-            on4 = title_all(tworld(4), tp, _T0, 1)
-            os.environ[TITLES_ENV] = "on"
-            case("4.4 switch: titling is OFF unless TRANSCRIPTS_TITLES is `on` — unset, `off`, `1` and `true` start "
-                 "no call, still show the cached titles and mark no section due; ` ON ` starts the one call due",
+            sw4, offs = titles_switch(tp), []
+            sw4.unlink()
+            offs.append(title_all(tworld(6), tp, _T0, 1))      # no switch file
+            sw4.mkdir()
+            offs.append(title_all(tworld(6), tp, _T0, 1))      # a DIRECTORY of that name
+            sw4.rmdir()
+            sw4.write_text("", encoding="utf-8")
+            on4 = title_all(tworld(4), tp, _T0, 1)             # the same process, no restart
+            case("4.4 switch: titling is OFF unless the FILE titles.on is beside the cache — absent, or a directory "
+                 "of that name, starts no call, still shows the cached titles and marks no section due; the file, "
+                 "created between two builds of one process, starts the one call due",
                  ([(o["on"], o["titled"], o["pending"], o["stop"]) for o in offs], calls4, on4["on"], on4["new"]),
-                 ([(False, 3, 0, "")] * 4, ["w3"], True, 1))
+                 ([(False, 3, 0, "")] * 2, ["w3"], True, 1))
             calls4.clear()
             tp.parent.mkdir(parents=True, exist_ok=True)   # so a mutant that never saves cannot crash the suite
             tp.write_text("{not json", encoding="utf-8")
@@ -1072,7 +1183,7 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
             small, globals()["TITLE_CALLS"] = TITLE_CALLS, 2
             try:
                 calls4.clear()
-                tp2 = td / "t4b" / ".cache" / "transcripts" / TITLES_NAME
+                tp2 = switched(td / "t4b" / ".cache" / "transcripts" / TITLES_NAME)
                 r1 = title_all(tworld(5), tp2, _T0, 1)
                 n1, on_disk = len(calls4), len(load_titles(tp2)[0])
                 r3 = title_all(tworld(5), tp2, _T0, 3)
@@ -1082,7 +1193,7 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
                  "the other 3 and then stop",
                  (n1, on_disk, r1["pending"], r1["stop"], len(calls4), r3["titled"], r3["pending"], r3["stop"]),
                  (2, 2, 3, "calls", 5, 5, 0, ""))
-            tp3, disk_at7 = td / "t4d" / ".cache" / "transcripts" / TITLES_NAME, []
+            tp3, disk_at7 = switched(td / "t4d" / ".cache" / "transcripts" / TITLES_NAME), []
 
             def peek(prompt: str) -> str:
                 if marker(prompt) == "w3":      # the 7th call of ten, newest first
@@ -1093,7 +1204,7 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
                 title_all(tworld(10), tp3, _T0, 1)
             finally:
                 globals()["TITLE_WORKERS"], CONFIG["titler"] = small_w, fake4
-            real_pass, tp4 = title_sections, td / "t4e" / ".cache" / "transcripts" / TITLES_NAME
+            real_pass, tp4 = title_sections, switched(td / "t4e" / ".cache" / "transcripts" / TITLES_NAME)
 
             def interrupted(secs, cache, call, **kw):
                 cache["k-made"] = {**entry, "made": "x", "seen": "x"}
@@ -1108,8 +1219,53 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
             case("4.10 cache: a pass SAVES as it goes — the 7th call finds the first 5 titles on disk — and a pass "
                  "that is interrupted still saves what it made",
                  (disk_at7, got11, "k-made" in load_titles(tp4)[0]), ([TITLE_SAVE_EVERY], "interrupted", True))
+            # 4.16 (r2 Codex 1): a save gives up on another writer's lock at its bound, and the build SAYS so
+            tp16 = switched(td / "t4h" / ".cache" / "transcripts" / TITLES_NAME)
+            held16, keep_wait, got16, res16 = os.open(tp16.parent, os.O_RDONLY), TITLE_SAVE_WAIT, [], []
+            fcntl.flock(held16, fcntl.LOCK_EX)
+            try:
+                t16 = threading.Thread(target=lambda: got16.append(
+                    save_titles(tp16, {"k16": entry}, _T0, set(), wait=0.3)), daemon=True)
+                t16.start()
+                t16.join(2)
+                globals()["TITLE_SAVE_WAIT"] = 0.3
+                t16b = threading.Thread(target=lambda: res16.append(title_all(tworld(1), tp16, _T0, 1)), daemon=True)
+                t16b.start()
+                t16b.join(3)
+                stuck16 = (t16.is_alive(), t16b.is_alive())
+            finally:
+                globals()["TITLE_SAVE_WAIT"] = keep_wait
+                fcntl.flock(held16, fcntl.LOCK_UN)     # released only AFTER both checks: a mutant cannot hang here
+                os.close(held16)
+            case("4.16 cache: a save waits at most its bound for another writer's lock, then returns False and "
+                 "writes nothing; a build whose final save failed says the titles could not be saved",
+                 (stuck16, got16, bool(res16) and "could not be saved" in res16[0]["note"]),
+                 ((False, False), [False], True))
+            # 4.17 (r2 Codex 2): EVERY build stamps what it shows, and no writer moves `seen` back
+            tp17 = switched(td / "t4g" / ".cache" / "transcripts" / TITLES_NAME)
+
+            def iso17(days: int) -> str:
+                return (_T0 + dt.timedelta(days=days)).isoformat(timespec="seconds")
+
+            def seen17() -> set:
+                return {e["seen"] for e in load_titles(tp17)[0].values()}
+            title_all(tworld(1), tp17, _T0, 1)
+            s17 = [seen17()]
+            title_all(tworld(1), tp17, _T0 + dt.timedelta(days=5), 0)            # a GET's build: no call
+            s17.append(seen17())
+            titles_switch(tp17).unlink()
+            title_all(tworld(1), tp17, _T0 + dt.timedelta(days=9), 1)            # titling OFF
+            s17.append(seen17())
+            save_titles(tp17, {}, _T0 + dt.timedelta(days=9 + MAX_DAYS), set())  # a writer that shows nothing
+            s17.append(seen17())
+            save_titles(tp17, {section_key(tworld(1)[0]): {**entry, "seen": iso17(1)}}, _T0, set())  # a stale writer
+            s17.append(seen17())
+            case("4.17 cache: a build that starts no call — a GET's, or one with titling off — still stamps `seen` "
+                 "on what it shows, so a writer that does not show it keeps it; a stale writer's older `seen` "
+                 "never replaces a newer one",
+                 s17, [{iso17(0)}, {iso17(5)}, {iso17(9)}, {iso17(9)}, {iso17(9)}])
             # who may start a call: the world of `_world` has one section with a reply ("fixture question about widgets")
-            out4 = td / "t4c" / OUT_REL
+            out4 = switched(td / "t4c" / OUT_REL)
             seen4: list[str] = []
             CONFIG["titler"] = lambda prompt: (seen4.append(prompt),
                                                json.dumps({"title": "fixture built title", "gist": "fixture built gist"}))[1]
@@ -1142,15 +1298,13 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
                  (len(seen4) - before, out4.is_file() and "· not yet titled" in out4.read_text(encoding="utf-8")),
                  (0, True))
             CONFIG["titler"] = keep_titler
-            os.environ.pop(TITLES_ENV)
             import contextlib
             import io
             err15 = io.StringIO()
             with contextlib.redirect_stderr(err15):
                 rc15 = main(["--title-rounds", "1", "--out", str(td / "t4f" / OUT_REL), "--projects", str(proj)])
-            os.environ[TITLES_ENV] = "on"
-            case("4.15 who calls: --title-rounds with titling off is CANNOT RUN, rc 2, and names the switch",
-                 (rc15, "CANNOT RUN" in err15.getvalue() and TITLES_ENV in err15.getvalue(),
+            case("4.15 who calls: --title-rounds with titling off is CANNOT RUN, rc 2, and names the switch file",
+                 (rc15, "CANNOT RUN" in err15.getvalue() and TITLES_SWITCH in err15.getvalue(),
                   (td / "t4f").exists()), (2, True, False))
 ```
 
@@ -1167,15 +1321,24 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
 - [ ] **Step 3: Add the code.** After `title_sections`:
 
 ```python
-TITLES_ENV = "TRANSCRIPTS_TITLES"   # titling is OFF unless this is `on` in the environment of the process that builds
-TITLES_HOW = f"set {TITLES_ENV}=on where the explainer server starts, then restart it"
+TITLES_SWITCH = "titles.on"   # titling is OFF unless this FILE is beside the page (r2 Codex 5)
 TITLE_SAVE_EVERY = 5      # a pass saves the cache after every this-many new titles, and once more at its end
 
 
-def titles_on() -> bool:
-    """⟳ r1 (owner Q2): titling sends transcript text to a model, so it is OFF unless this install opted in. Read
-    at EVERY build, never at import: a server picks up the switch at its next start."""
-    return os.environ.get(TITLES_ENV, "").strip().lower() == "on"
+def titles_switch(path: pathlib.Path) -> pathlib.Path:
+    """The opt-in file beside `path` — the page or its title cache, which share one git-ignored directory."""
+    return path.parent / TITLES_SWITCH
+
+
+def titles_on(path: pathlib.Path) -> bool:
+    """⟳ r1 (owner Q2): titling sends transcript text to a model, so it is OFF unless this install opted in.
+    ⟳ r2 (Codex 5): the opt-in is a FILE, asked at EVERY build — no restart, and the same whoever started the
+    process. A directory of that name is not the switch."""
+    return titles_switch(path).is_file()
+
+
+def titles_how(path: pathlib.Path) -> str:
+    return f"create the file {titles_switch(path)} to turn titling on (git ignores it; no restart)"
 
 
 def titles_path(out: pathlib.Path) -> pathlib.Path:
@@ -1200,22 +1363,37 @@ def load_titles(path: pathlib.Path) -> tuple[dict, str]:
     return got, ""
 
 
-def save_titles(path: pathlib.Path, cache: dict, at: dt.datetime, live: set) -> None:
+def save_titles(path: pathlib.Path, cache: dict, at: dt.datetime, live: set, *, wait: float | None = None) -> bool:
     """MERGE `cache` into the file and write it where the page is written (`write_private`: ignored by git, atomic).
     ⟳ r1 (R1-CX-H1): under an exclusive lock on the directory, the file is READ AGAIN and its entries kept, so a
     second writer (the CLI beside the server) loses nothing; every key in `live` — a section this build shows — is
-    marked seen `at`; an entry not seen for MAX_DAYS + 1 days is dropped, however long ago it was made."""
+    marked seen `at`; an entry not seen for MAX_DAYS + 1 days is dropped, however long ago it was made.
+    ⟳ r2 (Codex 1, 2): the lock is waited for at most `wait` (TITLE_SAVE_WAIT) seconds — False: NOT saved, nothing
+    written; and per key the entry with the LATER `seen` is kept, so no writer moves `seen` back."""
     d = cache_dir(path)
     stamp = at.isoformat(timespec="seconds")
     floor = (at - dt.timedelta(days=MAX_DAYS + 1)).isoformat(timespec="seconds")
+    give_up = time.monotonic() + (TITLE_SAVE_WAIT if wait is None else wait)
     fd = os.open(d, os.O_RDONLY)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        merged = {**load_titles(path)[0], **cache}
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= give_up:
+                    return False
+                time.sleep(0.05)
+        merged = load_titles(path)[0]
+        for k, e in cache.items():
+            if k not in merged or e["seen"] > merged[k]["seen"]:
+                merged[k] = e
         for k in live & merged.keys():
-            merged[k] = {**merged[k], "seen": stamp}
+            if merged[k]["seen"] < stamp:
+                merged[k] = {**merged[k], "seen": stamp}
         keep = {k: e for k, e in merged.items() if e["seen"] >= floor}
         write_private(path, json.dumps({"v": 1, "titles": keep}, ensure_ascii=False))
+        return True
     finally:
         os.close(fd)
 
@@ -1223,34 +1401,47 @@ def save_titles(path: pathlib.Path, cache: dict, at: dt.datetime, live: set) -> 
 def title_all(secs: list[dict], path: pathlib.Path, at: dt.datetime, rounds: int) -> dict:
     """The build's titling step: read the cache, run up to `rounds` bounded passes (0: read the cache only). A pass
     SAVES after every TITLE_SAVE_EVERY new titles and once more however it ends — an interrupted pass keeps what it
-    made. Titling OFF (`titles_on`): no call, no save, and a section that would be due carries no mark. Returns the
-    counts the page and the refresh's answer show."""
+    made. Titling OFF (`titles_on`): no call, and a section that would be due carries no mark. ⟳ r2 (Codex 2):
+    EVERY build — a GET's, one with titling off — saves when a cached title it shows carries an older `seen`, so
+    retention counts every build that showed it; with nothing cached it writes nothing. Returns the counts the page
+    and the refresh's answer show."""
     cache, note = load_titles(path)
-    on = titles_on()
+    on = titles_on(path)
     rounds = rounds if on else 0
     call = CONFIG.get("titler") or call_model
     total = {"new": 0, "failed": 0, "calls": 0}
     stamp = at.isoformat(timespec="seconds")
     live = {section_key(s) for s in secs if needs_title(s)}
+    count, unsaved = threading.Lock(), [0]
 
     def every(c: dict) -> None:
-        total["unsaved"] = total.get("unsaved", 0) + 1
-        if total["unsaved"] >= TITLE_SAVE_EVERY:
+        """A pass's `on_new`: called by its workers with a COPY, outside the pass's lock (r2 Codex 1)."""
+        with count:
+            unsaved[0] += 1
+            due = unsaved[0] >= TITLE_SAVE_EVERY
+            if due:
+                unsaved[0] = 0
+        if due:
             save_titles(path, c, at, live)
-            total["unsaved"] = 0
 
     st = {"stop": ""}
     try:
         for n in range(max(1, rounds)):
+            # `workers` is passed, not defaulted: a default is bound when `def` runs, so case 4.10's patch of
+            # TITLE_WORKERS would not reach the pass (found at the r2 fold)
             st = title_sections(secs, cache, call, max_calls=TITLE_CALLS if rounds > 0 else 0, at=stamp,
-                                on_new=every)
+                                workers=TITLE_WORKERS, on_new=every)
             for k, v in (("new", "new"), ("failed", "failed"), ("calls", "called")):
                 total[k] += st[v]
             if st["stop"] not in ("calls", "deadline") or n + 1 >= rounds:
                 break
     finally:
-        if rounds > 0:
-            save_titles(path, cache, at, live)
+        saved = True
+        if rounds > 0 or any(cache[k]["seen"] < stamp for k in live & cache.keys()):
+            saved = save_titles(path, cache, at, live)
+    if not saved:
+        note = "; ".join(x for x in (note, f"the titles could not be saved — another writer held the cache for "
+                                           f"{TITLE_SAVE_WAIT:g} s; the next Refresh makes them again") if x)
     if not on:
         for s in secs:
             if s["sum"]["state"] == "pending":
@@ -1258,7 +1449,7 @@ def title_all(secs: list[dict], path: pathlib.Path, at: dt.datetime, rounds: int
     states = [s["sum"]["state"] for s in secs]
     return {"new": total["new"], "failed": total["failed"], "calls": total["calls"], "on": on,
             "titled": states.count("titled"), "pending": states.count("pending"),
-            "stop": st["stop"] if on else "", "note": note}
+            "stop": st["stop"] if on else "", "note": note, "how": titles_how(path)}
 ```
 
   Then, in the existing code:
@@ -1271,25 +1462,29 @@ def title_all(secs: list[dict], path: pathlib.Path, at: dt.datetime, rounds: int
     constraints).
   - `main`:
     - `ap.add_argument("--title-rounds", type=int, default=0, help="passes of up to 60 model calls each "
-      f"(0: none; cached titles are still shown). Needs {TITLES_ENV}=on")`.
+      f"(0: none; cached titles are still shown). Needs the file {TITLES_SWITCH} beside the page")`.
     - Inside the `try`, before the build, two refusals, each a `CannotRun` (the `CANNOT RUN` line, rc 2):
-      `--title-rounds` outside 0..50, and `--title-rounds` above 0 while `not titles_on()`. The second says
-      `f"--title-rounds {a.title_rounds} asks for model calls, and titling is off — {TITLES_HOW}, or set it for
-      this command"`.
+      `--title-rounds` outside 0..50, and `--title-rounds` above 0 while `not titles_on(a.out or _out())`. The
+      second says `f"--title-rounds {a.title_rounds} asks for model calls, and titling is off — "
+      f"{titles_how(a.out or _out())}"`.
     - Pass the flag to `build`. The final print gains
       `f"  titles: {t['titled']} titled, {t['new']} new, {t['failed']} failed, {t['pending']} not yet titled"`,
       with `t = info["titles"]`.
 
-- [ ] **Step 4: Run the suite.** Expected: `96/96`, rc 0 (RUN at the fold).
+  ⟳ r2 (Codex 1, 2, 5): the switch is a file (`titles_on(path)`); `save_titles` waits a bounded time and merges
+  `seen` upward; `title_all` saves a stamp from a build that makes no title, and says a final save that failed.
+  Cases 4.4, 4.16 and 4.17.
 
-- [ ] **Step 5: Add 15 mutations.** Pin 71 → 86.
+- [ ] **Step 4: Run the suite.** Expected: `100/100`, rc 0 (RUN at the fold).
+
+- [ ] **Step 5: Add 19 mutations.** Pin 73 → 92.
 
 | Mutation | Case |
 |---|---|
 | `title_all` never calls `save_titles` at its end | 4.1 |
 | `rounds=0` still passes `TITLE_CALLS` to the pass | 4.3 |
 | `titles_on` is always true | 4.4 |
-| `titles_on` is true unless the value is `off` (the round-0 rule) | 4.4 |
+| `titles_on` asks `exists()`, so a directory of that name switches it on (r2) | 4.4 |
 | titling off still leaves due sections `pending` | 4.4 |
 | `load_titles` returns an empty note for an unreadable file | 4.5 |
 | `load_titles` accepts an entry with a blank title or gist (r1 Codex 5, Claude M1) | 4.5 |
@@ -1299,6 +1494,10 @@ def title_all(secs: list[dict], path: pathlib.Path, at: dt.datetime, rounds: int
 | `save_titles` does not re-read and merge the file | 4.7 |
 | `save_titles` takes no lock | 4.8 |
 | a pass saves only at its end (no `on_new` save) (r1 Claude L5) | 4.10 |
+| `save_titles` waits for the lock with no bound (a blocking `LOCK_EX`) (r2) | 4.16 |
+| a final save that failed is not said (r2) | 4.16 |
+| a build that starts no call saves no stamp (`rounds > 0` only) (r2) | 4.17 |
+| a save's own entry replaces the file's, though the file's `seen` is newer (r2) | 4.17 |
 | `page_response` builds with `title_rounds=1` | 4.14 |
 | `main`'s titling-off refusal is removed | 4.15 |
 
@@ -1362,21 +1561,21 @@ def title_all(secs: list[dict], path: pathlib.Path, at: dt.datetime, rounds: int
             case("5.7 page: a section with no `sum` (a caller that titled nothing) renders with no mark",
                  'class="untitled"' in render([_sec("fixture ask alpha", "fixture reply alpha")], 3, _T0, ""), False)
             off_line = render(rs, 3, _T0, "", titles={"titled": 2, "new": 0, "failed": 0, "pending": 0, "note": "",
-                                                       "calls": 0, "stop": "", "on": False})
-            bar_on = page_response()[1].decode()
-            os.environ.pop(TITLES_ENV)
+                                                       "calls": 0, "stop": "", "on": False, "how": titles_how(out4)})
+            bar_on = page_response()[1].decode()      # the page is out4, whose switch file exists
+            titles_switch(out4).unlink()
             bar_off = page_response()[1].decode()
-            os.environ[TITLES_ENV] = "on"
-            case("5.9 page (titling off): the header SAYS titling is off and how to turn it on, offers no Refresh "
-                 "titles, and the button's busy label promises no titles",
-                 ("titles: off — set TRANSCRIPTS_TITLES=on where the explainer server starts" in off_line,
+            titles_switch(out4).write_text("", encoding="utf-8")
+            case("5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers "
+                 "no Refresh titles, and the button's busy label promises no titles",
+                 (f"titles: off — create the file {titles_switch(out4)} to turn titling on" in off_line,
                   "Refresh titles" in off_line, f"'{BUSY_PLAIN}'" in bar_off, BUSY_TITLES in bar_off,
                   BUSY_TITLES in bar_on), (True, False, True, False, True))
             hostile_reply = json.dumps({
                 "title": "<img src=x onerror=window.__pwned=1> [t](javascript:alert(1))",
                 "gist": "<script>window.__pwned=1</script> **boldgist** ![leakgist](https://elsewhere.invalid/x)"})
             keep5, CONFIG["titler"] = CONFIG["titler"], lambda prompt: hostile_reply
-            out5 = td / "t5" / OUT_REL
+            out5 = switched(td / "t5" / OUT_REL)
             attempt(lambda: build(3, out=out5, projects=proj, title_rounds=1))
             CONFIG["titler"] = keep5
             drv5 = _drive_page(out5)
@@ -1418,7 +1617,7 @@ def titles_line(t: dict | None) -> str:
         return ""
     if not t.get("on"):
         # ⟳ r1 (owner Q2): titling is off — say so, and how to turn it on; never offer a Refresh that would title
-        parts = [f'off — {TITLES_HOW}'] + ([f'{t["titled"]} shown from the cache'] if t["titled"] else [])
+        parts = [f'off — {t.get("how") or "no switch file"}'] + ([f'{t["titled"]} shown from the cache'] if t["titled"] else [])
         if t["note"]:
             parts.append("⚠ " + t["note"])
         return ' <span class="titles">· titles: ' + html.escape(" · ".join(parts)) + "</span>"
@@ -1448,16 +1647,17 @@ def titles_line(t: dict | None) -> str:
   - In `BAR`'s script, the busy label `b.textContent='Refreshing…'` becomes `b.textContent='%(busy)s'`.
   - After `BAR`, add two FIXED strings, so no text from a transcript or the environment reaches the JS literal:
     `BUSY_PLAIN = "Refreshing…"` and `BUSY_TITLES = "Refreshing… (new titles can take a minute)"`.
-  - In `page_response`, the `BAR % {...}` dict gains `"busy": BUSY_TITLES if titles_on() else BUSY_PLAIN`.
+  - In `page_response`, the `BAR % {...}` dict gains `"busy": BUSY_TITLES if titles_on(_out()) else BUSY_PLAIN`
+    (the switch beside the page this server writes, asked at every GET; r2 Codex 5).
 
   In the manifest: the entry *"the section title is no longer escaped …"* gets its new `edits` pair,
   `return html.escape(head), mark, "", False` → `return head, mark, "", False` in `section_head`. It is the same
   mutation, `html.escape(` removed from the clipped title, and its `expect` is unchanged.
 
-- [ ] **Step 4: Run the suite, then the anchors.** Expected: `105/105`, rc 0 (RUN at the fold: 105/105, 12.7 s);
+- [ ] **Step 4: Run the suite, then the anchors.** Expected: `109/109`, rc 0 (RUN at the fold);
   `python3 scripts/check-plan-code.py --anchors` rc 0 (NOT RUN at the fold: the manifest was not edited there).
 
-- [ ] **Step 5: Add 9 mutations.** Pin 86 → 95.
+- [ ] **Step 5: Add 9 mutations.** Pin 92 → 101.
 
 | Mutation | Case |
 |---|---|
@@ -1478,16 +1678,17 @@ def titles_line(t: dict | None) -> str:
 **Files:**
 - Modify: `scripts/transcript_browser.py` (docstring only), `scripts/mutations/expected_mutations.py`,
   `scripts/sweep-growth.jsonl`, `scripts/sweep-costs.json`, `scripts/check-fixture-variation.py`,
-  `docs/marketplace/inventory.json`, `.claude/settings.json`, `docs/backlog.md`
+  `docs/marketplace/inventory.json`, `docs/backlog.md`. ⟳ r2 (Codex 5): `.claude/settings.json` is no longer
+  touched. The opt-in (Step 1b) is an ignored file, and no tracked file carries it.
 
 This task is the COORDINATOR's. A mocked boundary tests the contract that was imagined; the first live run is its
 own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a commit, a review or the PR body.
 
 - [ ] **Step 1: The docstring.** Add a section *TITLES (backlog #967)* stating: what is sent (the message and the
   reply texts of a section, at most 6,000 characters, to the model provider through the local `claude` command);
-  when (only [Refresh] and `--title-rounds`, and only with `TRANSCRIPTS_TITLES=on`); the bounds (60 calls a pass,
-  6 at a time, 45 s a call, no call started after 90 s, the pass returns by 140 s, stop after 5 failures with at
-  most 10 failed); the cache file, its key, and its retention by `seen`; that a title is model output and is shown
+  when (only [Refresh] and `--title-rounds`, and only when the file `titles.on` is beside the page); the bounds
+  (60 calls a pass, 6 at a time, 45 s a call, no call started after 90 s, the pass returns by 140 s, a save waits
+  at most 5 s for the lock, no call started after 5 failures with at most 10 failed); the cache file, its key, and its retention by `seen`; that a title is model output and is shown
   as escaped text; and the BOUNDS:
   - POSIX only (`fcntl`, `os.killpg`).
   - A SIGKILL of the build loses up to `TITLE_SAVE_EVERY - 1` titles and the calls in flight, and leaves those
@@ -1495,10 +1696,15 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
   - The user's own `~/.claude` hooks are not shown to be excluded.
   Update the usage block (`--title-rounds N`, which needs the switch) and the case count.
 
-- [ ] **Step 1b: The opt-in for THIS repository.** In `.claude/settings.json`, add `"env": {"TRANSCRIPTS_TITLES":
-  "on"}`. The file has no `env` key today. Restart the explainer server from a Claude Code session, so it
-  inherits the variable. Then check the page's header shows the title counts, not `titles: off`.
-  **FAILS IF** the header still says off after the restart.
+- [ ] **Step 1b: The opt-in for THIS repository.** ⟳ r2 (Codex 5): a FILE, not a setting.
+  - Record `git status --porcelain` in the main checkout.
+  - Create the empty file `.cache/transcripts/titles.on` beside the page the owner's server writes (the path the
+    page's off-line names).
+  - Reload the page. Do NOT restart the server: a build reads the switch, and the next one sees it.
+  - Check the header shows the title counts, not `titles: off`, and record `git status --porcelain` again.
+  - **FAILS IF** the header still says off after a reload, OR the porcelain differs: git must not see the file
+    (`/.cache/` in `.gitignore`, and the directory's own `.gitignore` of `*`). Also check
+    `git check-ignore -v .cache/transcripts/titles.on` names an ignore rule.
 
 - [ ] **Step 2: The live gate.** With the branch's script registered on the owner's explainer server (port 7391):
   - Copy `.cache/transcripts/titles.json` aside.
@@ -1510,8 +1716,9 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
   - The first answer's `new` is 0 while `pending` was above 0, so no title was made at all.
   - ⟳ r1 (Codex 6): any key present BEFORE a press has a different `made` after it, so a cached section was sent
     again. This replaces round 0's "calls ≤ sessions still growing", which a re-sent section could pass.
-  - A press takes longer than `TITLE_PASS_LIMIT + TITLE_BUILD_ROOM` = 200 s, read from the module, not
-    retyped. Record the build's own time beside it: that is the first measurement of `TITLE_BUILD_ROOM`.
+  - A press takes longer than `TITLE_PASS_LIMIT + TITLE_SAVE_WAIT + TITLE_BUILD_ROOM` = 205 s, read from the
+    module, not retyped. Record the build's own time beside it: that is the first measurement of
+    `TITLE_BUILD_ROOM`, which nothing enforces (Decision 5).
   - `git status --porcelain` differs before and after.
 
   ⟳ r1 (Codex 7): the isolation check, on the real CLI. Run one call by hand with the same flags as
@@ -1528,25 +1735,28 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
 
 - [ ] **Step 4: The ledgers and the guards.**
   - `scripts/check-fixture-variation.py` (r1, Claude M4). The new functions add parameters the guard examines.
-    MEASURED at the fold: 11 parameters were never varied. Case 2.1 now varies `call_model.model`; the other 10 go
-    in `EXEMPT`, each with its reason:
+    MEASURED at the round-1 fold: 11 parameters were never varied. Case 2.1 now varies `call_model.model`; the
+    other 10 went in `EXEMPT`. ⟳ r2, MEASURED at the round-2 fold: the direct `save_titles` calls of 4.16 and 4.17
+    vary `at` and `path`, so those two exemptions are DEAD (the guard refuses a dead one) and are dropped; round 2's
+    `titles_how.path` is passed one value (5.9) and is exempted. The list is 9 entries:
 
     | Key, under `transcript_browser.py:` | Reason |
     |---|---|
     | `needs_title.sec` | a one-line comprehension over the section's own items |
     | `title_prompt.sec` | 1.9 checks the shape; the text varies through 3.1 |
     | `render.days`, `render.built`, `render.marked`, `render.skipped` | the 5.x cases read only the folds; each is varied through `build()` |
-    | `save_titles.at`, `save_titles.path` | varied through 4.6/4.7 and 4.2 |
+    | `titles_how.path` | one suite call (5.9); the switch path it names is derived by `titles_switch`, read by 4.4 and 4.15 |
     | `titles_path.out` | varied through 4.14 and 4.2 |
     | `main.argv` | one call, case 4.15 |
 
-    Re-pin `EXAMINED_KEYS["transcript_browser.py"]` to the 50 keys the guard derives. MEASURED at the fold:
-    `fixture variation OK`, rc 0, and `--self-test` 87/87.
+    Re-pin `EXAMINED_KEYS["transcript_browser.py"]` to the 53 keys the guard derives (`check-fixture-variation.py
+    scripts/transcript_browser.py` prints the count). MEASURED at the round-2 fold: `fixture variation OK`, rc 0,
+    and `--self-test` 87/87.
   - `scripts/sweep-costs.json`: its hand-timed entry for this script says 3 s per mutant. Re-time the suite three
-    times and write the median, the same way, and set its `mutations` to 95 (r1, Claude L3).
+    times and write the median, the same way, and set its `mutations` to 101 (r1, Claude L3).
   - `docs/marketplace/inventory.json`: rewrite the `transcript-browser` grade's C2 sentence (Decision 12).
-  - `expected_mutations.py`: `"scripts/transcript_browser.py": 95`, with a comment line naming backlog #967 and
-    the five tasks' counts (7, 8, 12, 15, 9). Append the line
+  - `expected_mutations.py`: `"scripts/transcript_browser.py": 101`, with a comment line naming backlog #967 and
+    the five tasks' counts (7, 8, 14, 19, 9). Append the line
   `python3 scripts/check-sweep-growth.py --base origin/master` asks for to `scripts/sweep-growth.jsonl`, with the
   seconds it prints. `docs/backlog.md` row 967: `✅` with the PR number, the measured counts of Step 2, and the
   correction that a 7-day backfill is ESTIMATED at 4 to 6 M tokens, not 0.7 M (this plan's measurement table).
@@ -1558,7 +1768,7 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
   `python3 scripts/check-fixture-variation.py`; `python3 scripts/check-fixture-variation.py --self-test`.
   The mutation sweep runs in CI on the draft PR.
 
-- [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 6: the live Refresh's counts, the pin at 95, the row closed"`.
+- [ ] **Step 6: Commit.** `git commit -m "transcript titles (backlog #967) Task 6: the live Refresh's counts, the pin at 101, the row closed"`.
 
 ---
 
@@ -1570,8 +1780,8 @@ own gate. ⛔ Record COUNTS only. No title, gist or section text goes into a com
    and `scheduled` sections — about 240 calls a week instead of about 990. *Transitional: one entry in a table
    (`KIND_FIRST`) and one line in `needs_title` either way.*
 2. ~~**In an install that is not this one,** a [Refresh] press spends that person's subscription.~~ Settled at
-   round 1 by coordinator decision Q2: OFF unless `TRANSCRIPTS_TITLES=on`, and this repository opts in
-   (Decision 7, Task 6 Step 1b).
+   round 1 by coordinator decision Q2: OFF unless the install opts in, and this repository opts in (Decision 7,
+   Task 6 Step 1b). ⟳ r2 (Codex 5): the opt-in is the git-ignored file `titles.on` beside the page.
 
 Not a question, a correction the owner should see: the row's cost estimate is about 6 to 8 times too low for a
 backfill (measurement table above). Nothing in this plan backfills unasked: a Refresh is 60 calls at most.
@@ -1592,25 +1802,28 @@ backfill (measurement table above). Nothing in this plan backfills unasked: a Re
 | FAILS IF: a title is generated from another section's text | 3.1 (out-of-order finishes; the mutation builds the prompt from `secs[0]`) |
 | FAILS IF: a failed call leaves a blank title | 1.7, 3.10, 5.6 |
 | the brief: an injectable model seam | Decision 1; `title_sections`'s `call`, `CONFIG["titler"]`, 2.7 |
-| the brief: bounded calls per Refresh, timeouts | Decision 5; 3.5, 3.7, 3.8, 3.12, 3.13, 3.14, 3.15, 2.3 |
+| the brief: bounded calls per Refresh, timeouts | Decision 5; 3.5, 3.7, 3.8, 3.12, 3.13, 3.14, 3.15, 3.17, 3.18, 4.16, 2.3 |
 | coordinator Q2: off by default, says so, offers no "Refresh titles" | Decision 7; 4.4, 4.15, 5.9; Task 6 Step 1b |
+| retention never drops a title a build still shows (r2 Codex 2) | Decision 10; 4.6, 4.17 |
 
-**Checked against a scratch copy, at the round-1 fold (2026-12-15).** The plan's code blocks, and the edits it
+**Checked against a scratch copy, at the round-2 fold (2026-12-15).** The plan's code blocks, and the edits it
 names to existing code, were assembled into a scratch copy of the whole repository, and run there:
-- **The suite:** 105 of 105, rc 0, including the routes (4.11 to 4.14), `main` (4.15) and jsdom (5.8).
-- **The mutations:** each of the 53 was applied alone, and each turned its named case red with the summary line
+- **The suite:** 109 of 109, rc 0, including the routes (4.11 to 4.14), `main` (4.15), jsdom (5.8) and round 2's
+  3.17, 3.18, 4.16 and 4.17.
+- **The mutations:** each of the 59 (57 new, 2 re-bound) was applied alone, and each turned its named case red with the summary line
   printed.
 - **Fixture variation:** `check-fixture-variation.py`, with Task 6 Step 4's edits, was OK.
 - ⟳ r1 (Codex 10, Claude L6): round 0's "46 of 46", and its "27 + 11 + 8", were partial runs, and are withdrawn.
 - **Per task:** the blocks were re-assembled from this file, by their first lines, task by task. The suites gave
-  58, 65, 81 and 96, and all five tasks gave a file byte-equal to the one above.
+  58, 65, 83 and 100, and all five tasks gave the file above. ⟳ r2: the fold found case 4.10 red — `title_all`
+  relied on `title_sections`'s default `workers`, bound at `def` time; it now passes `workers=TITLE_WORKERS`.
 - **NOT run at the fold:**
   - the mutations against each intermediate (only against the whole);
   - `check-plan-code.py --mutate` and `--anchors`, since the manifest was not edited;
   - `explainer-serve.py --self-test`;
   - any real model call.
 
-**Case counts per task:** 48 today, plus 10, 7, 16, 15 and 9, so `58`, `65`, `81`, `96` and `105`, each RUN at
+**Case counts per task:** 48 today, plus 10, 7, 18, 17 and 9, so `58`, `65`, `83`, `100` and `109`, each RUN at
 the fold. A case inside a loop counts once per iteration; the implementer writes the total the suite prints.
 
 **Not built by this plan:** the range summary (backlog #968); a title made when a section is opened (the row
