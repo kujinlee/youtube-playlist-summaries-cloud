@@ -86,5 +86,82 @@
    ]
   ],
   "expect": "no other script states the four values"
+ },
+ {
+  "name": "the item reason does not set the proposed item",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            \"proposed_item\": next((g for g in was if g in SEVERITY_GLYPHS), \"none\") if needs_item else None,",
+    "            \"proposed_item\": None,"
+   ]
+  ],
+  "expect": "each reason puts its row on the list"
+ },
+ {
+  "name": "the owner list sort drops the reason key",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    return sorted(entries, key=lambda e: (REASONS.index(e[\"reasons\"][0]), e[\"num\"]))",
+    "    return sorted(entries, key=lambda e: e[\"num\"])"
+   ]
+  ],
+  "expect": "the list is grouped by first reason then row number"
+ },
+ {
+  "name": "the ask's text skips the last entry",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    for e in entries:\n        groups.setdefault(",
+    "    for e in entries[:-1]:\n        groups.setdefault("
+   ]
+  ],
+  "expect": "the ask's text holds no pin and lists every entry it is given"
+ },
+ {
+  "name": "row_lines keeps the last of a repeated number",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if n in out:\n            raise ValueError(",
+    "        if False:\n            raise ValueError("
+   ]
+  ],
+  "expect": "a row is keyed by its number alone, and a repeated number is refused"
+ },
+ {
+  "name": "the pipe is not neutralised",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    return s.replace(\"|\", \"¦\").replace(\"`\", \"'\")",
+    "    return s.replace(\"`\", \"'\")"
+   ]
+  ],
+  "expect": "a status holding a pipe or a backtick cannot break the ask's table"
+ },
+ {
+  "name": "the exists check is removed",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        with open(path, \"xb\") as f:",
+    "        with open(path, \"wb\") as f:"
+   ]
+  ],
+  "expect": "an existing ask is never overwritten"
+ },
+ {
+  "name": "needs_item reads only the first reason",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    needs_item = ITEM_REASON in rs",
+    "    needs_item = rs[0] == ITEM_REASON"
+   ]
+  ],
+  "expect": "an item answer is asked for whichever reason the item tick stacks under"
  }
 ]

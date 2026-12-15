@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 15 cases
+    python3 scripts/backlog_status.py --self-test  # 27 cases
 
 Plan: `docs/superpowers/plans/2026-12-13-backlog-status-facet.md`, Task 1 (slice S1).
 """
@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import importlib.util
 import pathlib
 import re
+import subprocess
 import sys
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
@@ -187,12 +189,175 @@ def _suite_names() -> tuple[str, ...]:
     return SUITE_NAMES
 
 
+# ── THE OWNER LIST AND THE ASK'S TEXT (Task 2) ──────────────────────────────────────────────────────────────────
+# The owner list is the classifier's view (the rows that stay pending at the migration). The ask lists EXACTLY the
+# entries it is given — Task 3's `ask_entries` chooses them, never this module's list.
+ITEM_REASON = "item-tick-without-severity"
+ASK_DECISION = "decision: backlog #471"
+_ROW = re.compile(r"^\|\s*(\d+)\s*\|")
+
+
+def _neutral(s: str) -> str:
+    """A cell's text made safe inside a table cell: a pipe would split the cell, a backtick would open code."""
+    return s.replace("|", "¦").replace("`", "'")
+
+
+def owner_entry(row: Row, needs_owner) -> dict | None:
+    """PURE. None for a row the rule settles; else the row's entry on the owner list. `proposed` is SHOWN only:
+    "done" if the row reads closed today, else "open". `needs_item` is true when the item reason is ANY of the
+    row's reasons, whichever is first."""
+    rs = reasons(row, needs_owner)
+    if not rs:
+        return None
+    needs_item = ITEM_REASON in rs
+    was = row["was"] or ""
+    return {"num": row["num"], "section": row["section"], "reasons": rs, "first_word": first_word(row["status"]),
+            "proposed": "done" if row["closed"] else "open", "needs_item": needs_item,
+            "proposed_item": next((g for g in was if g in SEVERITY_GLYPHS), "none") if needs_item else None,
+            "status_head": _neutral(row["status"][:80])}
+
+
+def owner_list(rows: list[Row], needs_owner) -> list[dict]:
+    """PURE. Every row's `owner_entry`, the settled ones dropped, grouped by first reason (`REASONS` order), then
+    by row number."""
+    entries = [e for e in (owner_entry(r, needs_owner) for r in rows) if e is not None]
+    return sorted(entries, key=lambda e: (REASONS.index(e["reasons"][0]), e["num"]))
+
+
+def counts(rows: list[Row], needs_owner) -> dict:
+    """PURE. `rows` read; `clean` per value for the rows the rule settles; `owner` per FIRST reason for the rest."""
+    clean = {v: 0 for v in STATUSES}
+    owner = {r: 0 for r in REASONS}
+    for row in rows:
+        rs = reasons(row, needs_owner)
+        if rs:
+            owner[rs[0]] += 1
+        else:
+            clean[classify(row["status"])] += 1
+    return {"rows": len(rows), "clean": clean, "owner": owner}
+
+
+def row_lines(text: str) -> dict[int, str]:
+    """PURE. Each table row's line, keyed by its number ALONE — never by its section, so a row moved between tables
+    or under a renamed heading is the same row. A number seen twice is refused while the index is built."""
+    out: dict[int, str] = {}
+    where: dict[int, int] = {}
+    for i, line in enumerate(text.split("\n"), 1):
+        m = _ROW.match(line)
+        if not m:
+            continue
+        n = int(m.group(1))
+        if n in out:
+            raise ValueError(f"row {n} appears twice: line {where[n]} and line {i}")
+        out[n] = line
+        where[n] = i
+    return out
+
+
+def row_pin(line: str) -> str:
+    """PURE. The first 12 hex digits of the SHA-256 of the row's line, trailing whitespace stripped."""
+    return hashlib.sha256(line.rstrip().encode("utf-8")).hexdigest()[:12]
+
+
+def _counts_line(c: dict, commit: str) -> str:
+    clean = ", ".join(f"{v} {c['clean'][v]}" for v in STATUSES)
+    owner = ", ".join(f"{r} {c['owner'][r]}" for r in REASONS)
+    return (f"Measured at {commit}: {c['rows']} rows read. Settled by the rule: {clean}. "
+            f"Left to you, by first reason: {owner}.")
+
+
+_HEAD = "| Row | Status now | Proposed | Reasons | Item |"
+
+
+def _table_line(e: dict) -> str:
+    item = (f"item required (proposed {e['proposed_item'] or 'none'})" if e["needs_item"] else "")
+    why = ", ".join(e["reasons"]) or "none now"
+    return f"| backlog #{e['num']} | {e['status_head']} | {e['proposed']} | {why} | {item} |"
+
+
+def ask_text(entries: list[dict], counts: dict, commit: str) -> str:
+    """PURE. The ask's text over EXACTLY `entries`: a table per first reason, a last table for an entry with no
+    reason now, the two open questions on top, the measured counts, the decision, the answer grammar. No pin."""
+    words = {}
+    for w, v in sorted(WORD_MAP.items()):
+        words.setdefault(v, []).append(w)
+    the_map = "; ".join(f"{', '.join(ws)} → {v}" for v, ws in sorted(words.items()))
+    out = ["# Backlog status: which value does each listed row take?", "",
+           "Two of the plan's open questions come first, because the answers below rest on them.", "",
+           f"1. **The word map, as applied:** {the_map}. It has already been applied to the rows it settles; "
+           "changing an entry later is an ordinary edit of the rows that carry that word.",
+           "2. **The Item severity that replaced a tick:** a row whose Item cell leads with ✅ loses the tick and "
+           "takes back a severity — the one its `(was …)` records when there is exactly one, else the one you name.",
+           "", _counts_line(counts, commit), "", ASK_DECISION, "",
+           "**Decide:** how should the rows the rule could not settle be settled?",
+           "- answer the listed rows, any subset, one line each [recommended]",
+           "- change the word map first", "",
+           "No row is needs-you unless you answer it so; a row you do not answer stays as it is.", ""]
+    groups: dict[str, list[dict]] = {}
+    for e in entries:
+        groups.setdefault(e["reasons"][0] if e["reasons"] else "", []).append(e)
+    for title, key in [(f"First reason: {r}", r) for r in REASONS] + [("pending, no reason now", "")]:
+        if key not in groups:
+            continue
+        out += [f"### {title} ({len(groups[key])})", "", _HEAD, "|---|---|---|---|---|"]
+        out += [_table_line(e) for e in groups[key]]
+        out.append("")
+    out += ["### How to answer", "",
+            "Below a line that is exactly the answer heading (`## Answer`), write at most one line per listed row:",
+            "", f"    - backlog #N: <{'|'.join(STATUSES)}>",
+            "    - backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>    (a row marked item required takes this form)", "",
+            "Any other line after the answer heading is read as a note and ignored.", ""]
+    return "\n".join(out)
+
+
+def write_ask(path, text: str) -> None:
+    """Write a NEW ask. Refuses a path that exists (an ask only grows) and a text over the ask store's cap."""
+    cap = _load("check-ask-store").MAX_ASK_BYTES
+    data = text.encode("utf-8")
+    if len(data) > cap:
+        raise ValueError(f"the ask is {len(data)} bytes, over the ask store's cap of {cap}: not written")
+    try:
+        with open(path, "xb") as f:
+            f.write(data)
+    except FileExistsError:
+        raise ValueError(f"{path} exists, and an ask is never overwritten: not written") from None
+
+
+def owner_list_main(root: pathlib.Path) -> int:
+    """`--owner-list`: the counts over `docs/backlog.md` at `root`, measured at its HEAD. Writes nothing."""
+    GB = _load("gen-backlog-page")
+    GT = _load("goal-tree")
+    try:
+        text = (root / "docs" / "backlog.md").read_text(encoding="utf-8")
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"CANNOT RUN — {e}. NOT CHECKED.")
+        return 2
+    if r.returncode != 0:
+        print(f"CANNOT RUN — git rev-parse in {root} exited {r.returncode}: {r.stderr.strip()}. NOT CHECKED.")
+        return 2
+    unread: list[str] = []
+    rows = GB.parse(text.split("\n"), unread)
+    if unread:
+        print(f"CANNOT RUN — the parser left {len(unread)} line(s) unread, first: {unread[0]!r}. NOT CHECKED.")
+        return 2
+    print(_counts_line(counts(rows, GT.needs_owner), r.stdout.strip()))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--owner-list", action="store_true",
+                    help="print the counts over docs/backlog.md, measured at HEAD; writes nothing")
+    ap.add_argument("--root", type=pathlib.Path, default=ROOT,
+                    help="the checkout whose docs/backlog.md is read (default: this one)")
     a = ap.parse_args(argv)
     if a.self_test:
         return _self_test()
+    if a.owner_list:
+        return owner_list_main(a.root)
     ap.print_help()
     return 2
 
@@ -342,9 +507,167 @@ def _self_test_body() -> int:
                   _one("✅ (was 🟡) **T**", "✅ DONE"), _one("🟡 **T** ✅ later", "✅ DONE")],
          [["item-tick-without-severity"], ["item-tick-without-severity"], [], []])
 
+    # ── Task 2: the owner list and the ask's text ──────────────────────────────────────────────────────────────
+    AS = _load("check-ask-store")
+    clean_rows = _rows([(11, "🟡 **A**", "OPEN"), (12, "🟡 **B**", "DONE ✅"), (13, "🟡 **C**", "PARKED"),
+                        (14, "🟡 **D**", "open x")])
+
+    case("a clean row is not on the list",
+         lambda: (owner_list(clean_rows, GT.needs_owner), counts(clean_rows, GT.needs_owner)["clean"]),
+         ([], {"open": 2, "parked": 1, "needs-you": 0, "done": 1}))
+
+    # One row per reason: 1.10's, 1.11's, 1.12's, 1.13's and 1.15's, with a STUB predicate true for row 4 only.
+    reason_rows = _rows([(1, "🟡 **T**", "BUILT 12-01"), (2, "🟡 **T**", "OPEN ✅ landed"),
+                         (3, "🟡 **T**", "🟢 fixed on branch, ⏳ not merged"), (4, "🟡 **T**", "OPEN — NEEDS-OWNER pick A"),
+                         (5, "✅ (was 🟡, then 🔴) **T**", "✅ DONE")])
+    only_4 = lambda r: r["num"] == 4                                                  # noqa: E731
+
+    case("each reason puts its row on the list",
+         lambda: [(e["num"], e["reasons"][0], e["proposed"], e["proposed_item"])
+                  for e in owner_list(reason_rows, only_4)],
+         [(1, "unmapped", "open", None), (2, "contradicted-by-tick", "done", None),
+          (3, "done-word-reads-open", "open", None), (4, "needs-you-candidate", "open", None),
+          (5, "item-tick-without-severity", "done", "🟡")])
+
+    case("the list is grouped by first reason then row number",
+         lambda: [e["num"] for e in owner_list(
+             _rows([(30, "🟡 **T**", "BUILT"), (10, "🟡 **T**", "OPEN ✅"), (20, "🟡 **T**", "BUILT"),
+                    (5, "🟡 **T**", "OPEN ✅"), (40, "🟡 **T**", "BUILT"), (1, "🟡 **T**", "OPEN ✅")]),
+             GT.needs_owner)],
+         [20, 30, 40, 1, 5, 10])
+
+    def _adds_up():
+        c = counts(reason_rows + clean_rows, only_4)
+        return c["rows"], sum(c["clean"].values()) + sum(c["owner"].values())
+
+    case("the counts add up to the rows read", _adds_up, (9, 9))
+
+    def _accepted():
+        import tempfile
+        text = ask_text(owner_list(reason_rows, only_4), counts(reason_rows, only_4), "abc1234")
+        with tempfile.TemporaryDirectory() as td:
+            write_ask(pathlib.Path(td) / "2026-12-15-backlog-status.md", text)
+            asks, problems = AS.read_asks(pathlib.Path(td))
+        return (len(asks), problems, AS.decision_errors(text, "needs-you"), GT.identity(text),
+                AS.answer_line(text))
+
+    case("the ask is one the ask store accepts", _accepted, (1, [], [], (471, "decision"), None))
+
+    def _lists_exactly():
+        out = []
+        three = owner_list(reason_rows, only_4)[:3]
+        empty = {"num": 9, "section": "Items", "reasons": [], "first_word": "OPEN", "proposed": "open",
+                 "needs_item": False, "proposed_item": None, "status_head": "OPEN"}
+        for entries, c, commit in ((three, counts(reason_rows, only_4), "abc1234"),
+                                   (owner_list(reason_rows, only_4)[1:] + [empty],
+                                    counts(reason_rows + clean_rows, GT.needs_owner), "def5678")):
+            text = ask_text(entries, c, commit)
+            lines = text.split("\n")
+            listed = sorted(int(m.group(1)) for m in (re.match(r"\| backlog #(\d+) \|", l) for l in lines) if m)
+            pending = lines[lines.index(next(l for l in lines if l.startswith("### pending, no reason now"))) + 4:] \
+                if any(l.startswith("### pending, no reason now") for l in lines) else []
+            out.append((any(re.search(r"pin:", l) for l in lines), listed == sorted(e["num"] for e in entries),
+                        bool(pending) and pending[0].startswith("| backlog #9 |"),
+                        f"Measured at {commit}: {c['rows']} rows read" in text,
+                        all(f"{v} {n}" in text for v, n in c["clean"].items()),
+                        all(f"{r} {n}" in text for r, n in c["owner"].items())))
+        return out
+
+    case("the ask's text holds no pin and lists every entry it is given", _lists_exactly,
+         [(False, True, False, True, True, True), (False, True, True, True, True, True)])
+
+    def _cells_hold():
+        rows = _rows([(8, "🟡 **T**", "BUILT `x` ¦ y")])
+        rows[0]["status"] = "BUILT `x` | y"          # a pipe no markdown table could carry, set after the parse
+        text = ask_text(owner_list(rows, GT.needs_owner), counts(rows, GT.needs_owner), "abc1234")
+        table = [l for l in text.split("\n") if l.startswith("|")]
+        return sorted({l.count("|") for l in table}), "`" in "".join(table[2:])
+
+    case("a status holding a pipe or a backtick cannot break the ask's table", _cells_hold, ([6], False))
+
+    def _no_blanket():
+        text = ask_text(owner_list(reason_rows, only_4), counts(reason_rows, only_4), "abc1234")
+        return (any(re.search(r"all proposed", l, re.IGNORECASE) for l in text.split("\n")),
+                "at most one line per listed row" in text)
+
+    case("the ask offers no blanket answer", _no_blanket, (False, True))
+
+    def _never_overwritten():
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td) / "2026-12-15-x.md"
+            p.write_bytes(b"# already here\n")
+            try:
+                write_ask(p, "# a new question\n")
+                refused = False
+            except ValueError:
+                refused = True
+            return refused, p.read_bytes()
+
+    case("an existing ask is never overwritten", _never_overwritten, (True, b"# already here\n"))
+
+    def _owner_list_writes_nothing():
+        import contextlib
+        import hashlib as _h
+        import io
+        import subprocess as _sp
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "docs").mkdir()
+            b = root / "docs" / "backlog.md"
+            b.write_text("## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+                         "| 1 | 🟡 **A** | x | S | — | OPEN |\n| 2 | 🟡 **B** | x | S | — | BUILT |\n",
+                         encoding="utf-8")
+            for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@e", "commit",
+                                                         "-qm", "x"]):
+                _sp.run(["git", "-C", td, *args], check=True, capture_output=True)
+            before = _h.sha256(b.read_bytes()).hexdigest()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = main(["--owner-list", "--root", td])
+                missing = main(["--owner-list", "--root", str(root / "nowhere")])
+            return before == _h.sha256(b.read_bytes()).hexdigest(), rc, missing, "2 rows read" in buf.getvalue()
+
+    case("producing the list does not write the backlog", _owner_list_writes_nothing, (True, 0, 2, True))
+
+    def _item_whichever():
+        rows = _rows([(21, "✅ **T**", "OPEN"), (22, "✅ **T**", "✅ DONE")])
+        es = owner_list(rows, GT.needs_owner)
+        text = ask_text(es, counts(rows, GT.needs_owner), "abc1234")
+        lines = text.split("\n")
+        return ([(e["num"], e["reasons"][0], e["needs_item"], e["proposed_item"]) for e in es],
+                [("item required" in next(l for l in lines if l.startswith(f"| backlog #{n} |"))) for n in (21, 22)],
+                "; item <" in text)
+
+    case("an item answer is asked for whichever reason the item tick stacks under", _item_whichever,
+         ([(21, "contradicted-by-tick", True, "none"), (22, "item-tick-without-severity", True, "none")],
+          [True, True], True))
+
+    def _keyed_by_number():
+        head = "| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+        found = "| # | Item | Status |\n|---|---|---|\n"
+        line = "| 7 | 🟡 **T** | x | S | — | OPEN |"
+        a = f"## Items\n\n{head}{line}\n\n## Found during testing\n\n{found}| 8 | 🟡 **U** | OPEN |\n"
+        moved = f"## Items\n\n{head}| 6 | 🟡 **V** | x | S | — | OPEN |\n\n## Found during testing\n\n{found}{line}\n"
+        renamed = a.replace("## Items", "## Things")
+        got = [row_lines(t)[7] for t in (a, moved, renamed)]
+        pins = {row_pin(row_lines(t)[7]) for t in (a, moved, renamed)}
+        # Trailing whitespace is not an edit; a changed Status is.
+        same, edited = row_pin(line + "  "), row_pin(line.replace("OPEN", "DONE"))
+        try:
+            row_lines(a.replace("| 8 | 🟡 **U** | OPEN |", "| 7 | 🟡 **U** | OPEN |"))
+            twice = "not refused"
+        except ValueError as e:
+            twice = str(e)
+        return (got == [line] * 3, len(pins), same in pins, edited in pins, "line 5" in twice and "line 11" in twice)
+
+    case("a row is keyed by its number alone, and a repeated number is refused", _keyed_by_number,
+         (True, 1, True, False, True))
+
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 15:
-        print(f"  [DRIFT] the docstring declares 15 cases; the suite ran {ok + fail}")
+    if ok + fail != 27:
+        print(f"  [DRIFT] the docstring declares 27 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

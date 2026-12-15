@@ -3126,5 +3126,7 @@ EXPECTED_MUTATIONS = {
     "scripts/transcript_browser.py": 44,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
-    "scripts/backlog_status.py": 8,
+    # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's
+    # repeated-number refusal, the ask's no-overwrite, and the item flag read over every reason.
+    "scripts/backlog_status.py": 15,
 }
