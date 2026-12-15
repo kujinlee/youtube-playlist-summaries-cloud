@@ -3618,7 +3618,12 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-14 backlog #814 (legacy-explainer-inventory): 425 + 4 = 429. Gained: `check-explainer-inventory.py`
         # -> `check-page-types.py` (its git readers), -> `page_markup.py` (the historical mark), -> `fixture_git.py` (its
         # suite's isolation), and `check-selftest-counts.py` -> `check-explainer-inventory.py` (its pinned count). Lost: 0.
-        pinned = (429, "e591d9fae8a6b915")
+        # ⟳ 2026-12-15 backlog #471 S1 (status-s1-classify): 429 + 5 = 434. Gained: `backlog_status.py` ->
+        # `gen-backlog-page.py` (`parse`, the rows it classifies), -> `goal-tree.py` (`needs_owner`, the one needs-you
+        # rule), -> `check-ask-store.py` (the ask's byte cap, and the suite reads the ask back through its reader),
+        # -> `fixture_git.py` (its suite's isolation), and `check-selftest-counts.py` -> `backlog_status.py` (its
+        # pinned count). Lost: 0.
+        pinned = (434, "c54acb1b5363b79b")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
