@@ -1,0 +1,13 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+**NOT CONVERGED.** The current backlog classification reconciles, but the reporting command can produce a clean-looking result for an unreadable backlog, and several consequential mutations pass the self-test.
+
+1. **MEDIUM — [backlog_status.py:340](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/status-s1-classify/scripts/backlog_status.py:340), `owner_list_main` — empty or structurally unrecognized backlog reports success.** In a scratch Git repository, an empty `docs/backlog.md` produced exit 0 and “0 rows read,” with every category at zero. `parse` reports no unread lines when it never recognizes a table, so checking `unread` alone does not establish that the backlog was read. A truncated file or changed table heading can therefore look like a clean classification. Validate the expected backlog tables and reconcile numbered row lines against parsed rows before reporting counts; return `CANNOT RUN` and exit 2 on failure.
+
+2. **MEDIUM — [backlog_status.py:409](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/status-s1-classify/scripts/backlog_status.py:409), `_self_test_body` — important classifier regressions survive the suite.** Three independent scratch mutations each left all 27 cases green: changing `NEEDS_YOU` to `"open"`, mapping `FILED` to `"done"`, and removing `parked` from the tick-contradiction condition. The first would misdirect a future consumer of the exported constant; the latter two could misclassify migration rows. Assert `NEEDS_YOU == "needs-you"`, test every word-map entry against an independent expected map, and include a parked row with a contradictory tick.
+
+The requested checks otherwise passed: `--self-test` reported **27/27**; `--owner-list` reported **828 settled plus 92 owner rows**, totaling 920. The parsed rows have 920 distinct numbers, matching the 920 numbered lines, with no unread lines. I spot-checked 25 settled open rows, 25 done rows, and all three parked rows against their Status text; I found no incorrect settlements. There are no settled needs-you rows to inspect.
+
+The slice does not modify the backlog, existing readers, or generated pages. The vocabulary has one production declaration of the full four-value set, and adding a fifth value to `STATUSES` fails the identity test. The reported fixture, neutralization, no-overwrite, shipping-pin, and copied-suite-name deviations are reasonable in this slice; the independent constant assertion and coverage gaps are captured in finding 2. The added `--root` error handling has the gap in finding 1. The worktree remains unchanged.
+
+**Verdict: NOT CONVERGED**
