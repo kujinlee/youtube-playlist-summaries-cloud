@@ -1,0 +1,9 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+- **Low — The “output stayed open” diagnosis has a race.** [transcript_browser.py:455](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/titles-s1/scripts/transcript_browser.py:455) checks `poll()` before `kill()`. If the child exits naturally between those calls while a descendant holds stdout open, `kill()` safely observes the exit, but `exited` remains false and the failure is reported as “no answer.” Recheck the return status after `kill()` and distinguish a natural exit from termination by the kill; add a synchronized race case. **Caused by the round-1 fold: yes.**
+
+- **Low — Nonblank emoji-only replies are rejected as blank.** [transcript_browser.py:401](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/titles-s1/scripts/transcript_browser.py:401) rejects `{"title":"🚀","gist":"Outcome"}`, although the parser’s contract accepts nonblank strings. The section is marked failed and retried instead of receiving that title. CJK and Korean letters do pass. Refuse the echoed placeholder specifically, or define a narrower placeholder rule that preserves meaningful symbols, and add a case. **Caused by the round-1 fold: yes.**
+
+- **Info — Requested checks and round-1 cases.** The browser self-test passed **84/84**, including the surrogate, exception, nonzero-exit, held-output, placeholder, and independent UTC cases. `check-plan-code --self-test` passed **658/658**; sweep growth is **822 seconds**, covered by its allowance; `sweep-costs --fit` reports **FITS**. The ordinary-key encoding remains byte-identical for text without surrogates, and error-result reasons precede the new nonzero-exit check. The cleanup path preserves the original non-timeout exception when cleanup succeeds; its bounded wait can expire without reaping, as allowed by the existing time bound. **Caused by the round-1 fold: no.**
+
+**NOT CONVERGED**
