@@ -301,10 +301,32 @@
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "commit = r.stdout.strip() + (\"+dirty\" if d.stdout.strip() else \"\")",
+    "commit = r.stdout.strip() + (\"\" if h.returncode == 0 and h.stdout == raw else \"+dirty\")",
     "commit = r.stdout.strip()"
    ]
   ],
   "expect": "a count over an edited backlog says its file is not the commit's"
+ },
+ {
+  "name": "a backlog HEAD does not hold is labelled with the bare HEAD",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "(\"\" if h.returncode == 0 and h.stdout == raw else \"+dirty\")",
+    "(\"\" if h.returncode != 0 or h.stdout == raw else \"+dirty\")"
+   ]
+  ],
+  "expect": "a count over a backlog HEAD does not hold says its file is not the commit's"
+ },
+ {
+  "name": "bytes that are not UTF-8 are read with replacement, not refused",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "text = raw.decode(\"utf-8\")",
+    "text = raw.decode(\"utf-8\", errors=\"replace\")"
+   ]
+  ],
+  "expect": "the owner list refuses a backlog it cannot read whole"
  }
 ]

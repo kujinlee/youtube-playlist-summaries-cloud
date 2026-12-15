@@ -3128,5 +3128,7 @@ EXPECTED_MUTATIONS = {
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's
     # repeated-number refusal, the ask's no-overwrite, and the item flag read over every reason.
-    "scripts/backlog_status.py": 28,
+    # ⟳ 28 -> 30 in the round-2 fold: a backlog HEAD does not hold (untracked or git-ignored) is labelled +dirty
+    # (R2-CX-L1), and bytes that are not UTF-8 are refused (R2-CX-L2) — each killed by its named case, seen red first.
+    "scripts/backlog_status.py": 30,
 }
