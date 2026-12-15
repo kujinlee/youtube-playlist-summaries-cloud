@@ -770,5 +770,153 @@
     "expect": [
       "2.7 call: inside the suite only an ABSOLUTE path under the suite's directory runs — a fake elsewhere, a bare name PATH would find, and a relative name are each refused before anything starts"
     ]
+  },
+  {
+    "name": "a title prompt is built from secs[0] instead of the section its key names (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            return parse_title_reply(call(title_prompt(todo[key][0])))",
+        "            return parse_title_reply(call(title_prompt(secs[0])))"
+      ]
+    ],
+    "expect": [
+      "3.1 pass: every section gets the title made from ITS OWN text, though the calls finish out of order"
+    ]
+  },
+  {
+    "name": "a key already in the title cache is queued anyway (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    queue = sorted((k for k in todo if k not in cache),",
+        "    queue = sorted((k for k in todo),"
+      ]
+    ],
+    "expect": [
+      "3.2 pass: a second pass over UNCHANGED sections starts no call and gives the same titles"
+    ]
+  },
+  {
+    "name": "a title pass does not check max_calls (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                why = (\"calls\" if started >= max_calls else",
+        "                why = (\"calls\" if False else"
+      ]
+    ],
+    "expect": [
+      "3.5 pass: max_calls=4 over 10 sections starts 4 calls, NEWEST first; the other 6 are pending — not blank and not failed"
+    ]
+  },
+  {
+    "name": "the title queue is not sorted by kind — newest first only (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "key=lambda k: (KIND_FIRST.get(todo[k][0][\"kind\"], 3), ",
+        "key=lambda k: (0, "
+      ]
+    ],
+    "expect": [
+      "3.6 pass: the owner's own section is titled before a NEWER event's"
+    ]
+  },
+  {
+    "name": "a title pass does not check TITLE_FAIL_STOP (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "else \"failures\" if len(failed) >= TITLE_FAIL_STOP",
+        "else \"failures\" if False"
+      ]
+    ],
+    "expect": [
+      "3.7 pass: after TITLE_FAIL_STOP failed calls no further call starts; the failed say why, the rest are pending",
+      "3.13 pass: the fail-stop is checked before a call STARTS, so up to WORKERS - 1 calls already in flight still end — 4 failed, then 6 together, is 10 started and no more"
+    ]
+  },
+  {
+    "name": "a title pass does not check its deadline (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "else \"deadline\" if clock() >= end else \"\")",
+        "else \"deadline\" if False else \"\")"
+      ]
+    ],
+    "expect": [
+      "3.8 pass: once the clock passes the deadline no further call starts — 2 of 5 started, 3 pending"
+    ]
+  },
+  {
+    "name": "a failed title is written into the cache with a blank title (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                    failed[key] = got\n",
+        "                    failed[key] = got\n                    cache[key] = {\"title\": \"\", \"gist\": \"\", \"last\": \"\"}\n"
+      ]
+    ],
+    "expect": [
+      "3.9 pass: a FAILED call is not cached — the cache gains the two good titles only"
+    ]
+  },
+  {
+    "name": "a failed section's reason is not shown — title_states skips the report's why (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        elif k in why:\n",
+        "        elif False:\n"
+      ]
+    ],
+    "expect": [
+      "3.7 pass: after TITLE_FAIL_STOP failed calls no further call starts; the failed say why, the rest are pending"
+    ]
+  },
+  {
+    "name": "a title pass never calls on_new, so new titles are not saved as they come (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                    if on_new:\n                        on_new(cache)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "3.16 pass: `on_new` is called after EACH new title, with the cache that holds it"
+    ]
+  },
+  {
+    "name": "a CALL thread calls on_new — two owners of the title pass's state (backlog #967, Phase 6)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            return parse_title_reply(call(title_prompt(todo[key][0])))",
+        "            got = parse_title_reply(call(title_prompt(todo[key][0])))\n            if on_new:\n                on_new(cache)\n            return got"
+      ],
+      [
+        "                    if on_new:\n                        on_new(cache)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; each new entry's `last` is its section's start, in UTC"
+    ]
+  },
+  {
+    "name": "a title's last is written in a non-UTC local time, not UTC (backlog #967, r3 L3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "\"last\": _utc(max(s[\"t\"] for s in todo[key]))}",
+        "\"last\": max(s[\"t\"] for s in todo[key]).astimezone(dt.timezone(dt.timedelta(hours=-8))).isoformat(timespec=\"seconds\")}"
+      ]
+    ],
+    "expect": [
+      "3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; each new entry's `last` is its section's start, in UTC"
+    ]
   }
 ]

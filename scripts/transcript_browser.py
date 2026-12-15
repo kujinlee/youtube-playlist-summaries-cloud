@@ -36,11 +36,12 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 65 cases
+    python3 scripts/transcript_browser.py --self-test  # 79 cases
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import hashlib
 import html
@@ -462,6 +463,94 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
         why = CALL_ENDS.get(sub, "") if isinstance(sub, str) else ""
         raise TitleFailed(f"{why or 'the call ended in a way this module does not know'} (exit {p.returncode})")
     return str(d["result"])
+
+
+TITLE_CALLS = 60          # model calls ONE pass may start
+TITLE_WORKERS = 6
+TITLE_DEADLINE = 90       # seconds after which a pass starts no further call
+TITLE_FAIL_STOP = 5       # failed calls after which a pass starts no further call (up to WORKERS - 1 more may end)
+TITLE_PASS_LIMIT = TITLE_DEADLINE + TITLE_CALL_TIMEOUT + KILL_DRAIN   # the PARENT's bound on one pass (`run_pass`)
+KIND_FIRST = {"owner": 0, "mid-turn": 0, "scheduled": 1, "event": 2, "compaction": 2}
+
+
+def _utc(t: dt.datetime) -> str:
+    return t.astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def title_states(secs: list[dict], cache: dict, report: dict | None, on: bool) -> dict:
+    """PURE. Give EVERY section its `sum` (the four states of Decision 8) from the cache and a pass's report:
+    titled when its key is cached; failed, with the report's reason, when the pass failed it; pending when it is
+    due and titling is on; plain otherwise. Returns the counts the header shows."""
+    why = (report or {}).get("why") or {}
+    for s in secs:
+        k = section_key(s) if needs_title(s) else None
+        if k is None:
+            s["sum"] = {"state": "plain"}
+        elif k in cache:
+            s["sum"] = {"state": "titled", "title": cache[k]["title"], "gist": cache[k]["gist"]}
+        elif k in why:
+            s["sum"] = {"state": "failed", "why": str(why[k])}
+        else:
+            s["sum"] = {"state": "pending"} if on else {"state": "plain"}
+    states = [s["sum"]["state"] for s in secs]
+    return {"titled": states.count("titled"), "pending": states.count("pending"), "failed": states.count("failed")}
+
+
+def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITLE_CALLS,
+                   workers: int = TITLE_WORKERS, deadline: float = TITLE_DEADLINE,
+                   clock=time.monotonic, on_new=None) -> dict:
+    """One bounded pass. `cache` is read, and GAINS an entry per successful call. One call per distinct key; at most
+    `max_calls` started; none started after `deadline` seconds or after TITLE_FAIL_STOP failures. A result is filed
+    under the KEY of the text it was made from, with `last` = the newest start of a section carrying that key (UTC).
+    ⟳ Phase 6 (2026-12-15): ONE loop on the CALLING thread owns the queue, the counts, the cache and `on_new` (called
+    with the cache itself). The pool's threads only run `call` and return what it gave; nothing is shared with them,
+    so there is no lock, no flag and no limit here: the pass ends when its calls end, each by its own timeout, and
+    the PARENT bounds the whole pass from outside (`run_pass`). Every section gets its `sum` (`title_states`)."""
+    todo: dict[str, list[dict]] = {}
+    for s in secs:
+        if needs_title(s):
+            todo.setdefault(section_key(s), []).append(s)
+    hits = sum(1 for k in todo if k in cache)
+    queue = sorted((k for k in todo if k not in cache),
+                   key=lambda k: (KIND_FIRST.get(todo[k][0]["kind"], 3), -max(s["t"].timestamp() for s in todo[k])))
+    failed: dict[str, str] = {}
+    started, stop, end = 0, "", clock() + deadline
+
+    def one(key: str):
+        """On a pool thread: the call's (title, gist), or the reason it failed. Touches nothing shared."""
+        try:
+            return parse_title_reply(call(title_prompt(todo[key][0])))
+        except TitleFailed as exc:
+            return str(exc)
+        except Exception as exc:  # noqa: BLE001 — a broken call is a FAILED title, said on the page
+            return f"error: {type(exc).__name__}"
+
+    flying: dict = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        while True:
+            while queue and len(flying) < max(1, workers):
+                why = ("calls" if started >= max_calls else "failures" if len(failed) >= TITLE_FAIL_STOP
+                       else "deadline" if clock() >= end else "")
+                if why:
+                    stop = stop or why
+                    break
+                key = queue.pop(0)
+                started += 1
+                flying[ex.submit(one, key)] = key
+            if not flying:
+                break
+            done, _ = concurrent.futures.wait(flying, return_when=concurrent.futures.FIRST_COMPLETED)
+            for f in done:
+                key, got = flying.pop(f), f.result()
+                if isinstance(got, str):
+                    failed[key] = got
+                else:
+                    cache[key] = {"title": got[0], "gist": got[1], "last": _utc(max(s["t"] for s in todo[key]))}
+                    if on_new:
+                        on_new(cache)
+    title_states(secs, cache, {"why": failed}, True)
+    return {"cached": hits, "called": started, "new": started - len(failed), "failed": len(failed),
+            "pending": len(queue), "stop": stop, "why": failed}
 
 
 ICON = {"event": "⚙", "owner": "💬", "mid-turn": "💬↪", "scheduled": "⏰", "compaction": "📦"}
@@ -1391,6 +1480,134 @@ def _self_test_body() -> int:
                  "elsewhere, a bare name PATH would find, and a relative name are each refused before anything "
                  "starts",
                  ([r.split(":")[0] for r in refused], ran), (["raised RuntimeError"] * 3, False))
+            # ── titles: the bounded pass, with a FAKE call ──
+            def marker(prompt: str) -> str:
+                return re.search(r"fixture ask (\w+)", prompt).group(1)
+
+            class FakeCall:
+                """A fake `call`. `after[m]` names the marker whose call must have ENDED before m's answers: an
+                order set by events, never by a sleep (the far cap of 10 s turns a broken order into a red case)."""
+                def __init__(self, after=None, fail=()):
+                    self.prompts, self.after, self.fail, self.lock = [], after or {}, set(fail), threading.Lock()
+                    self.ended: dict[str, threading.Event] = {}
+
+                def _ended(self, m: str) -> threading.Event:
+                    with self.lock:
+                        return self.ended.setdefault(m, threading.Event())
+
+                def __call__(self, prompt: str) -> str:
+                    m = marker(prompt)
+                    with self.lock:
+                        self.prompts.append(prompt)
+                    try:
+                        if m in self.after:
+                            self._ended(self.after[m]).wait(10)
+                        if m in self.fail:
+                            raise TitleFailed("fixture failure")
+                        return json.dumps({"title": f"title for {m}", "gist": f"gist for {m}"})
+                    finally:
+                        self._ended(m).set()
+
+            def tworld(n: int = 3) -> list[dict]:
+                return [_sec(f"fixture ask w{i}", f"fixture reply w{i}", mins=i) for i in range(n)]
+            secs1, tcache, f1 = tworld(), {}, FakeCall(after={"w2": "w1", "w1": "w0"})   # the FIRST started ends LAST
+            st1 = title_sections(secs1, tcache, f1)
+            case("3.1 pass: every section gets the title made from ITS OWN text, though the calls finish out of order",
+                 ([s["sum"] for s in secs1], st1["called"], st1["new"]),
+                 ([{"state": "titled", "title": f"title for w{i}", "gist": f"gist for w{i}"} for i in range(3)], 3, 3))
+            f2, secs2 = FakeCall(), tworld()
+            st2 = title_sections(secs2, tcache, f2)
+            case("3.2 pass: a second pass over UNCHANGED sections starts no call and gives the same titles",
+                 (len(f2.prompts), st2["cached"], [s["sum"] for s in secs2] == [s["sum"] for s in secs1]),
+                 (0, 3, True))
+            secs3, f3 = tworld(), FakeCall()
+            secs3[1]["items"].append(("text", _T0, "fixture reply GROWN"))
+            st3 = title_sections(secs3, tcache, f3)
+            case("3.3 pass: ONE section grew — exactly one call, for that section, and its prompt holds the new reply",
+                 (len(f3.prompts), [marker(p) for p in f3.prompts], "fixture reply GROWN" in "".join(f3.prompts),
+                  st3["cached"]), (1, ["w1"], True, 2))
+            twins, f4 = [_sec("fixture ask twin", "fixture reply twin", mins=i) for i in range(3)], FakeCall()
+            title_sections(twins, {}, f4)
+            case("3.4 pass: three sections with the SAME text are one call and one title",
+                 (len(f4.prompts), {s["sum"]["title"] for s in twins}), (1, {"title for twin"}))
+            big, f5 = tworld(10), FakeCall()
+            st5 = title_sections(big, {}, f5, max_calls=4, workers=2)
+            case("3.5 pass: max_calls=4 over 10 sections starts 4 calls, NEWEST first; the other 6 are pending — "
+                 "not blank and not failed",
+                 (len(f5.prompts), sorted(marker(p) for p in f5.prompts),
+                  [s["sum"]["state"] for s in big].count("pending"), st5["pending"], st5["stop"]),
+                 (4, ["w6", "w7", "w8", "w9"], 6, 6, "calls"))
+            mixed = [_sec("fixture ask ev", "fixture reply", kind="event", mins=9),
+                     _sec("fixture ask own", "fixture reply", kind="owner", mins=1)]
+            f6 = FakeCall()
+            title_sections(mixed, {}, f6, max_calls=1)
+            case("3.6 pass: the owner's own section is titled before a NEWER event's",
+                 [marker(p) for p in f6.prompts], ["own"])
+            ten, f7 = tworld(10), FakeCall(fail={f"w{i}" for i in range(10)})
+            st7 = title_sections(ten, {}, f7, workers=1)
+            case("3.7 pass: after TITLE_FAIL_STOP failed calls no further call starts; the failed say why, the "
+                 "rest are pending",
+                 (len(f7.prompts), [s["sum"] for s in ten].count({"state": "failed", "why": "fixture failure"}),
+                  st7["pending"], st7["stop"], st7["why"].get(section_key(ten[9]))),
+                 (TITLE_FAIL_STOP, TITLE_FAIL_STOP, 10 - TITLE_FAIL_STOP, "failures", "fixture failure"))
+            clk, started = [0.0], []
+
+            def clock_mover(prompt: str) -> str:
+                started.append(marker(prompt))
+                if len(started) == 2:
+                    clk[0] = 91.0            # the second call "takes" the pass past its 90 s deadline
+                return json.dumps({"title": "fixture t", "gist": "fixture g"})
+            st8 = title_sections(tworld(5), {}, clock_mover, workers=1, deadline=90, clock=lambda: clk[0])
+            case("3.8 pass: once the clock passes the deadline no further call starts — 2 of 5 started, 3 pending",
+                 (len(started), st8["stop"], st8["pending"]), (2, "deadline", 3))
+            c9, s9 = {}, tworld()
+            title_sections(s9, c9, FakeCall(fail={"w1"}))
+            case("3.9 pass: a FAILED call is not cached — the cache gains the two good titles only",
+                 (len(c9), section_key(s9[1]) in c9), (2, False))
+
+            def boom(prompt: str) -> str:
+                raise ZeroDivisionError("fixture bug")
+            sb = tworld(1)
+            stb = title_sections(sb, {}, boom)
+            case("3.10 pass: a call that RAISES anything is a failed title naming the exception's type — never a "
+                 "blank one, never a crash",
+                 (sb[0]["sum"], stb["failed"]), ({"state": "failed", "why": "error: ZeroDivisionError"}, 1))
+            s0, f0 = tworld(2) + [_sec("fixture short")], FakeCall()
+            st0 = title_sections(s0, {}, f0, max_calls=0)
+            case("3.11 pass: max_calls=0 starts no call — the rest is pending, a short section is plain",
+                 (len(f0.prompts), [s["sum"]["state"] for s in s0], st0["stop"]),
+                 (0, ["pending", "pending", "plain"], "calls"))
+            # 3.13: four fail at once, then six are in flight together and all fail — the most a pass can fail
+            gate13, n13 = threading.Barrier(TITLE_WORKERS, timeout=5), []
+
+            def fail13(prompt: str) -> str:
+                n13.append(marker(prompt))
+                if int(marker(prompt)[1:]) < 16:      # the queue is newest first: w19..w16 fail at once
+                    gate13.wait()
+                raise TitleFailed("fixture failure")
+            st13 = title_sections(tworld(20), {}, fail13, workers=TITLE_WORKERS)
+            case("3.13 pass: the fail-stop is checked before a call STARTS, so up to WORKERS - 1 calls already in "
+                 "flight still end — 4 failed, then 6 together, is 10 started and no more",
+                 (len(n13), st13["failed"], st13["stop"]),
+                 (TITLE_FAIL_STOP + TITLE_WORKERS - 1, TITLE_FAIL_STOP + TITLE_WORKERS - 1, "failures"))
+            seen16: list[int] = []
+            title_sections(tworld(3), {}, FakeCall(), workers=1, on_new=lambda c: seen16.append(len(c)))
+            case("3.16 pass: `on_new` is called after EACH new title, with the cache that holds it",
+                 seen16, [1, 2, 3])
+            # 3.19 (Phase 6): the pass's state has ONE owner — the thread that called it. A call thread only runs
+            # `call`; the cache, the counts and `on_new` are touched on the caller's thread.
+            me, on19, calls19 = threading.get_ident(), [], []
+
+            def call19(prompt: str) -> str:
+                calls19.append(threading.get_ident())
+                return json.dumps({"title": "fixture t", "gist": "fixture g"})
+            s19 = tworld(4)
+            c19 = {}
+            title_sections(s19, c19, call19, on_new=lambda c: on19.append((threading.get_ident(), c is c19)))
+            case("3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; "
+                 "each new entry's `last` is its section's start, in UTC",
+                 (on19, me in calls19, c19[section_key(s19[2])]["last"]),
+                 ([(me, True)] * 4, False, _utc(s19[2]["t"])))
         finally:
             CONFIG.clear(); CONFIG.update(saved[0])
             STATE.clear(); STATE.update(saved[1])
