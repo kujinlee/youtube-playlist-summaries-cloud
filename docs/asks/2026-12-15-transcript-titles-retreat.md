@@ -6,3 +6,6 @@ The bug: when a title pass finishes, the page kills it a moment before it exits 
 **Decide:** keep the one-press redesign with the fixes, or take the pre-agreed retreat
 - A: keep the redesign and fix it — wait briefly for the pass to exit before killing it, cap the output it reads, state the real cleanup bound [recommended]
 - B: retreat — titles come only from the `--title-rounds` command; the Refresh button only rebuilds the page
+
+## Answer
+The owner chose A, keep the one-press redesign with the fixes (chat, 2026-12-15 10:14). The fold is commit 5fc505940.
