@@ -571,5 +571,96 @@
     "expect": [
       "GET: the response sends X-DNS-Prefetch-Control: off (r3 R3-CL-H1)"
     ]
+  },
+  {
+    "name": "section_key leaves the reply texts out of the hash (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                       [v for kind, _t, v in sec[\"items\"] if kind == \"text\"]], ensure_ascii=False)",
+        "                       []], ensure_ascii=False)"
+      ]
+    ],
+    "expect": [
+      "1.1 key: the same text gives the same key at another time and in another session; one more reply, one changed character of the message, or another kind each gives a new one"
+    ]
+  },
+  {
+    "name": "section_key puts the section's time in the hash (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    blob = json.dumps([TITLE_PROMPT_V, TITLE_MODEL, sec[\"kind\"], sec[\"text\"],",
+        "    blob = json.dumps([TITLE_PROMPT_V, TITLE_MODEL, str(sec[\"t\"]), sec[\"kind\"], sec[\"text\"],"
+      ]
+    ],
+    "expect": [
+      "1.1 key: the same text gives the same key at another time and in another session; one more reply, one changed character of the message, or another kind each gives a new one"
+    ]
+  },
+  {
+    "name": "model_input adds each tool's output to what the model is shown (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    rep = _squeeze(reply_text(sec).strip(), room, min(TITLE_HEAD, room // 2))",
+        "    rep = _squeeze((reply_text(sec) + \"\".join(str(v[3]) for k, _t, v in sec[\"items\"] if k == \"tool\")).strip(), room, min(TITLE_HEAD, room // 2))"
+      ]
+    ],
+    "expect": [
+      "1.2 key and input: a tool call and its output change neither — only the message and the reply texts are read"
+    ]
+  },
+  {
+    "name": "_squeeze keeps only the start of over-long text — the END is dropped (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return text[:head] + cut + text[len(text) - (room - head):]",
+        "    return text[:room] + cut"
+      ]
+    ],
+    "expect": [
+      "1.3 input: an over-long section is cut to the cap, keeps the START and the END of the replies, and says what it omitted"
+    ]
+  },
+  {
+    "name": "needs_title is always true — a section the fold line already shows whole is sent to the model (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return bool(reply_text(sec).strip()) or len(sec[\"text\"].strip()) > TITLE_CLIP",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "1.5 needs_title: a short message with no reply needs none; a reply, or a message over the clip, needs one"
+    ]
+  },
+  {
+    "name": "parse_title_reply accepts a blank title (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not title or not gist:",
+        "    if not gist:"
+      ]
+    ],
+    "expect": [
+      "1.7 parse: no object, a non-string or missing field, or a blank title or gist is TitleFailed — never a blank title"
+    ]
+  },
+  {
+    "name": "model_input does not squeeze the MESSAGE — an 18,000-character message overruns the cap (backlog #967, r1 Claude M3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    msg = _squeeze(sec[\"text\"].strip(), TITLE_PROMPT_CAP, TITLE_PROMPT_CAP // 2)",
+        "    msg = sec[\"text\"].strip()"
+      ]
+    ],
+    "expect": [
+      "1.10 input: an 18,000-character MESSAGE is cut to its own cap too — its start and end are kept, the replies keep their end, and the whole stays under the cap"
+    ]
   }
 ]
