@@ -3130,7 +3130,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 78 -> 81 in the S1 round-2 fold: a natural exit between the timeout's poll and its kill, and the kill's own
     # SIGKILL never counted as one (R2-CX-L1); the blank rule is punctuation/spaces only, so an emoji title is kept
     # (R2-CX-L2) — each killed by its named case, seen red first.
-    "scripts/transcript_browser.py": 81,
+    # ⟳ 81 -> 84 in the S1 round-3 fold (Claude L1): an inherited SIGCHLD = SIG_IGN detected, its untrustworthy
+    # returncode never deciding the reason, and the test not inverted — killed by 2.14 (two) and 2.3, 2.14 seen red first.
+    "scripts/transcript_browser.py": 84,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's

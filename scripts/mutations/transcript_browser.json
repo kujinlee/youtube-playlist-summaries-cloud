@@ -1061,5 +1061,44 @@
     "expect": [
       "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
     ]
+  },
+  {
+    "name": "an inherited SIGCHLD = SIG_IGN is not detected, so a run killed at its timeout is said to have exited (Claude L1) (backlog #967, S1 r3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            blind = signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN\n",
+        "            blind = False\n"
+      ]
+    ],
+    "expect": [
+      "2.14 call: with SIGCHLD ignored, a run killed at its timeout (its returncode reads 0) is never said to have exited; the reason says the exit could not be told"
+    ]
+  },
+  {
+    "name": "under SIGCHLD = SIG_IGN the untrustworthy returncode still decides, so a killed run reads as exited (Claude L1) (backlog #967, S1 r3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            if blind:\n",
+        "            if blind and not exited:\n"
+      ]
+    ],
+    "expect": [
+      "2.14 call: with SIGCHLD ignored, a run killed at its timeout (its returncode reads 0) is never said to have exited; the reason says the exit could not be told"
+    ]
+  },
+  {
+    "name": "the SIGCHLD test is inverted, so with SIGCHLD at its default a call that never answered says its exit could not be told (Claude L1) (backlog #967, S1 r3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN\n",
+        "signal.getsignal(signal.SIGCHLD) is not signal.SIG_IGN\n"
+      ]
+    ],
+    "expect": [
+      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
+    ]
   }
 ]

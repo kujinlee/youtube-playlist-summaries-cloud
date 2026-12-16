@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 86 cases
+    python3 scripts/transcript_browser.py --self-test  # 87 cases
 """
 from __future__ import annotations
 
@@ -471,8 +471,17 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
             # ⟳ r2 (R2-CX-L1): a child that exits on its own between that poll and the kill is a natural exit too;
             # only the kill's own SIGKILL gives a negative code here, so a code >= 0 means it ended by itself
             exited = exited or (p.returncode is not None and p.returncode >= 0)
+            # ⟳ r3 (Claude L1): under an inherited SIGCHLD = SIG_IGN the kernel reaps the child itself, and CPython
+            # records 0 for a child it could no longer wait for, so a run KILLED here reads as exited. Then no
+            # returncode can be trusted and the reason claims no exit. Bound: the r1 rule that refuses a non-zero
+            # exit (case 2.10) is blind there too — every run's code reads 0 — so a success printed by a run that
+            # exited non-zero is taken as a title under SIG_IGN; nothing here can see that exit
+            blind = signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN
             if not isinstance(exc, subprocess.TimeoutExpired):
                 raise
+            if blind:
+                raise TitleFailed(f"no answer in {timeout:g} s, and whether the call exited could not be told "
+                                  f"(SIGCHLD is ignored)") from None
             if exited:
                 raise TitleFailed(f"the call exited but its output stayed open for {timeout:g} s") from None
             raise TitleFailed(f"no answer in {timeout:g} s") from None
@@ -1568,8 +1577,14 @@ def _self_test_body() -> int:
                 "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 f"open({str(gpid)!r}, 'w').write(str(g.pid))\n"
                 "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'r'}))\n")
+            # ⟳ r3 (Claude M1): the run must have EXITED before the real timeout starts, or under load the case races
+            # its own timeout and reads "no answer". The seam only fixes the ORDER: the real held pipe and the real
+            # `communicate` timeout still run
+            def exited_first(self, input=None, timeout=None):
+                self.wait()
+                return real_popen.communicate(self, input, timeout=timeout)
             try:
-                why11 = title_failed(lambda: call_model("p", binary=held, timeout=2))
+                why11 = recorded(lambda: call_model("p", binary=held, timeout=1), communicate=exited_first)
             finally:
                 if gpid.is_file():
                     try:
@@ -1578,7 +1593,7 @@ def _self_test_body() -> int:
                         pass
             case("2.11 call: a run that EXITED while something it started holds its output open is told apart from "
                  "one that never answered",
-                 why11, "the call exited but its output stayed open for 2 s")
+                 why11, ("raised TitleFailed: the call exited but its output stayed open for 1 s", [0]))
 
             # ⟳ r2 (R2-CX-L1): the race between the timeout's poll and its kill, made deterministic by the seam — the
             # FIRST poll looks while the child still runs, and the child exits (and is reaped) only after that look
@@ -1605,6 +1620,19 @@ def _self_test_body() -> int:
                  recorded(lambda: call_model("p", binary=fake_claude("os.kill(os.getpid(), 15)\ntime.sleep(5)\n"),
                                              timeout=1), communicate=ended_then_timed_out),
                  ("raised TitleFailed: the call exited but its output stayed open for 1 s", [-signal.SIGTERM]))
+            # ⟳ r3 (Claude L1): under an inherited SIGCHLD = SIG_IGN the kernel reaps the child itself and CPython
+            # reports 0 for it, so a run KILLED at its timeout reads as exited. The real disposition is set here, on
+            # the main thread, and put back before anything else runs
+            keep_chld = signal.getsignal(signal.SIGCHLD)
+            signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+            try:
+                got14 = recorded(lambda: call_model("p", binary=slow, timeout=1))
+            finally:
+                signal.signal(signal.SIGCHLD, keep_chld)
+            case("2.14 call: with SIGCHLD ignored, a run killed at its timeout (its returncode reads 0) is never said "
+                 "to have exited; the reason says the exit could not be told",
+                 got14, ("raised TitleFailed: no answer in 1 s, and whether the call exited could not be told "
+                         "(SIGCHLD is ignored)", [0]))
             # ── titles: the bounded pass, with a FAKE call ──
             def marker(prompt: str) -> str:
                 return re.search(r"fixture ask (\w+)", prompt).group(1)
