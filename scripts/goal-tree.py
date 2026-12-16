@@ -5465,13 +5465,21 @@ def _self_test_cases_t5(case) -> None:
          (bool(settled_in_prose("pick A — DECIDED 12-01")), settled_in_prose("pick A")), (True, None))
     _pt = text("OPEN — NEEDS-OWNER pick A")
     _pl = next(ln for ln in _pt.split("\n") if ln.startswith("| 20 |"))
-    with _BS.bound_pending({20: _BS.row_pin(_pl)}):
-        _pend = [(n["row"], n["text"]) for n in needs_from_backlog(_pt)[0]]
+    # A raise here is a red case, never the end of the suite: under the T5 mutant (two module objects) the
+    # parser raises, and the share case below must still run to name it (PR #760 CI shard 92).
+    try:
+        with _BS.bound_pending({20: _BS.row_pin(_pl)}):
+            _pend = [(n["row"], n["text"]) for n in needs_from_backlog(_pt)[0]]
+    except Exception as e:  # noqa: BLE001 — reported as the case's value
+        _pend = f"raised {type(e).__name__}"
     case("a pending row waits on the owner by its marker", _pend, [(20, "T20 — pick A")])
     _g1, _g2 = _sibling("gen-backlog-page"), _sibling("gen-backlog-page")
     _L = "| 7 | **T7** | x | S | (t) | OPEN legacy |"
-    with _BS.bound_pending({7: _BS.row_pin(_L)}):
-        _p7 = [r["pending"] for r in _g2.parse((head + _L + "\n").split("\n"), [])]
+    try:
+        with _BS.bound_pending({7: _BS.row_pin(_L)}):
+            _p7 = [r["pending"] for r in _g2.parse((head + _L + "\n").split("\n"), [])]
+    except Exception as e:  # noqa: BLE001 — reported as the case's value
+        _p7 = f"raised {type(e).__name__}"
     case("goal-tree and the page parser share one backlog_status",
          (_g1._BS is sys.modules["backlog_status"], _g2._BS is sys.modules["backlog_status"],
           _BS is sys.modules["backlog_status"], _p7), (True, True, True, [True]))

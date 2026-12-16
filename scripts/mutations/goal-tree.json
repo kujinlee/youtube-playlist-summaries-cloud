@@ -299,7 +299,7 @@
       ]
     ],
     "expect": [
-      "⛔ a marker followed by 'answered' does not"
+      "⛔ legacy_needs_owner: a marker followed by 'answered' does not"
     ]
   },
   {
@@ -312,7 +312,7 @@
       ]
     ],
     "expect": [
-      "⛔ only the LAST marker counts — an old answered one does not clear a new ask"
+      "⛔ legacy_needs_owner: only the LAST marker counts — an old answered one does not clear a new ask"
     ]
   },
   {
@@ -325,7 +325,7 @@
       ]
     ],
     "expect": [
-      "⛔ a closed row does not wait, marker or not"
+      "⛔ legacy_needs_owner: a closed row does not wait, marker or not"
     ]
   },
   {
