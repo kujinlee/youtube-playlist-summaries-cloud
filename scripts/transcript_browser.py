@@ -712,8 +712,8 @@ def _claim_token(out: pathlib.Path, token: str | None) -> None:
     """CannotRun unless this child was started by `start_pass` (S2 r1 Codex H1). `start_pass` writes a fresh random
     token to a file in the cache directory and the SAME token to the child's stdin; the child reads the file, removes
     it — one use — and compares. A `--title-pass` run by hand has no token, or a file name it was not given a
-    matching stdin for, and starts no call. BOUND: this proves a `start_pass` made the token, not WHICH one; a process
-    of the same user that reads the cache directory can still forge one — that user can also run the model itself."""
+    matching stdin for, and starts no call. BOUND (S2 r2 Codex H2, declined): the token stops an ACCIDENTAL run, not a
+    deliberate one — a process of the same user can forge it (case 4.25 does), and that user can also run the model."""
     if not token:
         raise CannotRun("--title-pass runs only as start_pass starts it (no token) — nothing was called")
     tok = pathlib.Path(os.path.abspath(token))
@@ -750,7 +750,7 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
     later than the child's own deadline is clamped to that deadline (`min`), so a skewed value cannot lengthen it.
     BOUND (S2 r1 Claude I2): it does not kill its own group on the way out. When its parent dies before `end_pass`,
     whatever a timed-out call started is left running in the orphaned group.
-    BOUND (S2 r2 Codex H1, declined): the token stops an ACCIDENTAL `--title-pass` — a person or a script running the
+    BOUND (S2 r2 Codex H2, declined): the token stops an ACCIDENTAL `--title-pass` — a person or a script running the
     internal flag by hand. It cannot stop a DELIBERATE local actor: whoever can write a token file into the cache
     directory and the same text to stdin can equally run the model binary directly, so no in-process check raises
     that bar. A stale token (a parent killed before `end_pass`) is harmless: each pass names its own fresh `mkstemp`
