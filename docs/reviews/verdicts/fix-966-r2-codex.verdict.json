@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 220 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-16T04:19:52Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "f1ec5bca463ecefca7b4f1016b12bf742d216039",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/rev-966/prompt-966-r2.txt",
+  "reason": "220 chars",
+  "refused": false,
+  "review": "fix-966-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-16T04:18:22Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-966-standing-block"
+}
