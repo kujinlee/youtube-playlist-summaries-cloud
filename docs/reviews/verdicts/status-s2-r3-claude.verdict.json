@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/status-s2-r3-claude.md": "100644 752102db7b92350ac8b6190e1d0badaa13c7896f"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ffa63398f40c6de9dc1bd75ff37bfa5ce4e654c6",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "status-s2 round 3 Claude half: fold 3bcdac63b..1d3358aec and slice 24f8c6c39..HEAD, refute",
+  "reason": "claude half filed: 9530 chars, names ffa63398f40c",
+  "refused": false,
+  "review": "status-s2-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/status-s2-migrate",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
