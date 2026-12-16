@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 841 cases
+    python3 scripts/goal-tree.py --self-test                 # 843 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1342,28 +1342,31 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         if fates is None:
             state, detail = "cannot", (f"CANNOT RUN — {src.get('fates_error') or BACKLOG_REL + ' was not read'}"
                                        f", so a superseded or withdrawn row cannot be ruled out")
-        elif gone:
-            state, detail = "cannot", ("CANNOT RUN — " + _row_list(gone)
-                                       + (" is not a row" if len(gone) == 1 else " are not rows")
-                                       + f" of the {ITEMS_SECTION} table in {BACKLOG_REL}"
-                                       + (f" ({src['branch_rows_error']})" if src.get("branch_rows_error") else ""))
-        elif filed or fated:
-            # backlog #970 r1 (Codex Medium, Claude L3): the two arms COMPOSE — a row filed on a branch never hides
+        elif gone or filed or fated:
+            # backlog #970 r1 (Codex Medium, Claude L3): the arms COMPOSE — a row filed on a branch never hides
             # another row's fate (rule 4: every fate is named), and the filed clause REPLACES "no PR names it yet",
-            # which it contradicts, rather than sitting beside it
+            # which it contradicts, rather than sitting beside it. r2 (Codex Low): a row missing everywhere keeps
+            # rule 1's CANNOT RUN state, and the filed rows and fates are still named after its reason
             said = []
             if filed:
-                # a row an OPEN PR's branch files is pending work, never CANNOT RUN — ⏳, naming the PR
-                if state == "next" and detail == "no PR names it yet":
-                    detail = ""
-                state = "open" if state != "cannot" else state
                 said.append("; ".join(f"backlog #{n} filed in PR #{branch[n]}, not merged" for n in filed))
             if fated:
-                # a filed row is LIVE (not in `fates`), so the fate's glyph never fires beside one — its words do
-                if not live_rows and state in ("merged", "next", "closed"):
-                    state = "superseded" if any(f[0] == "superseded" for f in fated) else "withdrawn"
                 said += dict.fromkeys(f[1] for f in fated)
-            detail = " · ".join(said + ([detail] if detail else []))
+            if gone:
+                state, detail = "cannot", " · ".join(
+                    ["CANNOT RUN — " + _row_list(gone) + (" is not a row" if len(gone) == 1 else " are not rows")
+                     + f" of the {ITEMS_SECTION} table in {BACKLOG_REL}"
+                     + (f" ({src['branch_rows_error']})" if src.get("branch_rows_error") else "")] + said)
+            else:
+                if filed:
+                    # a row an OPEN PR's branch files is pending work, never CANNOT RUN — ⏳, naming the PR
+                    if state == "next" and detail == "no PR names it yet":
+                        detail = ""
+                    state = "open" if state != "cannot" else state
+                # a filed row is LIVE (not in `fates`), so the fate's glyph never fires beside one — its words do
+                if fated and not live_rows and state in ("merged", "next", "closed"):
+                    state = "superseded" if any(f[0] == "superseded" for f in fated) else "withdrawn"
+                detail = " · ".join(said + ([detail] if detail else []))
     naming = [e for e in src["ledger"] if _ledger_refs(e) & _thread_refs(t)]
     # backlog #514 r2 (Codex MAJOR + MINOR 1/2): the entries naming this thread BY ID, with their parked bit and the wait
     # each declares — the timeline matches a handoff by id (never by `what` inside the detail text), and the agenda
@@ -2417,6 +2420,31 @@ BRANCH_ROWS_BUDGET_S = 10   # backlog #970 r1 (Codex Medium, Claude L4): EVERY b
 #                             the Refresh process's 60 s whole-run limit (about 64 ms a read, measured 12-15 over 20)
 
 
+def _head_unread_why(root, run, oid: str, rc: int, out: str, given: float, deadline: float, clock,
+                     fetch_why=None) -> str:
+    """(backlog #970 r2, Codex Medium) WHY `git show <oid>:docs/backlog.md` failed, named for what it is — never
+    "not fetched" by default. A timeout is told by the runner's exit 124 alone. Otherwise git itself is asked, within
+    what is left of the ONE deadline: `git cat-file -e <oid>` exits 1 for an object NOT in this clone (the head is not
+    fetched; `fetch_why` is said); exit 0 means the object is here, and `git cat-file -e <oid>:<path>` then tells a
+    head with no backlog file from another git error. A probe that cannot answer (no time left, a timeout, any other
+    exit) leaves the reason as git show's own exit and message — the cause is not guessed."""
+    head = f"its head {oid[:8]}"
+    if rc == 124:
+        return f"reading {head} timed out after {given:g} s"
+    shown = f"git show of {head} exited {rc}: {_SS.clean(out, 120)}"
+
+    def probe(obj: str) -> "int | None":
+        left = deadline - clock()
+        return run(["git", "cat-file", "-e", obj], root, min(30, left))[0] if left > 0 else None
+
+    has = probe(oid)
+    if has == 1:
+        return f"{head} is not fetched" + (f": origin's branches not refreshed, {fetch_why}" if fetch_why else "")
+    if has == 0 and probe(f"{oid}:{BACKLOG_REL}") == 128:
+        return f"{head} has no {BACKLOG_REL}"
+    return shown
+
+
 def branch_rows(root, run, open_prs: dict, fates, fetch_why=None, deadline=None,
                 clock=time.monotonic) -> tuple[dict, "str | None"]:
     """(backlog #970) ({row: PR} for every Items row an OPEN PR's branch has and master does not, why-unread or None).
@@ -2424,9 +2452,10 @@ def branch_rows(root, run, open_prs: dict, fates, fetch_why=None, deadline=None,
     Claude L2): a name can be a fork's or a stale ref's. The object is already local when `collect`'s one fetch
     (ASK_FETCH_REFSPEC) brought it, so no GitHub call. The lowest PR number owns a row two branches file.
     UNREAD, and named with its reason, so a row only it files stays CANNOT RUN saying why: a fork's PR
-    (`isCrossRepository`); a PR whose head commit is not in this clone (the fetch failed — `fetch_why` is said — or
-    ran before the push); and every PR left when the ONE `deadline` (a `clock()` instant, default
-    BRANCH_ROWS_BUDGET_S from now) expires (r1 Codex Medium, Claude L4)."""
+    (`isCrossRepository`); a PR whose read failed, for the reason `_head_unread_why` tells (a timeout, a head not in
+    this clone — the fetch failed, `fetch_why` is said, or ran before the push — a head with no backlog file, or git's
+    own error; r2 Codex Medium); and every PR left when the ONE `deadline` (a `clock()` instant, default
+    BRANCH_ROWS_BUDGET_S from now) expires (r1 Codex Medium, Claude L4). Each read is given the fractional time left."""
     if fates is None or not open_prs:
         return {}, None
     deadline = clock() + BRANCH_ROWS_BUDGET_S if deadline is None else deadline
@@ -2443,10 +2472,10 @@ def branch_rows(root, run, open_prs: dict, fates, fetch_why=None, deadline=None,
         if left <= 0:
             unread.append(f"PR #{n} (the shared {BRANCH_ROWS_BUDGET_S} s budget ran out)")
             continue
-        rc, out = run(["git", "show", f"{oid}:{BACKLOG_REL}"], root, max(1, min(30, int(left))))
+        given = min(30, left)    # r2 (Codex Medium): the FRACTIONAL time left, never an int() that rounds it down
+        rc, out = run(["git", "show", f"{oid}:{BACKLOG_REL}"], root, given)
         if rc != 0:
-            unread.append(f"PR #{n} (its head {oid[:8]} is not fetched"
-                          + (f": origin's branches not refreshed, {fetch_why})" if fetch_why else ")"))
+            unread.append(f"PR #{n} ({_head_unread_why(root, run, oid, rc, out, given, deadline, clock, fetch_why)})")
             continue
         for r in sorted(items_row_numbers(out)):
             if r not in fates:
@@ -3196,8 +3225,9 @@ def parse_agenda(text: str) -> dict:
     A step's state follows ONLY the keys it DECLARES (`step_refs`, backlog #970): its `status:` segment, else a lead
     segment of keys alone. The second step above follows backlog #700, never the merged PR #751 it mentions; a step
     that mentions keys but declares none is FREE, ticked by hand. A step's stored `refs` are every key it MENTIONS (its
-    goal tag, the digest's `named`, the waits lookup); its status source is re-read from its TEXT by `derive_agenda`,
-    so an agenda recorded before backlog #970 follows the same rule (r1 Codex High, Claude M1).
+    goal tag, the digest's `named`); its status source — which also keys the waits lookup (r2 Codex High) — is re-read
+    from its TEXT by `derive_agenda`, so an agenda recorded before backlog #970 follows the same rule (r1 Codex High,
+    Claude M1).
     """
     window, change_if, when, steps, problems = None, None, None, [], []
     for i, raw in enumerate(text.split("\n"), 1):
@@ -3348,8 +3378,10 @@ def derive_agenda(ag: dict | None, src: dict, threads: list[dict] = (), now: "st
         # is malformed (only an old record can hold one) declares nothing, so it is FREE
         source = step_refs(st["text"])[0]
         if source:
+            # r2 (Codex High): the waits are looked up by the DECLARED source, as the state is — a thread waiting on a
+            # key the step merely mentions (context) never blocks it; the stored mentions tag goals and the digest only
             d = derive_thread({"key": f"step {n}", "refs": source,
-                               "waits": waits.get(_refset(st["refs"]))}, src, now, by_row=True)
+                               "waits": waits.get(_refset(source))}, src, now, by_row=True)
             steps.append(dict(st, n=n, state=d["state"], detail=d["detail"]))
         elif n in ag.get("ticked", []):
             steps.append(dict(st, n=n, state="merged", detail=f"ticked by hand ({why})"))
@@ -11061,13 +11093,18 @@ def _self_test_cases(st, *, outside: dict) -> None:
                agenda_digest(_gs970, a)["late"]) for a in _ga970],
              [(FREE, [1], {1: ["GOAL 1 · alpha"]}, []),
               (FREE, [], {}, ["backlog #47 (merged 11-04 11:00)"])])
-        # r1 Claude M1 (c): the waits lookup still keys on the step's MENTIONS — a thread naming both keys, waiting,
-        # makes the step (declared source backlog #12) wait; without the thread it is ⬜ next
-        _wt970 = parse_agenda("window: w\n## g\n- backlog #12 · waits on PR #20\n")
-        case("backlog #970 r1 (Claude M1): a declared wait on the step's mentioned key set still lends the step its ❌",
-             [derive_agenda(dict(_wt970, at="t", id=1, ticked=[]), src(), ths)["steps"][0]["state"]
-              for ths in ([{"key": "k", "refs": [["PR", 20], ["backlog", 12]], "waits": "the owner"}], [])],
-             ["blocked", "next"])
+        # r2 Codex High: the waits lookup keys on the DECLARED source (`step_refs` reads backlog #12 alone from this
+        # text; PR #20 is context). A thread waiting on the source lends the step its ❌; one naming only the context
+        # key, or the source AND the context key, does not; with none it is ⬜ next
+        _wt970 = parse_agenda("window: w\n## g\n- backlog #12 · watch PR #20\n")
+        case("⭐ backlog #970 r2 (Codex High): a step takes the waits of its DECLARED source, never of a key it only "
+             "mentions",
+             (step_refs(_wt970["steps"][0]["text"])[0],
+              [derive_agenda(dict(_wt970, at="t", id=1, ticked=[]), src(), ths)["steps"][0]["state"]
+               for ths in ([{"key": "k", "refs": _r, "waits": "the owner"}] for _r in
+                           ([["backlog", 12]], [["PR", 20]], [["PR", 20], ["backlog", 12]], None)) if ths[0]["refs"]]
+              + [derive_agenda(dict(_wt970, at="t", id=1, ticked=[]), src(), [])["steps"][0]["state"]]),
+             ([["backlog", 12]], ["blocked", "next", "next", "next"]))
         case("backlog #970 (1): a hand tick of a mention-only step says it declared no source",
              derive_agenda(dict(_mag, at="t", id=1, ticked=[2]), src())["steps"][1]["detail"],
              "ticked by hand (mentions PR #20 but declares no status source)")
@@ -11085,11 +11122,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "on no branch is still CANNOT RUN, its grammar plural, the unread branch named",
              _b970,
              [[("open", "backlog #500 filed in PR #31, not merged"),
-               ("cannot", "CANNOT RUN — backlog #777 is not a row of the Items table in docs/backlog.md"),
+               ("cannot", "CANNOT RUN — backlog #777 is not a row of the Items table in docs/backlog.md · backlog #500 "
+                          "filed in PR #31, not merged"),
                ("cannot", "CANNOT RUN — backlog #776, backlog #777 are not rows of the Items table in docs/backlog.md")],
               [("open", "backlog #500 filed in PR #32, not merged"),
                ("cannot", "CANNOT RUN — backlog #777 is not a row of the Items table in docs/backlog.md (the backlog "
-                          "of open PR #33 was not read from its branch)"),
+                          "of open PR #33 was not read from its branch) · backlog #500 filed in PR #32, not merged"),
                ("cannot", "CANNOT RUN — backlog #776, backlog #777 are not rows of the Items table in docs/backlog.md "
                           "(the backlog of open PR #33 was not read from its branch)")]])
         _fag = parse_agenda("window: w\n## g\n- backlog #500, backlog #73 · one filed, one superseded\n"
@@ -11101,6 +11139,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
              [(st["state"], st["detail"]) for st in derive_agenda(dict(_fag, at="t", id=1, ticked=[]), _ff)["steps"]],
              [("open", "backlog #500 filed in PR #31, not merged · superseded → backlog #41"),
               ("open", "backlog #500 filed in PR #31, not merged · PR #30 open · NO CHECKS")])
+        _gag = parse_agenda("window: w\n## g\n- backlog #73, backlog #500, backlog #777 · fated, filed, nowhere\n")
+        case("backlog #970 r2 (Codex Low): a row missing everywhere keeps CANNOT RUN, and still names the step's filed "
+             "rows and fates after its reason",
+             [(st["state"], st["detail"]) for st in derive_agenda(dict(_gag, at="t", id=1, ticked=[]), _ff)["steps"]],
+             [("cannot", "CANNOT RUN — backlog #777 is not a row of the Items table in docs/backlog.md · backlog #500 "
+                         "filed in PR #31, not merged · superseded → backlog #41")])
         case("backlog #970 (2): a prerequisite filed on an open branch is open, not unread",
              [_blocker("backlog", 500, src(branch_rows=b))["state"] for b in ({500: 31}, {})], ["open", "unread"])
         _itx = ("# B\n\n## Items\n\n| # | h |\n|---|---|\n| 5 | x |\n| 900 | y |\n## Bundles\n| 7 | z |\n")
@@ -11112,6 +11156,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
 
         def _brun(cmd, cwd, timeout):
             _bcalls.append((cmd, timeout))
+            if cmd[1] == "cat-file":                  # `-e`: exit 1 for an object not in the clone, as git does
+                return (1, "") if cmd[3].startswith("dead") else (0, "")
             return {f"{_oid[31]}:docs/backlog.md": (0, _itx),
                     f"{_oid[32]}:docs/backlog.md": (0, _itx.replace("| 5 |", "| 901 |")),
                     f"{_oid[35]}:docs/backlog.md": (0, _itx.replace("| 5 |", "| 902 |"))
@@ -11124,12 +11170,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "with its reason; none when unread (r1 Codex High, Claude L2)",
              (branch_rows(r, _brun, _bopen, {5: None, 7: None}), [c for c, _ in _bcalls],
               _t20(lambda: branch_rows(r, _brun, _bopen, None)), branch_rows(r, _brun, {}, {}),
-              [branch_rows(root, lambda cmd, cwd, timeout: (0, _itx) if cwd == "R2" else (128, "fatal"),
+              [branch_rows(root, lambda cmd, cwd, timeout: (0, _itx) if cwd == "R2" else
+                           ((1, "") if cmd[1] == "cat-file" else (128, "fatal")),
                            {31: {"headRefOid": _oid[31]}}, {}) for root in ("R2", r)]),
              (({900: 31, 901: 32}, "the backlog of open PR #33 (its head deaddead is not fetched), PR #34 (no head "
                                    "commit listed), PR #35 (a fork's branch) was not read from its branch"),
               [["git", "show", f"{_oid[n]}:docs/backlog.md"] for n in (31, 32)] + [["git", "show", f"{'dead' * 10}:"
-                                                                                    "docs/backlog.md"]],
+                                                                                    "docs/backlog.md"],
+                                                                                   ["git", "cat-file", "-e", "dead" * 10]],
               ({}, None), ({}, None),
               [({5: 31, 900: 31}, None), ({}, f"the backlog of open PR #31 (its head {_oid[31][:8]} is not fetched) "
                                               "was not read from its branch")]))
@@ -11138,14 +11186,44 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ({}, "the backlog of open PR #33 (its head deaddead is not fetched: origin's branches not refreshed, git "
                   "fetch origin exited 1: x) was not read from its branch"))
         _bcalls.clear()
-        _ticks = iter([0.0, 0.0, 7.0, 11.0])          # the deadline's start, then one reading per PR
+        _ticks = iter([0.0, 0.0, 6.5, 11.0])          # the deadline's start, then one reading per PR
         case("⭐ backlog #970 r1 (Codex Medium, Claude L4): every branch read shares ONE deadline — each read gets only "
              "what is left, and the PRs past it are named unread, never read",
              (branch_rows(r, _brun, {31: {"headRefOid": _oid[31]}, 32: {"headRefOid": _oid[32]},
                                      36: {"headRefOid": _oid[31]}}, {5: None, 7: None}, clock=lambda: next(_ticks)),
               [t for _, t in _bcalls]),
              (({900: 31, 901: 32}, f"the backlog of open PR #36 (the shared {BRANCH_ROWS_BUDGET_S} s budget ran out) "
-                                   "was not read from its branch"), [10, 3]))
+                                   "was not read from its branch"), [10, 3.5]))
+        # r2 Codex Medium: a failed read is named for what it is. The runner answers `git show` with `show`, and
+        # `git cat-file -e` of the object / of the object's backlog path with `obj` / `path` (None: never asked)
+        def _hwhy(show, obj=None, path=None, clock=lambda: 6.5):
+            asked = []
+
+            def run(cmd, cwd, timeout):
+                asked.append((cmd[1], timeout))
+                if cmd[1] == "show":
+                    return show
+                return (path if ":" in cmd[3] else obj), ""
+            return branch_rows(r, run, {31: {"headRefOid": _oid[31]}}, {}, deadline=10.0, clock=clock)[1], asked
+        _h31 = _oid[31][:8]
+        case("⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL "
+             "time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot "
+             "answer never guesses 'not fetched'",
+             [_hwhy((124, "timed out after 3.5s")), _hwhy((128, "fatal: x"), obj=1),
+              _hwhy((128, "fatal: path"), obj=0, path=128), _hwhy((128, "fatal: bad tree"), obj=0, path=0),
+              _hwhy((128, "fatal: y"), obj=128), _hwhy((128, "fatal: z"), clock=iter([6.5, 10.0]).__next__)],
+             [(f"the backlog of open PR #31 (reading its head {_h31} timed out after 3.5 s) was not read from its "
+               "branch", [("show", 3.5)]),
+              (f"the backlog of open PR #31 (its head {_h31} is not fetched) was not read from its branch",
+               [("show", 3.5), ("cat-file", 3.5)]),
+              (f"the backlog of open PR #31 (its head {_h31} has no docs/backlog.md) was not read from its branch",
+               [("show", 3.5), ("cat-file", 3.5), ("cat-file", 3.5)]),
+              (f"the backlog of open PR #31 (git show of its head {_h31} exited 128: fatal: bad tree) was not read "
+               "from its branch", [("show", 3.5), ("cat-file", 3.5), ("cat-file", 3.5)]),
+              (f"the backlog of open PR #31 (git show of its head {_h31} exited 128: fatal: y) was not read from its "
+               "branch", [("show", 3.5), ("cat-file", 3.5)]),
+              (f"the backlog of open PR #31 (git show of its head {_h31} exited 128: fatal: z) was not read from its "
+               "branch", [("show", 3.5)])])
         _pag = parse_agenda("window: w\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
                             "- PR #756 · file backlog #966, #967, #968\n- watch PR #20 · status: backlog #966\n")
         _pw = src(branch_rows={966: 756})

@@ -1169,8 +1169,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not live_rows and state in",
-        "            if state in"
+        "if fated and not live_rows and state in",
+        "if fated and state in"
       ]
     ],
     "expect": [
@@ -1260,8 +1260,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        elif gone:",
-        "        elif False:"
+        "            if gone:\n                state, detail = \"cannot\"",
+        "            if False:\n                state, detail = \"cannot\""
       ]
     ],
     "expect": [
@@ -1980,8 +1980,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        if source:\n            d = derive_thread(",
-        "        if False:\n            d = derive_thread("
+        "        if source:\n            # r2 (Codex High)",
+        "        if False:\n            # r2 (Codex High)"
       ]
     ],
     "expect": [
@@ -2110,7 +2110,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"waits\": waits.get(_refset(st[\"refs\"]))}",
+        "\"waits\": waits.get(_refset(source))}",
         "\"waits\": None}"
       ]
     ],
@@ -6309,8 +6309,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "_refset(st[\"refs\"]))}, src, now,",
-        "_refset(st[\"refs\"]))}, src, None,"
+        "_refset(source))}, src, now,",
+        "_refset(source))}, src, None,"
       ]
     ],
     "expect": [
@@ -10229,8 +10229,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "state, detail = \"cannot\", (\"CANNOT RUN — \" + _row_list(gone)",
-        "state, detail = \"cannot\", (\"CANNOT RUN — \" + _row_list(gone[:-1] + [BACKLOG_REL])"
+        "[\"CANNOT RUN — \" + _row_list(gone)",
+        "[\"CANNOT RUN — \" + _row_list(gone[:-1] + [BACKLOG_REL])"
       ]
     ],
     "expect": [
@@ -10306,16 +10306,16 @@
     ]
   },
   {
-    "name": "970 r1 (1): the waits lookup keys on the declared source, not the step's mentions",
+    "name": "970 r2 (1): the waits lookup keys on the step's mentions, not its declared source",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"waits\": waits.get(_refset(st[\"refs\"]))}, src, now, by_row=True)",
-        "\"waits\": waits.get(_refset(source))}, src, now, by_row=True)"
+        "\"waits\": waits.get(_refset(source))}, src, now, by_row=True)",
+        "\"waits\": waits.get(_refset(st[\"refs\"]))}, src, now, by_row=True)"
       ]
     ],
     "expect": [
-      "backlog #970 r1 (Claude M1): a declared wait on the step's mentioned key set still lends the step its ❌"
+      "⭐ backlog #970 r2 (Codex High): a step takes the waits of its DECLARED source, never of a key it only mentions"
     ]
   },
   {
@@ -10323,8 +10323,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if fated:\n                # a filed row is LIVE",
-        "            if fated and not filed:\n                # a filed row is LIVE"
+        "            if fated:\n                said += dict.fromkeys",
+        "            if fated and not filed:\n                said += dict.fromkeys"
       ]
     ],
     "expect": [
@@ -10415,8 +10415,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if rc != 0:\n            unread.append(f\"PR #{n} (its head",
-        "if rc != 0:\n            (lambda *_: None)(f\"PR #{n} (its head"
+        "if rc != 0:\n            unread.append(f\"PR #{n} ({_head_unread_why(",
+        "if rc != 0:\n            (lambda *_: None)(f\"PR #{n} ({_head_unread_why("
       ]
     ],
     "expect": [
@@ -10429,8 +10429,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (f\": origin's branches not refreshed, {fetch_why})\" if fetch_why else \")\"))",
-        "+ \")\")"
+        "(f\": origin's branches not refreshed, {fetch_why}\" if fetch_why else \"\")",
+        "\"\""
       ]
     ],
     "expect": [
@@ -10456,8 +10456,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "max(1, min(30, int(left)))",
-        "30"
+        "given = min(30, left)",
+        "given = 30"
       ]
     ],
     "expect": [
@@ -10475,6 +10475,84 @@
     ],
     "expect": [
       "⭐ backlog #970 r1 (Codex Medium, Claude L4): every branch read shares ONE deadline — each read gets only what is left, and the PRs past it are named unread, never read"
+    ]
+  },
+  {
+    "name": "970 r2 (2): each branch read's time left is rounded down to whole seconds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "min(30, left)    # r2 (Codex Medium): the FRACTIONAL",
+        "min(30, int(left))    # r2 (Codex Medium): the FRACTIONAL"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex Medium, Claude L4): every branch read shares ONE deadline — each read gets only what is left, and the PRs past it are named unread, never read"
+    ]
+  },
+  {
+    "name": "970 r2 (2): a timed-out head read is not named a timeout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc == 124:\n        return f\"reading {head} timed out",
+        "    if False:\n        return f\"reading {head} timed out"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (2): every failed head read is called not fetched",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if has == 1:\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (2): a head with no backlog file is not told from git's own error",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "probe(f\"{oid}:{BACKLOG_REL}\") == 128",
+        "False"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (2): a probe of the head object never asks git",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    has = probe(oid)\n",
+        "    has = None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (3): a row missing everywhere hides the step's filed rows and fates",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if src.get(\"branch_rows_error\") else \"\")] + said)",
+        "if src.get(\"branch_rows_error\") else \"\")])"
+      ]
+    ],
+    "expect": [
+      "backlog #970 r2 (Codex Low): a row missing everywhere keeps CANNOT RUN, and still names the step's filed rows and fates after its reason"
     ]
   }
 ]
