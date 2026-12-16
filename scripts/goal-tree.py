@@ -11021,10 +11021,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "master lacks, the LOWER PR owning a row two branches file, every unread branch named; none when unread",
              (branch_rows(r, _brun, _bopen, {5: None, 7: None}), [c[:2] for c in _bcalls],
               _t20(lambda: branch_rows(r, _brun, _bopen, None)), branch_rows(r, _brun, {}, {}),
-              branch_rows(r, lambda cmd, cwd, timeout: (128, "fatal"), {31: {"headRefName": "b31"}}, {})),
+              [branch_rows(root, lambda cmd, cwd, timeout: (0, _itx) if cwd == "R2" else (128, "fatal"),
+                           {31: {"headRefName": "b31"}}, {}) for root in ("R2", r)]),
              (({900: 31, 901: 32}, "the backlog of open PR #33, PR #34 was not read from its branch"),
               [["git", "show"]] * 3, ({}, None), ({}, None),
-              ({}, "the backlog of open PR #31 was not read from its branch")))
+              [({5: 31, 900: 31}, None), ({}, "the backlog of open PR #31 was not read from its branch")]))
         _pag = parse_agenda("window: w\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
                             "- PR #756 · file backlog #966, #967, #968\n- watch PR #20 · status: backlog #966\n")
         _pw = src(branch_rows={966: 756})
