@@ -11020,7 +11020,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⭐ backlog #970 (2): branch_rows reads each open PR's branch from the fetched heads (no GitHub call): rows "
              "master lacks, the LOWER PR owning a row two branches file, every unread branch named; none when unread",
              (branch_rows(r, _brun, _bopen, {5: None, 7: None}), [c[:2] for c in _bcalls],
-              branch_rows(r, _brun, _bopen, None), branch_rows(r, _brun, {}, {})),
+              _t20(lambda: branch_rows(r, _brun, _bopen, None)), branch_rows(r, _brun, {}, {})),
              (({900: 31, 901: 32}, "the backlog of open PR #33, PR #34 was not read from its branch"),
               [["git", "show"]] * 3, ({}, None), ({}, None)))
         _pag = parse_agenda("window: w\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
