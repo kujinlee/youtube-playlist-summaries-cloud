@@ -92,10 +92,12 @@ EXIT SEMANTICS, in all three directions
 
 Usage:
     python3 scripts/check-backlog-closure.py
-    python3 scripts/check-backlog-closure.py --self-test  # 20 cases
+    python3 scripts/check-backlog-closure.py --self-test  # 22 cases
 """
 from __future__ import annotations
 
+import functools
+import importlib.util
 import re
 import subprocess
 import sys
@@ -108,13 +110,22 @@ BACKLOG = ROOT / "docs" / "backlog.md"
 # direct commit has none. Chosen by measurement, not by taste — see the docstring's table.
 CLOSING = re.compile(r"\(backlog #(\d+)\)(?:\s*\(#\d+\))?\s*$")
 
-# ⚠ A ROW IS `| id | description | … | tag | status |`, and the DESCRIPTION carries the marker.
-# Rows are NOT a fixed width: one holds a literal `|` inside backticks (a shell pipe) and parses
-# to 7 cells where the normal row has 6; another has 9. Every field is therefore read by a
-# NEGATIVE index or by index 0/1, never by a fixed positive index into the middle — measured
-# 2026-09-09, when a `$6` read silently undercounted a tag population 5-for-6 with no error.
-ROW = re.compile(r"^\| (\d+) ")
-CLOSED_MARKER = "✅"
+# ⚠ A ROW'S CLOSEDNESS IS READ BY `gen-backlog-page.parse`, the one row parser every page reads (backlog #471
+# Task 4). This file used to carry its own reader — a `^\| (\d+) ` regex and the Item cell's first character —
+# which read OPEN rows that `parse` reads closed (backlog #14's shape: ✅ in the Status cell under a bare-severity
+# Item cell) and never matched a number cell without exactly one space. A second reader of one state drifts.
+GEN = ROOT / "scripts" / "gen-backlog-page.py"
+
+
+@functools.lru_cache(maxsize=1)
+def _gen():
+    """`gen-backlog-page`, imported by path as `goal-tree._sibling` does (a hyphenated name cannot be imported)."""
+    spec = importlib.util.spec_from_file_location("_gbp_closure", GEN)
+    if spec is None or spec.loader is None:                      # pragma: no cover - unreachable
+        raise RuntimeError(f"cannot import {GEN}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def closing_ids(subjects: list[str]) -> dict[str, str]:
@@ -132,21 +143,15 @@ def closing_ids(subjects: list[str]) -> dict[str, str]:
     return found
 
 
-def row_markers(text: str) -> dict[str, str]:
-    """Item id -> the leading marker of its description cell (may be '' if the cell is bare)."""
-    out: dict[str, str] = {}
-    for line in text.split("\n"):
-        m = ROW.match(line)
-        if not m:
-            continue
-        cells = [c.strip() for c in line.split("|")][1:-1]
-        if len(cells) < 2:
-            continue  # too short to carry a description; not a data row
-        out[m.group(1)] = cells[1][:1]
-    return out
+def row_markers(text: str) -> dict[str, bool]:
+    """Item id -> whether `gen-backlog-page.parse` reads its row closed.
+
+    ⚠ It RAISES the parser's `ShapeError` on a table the parser refuses, rather than skipping rows: a row
+    nobody can read is not an open row, and `main` reports it as CANNOT RUN."""
+    return {str(r["num"]): r["closed"] for r in _gen().parse(text.split("\n"))}
 
 
-def findings(closes: dict[str, str], markers: dict[str, str]) -> tuple[list[str], list[str]]:
+def findings(closes: dict[str, str], markers: dict[str, bool]) -> tuple[list[str], list[str]]:
     """(stale, orphaned) — rows recorded open despite a close, and ids naming no row.
 
     An ORPHANED id is reported separately and never as staleness: a commit naming an id that no
@@ -157,7 +162,7 @@ def findings(closes: dict[str, str], markers: dict[str, str]) -> tuple[list[str]
     for item in sorted(closes, key=int):
         if item not in markers:
             orphan.append(item)
-        elif markers[item] != CLOSED_MARKER:
+        elif not markers[item]:
             stale.append(item)
     return stale, orphan
 
@@ -180,7 +185,10 @@ def cannot_run(reason: str) -> int:
 def main() -> int:
     if not BACKLOG.exists():
         return cannot_run(f"{BACKLOG.relative_to(ROOT)} does not exist.")
-    markers = row_markers(BACKLOG.read_text(encoding="utf-8"))
+    try:
+        markers = row_markers(BACKLOG.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 - NOT fail-open: an unreadable backlog is CANNOT RUN (exit 2)
+        return cannot_run(f"{BACKLOG.relative_to(ROOT)} could not be parsed: {exc}")
     if not markers:
         return cannot_run("the backlog parsed to ZERO rows, so nothing could be compared.")
 
@@ -212,7 +220,7 @@ def main() -> int:
         print(f"  ? #{item}: a commit closes it, but no row with that id exists")
         print(f"      {closes[item]}")
     for item in stale:
-        print(f"  ⚠ #{item}: MERGED but its row does not carry {CLOSED_MARKER}")
+        print(f"  ⚠ #{item}: MERGED but its row's status is not `done`")
         print(f"      {closes[item]}")
     if stale or orphan:
         # ⛔ WARN-ONLY BY DESIGN (backlog #56's measured verdict). Exit 0 with findings printed.
@@ -220,7 +228,7 @@ def main() -> int:
               "Not a failure: this is hygiene, and a blocking gate on a docs-only mismatch is "
               "the thing backlog #56 measured getting switched off.")
     else:
-        print("ok — every id closed by a commit carries a closed marker on its row")
+        print("ok — every id closed by a commit has a row that reads closed")
     return 0
 
 
@@ -259,40 +267,54 @@ def _self_test_body() -> int:
          closing_ids(["newer (backlog #5)", "older (backlog #5)"])["5"], "newer (backlog #5)")
     case("two ids both collected", sorted(closing_ids(["a (backlog #1)", "b (backlog #2)"])), ["1", "2"])
 
-    # ── reading the row marker, across the shapes this file actually has ───────────────────
-    NORMAL = "| 71 | ✅ (was 🟠) **Done thing** | files | M | (tag) | ✅ CLOSED |"
-    OPENR = "| 82 | 🟡 **Open thing** | files | S | (tag) | **OPEN — filed** |"
-    WIDE = "| 103 | 🟠 **Has a `a \\| b` pipe** | files | S–M | (tag) | **OPEN** |"
-    case("closed marker read", row_markers(NORMAL), {"71": "✅"})
-    case("open marker read", row_markers(OPENR), {"82": "🟡"})
+    # ── reading closedness through the ONE row parser (backlog #471 Task 4) ───────────────
+    # ⚠ A FIXTURE IS A TABLE, header and delimiter included: `gen-backlog-page.parse` reads rows only under a
+    # declared `| # |` header, exactly as it reads `docs/backlog.md`, and refuses a block that opens with anything else.
+    # ⟳ backlog #471 Task 5: each fixture row leads its Status cell with its status word, as a migrated row does;
+    # the suite runs isolated, so the row is read by the word (closed = `done`), never by today's markers.
+    HEAD = "| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+    NORMAL = HEAD + "| 71 | ✅ (was 🟠) **Done thing** | files | M | (tag) | done ✅ CLOSED |"
+    OPENR = HEAD + "| 82 | 🟡 **Open thing** | files | S | (tag) | open **OPEN — filed** |"
+    WIDE = HEAD + "| 103 | 🟠 **Has a `a \\| b` pipe** | files | S–M | (tag) | open **OPEN** |"
+    case("closed marker read", row_markers(NORMAL), {"71": True})
+    case("open marker read", row_markers(OPENR), {"82": False})
     # ⚠ THE ROW-WIDTH CASE. A literal `|` inside backticks makes this row parse WIDER; the marker
-    # must still be read, because a positive index into the middle silently reads another column.
-    case("a WIDER row still yields its marker", row_markers(WIDE), {"103": "🟠"})
+    # must still be read, because a positional read silently reads another column.
+    case("a WIDER row still yields its marker", row_markers(WIDE), {"103": False})
     case("non-row lines ignored", row_markers("# heading\ntext\n"), {})
-    # ⚠ CATCHES rather than dies. The guard this case defends exists to prevent an IndexError,
-    # so a mutation removing it makes `row_markers` RAISE — which kills the whole suite and leaves
-    # the harness unable to attribute the death to any case ("matched 0 red cases", measured
-    # 2026-09-09). Converting the raise into a comparable value is what makes this case the named
-    # observer of its own defect instead of a casualty of it.
+    # ⚠ CATCHES rather than dies, so the case is the named observer of the refusal. A row too short for its
+    # header is no longer skipped in silence: the parser REFUSES it (`ShapeError`), and `main` turns that into
+    # CANNOT RUN — a row nobody can read is not a row that is open.
     def _short_row():
         try:
-            return row_markers("| 9 |")
+            return row_markers(HEAD + "| 9 |")
         except Exception as exc:  # noqa: BLE001 - the raise IS the observation, not a swallow
             return f"raised {type(exc).__name__}"
 
-    case("a too-short row is skipped, not crashed", _short_row(), {})
+    case("a too-short row is refused, not read", _short_row(), "raised ShapeError")
+    # backlog #14's shape: closed by ✅ in its STATUS cell under a bare-severity Item cell. The retired reader took
+    # the Item cell's first character and read it OPEN, so a merged subject closing it was warned as stale.
+    ROW14 = HEAD + "| 14 | 🟡 **Closed in its status** | files | S | (tag) | done ✅ FIXED — PR #40 |"
+    case("closure is read from the one parser",
+         (row_markers(ROW14), findings({"14": "Close it (backlog #14) (#40)"}, row_markers(ROW14))),
+         ({"14": True}, ([], [])))
+    # A pipe inside code in the Item cell, and a number cell the retired `^\| (\d+) ` regex (exactly one space)
+    # never matched: both read, by the parser that reads the page.
+    MISSED = (HEAD + "| 104 | 🟠 **Has a `a \\| b` pipe** | files | S | (tag) | done ✅ FIXED |\n"
+              + "|105| 🟡 **Tight number cell** | files | S | (tag) | open **OPEN** |")
+    case("closure reads rows the old regex missed", row_markers(MISSED), {"104": True, "105": False})
 
     # ── the verdict ────────────────────────────────────────────────────────────────────────
-    case("closed row is quiet", findings({"71": "s"}, {"71": "✅"}), ([], []))
-    case("open row is flagged stale", findings({"82": "s"}, {"82": "🟡"}), (["82"], []))
-    case("missing row is ORPHANED, not stale", findings({"99": "s"}, {"71": "✅"}), ([], ["99"]))
+    case("closed row is quiet", findings({"71": "s"}, {"71": True}), ([], []))
+    case("open row is flagged stale", findings({"82": "s"}, {"82": False}), (["82"], []))
+    case("missing row is ORPHANED, not stale", findings({"99": "s"}, {"71": True}), ([], ["99"]))
     case("stale ids come back in numeric order",
-         findings({"9": "s", "10": "s"}, {"9": "🟡", "10": "🟡"})[0], ["9", "10"])
+         findings({"9": "s", "10": "s"}, {"9": False, "10": False})[0], ["9", "10"])
 
     # ⭐ BACKLOG #98's OWN FALSIFIER, quoted from the row: "restore row 88's stale wording and the
     # check must FAIL naming #88 specifically; against the corrected wording it must pass."
-    STALE_88 = "| 88 | 🟡 **A /brief page outlives its session** | f | S | (tag) | **OPEN — not started** |"
-    FIXED_88 = "| 88 | ✅ (was 🟡) **A /brief page outlives its session** | f | S | (tag) | ✅ FIXED — PR #224 |"
+    STALE_88 = HEAD + "| 88 | 🟡 **A /brief page outlives its session** | f | S | (tag) | open **OPEN — not started** |"
+    FIXED_88 = HEAD + "| 88 | ✅ (was 🟡) **A /brief page outlives its session** | f | S | (tag) | done ✅ FIXED — PR #224 |"
     CLOSE_88 = {"88": "A /brief page can be answered tomorrow (backlog #88) (#224)"}
     case("FALSIFIER: stale row 88 fires, naming #88",
          findings(CLOSE_88, row_markers(STALE_88)), (["88"], []))

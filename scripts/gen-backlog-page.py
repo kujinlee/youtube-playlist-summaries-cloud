@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 265 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 284 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -72,6 +72,7 @@ import html
 import os
 import inspect
 import io
+import json
 import importlib.util
 import pathlib
 import re
@@ -83,6 +84,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
 import ask_answerer  # noqa: E402  (backlog #886: the regenerated mark)
+import backlog_status as _BS  # noqa: E402  (backlog #471: the four values and the pending set, read at call time)
 import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -1604,10 +1606,25 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
         m = re.search(r"\*\*(.+?)\*\*", rest[:400], re.S)
         title = m.group(1) if m and m.start() <= 60 else rest[:80]
 
+        # backlog #471 (Decisions 5, 6): a PENDING row (every row while no record exists) is read by today's rule, and
+        # the pending test comes FIRST; every other row's state is its Status cell's first token, compared exactly
+        # with the four values read from `_BS.STATUSES` at call time, and any other token, or none, is refused.
+        pending = _BS.is_pending(int(num), line)
+        if pending:
+            state, prose, closed = None, status, status_closed(status, sev)
+        else:
+            tok = (status.split() or [""])[0]
+            if tok not in _BS.STATUSES:
+                found = f"`{tok[:40]}`" if tok else "nothing"
+                raise ShapeError(f"backlog #{num}: its Status cell starts with {found}, which is not one of "
+                                 f"{', '.join(_BS.STATUSES)}, and the row is not pending")
+            state = tok
+            prose = status[len(tok):].lstrip()
+            closed = state in _BS.CLOSED
         rows.append(dict(
             num=int(num), sev=sev, title=title, body=rest, section=section, was=was,
             touches=col.get("touches", ""), size=col.get("size", ""), bundle=col.get("bundle", ""),
-            status=status, closed=status_closed(status, sev), kind=kind, parents=parents,
+            status=status, closed=closed, state=state, prose=prose, pending=pending, kind=kind, parents=parents,
             # ⚠ read, not inferred. The first version of this flag WAS an inference ("says MERGED
             # but has no ✅") and it fired on #46, #50 and #54 — all genuinely open, all merely
             # DESCRIBING a wrong closure. A derived flag that is wrong is worse than no flag.
@@ -1820,6 +1837,39 @@ def sanitise_groups(groups: list, open_nums: set[int]) -> tuple[list, list[str]]
     return out, notes
 
 
+# backlog #471 Task 5: the page's state filter. A pending row's card says today's reading, `undecided-closed` or
+# `undecided-open` (the absence of a status word, not a fifth value); the closed filter keeps the closed value and the
+# pending rows that read closed today. ONE rule: `state_shown` here, `state_shown_js` the page's copy built from the same
+# set, emitted once between marker comments (case 5.2 runs it under `node`). `undecided-closed` leaves in Task 7.
+# status-s2 r1 (Claude L4): a FUNCTION, so `_BS.CLOSED` is read at call time (Decision 1), never bound at import.
+def shown_closed() -> frozenset:
+    return _BS.CLOSED | {"undecided-closed"}
+
+
+def _rule_words(closed: bool) -> str:
+    """The footer's rule, worded from `_BS.STATUSES` (never a second statement of the four values): the values that
+    are closed (or open), each in `<code>`, joined as prose, with `is`/`are`."""
+    ws = [f"<code>{v}</code>" for v in _BS.STATUSES if (v in _BS.CLOSED) == closed]
+    return (", ".join(ws[:-1]) + " and " + ws[-1] if len(ws) > 1 else ws[0]) + (" are" if len(ws) > 1 else " is")
+def state_shown_js() -> str:
+    return ("function stateShown(filter, state){ var closed = %s.indexOf(state) >= 0; "
+            "return filter === 'all' || (filter === 'closed') === closed; }" % json.dumps(sorted(shown_closed())))
+
+
+def state_shown(filter_: str, state: str) -> bool:
+    """PURE. Does the state filter `filter_` (`open`, `closed` or `all`) keep a card whose `data-state` is `state`?"""
+    return filter_ == "all" or (filter_ == "closed") == (state in shown_closed())
+
+
+def card_state(r: dict) -> str:
+    """PURE. A card's `data-state`: the row's status word, or for a pending row today's reading, `undecided-closed` or
+    `undecided-open`. (`parse` refuses a non-pending row with no word, so a parsed row always has one; the fallback
+    reads a hand-built row by `closed`.)"""
+    if r.get("pending"):
+        return "undecided-closed" if r["closed"] else "undecided-open"
+    return r.get("state") or ("done" if r["closed"] else "open")
+
+
 def contradiction_errors(rows: list[dict]) -> list[str]:
     """PURE. Rows whose two statements of closed-ness DISAGREE.
 
@@ -1836,7 +1886,9 @@ def contradiction_errors(rows: list[dict]) -> list[str]:
     a winner between the two cells: which one is authoritative is a design question, and a
     generator is the wrong place to settle it.
     """
-    bad = sorted(r["num"] for r in rows if not r["closed"] and r["sev"] == "done")
+    # backlog #471 Task 5: PENDING rows only. A row with a status word is closed by its word, and an Item cell that
+    # leads with ✅ on such a row is check-docs' refusal (`backlog_marker_errors`), not this one.
+    bad = sorted(r["num"] for r in rows if r.get("pending") and not r["closed"] and r["sev"] == "done")
     if not bad:
         return []
     return [f"rows carry a ✅ marker while their Status cell does not, so they are open and done "
@@ -1949,21 +2001,29 @@ def card(r: dict) -> str:
     # Drawn on the meta line's own line: with none it is "", and the card is byte-for-byte what it was.
     explained = page_markup.explained_html(r.get("explained") or [])
 
+    # backlog #471 Task 5: the row's status word as a chip; a PENDING row has none and says so with the `undecided`
+    # badge — its own class, never `.badge` (the since-last-visit script writes into the first `.badge`).
+    if r.get("pending"):
+        statechip = ('<span class="undecided" title="this row has no status word yet: the owner has not answered '
+                     'it, so it reads by the old rule">undecided</span>')
+    else:
+        statechip = f'<span class="chip state s-{html.escape(card_state(r))}"><b>status </b>{html.escape(card_state(r))}</span>'
+
     diff = ""
     if h and h.get("prev") is not None:
         diff = (f'<details class="diffbox"><summary>what changed in this entry</summary>'
                 f'<div class="diff">{word_diff(h["prev"], h["raw"])}</div></details>')
 
     return f"""
-<article class="item" data-sev="{sev}" data-kind="{html.escape(r.get('kind') or 'none')}" data-state="{'closed' if r['closed'] else 'open'}" data-tags="{html.escape('|'.join(tags))}"{attrs} id="i{r['num']}">
+<article class="item" data-sev="{sev}" data-kind="{html.escape(r.get('kind') or 'none')}" data-state="{card_state(r)}" data-tags="{html.escape('|'.join(tags))}"{attrs} id="i{r['num']}">
   <div class="num"><a href="#i{r['num']}">#{r['num']}</a></div>
   <div class="body">
     <div class="titleline"><span class="badge" hidden></span><h3>{md(r['title'])}</h3>{flag}</div>
-    <div class="meta">{kindchip}{parentlinks}{tagchips}{meta}{stamp}</div>{explained}
+    <div class="meta">{statechip}{kindchip}{parentlinks}{tagchips}{meta}{stamp}</div>{explained}
     {dep}
     <details><summary>the full entry, as filed</summary>
       <div class="prose">{layout_body(md(r['body']))}</div>
-      <div class="status"><b>Status cell</b>{layout_body(md(r['status']))}</div>
+      <div class="status"><b>Status cell</b>{layout_body(md(r['prose']))}</div>
       {diff}
     </details>
   </div>
@@ -1988,6 +2048,11 @@ def build(rows: list[dict], sha: str, edited: str, stamp: str,
               for k in ("crit", "high", "med", "low", "none")}
     flagged = [r for r in rows if r["warned"]]
     by_num = {r["num"]: r for r in rows}
+    # backlog #471 Task 5: counted from the status word, pending rows apart; each filter button's count is the number
+    # of cards `state_shown` keeps under it, so a pending closed row counts under `closed` in the button and the list.
+    by_state = {v: sum(1 for r in rows if not r.get("pending") and card_state(r) == v) for v in _BS.STATUSES}
+    n_pending = sum(1 for r in rows if r.get("pending"))
+    shown = {fv: sum(1 for r in rows if state_shown(fv, card_state(r))) for fv in ("open", "closed", "all")}
 
     open_nums = {r["num"] for r in open_rows}
 
@@ -2391,6 +2456,9 @@ button.f[disabled]{{opacity:.4;cursor:default}}
 .badge.b-new{{background:var(--structural)}}
 .badge.b-updated{{background:var(--pending)}}
 .badge.b-closed{{background:var(--measured)}}
+/* backlog #471: the filter buttons' counts, and a pending row's mark (its own class, never .badge) */
+.fn{{font-family:var(--mono);font-size:.72rem;opacity:.75}}
+.undecided{{font-family:var(--sans);font-size:.6rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;padding:.05rem .35rem;border:1px dashed var(--ink-3);border-radius:2px;color:var(--ink-3)}}
 .item[data-fresh="1"]{{box-shadow:inset 3px 0 0 var(--structural)}}
 .age{{font-size:.7rem;color:var(--ink-faint);font-family:var(--mono);white-space:nowrap;
       align-self:center}}
@@ -2570,9 +2638,9 @@ could not be expressed by pointing at an item number.</p>
 
 <div class="bar" role="group" aria-label="Filter items">
   <b>show</b>
-  <button class="f" data-k="state" data-v="open" aria-pressed="true">open</button>
-  <button class="f" data-k="state" data-v="closed" aria-pressed="false">closed</button>
-  <button class="f" data-k="state" data-v="all" aria-pressed="false">all</button>
+  <button class="f" data-k="state" data-v="open" aria-pressed="true">open <span class="fn">{shown['open']}</span></button>
+  <button class="f" data-k="state" data-v="closed" aria-pressed="false">closed <span class="fn">{shown['closed']}</span></button>
+  <button class="f" data-k="state" data-v="all" aria-pressed="false">all <span class="fn">{shown['all']}</span></button>
   <span style="flex:1"></span>
   <b>severity</b>
   <button class="f" data-k="sev" data-v="high" aria-pressed="false">high+</button>
@@ -2599,14 +2667,16 @@ could not be expressed by pointing at an item number.</p>
 <b>Rows parsed</b> {len(rows)} &nbsp;·&nbsp; <b>open</b> {len(open_rows)} &nbsp;·&nbsp;
 <b>closed</b> {len(closed_rows)} &nbsp;·&nbsp; open by severity: crit {by_sev['crit']},
 high {by_sev['high']}, med {by_sev['med']}, low {by_sev['low']}, unmarked {by_sev['none']}<br>
-<b>Open/closed rule</b> the Status cell contains ✅, and not only after an open marker (🔴🟠🟡🟢⏳) under an
-Item cell not led by ✅ — the same cell and the same test
-<code>scripts/check-docs.py</code> uses (its <code>CELL_SPLIT</code> is imported, not copied)<br>
+<b>By status</b> <span id="bystatus">{', '.join(f'{v} {by_state[v]}' for v in _BS.STATUSES)}; undecided {n_pending}</span><br>
+<b>Open/closed rule</b> the Status cell's first word: {_rule_words(True)} closed; {_rule_words(False)} open
+(<code>scripts/backlog_status.py</code>). A row still waiting
+for the owner's answer to backlog #471 has no word yet and is marked <i>undecided</i>; it reads by the old rule (a ✅
+in its Status cell, the cell <code>scripts/check-docs.py</code> reads)<br>
 <b>Regenerate</b> python3 scripts/gen-backlog-page.py &nbsp;·&nbsp; <b>Built</b> {stamp}
 </div>
 </div>
 
-<script>
+<script>/*stateShown:begin*/{state_shown_js()}/*stateShown:end*/
 (function(){{
   var f = {{state:'open', sev:'all', tag:'all'}};
   var items = [].slice.call(document.querySelectorAll('.item'));
@@ -2614,7 +2684,7 @@ Item cell not led by ✅ — the same cell and the same test
     var n = 0;
     items.forEach(function(el){{
       var st = el.dataset.state, sv = el.dataset.sev;
-      var okS = f.state === 'all' || st === f.state;
+      var okS = stateShown(f.state, st);
       var okV = f.sev === 'all'
         || (f.sev === 'high' && (sv === 'high' || sv === 'crit'))
         || (f.sev === 'med' && sv === 'med')
@@ -2662,7 +2732,7 @@ Item cell not led by ✅ — the same cell and the same test
   // A deep link (#i41) must win over the default filter, or the row it points at is hidden.
   if (location.hash && /^#i\\d+$/.test(location.hash)) {{
     var t = document.querySelector(location.hash);
-    if (t && t.dataset.state === 'closed') {{
+    if (t && !stateShown('open', t.dataset.state)) {{
       document.querySelector('button.f[data-k="state"][data-v="all"]').click();
       t.scrollIntoView();
     }}
@@ -2708,7 +2778,7 @@ Item cell not led by ✅ — the same cell and the same test
       var label = null;
       if (first > since) {{ label = 'new'; n++; }}
       else if (chg > since) {{
-        if (el.dataset.state === 'closed') {{ label = 'closed'; c++; }}
+        if (stateShown('closed', el.dataset.state)) {{ label = 'closed'; c++; }}
         else {{ label = 'updated'; u++; }}
       }}
       el.dataset.fresh = label ? '1' : '0';
@@ -2776,15 +2846,15 @@ SAMPLE = """## Items
 
 | # | Item | Touches | Size | Bundle | Status |
 |---|------|---------|------|--------|--------|
-| 1 | 🟠 **Alpha** — a thing that `breaks` | lib/a.ts | M + design | A | pending |
-| 2 | ✅ (was 🟡) **Beta** — done now | lib/b.ts | S | A | ✅ **MERGED** |
-| 3 | 🟢 **Gamma** — small | c.ts | XS | (loose) | ⚠ half done |
+| 1 | 🟠 **Alpha** — a thing that `breaks` | lib/a.ts | M + design | A | open pending |
+| 2 | ✅ (was 🟡) **Beta** — done now | lib/b.ts | S | A | done ✅ **MERGED** |
+| 3 | 🟢 **Gamma** — small | c.ts | XS | (loose) | open ⚠ half done |
 
 ## Found during testing (2026-06-19/20)
 
 | # | Item | Status |
 |---|------|--------|
-| 9 | ✅ **Delta** — a bug | ✅ fixed |
+| 9 | ✅ **Delta** — a bug | done ✅ fixed |
 """
 
 
@@ -2795,11 +2865,11 @@ DECORATED = """## Items
 
 | # | Item | Touches | Size | Bundle | Status |
 |---|------|---------|------|--------|--------|
-| 1 | 🟠 **Alpha** — read normally | a.ts | S | A | pending |
-| ⭐2 | 🟠 **Star** — a ⭐ ahead of the number | b.ts | S | A | pending |
-| #3 | 🟠 **Hash** — a # ahead of the number | c.ts | S | A | pending |
- | 4 | 🟠 **Indent** — one leading space | d.ts | S | A | pending |
-⭐| 5 | 🟠 **Outside** — the ⭐ is before the pipe, so nothing about this line starts with one | e.ts | S | A | pending |
+| 1 | 🟠 **Alpha** — read normally | a.ts | S | A | open pending |
+| ⭐2 | 🟠 **Star** — a ⭐ ahead of the number | b.ts | S | A | open pending |
+| #3 | 🟠 **Hash** — a # ahead of the number | c.ts | S | A | open pending |
+ | 4 | 🟠 **Indent** — one leading space | d.ts | S | A | open pending |
+⭐| 5 | 🟠 **Outside** — the ⭐ is before the pipe, so nothing about this line starts with one | e.ts | S | A | open pending |
 """
 
 
@@ -2977,6 +3047,32 @@ def _self_test_body() -> int:
     def case(name, fn):
         cases.append((name, fn))
 
+    # backlog #471 Task 6: every read of the REAL backlog in this suite goes through here. A refusal is recorded and
+    # the file re-read with a vocabulary that admits any word, so collection goes on and every case still reports;
+    # the case below is what fails on it. (Each read is eager, so one refusal raised before any case could print a
+    # `[FAIL]` line naming what it killed: the mutant that removes the pending test was killed but not attributed.)
+    _real_refused: list[str] = []
+
+    class _AnyWord(tuple):
+        def __contains__(self, _word) -> bool:
+            return True
+
+    def _real_parse() -> list[dict]:
+        text = BACKLOG.read_text().splitlines()
+        try:
+            return parse(text)
+        except ShapeError as exc:
+            _real_refused.append(str(exc))
+            saved = _BS.STATUSES
+            _BS.STATUSES = _AnyWord(saved)
+            try:
+                return parse(text)
+            finally:
+                _BS.STATUSES = saved
+
+    case("the real backlog parses: every row outside the pending set carries one of the four words",
+         lambda: bool(_real_parse()) and not _real_refused)
+
     def _msg_of(fn) -> str:
         try:
             fn()
@@ -2989,6 +3085,12 @@ def _self_test_body() -> int:
         seen: list[str] = []
         parse(src, unread=seen)
         return seen
+
+    def _legacy_parse(src, unread=None):
+        """backlog #471 Task 5: `parse` over rows that are all PENDING (today's rule) — for a case about the old
+        reading, which still reads a pending row until the owner answers it."""
+        with _BS.bound_pending(_BS.EVERY_ROW):
+            return parse(src, unread)
 
     lines = SAMPLE.splitlines()
     rows = parse(lines)
@@ -3020,14 +3122,14 @@ def _self_test_body() -> int:
     case("a row whose width disagrees with its header RAISES", lambda: _raises(
         lambda: parse(["| # | Item | Status |", "|---|---|---|", "| 5 | x | y | z |"]), ShapeError))
     case("a row before any header RAISES rather than guessing", lambda: _raises(
-        lambda: parse(["| 5 | x | y |"]), ShapeError))
+        lambda: parse(["| 5 | x | open y |"]), ShapeError))
 
     # ── backlog #394 — ONE kind per row and explicit parent links, in a marker ending the Item cell ──
     _K = ("| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
-          "| 17 | **Root** body ⟦kind: story⟧ | x | S | (tooling) | OPEN |\n"
+          "| 17 | **Root** body ⟦kind: story⟧ | x | S | (tooling) | open |\n"
           "| 19 | **Child** split out of #17 ⟦kind: task · part of: backlog #17 · epic: feature-map⟧ | x | S "
-          "| (tooling) | OPEN |\n"
-          "| 20 | **Bare** no marker | x | S | (tooling) | OPEN |\n")
+          "| (tooling) | open |\n"
+          "| 20 | **Bare** no marker | x | S | (tooling) | open |\n")
     _kr = {r["num"]: r for r in parse(_K.splitlines())}
     case("#394: the kind and the parents are READ from the marker",
          lambda: [(_kr[n]["kind"], _kr[n]["parents"]) for n in (17, 19, 20)]
@@ -3114,7 +3216,7 @@ def _self_test_body() -> int:
          and [r["num"] for r in parse(DECORATED.splitlines())] == [1])
     case("a line with a single pipe inside a block is reported",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |", "|⭐6"]) == ["|⭐6"])
+                             "| 5 | x | open y |", "|⭐6"]) == ["|⭐6"])
     # ⭐ r1 finding M-3 (Claude). `| | | |` is a half-typed row somebody is about to fill in.
     # ⚠ THE POSITION IS THE WHOLE CASE, and the first version of it was unfalsifiable: written with
     # the blank row in the BODY it passes whatever `SEPARATOR_ROW` says, because down there nothing
@@ -3123,22 +3225,22 @@ def _self_test_body() -> int:
     # the premise instead of the branch.
     case("an all-blank row DIRECTLY under the header is a row, not a delimiter",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "| | | |",
-                             "| 5 | x | y |"]) == ["| | | |"])
+                             "| 5 | x | open y |"]) == ["| | | |"])
     case("a colons-only row directly under the header is a row too",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "| : | : | : |",
-                             "| 5 | x | y |"]) == ["| : | : | : |"])
+                             "| 5 | x | open y |"]) == ["| : | : | : |"])
     case("an all-blank row in the BODY is reported as well",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |", "| | | |"]) == ["| | | |"])
+                             "| 5 | x | open y |", "| | | |"]) == ["| | | |"])
     # ⭐ r1 finding M1 (Codex). The delimiter is a POSITION, not a spelling: the same text is a
     # valid GFM delimiter under a header and an ordinary row three lines down, so these two cases
     # MUST disagree about identical input.
     case("a hyphen-only row in the BODY is reported, not mistaken for a delimiter",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |", "| - | - | - |"]) == ["| - | - | - |"])
+                             "| 5 | x | open y |", "| - | - | - |"]) == ["| - | - | - |"])
     case("the same text DIRECTLY under the header IS the delimiter, and is not reported",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "| - | - | - |",
-                             "| 5 | x | y |"]) == [])
+                             "| 5 | x | open y |"]) == [])
 
     # ── THE POPULATION, asserted separately from the rule (portable-practices §21) ───────────────
     case("the delimiter under the header is not reported",
@@ -3165,7 +3267,7 @@ def _self_test_body() -> int:
     # ⟳ backlog #381 r4: an UNDECLARED legend now refuses outright; a DECLARED one in a section
     # where `header` is live is still reported, row by row.
     _LEGEND_DOC = ["## Items", "| # | Item | Status |", "|---|---|---|",
-                   "| 5 | x | y |", "", "Markers used above:", "",
+                   "| 5 | x | open y |", "", "Markers used above:", "",
                    "| Marker | Meaning |", "|---|---|", "| 🟠 | high |"]
     case("a legend table in the SAME section is reported — it is a hazard, not decoration",
          lambda: "'| Marker | Meaning |'" in _shape_of(_LEGEND_DOC)
@@ -3175,9 +3277,9 @@ def _self_test_body() -> int:
     # input that makes the header branch's `seen_delimiter` reset load-bearing.
     case("a second `| # |` table gets its own delimiter, not the first table's",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |", "",
+                             "| 5 | x | open y |", "",
                              "## Found", "| # | Item | Status |", "|---|---|---|",
-                             "| 9 | a | b |"]) == [])
+                             "| 9 | a | open b |"]) == [])
     # ⚠ r4 L-6. Right width, wrong column names — the third outcome, which used to be a traceback.
     case("a table whose columns are named differently REFUSES rather than crashing",
          lambda: _raises(lambda: parse(["## Items", "| # | Key | Note |", "|---|---|---|",
@@ -3193,7 +3295,7 @@ def _self_test_body() -> int:
                             "|---|---|---|---|---|---|", "| 1 | x | f | S | (a) | open |",
                             "## Found", "| # | Item | Status |", "|---|---|---|", "| 2 | y | open |"])) == 2)
     _OWN = ["## Items", "| # | Item | Status |", "|---|---|---|",
-            "| 5 | x | y |", "", "## Markers", "",
+            "| 5 | x | open y |", "", "## Markers", "",
             "| Marker | Meaning |", "|---|---|", "| 🟠 | high |"]
     case("a legend table in its OWN section reports nothing — once it is DECLARED",
          lambda: _with_legend(lambda: (_unread_of(_OWN), len(parse(_OWN)))) == ([], 1)
@@ -3212,12 +3314,12 @@ def _self_test_body() -> int:
     ]                                                          # is what makes this non-vacuous
 
     def _read_vs_reported(ctx: list[str]) -> tuple[bool, bool]:
-        head = ["## Items", "| # | Item | Status |", "|---|---|---|", "| 5 | x | y |"] + ctx
+        head = ["## Items", "| # | Item | Status |", "|---|---|---|", "| 5 | x | open y |"] + ctx
         try:
             # ⚠ A RAISE COUNTS AS "not read", and it is the honest reading: with no live header the
             # plain row does not reach the page either — it stops the build LOUDLY, which is the
             # pre-existing fail-closed sibling this whole item was filed next to.
-            read = any(r["num"] == 111 for r in parse(head + ["| 111 | new | pending |"]))
+            read = any(r["num"] == 111 for r in parse(head + ["| 111 | new | open pending |"]))
         except ShapeError:
             read = False
         # ⟳ backlog #381 r4: the decorated row has THREE outcomes now — reported in `unread`,
@@ -3242,7 +3344,7 @@ def _self_test_body() -> int:
     # a table BLOCK with no header, and `block_error` refuses the block, whatever its first cell.
     case("a decorated row where NO item table is open is REFUSED — the stated gap is closed",
          lambda: _raises(lambda: parse(["## Notes", "| ⭐111 | new | pending |"]), ShapeError)
-         and _raises(lambda: parse(["## Notes", "| 111 | new | pending |"]), ShapeError))
+         and _raises(lambda: parse(["## Notes", "| 111 | new | open pending |"]), ShapeError))
 
     # ⭐ r3, both halves. `row_ish`'s three-character prefix is a judgement, so both sides of it are
     # pinned: a decoration is short, prose that merely mentions a pipe is not.
@@ -3251,7 +3353,7 @@ def _self_test_body() -> int:
                              "-- | 5 | x |"]) == ["-- | 5 | x |"])
     case("prose that merely mentions a pipe is not a lost row",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |",
+                             "| 5 | x | open y |",
                              "> paragraphs of literal `|` on GitHub. Both are enforced by a check"])
          == [])
 
@@ -3260,7 +3362,7 @@ def _self_test_body() -> int:
     # real one.
     case("a decorated row before the delimiter does not make the delimiter a finding",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "| ⭐2 | x | y |",
-                             "|---|---|---|", "| 5 | x | y |"]) == ["| ⭐2 | x | y |"])
+                             "|---|---|---|", "| 5 | x | open y |"]) == ["| ⭐2 | x | y |"])
     # ⭐ r3, Codex. GFM's delimiter cell is `:?-+:?`, per CELL. Three spellings of this have been
     # wrong; these pin all three directions at once.
     case("a one-hyphen-per-cell delimiter is a delimiter (GFM, not the 3-hyphen convention)",
@@ -3276,7 +3378,7 @@ def _self_test_body() -> int:
          lambda: not is_delimiter("---") and not is_delimiter("- - -"))
     case("a cell that is not a delimiter cell makes it not a delimiter",
          lambda: not is_delimiter("| : | - | : |") and not is_delimiter("| | | |")
-         and not is_delimiter("| 5 | x | y |"))
+         and not is_delimiter("| 5 | x | open y |"))
     # ⚠ r4 finding M-2. Every negative above fails on its FIRST character, so none of them can see
     # the end anchor: dropping the `$` survived 152/152. A cell that STARTS like a delimiter and
     # then keeps going is the one that needs it — and it is a real half-typed row.
@@ -3293,18 +3395,18 @@ def _self_test_body() -> int:
     # refuses — so the case still proves the `## ` line ended the first block.
     case("a new `## ` section closes the block",
          lambda: "`## Notes`" in _shape_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                                           "| 5 | x | y |", "## Notes", "| ⭐9 | x | y |"]))
+                                           "| 5 | x | open y |", "## Notes", "| ⭐9 | x | y |"]))
     case("the block ends at a blank line",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |", "", "ordinary prose"]) == [])
+                             "| 5 | x | open y |", "", "ordinary prose"]) == [])
     # ⭐ r2 finding M3 (Codex). Healthy Markdown written directly under a table, with no blank line
     # between, is not a lost backlog row.
     case("a sub-heading straight after the table ends it, and is not reported",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |", "### Notes", "ordinary prose"]) == [])
+                             "| 5 | x | open y |", "### Notes", "ordinary prose"]) == [])
     case("an HTML comment straight after the table ends it, and is not reported",
          lambda: _unread_of(["## Items", "| # | Item | Status |", "|---|---|---|",
-                             "| 5 | x | y |", "<!-- note -->"]) == [])
+                             "| 5 | x | open y |", "<!-- note -->"]) == [])
     # ⭐ THE CONTROL. If this fires on well-formed input the ⚠ becomes noise, and a detector people
     # learn to skip is the failure mode backlog #92 is filed about.
     case("well-formed tables report nothing unread",
@@ -3327,7 +3429,7 @@ def _self_test_body() -> int:
     def _built(unread: list[str]) -> str:
         if tuple(unread) not in _built_cache:
             _built_cache[tuple(unread)] = build(
-                [dict(r, hist=None) for r in parse(BACKLOG.read_text().splitlines())],
+                [dict(r, hist=None) for r in _real_parse()],
                 "sha", "2026-01-01 00:00", "stamp", unread=list(unread))
         return _built_cache[tuple(unread)]
 
@@ -3345,7 +3447,7 @@ def _self_test_body() -> int:
     # whole build down with a KeyError before any warning could print. Reproduced on master.
     def _without_dep_row() -> list[dict]:
         gone = next(iter(DEPENDS))
-        return [dict(r, hist=None) for r in parse(BACKLOG.read_text().splitlines())
+        return [dict(r, hist=None) for r in _real_parse()
                 if r["num"] != gone]
 
     case("the dependency map survives a number DEPENDS names but the file does not carry",
@@ -3357,7 +3459,7 @@ def _self_test_body() -> int:
 
     # ── r3 H-1 / H-3 (Claude) and M3 (Codex): ONE drift list, both channels, both note families ──
     def _rows_missing(num: int) -> list[dict]:
-        return [dict(r, hist=None) for r in parse(BACKLOG.read_text().splitlines())
+        return [dict(r, hist=None) for r in _real_parse()
                 if r["num"] != num]
 
     _dep = next(iter(DEPENDS))
@@ -3370,7 +3472,7 @@ def _self_test_body() -> int:
                      for n in drift_notes_for([dict(num=1, sev="done", closed=False, title="t",
                                                     body="b", section="Items", was="", touches="",
                                                     size="S", bundle="A", status="pending",
-                                                    warned=False, hist=None)], [])))
+                                                    warned=False, hist=None, pending=True)], [])))
     case("the GROUPS family reaches the drift channel at all",
          lambda: any("no longer open" in n for n in drift_notes_for(_drifted_rows([]), [])))
     case("a GROUPS note is qualified while something is unread",
@@ -3412,7 +3514,7 @@ def _self_test_body() -> int:
 
     def _drifted_rows(_unread: list[str]) -> list[dict]:
         return [dict(r, hist=None, closed=True) if r["num"] == _gnum else dict(r, hist=None)
-                for r in parse(BACKLOG.read_text().splitlines())]
+                for r in _real_parse()]
 
     # Memoised like `_built` (backlog #231): seven calls over two distinct inputs, each a full page.
     _drifted_cache: dict[tuple, str] = {}
@@ -3542,7 +3644,7 @@ def _self_test_body() -> int:
     # ⚠ Annotated: `dict(r, hist=None)`'s only typed keyword is `None`, so a checker infers
     # `dict[str, None]` and then calls every `r["num"]` a `None`. The annotation says what the row
     # actually is rather than what one keyword happens to look like.
-    _REAL_ROWS: list[dict] = [dict(r, hist=None) for r in parse(BACKLOG.read_text().splitlines())]
+    _REAL_ROWS: list[dict] = [dict(r, hist=None) for r in _real_parse()]
 
     # ⛔ FOUR CASES RETIRED WITH THEIR SUBJECT, 2026-09-11 — the ONE sanctioned kind of coverage
     # fall, recorded here with the count and the reason rather than left as a silent drop.
@@ -3695,7 +3797,7 @@ def _self_test_body() -> int:
                  + [status_closed("✅ FIXED 2026-02-01 — 🟢 FILED 2026-01-01", "none")]
          == [False] * 6 + [True])
     case("r1 C2: the parser reads a PARTLY-DONE row (no Item marker, a finished half's ✅) as OPEN",
-         lambda: [r["closed"] for r in parse(["## Items", "", "| # | Item | Status |", "|---|---|---|",
+         lambda: [r["closed"] for r in _legacy_parse(["## Items", "", "| # | Item | Status |", "|---|---|---|",
                                                "| 900 | **Partly done** — x | 🟡 **PARTLY DONE** — (1) ✅ PR #509; (2) open |",
                                                "| 901 | **Done** — x | ✅ merged PR #510 |"], [])] == [False, True])
     case("severity comes from the leading marker", lambda: by[1]["sev"] == "high")
@@ -3815,7 +3917,7 @@ def _self_test_body() -> int:
          == {"tooling": (1, 2), "comprehensibility": (1, 1)})
 
     # ⟳ 2026-09-09. These pin a refusal that USED TO BE A `KeyError` — see `contradiction_errors`.
-    _row = lambda n, sev, closed: dict(num=n, sev=sev, closed=closed)
+    _row = lambda n, sev, closed: dict(num=n, sev=sev, closed=closed, pending=True)   # backlog #471: pending rows only
     case("a ✅ marker with no ✅ in Status REFUSES, naming the rows",
          lambda: "81" in " ".join(contradiction_errors([_row(81, "done", False)])))
     case("...and a consistent set does not",
@@ -3863,7 +3965,7 @@ def _self_test_body() -> int:
     # ⭐ measures the SHIPPED graph, not a fixture — same posture as the GROUPS coverage case
     case("DEPENDS is coherent against the REAL backlog", lambda: depends_errors(
         DEPENDS, ROOTS,
-        {r["num"] for r in parse(BACKLOG.read_text().splitlines()) if not r["closed"]}) == [])
+        {r["num"] for r in _real_parse() if not r["closed"]}) == [])
     case("every relation used by DEPENDS is defined",
          lambda: all(rel in RELATIONS for rel, _, _ in DEPENDS.values()))
 
@@ -3899,7 +4001,7 @@ def _self_test_body() -> int:
     # page". It did: the global map and the per-group panel each carried the root's full statement.
     # Duplication is invisible to the author — you write the second copy on purpose — so it needs a
     # count, not a convention.
-    _page = build([dict(r, hist=None) for r in parse(BACKLOG.read_text().splitlines())],
+    _page = build([dict(r, hist=None) for r in _real_parse()],
                   "sha", "2026-01-01 00:00", "stamp")
     for _rk, _root in ROOTS.items():
         case(f"the full statement of root {_rk!r} appears exactly once",
@@ -3919,7 +4021,7 @@ def _self_test_body() -> int:
     # SURVIVING group — #17, which is group 1's first member — and asks whether it still reaches
     # the page, with its summary intact.
     _short = [(g[0], g[1], g[2], [n for n in g[3] if n != 17]) for g in GROUPS]
-    _rows17 = [dict(r, hist=None) for r in parse(BACKLOG.read_text().splitlines())]
+    _rows17 = [dict(r, hist=None) for r in _real_parse()]
     _saved, globals()["GROUPS"] = GROUPS, _short
     try:
         _ungrouped_page = build(_rows17, "sha", "2026-01-01 00:00", "stamp")
@@ -3937,7 +4039,7 @@ def _self_test_body() -> int:
     # ALWAYS — including when every open item is grouped, which is the state the index exists to
     # stay out of. The real GROUPS covers less than every open item, so this drives a fixture
     # where one group claims them all.
-    _allrows = [dict(r, hist=None) for r in parse(BACKLOG.read_text().splitlines())]
+    _allrows = [dict(r, hist=None) for r in _real_parse()]
     _every = [("all of it", "one group claims every open item", "x",
                [r["num"] for r in _allrows if not r["closed"]])]
     _saved2, globals()["GROUPS"] = GROUPS, _every
@@ -4023,7 +4125,7 @@ def _self_test_body() -> int:
          lambda: 'id="order"' in _page and _page.count('href="#order"') >= 1)
 
     # ── the mermaid export ──────────────────────────────────────────────────────────────────────
-    _rows = {r["num"]: r for r in parse(BACKLOG.read_text().splitlines())}
+    _rows = {r["num"]: r for r in _real_parse()}
     _mmd = dependency_mermaid(_rows)
     case("mermaid export declares a flowchart", lambda: _mmd.startswith("flowchart LR"))
     case("mermaid has one edge per dependency",
@@ -4067,7 +4169,7 @@ def _self_test_body() -> int:
 
     # ⭐ The one case that measures the SHIPPED grouping rather than a fixture. If an item is filed
     # or closed and GROUPS is not updated, this fails here — before anyone opens the page.
-    real = parse(BACKLOG.read_text().splitlines())
+    real = _real_parse()
     # ⭐ THE INVARIANT THAT MUST HOLD WHATEVER THE GROUPING HAS DRIFTED TO: every open item in the
     # REAL backlog reaches the page exactly once — inside a group, or in the index. Asserting that
     # GROUPS is pristine would re-create the coupling that froze the page for five days, because
@@ -4187,7 +4289,8 @@ def _self_test_body() -> int:
          lambda: unlaid_rows([{"num": 9, "body": _short}], min_chars=len(_short)) == [9])
     case("the Status cell is laid out by the same rules as the body (owner 2026-11-05, backlog #40)",
          lambda: (lambda c: c[c.index('<div class="status">'):].count('<div class="seg">') >= 2)(
-             card(dict(_kr[20], hist=None, status="OPEN — filed x. ⟳ **Decided by the user:** y"))))
+             card(dict(_kr[20], hist=None, status="open — filed x. ⟳ **Decided by the user:** y",
+                       prose="— filed x. ⟳ **Decided by the user:** y"))))   # backlog #471: the card draws `prose`
     case("⛔ every REAL row of 600+ characters lays out into two or more blocks — add a short bold "
          "label (`**Fix:**`) or an `(a) (b)` run to any row named here (owner, 2026-11-05)",
          lambda: unlaid_rows(real) == [])
@@ -4370,10 +4473,10 @@ def _self_test_body() -> int:
     # and 9) and, for 3.4, a directory of real page files; none reads `docs/explainers/`.
     _SUBJ_TEXT = ("## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
                   "|---|------|---------|------|--------|--------|\n"
-                  "| 7 | 🟠 **Seven** — a thing | a.ts | S | A | pending |\n"
-                  "| 9 | 🟢 **Nine** — another | b.ts | S | A | pending |\n")
-    _SUBJ_CLOSED = _SUBJ_TEXT.replace("| 7 | 🟠 **Seven** — a thing | a.ts | S | A | pending |",
-                                      "| 7 | ✅ **Seven** — a thing | a.ts | S | A | ✅ fixed |")
+                  "| 7 | 🟠 **Seven** — a thing | a.ts | S | A | open pending |\n"
+                  "| 9 | 🟢 **Nine** — another | b.ts | S | A | open pending |\n")
+    _SUBJ_CLOSED = _SUBJ_TEXT.replace("| 7 | 🟠 **Seven** — a thing | a.ts | S | A | open pending |",
+                                      "| 7 | ✅ **Seven** — a thing | a.ts | S | A | done ✅ fixed |")
 
     def _subj_rows(text: str = _SUBJ_TEXT) -> list[dict]:
         return [dict(r, hist=None) for r in parse(text.splitlines())]
@@ -4513,6 +4616,258 @@ def _self_test_body() -> int:
         return ([(art, _hrefs(el)) for _t, art, el in _els], [">a.html</a>" in el for *_x, el in _els],
                 ["Title X" in el for *_x, el in _els], notes) == ([("i7", ["/a.html"])], [True], [False], [])
     case("3.11: a page whose <title> says X is linked from its row by its file name, never X", _case_3_11)
+
+    # backlog #471 Task 3 (case 3.25): with no migration record (`EVERY_ROW`) every row is read by today's rule, and
+    # `state` is None; a record binding rows 1 and 3 reads row 2 strictly (an unbound row with no word is refused under
+    # the strict probe, Task 5, so row 3 is bound too). The case binds its own pins.
+    def _no_record_reads_today() -> tuple:
+        _rs = ["| 1 | 🟡 **T** | x | S | — | OPEN ✅ x |", "| 2 | 🟡 **T** | x | S | — | open ✅ landed |",
+               "| 3 | 🟡 **T** | x | S | — | BUILT |"]
+        _src = ["## Items", "", "| # | Item | Touches | Size | Bundle | Status |", "|---|---|---|---|---|---|", *_rs]
+        with _BS.bound_pending(_BS.EVERY_ROW):
+            every = [(r["closed"], r["state"]) for r in parse(_src)]
+        with _BS.bound_pending({1: _BS.row_pin(_rs[0]), 3: _BS.row_pin(_rs[2])}):
+            some = [(r["closed"], r["state"]) for r in parse(_src)]
+        today = [status_closed(s, "med") for s in ("OPEN ✅ x", "open ✅ landed", "BUILT")]
+        return every, some, today
+    case("with no migration record every row is read by today's rule",
+         lambda: _no_record_reads_today() == ([(True, None), (True, None), (False, None)],
+                                              [(True, None), (False, "open"), (False, None)], [True, True, False]))
+
+    # ── backlog #471 Task 5: the page reads the status facet. Each case binds its own pending set (none, or its pins).
+    _hdr5 = ["## Items", "", "| # | Item | Touches | Size | Bundle | Status |", "|---|---|---|---|---|---|"]
+
+    def _r5(n, item, status):
+        return f"| {n} | {item} | x | S | (t) | {status} |"
+
+    def _parse5(rows5, pins=None):
+        with _BS.bound_pending(pins or {}):
+            return [dict(r, hist=None) for r in parse(_hdr5 + rows5)]
+
+    def _card_states(page_):
+        return [(int(n), st) for st, n in re.findall(r'<article class="item"[^>]*data-state="([^"]*)"[^>]*id="i(\d+)"',
+                                                      page_)]
+
+    def _case_5_1() -> tuple:
+        rows5 = _parse5([_r5(1, "🟡 **A**", "open — first look"), _r5(2, "🟡 **B**", "parked — later on"),
+                         _r5(3, "🟡 **C**", "needs-you — pick one"), _r5(4, "🟡 **D**", "done — merged it")])
+        cards = [card(r) for r in rows5]
+        return ([re.search(r'data-state="([^"]*)"', c).group(1) for c in cards],
+                [r["prose"] in c and f"{r['state']} {r['prose']}" not in c for r, c in zip(rows5, cards)])
+    case("a card's state is the row's status word",
+         lambda: _case_5_1() == (["open", "parked", "needs-you", "done"], [True] * 4))
+
+    # Case 5.2 (the plan's harness, with the real `build` output in place of a model page). BOUND: `stateShown` is
+    # executed under `node`; its one call site inside `apply` is asserted as TEXT, not executed — a call written any
+    # other way, swapped arguments included, is a false red, never a false green. The explain suite's browser cases,
+    # not this one, see the page run.
+    def _case_5_2() -> list:
+        import json as _json, shutil as _shutil
+        html_ = build(_parse5([_r5(1, "🟡 **A**", "open")]), "sha", "2026-01-01 00:00", "stamp")
+        values = ("open", "parked", "needs-you", "done", "undecided-open", "undecided-closed")   # independent literal
+        filters = ("open", "closed", "all")
+        literal = {(f, st): (f == "all") or (f == "open") != (st in ("done", "undecided-closed"))
+                   for f in filters for st in values}
+        if _shutil.which("node") is None:
+            return ["CANNOT RUN: node"]
+        pairs = re.findall(r"/\*stateShown:begin\*/(.*?)/\*stateShown:end\*/", html_, re.S)
+        if len(pairs) != 1:
+            return [f"{len(pairs)} marker pairs, want 1"]
+        driver = pairs[0] + "\nconsole.log(JSON.stringify(%s.map(function(p){ return stateShown(p[0], p[1]); })));" % (
+            _json.dumps([[f, st] for f in filters for st in values]))
+        run = subprocess.run(["node", "-e", driver], capture_output=True, text=True)
+        if run.returncode != 0:
+            return [f"node failed: {run.stderr.strip()[:200]}"]
+        js = _json.loads(run.stdout)
+        want = [literal[(f, st)] for f in filters for st in values]
+        errs = []
+        if js != want:
+            errs.append("node differs from the literal")
+        if [state_shown(f, st) for f in filters for st in values] != want:
+            errs.append("state_shown differs from the literal")
+        # check-fixture-variation: two literal states at one call site, so the guard sees `state` varied by name.
+        if (state_shown("closed", "undecided-closed"), state_shown("closed", "parked")) != (True, False):
+            errs.append("state_shown misreads a literal state")
+        if html_.split("/*stateShown:end*/", 1)[1].count("stateShown(f.state, st)") != 1:
+            errs.append("call site not exactly once")
+        if "st === f.state" in html_:
+            errs.append("old expression present")
+        return errs
+    case("the open filter shows open, parked and needs-you", lambda: _case_5_2() == [])
+
+    # status-s2 r1 (Claude L4): the closed set is read from `_BS.CLOSED` at CALL time (Decision 1), never bound at
+    # import — both the Python filter and the page's copy follow a rebinding.
+    def _case_5_2b() -> tuple:
+        saved = _BS.CLOSED
+        _BS.CLOSED = frozenset({"done", "parked"})
+        try:
+            html_ = build(_parse5([_r5(1, "🟡 **A**", "open")]), "sha", "2026-01-01 00:00", "stamp")
+            js = re.search(r"/\*stateShown:begin\*/(.*?)/\*stateShown:end\*/", html_, re.S).group(1)
+            return state_shown("closed", "parked"), state_shown("open", "parked"), '"parked"' in js
+        finally:
+            _BS.CLOSED = saved
+    case("the state filter reads the closed set at call time", lambda: _case_5_2b() == (True, False, True))
+
+    def _counts5(page_) -> tuple:
+        fn = dict(re.findall(r'data-v="(open|closed|all)" aria-pressed="[a-z]+">\w+ <span class="fn">(\d+)</span>', page_))
+        bys = re.search(r'<span id="bystatus">([^<]*)</span>', page_)
+        return ({k: int(v) for k, v in fn.items()}, bys.group(1) if bys else None)
+
+    def _case_5_3() -> tuple:
+        first = _parse5([_r5(1, "🔴 **A**", "open"), _r5(2, "🔴 **B**", "open — x"), _r5(3, "🔴 **C**", "parked"),
+                         _r5(4, "🔴 **D**", "needs-you — pick"), _r5(5, "🔴 **E**", "done"), _r5(6, "🔴 **F**", "done"),
+                         _r5(7, "🔴 **G**", "done")])
+        pend = _r5(9, "🟢 **P**", "✅ merged PR #1")
+        second = _parse5([_r5(1, "🟢 **A**", "open"), _r5(3, "🟢 **C**", "parked"), _r5(4, "🟢 **D**", "parked"),
+                          _r5(5, "🟢 **E**", "done"), pend], pins={9: _BS.row_pin(pend)})
+        p1 = build(first, "sha", "2026-01-01 00:00", "stamp")
+        p2 = build(second, "sha", "2026-01-01 00:00", "stamp")
+        closed_list = [n for n, st in _card_states(p2) if state_shown("closed", st)]
+        open_list = [n for n, st in _card_states(p2) if state_shown("open", st)]
+        return _counts5(p1), _counts5(p2), closed_list, open_list
+    case("the counts on the page are counted from the status word",
+         lambda: _case_5_3() == (({"open": 4, "closed": 3, "all": 7}, "open 2, parked 1, needs-you 1, done 3; undecided 0"),
+                                 ({"open": 3, "closed": 2, "all": 5}, "open 1, parked 2, needs-you 0, done 1; undecided 1"),
+                                 [5, 9], [1, 3, 4]))
+
+    def _case_5_4() -> tuple:
+        r = _parse5([_r5(1, "🟡 **T**", "done — merged it")])[0]
+        return r["closed"], r["sev"], re.search(r'data-state="([^"]*)"', card(r)).group(1)
+    case("the item cell no longer carries a state", lambda: _case_5_4() == (True, "med", "done"))
+
+    def _case_5_14() -> tuple:
+        pc, po = _r5(1, "🟡 **A**", "✅ merged PR #1"), _r5(2, "🟡 **B**", "OPEN — still")
+        rows5 = _parse5([pc, po, _r5(3, "🟡 **C**", "open")], pins={1: _BS.row_pin(pc), 2: _BS.row_pin(po)})
+        cards = [card(r) for r in rows5]
+        return ([re.search(r'data-state="([^"]*)"', c).group(1) for c in cards],
+                ['class="undecided"' in c for c in cards])
+    case("a pending row's card shows today's reading and says it is undecided",
+         lambda: _case_5_14() == (["undecided-closed", "undecided-open", "open"], [True, True, False]))
+
+    # ── backlog #471 Task 6: the parser reads one of four words and refuses anything else outside the pending set.
+    # Each case binds its own pending set (`_parse5` binds none unless given pins); the four values below are an
+    # independent literal, never `_BS.STATUSES` (a case over a set loops an independent copy).
+    _four6 = ("open", "parked", "needs-you", "done")
+
+    def _refusal6(rows6, pins=None):
+        """The `ShapeError` message parsing `rows6` raises ('' when it parses). Any other exception propagates."""
+        try:
+            _parse5(rows6, pins)
+        except ShapeError as exc:
+            return str(exc)
+        return ""
+
+    def _names6(msg, num, token):
+        return (f"backlog #{num}" in msg and token in msg and all(v in msg for v in _four6))
+
+    def _case_6_1() -> list:
+        rows6 = _parse5([_r5(i + 1, "🟡 **T**", f"{v} — then prose") for i, v in enumerate(_four6)])
+        return [(r["state"], r["closed"], r["prose"]) for r in rows6]
+    case("each of the four values is read as the row's state",
+         lambda: _case_6_1() == [("open", False, "— then prose"), ("parked", False, "— then prose"),
+                                 ("needs-you", False, "— then prose"), ("done", True, "— then prose")])
+
+    case("a status word outside the four is refused, naming the row",
+         lambda: [_names6(_refusal6([_r5(n, "🟡 **T**", "blocked — waiting")]), n, "blocked") for n in (4, 7)]
+         == [True, True])
+
+    _near6 = ("Open", "**done**", "done.", "needs you", "needs-you:", "closed")
+    case("a near miss is refused, not repaired",
+         lambda: [_names6(_refusal6([_r5(5, "🟡 **T**", f"{t} x")]), 5, t.split()[0]) for t in _near6]
+         == [True] * len(_near6))
+
+    case("a missing status word is refused",
+         lambda: [_names6(_refusal6([_r5(6, "🟡 **T**", s)]), 6, want) for s, want in (("", "nothing"), ("✅", "✅"))]
+         == [True, True])
+
+    case("the prose after the value does not change the state",
+         lambda: [(r["state"], r["closed"]) for r in _parse5([_r5(1, "🟡 **T**", "open ✅ merged in PR 12"),
+                                                              _r5(2, "🟡 **T**", "done — ⏳ still open upstream")])]
+         == [("open", False), ("done", True)])
+
+    _found6 = ["## Found during testing (x)", "", "| # | Item | Status |", "|---|---|---|"]
+
+    def _case_6_6() -> tuple:
+        with _BS.bound_pending({}):
+            got = [(r["state"], r["closed"]) for r in parse(_found6 + ["| 9 | 🟡 **D** — a bug | parked x |"])]
+            try:
+                parse(_found6 + ["| 9 | 🟡 **D** — a bug | PARKED x |"])
+                bad = ""
+            except ShapeError as exc:
+                bad = str(exc)
+        return got, _names6(bad, 9, "PARKED")
+    case("the three-column table is held to the same rule", lambda: _case_6_6() == ([("parked", False)], True))
+
+    case("parked and needs-you are not closed",
+         lambda: [r["closed"] for r in _parse5([_r5(1, "🟡 **T**", "parked x"), _r5(2, "🟡 **T**", "needs-you x")])]
+         == [False, False])
+
+    def _case_6_8() -> tuple:
+        saved = _BS.STATUSES
+        try:
+            _BS.STATUSES = ("open", "parked", "needs-you", "done", "zz-test")
+            first = [r["state"] for r in _parse5([_r5(1, "🟡 **T**", "zz-test x")])]
+            second = _refusal6([_r5(2, "🟡 **T**", "blocked x")])
+        finally:
+            _BS.STATUSES = saved
+        return first, "zz-test" in second and "backlog #2" in second
+    case("the refusal follows the one vocabulary", lambda: _case_6_8() == (["zz-test"], True))
+
+    def _kind6(src) -> str:
+        try:
+            with _BS.bound_pending({}):
+                parse(src)
+        except ShapeError:
+            return "ShapeError"
+        return "parsed"
+
+    case("a fifth facet is refused three ways",
+         lambda: [_kind6(src) for src in (
+             ["## Items", "", "| # | Item | Touches | Size | Bundle | Status | Owner |",
+              "|---|---|---|---|---|---|---|", "| 1 | 🟡 **T** | x | S | (t) | open | me |"],
+             _hdr5 + [_r5(1, "🟡 **T** — y ⟦x: z⟧", "open")],
+             _hdr5 + [_r5(1, "🟡 **T**", "blocked x")])] == ["ShapeError"] * 3)
+
+    def _case_6_10() -> list:
+        out = []
+        for status in ("OPEN ✅ x", "open ✅ x"):
+            row = _r5(1, "🟡 **T**", status)
+            r = _parse5([row], pins={1: _BS.row_pin(row)})[0]
+            out.append((r["closed"], r["state"]))
+            try:
+                r = _parse5([row])[0]
+                out.append((r["state"], r["closed"]))
+            except ShapeError:
+                out.append("refused")
+        return out
+    case("a pending row is read by today's rule whatever its first token",
+         lambda: _case_6_10() == [(True, None), "refused", (True, None), ("open", False)])
+
+    def _case_6_11() -> tuple:
+        import json as _json
+        long_l = _r5(13, "🟡 **Y** — " + "a long fixture line " * 8, "OPEN ✅ y")
+        other = _r5(13, "🟡 **X**", "open ✅ x")
+        reads = []
+        saved = _BS.PENDING
+        try:
+            for pins in ({13: _BS.row_pin(long_l)}, {}):
+                _BS.PENDING = pins                       # rebound between two calls on the same text
+                try:
+                    reads.append([(r["state"], r["closed"]) for r in parse(_hdr5 + [long_l])])
+                except ShapeError:
+                    reads.append("refused")
+        finally:
+            _BS.PENDING = saved
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td) / "record.json"
+            p.write_text(_json.dumps({"pending": {"13": _BS.row_pin(long_l)}}), encoding="utf-8")
+            rec = _BS.load_record(p)
+            with _BS.bound_pending(rec["pending"]):
+                pinned = [(r["closed"], r["state"]) for r in parse(_hdr5 + [long_l])]
+                fixture = [(r["state"], r["closed"]) for r in parse(_hdr5 + [other])]
+        return reads[0] != reads[1], pinned, fixture
+    case("the pending set is read at each call, and a fixture row is not a pending row by its number",
+         lambda: _case_6_11() == (True, [(True, None)], [("open", False)]))
 
     failed = 0
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s

@@ -867,8 +867,8 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "{layout_body(md(r['status']))}",
-        "{md(r['status'])}"
+        "{layout_body(md(r['prose']))}",
+        "{md(r['prose'])}"
       ]
     ],
     "expect": "the Status cell is laid out by the same rules as the body (owner 2026-11-05, backlog #40)"
@@ -977,8 +977,8 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "closed=status_closed(status, sev)",
-        "closed=(\"✅\" in status)"
+        "state, prose, closed = None, status, status_closed(status, sev)",
+        "state, prose, closed = None, status, (\"✅\" in status)"
       ]
     ],
     "expect": "r1 C2: the parser reads a PARTLY-DONE row (no Item marker, a finished half's ✅) as OPEN"
@@ -1091,5 +1091,200 @@
       ]
     ],
     "expect": "3.1: with no subject page the page holds no explained element and no .explained rule"
+  },
+  {
+    "name": "backlog #471: `parse` never consults the pending set, so no row is read by today's rule",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "pending = _BS.is_pending(int(num), line)",
+        "pending = False"
+      ]
+    ],
+    "expect": "with no migration record every row is read by today's rule"
+  },
+  {
+    "name": "backlog #471 T5: a card's data-state is written from `closed`, not the status word",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    return r.get(\"state\") or (\"done\" if r[\"closed\"] else \"open\")",
+        "    return \"done\" if r[\"closed\"] else \"open\""
+      ]
+    ],
+    "expect": "a card's state is the row's status word"
+  },
+  {
+    "name": "backlog #471 T5: `state_shown` treats `parked` as closed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "(state in shown_closed())",
+        "(state in shown_closed() | {\"parked\"})"
+      ]
+    ],
+    "expect": "the open filter shows open, parked and needs-you"
+  },
+  {
+    "name": "backlog #471 T5: the page's stateShown is built from a literal list, not shown_closed()",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "% json.dumps(sorted(shown_closed())))",
+        "% json.dumps([\"done\", \"parked\", \"undecided-closed\"]))"
+      ]
+    ],
+    "expect": "the open filter shows open, parked and needs-you"
+  },
+  {
+    "name": "backlog #471 T5: the page's filter compares the state word to the filter value again",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "var okS = stateShown(f.state, st);",
+        "var okS = f.state === 'all' || st === f.state;"
+      ]
+    ],
+    "expect": "the open filter shows open, parked and needs-you"
+  },
+  {
+    "name": "backlog #471 T5: the page's counts read the severity, not the status word",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "if not r.get(\"pending\") and card_state(r) == v)",
+        "if not r.get(\"pending\") and r[\"sev\"] == v)"
+      ]
+    ],
+    "expect": "the counts on the page are counted from the status word"
+  },
+  {
+    "name": "backlog #471 T5: the undecided badge is drawn for a worded row too",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    if r.get(\"pending\"):\n        statechip = (",
+        "    if True:\n        statechip = ("
+      ]
+    ],
+    "expect": "a pending row's card shows today's reading and says it is undecided"
+  },
+  {
+    "name": "backlog #471 T6: the membership test accepts any word",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if tok not in _BS.STATUSES:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "a status word outside the four is refused, naming the row"
+  },
+  {
+    "name": "backlog #471 T6: the token is lower-cased before the membership test",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            tok = (status.split() or [\"\"])[0]\n",
+        "            tok = (status.split() or [\"\"])[0].lower()\n"
+      ]
+    ],
+    "expect": "a near miss is refused, not repaired"
+  },
+  {
+    "name": "backlog #471 T6: an empty Status cell defaults to open",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "[\"\"])[0]\n            if tok not in",
+        "[\"open\"])[0]\n            if tok not in"
+      ]
+    ],
+    "expect": "a missing status word is refused"
+  },
+  {
+    "name": "backlog #471 T6: closed is also true for parked",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            closed = state in _BS.CLOSED\n",
+        "            closed = state in _BS.CLOSED or state == \"parked\"\n"
+      ]
+    ],
+    "expect": "parked and needs-you are not closed"
+  },
+  {
+    "name": "backlog #471 T6: the membership test and the refusal message read a literal tuple, not _BS.STATUSES",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if tok not in _BS.STATUSES:\n",
+        "            if tok not in (\"open\", \"parked\", \"needs-you\", \"done\"):\n"
+      ],
+      [
+        "f\"{', '.join(_BS.STATUSES)}, and the row is not pending\")",
+        "f\"{', '.join((\"open\", \"parked\", \"needs-you\", \"done\"))}, and the row is not pending\")"
+      ]
+    ],
+    "expect": "the refusal follows the one vocabulary"
+  },
+  {
+    "name": "backlog #471 T6: the pending test removed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        pending = _BS.is_pending(int(num), line)\n",
+        "        pending = False\n"
+      ]
+    ],
+    "expect": "a pending row is read by today's rule whatever its first token"
+  },
+  {
+    "name": "backlog #471 T6: the pending test moved after the word test",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        if pending:\n            state, prose, closed = None, status, status_closed(status, sev)\n",
+        "        if pending and (status.split() or [\"\"])[0] not in _BS.STATUSES:\n            state, prose, closed = None, status, status_closed(status, sev)\n"
+      ]
+    ],
+    "expect": "a pending row is read by today's rule whatever its first token"
+  },
+  {
+    "name": "backlog #471 T6: PENDING captured at import",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:",
+        "def parse(lines: Sequence[str], unread: list[str] | None = None, _pend=_BS.PENDING) -> list[dict]:"
+      ],
+      [
+        "        pending = _BS.is_pending(int(num), line)\n",
+        "        pending = _pend is _BS.EVERY_ROW or _pend.get(int(num)) == _BS.row_pin(line)\n"
+      ]
+    ],
+    "expect": "the pending set is read at each call, and a fixture row is not a pending row by its number"
+  },
+  {
+    "name": "backlog #471 T6: is_pending tests the number only, not the pin",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        pending = _BS.is_pending(int(num), line)\n        if pending:\n",
+        "        pending = _BS.PENDING is _BS.EVERY_ROW or int(num) in _BS.PENDING\n        if pending:\n"
+      ]
+    ],
+    "expect": "the pending set is read at each call, and a fixture row is not a pending row by its number"
+  },
+  {
+    "name": "status-s2 r1 (Claude L4): the page's closed set is a literal bound once, not `_BS.CLOSED` read at call time",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    return _BS.CLOSED | {\"undecided-closed\"}",
+        "    return frozenset({\"done\", \"undecided-closed\"})"
+      ]
+    ],
+    "expect": "the state filter reads the closed set at call time"
   }
 ]

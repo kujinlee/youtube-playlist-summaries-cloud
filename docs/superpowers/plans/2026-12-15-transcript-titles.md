@@ -147,6 +147,9 @@ Each is settled by the row or is mechanical. The reviewers are asked to attack 2
    threads could still touch. All of it is DELETED. Now:
    - **A pass is ONE child process,** `transcript_browser.py --title-pass`, started by `start_pass` in a NEW
      process group that it leads. It refuses to run otherwise (case 4.19).
+     ⟳ S2 review r1–r2: it also refuses without the one-use token `start_pass` writes beside the cache and sends on
+     stdin (cases 4.23–4.25). BOUND: the token stops an ACCIDENTAL hand-run, not a deliberate same-user forger, who
+     could equally run the model binary directly (S2 r2 Codex H2, declined).
    - **The parent reads the child's one-line JSON report for at most `TITLE_PASS_LIMIT` = `TITLE_DEADLINE +
      TITLE_CALL_TIMEOUT + KILL_DRAIN` = 140 s** (`read_pass`: `select` + `os.read` until EOF or the limit, and at
      most `REPORT_MAX` = 1 MiB — past it the read stops and the pass is broken, case P14; r4 M1). ⟳ r4 (H1): at EOF

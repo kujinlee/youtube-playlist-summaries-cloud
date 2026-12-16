@@ -580,17 +580,22 @@ TARGETS: list = [
         "explainer-serve,ask-answerer,fixture-git,page-chrome,page-markup,brief-compose")),
         closure_rule("explainer-serve: 6 components, 3.25 h next-project")),
     Target("closure-generator", functools.partial(closure_target, "gen-features-page", "--expect", _expect(
-        "gen-features-page,ask-answerer,brief-compose,check-anchors,check-docs,check-features,check-page-links,"
-        "fixture-git,gen-backlog-page,page-chrome,page-markup")),
+        "gen-features-page,agent-watchdog,ask-answerer,backlog-status,brief-compose,check-anchors,"
+        "check-dashboard-entry,check-docs,check-features,check-goal-status,check-page-links,fixture-git,"
+        "gen-backlog-page,gen-work-lines,goal-tree,page-chrome,page-markup,session-state,suite-stop")),
         # ⟳ 2026-12-09 backlog #886: gen-features-page.py imports ask_answerer.py (the regenerated mark), 9 -> 10.
         # ⟳ 2026-12-13 backlog #475 S2: gen-backlog-page's case 3.7 loads check-page-links.py, 10 -> 11.
-        closure_rule("gen-features-page: 11 components, 7.5 h next-project", forbid="hook-regen-features-page")),
+        # ⟳ 2026-12-15 backlog #471 S2 Task 3: gen-backlog-page imports backlog_status.py (the pending set), and
+        # backlog_status.py reaches goal-tree.py (S1's `needs_owner` edge), so goal-tree's own closure arrives with
+        # it: + backlog-status, goal-tree, agent-watchdog, check-dashboard-entry, check-goal-status, gen-work-lines,
+        # session-state, suite-stop — 11 -> 19 (MEASURED; the plan expected 12).
+        closure_rule("gen-features-page: 19 components, 12.75 h next-project", forbid="hook-regen-features-page")),
     # ⟳ Comprehensibility suite Task 8: brief-compose reads the page-type declaration through page_markup.
     Target("closure-brief-compose", functools.partial(closure_target, "brief-compose", "--expect", _expect(
         "brief-compose,page-chrome,page-markup,fixture-git")),
         closure_rule("brief-compose: 4 components, 1.75 h next-project")),
     Target("closure-runner", functools.partial(closure_target, "regen-pages", "--expect", _expect(
-        "agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,check-features,"
+        "agent-watchdog,ask-answerer,backlog-status,brief-compose,check-anchors,check-dashboard-entry,check-docs,check-features,"
         "check-goal-status,check-page-links,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,gen-goals-page,"
         "gen-work-lines,goal-tree,hook-regen-backlog-page,page-chrome,page-markup,regen-pages,session-state,"
         "suite-stop")),
@@ -599,7 +604,8 @@ TARGETS: list = [
         # The reader sees only `regen-backlog-page.sh` of the four (a bound of its edge reading), so the other three
         # hooks are a dependency this list does not name.
         # ⟳ 2026-12-13 backlog #475 S2: gen-backlog-page's case 3.7 loads check-page-links.py, 21 -> 22.
-        closure_rule("regen-pages: 22 components, 15.5 h next-project")),
+        # ⟳ 2026-12-15 backlog #471 S2: gen-backlog-page imports backlog_status.py (the pending set), 22 -> 23.
+        closure_rule("regen-pages: 23 components, 15.75 h next-project")),
     Target("get-root", fetch_get_root, get_root_rule),
     Target("refresh-no-registration", functools.partial(fetch_refresh, name="no-reg", body={"page": "goals"}),
            no_registration_rule),
@@ -1708,12 +1714,14 @@ def _self_test_body() -> int:
          "the contract executes scripts/bootstrap-explainers.sh")
     by_id = {t.id: t for t in TARGETS}
     case("closure-runner expects Task 3 Step 3's literal 20 minus hook-regen-features-page, plus suite-stop (backlog #862) "
-         "and hook-regen-backlog-page (backlog #493), plus check-page-links (backlog #475 S2: gen-backlog-page case 3.7)",
+         "and hook-regen-backlog-page (backlog #493), plus check-page-links (backlog #475 S2: gen-backlog-page case 3.7), "
+         "plus backlog-status (backlog #471 S2: gen-backlog-page imports it)",
          lambda: by_id["closure-runner"].fetch.args[2].split(","),
          sorted(set("agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,"
                     "check-features,check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,"
                     "gen-goals-page,gen-work-lines,goal-tree,hook-regen-features-page,page-chrome,page-markup,"
-                    "regen-pages,session-state".split(",")) - {"hook-regen-features-page"} | {"suite-stop", "hook-regen-backlog-page", "check-page-links"}))
+                    "regen-pages,session-state".split(",")) - {"hook-regen-features-page"} | {"suite-stop", "hook-regen-backlog-page", "check-page-links",
+                                                                         "backlog-status"}))
 
     # --- the fetches, over a fixture source tree with the stand-in server ----------------------------------------
     work = Path(tempfile.mkdtemp(prefix="explain-wave1-")).resolve()

@@ -763,10 +763,11 @@ def _cases(shelf: str) -> int:
     OPEN, CLOSED = {1: "alpha", 2: "alpha", 4: "beta", 5: "beta", 6: "beta", 7: "beta", 8: "beta"}, {3: "alpha", 9: "gamma"}
 
     def backlog(opened: dict, closed: dict) -> str:
+        # ⟳ backlog #471 Task 5: a closed row leads with its status word `done`, as a migrated row does.
         return ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
                 "|---|------|---------|------|--------|--------|\n"
                 + "".join(f"| {n} | 🟡 **r{n}** | x | S | ({area}) | {status} |\n"
-                          for rows, status in ((opened, "open"), (closed, "✅ done")) for n, area in rows.items()))
+                          for rows, status in ((opened, "open"), (closed, "done ✅")) for n, area in rows.items()))
 
     X = "docs/explainers/"
     REG = "scripts/explainer-pages.json"

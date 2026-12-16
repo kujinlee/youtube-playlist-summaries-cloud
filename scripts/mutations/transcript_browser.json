@@ -4,8 +4,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "            title = html.escape(s[\"text\"].strip().replace(\"\\n\", \" \")[:160])",
-        "            title = s[\"text\"].strip().replace(\"\\n\", \" \")[:160]"
+        "return html.escape(head), mark, \"\", False",
+        "return head, mark, \"\", False"
       ]
     ],
     "expect": [
@@ -122,8 +122,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "        info = build(days)\n        STATE[\"error\"] = None",
-        "        info = build(days)"
+        "        info = build(days, report=report)\n        STATE[\"error\"] = None",
+        "        info = build(days, report=report)"
       ]
     ],
     "expect": [
@@ -672,8 +672,8 @@
         "            p = subprocess.Popen(title_argv(binary, model) + [prompt], stdin=subprocess.PIPE, stdout=subprocess.PIPE,"
       ],
       [
-        "            out, _ = p.communicate(prompt, timeout=timeout)",
-        "            out, _ = p.communicate(\"\", timeout=timeout)"
+        "            out = _read_call(p, prompt.encode(\"utf-8\", errors=\"replace\"), timeout)",
+        "            out = _read_call(p, b\"\", timeout)"
       ]
     ],
     "expect": [
@@ -711,8 +711,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
-        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd, start_new_session=True)"
+        "                                 stderr=subprocess.DEVNULL, cwd=cwd)",
+        "                                 stderr=subprocess.DEVNULL, cwd=cwd, start_new_session=True)"
       ]
     ],
     "expect": [
@@ -933,12 +933,12 @@
     ]
   },
   {
-    "name": "the title prompt is encoded strictly, so a lone surrogate raises inside communicate (Claude M1) (backlog #967, S1 r1)",
+    "name": "the title prompt is encoded strictly, so a lone surrogate raises before the call's read (Claude M1) (backlog #967, S1 r1; re-bound S2 r1)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
-        "encoding=\"utf-8\", cwd=cwd)"
+        "prompt.encode(\"utf-8\", errors=\"replace\")",
+        "prompt.encode(\"utf-8\")"
       ]
     ],
     "expect": [
@@ -955,11 +955,11 @@
       ]
     ],
     "expect": [
-      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+      "2.9 call: ANY exception out of the call's read kills and reaps the child, then is raised as it was"
     ]
   },
   {
-    "name": "a non-timeout exception from communicate is reported as no answer instead of raised (Claude M1) (backlog #967, S1 r1)",
+    "name": "a non-timeout exception from the call's read is reported as no answer instead of raised (Claude M1) (backlog #967, S1 r1)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
@@ -968,7 +968,7 @@
       ]
     ],
     "expect": [
-      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+      "2.9 call: ANY exception out of the call's read kills and reaps the child, then is raised as it was"
     ]
   },
   {
@@ -1021,6 +1021,880 @@
     ],
     "expect": [
       "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
+    ]
+  },
+  {
+    "name": "the pass's final save is skipped (the `finally` does nothing) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    finally:\n        save_titles(path, cache, secs, at)\n",
+        "    finally:\n        pass\n"
+      ]
+    ],
+    "expect": [
+      "P1 pass child: one pass titles 12 sections, starts 12 fakes and SAVES the 12"
+    ]
+  },
+  {
+    "name": "a failed final save is swallowed, so the pass reports success (r3 L5) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    finally:\n        save_titles(path, cache, secs, at)\n    print(json.dumps({\"new\"",
+        "    finally:\n        try:\n            save_titles(path, cache, secs, at)\n        except Exception:\n            pass\n    print(json.dumps({\"new\""
+      ]
+    ],
+    "expect": [
+      "P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed"
+    ]
+  },
+  {
+    "name": "a broken pass reads as an empty report (`read_pass` drops `{\"broken\": rc}`) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        return {\"broken\": p.returncode}\n    if not report_ok(rep):",
+        "        return {}\n    if not report_ok(rep):"
+      ]
+    ],
+    "expect": [
+      "P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed"
+    ]
+  },
+  {
+    "name": "`titles_on` is always true (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return titles_switch(path).is_file()",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "4.4 switch: titling is OFF unless the FILE titles.on is beside the cache — absent, or a directory of that name, the pass child refuses (exit 2) and starts no call, and a build still shows the cached titles and marks no section due; the file, created between two passes, starts the one due"
+    ]
+  },
+  {
+    "name": "`titles_on` asks `exists()`, so a directory of that name switches it on (r2) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "titles_switch(path).is_file()",
+        "titles_switch(path).exists()"
+      ]
+    ],
+    "expect": [
+      "4.4 switch: titling is OFF unless the FILE titles.on is beside the cache — absent, or a directory of that name, the pass child refuses (exit 2) and starts no call, and a build still shows the cached titles and marks no section due; the file, created between two passes, starts the one due"
+    ]
+  },
+  {
+    "name": "titling off still leaves due sections `pending` (`title_states`) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            s[\"sum\"] = {\"state\": \"pending\"} if on else {\"state\": \"plain\"}",
+        "            s[\"sum\"] = {\"state\": \"pending\"}"
+      ]
+    ],
+    "expect": [
+      "4.4 switch: titling is OFF unless the FILE titles.on is beside the cache — absent, or a directory of that name, the pass child refuses (exit 2) and starts no call, and a build still shows the cached titles and marks no section due; the file, created between two passes, starts the one due"
+    ]
+  },
+  {
+    "name": "the pass child does not refuse when titling is off (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not titles_on(path):\n        raise CannotRun(f\"titling is off",
+        "    if False:\n        raise CannotRun(f\"titling is off"
+      ]
+    ],
+    "expect": [
+      "4.4 switch: titling is OFF unless the FILE titles.on is beside the cache — absent, or a directory of that name, the pass child refuses (exit 2) and starts no call, and a build still shows the cached titles and marks no section due; the file, created between two passes, starts the one due"
+    ]
+  },
+  {
+    "name": "`load_titles` returns an empty note for an unreadable file (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "return {}, f\"the title cache {path.name} could not be read ({type(exc).__name__}) — every title is made again\"",
+        "return {}, \"\""
+      ]
+    ],
+    "expect": [
+      "4.5 cache: an unreadable file is SAID, the titles are made again and the file is rewritten whole; a file of another version or shape — a blank title or gist included — is said too"
+    ]
+  },
+  {
+    "name": "`load_titles` accepts an entry with a blank title or gist (r1 Codex 5, Claude M1) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "and e[\"title\"].strip() and e[\"gist\"].strip() and _last(e[\"last\"])",
+        "and _last(e[\"last\"])"
+      ]
+    ],
+    "expect": [
+      "4.5 cache: an unreadable file is SAID, the titles are made again and the file is rewritten whole; a file of another version or shape — a blank title or gist included — is said too"
+    ]
+  },
+  {
+    "name": "the prune keeps every entry (no age floor) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if last >= floor:",
+        "        if True:"
+      ]
+    ],
+    "expect": [
+      "4.6 cache: an entry whose `last` is more than MAX_DAYS + 1 days before the pass is dropped at a save; one MAX_DAYS old is kept; one long unseen that this pass still holds is kept, its `last` moved to that section's start, in UTC",
+      "P11 cache: `last` at another offset, with no offset, or not a time at all is REFUSED at load; the prune compares TIMES — of two entries whose string order is the reverse of their time order, the earlier is dropped"
+    ]
+  },
+  {
+    "name": "the prune compares STRINGS, not datetimes (r3 L3) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "last >= floor",
+        "e[\"last\"] >= _utc(floor)"
+      ]
+    ],
+    "expect": [
+      "P11 cache: `last` at another offset, with no offset, or not a time at all is REFUSED at load; the prune compares TIMES — of two entries whose string order is the reverse of their time order, the earlier is dropped"
+    ]
+  },
+  {
+    "name": "`_last` accepts a time at another offset (r3 L3) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if t.utcoffset() != dt.timedelta(0):",
+        "    if t.utcoffset() is None:"
+      ]
+    ],
+    "expect": [
+      "P11 cache: `last` at another offset, with no offset, or not a time at all is REFUSED at load; the prune compares TIMES — of two entries whose string order is the reverse of their time order, the earlier is dropped"
+    ]
+  },
+  {
+    "name": "a live key's `last` is not moved forward (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        last = max(_last(e[\"last\"]), newest[k]) if k in newest else _last(e[\"last\"])",
+        "        last = _last(e[\"last\"])"
+      ]
+    ],
+    "expect": [
+      "4.6 cache: an entry whose `last` is more than MAX_DAYS + 1 days before the pass is dropped at a save; one MAX_DAYS old is kept; one long unseen that this pass still holds is kept, its `last` moved to that section's start, in UTC"
+    ]
+  },
+  {
+    "name": "the pass takes no lock (single flight) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "P3 single flight: while a pass runs, a second on the same cache reports busy and starts NO fake"
+    ]
+  },
+  {
+    "name": "the pass child does not check it leads its own group (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if os.getpgrp() != os.getpid():",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "4.19 pass child: --title-pass started INSIDE another process's group (not by start_pass) is CANNOT RUN, rc 2, and starts no call"
+    ]
+  },
+  {
+    "name": "no save until the pass ends (`every` never saves) (r1 Claude L5) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if unsaved[0] >= TITLE_SAVE_EVERY:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "4.10 cache: a pass SAVES as it goes — the 7th call, newest first, finds the first 5 titles on disk"
+    ]
+  },
+  {
+    "name": "a build starts a pass (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    cache, note = load_titles(path)\n    on, r = titles_on(path), report or {}",
+        "    report = report or (run_pass(out, days, projects) if titles_on(path) else None)\n    cache, note = load_titles(path)\n    on, r = titles_on(path), report or {}"
+      ]
+    ],
+    "expect": [
+      "4.3 build: a build starts no call — cached titles are shown and the new section is pending",
+      "4.11 who calls: a build and a GET start NO call; a Refresh runs ONE pass, which sends the section's own text, and its answer counts the titles"
+    ]
+  },
+  {
+    "name": "a page load starts a pass (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                build(DEFAULT_DAYS)\n",
+        "                build(DEFAULT_DAYS, report=run_pass(out, DEFAULT_DAYS) if titles_on(out) else None)\n"
+      ]
+    ],
+    "expect": [
+      "4.14 who calls: a GET that must build the first page with a section DUE and no cache starts no call, and marks the section not yet titled"
+    ]
+  },
+  {
+    "name": "a Refresh while a pass runs is not refused (the `busy` 409 removed) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if report.get(\"busy\"):\n            return 409",
+        "        if False:\n            return 409"
+      ]
+    ],
+    "expect": [
+      "4.18 who calls: a Refresh while a pass runs answers 409 and builds nothing"
+    ]
+  },
+  {
+    "name": "`--title-rounds` runs only one pass (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    for i in range(rounds):",
+        "    for i in range(min(rounds, 1)):"
+      ]
+    ],
+    "expect": [
+      "4.9 rounds: one round of 2 calls titles 2 of 10 and SAVES them; up to four more rounds of 3 title the other 8 and then stop"
+    ]
+  },
+  {
+    "name": "`main`'s titling-off refusal is removed (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if a.title_rounds and not titles_on(a.out or _out()):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "4.15 who calls: --title-rounds with titling off is CANNOT RUN, rc 2, and names the switch file"
+    ]
+  },
+  {
+    "name": "`end_pass` kills the group ONCE (Phase 6: 26 of 300 single kills left a child) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if empty == 2:\n            break",
+        "        if True:\n            break"
+      ]
+    ],
+    "expect": [
+      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the child each time"
+    ]
+  },
+  {
+    "name": "`end_pass` kills nothing once the pass has exited (its grandchild lives on) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    empty = 0                # consecutive",
+        "    if p.poll() is not None:\n        return\n    empty = 0                # consecutive"
+      ]
+    ],
+    "expect": [
+      "P8 a call past its timeout fails, the fail-stop holds, and what the calls left — alive when the pass reported — is gone after its end"
+    ]
+  },
+  {
+    "name": "a pass past its limit is not said (`pass_note` drops `limit`) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if r.get(\"limit\"):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "P7 read_pass: a pass that never ends is ended at its limit, reports `limit`, leaves nothing, and the page names the 140 s limit"
+    ]
+  },
+  {
+    "name": "the child's cut-off leaves out the call timeout, so its last call ends past the parent's limit (Claude L2, Codex L1: replaces the TITLE_PASS_LIMIT mutant that died only on the text \"140 s\") (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return began + limit - timeout - KILL_DRAIN - TITLE_END_MARGIN",
+        "    return began + limit - KILL_DRAIN - TITLE_END_MARGIN"
+      ]
+    ],
+    "expect": [
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
+    ]
+  },
+  {
+    "name": "r4 (H1): `read_pass` gives no grace at EOF — a child that printed its report and closed stdout is killed before it exits (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                        _exited(p, REPORT_GRACE)\n",
+        "                        pass\n"
+      ]
+    ],
+    "expect": [
+      "P13 read_pass (r4 H1): a pass that printed its report and closed stdout is given REPORT_GRACE to EXIT — its report, or `busy`, is read as sent; one that exits 3 in the grace is broken with 3 (the grace does not reap it, r5 L2); one still alive after the grace is killed, broken"
+    ]
+  },
+  {
+    "name": "r4 (M1): `read_pass` reads with no size cap (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                if len(buf) > REPORT_MAX:",
+        "                if False:"
+      ]
+    ],
+    "expect": [
+      "P14 read_pass (r4 M1): a pass printing more than REPORT_MAX bytes is ended once the cap is passed — broken, said as too big — and leaves nothing"
+    ]
+  },
+  {
+    "name": "r4 (M1): a report over the cap is not said as too big (`big` dropped) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        return {\"broken\": p.returncode, \"big\": True}",
+        "        return {\"broken\": p.returncode}"
+      ]
+    ],
+    "expect": [
+      "P14 read_pass (r4 M1): a pass printing more than REPORT_MAX bytes is ended once the cap is passed — broken, said as too big — and leaves nothing"
+    ]
+  },
+  {
+    "name": "r4 (M2): a pass that could not be reaped is not said (`pass_note`'s `None` branch removed) (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "               else \"it did not exit when killed\" if r[\"broken\"] is None\n               else f\"its report",
+        "               else f\"its report"
+      ]
+    ],
+    "expect": [
+      "P15 read_pass (r4 M2): a pass that cannot be reaped after its kill is broken with no exit code, and the page says it did not exit"
+    ]
+  },
+  {
+    "name": "r5 (L2): `_exited` reaps the child (`WNOWAIT` dropped), so a pass that exits 3 in the grace reads as a success (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "os.WEXITED | os.WNOHANG | os.WNOWAIT",
+        "os.WEXITED | os.WNOHANG"
+      ]
+    ],
+    "expect": [
+      "P13 read_pass (r4 H1): a pass that printed its report and closed stdout is given REPORT_GRACE to EXIT — its report, or `busy`, is read as sent; one that exits 3 in the grace is broken with 3 (the grace does not reap it, r5 L2); one still alive after the grace is killed, broken"
+    ]
+  },
+  {
+    "name": "r5 (H1): `_proc_stat` splits on the FIRST `)` (`partition`), so a command name holding `) ` is misread (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "text.rpartition(\")\")",
+        "text.partition(\")\")"
+      ]
+    ],
+    "expect": [
+      "P16 _proc_stat (r5): state and group are read after the LAST `)`, so a command name holding `) ` or a space is not misread; a line that does not parse is None"
+    ]
+  },
+  {
+    "name": "r5 (H1): `_group_has_live` counts a zombie (`Z`) as live (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "if st[0] not in (\"Z\", \"X\"):",
+        "if st[0] not in (\"X\",):"
+      ]
+    ],
+    "expect": [
+      "P17 _group_has_live (r5): a group of zombies (and `X`) has no live member; one live member is enough; a line that does not parse, or a listing without the unreaped leader, is CANNOT TELL (None), never empty"
+    ]
+  },
+  {
+    "name": "r5 (H1): `_group_has_live` counts a dead (`X`) process as live (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "(\"Z\", \"X\")",
+        "(\"Z\",)"
+      ]
+    ],
+    "expect": [
+      "P17 _group_has_live (r5): a group of zombies (and `X`) has no live member; one live member is enough; a line that does not parse, or a listing without the unreaped leader, is CANNOT TELL (None), never empty"
+    ]
+  },
+  {
+    "name": "r5 (H1): `_group_has_live` reads a listing without the unreaped leader as empty, not CANNOT TELL (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return False if leader else None",
+        "    return False"
+      ]
+    ],
+    "expect": [
+      "P17 _group_has_live (r5): a group of zombies (and `X`) has no live member; one live member is enough; a line that does not parse, or a listing without the unreaped leader, is CANNOT TELL (None), never empty"
+    ]
+  },
+  {
+    "name": "r5 (H1): `_group_has_live` skips a line it cannot parse instead of answering CANNOT TELL (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if st is None:\n            return None\n        if st[1] != pgid:",
+        "        if st is None:\n            continue\n        if st[1] != pgid:"
+      ]
+    ],
+    "expect": [
+      "P17 _group_has_live (r5): a group of zombies (and `X`) has no live member; one live member is enough; a line that does not parse, or a listing without the unreaped leader, is CANNOT TELL (None), never empty"
+    ]
+  },
+  {
+    "name": "r5 (H1): `end_pass` does not ask /proc (`if empty == 2: break` -> `if False: break`) — on Linux every pass spends KILL_DRAIN (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if empty == 2:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the child each time"
+    ]
+  },
+  {
+    "name": "r5 (H1): `end_pass` reads CANNOT TELL (no /proc) as empty, so it stops after two kills (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        empty = empty + 1 if stats is not None and _group_has_live(p.pid, stats) is False else 0",
+        "        empty = empty + 1 if not (stats and _group_has_live(p.pid, stats)) else 0"
+      ]
+    ],
+    "expect": [
+      "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the child each time",
+      "P19 end_pass (r6 H1): it stops only on TWO consecutive empty scans with a kill between — an empty scan followed by a live member, or by /proc unreadable, starts the count again"
+    ]
+  },
+  {
+    "name": "r6 (H1): ONE empty scan stops the loop (`if empty == 2:` -> `if empty == 1:`) — the fork race of the r6 review (backlog #967, S2 Task 4)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "empty == 2",
+        "empty == 1"
+      ]
+    ],
+    "expect": [
+      "P19 end_pass (r6 H1): it stops only on TWO consecutive empty scans with a kill between — an empty scan followed by a live member, or by /proc unreadable, starts the count again"
+    ]
+  },
+  {
+    "name": "the model's title is not escaped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "return html.escape(sm[\"title\"]), \"\",",
+        "return sm[\"title\"], \"\","
+      ]
+    ],
+    "expect": [
+      "5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing inside, escaped and never markdown source; the message follows in full, then the reply"
+    ]
+  },
+  {
+    "name": "the gist is not escaped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "html.escape(sm[\"gist\"])",
+        "sm[\"gist\"]"
+      ]
+    ],
+    "expect": [
+      "5.8 page under jsdom: a HOSTILE title and gist run no script, add no on* attribute, no bad URL and no remote image, and the gist's markdown is shown as typed, not rendered"
+    ]
+  },
+  {
+    "name": "the gist is emitted through `md()` (the markdown renderer reads it) (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "<div class=\"gist\">{html.escape(sm[\"gist\"])}</div>",
+        "{md(sm[\"gist\"])}"
+      ]
+    ],
+    "expect": [
+      "5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing inside, escaped and never markdown source; the message follows in full, then the reply"
+    ]
+  },
+  {
+    "name": "a titled section's message is shown only when longer than 160 characters (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            if titled or len(s[\"text\"]) > TITLE_CLIP:",
+        "            if len(s[\"text\"]) > TITLE_CLIP:"
+      ]
+    ],
+    "expect": [
+      "5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing inside, escaped and never markdown source; the message follows in full, then the reply"
+    ]
+  },
+  {
+    "name": "the `failed` mark is dropped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            \"failed\": f' <span class=\"untitled\">",
+        "            \"x-failed\": f' <span class=\"untitled\">"
+      ]
+    ],
+    "expect": [
+      "5.3 page (failed): the title is the message's first 160 characters and the line SAYS the title failed and why; no gist"
+    ]
+  },
+  {
+    "name": "the `pending` mark is dropped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    mark = {\"pending\":",
+        "    mark = {\"x-pending\":"
+      ]
+    ],
+    "expect": [
+      "5.4 page (pending): the message's first 160 characters, marked not yet titled"
+    ]
+  },
+  {
+    "name": "a blank message gives a blank title (no `(no message text — <kind>)` fallback) (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "[:TITLE_CLIP] or f\"(no message text — {s['kind']})\"",
+        "[:TITLE_CLIP]"
+      ]
+    ],
+    "expect": [
+      "5.6 page: every fold has exactly ONE title and it is not blank, in all four states — a message of only whitespace says it has no text"
+    ]
+  },
+  {
+    "name": "the header's titling-off sentence is dropped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not t.get(\"on\"):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles; the file named is the one beside THAT page"
+    ]
+  },
+  {
+    "name": "the busy label always promises titles (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "\"busy\": BUSY_TITLES if titles_on(_out()) else BUSY_PLAIN}",
+        "\"busy\": BUSY_TITLES}"
+      ]
+    ],
+    "expect": [
+      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles; the file named is the one beside THAT page"
+    ]
+  },
+  {
+    "name": "a --title-pass run by hand is not asked for a token, so it titles (Codex H1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    _claim_token(out, token)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
+    ]
+  },
+  {
+    "name": "the token's text is not compared with stdin, so a forged token file passes (Codex H1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not want or not secrets.compare_digest(want.encode(), got):",
+        "    if not want:"
+      ]
+    ],
+    "expect": [
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
+    ]
+  },
+  {
+    "name": "a report not in a pass's shape is taken as a report (Codex M2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not report_ok(rep):\n        return {\"broken\": p.returncode, \"shape\": True}\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "P21 read_pass (S2 r1 Codex M2): a report missing a key, carrying another, or with a value of the wrong type or range is BROKEN, and the page says the report was not a pass's; the two real shapes pass report_ok"
+    ]
+  },
+  {
+    "name": "report_ok accepts a negative count (Codex M2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "isinstance(v, bool) or (kind is int and v < 0)",
+        "isinstance(v, bool)"
+      ]
+    ],
+    "expect": [
+      "P21 read_pass (S2 r1 Codex M2): a report missing a key, carrying another, or with a value of the wrong type or range is BROKEN, and the page says the report was not a pass's; the two real shapes pass report_ok"
+    ]
+  },
+  {
+    "name": "report_ok accepts a report with an extra key (Codex M2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "set(rep) != set(REPORT_KEYS)",
+        "not set(REPORT_KEYS) <= set(rep)"
+      ]
+    ],
+    "expect": [
+      "P21 read_pass (S2 r1 Codex M2): a report missing a key, carrying another, or with a value of the wrong type or range is BROKEN, and the page says the report was not a pass's; the two real shapes pass report_ok"
+    ]
+  },
+  {
+    "name": "the call's output is read without its byte cap (Codex M3) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            if len(buf) > CALL_OUT_MAX:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "2.12 call (S2 r1 Codex M3): a run printing more than CALL_OUT_MAX bytes is ended once the cap is passed — TitleFailed naming the cap, long before its timeout — and is killed and reaped"
+    ]
+  },
+  {
+    "name": "start_pass starts a pass from a process that ignores SIGCHLD (Claude L1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if _sigchld_ignored():",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "P22 SIGCHLD ignored (S2 r1 Claude L1): start_pass refuses and starts nothing; a pass child that inherits it restores SIG_DFL first, and caches no title from a call that exited 2; the parent reads the reaped child's exit as unknown"
+    ]
+  },
+  {
+    "name": "the pass child keeps an inherited ignored SIGCHLD, so a call's non-zero exit reads as 0 (Claude L1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    signal.signal(signal.SIGCHLD, signal.SIG_DFL)\n    began = time.monotonic()",
+        "    began = time.monotonic()"
+      ]
+    ],
+    "expect": [
+      "P22 SIGCHLD ignored (S2 r1 Claude L1): start_pass refuses and starts nothing; a pass child that inherits it restores SIG_DFL first, and caches no title from a call that exited 2; the parent reads the reaped child's exit as unknown"
+    ]
+  },
+  {
+    "name": "a child the kernel reaped reads as exited cleanly (Claude L1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    except ChildProcessError:\n        raise UnreadExit() from None",
+        "    except ChildProcessError:\n        return True"
+      ]
+    ],
+    "expect": [
+      "P22 SIGCHLD ignored (S2 r1 Claude L1): start_pass refuses and starts nothing; a pass child that inherits it restores SIG_DFL first, and caches no title from a call that exited 2; the parent reads the reaped child's exit as unknown"
+    ]
+  },
+  {
+    "name": "the pass child ignores the end the parent computed, so it runs to its own deadline (Claude L2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    deadline = min(deadline, end - time.time())",
+        "    deadline = deadline"
+      ]
+    ],
+    "expect": [
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
+    ]
+  },
+  {
+    "name": "a pass with no report reads as 0 new (Claude L3) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "\"new\": r.get(\"new\", None if r else 0)",
+        "\"new\": r.get(\"new\", 0)"
+      ]
+    ],
+    "expect": [
+      "P23 header (S2 r1 Claude L3): after a pass that ran past its limit or broke, `new` is UNKNOWN and the header says so, never 0 new; with no pass it is 0"
+    ]
+  },
+  {
+    "name": "a later busy round replaces the rounds' report, so it reads as busy (Claude L4) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if got.get(\"busy\") and i:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "P24 rounds (S2 r1 Claude L4): a LATER round that finds a pass running ends the rounds, keeps the earlier rounds' counts and SAYS it stopped — the page is built, rc 0; a FIRST busy round is busy, rc 2"
+    ]
+  },
+  {
+    "name": "start_pass hands its child the end of the DEFAULT limit, not its own (Claude L2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "repr(child_end(time.time(), limit, timeout))",
+        "repr(child_end(time.time(), TITLE_PASS_LIMIT, timeout))"
+      ]
+    ],
+    "expect": [
+      "P25 limit (S2 r1 Claude L2): the end start_pass hands its child is child_end of the moment it starts and of its OWN limit — the default, and 60 s"
+    ]
+  },
+  {
+    "name": "_claim_token compares the token's parent unresolved, so a relative --out refuses its own token (Codex H1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "tok.parent.resolve() != token_dir(out)",
+        "tok.parent != titles_path(out).parent"
+      ]
+    ],
+    "expect": [
+      "4.24 pass child (S2 r2 Codex H1): a pass started with a RELATIVE --out claims its token and reports in a pass's shape — never broken — and leaves no token; token_dir names ONE directory for the relative --out and its absolute form"
+    ]
+  },
+  {
+    "name": "pass_main accepts a non-finite --title-end (Codex M2) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "if end is None or not math.isfinite(end):",
+        "if end is None:"
+      ]
+    ],
+    "expect": [
+      "4.25 pass child (S2 r2 Codex M2): --title-end nan, inf or missing is CANNOT RUN, rc 2, names the flag, and starts no call"
+    ]
+  },
+  {
+    "name": "report_ok does not require new + failed == calls (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "rep[\"new\"] + rep[\"failed\"] == rep[\"calls\"] and len(",
+        "len("
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
+    ]
+  },
+  {
+    "name": "report_ok does not require one why per failure (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " and len(rep[\"why\"]) == rep[\"failed\"]\n",
+        "\n"
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
+    ]
+  },
+  {
+    "name": "report_ok does not tie a stop reason to pending sections (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "and (rep[\"pending\"] > 0) == (rep[\"stop\"] != \"\")",
+        "and True"
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
+    ]
+  },
+  {
+    "name": "report_ok accepts `failures` under TITLE_FAIL_STOP (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "rep[\"failed\"] >= TITLE_FAIL_STOP))",
+        "True))"
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
+    ]
+  },
+  {
+    "name": "start_pass's cleanup leaves the token when its write fails (Codex L1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if name is not None:\n            pathlib.Path(name).unlink(missing_ok=True)\n        raise",
+        "        raise"
+      ]
+    ],
+    "expect": [
+      "P27 token (S2 r2 Codex L1): a token whose write fails raises, and leaves no token file behind"
     ]
   }
 ]

@@ -299,7 +299,7 @@
       ]
     ],
     "expect": [
-      "⛔ a marker followed by 'answered' does not"
+      "⛔ legacy_needs_owner: a marker followed by 'answered' does not"
     ]
   },
   {
@@ -312,7 +312,7 @@
       ]
     ],
     "expect": [
-      "⛔ only the LAST marker counts — an old answered one does not clear a new ask"
+      "⛔ legacy_needs_owner: only the LAST marker counts — an old answered one does not clear a new ask"
     ]
   },
   {
@@ -325,7 +325,7 @@
       ]
     ],
     "expect": [
-      "⛔ a closed row does not wait, marker or not"
+      "⛔ legacy_needs_owner: a closed row does not wait, marker or not"
     ]
   },
   {
@@ -1104,8 +1104,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "fate_text(r[\"status\"])",
-        "fate_text(r[\"body\"] + \" \" + r[\"status\"])"
+        "fate_text(r[\"prose\"])",
+        "fate_text(r[\"body\"] + \" \" + r[\"prose\"])"
       ]
     ],
     "expect": [
@@ -4090,7 +4090,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        it[\"flag\"] = settled_in_prose(r[\"status\"])   #",
+        "        it[\"flag\"] = settled_in_prose(r[\"prose\"])   #",
         "        it[\"flag\"] = None   #"
       ]
     ],
@@ -4103,8 +4103,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    tail = status[status.rfind(NEEDS_OWNER):]\n    m = next(",
-        "    tail = status\n    m = next("
+        "    tail = status[i:] if i >= 0 else status\n",
+        "    tail = status\n"
       ]
     ],
     "expect": [
@@ -10554,5 +10554,82 @@
     "expect": [
       "backlog #970 r2 (Codex Low): a row missing everywhere keeps CANNOT RUN, and still names the step's filed rows and fates after its reason"
     ]
+  },
+  {
+    "name": "backlog #471 T5: needs_owner falls back to the marker for a worded row",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return row.get(\"state\") == _BS.NEEDS_YOU\n",
+        "    return row.get(\"state\") == _BS.NEEDS_YOU or legacy_needs_owner(row)\n"
+      ]
+    ],
+    "expect": "an open row that only mentions the owner marker does not wait"
+  },
+  {
+    "name": "backlog #471 T5: needs_owner waits on every row that is not open",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return row.get(\"state\") == _BS.NEEDS_YOU\n\n\ndef legacy_needs_owner",
+        "    return row.get(\"state\") != \"open\"\n\n\ndef legacy_needs_owner"
+      ]
+    ],
+    "expect": "a done or parked row never waits on the owner"
+  },
+  {
+    "name": "backlog #471 T5: a needs-you row's kind ignores its marker",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if i >= 0:\n            tail = p[i + len(NEEDS_OWNER):]",
+        "        if False:\n            tail = p[i + len(NEEDS_OWNER):]"
+      ]
+    ],
+    "expect": "a needs-you row's kind and text come from its marker when it has one"
+  },
+  {
+    "name": "backlog #471 T5: needs_from_backlog returns the first match only",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        out.append(it)\n    return out, (",
+        "        out.append(it)\n        break\n    return out, ("
+      ]
+    ],
+    "expect": "needs-you rows are listed at two inputs"
+  },
+  {
+    "name": "backlog #471 T5: row_fates reads the whole Status cell, not the prose after the word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "t = fate_text(r[\"prose\"])   # backlog #471",
+        "t = fate_text(r[\"status\"])   # backlog #471"
+      ]
+    ],
+    "expect": "a fate marker is read after the status word"
+  },
+  {
+    "name": "backlog #471 T5: a pending row's marker is ignored",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if row.get(\"pending\"):\n        return legacy_needs_owner(row)\n",
+        "    if row.get(\"pending\"):\n        return False\n"
+      ]
+    ],
+    "expect": "a pending row waits on the owner by its marker"
+  },
+  {
+    "name": "backlog #471 T5: goal-tree loads backlog_status by path, a second module object",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "import backlog_status as _BS  # noqa: E402",
+        "import backlog_status  # noqa: E402\n_BSs = importlib.util.spec_from_file_location(\"bs_by_path\", SCRIPTS / \"backlog_status.py\"); _BS = importlib.util.module_from_spec(_BSs); sys.modules[\"bs_by_path\"] = _BS; _BSs.loader.exec_module(_BS)  # noqa: E402"
+      ]
+    ],
+    "expect": "goal-tree and the page parser share one backlog_status"
   }
 ]

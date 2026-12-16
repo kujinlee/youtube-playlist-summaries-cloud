@@ -903,6 +903,20 @@ jobs:
       - name: backlog_status self-test
         run: python3 scripts/backlog_status.py --self-test
 
+      # backlog #471 Task 3: the pending set only shrinks, and only to an answer applied to its own row or a deletion
+      # (Decision 10); no script copies a pending row's line (Decision 11). With no record on either side each prints
+      # its no-record sentence and exits 0.
+      - name: backlog status pending-set gate
+        run: python3 scripts/backlog_status.py --check
+
+      - name: backlog status pending-set gate against the base
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/backlog_status.py --check --base "origin/$GITHUB_BASE_REF"
+
+      - name: backlog status migration count pin
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/backlog_status.py --verify --base "origin/$GITHUB_BASE_REF"
+
       - name: Producer enumeration matches the defining expression
         run: python3 scripts/check-producer-enumeration.py
 

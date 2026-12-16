@@ -776,6 +776,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "check-stalled-work.py": f"{_EXCLUDES} — STRANDED_PRUNE, and fixture dirs it builds itself (backlog #849)",
     "ci-capacity.py": f"{_NOT_ARGV} — an interpreter-name list",
     "explainer-serve.py": f"{_BINARY}; its `node_modules` mentions describe what it serves",
+    "gen-backlog-page.py": f"{_BINARY} — case 5.2 runs `node -e` over the page's stateShown (backlog #471)",
     "gen-features-page.py": _BINARY,
     "gen-goals-page.py": f"{_NOT_ARGV} — a goal-tree node key",
     "goal-tree.py": f"{_NOT_ARGV} — a goal-tree node key",
