@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-966-r1-claude.md": "100644 8d8157358b94bb2765b0118e98c9e3350098e06d",
+    "docs/reviews/codex/fix-966-r1-codex.md": "100644 9103690344b48f61501699f77a7e1f69c678ac85",
+    "docs/reviews/verdicts/fix-966-r1-codex.verdict.json": "100644 88c18666846c3411c3a7133b63468be077f7a5b4"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "1aa6f185ae377b329197c2964f14c5e5c4464c0e",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/rev-966/prompt-966-r1.txt",
+  "reason": "claude half filed: 7093 chars, names 1aa6f185ae37",
+  "refused": false,
+  "review": "fix-966-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-966-standing-block",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
