@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1043 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-16T06:14:43Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "1cd02044ab6803df030bd61379e3782482e97bf9",
+  "intrusions": [],
+  "loosening_answers": {
+    "8cfa15f9b3ea": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/rev-970/prompt-970-r4.txt",
+  "reason": "1043 chars",
+  "refused": false,
+  "review": "fix-970-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-16T06:13:46Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-970-step-states"
+}
