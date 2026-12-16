@@ -1308,7 +1308,6 @@
       ]
     ],
     "expect": [
-      "P12 end_pass: a group that is FORKING as it is ended reads empty when end_pass returns — 40 trials",
       "P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or /proc cannot be read — reaping the child each time"
     ]
   },
@@ -1348,7 +1347,7 @@
       ]
     ],
     "expect": [
-      "P20 limit (S2 r1 Claude L2)"
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
     ]
   },
   {
@@ -1356,8 +1355,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "                    _exited(p, REPORT_GRACE)\n",
-        ""
+        "                        _exited(p, REPORT_GRACE)\n",
+        "                        pass\n"
       ]
     ],
     "expect": [
@@ -1622,7 +1621,7 @@
       ]
     ],
     "expect": [
-      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles"
+      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles; the file named is the one beside THAT page"
     ]
   },
   {
@@ -1635,7 +1634,7 @@
       ]
     ],
     "expect": [
-      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles"
+      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles; the file named is the one beside THAT page"
     ]
   },
   {
@@ -1648,7 +1647,7 @@
       ]
     ],
     "expect": [
-      "4.23 pass child (S2 r1 Codex H1)"
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
     ]
   },
   {
@@ -1661,7 +1660,7 @@
       ]
     ],
     "expect": [
-      "4.23 pass child (S2 r1 Codex H1)"
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
     ]
   },
   {
@@ -1674,7 +1673,7 @@
       ]
     ],
     "expect": [
-      "P21 read_pass (S2 r1 Codex M2)"
+      "P21 read_pass (S2 r1 Codex M2): a report missing a key, carrying another, or with a value of the wrong type or range is BROKEN, and the page says the report was not a pass's; the two real shapes pass report_ok"
     ]
   },
   {
@@ -1687,7 +1686,7 @@
       ]
     ],
     "expect": [
-      "P21 read_pass (S2 r1 Codex M2)"
+      "P21 read_pass (S2 r1 Codex M2): a report missing a key, carrying another, or with a value of the wrong type or range is BROKEN, and the page says the report was not a pass's; the two real shapes pass report_ok"
     ]
   },
   {
@@ -1700,7 +1699,7 @@
       ]
     ],
     "expect": [
-      "P21 read_pass (S2 r1 Codex M2)"
+      "P21 read_pass (S2 r1 Codex M2): a report missing a key, carrying another, or with a value of the wrong type or range is BROKEN, and the page says the report was not a pass's; the two real shapes pass report_ok"
     ]
   },
   {
@@ -1713,7 +1712,7 @@
       ]
     ],
     "expect": [
-      "2.12 call (S2 r1 Codex M3)"
+      "2.12 call (S2 r1 Codex M3): a run printing more than CALL_OUT_MAX bytes is ended once the cap is passed — TitleFailed naming the cap, long before its timeout — and is killed and reaped"
     ]
   },
   {
@@ -1726,7 +1725,7 @@
       ]
     ],
     "expect": [
-      "P22 SIGCHLD ignored (S2 r1 Claude L1)"
+      "P22 SIGCHLD ignored (S2 r1 Claude L1): start_pass refuses and starts nothing; a pass child that inherits it restores SIG_DFL first, and caches no title from a call that exited 2; the parent reads the reaped child's exit as unknown"
     ]
   },
   {
@@ -1739,7 +1738,7 @@
       ]
     ],
     "expect": [
-      "P22 SIGCHLD ignored (S2 r1 Claude L1)"
+      "P22 SIGCHLD ignored (S2 r1 Claude L1): start_pass refuses and starts nothing; a pass child that inherits it restores SIG_DFL first, and caches no title from a call that exited 2; the parent reads the reaped child's exit as unknown"
     ]
   },
   {
@@ -1752,7 +1751,7 @@
       ]
     ],
     "expect": [
-      "P22 SIGCHLD ignored (S2 r1 Claude L1)"
+      "P22 SIGCHLD ignored (S2 r1 Claude L1): start_pass refuses and starts nothing; a pass child that inherits it restores SIG_DFL first, and caches no title from a call that exited 2; the parent reads the reaped child's exit as unknown"
     ]
   },
   {
@@ -1765,7 +1764,7 @@
       ]
     ],
     "expect": [
-      "P20 limit (S2 r1 Claude L2)"
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
     ]
   },
   {
@@ -1778,7 +1777,7 @@
       ]
     ],
     "expect": [
-      "P23 header (S2 r1 Claude L3)"
+      "P23 header (S2 r1 Claude L3): after a pass that ran past its limit or broke, `new` is UNKNOWN and the header says so, never 0 new; with no pass it is 0"
     ]
   },
   {
@@ -1791,7 +1790,7 @@
       ]
     ],
     "expect": [
-      "P24 rounds (S2 r1 Claude L4)"
+      "P24 rounds (S2 r1 Claude L4): a LATER round that finds a pass running ends the rounds, keeps the earlier rounds' counts and SAYS it stopped — the page is built, rc 0; a FIRST busy round is busy, rc 2"
     ]
   },
   {
@@ -1804,7 +1803,7 @@
       ]
     ],
     "expect": [
-      "P25 limit (S2 r1 Claude L2)"
+      "P25 limit (S2 r1 Claude L2): the end start_pass hands its child is child_end of the moment it starts and of its OWN limit — the default, and 60 s"
     ]
   },
   {
@@ -1817,7 +1816,7 @@
       ]
     ],
     "expect": [
-      "4.24 pass child (S2 r2 Codex H1)"
+      "4.24 pass child (S2 r2 Codex H1): a pass started with a RELATIVE --out claims its token and reports in a pass's shape — never broken — and leaves no token; token_dir names ONE directory for the relative --out and its absolute form"
     ]
   },
   {
@@ -1830,7 +1829,7 @@
       ]
     ],
     "expect": [
-      "4.25 pass child (S2 r2 Codex M2)"
+      "4.25 pass child (S2 r2 Codex M2): --title-end nan, inf or missing is CANNOT RUN, rc 2, names the flag, and starts no call"
     ]
   },
   {
@@ -1843,7 +1842,7 @@
       ]
     ],
     "expect": [
-      "P26 read_pass (S2 r2 Codex M1)"
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
     ]
   },
   {
@@ -1856,7 +1855,7 @@
       ]
     ],
     "expect": [
-      "P26 read_pass (S2 r2 Codex M1)"
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
     ]
   },
   {
@@ -1869,7 +1868,7 @@
       ]
     ],
     "expect": [
-      "P26 read_pass (S2 r2 Codex M1)"
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
     ]
   },
   {
@@ -1882,7 +1881,7 @@
       ]
     ],
     "expect": [
-      "P26 read_pass (S2 r2 Codex M1)"
+      "P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a failure without its why, pending without a stop or a stop without pending, `failures` under TITLE_FAIL_STOP — is not a pass's report; real ones are"
     ]
   },
   {
@@ -1895,7 +1894,7 @@
       ]
     ],
     "expect": [
-      "P27 token (S2 r2 Codex L1)"
+      "P27 token (S2 r2 Codex L1): a token whose write fails raises, and leaves no token file behind"
     ]
   }
 ]

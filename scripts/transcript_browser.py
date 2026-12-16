@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 138 cases
+    python3 scripts/transcript_browser.py --self-test  # 142 cases
 """
 from __future__ import annotations
 
@@ -2616,7 +2616,9 @@ def _self_test_body() -> int:
                  (r14, until(lambda: not members(big14.pid)), f"over {REPORT_MAX} bytes" in pass_note(r14)),
                  ({"broken": -signal.SIGKILL, "big": True}, True, True))
             # S2 r1 (Codex M2): a report from a child that exits 0 is taken only in the shape a pass prints
-            odd = [{}, {"busy": False}, {"busy": 1}, {**ok13, "new": "1"}, {**ok13, "new": True}, {**ok13, "new": -1},
+            odd = [{}, {"busy": False}, {"busy": 1}, {**ok13, "new": "1"}, {**ok13, "new": True},
+                   # negative, yet every count relation holds (-1 + 2 == 1, two whys), so only the sign refuses it
+                   {**ok13, "new": -1, "failed": 2, "calls": 1, "why": {"a": "x", "b": "y"}},
                    {**ok13, "stop": "fixture"}, {**ok13, "why": {"k": 1}}, {**ok13, "why": []}, {**ok13, "x": 1},
                    {k: v for k, v in ok13.items() if k != "note"}]
             got_odd = [read_pass(child(linger(json.dumps(x) + "\n", "sys.exit(0)")), limit=30) for x in odd]
