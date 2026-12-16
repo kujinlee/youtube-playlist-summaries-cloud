@@ -47,6 +47,7 @@ import fcntl
 import hashlib
 import html
 import json
+import math
 import os
 import pathlib
 import re
@@ -700,6 +701,13 @@ def save_titles(path: pathlib.Path, cache: dict, secs: list[dict], at: dt.dateti
     write_private(path, json.dumps({"v": 1, "titles": keep}, ensure_ascii=False))
 
 
+def token_dir(out: pathlib.Path) -> pathlib.Path:
+    """The ONE place the token's directory is named, RESOLVED (S2 r2 Codex H1): `start_pass` makes the token in it and
+    `_claim_token` accepts only a token whose resolved parent it is, so a relative `--out`, or a cache directory
+    behind a symlink, names the same directory on both sides."""
+    return titles_path(out).parent.resolve()
+
+
 def _claim_token(out: pathlib.Path, token: str | None) -> None:
     """CannotRun unless this child was started by `start_pass` (S2 r1 Codex H1). `start_pass` writes a fresh random
     token to a file in the cache directory and the SAME token to the child's stdin; the child reads the file, removes
@@ -708,8 +716,8 @@ def _claim_token(out: pathlib.Path, token: str | None) -> None:
     of the same user that reads the cache directory can still forge one — that user can also run the model itself."""
     if not token:
         raise CannotRun("--title-pass runs only as start_pass starts it (no token) — nothing was called")
-    tok = pathlib.Path(token)
-    if tok.parent != titles_path(out).parent or not tok.name.startswith(TOKEN_PREFIX):
+    tok = pathlib.Path(os.path.abspath(token))
+    if tok.parent.resolve() != token_dir(out) or not tok.name.startswith(TOKEN_PREFIX):
         raise CannotRun("--title-pass runs only as start_pass starts it (a token outside the cache directory)")
     try:
         want = tok.read_text(encoding="utf-8")
@@ -738,15 +746,24 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
     SIGCHLD to SIG_DFL before any call, so an ignored SIGCHLD inherited from its parent cannot blind a call's exit
     code (Claude L1); and it starts no call after `end` — a wall-clock time the PARENT computed from its own limit —
     so its last call's timeout and its final save fit inside that limit (Claude L2).
+    ⟳ S2 r2 (Codex M2): `end` must be FINITE — missing, nan or inf is CannotRun, before any call; a finite end
+    later than the child's own deadline is clamped to that deadline (`min`), so a skewed value cannot lengthen it.
     BOUND (S2 r1 Claude I2): it does not kill its own group on the way out. When its parent dies before `end_pass`,
-    whatever a timed-out call started is left running in the orphaned group."""
+    whatever a timed-out call started is left running in the orphaned group.
+    BOUND (S2 r2 Codex H1, declined): the token stops an ACCIDENTAL `--title-pass` — a person or a script running the
+    internal flag by hand. It cannot stop a DELIBERATE local actor: whoever can write a token file into the cache
+    directory and the same text to stdin can equally run the model binary directly, so no in-process check raises
+    that bar. A stale token (a parent killed before `end_pass`) is harmless: each pass names its own fresh `mkstemp`
+    file and reads only the one on its argv, so a later pass neither reuses nor is blocked by it."""
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     began = time.monotonic()
     if os.getpgrp() != os.getpid():
         raise CannotRun("--title-pass runs only as the leader of its own process group, as run_pass starts it")
     _claim_token(out, token)
-    if end is not None:
-        deadline = min(deadline, end - time.time())
+    if end is None or not math.isfinite(end):
+        raise CannotRun(f"--title-pass needs a finite --title-end, as start_pass gives it (got {end}) — nothing "
+                        "was called")
+    deadline = min(deadline, end - time.time())
     path = titles_path(out)
     if not titles_on(path):
         raise CannotRun(f"titling is off — {titles_how(path)}")
@@ -798,25 +815,27 @@ def start_pass(out: pathlib.Path, days: int, projects: pathlib.Path | None = Non
     if _sigchld_ignored():
         raise CannotRun("this process ignores SIGCHLD, so a title pass's exit could not be read — restart it "
                         "without that; no pass was started")
-    d = cache_dir(titles_path(out))
+    cache_dir(titles_path(out))
     token = secrets.token_urlsafe(32)
-    fd, name = tempfile.mkstemp(dir=d, prefix=TOKEN_PREFIX, suffix=".token")
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(token)
-    timeout = knobs.get("timeout", TITLE_CALL_TIMEOUT)
-    argv = [sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out", str(out),
-            "--days", str(days), "--projects", str(projects or _projects()), "--title-token", name,
-            "--title-end", repr(child_end(time.time(), limit, timeout))]
-    for flag, v in (("--suite-bin", CONFIG.get("suite_bin")), ("--title-bin", binary or CONFIG.get("title_bin"))):
-        if v is not None:
-            argv += [flag, str(v)]
-    for k, v in knobs.items():          # calls, workers, deadline, timeout: the suite's smaller bounds
-        argv += [f"--title-{k}", str(v)]
-    try:
+    name = None
+    try:                                # ⟳ S2 r2 (Codex L1): from the token's creation on, a failure removes it
+        fd, name = tempfile.mkstemp(dir=token_dir(out), prefix=TOKEN_PREFIX, suffix=".token")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(token)
+        timeout = knobs.get("timeout", TITLE_CALL_TIMEOUT)
+        argv = [sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out", str(out),
+                "--days", str(days), "--projects", str(projects or _projects()), "--title-token", name,
+                "--title-end", repr(child_end(time.time(), limit, timeout))]
+        for flag, v in (("--suite-bin", CONFIG.get("suite_bin")), ("--title-bin", binary or CONFIG.get("title_bin"))):
+            if v is not None:
+                argv += [flag, str(v)]
+        for k, v in knobs.items():          # calls, workers, deadline, timeout: the suite's smaller bounds
+            argv += [f"--title-{k}", str(v)]
         p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                              start_new_session=True)
     except BaseException:
-        pathlib.Path(name).unlink(missing_ok=True)
+        if name is not None:
+            pathlib.Path(name).unlink(missing_ok=True)
         raise
     p.tb_token = pathlib.Path(name)
     _feed(p.stdin, token.encode())      # 43 bytes: one write a pipe takes whole; a child already gone breaks it
@@ -930,7 +949,10 @@ class UnreadExit(Exception):
 def report_ok(rep: object) -> bool:
     """PURE. Whether `rep` is a report a pass child prints (S2 r1 Codex M2): exactly `{"busy": true}`, or exactly
     the keys of REPORT_KEYS, each of its type — counts are non-negative ints, `stop` one of STOPS, `why` maps
-    strings to strings. Anything else, `{}` included, is read as a BROKEN pass."""
+    strings to strings. Anything else, `{}` included, is read as a BROKEN pass. ⟳ S2 r2 (Codex M1): and the counts
+    must be ones `title_sections` can produce — `new` + `failed` == `calls` (new is called less failed), `why` has
+    one entry per failure, a stop reason exactly when sections are left pending (the loop stops starting calls only
+    with the queue non-empty, and never shrinks it after), and `failures` only at TITLE_FAIL_STOP or more."""
     if rep == {"busy": True} and isinstance(rep.get("busy"), bool):
         return True
     if not isinstance(rep, dict) or set(rep) != set(REPORT_KEYS):
@@ -939,7 +961,11 @@ def report_ok(rep: object) -> bool:
         v = rep[k]
         if not isinstance(v, kind) or isinstance(v, bool) or (kind is int and v < 0):
             return False
-    return rep["stop"] in STOPS and all(isinstance(k, str) and isinstance(v, str) for k, v in rep["why"].items())
+    if rep["stop"] not in STOPS or not all(isinstance(k, str) and isinstance(v, str) for k, v in rep["why"].items()):
+        return False
+    return (rep["new"] + rep["failed"] == rep["calls"] and len(rep["why"]) == rep["failed"]
+            and (rep["pending"] > 0) == (rep["stop"] != "")
+            and (rep["stop"] != "failures" or rep["failed"] >= TITLE_FAIL_STOP))
 
 
 def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
@@ -2478,6 +2504,22 @@ def _self_test_body() -> int:
             case("P25 limit (S2 r1 Claude L2): the end start_pass hands its child is child_end of the moment it starts "
                  "and of its OWN limit — the default, and 60 s",
                  [0 <= e < 5 for e in ends], [True, True])
+            # S2 r2 (Codex L1): a token whose write fails is removed — the failure is inside start_pass's cleanup
+            ol27, real_fdopen, err27 = td / "t4tok" / OUT_REL, os.fdopen, None
+
+            def bad_fdopen(fd, *a, **k):
+                os.close(fd)
+                raise OSError("fixture: the token write failed")
+            os.fdopen = bad_fdopen
+            try:
+                start_pass(ol27, 3, proj3, binary=hang_bin)
+            except OSError as exc:
+                err27 = str(exc)
+            finally:
+                os.fdopen = real_fdopen
+            case("P27 token (S2 r2 Codex L1): a token whose write fails raises, and leaves no token file behind",
+                 (err27, sorted(x.name for x in token_dir(ol27).glob(TOKEN_PREFIX + "*"))),
+                 ("fixture: the token write failed", []))
             o7 = switched(td / "t4d" / OUT_REL)
             peekf = td / "peek7"
             peek_bin, _ = fake_bin("peek", answer_ok + (
@@ -2585,6 +2627,21 @@ def _self_test_body() -> int:
                  ([{"broken": 0, "shape": True}] * len(odd),
                   "the title pass FAILED (its report was not the shape a pass prints) — the titles it saved are shown",
                   True, True))
+            # S2 r2 (Codex M1): a report of the right shape whose counts no pass can produce is BROKEN too. Each bad
+            # report breaks ONE relation; the good ones are an empty pass, a deadline pass and a failures pass
+            five = {f"k{i}": "fixture failure" for i in range(TITLE_FAIL_STOP)}
+            bad26 = [{**ok13, "new": 100, "calls": 0},                                    # new + failed != calls
+                     {**ok13, "new": 0, "failed": 1},                                     # a failure with no why
+                     {**ok13, "pending": 3},                                              # pending, and no stop
+                     {**ok13, "stop": "calls"},                                           # a stop, and none pending
+                     {**ok13, "new": 0, "failed": 1, "why": {"k": "x"}, "stop": "failures", "pending": 2}]
+            good26 = [{**ok13, "new": 0, "calls": 0}, {**ok13, "new": 0, "calls": 0, "pending": 3, "stop": "deadline"},
+                      {**ok13, "new": 2, "failed": TITLE_FAIL_STOP, "calls": 2 + TITLE_FAIL_STOP, "why": five,
+                       "pending": 4, "stop": "failures"}]
+            case("P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a "
+                 "failure without its why, pending without a stop or a stop without pending, `failures` under "
+                 "TITLE_FAIL_STOP — is not a pass's report; real ones are",
+                 ([report_ok(x) for x in bad26], [report_ok(x) for x in good26]), ([False] * 5, [True] * 3))
             stuck15 = child("os.write(1, b'{}')\n")
 
             def never_reaped(timeout=None):
@@ -2748,6 +2805,36 @@ def _self_test_body() -> int:
                  ([(r.returncode, "only as start_pass starts it" in r.stderr) for r in by_hand],
                   started(ok_marks) - n0, forged.exists(), sorted(x.name for x in out4.parent.glob(TOKEN_PREFIX + "*"))),
                  ([(2, True), (2, True)], 0, False, []))
+            # S2 r2 (Codex H1): a RELATIVE --out, as a person types it, under a cwd of the suite's own. mkstemp names the
+            # token absolutely, so a parent compared against the relative cache directory refused every real pass
+            here24, rel24 = os.getcwd(), pathlib.Path("t4rel") / OUT_REL
+            os.chdir(td)
+            try:
+                switched(rel24)
+                r24 = run_pass(rel24, 3, proj, binary=ok_bin, workers=1, calls=1)
+                left24 = sorted(x.name for x in rel24.parent.glob(TOKEN_PREFIX + "*"))
+                same24 = token_dir(rel24) == token_dir(td / rel24)
+            finally:
+                os.chdir(here24)
+            case("4.24 pass child (S2 r2 Codex H1): a pass started with a RELATIVE --out claims its token and reports "
+                 "in a pass's shape — never broken — and leaves no token; token_dir names ONE directory for the "
+                 "relative --out and its absolute form",
+                 (report_ok(r24), "broken" in r24, left24, same24), (True, False, [], True))
+            # S2 r2 (Codex M2): a child whose --title-end is nan, inf or missing is CANNOT RUN before any call — even
+            # with a token that passes (a forged one: the stated bound). Before the fix, min(deadline, nan) kept the
+            # deadline, and the pass called the model
+            n0, by_end = started(ok_marks), []
+            for i, extra in enumerate((["--title-end", "nan"], ["--title-end", "inf"], [])):
+                tok25 = out4.parent / f"{TOKEN_PREFIX}fixture{i}.token"
+                tok25.write_text(f"fixture-token-{i}", encoding="utf-8")
+                r25 = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out",
+                                      str(out4), "--projects", str(proj), "--suite-bin", str(td), "--title-bin", ok_bin,
+                                      "--title-token", str(tok25)] + extra, input=f"fixture-token-{i}",
+                                     capture_output=True, text=True, timeout=60, start_new_session=True)
+                by_end.append((r25.returncode, "needs a finite --title-end" in r25.stderr))
+            case("4.25 pass child (S2 r2 Codex M2): --title-end nan, inf or missing is CANNOT RUN, rc 2, names the "
+                 "flag, and starts no call",
+                 (by_end, started(ok_marks) - n0), ([(2, True)] * 3, 0))
             # S2 r1 (Claude L1): SIGCHLD ignored. A process that ignores it is refused a pass outright; a pass child
             # that INHERITS it restores SIG_DFL, so a call that printed a success and exited 2 is still a failure;
             # and the parent, whose child the kernel reaped, reads its exit as UNKNOWN — never as a clean one.

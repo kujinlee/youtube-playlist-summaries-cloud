@@ -1760,8 +1760,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "        deadline = min(deadline, end - time.time())",
-        "        deadline = deadline"
+        "    deadline = min(deadline, end - time.time())",
+        "    deadline = deadline"
       ]
     ],
     "expect": [
@@ -1805,6 +1805,97 @@
     ],
     "expect": [
       "P25 limit (S2 r1 Claude L2)"
+    ]
+  },
+  {
+    "name": "_claim_token compares the token's parent unresolved, so a relative --out refuses its own token (Codex H1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "tok.parent.resolve() != token_dir(out)",
+        "tok.parent != titles_path(out).parent"
+      ]
+    ],
+    "expect": [
+      "4.24 pass child (S2 r2 Codex H1)"
+    ]
+  },
+  {
+    "name": "pass_main accepts a non-finite --title-end (Codex M2) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "if end is None or not math.isfinite(end):",
+        "if end is None:"
+      ]
+    ],
+    "expect": [
+      "4.25 pass child (S2 r2 Codex M2)"
+    ]
+  },
+  {
+    "name": "report_ok does not require new + failed == calls (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "rep[\"new\"] + rep[\"failed\"] == rep[\"calls\"] and len(",
+        "len("
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1)"
+    ]
+  },
+  {
+    "name": "report_ok does not require one why per failure (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " and len(rep[\"why\"]) == rep[\"failed\"]\n",
+        "\n"
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1)"
+    ]
+  },
+  {
+    "name": "report_ok does not tie a stop reason to pending sections (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "and (rep[\"pending\"] > 0) == (rep[\"stop\"] != \"\")",
+        "and True"
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1)"
+    ]
+  },
+  {
+    "name": "report_ok accepts `failures` under TITLE_FAIL_STOP (Codex M1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "rep[\"failed\"] >= TITLE_FAIL_STOP))",
+        "True))"
+      ]
+    ],
+    "expect": [
+      "P26 read_pass (S2 r2 Codex M1)"
+    ]
+  },
+  {
+    "name": "start_pass's cleanup leaves the token when its write fails (Codex L1) (backlog #967, S2 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if name is not None:\n            pathlib.Path(name).unlink(missing_ok=True)\n        raise",
+        "        raise"
+      ]
+    ],
+    "expect": [
+      "P27 token (S2 r2 Codex L1)"
     ]
   }
 ]
