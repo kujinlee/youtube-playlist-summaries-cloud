@@ -85,6 +85,17 @@ exempts as many marked copies as the path loses it, less the copies the path sti
 ⛔ PR #442 r3 — BOTH SIDES COME FROM THAT ONE DIFF. r2 read the head as raw worktree bytes while the
 diff is clean-filtered, so under `.gitattributes text eol=crlf` a kept row ended in `\r` and let its
 marked duplicate through. Per line, removed minus added equals base minus head, in git's own view.
+⟳ EXTENDED TO A STATUS-WORD-ONLY EDIT (backlog #471; the coordinator's decision 2026-12-15, applying the
+owner's 2026-10-29 rule unchanged). The status migration (`backlog_status.py --migrate --write`) wrote a
+status word at the head of every clean row's Status cell — 266 bare references across 69 rows ALREADY ON
+MASTER read as "added" again. The same principle applies: an added line is NOT judged when it EQUALS
+`backlog_status.migrate_line(<base line>, <its own status word>)` — the migration's OWN forward transform,
+never a second rule, so its Item-cell rewrite (`✅ (was 🟡)` -> `🟡`) is reproduced too — where the base
+line first has any status word of its own taken off (a status change, open -> done, is a state, not
+prose), and optionally with the kind marker removed as above (a row given both markers). The base line
+must DIFFER from the added line, and is consumed from the same per-path budget. Everything else is still
+judged: a new row, a first word outside the four, any other changed character, a duplicated copy. The
+budget is now computed for every path, since a status-word edit carries no `⟦` to announce it.
 
 FAILS IF
 --------
@@ -93,7 +104,7 @@ FAILS IF
   * `git diff` cannot be run, or the base ref does not resolve -- which is CANNOT RUN (rc=2), never
     a pass.
 
-  --self-test  runs 59 cases over lines and repositories this file builds, including that each failure mode is
+  --self-test  runs 70 cases over lines and repositories this file builds, including that each failure mode is
                DETECTED and that both main() worlds are driven.
 """
 from __future__ import annotations
@@ -262,6 +273,8 @@ def violations(path: str, added: list[str], budget: Counter[str] | None = None,
     for body in added:
         if marker_only(body, budget):
             continue
+        if status_only(body, budget):
+            continue
         for m, head in keys(body):
             if in_inline_code(body, m.start()):
                 continue
@@ -335,6 +348,58 @@ def marker_only(body: str, budget: Counter[str]) -> bool:
     return True
 
 
+def _status_module():
+    """`backlog_status` — it OWNS the migration (`migrate_line`) this file must not restate. Taken from the page
+    parser, which imports it, so this is the ONE module object every reader shares (its Decision 9)."""
+    return _backlog_parser()._BS
+
+
+def without_status_word(line: str) -> str:
+    """`line` with the `<word> ` that `migrate_line` writes at the head of the Status cell taken off again —
+    EXACTLY that word and its one space, and only when the word is one of the four. Otherwise `line` itself."""
+    bs = _status_module()
+    cells = bs._cells(line)
+    if len(cells) < 3:
+        return line
+    s0, s1 = cells[-1]
+    status = line[s0:s1]
+    body = status.lstrip()
+    word = bs._status_token(status)
+    if word in bs.STATUSES and body.startswith(word + " "):
+        return line[:s0] + status[:len(status) - len(body)] + body[len(word) + 1:] + line[s1:]
+    return line
+
+
+def status_only(body: str, budget: Counter[str]) -> bool:
+    """True if `body`, an added line, is a base line of the same path RUN THROUGH THE MIGRATION — its status word
+    written in by `backlog_status.migrate_line` (its own forward transform, never a second rule), any prior word
+    taken off first, and optionally a kind marker added — and the budget still covers that base line, which this
+    CONSUMES. A line equal to its base line is no edit at all and is never matched here."""
+    bs = _status_module()
+    forms = [body]
+    if "⟦" in body:
+        unmarked = without_kind_marker(body)
+        if unmarked is not None:
+            forms.append(unmarked)
+    for form in forms:
+        cells = bs._cells(form)
+        row = bs._ROW.match(form)
+        if len(cells) < 3 or row is None:
+            continue
+        word = bs._status_token(form[cells[-1][0]:cells[-1][1]])
+        if word not in bs.STATUSES:
+            continue
+        for k in [k for k in budget if budget[k] > 0 and k != form and k.startswith(row.group(0))]:
+            try:
+                if bs.migrate_line(without_status_word(k), word, answered=False) != form:
+                    continue
+            except ValueError:
+                continue
+            budget[k] -= 1
+            return True
+    return False
+
+
 def _git(root: Path, *args: str) -> str:
     """git's stdout as UTF-8 (undecodable bytes kept). Raises on a git failure — never returns ''."""
     r = subprocess.run(["git", "--literal-pathspecs", "-C", str(root), *args],
@@ -370,7 +435,8 @@ def scan(root: Path, base: str, head: str | None = None,
         added = added_lines(diff)
         # ⛔ PR #442 r3: BOTH sides from this one-path diff, so both are git's clean-filtered view. Read
         # from the worktree's raw bytes, an `eol=crlf` row that stays ends in `\r` and cancels nothing.
-        budget = exemption_budget(removed_lines(diff), added) if any("⟦" in a for a in added) else None
+        # backlog #471: computed for every path — a status-word-only edit carries no `⟦` to announce it.
+        budget = exemption_budget(removed_lines(diff), added)
         out += violations(path, added, budget, scope)
     return out
 
@@ -619,6 +685,31 @@ def _self_test_body() -> int:
     case("r2: a row the base holds TWICE may be marked twice",
          _swap([OLD, OLD], NEW, NEW), 0)
 
+    # ── backlog #471: a STATUS-WORD-ONLY edit (the migration's own rewrite) is not new prose ───────
+    PRE = "| 31 | **Gate** see #17 and #18 ⟦kind: task⟧ | x | S | (tooling) | pending (needs spec) |"
+    MIG = PRE.replace("| pending (needs", "| open pending (needs")
+    case("#471: the real shape — a row migrated by `migrate_line` (its word written in) is exempt",
+         _swap([PRE], MIG), 0)
+    case("#471: a migrated row with ONE other character changed is judged",
+         _swap([PRE], MIG.replace("and #18", "and #18.")), 2)
+    case("#471: a NEW row carrying a status word and a bare #N is judged",
+         _swap([], "| 396 | **New** see #17 ⟦kind: task⟧ | x | S | (t) | open filed |"), 1)
+    case("#471: a status CHANGE on a row already migrated (open -> done), all else byte-identical, is exempt",
+         _swap([MIG], MIG.replace("| open pending", "| done pending")), 0)
+    case("#471: ...and the same change with one more character is judged",
+         _swap([MIG], MIG.replace("| open pending", "| done pending").replace("see #17", "see  #17")), 2)
+    case("#471: BOTH markers — kind and status word added to a bare base row — is exempt",
+         _swap([PRE.replace(" ⟦kind: task⟧", "")], MIG), 0)
+    case("#471: the Item cell rewrite the migration does (`✅ (was 🟡)` -> `🟡`) is reproduced, so exempt",
+         _swap(["| 32 | ✅ (was 🟡) see #17 ⟦kind: task⟧ | x | S | (t) | FIXED |"],
+               "| 32 | 🟡 see #17 ⟦kind: task⟧ | x | S | (t) | done FIXED |"), 0)
+    case("#471: a first word OUTSIDE the four statuses is a changed word, judged",
+         _swap([PRE], PRE.replace("| pending (needs", "| maybe pending (needs")), 2)
+    case("#471: an UNCHANGED migrated line is judged even when the base holds it verbatim",
+         len(violations(BL, [MIG], exemption_budget([MIG, MIG], [MIG]))), 2)
+    case("#471: a DUPLICATED migrated row is exempt ONCE — the copy is new prose",
+         _swap([PRE], MIG, MIG), 2)
+
     # ── PR #442 r2: the exemption reads the BASE FILE, never removed diff text ──────────────────
     # Each world is a real repository: diff text is what the input controls, so a diff STRING
     # built by hand cannot show what git renders from a file's content.
@@ -681,6 +772,10 @@ def _self_test_body() -> int:
         subprocess.run(["git", "-C", str(ok[0]), "-c", "user.email=t@t", "-c", "user.name=t",
                         "commit", "-qm", "head"], check=True, capture_output=True, env=fixture_git.env())
         case("...and a committed marker-only edit is exempt there too", scan(*ok, head="HEAD"), [])
+        # backlog #471: no `⟦` anywhere in the diff, so the budget must not hang on a kind marker.
+        st = _world("st", {BL: f"{FILLER}| 31 | see #17 | x | S | (t) | pending |\n"},
+                    {BL: f"{FILLER}| 31 | see #17 | x | S | (t) | open pending |\n"})
+        case("#471: through REAL git, a status-word-only edit of an UNMARKED row is exempt", _rc(*st), OK)
         # PR #442 r3 F2: a repo-controlled `eol=crlf` attribute checks the file out with CRLF, while
         # git's diff reads it through the clean filter, as LF. The row that STAYS must be counted in
         # that same view, or it ends in `\r`, cancels nothing, and its marked copy is exempt.

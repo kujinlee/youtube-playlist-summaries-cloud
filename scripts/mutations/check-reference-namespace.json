@@ -264,8 +264,8 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "        budget = exemption_budget(removed_lines(diff), added) if any(\"⟦\" in a for a in added) else None",
-        "        budget = exemption_budget(_git(root, \"show\", f\"{base}:{path}\").split(\"\\n\") if _git(root, \"ls-tree\", base, \"--\", path) else None, (root / path).read_bytes().decode(\"utf-8\", \"surrogateescape\").split(\"\\n\")) if any(\"⟦\" in a for a in added) else None"
+        "        budget = exemption_budget(removed_lines(diff), added)\n",
+        "        budget = exemption_budget(_git(root, \"show\", f\"{base}:{path}\").split(\"\\n\") if _git(root, \"ls-tree\", base, \"--\", path) else None, (root / path).read_bytes().decode(\"utf-8\", \"surrogateescape\").split(\"\\n\"))\n"
       ]
     ],
     "expect": [
@@ -374,5 +374,109 @@
       ]
     ],
     "expect": "#943 r1: a four-digit list head is a key, its qualifier covers the list, and a glued one reads nothing"
+  },
+  {
+    "name": "backlog #471: the status-word exemption is never applied, so every migrated row's OLD references fire again",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "        if status_only(body, budget):\n            continue\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#471: the real shape — a row migrated by `migrate_line` (its word written in) is exempt"
+    ]
+  },
+  {
+    "name": "backlog #471: a line EQUAL to its base line is matched too, so an unchanged migrated row the base holds is exempt",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        " and k != form and ",
+        " and "
+      ]
+    ],
+    "expect": [
+      "#471: an UNCHANGED migrated line is judged even when the base holds it verbatim"
+    ]
+  },
+  {
+    "name": "backlog #471: a status-word match is not consumed, so one base row exempts every migrated copy of it",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "            budget[k] -= 1\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#471: a DUPLICATED migrated row is exempt ONCE — the copy is new prose"
+    ]
+  },
+  {
+    "name": "backlog #471: a second rule (both sides' words taken off and compared) replaces the migration's own forward transform, so its Item-cell rewrite is not reproduced",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "                if bs.migrate_line(without_status_word(k), word, answered=False) != form:",
+        "                if without_status_word(k) != without_status_word(form):"
+      ]
+    ],
+    "expect": [
+      "#471: the Item cell rewrite the migration does (`✅ (was 🟡)` -> `🟡`) is reproduced, so exempt"
+    ]
+  },
+  {
+    "name": "backlog #471: any first word is taken for a status word, so a changed word escapes",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "        if word not in bs.STATUSES:\n            continue\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#471: a first word OUTSIDE the four statuses is a changed word, judged"
+    ]
+  },
+  {
+    "name": "backlog #471: the base's own status word is never taken off, so a status change (open -> done) is judged as prose",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "    if word in bs.STATUSES and body.startswith(word + \" \"):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "#471: a status CHANGE on a row already migrated (open -> done), all else byte-identical, is exempt"
+    ]
+  },
+  {
+    "name": "backlog #471: the kind-marker-free form is not tried, so a row given BOTH markers is judged",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "            forms.append(unmarked)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "#471: BOTH markers — kind and status word added to a bare base row — is exempt"
+    ]
+  },
+  {
+    "name": "backlog #471: the budget is computed only when a `⟦` is added (the pre-#471 form), so a status-word edit of an unmarked row is judged",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "removed_lines(diff), added)\n",
+        "removed_lines(diff), added) if any(\"⟦\" in a for a in added) else None\n"
+      ]
+    ],
+    "expect": [
+      "#471: through REAL git, a status-word-only edit of an UNMARKED row is exempt"
+    ]
   }
 ]

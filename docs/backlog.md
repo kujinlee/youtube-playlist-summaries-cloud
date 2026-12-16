@@ -19,7 +19,7 @@ Sequence/bundles below; backlog #8 was the **someday** vision row, retired by th
 > row by changing its status word to `done`, never by editing the marker. A row listed in the
 > record's `pending` (`scripts/backlog-status-migration.json`) keeps its old form — read by the old
 > rule, a ✅ marks it closed — until the owner answers it (backlog #471); every new row starts with a
-> word. Measured 2026-08-17: backlog #36 and #37 both still led with 🔴/🟠 while their own Status
+> word. Measured 2026-08-17: backlog #36 and backlog #37 both still led with 🔴/🟠 while their own Status
 > cells said **FIXED** — the Status column is the truth.
 >
 > ⚠ **The Status column can only be the truth if the row HAS one.** Five rows once carried two of the
