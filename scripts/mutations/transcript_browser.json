@@ -672,8 +672,8 @@
         "            p = subprocess.Popen(title_argv(binary, model) + [prompt], stdin=subprocess.PIPE, stdout=subprocess.PIPE,"
       ],
       [
-        "            out, _ = p.communicate(prompt, timeout=timeout)",
-        "            out, _ = p.communicate(\"\", timeout=timeout)"
+        "            out = _read_call(p, prompt.encode(\"utf-8\", errors=\"replace\"), timeout)",
+        "            out = _read_call(p, b\"\", timeout)"
       ]
     ],
     "expect": [
@@ -711,8 +711,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
-        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd, start_new_session=True)"
+        "                                 stderr=subprocess.DEVNULL, cwd=cwd)",
+        "                                 stderr=subprocess.DEVNULL, cwd=cwd, start_new_session=True)"
       ]
     ],
     "expect": [
@@ -933,12 +933,12 @@
     ]
   },
   {
-    "name": "the title prompt is encoded strictly, so a lone surrogate raises inside communicate (Claude M1) (backlog #967, S1 r1)",
+    "name": "the title prompt is encoded strictly, so a lone surrogate raises before the call's read (Claude M1) (backlog #967, S1 r1; re-bound S2 r1)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
-        "encoding=\"utf-8\", cwd=cwd)"
+        "prompt.encode(\"utf-8\", errors=\"replace\")",
+        "prompt.encode(\"utf-8\")"
       ]
     ],
     "expect": [
@@ -955,11 +955,11 @@
       ]
     ],
     "expect": [
-      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+      "2.9 call: ANY exception out of the call's read kills and reaps the child, then is raised as it was"
     ]
   },
   {
-    "name": "a non-timeout exception from communicate is reported as no answer instead of raised (Claude M1) (backlog #967, S1 r1)",
+    "name": "a non-timeout exception from the call's read is reported as no answer instead of raised (Claude M1) (backlog #967, S1 r1)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
@@ -968,7 +968,7 @@
       ]
     ],
     "expect": [
-      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+      "2.9 call: ANY exception out of the call's read kills and reaps the child, then is raised as it was"
     ]
   },
   {
@@ -1054,8 +1054,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "        return {\"broken\": p.returncode}\n    return rep",
-        "        return {}\n    return rep"
+        "        return {\"broken\": p.returncode}\n    if not report_ok(rep):",
+        "        return {}\n    if not report_ok(rep):"
       ]
     ],
     "expect": [
@@ -1277,8 +1277,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    for _ in range(rounds):",
-        "    for _ in range(min(rounds, 1)):"
+        "    for i in range(rounds):",
+        "    for i in range(min(rounds, 1)):"
       ]
     ],
     "expect": [
@@ -1339,16 +1339,16 @@
     ]
   },
   {
-    "name": "the parent's limit leaves out the call timeout (backlog #967, S2 Task 4)",
+    "name": "the child's cut-off leaves out the call timeout, so its last call ends past the parent's limit (Claude L2, Codex L1: replaces the TITLE_PASS_LIMIT mutant that died only on the text \"140 s\") (backlog #967, S2 r1)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "TITLE_PASS_LIMIT = TITLE_DEADLINE + TITLE_CALL_TIMEOUT + KILL_DRAIN",
-        "TITLE_PASS_LIMIT = TITLE_DEADLINE + KILL_DRAIN"
+        "    return began + limit - timeout - KILL_DRAIN - TITLE_END_MARGIN",
+        "    return began + limit - KILL_DRAIN - TITLE_END_MARGIN"
       ]
     ],
     "expect": [
-      "P7 read_pass: a pass that never ends is ended at its limit, reports `limit`, leaves nothing, and the page names the 140 s limit"
+      "P20 limit (S2 r1 Claude L2)"
     ]
   },
   {
@@ -1395,8 +1395,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "(\"it did not exit when killed\" if r[\"broken\"] is None\n               else f\"its report",
-        "(f\"its report"
+        "               else \"it did not exit when killed\" if r[\"broken\"] is None\n               else f\"its report",
+        "               else f\"its report"
       ]
     ],
     "expect": [
@@ -1636,6 +1636,175 @@
     ],
     "expect": [
       "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles"
+    ]
+  },
+  {
+    "name": "a --title-pass run by hand is not asked for a token, so it titles (Codex H1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    _claim_token(out, token)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.23 pass child (S2 r1 Codex H1)"
+    ]
+  },
+  {
+    "name": "the token's text is not compared with stdin, so a forged token file passes (Codex H1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not want or not secrets.compare_digest(want.encode(), got):",
+        "    if not want:"
+      ]
+    ],
+    "expect": [
+      "4.23 pass child (S2 r1 Codex H1)"
+    ]
+  },
+  {
+    "name": "a report not in a pass's shape is taken as a report (Codex M2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not report_ok(rep):\n        return {\"broken\": p.returncode, \"shape\": True}\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "P21 read_pass (S2 r1 Codex M2)"
+    ]
+  },
+  {
+    "name": "report_ok accepts a negative count (Codex M2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "isinstance(v, bool) or (kind is int and v < 0)",
+        "isinstance(v, bool)"
+      ]
+    ],
+    "expect": [
+      "P21 read_pass (S2 r1 Codex M2)"
+    ]
+  },
+  {
+    "name": "report_ok accepts a report with an extra key (Codex M2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "set(rep) != set(REPORT_KEYS)",
+        "not set(REPORT_KEYS) <= set(rep)"
+      ]
+    ],
+    "expect": [
+      "P21 read_pass (S2 r1 Codex M2)"
+    ]
+  },
+  {
+    "name": "the call's output is read without its byte cap (Codex M3) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            if len(buf) > CALL_OUT_MAX:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "2.12 call (S2 r1 Codex M3)"
+    ]
+  },
+  {
+    "name": "start_pass starts a pass from a process that ignores SIGCHLD (Claude L1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if _sigchld_ignored():",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "P22 SIGCHLD ignored (S2 r1 Claude L1)"
+    ]
+  },
+  {
+    "name": "the pass child keeps an inherited ignored SIGCHLD, so a call's non-zero exit reads as 0 (Claude L1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    signal.signal(signal.SIGCHLD, signal.SIG_DFL)\n    began = time.monotonic()",
+        "    began = time.monotonic()"
+      ]
+    ],
+    "expect": [
+      "P22 SIGCHLD ignored (S2 r1 Claude L1)"
+    ]
+  },
+  {
+    "name": "a child the kernel reaped reads as exited cleanly (Claude L1) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    except ChildProcessError:\n        raise UnreadExit() from None",
+        "    except ChildProcessError:\n        return True"
+      ]
+    ],
+    "expect": [
+      "P22 SIGCHLD ignored (S2 r1 Claude L1)"
+    ]
+  },
+  {
+    "name": "the pass child ignores the end the parent computed, so it runs to its own deadline (Claude L2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        deadline = min(deadline, end - time.time())",
+        "        deadline = deadline"
+      ]
+    ],
+    "expect": [
+      "P20 limit (S2 r1 Claude L2)"
+    ]
+  },
+  {
+    "name": "a pass with no report reads as 0 new (Claude L3) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "\"new\": r.get(\"new\", None if r else 0)",
+        "\"new\": r.get(\"new\", 0)"
+      ]
+    ],
+    "expect": [
+      "P23 header (S2 r1 Claude L3)"
+    ]
+  },
+  {
+    "name": "a later busy round replaces the rounds' report, so it reads as busy (Claude L4) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if got.get(\"busy\") and i:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "P24 rounds (S2 r1 Claude L4)"
+    ]
+  },
+  {
+    "name": "start_pass hands its child the end of the DEFAULT limit, not its own (Claude L2) (backlog #967, S2 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "repr(child_end(time.time(), limit, timeout))",
+        "repr(child_end(time.time(), TITLE_PASS_LIMIT, timeout))"
+      ]
+    ],
+    "expect": [
+      "P25 limit (S2 r1 Claude L2)"
     ]
   }
 ]
