@@ -380,7 +380,7 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "        if status_only(body, budget):\n            continue\n",
+        "        if path == STATUS_PATH and status_only(body, budget):\n            continue\n",
         ""
       ]
     ],
@@ -419,8 +419,8 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "                if bs.migrate_line(without_status_word(k), word, answered=False) != form:",
-        "                if without_status_word(k) != without_status_word(form):"
+        "            if form not in _rebuilds(bs, k, word):",
+        "            if without_status_word(k) != without_status_word(form):"
       ]
     ],
     "expect": [
@@ -477,6 +477,71 @@
     ],
     "expect": [
       "#471: through REAL git, a status-word-only edit of an UNMARKED row is exempt"
+    ]
+  },
+  {
+    "name": "status-s2 r1 (Codex Medium): the status-word exemption is not limited to docs/backlog.md, so a status-shaped edit of a table in another scoped file is exempt",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "        if path == STATUS_PATH and status_only(body, budget):",
+        "        if status_only(body, budget):"
+      ]
+    ],
+    "expect": [
+      "status-s2 r1: a status-shaped edit of a table in ANOTHER scoped file is judged"
+    ]
+  },
+  {
+    "name": "status-s2 r1 (Codex Medium): the exemption names the wrong file, so a docs/backlog.md row's status edit is judged",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "STATUS_PATH = \"docs/backlog.md\"",
+        "STATUS_PATH = \"docs/dev-process.md\""
+      ]
+    ],
+    "expect": [
+      "status-s2 r1: ...and the same edit of a `docs/backlog.md` row is exempt"
+    ]
+  },
+  {
+    "name": "status-s2 r1 (Claude L1): the answered rebuild (`--apply`, answered=True) is not tried, so an applied answer on a bare-ref row is judged",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "    tries += [(k, (word, item), True) for item in (None, *bs.ITEM_ANSWERS)]\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "status-s2 r1: an answer applied to a pending row whose cell already begins with a word is exempt"
+    ]
+  },
+  {
+    "name": "status-s2 r1 (Claude L1): the answered rebuild tries no item part, so an answer with an `item` part is judged",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "for item in (None, *bs.ITEM_ANSWERS)]",
+        "for item in (None,)]"
+      ]
+    ],
+    "expect": [
+      "status-s2 r1: an answer with an `item` part applied to an item-tick row is exempt"
+    ]
+  },
+  {
+    "name": "status-s2 r1 (Claude L1): a rebuild migrate_line refuses ends the search, so the later rebuilds are never tried",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "        except ValueError:\n            continue\n    return out\n",
+        "        except ValueError:\n            return out\n    return out\n"
+      ]
+    ],
+    "expect": [
+      "status-s2 r1: an answer with an `item` part applied to an item-tick row is exempt"
     ]
   }
 ]

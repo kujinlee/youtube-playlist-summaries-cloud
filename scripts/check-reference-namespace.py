@@ -96,6 +96,12 @@ prose), and optionally with the kind marker removed as above (a row given both m
 must DIFFER from the added line, and is consumed from the same per-path budget. Everything else is still
 judged: a new row, a first word outside the four, any other changed character, a duplicated copy. The
 budget is now computed for every path, since a status-word edit carries no `⟦` to announce it.
+status-s2 r1: the status-word exemption applies to `docs/backlog.md` ALONE (Codex Medium: a status-shaped
+edit of a table in `docs/dev-process.md` was exempt), to a line of the page parser's own row shape. Bound:
+it does not read table context, so a numbered line of a table with no `| # |` header in that file would
+match too — measured 2026-12-15, every one of its 922 numbered lines is a row the parser reads. And the
+owner's answer, which `--apply` writes with `answered=True` (any item part the answer grammar accepts), is
+a rebuild it accepts as well as the migration's `answered=False` one (Claude L1).
 
 FAILS IF
 --------
@@ -104,7 +110,7 @@ FAILS IF
   * `git diff` cannot be run, or the base ref does not resolve -- which is CANNOT RUN (rc=2), never
     a pass.
 
-  --self-test  runs 70 cases over lines and repositories this file builds, including that each failure mode is
+  --self-test  runs 75 cases over lines and repositories this file builds, including that each failure mode is
                DETECTED and that both main() worlds are driven.
 """
 from __future__ import annotations
@@ -273,7 +279,7 @@ def violations(path: str, added: list[str], budget: Counter[str] | None = None,
     for body in added:
         if marker_only(body, budget):
             continue
-        if status_only(body, budget):
+        if path == STATUS_PATH and status_only(body, budget):
             continue
         for m, head in keys(body):
             if in_inline_code(body, m.start()):
@@ -348,6 +354,11 @@ def marker_only(body: str, budget: Counter[str]) -> bool:
     return True
 
 
+# status-s2 r1 (Codex Medium, Claude L2): the status-word exemption is for the rows of THIS file alone — the
+# migration rewrote `docs/backlog.md` and nothing else, so a status-shaped edit of a table elsewhere is prose.
+STATUS_PATH = "docs/backlog.md"
+
+
 def _status_module():
     """`backlog_status` — it OWNS the migration (`migrate_line`) this file must not restate. Taken from the page
     parser, which imports it, so this is the ONE module object every reader shares (its Decision 9)."""
@@ -390,14 +401,27 @@ def status_only(body: str, budget: Counter[str]) -> bool:
         if word not in bs.STATUSES:
             continue
         for k in [k for k in budget if budget[k] > 0 and k != form and k.startswith(row.group(0))]:
-            try:
-                if bs.migrate_line(without_status_word(k), word, answered=False) != form:
-                    continue
-            except ValueError:
+            if form not in _rebuilds(bs, k, word):
                 continue
             budget[k] -= 1
             return True
     return False
+
+
+def _rebuilds(bs, k: str, word: str) -> list[str]:
+    """Every line `backlog_status` itself can write from the base line `k` with `word`: the migration's rewrite
+    (`answered=False`, any prior word taken off first) and an owner's answer applied by `--apply`
+    (`answered=True`, with no `item` part or with each item the answer grammar accepts). A rebuild that
+    `migrate_line` refuses is not a rebuild."""
+    out: list[str] = []
+    tries = [(without_status_word(k), word, False)]
+    tries += [(k, (word, item), True) for item in (None, *bs.ITEM_ANSWERS)]
+    for line, decision, answered in tries:
+        try:
+            out.append(bs.migrate_line(line, decision, answered=answered))
+        except ValueError:
+            continue
+    return out
 
 
 def _git(root: Path, *args: str) -> str:
@@ -709,6 +733,21 @@ def _self_test_body() -> int:
          len(violations(BL, [MIG], exemption_budget([MIG, MIG], [MIG]))), 2)
     case("#471: a DUPLICATED migrated row is exempt ONCE — the copy is new prose",
          _swap([PRE], MIG, MIG), 2)
+    # status-s2 r1 (Codex Medium, Claude L2): the exemption is for backlog ROWS of `docs/backlog.md` only.
+    T_OLD, T_NEW = "| 31 | text | x | open #17 |", "| 31 | text | x | done #17 |"
+    case("status-s2 r1: a status-shaped edit of a table in ANOTHER scoped file is judged",
+         len(violations("docs/dev-process.md", [T_NEW], exemption_budget([T_OLD], [T_NEW]))), 1)
+    case("status-s2 r1: ...and the same edit of a `docs/backlog.md` row is exempt",
+         _swap([T_OLD], T_NEW), 0)
+    # status-s2 r1 (Claude L1): `--apply` writes an answer with `answered=True` — that rebuild is exempt too.
+    ANS = "| 33 | 🟡 see #17 | x | S | (t) | open ✅ |"
+    ITM = "| 34 | ✅ see #17 | x | S | (t) | open (needs spec) |"
+    case("status-s2 r1: an answer applied to a pending row whose cell already begins with a word is exempt",
+         _swap([ANS], ANS.replace("| open ✅", "| done open ✅")), 0)
+    case("status-s2 r1: an answer with an `item` part applied to an item-tick row is exempt",
+         _swap([ITM], ITM.replace("| ✅ see", "| 🟡 see").replace("| open (needs", "| done open (needs")), 0)
+    case("status-s2 r1: ...and that answer with one more character changed is judged",
+         _swap([ITM], ITM.replace("| ✅ see", "| 🟡 see").replace("| open (needs", "| done open  (needs")), 1)
 
     # ── PR #442 r2: the exemption reads the BASE FILE, never removed diff text ──────────────────
     # Each world is a real repository: diff text is what the input controls, so a diff STRING

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 63 cases
+    python3 scripts/backlog_status.py --self-test  # 64 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -52,6 +52,7 @@ WORD_MAP: dict[str, str] = {
 REASONS = ("unmapped", "contradicted-by-tick", "done-word-reads-open", "needs-you-candidate",
            "item-tick-without-severity")
 SEVERITY_GLYPHS = ("🔴", "🟠", "🟡", "🟢")
+ITEM_ANSWERS = SEVERITY_GLYPHS + ("none",)   # the values an answer's `item` part may take (read_answers)
 
 _SKIP = re.compile(r"\((?:was|filed)\b", re.IGNORECASE)
 _WORD = re.compile(r"[A-Za-z][A-Za-z'-]*")
@@ -483,7 +484,7 @@ def read_answers(ask_text: str) -> Answers:
         num, value, item = int(m.group(1)), m.group(2), m.group(3)
         if value not in STATUSES:
             raise ValueError(f"line {i + 1}: `{value}` is not one of {', '.join(STATUSES)}: {line!r}")
-        if item is not None and item not in SEVERITY_GLYPHS + ("none",):
+        if item is not None and item not in ITEM_ANSWERS:
             raise ValueError(f"line {i + 1}: item `{item}` is not one of {' '.join(SEVERITY_GLYPHS)} none: {line!r}")
         if num in values:
             raise ValueError(f"backlog #{num} is answered twice: line {where[num]} and line {i + 1}")
@@ -712,7 +713,16 @@ def verify(base_text: str, head_text: str, record: dict) -> list[str]:
     """PURE. Decision 8's (i)-(v) over the PR that creates the record, one sentence per violation."""
     out: list[str] = []
     base, head = row_lines(base_text), row_lines(head_text)
-    closed = {r["num"]: r["closed"] for r in classify_rows(base_text)}
+    base_rows = classify_rows(base_text)
+    closed = {r["num"]: r["closed"] for r in base_rows}
+    # The pending set is EXACTLY the rows the migration's own classifier (`reasons`) gives a reason, read
+    # independently of the record: a clean row in `pending`, or a reasoned row with a word, is a violation.
+    needs_owner = _load("goal-tree").legacy_needs_owner
+    owed = {str(r["num"]) for r in base_rows if reasons(r, needs_owner)}
+    for k in sorted(owed ^ set(record["pending"]), key=int):
+        why = ("pending, and the migration gives it no reason" if k in record["pending"]
+               else "given a reason by the migration, and is not pending")
+        out.append(f"backlog #{k} is {why}")
     GB = _load("gen-backlog-page")
     # A pending row is read as pending by its NUMBER here, whatever its line: a pending line that changed is the
     # violation reported below, never a refusal from the strict parser (backlog #471 Task 5, found by the probe).
@@ -1587,6 +1597,24 @@ def _self_test_cases_s2(case) -> None:
     case("the real landing adapter raises on a missing ref and reads an absent record as none", _real_adapter,
          (True, None, '{"pending": {}}\n', None, True))
 
+    # 3.32 (status-s2 r1, Codex High): the first record's pending set is EXACTLY the rows the migration gives a
+    # reason — a clean row smuggled into `pending`, or a reasoned row given a word, is named by `verify`.
+    def _pending_is_owed():
+        l1, l2, l3 = ln(1, "🟡 **T**", "OPEN x"), ln(2, "🟡 **T**", "✅ FIXED"), ln(3, "🟡 **T**", "BUILT")
+        base = tx(l1, l2, l3, ln(4, "🟡 **T**", "OPEN ✅"))    # 4: a MAPPED word with a reason (not `unmapped`)
+        h, r = migrate(base, None, False)
+        smuggled = h.replace("| done ✅ FIXED", "| ✅ FIXED")
+        rs = dict(r, pending=dict(r["pending"], **{"2": pin(l2)}),
+                  counts=dict(r["counts"], done=r["counts"]["done"] - 1, pending=r["counts"]["pending"] + 1))
+        worded = h.replace("| BUILT |", "| open BUILT |")
+        rw = dict(r, pending={k: v for k, v in r["pending"].items() if k != "3"},
+                  counts=dict(r["counts"], open=r["counts"]["open"] + 1, pending=r["counts"]["pending"] - 1))
+        return (verify(base, h, r), [s for s in verify(base, smuggled, rs) if "backlog #2" in s] != [],
+                [s for s in verify(base, worded, rw) if "backlog #3" in s] != [])
+
+    case("the first record's pending set is exactly the rows the migration gives a reason", _pending_is_owed,
+         ([], True, True))
+
 
 def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
@@ -2100,8 +2128,8 @@ def _self_test_body() -> int:
     _self_test_cases_s2(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 63:
-        print(f"  [DRIFT] the docstring declares 63 cases; the suite ran {ok + fail}")
+    if ok + fail != 64:
+        print(f"  [DRIFT] the docstring declares 64 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

@@ -680,5 +680,49 @@
    ]
   ],
   "expect": "the record is found from the script, not the current directory"
+ },
+ {
+  "name": "status-s2 r1 (Codex High): verify never compares the pending set to the rows the migration gives a reason",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    for k in sorted(owed ^ set(record[\"pending\"]), key=int):",
+    "    for k in sorted(set(), key=int):"
+   ]
+  ],
+  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+ },
+ {
+  "name": "status-s2 r1 (Codex High): verify misses a clean row smuggled into pending",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "(owed ^ set(record[\"pending\"])",
+    "(owed - set(record[\"pending\"])"
+   ]
+  ],
+  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+ },
+ {
+  "name": "status-s2 r1 (Codex High): verify misses a reasoned row given a word",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "sorted(owed ^ set(record[\"pending\"]), key=int)",
+    "sorted(set(record[\"pending\"]) - owed, key=int)"
+   ]
+  ],
+  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+ },
+ {
+  "name": "status-s2 r1 (Codex High): verify classifies by a second rule (unmapped only), not the migration's own `reasons`",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    owed = {str(r[\"num\"]) for r in base_rows if reasons(r, needs_owner)}",
+    "    owed = {str(r[\"num\"]) for r in base_rows if classify(r[\"status\"]) is None}"
+   ]
+  ],
+  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
  }
 ]

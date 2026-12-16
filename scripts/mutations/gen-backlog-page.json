@@ -1119,18 +1119,18 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "(state in SHOWN_CLOSED)",
-        "(state in SHOWN_CLOSED | {\"parked\"})"
+        "(state in shown_closed())",
+        "(state in shown_closed() | {\"parked\"})"
       ]
     ],
     "expect": "the open filter shows open, parked and needs-you"
   },
   {
-    "name": "backlog #471 T5: the page's stateShown is built from a literal list, not SHOWN_CLOSED",
+    "name": "backlog #471 T5: the page's stateShown is built from a literal list, not shown_closed()",
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "% json.dumps(sorted(SHOWN_CLOSED)))",
+        "% json.dumps(sorted(shown_closed())))",
         "% json.dumps([\"done\", \"parked\", \"undecided-closed\"]))"
       ]
     ],
@@ -1275,5 +1275,16 @@
       ]
     ],
     "expect": "the pending set is read at each call, and a fixture row is not a pending row by its number"
+  },
+  {
+    "name": "status-s2 r1 (Claude L4): the page's closed set is a literal bound once, not `_BS.CLOSED` read at call time",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    return _BS.CLOSED | {\"undecided-closed\"}",
+        "    return frozenset({\"done\", \"undecided-closed\"})"
+      ]
+    ],
+    "expect": "the state filter reads the closed set at call time"
   }
 ]

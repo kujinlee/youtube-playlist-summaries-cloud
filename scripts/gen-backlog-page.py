@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 283 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 284 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -1839,9 +1839,11 @@ def sanitise_groups(groups: list, open_nums: set[int]) -> tuple[list, list[str]]
 
 # backlog #471 Task 5: the page's state filter. A pending row's card says today's reading, `undecided-closed` or
 # `undecided-open` (the absence of a status word, not a fifth value); the closed filter keeps the closed value and the
-# pending rows that read closed today. ONE rule: `state_shown` here, `STATE_SHOWN_JS` the page's copy built from the same
+# pending rows that read closed today. ONE rule: `state_shown` here, `state_shown_js` the page's copy built from the same
 # set, emitted once between marker comments (case 5.2 runs it under `node`). `undecided-closed` leaves in Task 7.
-SHOWN_CLOSED = _BS.CLOSED | {"undecided-closed"}
+# status-s2 r1 (Claude L4): a FUNCTION, so `_BS.CLOSED` is read at call time (Decision 1), never bound at import.
+def shown_closed() -> frozenset:
+    return _BS.CLOSED | {"undecided-closed"}
 
 
 def _rule_words(closed: bool) -> str:
@@ -1849,13 +1851,14 @@ def _rule_words(closed: bool) -> str:
     are closed (or open), each in `<code>`, joined as prose, with `is`/`are`."""
     ws = [f"<code>{v}</code>" for v in _BS.STATUSES if (v in _BS.CLOSED) == closed]
     return (", ".join(ws[:-1]) + " and " + ws[-1] if len(ws) > 1 else ws[0]) + (" are" if len(ws) > 1 else " is")
-STATE_SHOWN_JS = ("function stateShown(filter, state){ var closed = %s.indexOf(state) >= 0; "
-                  "return filter === 'all' || (filter === 'closed') === closed; }" % json.dumps(sorted(SHOWN_CLOSED)))
+def state_shown_js() -> str:
+    return ("function stateShown(filter, state){ var closed = %s.indexOf(state) >= 0; "
+            "return filter === 'all' || (filter === 'closed') === closed; }" % json.dumps(sorted(shown_closed())))
 
 
 def state_shown(filter_: str, state: str) -> bool:
     """PURE. Does the state filter `filter_` (`open`, `closed` or `all`) keep a card whose `data-state` is `state`?"""
-    return filter_ == "all" or (filter_ == "closed") == (state in SHOWN_CLOSED)
+    return filter_ == "all" or (filter_ == "closed") == (state in shown_closed())
 
 
 def card_state(r: dict) -> str:
@@ -2673,7 +2676,7 @@ in its Status cell, the cell <code>scripts/check-docs.py</code> reads)<br>
 </div>
 </div>
 
-<script>/*stateShown:begin*/{STATE_SHOWN_JS}/*stateShown:end*/
+<script>/*stateShown:begin*/{state_shown_js()}/*stateShown:end*/
 (function(){{
   var f = {{state:'open', sev:'all', tag:'all'}};
   var items = [].slice.call(document.querySelectorAll('.item'));
@@ -4691,6 +4694,19 @@ def _self_test_body() -> int:
             errs.append("old expression present")
         return errs
     case("the open filter shows open, parked and needs-you", lambda: _case_5_2() == [])
+
+    # status-s2 r1 (Claude L4): the closed set is read from `_BS.CLOSED` at CALL time (Decision 1), never bound at
+    # import — both the Python filter and the page's copy follow a rebinding.
+    def _case_5_2b() -> tuple:
+        saved = _BS.CLOSED
+        _BS.CLOSED = frozenset({"done", "parked"})
+        try:
+            html_ = build(_parse5([_r5(1, "🟡 **A**", "open")]), "sha", "2026-01-01 00:00", "stamp")
+            js = re.search(r"/\*stateShown:begin\*/(.*?)/\*stateShown:end\*/", html_, re.S).group(1)
+            return state_shown("closed", "parked"), state_shown("open", "parked"), '"parked"' in js
+        finally:
+            _BS.CLOSED = saved
+    case("the state filter reads the closed set at call time", lambda: _case_5_2b() == (True, False, True))
 
     def _counts5(page_) -> tuple:
         fn = dict(re.findall(r'data-v="(open|closed|all)" aria-pressed="[a-z]+">\w+ <span class="fn">(\d+)</span>', page_))
