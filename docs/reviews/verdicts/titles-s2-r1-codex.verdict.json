@@ -1,0 +1,30 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2803 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-16T04:56:17Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4e4fe77ec0221d8ab7bee0da7641bbae8392c6e8",
+  "intrusions": [],
+  "loosening_answers": {
+    "2a297b1bd1e4": "not a loosening",
+    "546f730a7d3e": "not a loosening",
+    "62e20ec07dc8": "not a loosening",
+    "755562bfa0c6": "not a loosening",
+    "90855abc9489": "not a loosening",
+    "954cf0ceac9f": "not a loosening",
+    "98ef9f1f5fa0": "not a loosening",
+    "ba610c9490c9": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/rev-titles-s2/prompt-titles-s2-r1.txt",
+  "reason": "2803 chars",
+  "refused": false,
+  "review": "titles-s2-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-16T04:53:31Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/titles-s2-page"
+}
