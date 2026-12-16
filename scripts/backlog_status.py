@@ -1421,12 +1421,7 @@ def _self_test_cases_s2(case) -> None:
     case("the ask lists exactly the pending rows", _ask_lists_pending,
          ([(2, ["unmapped"]), (5, [])], True, True, (True, True), [(5, ["needs-you-candidate"])]))
 
-    # 3.22
-    case("the CLI and the page parser share one module object",
-         lambda: [l for l in subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--probe-identity"],
-                                            capture_output=True, text=True, timeout=120).stdout.split("\n")
-                  if l.startswith("same module")],
-         ["same module: yes", "same module: yes"])
+    # 3.22 runs FIRST, at the top of this body: see there.
 
     # 3.23
     def _one_spelling():
@@ -1639,6 +1634,15 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"  [FAIL] {name}: got {v!r}, want {want!r}")
+
+    # 3.22 — FIRST, before any fixture is built: without one module object every parser call below raises
+    # (a pending set the parser never sees), and a raise outside a case ends the suite before this case could
+    # name the defect (PR #760 CI shard 1, the `sys.modules.setdefault` mutant).
+    case("the CLI and the page parser share one module object",
+         lambda: [l for l in subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--probe-identity"],
+                                            capture_output=True, text=True, timeout=120).stdout.split("\n")
+                  if l.startswith("same module")],
+         ["same module: yes", "same module: yes"])
 
     # An INDEPENDENT literal of the four values (this repository's rule for a case over a set: loop an
     # independent copy, never the code's own set). Case 1.2 skips this function's body for exactly that reason.
