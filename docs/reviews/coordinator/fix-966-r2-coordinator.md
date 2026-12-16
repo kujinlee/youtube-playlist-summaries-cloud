@@ -8,6 +8,7 @@ round: 2
 fixes_nontrivial: false
 subject: fix-966
 halves:
+  claude: gap
   codex: ran
 findings: []
 ```
