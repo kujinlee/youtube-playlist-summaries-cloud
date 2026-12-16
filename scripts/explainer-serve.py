@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 567 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 571 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -389,6 +389,12 @@ def _runner_tables(source: str, name: str) -> tuple[dict, dict, dict]:
     for key, script in table.items():
         if not (isinstance(key, str) and key and isinstance(script, str) and _BARE_PY.fullmatch(script)):
             raise _bad(f"the runner {name}'s REGENERABLE maps {key!r} to {script!r}, not a bare script name")
+        # ⟳ backlog #966 r1 (Codex Medium = Claude I4): a registered page is a STANDING page, listed in the index's
+        # block; a dated key would be listed there AND in the dated list, so it is refused here, at the one place
+        # the table is read
+        if DATED.match(key):
+            raise _bad(f"the runner {name}'s REGENERABLE key {key!r} is a dated name (YYYY-MM-DD-…): a registered "
+                       "page is a standing page, rewritten at one address, and a dated one would be listed twice")
     for key, srcs in sources.items():
         if not (isinstance(key, str) and isinstance(srcs, list) and all(isinstance(x, str) for x in srcs)):
             raise _bad(f"the runner {name}'s PAGE_SOURCES maps {key!r} to {srcs!r}, not a list of paths")
@@ -1485,20 +1491,29 @@ def index_html(root: pathlib.Path, pages: list[tuple[str, float]] | None = None,
 
     ⟳ backlog #966, three lists. STANDING, at the top: every page in the registered runner's table (`REGENERABLE`,
     filled by `register_pages`), built or not, then /transcripts when a transcript module is registered and
-    installed — so a new permanent page joins by its line in the runner's table, never by an edit here. DATED:
-    only `DATED` names, newest first. OTHER UNDATED, below, only when there is one: an undated page in neither table
-    (`is_standing` and not registered) — an archive or a retired page (`dashboard`, `work-lines-archive`) that no
-    runner rewrites, so it is NOT put in the block, whose promise is a page kept current at a fixed address."""
+    installed — so a new permanent page joins by its line in the runner's table, never by an edit here. ⟳ r1 (Codex
+    High): a transcripts module REGISTERED but not installed (absent from scripts/, or resolving outside it) is
+    still listed, marked "not installed" and WITHOUT a link — its routes answer 404/500 there, and the r5 rule
+    "the index does not link a module resolving outside scripts/" stands. No key is dated: `_runner_tables` refuses
+    one. DATED: only `DATED` names, newest first. OTHER UNDATED, below, only when there is one: an undated page in
+    neither table (`is_standing` and not registered) — an archive or a one-off page (`dashboard-archive`,
+    `work-lines-archive`) that no runner rewrites, so it is NOT put in the block, whose promise is a page kept current
+    at a fixed address.
+    ⚠ BOUND (Claude I5): times come from `listed`, the SERVED root's pages. Generators write to `GENERATED_DIR`, so
+    under an `EXPLAINER_SERVE_ROOT` elsewhere every registered page reads "not built yet" and its link 404s there."""
     listed = pages if pages is not None else [(p.name, p.stat().st_mtime) for p in explainers(root)]
     mtimes = dict(listed)
     standing = [_index_row(f"/{key}.html", key, mtimes.get(f"{key}.html")) for key in REGENERABLE]
-    if TRANSCRIPT_MODULE is not None and _resolves_inside(TRANSCRIPT_MODULE, TRANSCRIPT_MODULE.parent):
+    installed = TRANSCRIPT_MODULE is not None and _resolves_inside(TRANSCRIPT_MODULE, TRANSCRIPT_MODULE.parent)
+    if installed:
         standing.append('<li><a href="/transcripts">Transcripts</a>'
                         '<span> · this project\'s recent sessions, one searchable page</span></li>')
+    elif TRANSCRIPT_MODULE is not None:
+        standing.append("<li>Transcripts<span> · registered, not installed: no usable module in scripts/</span></li>")
     registered = {f"{key}.html" for key in REGENERABLE}
     dated = [_index_row(f"/{n}", n, t) for n, t in listed if DATED.match(n)]
     other = [_index_row(f"/{n}", n, t) for n, t in listed if not DATED.match(n) and n not in registered]
-    body = "\n".join(dated) or "<li><em>No explainers yet.</em></li>"
+    body = "\n".join(dated) or "<li><em>No dated pages yet.</em></li>"
     doc = (
         "<!doctype html><meta charset=utf-8><title>Explainers</title>"
         # ⟳ backlog #76. The palette moves into variables so BOTH `data-theme` blocks can
@@ -1526,7 +1541,7 @@ def index_html(root: pathlib.Path, pages: list[tuple[str, float]] | None = None,
            '<ul id="standing">' + "\n".join(standing) + "</ul>" if standing else "")
         + "<h2>Dated pages</h2><p>Newest first. <code>/latest</code> always redirects to the top one — "
         'bookmark that.</p><ul id="dated">' + body + "</ul>"
-        + ("<h2>Other undated pages</h2><p>Not rebuilt by the page runner — archives and retired pages, "
+        + ("<h2>Other undated pages</h2><p>Not rebuilt by the page runner — archives and one-off pages, "
            'newest first.</p><ul id="undated">' + "\n".join(other) + "</ul>" if other else "")
         + "<script>" + page_chrome.chrome_script() + "</script>"
         + (source_footer(source) if source else "")
@@ -5747,11 +5762,31 @@ def _registration_cases(case) -> None:
             + "setattr(sys.modules[__name__], 'REGENERABLE', {'alpha-page': 'fixture-gen-beta.py'})\n"),
         "10 REGENERABLE rebound through globals().update(REGENERABLE=...)": dict(
             source=_runner_source() + "globals().update(REGENERABLE={'alpha-page': 'fixture-gen-beta.py'})\n"),
+        # ⟳ backlog #966 r1 (Codex Medium = Claude I4): a REGENERABLE key that is a DATED name would sit in the
+        # Standing block AND the dated list — refused here, so "no dated page in the block" holds by registration
+        "10 a REGENERABLE key that is a dated name": dict(
+            source=_runner_source(table={"alpha-page": "fixture-gen-alpha.py",
+                                         "2026-01-01-report": "fixture-gen-alpha.py"},
+                                  sources={"alpha-page": []}, timeouts={})),
     }
     for label, kw in triggers.items():
         case(f"plan Task 3 behaviour {label}: BadRegistration naming scripts/explainer-pages.json, and the named "
              "file never ran",
              lambda kw=kw: _refused(**kw) == (True, False))
+
+    def _dated_key_message():
+        src = _runner_source(table={"2026-01-01-report": "fixture-gen-alpha.py"}, sources={}, timeouts={})
+        try:
+            _runner_tables(src, "r.py")
+        except BadRegistration as e:
+            return str(e)
+        return None
+    case("966 r1: a dated REGENERABLE key is refused with a message naming the key and why (it would be both a "
+         "standing and a dated page)",
+         lambda: (lambda m: m is not None and "'2026-01-01-report'" in m and "dated" in m)(_dated_key_message()))
+    case("966 r1: an undated REGENERABLE key that merely CONTAINS a date is not refused",
+         lambda: _runner_tables(_runner_source(table={"report-2026-01-01": "fixture-gen-alpha.py"}, sources={},
+                                               timeouts={}), "r.py")[0] == {"report-2026-01-01": "fixture-gen-alpha.py"})
 
     # ⟳ review r1 C1/L2 — the scope of the resolve rule, from the spec's "must resolve to a file in the server's
     # own scripts/ directory": a symlink that RESOLVES inside scripts/ is that file, and registers (and is run).
@@ -6386,15 +6421,29 @@ def _transcript_cases(case) -> None:
          == (["/gamma-page.html", "/transcripts"],
              ["/2026-01-02-brief-new.html", "/2026-01-01-topic-old.html"], ["/alpha-page.html", "/dashboard.html"],
              True))
+    def dated_placeholder_966(pages):
+        with registered() as (sc, _):
+            m = re.search(r'<ul id="dated">(.*?)</ul>', index_html(sc, pages=pages), re.S)
+        return m is not None and "No dated pages yet." in m.group(1)
     case("966: with no transcripts registered the block has no /transcripts; with no undated stray there is no "
-         "undated list, and with no dated page the dated list says so",
-         lambda: (sections_966(transcripts=None)[0], sections_966(pages=[("alpha-page.html", 9.0)])[1:3])
-         == (["/alpha-page.html", "/beta-page.html"], ([], None)))
+         "undated list, and with no dated page the dated list says so INSIDE the list — and only then",
+         lambda: (sections_966(transcripts=None)[0], sections_966(pages=[("alpha-page.html", 9.0)])[1:3],
+                  dated_placeholder_966([("alpha-page.html", 9.0)]), dated_placeholder_966(_966_pages))
+         == (["/alpha-page.html", "/beta-page.html"], ([], None), True, False))
     def built_966():
         with registered() as (sc, _):
             page = index_html(sc, pages=_966_pages)
         alpha = _dt.datetime.fromtimestamp(9.0).strftime("%Y-%m-%d %H:%M")
         return f"alpha-page</a><span> · {alpha}</span>" in page, "beta-page</a><span> · not built yet</span>" in page
+    def standing_text_966(**kw):
+        with registered(**kw) as (sc, _):
+            m = re.search(r'<ul id="standing">(.*?)</ul>', index_html(sc, pages=[]), re.S)
+        return None if m is None else re.sub(r"<[^>]+>", "", m.group(1))
+    case("966 r1 (Codex High): a transcripts module REGISTERED but not installed is still in the Standing block, "
+         "marked not installed and unlinked; installed it is the link with no such mark; unregistered, absent",
+         lambda: [(t is not None and "Transcripts" in t, t is not None and "not installed" in t)
+                  for t in (standing_text_966(source=False), standing_text_966(), standing_text_966(transcripts=None))]
+         == [(True, True), (True, False), (False, False)])
     case("966: the block names each page with its time when built, and says 'not built yet' when it is not",
          lambda: built_966() == (True, True))
 
@@ -7117,7 +7166,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         empty = root / "empty"
         empty.mkdir()
         case("/latest is None when there is nothing", lambda: latest_target(empty) is None)
-        case("index says so when empty", lambda: "No explainers yet" in index_html(empty))
+        case("index says so when empty", lambda: "No dated pages yet." in index_html(empty))
         case("explainers() on a missing dir returns []", lambda: explainers(root / "nope") == [])
 
         # question formatting — payload is data, and a missing field must not crash

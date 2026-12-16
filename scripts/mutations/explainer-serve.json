@@ -886,9 +886,9 @@
   {"name": "transcript-page: not installed answers GET /transcripts 500, not its 404", "file": "scripts/explainer-serve.py", "edits": [["                return self._send(failed[0], failed[1].encode(), \"text/plain; charset=utf-8\")", "                return self._send(500, failed[1].encode(), \"text/plain; charset=utf-8\")"]], "expect": "transcripts: with no \"transcripts\" in the registration, GET /transcripts and POST /transcripts/refresh are 404 `not installed: transcripts`, and nothing is loaded"},
   {"name": "transcript-page: GET /transcripts skips the cross-site check", "file": "scripts/explainer-serve.py", "edits": [["        if path == TRANSCRIPTS:\n            foreign = cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))\n            if foreign:", "        if path == TRANSCRIPTS:\n            foreign = cross_site(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))\n            if False:"]], "expect": "transcripts: a foreign Origin's GET /transcripts is 403 and never reaches the module"},
   {"name": "transcript-page: the refresh ignores the module's Origin refusal", "file": "scripts/explainer-serve.py", "edits": [["            refused = tb.refresh_refused(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))\n            if refused:", "            refused = tb.refresh_refused(self.headers.get(\"Origin\"), self.headers.get(\"Host\"))\n            if False:"]], "expect": "transcripts: a same-origin refresh reaches refresh_response with its body and passes its answer through; the module's refusal is a 403 that never reaches refresh_response; a foreign Origin never reaches the module"},
-  {"name": "transcript-page: the index links /transcripts when a module is registered but not installed", "file": "scripts/explainer-serve.py", "edits": [["    if TRANSCRIPT_MODULE is not None and _resolves_inside(TRANSCRIPT_MODULE, TRANSCRIPT_MODULE.parent):\n", "    if TRANSCRIPT_MODULE is not None:\n"]], "expect": "transcripts: the index heading is exactly <h1>Explainers</h1>, and the index links /transcripts only when a transcript module is registered AND installed"},
+  {"name": "transcript-page: the index links /transcripts when a module is registered but not installed", "file": "scripts/explainer-serve.py", "edits": [["    installed = TRANSCRIPT_MODULE is not None and _resolves_inside(TRANSCRIPT_MODULE, TRANSCRIPT_MODULE.parent)\n", "    installed = TRANSCRIPT_MODULE is not None\n"]], "expect": "transcripts: the index heading is exactly <h1>Explainers</h1>, and the index links /transcripts only when a transcript module is registered AND installed"},
   {"name": "transcript-page r5 (R5-CL-B1): the load checks is_file() again, which follows a symlink out of scripts/", "file": "scripts/explainer-serve.py", "edits": [["    real = _resolved_inside(path, path.parent)\n", "    real = path if path.is_file() else None\n"]], "expect": ["transcripts: a name ABSENT at start, later planted as a symlink to a module OUTSIDE scripts/, is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs", "transcripts: a contained module SWAPPED for a symlink OUTSIDE scripts/ before its first load is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs"]},
-  {"name": "transcript-page r5 (R5-CL-B1): the index links a module whose name resolves outside scripts/ (is_file() again)", "file": "scripts/explainer-serve.py", "edits": [[" and _resolves_inside(TRANSCRIPT_MODULE, TRANSCRIPT_MODULE.parent):\n", " and TRANSCRIPT_MODULE.is_file():\n"]], "expect": ["transcripts: a name ABSENT at start, later planted as a symlink to a module OUTSIDE scripts/, is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs", "transcripts: a contained module SWAPPED for a symlink OUTSIDE scripts/ before its first load is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs"]},
+  {"name": "transcript-page r5 (R5-CL-B1): the index links a module whose name resolves outside scripts/ (is_file() again)", "file": "scripts/explainer-serve.py", "edits": [[" and _resolves_inside(TRANSCRIPT_MODULE, TRANSCRIPT_MODULE.parent)\n", " and TRANSCRIPT_MODULE.is_file()\n"]], "expect": ["transcripts: a name ABSENT at start, later planted as a symlink to a module OUTSIDE scripts/, is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs", "transcripts: a contained module SWAPPED for a symlink OUTSIDE scripts/ before its first load is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs"]},
   {"name": "transcript-page r5 (R5-CL-B1): a module resolving outside scripts/ is answered as not installed, not refused with its reason", "file": "scripts/explainer-serve.py", "edits": [["        return None, (500, f\"refused: the registered transcript module scripts/{path.name} no longer resolves to \"", "        return None, (404, f\"refused: the registered transcript module scripts/{path.name} no longer resolves to \""]], "expect": ["transcripts: a name ABSENT at start, later planted as a symlink to a module OUTSIDE scripts/, is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs", "transcripts: a contained module SWAPPED for a symlink OUTSIDE scripts/ before its first load is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs"]},
   {"name": "backlog #822: a shard runs every index i % K == 0, whatever its own I, so shard 0's cases run K times and the rest never", "file": "scripts/explainer-serve.py", "edits": [["    return [c for j, c in enumerate(cases) if j % k == i]", "    return [c for j, c in enumerate(cases) if j % k == 0]"]], "expect": "#822 _shard_of: K shards run every index exactly once, each in registration order, at two (n, K); None runs all"},
   {"name": "backlog #822 r1 (R1-CX-B1): merge_shards stops checking that each shard ran exactly the cases assigned to it", "file": "scripts/explainer-serve.py", "edits": [["    if s[\"ran\"] != assigned:\n", "    if False:\n"]], "expect": "#822 merge_shards: a shard that ran fewer or MORE cases than it was assigned is CANNOT RUN, rc 2 — a case must run exactly once (R1-CX-B1: a green shard claiming both cases beside an empty one)"},
@@ -1211,5 +1211,56 @@
     "expect": [
       "966: the block names each page with its time when built, and says 'not built yet' when it is not"
     ]
+  },
+  {
+    "name": "966 r1: a transcripts module registered but not installed is left out of the Standing block",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    elif TRANSCRIPT_MODULE is not None:\n",
+        "    elif False:\n"
+      ]
+    ],
+    "expect": "966 r1 (Codex High): a transcripts module REGISTERED but not installed is still in the Standing block, marked not installed and unlinked; installed it is the link with no such mark; unregistered, absent"
+  },
+  {
+    "name": "966 r1: the not-installed transcripts row links /transcripts (a module resolving outside scripts/ gets a link)",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "        standing.append(\"<li>Transcripts<span> · registered, not installed",
+        "        standing.append(\"<li><a href=\\\"/transcripts\\\">Transcripts</a><span> · registered, not installed"
+      ]
+    ],
+    "expect": [
+      "transcripts: the index heading is exactly <h1>Explainers</h1>, and the index links /transcripts only when a transcript module is registered AND installed",
+      "transcripts: a name ABSENT at start, later planted as a symlink to a module OUTSIDE scripts/, is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs",
+      "transcripts: a contained module SWAPPED for a symlink OUTSIDE scripts/ before its first load is refused at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs"
+    ]
+  },
+  {
+    "name": "966 r1: a dated REGENERABLE key is registered (listed both in the Standing block and the dated list)",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "        if DATED.match(key):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "966 r1: a dated REGENERABLE key is refused with a message naming the key and why (it would be both a standing and a dated page)",
+      "plan Task 3 behaviour 10 a REGENERABLE key that is a dated name: BadRegistration naming scripts/explainer-pages.json, and the named file never ran"
+    ]
+  },
+  {
+    "name": "966 r1: the dated-list placeholder is dropped",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "    body = \"\\n\".join(dated) or \"<li><em>No dated pages yet.</em></li>\"",
+        "    body = \"\\n\".join(dated)"
+      ]
+    ],
+    "expect": "966: with no transcripts registered the block has no /transcripts; with no undated stray there is no undated list, and with no dated page the dated list says so INSIDE the list — and only then"
   }
 ]
