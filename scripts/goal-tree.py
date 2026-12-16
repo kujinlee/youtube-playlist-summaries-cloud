@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 825 cases
+    python3 scripts/goal-tree.py --self-test                 # 834 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -11020,9 +11020,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⭐ backlog #970 (2): branch_rows reads each open PR's branch from the fetched heads (no GitHub call): rows "
              "master lacks, the LOWER PR owning a row two branches file, every unread branch named; none when unread",
              (branch_rows(r, _brun, _bopen, {5: None, 7: None}), [c[:2] for c in _bcalls],
-              _t20(lambda: branch_rows(r, _brun, _bopen, None)), branch_rows(r, _brun, {}, {})),
+              _t20(lambda: branch_rows(r, _brun, _bopen, None)), branch_rows(r, _brun, {}, {}),
+              branch_rows(r, lambda cmd, cwd, timeout: (128, "fatal"), {31: {"headRefName": "b31"}}, {})),
              (({900: 31, 901: 32}, "the backlog of open PR #33, PR #34 was not read from its branch"),
-              [["git", "show"]] * 3, ({}, None), ({}, None)))
+              [["git", "show"]] * 3, ({}, None), ({}, None),
+              ({}, "the backlog of open PR #31 was not read from its branch")))
         _pag = parse_agenda("window: w\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
                             "- PR #756 · file backlog #966, #967, #968\n- watch PR #20 · status: backlog #966\n")
         _pw = src(branch_rows={966: 756})
