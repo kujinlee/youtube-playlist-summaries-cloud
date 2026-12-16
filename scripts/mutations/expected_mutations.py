@@ -3132,7 +3132,11 @@ EXPECTED_MUTATIONS = {
     # (R2-CX-L2) — each killed by its named case, seen red first.
     # ⟳ 81 -> 84 in the S1 round-3 fold (Claude L1): an inherited SIGCHLD = SIG_IGN detected, its untrustworthy
     # returncode never deciding the reason, and the test not inverted — killed by 2.14 (two) and 2.3, 2.14 seen red first.
-    "scripts/transcript_browser.py": 84,
+    # ⟳ 84 -> 78 in the S1 Phase 6 fold on titles-call (architecture-review-2026-12-15-titles-call.md): the timeout has
+    # ONE sentence and the handler reads no process state, so the six entries that guarded the exit classification are
+    # RETIRED WITH IT (the exited-but-held-open reason, both r2 entries, all three r3 entries); "only a timeout kills
+    # and reaps" re-bound to `except BaseException as exc:` + `p.kill()`, killed by 2.9 on a scratch copy, seen red.
+    "scripts/transcript_browser.py": 78,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's

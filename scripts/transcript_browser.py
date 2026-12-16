@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 87 cases
+    python3 scripts/transcript_browser.py --self-test  # 84 cases
 """
 from __future__ import annotations
 
@@ -439,8 +439,11 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
     another call: no registry, no flag.
     ⟳ r1 (Claude M1, Codex M2, Claude L3): the prompt is encoded with `replace`, so a lone surrogate in a section
     cannot raise; ANY exception out of `communicate` kills and reaps the call before it is raised again; a run that
-    exits non-zero is a failure even when it printed a success; a run that EXITED while its output stayed open (held
-    by something it started) is said to have done that, not to have given no answer."""
+    exits non-zero is a failure even when it printed a success.
+    BOUND (Phase 6 on titles-call, 2026-12-15): `no answer in N s` says what this module saw — nothing complete came
+    back in N s — never why. A run that printed its answer and exited while something it started held its output
+    open reads the same as one killed at the limit. Either way the call is failed, nothing is cached, and the
+    section is due again at the next Refresh."""
     root = CONFIG.get("suite_bin")
     if root is not None:
         # ⟳ r1 (R1-CX-H4, R1-CL-H1): an ABSOLUTE path whose resolved file is under the suite's directory. A bare
@@ -459,7 +462,6 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
         try:
             out, _ = p.communicate(prompt, timeout=timeout)
         except BaseException as exc:
-            exited = p.poll() is not None
             p.kill()
             try:
                 # reap it; never drain its pipe, which a process it started may hold open until the group dies
@@ -468,22 +470,8 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
                 pass
             finally:
                 p.stdout.close()
-            # ⟳ r2 (R2-CX-L1): a child that exits on its own between that poll and the kill is a natural exit too;
-            # only the kill's own SIGKILL gives a negative code here, so a code >= 0 means it ended by itself
-            exited = exited or (p.returncode is not None and p.returncode >= 0)
-            # ⟳ r3 (Claude L1): under an inherited SIGCHLD = SIG_IGN the kernel reaps the child itself, and CPython
-            # records 0 for a child it could no longer wait for, so a run KILLED here reads as exited. Then no
-            # returncode can be trusted and the reason claims no exit. Bound: the r1 rule that refuses a non-zero
-            # exit (case 2.10) is blind there too — every run's code reads 0 — so a success printed by a run that
-            # exited non-zero is taken as a title under SIG_IGN; nothing here can see that exit
-            blind = signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN
             if not isinstance(exc, subprocess.TimeoutExpired):
                 raise
-            if blind:
-                raise TitleFailed(f"no answer in {timeout:g} s, and whether the call exited could not be told "
-                                  f"(SIGCHLD is ignored)") from None
-            if exited:
-                raise TitleFailed(f"the call exited but its output stayed open for {timeout:g} s") from None
             raise TitleFailed(f"no answer in {timeout:g} s") from None
     try:
         d = json.loads(out)
@@ -495,6 +483,9 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
         sub = d.get("subtype")
         why = CALL_ENDS.get(sub, "") if isinstance(sub, str) else ""
         raise TitleFailed(f"{why or 'the call ended in a way this module does not know'} (exit {p.returncode})")
+    # BOUND (r3 Claude L1): under an inherited SIGCHLD = SIG_IGN the kernel reaps the child itself and CPython records
+    # 0 for it, so this rule is blind there — a success printed by a run that exited non-zero is taken as a title.
+    # Whether the pass's parent restores SIG_DFL before it starts a pass child is slice S2's to decide
     if p.returncode != 0:
         raise TitleFailed(f"the call answered but exited {p.returncode}")
     return str(d["result"])
@@ -1528,8 +1519,8 @@ def _self_test_body() -> int:
                  "starts",
                  ([r.split(":")[0] for r in refused], ran), (["raised RuntimeError"] * 3, False))
 
-            def recorded(fn, communicate=None, poll=None):
-                """Run `fn` with Popen recorded (and its `communicate` and `poll` replaced, if given): (what fn gave,
+            def recorded(fn, communicate=None):
+                """Run `fn` with Popen recorded (and its `communicate` replaced, if given): (what fn gave,
                 each launched child's returncode). A child still running is killed AFTER its returncode is read."""
                 kids: list = []
 
@@ -1539,8 +1530,6 @@ def _self_test_body() -> int:
                         kids.append(self)
                 if communicate is not None:
                     Rec.communicate = communicate
-                if poll is not None:
-                    Rec.poll = poll
                 subprocess.Popen = Rec
                 try:
                     got = attempt(fn)
@@ -1577,62 +1566,22 @@ def _self_test_body() -> int:
                 "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 f"open({str(gpid)!r}, 'w').write(str(g.pid))\n"
                 "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'r'}))\n")
-            # ⟳ r3 (Claude M1): the run must have EXITED before the real timeout starts, or under load the case races
-            # its own timeout and reads "no answer". The seam only fixes the ORDER: the real held pipe and the real
-            # `communicate` timeout still run
-            def exited_first(self, input=None, timeout=None):
-                self.wait()
-                return real_popen.communicate(self, input, timeout=timeout)
+            # ⟳ Phase 6 on titles-call: the one case where something the run started holds its output open, so
+            # `communicate` can never see EOF. It needs no seam and cannot race: whether the run has printed and
+            # exited, is still starting, or was killed first, the pipe is held (by the run or by what it started)
+            # until the 1 s timeout fires, and the only sentence a timeout has is "no answer". The returncode is not
+            # asserted: it is 0 or -9 depending on whether the run exited before the kill
             try:
-                why11 = recorded(lambda: call_model("p", binary=held, timeout=1), communicate=exited_first)
+                why11 = attempt(lambda: call_model("p", binary=held, timeout=1))
             finally:
                 if gpid.is_file():
                     try:
                         os.kill(int(gpid.read_text(encoding="utf-8")), signal.SIGKILL)
                     except (OSError, ValueError):
                         pass
-            case("2.11 call: a run that EXITED while something it started holds its output open is told apart from "
-                 "one that never answered",
-                 why11, ("raised TitleFailed: the call exited but its output stayed open for 1 s", [0]))
-
-            # ⟳ r2 (R2-CX-L1): the race between the timeout's poll and its kill, made deterministic by the seam — the
-            # FIRST poll looks while the child still runs, and the child exits (and is reaped) only after that look
-            def timed_out(self, *a, **k):
-                raise subprocess.TimeoutExpired(self.args, 1)
-
-            def stale_poll(self):
-                if not getattr(self, "fixture_looked", False):
-                    self.fixture_looked = True
-                    self.wait()          # the child ends HERE, after the poll has looked and seen it running
-                    return None
-                return real_popen.poll(self)
-            case("2.12 call: a run that exits on its own between the timeout's poll and its kill is still told apart "
-                 "from one that never answered",
-                 recorded(lambda: call_model("p", binary=fake_claude("sys.exit(0)\n"), timeout=1),
-                          communicate=timed_out, poll=stale_poll),
-                 ("raised TitleFailed: the call exited but its output stayed open for 1 s", [0]))
-
-            def ended_then_timed_out(self, *a, **k):
-                self.wait()
-                raise subprocess.TimeoutExpired(self.args, 1)
-            case("2.13 call: a run that ENDED by a signal of its own before the timeout's poll is told apart from one "
-                 "that never answered, though its returncode is negative",
-                 recorded(lambda: call_model("p", binary=fake_claude("os.kill(os.getpid(), 15)\ntime.sleep(5)\n"),
-                                             timeout=1), communicate=ended_then_timed_out),
-                 ("raised TitleFailed: the call exited but its output stayed open for 1 s", [-signal.SIGTERM]))
-            # ⟳ r3 (Claude L1): under an inherited SIGCHLD = SIG_IGN the kernel reaps the child itself and CPython
-            # reports 0 for it, so a run KILLED at its timeout reads as exited. The real disposition is set here, on
-            # the main thread, and put back before anything else runs
-            keep_chld = signal.getsignal(signal.SIGCHLD)
-            signal.signal(signal.SIGCHLD, signal.SIG_IGN)
-            try:
-                got14 = recorded(lambda: call_model("p", binary=slow, timeout=1))
-            finally:
-                signal.signal(signal.SIGCHLD, keep_chld)
-            case("2.14 call: with SIGCHLD ignored, a run killed at its timeout (its returncode reads 0) is never said "
-                 "to have exited; the reason says the exit could not be told",
-                 got14, ("raised TitleFailed: no answer in 1 s, and whether the call exited could not be told "
-                         "(SIGCHLD is ignored)", [0]))
+            case("2.11 call: a run whose output stays held open by something it started still ends, TitleFailed "
+                 "at its timeout",
+                 why11, "raised TitleFailed: no answer in 1 s")
             # ── titles: the bounded pass, with a FAKE call ──
             def marker(prompt: str) -> str:
                 return re.search(r"fixture ask (\w+)", prompt).group(1)

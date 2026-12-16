@@ -946,12 +946,12 @@
     ]
   },
   {
-    "name": "only a timeout kills and reaps the title call; any other exception leaves it running (Claude M1) (backlog #967, S1 r1)",
+    "name": "only a timeout kills and reaps the title call; any other exception leaves it running (Claude M1) (backlog #967, S1 r1; re-bound by Phase 6 on titles-call)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "        except BaseException as exc:\n            exited = p.poll() is not None\n",
-        "        except subprocess.TimeoutExpired as exc:\n            exited = p.poll() is not None\n"
+        "        except BaseException as exc:\n            p.kill()\n",
+        "        except subprocess.TimeoutExpired as exc:\n            p.kill()\n"
       ]
     ],
     "expect": [
@@ -985,19 +985,6 @@
     ]
   },
   {
-    "name": "a run that exited with its output held open is reported as no answer (Claude L3) (backlog #967, S1 r1); since r2 only a run ended by a SIGNAL of its own depends on it (R2-CX-L1)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        "            exited = p.poll() is not None\n",
-        "            exited = False\n"
-      ]
-    ],
-    "expect": [
-      "2.13 call: a run that ENDED by a signal of its own before the timeout's poll is told apart from one that never answered, though its returncode is negative"
-    ]
-  },
-  {
     "name": "_utc writes local time with a local offset instead of UTC (L1, both halves) (backlog #967, S1 r1)",
     "file": "scripts/transcript_browser.py",
     "edits": [
@@ -1024,32 +1011,6 @@
     ]
   },
   {
-    "name": "a run that exits on its own between the timeout's poll and its kill is reported as no answer (R2-CX-L1) (backlog #967, S1 r2)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        "            exited = exited or (p.returncode is not None and p.returncode >= 0)\n",
-        ""
-      ]
-    ],
-    "expect": [
-      "2.12 call: a run that exits on its own between the timeout's poll and its kill is still told apart from one that never answered"
-    ]
-  },
-  {
-    "name": "the kill's own SIGKILL is counted as a natural exit, so a call that never answered is said to have exited (R2-CX-L1) (backlog #967, S1 r2)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        "(p.returncode is not None and p.returncode >= 0)",
-        "(p.returncode is not None)"
-      ]
-    ],
-    "expect": [
-      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
-    ]
-  },
-  {
     "name": "the blank rule is the letter-or-digit rule again, so an emoji-only title is refused (R2-CX-L2) (backlog #967, S1 r2)",
     "file": "scripts/transcript_browser.py",
     "edits": [
@@ -1060,45 +1021,6 @@
     ],
     "expect": [
       "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
-    ]
-  },
-  {
-    "name": "an inherited SIGCHLD = SIG_IGN is not detected, so a run killed at its timeout is said to have exited (Claude L1) (backlog #967, S1 r3)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        "            blind = signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN\n",
-        "            blind = False\n"
-      ]
-    ],
-    "expect": [
-      "2.14 call: with SIGCHLD ignored, a run killed at its timeout (its returncode reads 0) is never said to have exited; the reason says the exit could not be told"
-    ]
-  },
-  {
-    "name": "under SIGCHLD = SIG_IGN the untrustworthy returncode still decides, so a killed run reads as exited (Claude L1) (backlog #967, S1 r3)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        "            if blind:\n",
-        "            if blind and not exited:\n"
-      ]
-    ],
-    "expect": [
-      "2.14 call: with SIGCHLD ignored, a run killed at its timeout (its returncode reads 0) is never said to have exited; the reason says the exit could not be told"
-    ]
-  },
-  {
-    "name": "the SIGCHLD test is inverted, so with SIGCHLD at its default a call that never answered says its exit could not be told (Claude L1) (backlog #967, S1 r3)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        "signal.getsignal(signal.SIGCHLD) is signal.SIG_IGN\n",
-        "signal.getsignal(signal.SIGCHLD) is not signal.SIG_IGN\n"
-      ]
-    ],
-    "expect": [
-      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
     ]
   }
 ]
