@@ -10,14 +10,14 @@ halves:
 findings:
   - {id: R1-CX-H1, severity: High, aim: deliverable, fix_induced: false, component: migration-verify, disposition: fixed}
   - {id: R1-CX-M1, severity: Medium, aim: deliverable, fix_induced: false, component: namespace-exemption, disposition: fixed}
-  - {id: R1-CX-L1, severity: Low, aim: deliverable, fix_induced: false, component: owner-list, disposition: filed}
+  - {id: R1-CX-L1, severity: Low, aim: deliverable, fix_induced: false, component: owner-list, disposition: declined}
   - {id: R1-CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: namespace-exemption, disposition: fixed}
   - {id: R1-CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: namespace-exemption, disposition: fixed}
-  - {id: R1-CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: backlog-page, disposition: accepted}
+  - {id: R1-CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: backlog-page, disposition: declined}
   - {id: R1-CL-L4, severity: Low, aim: deliverable, fix_induced: false, component: backlog-page, disposition: fixed}
-  - {id: R1-CL-I1, severity: Info, aim: deliverable, fix_induced: false, component: migration-check, disposition: filed}
-  - {id: R1-CL-I2, severity: Info, aim: deliverable, fix_induced: false, component: migration-check, disposition: accepted}
-  - {id: R1-CL-I3, severity: Info, aim: deliverable, fix_induced: false, component: owner-list, disposition: accepted}
+  - {id: R1-CL-I1, severity: Info, aim: deliverable, fix_induced: false, component: migration-check, disposition: declined}
+  - {id: R1-CL-I2, severity: Info, aim: deliverable, fix_induced: false, component: migration-check, disposition: declined}
+  - {id: R1-CL-I3, severity: Info, aim: deliverable, fix_induced: false, component: owner-list, disposition: declined}
 ```
 
 Codex: NOT CONVERGED (1 High, 1 Medium, 1 Low). Claude: CONVERGED (4 Low, 3 Info). Both reviewed `3bcdac63b`.
