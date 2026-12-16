@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-966-r3-claude.md": "100644 ec767102bd30b97ca110266cb40e3df2290c0f3f"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "7ce9db3c9621e62cd0cbbfaee74f1391b0ba9cf6",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6850 chars, names 7ce9db3c9621",
+  "refused": false,
+  "review": "fix-966-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-966-standing-block",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
