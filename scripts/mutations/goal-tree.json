@@ -1156,8 +1156,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\" · \".join(dict.fromkeys(f[1] for f in fated))",
-        "\" · \".join(f[1] for f in fated)"
+        "said += dict.fromkeys(f[1] for f in fated)",
+        "said += list(f[1] for f in fated)"
       ]
     ],
     "expect": [
@@ -1169,8 +1169,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not live_rows and state in",
-        "            if state in"
+        "if fated and not live_rows and state in",
+        "if fated and state in"
       ]
     ],
     "expect": [
@@ -1260,8 +1260,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        elif missing:",
-        "        elif False:"
+        "            if gone:\n                state, detail = \"cannot\"",
+        "            if False:\n                state, detail = \"cannot\""
       ]
     ],
     "expect": [
@@ -1980,8 +1980,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        if st[\"refs\"]:\n            d = derive_thread(",
-        "        if False:\n            d = derive_thread("
+        "        if source:\n            # r2 (Codex High)",
+        "        if False:\n            # r2 (Codex High)"
       ]
     ],
     "expect": [
@@ -2110,7 +2110,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"waits\": waits.get(_refset(st[\"refs\"]))}",
+        "\"waits\": waits.get(_refset(source))}",
         "\"waits\": None}"
       ]
     ],
@@ -6309,8 +6309,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "_refset(st[\"refs\"]))}, src, now,",
-        "_refset(st[\"refs\"]))}, src, None,"
+        "_refset(source))}, src, now,",
+        "_refset(source))}, src, None,"
       ]
     ],
     "expect": [
@@ -9999,6 +9999,560 @@
     ],
     "expect": [
       "392 r2 CX-M2: the page refuses a kind that is not a string, and says NOT read"
+    ]
+  },
+  {
+    "name": "970 (1): every key the step's prose mentions is its status source again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "src = said[0] if said else (segs[0] if KEYS_ONLY_RE.fullmatch(segs[0]) else \"\")",
+        "src = text"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (1): a step that MENTIONS a merged PR follows only the source it DECLARES — `status:` or a lead of keys alone — never ✅ by the mention; one declaring none is FREE and says what it mentions"
+    ]
+  },
+  {
+    "name": "970 (1): a `status:` segment is not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "said = [g[len(STATUS_SEG):].strip() for g in segs if g.startswith(STATUS_SEG)]",
+        "said = []"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (1): a step that MENTIONS a merged PR follows only the source it DECLARES — `status:` or a lead of keys alone — never ✅ by the mention; one declaring none is FREE and says what it mentions"
+    ]
+  },
+  {
+    "name": "970 (1): a lead segment that only STARTS with a key declares it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(segs[0] if KEYS_ONLY_RE.fullmatch(segs[0])",
+        "(segs[0] if KEYS_ONLY_RE.match(segs[0])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (1): a step that MENTIONS a merged PR follows only the source it DECLARES — `status:` or a lead of keys alone — never ✅ by the mention; one declaring none is FREE and says what it mentions"
+    ]
+  },
+  {
+    "name": "970 (1): a second `status:` is accepted",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if len(said) > 1:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #970 (1): a `status:` of prose, or a second `status:`, is refused by line"
+    ]
+  },
+  {
+    "name": "970 (1): a `status:` of prose is accepted",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if said and not KEYS_ONLY_RE.fullmatch(said[0]):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #970 (1): a `status:` of prose, or a second `status:`, is refused by line"
+    ]
+  },
+  {
+    "name": "970 (1): a FREE step no longer says what it mentions",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "why = f\"mentions {said} but declares no status source\" if said else \"names no backlog row or PR\"",
+        "why = \"names no backlog row or PR\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (1): a step that MENTIONS a merged PR follows only the source it DECLARES — `status:` or a lead of keys alone — never ✅ by the mention; one declaring none is FREE and says what it mentions",
+      "backlog #970 (1): a hand tick of a mention-only step says it declared no source"
+    ]
+  },
+  {
+    "name": "970 (2): a row filed on an open branch is CANNOT RUN again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "gone = [n for n in missing if n not in branch]",
+        "gone = missing"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): a row only an open PR's branch has reads ⏳ filed in that PR, never CANNOT RUN; a row on no branch is still CANNOT RUN, its grammar plural, the unread branch named"
+    ]
+  },
+  {
+    "name": "970 (2): a row filed on an open branch keeps the state of its other reading, not ⏳",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "state = \"open\" if state != \"cannot\" else state",
+        "state = state"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): a row only an open PR's branch has reads ⏳ filed in that PR, never CANNOT RUN; a row on no branch is still CANNOT RUN, its grammar plural, the unread branch named"
+    ]
+  },
+  {
+    "name": "970 (2): several missing rows read `is not a row`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\" is not a row\" if len(gone) == 1 else \" are not rows\")",
+        "\" is not a row\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): a row only an open PR's branch has reads ⏳ filed in that PR, never CANNOT RUN; a row on no branch is still CANNOT RUN, its grammar plural, the unread branch named",
+      "⛔ backlog #970 (3): no rendered agenda key reads `#<non-digit>` (the garbled `backlog #docs/backlog.md`) — on the page and in the text, over rows missing, filed and declared"
+    ]
+  },
+  {
+    "name": "970 (2): an unread open branch is not named in the CANNOT RUN",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (f\" ({src['branch_rows_error']})\" if src.get(\"branch_rows_error\") else \"\")",
+        "+ \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): a row only an open PR's branch has reads ⏳ filed in that PR, never CANNOT RUN; a row on no branch is still CANNOT RUN, its grammar plural, the unread branch named"
+    ]
+  },
+  {
+    "name": "970 (2): collect never reads the open branches",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "src[\"branch_rows\"], src[\"branch_rows_error\"] = branch_rows(root, run, src[\"open\"], src[\"fates\"],\n                                                                fetch_why=fetch_why)",
+        "src[\"branch_rows\"], src[\"branch_rows_error\"] = {}, None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): collect() asks for each open PR's head COMMIT and fork bit, reads the rows only that commit files, never a fork's; a failed fetch is named on the PR it left unread (r1 Codex High, Claude L1/L2)"
+    ]
+  },
+  {
+    "name": "970 (2): the HIGHER PR owns a row two branches file",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "found.setdefault(r, n)",
+        "found[r] = n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)"
+    ]
+  },
+  {
+    "name": "970 (2): a row master already has is read as filed on a branch",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if r not in fates:\n                found",
+        "            if True:\n                found"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)"
+    ]
+  },
+  {
+    "name": "970 (2): branch rows read with the master backlog unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if fates is None or not open_prs:",
+        "if not open_prs:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)"
+    ]
+  },
+  {
+    "name": "970 (2): rows under a later section count as Items rows",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "body = body.split(\"\\n## \", 1)[0]",
+        "body = body"
+      ]
+    ],
+    "expect": [
+      "backlog #970 (2): the Items rows of a branch's backlog are its `| n |` lines under `## Items` alone"
+    ]
+  },
+  {
+    "name": "970 (2): a backlog with no Items heading is read whole",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if f\"\\n## {ITEMS_SECTION}\\n\" in text else \"\"",
+        "if f\"\\n## {ITEMS_SECTION}\\n\" in text else text"
+      ]
+    ],
+    "expect": [
+      "backlog #970 (2): the Items rows of a branch's backlog are its `| n |` lines under `## Items` alone"
+    ]
+  },
+  {
+    "name": "970 (2): a prerequisite filed on an open branch reads unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return {\"ref\": ref, \"state\": \"open\"}        # backlog #970",
+        "return {\"ref\": ref, \"state\": \"unread\"}        # backlog #970"
+      ]
+    ],
+    "expect": [
+      "backlog #970 (2): a prerequisite filed on an open branch is open, not unread"
+    ]
+  },
+  {
+    "name": "970 (3): the garbled `backlog #docs/backlog.md` — a path where the last missing row's number belongs",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[\"CANNOT RUN — \" + _row_list(gone)",
+        "[\"CANNOT RUN — \" + _row_list(gone[:-1] + [BACKLOG_REL])"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #970 (3): no rendered agenda key reads `#<non-digit>` (the garbled `backlog #docs/backlog.md`) — on the page and in the text, over rows missing, filed and declared",
+      "⭐ backlog #970 (2): a row only an open PR's branch has reads ⏳ filed in that PR, never CANNOT RUN; a row on no branch is still CANNOT RUN, its grammar plural, the unread branch named"
+    ]
+  },
+  {
+    "name": "970 (2): collect does not ask for each open PR's head commit",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "statusCheckRollup,headRefOid,",
+        "statusCheckRollup,"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): collect() asks for each open PR's head COMMIT and fork bit, reads the rows only that commit files, never a fork's; a failed fetch is named on the PR it left unread (r1 Codex High, Claude L1/L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (2): collect does not ask whether an open PR is a fork's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "headRefOid,isCrossRepository\"]",
+        "headRefOid\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): collect() asks for each open PR's head COMMIT and fork bit, reads the rows only that commit files, never a fork's; a failed fetch is named on the PR it left unread (r1 Codex High, Claude L1/L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (2): collect does not pass the fetch's failure to the branch reads",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "src[\"fates\"],\n                                                                fetch_why=fetch_why)",
+        "src[\"fates\"],\n                                                                fetch_why=None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): collect() asks for each open PR's head COMMIT and fork bit, reads the rows only that commit files, never a fork's; a failed fetch is named on the PR it left unread (r1 Codex High, Claude L1/L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (1): a step's state follows its STORED refs again (an old agenda's mentions)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "source = step_refs(st[\"text\"])[0]",
+        "source = st[\"refs\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex High): an OLD agenda record — refs holding its mentions — never reads ✅ by a merged PR it mentions; its declared `status:` still drives it; a malformed one is FREE",
+      "⭐ backlog #970 (1): a step that MENTIONS a merged PR follows only the source it DECLARES — `status:` or a lead of keys alone — never ✅ by the mention; one declaring none is FREE and says what it mentions"
+    ]
+  },
+  {
+    "name": "970 r1 (1): parse_agenda stores the declared source as `refs` again (mentions lost)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"refs\": [[k, int(n)] for k, n in REF_RE.findall(m.group(1))]})",
+        "\"refs\": step_refs(m.group(1).strip())[0]})"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #970 r1 (Claude M1): a step's stored `refs` stay EVERY key it mentions — the goal tag, the digest's `named` and the waits lookup read them; only the STATUS is the declared source",
+      "⭐ backlog #970 r1 (Claude M1): a FREE step whose second segment names a row still tags that row's goal and is not listed as merged-but-not-on-the-agenda; a step not naming it is"
+    ]
+  },
+  {
+    "name": "970 r2 (1): the waits lookup keys on the step's mentions, not its declared source",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"waits\": waits.get(_refset(source))}, src, now, by_row=True)",
+        "\"waits\": waits.get(_refset(st[\"refs\"]))}, src, now, by_row=True)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex High): a step takes the waits of its DECLARED source, never of a key it only mentions"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a branch-filed row hides another row's fate",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if fated:\n                said += dict.fromkeys",
+        "            if fated and not filed:\n                said += dict.fromkeys"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex Medium, Claude L3): a branch-filed row never hides another row's fate, and a detail that is not 'no PR names it yet' is kept beside the filed clause"
+    ]
+  },
+  {
+    "name": "970 r1 (2): the filed clause sits beside 'no PR names it yet' again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if state == \"next\" and detail == \"no PR names it yet\":",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): a row only an open PR's branch has reads ⏳ filed in that PR, never CANNOT RUN; a row on no branch is still CANNOT RUN, its grammar plural, the unread branch named"
+    ]
+  },
+  {
+    "name": "970 r1 (2): the detail before a filed or fated clause is dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "detail = \" · \".join(said + ([detail] if detail else []))",
+        "detail = \" · \".join(said)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex Medium, Claude L3): a branch-filed row never hides another row's fate, and a detail that is not 'no PR names it yet' is kept beside the filed clause"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a branch NAME is read, not the PR's head commit",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "run([\"git\", \"show\", f\"{oid}:{BACKLOG_REL}\"]",
+        "run([\"git\", \"show\", f\"origin/{p.get('headRefName')}:{BACKLOG_REL}\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a fork's PR is read like origin's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if p.get(\"isCrossRepository\"):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)",
+      "⭐ backlog #970 (2): collect() asks for each open PR's head COMMIT and fork bit, reads the rows only that commit files, never a fork's; a failed fetch is named on the PR it left unread (r1 Codex High, Claude L1/L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a fork's PR is skipped but not named",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "unread.append(f\"PR #{n} (a fork's branch)\")",
+        "None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a PR with no head commit listed is skipped but not named",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "unread.append(f\"PR #{n} (no head commit listed)\")",
+        "None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a head not in this clone is skipped but not named",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if rc != 0:\n            unread.append(f\"PR #{n} ({_head_unread_why(",
+        "if rc != 0:\n            (lambda *_: None)(f\"PR #{n} ({_head_unread_why("
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 (2): branch_rows reads each open PR's HEAD COMMIT, never its branch name (no GitHub call): rows master lacks, the LOWER PR owning a row two heads file, a fork never attributed, every unread PR named with its reason; none when unread (r1 Codex High, Claude L2)",
+      "backlog #970 r1 (Claude L1): a head not in this clone after a FAILED fetch names the fetch's failure"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a failed fetch is not said on the PR it left unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(f\": origin's branches not refreshed, {fetch_why}\" if fetch_why else \"\")",
+        "\"\""
+      ]
+    ],
+    "expect": [
+      "backlog #970 r1 (Claude L1): a head not in this clone after a FAILED fetch names the fetch's failure",
+      "⭐ backlog #970 (2): collect() asks for each open PR's head COMMIT and fork bit, reads the rows only that commit files, never a fork's; a failed fetch is named on the PR it left unread (r1 Codex High, Claude L1/L2)"
+    ]
+  },
+  {
+    "name": "970 r1 (2): the branch reads share no deadline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if left <= 0:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex Medium, Claude L4): every branch read shares ONE deadline — each read gets only what is left, and the PRs past it are named unread, never read"
+    ]
+  },
+  {
+    "name": "970 r1 (2): each branch read gets the full 30 s, not what the deadline leaves",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "given = min(30, left)",
+        "given = 30"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex Medium, Claude L4): every branch read shares ONE deadline — each read gets only what is left, and the PRs past it are named unread, never read"
+    ]
+  },
+  {
+    "name": "970 r1 (2): a PR past the deadline is skipped but not named",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "unread.append(f\"PR #{n} (the shared {BRANCH_ROWS_BUDGET_S} s budget ran out)\")",
+        "None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex Medium, Claude L4): every branch read shares ONE deadline — each read gets only what is left, and the PRs past it are named unread, never read"
+    ]
+  },
+  {
+    "name": "970 r2 (2): each branch read's time left is rounded down to whole seconds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "min(30, left)    # r2 (Codex Medium): the FRACTIONAL",
+        "min(30, int(left))    # r2 (Codex Medium): the FRACTIONAL"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r1 (Codex Medium, Claude L4): every branch read shares ONE deadline — each read gets only what is left, and the PRs past it are named unread, never read"
+    ]
+  },
+  {
+    "name": "970 r2 (2): a timed-out head read is not named a timeout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc == 124:\n        return f\"reading {head} timed out",
+        "    if False:\n        return f\"reading {head} timed out"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (2): every failed head read is called not fetched",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if has == 1:\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (2): a head with no backlog file is not told from git's own error",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "probe(f\"{oid}:{BACKLOG_REL}\") == 128",
+        "False"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (2): a probe of the head object never asks git",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    has = probe(oid)\n",
+        "    has = None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #970 r2 (Codex Medium): a failed head read names its reason — a timeout (after the FRACTIONAL time left), a head not fetched, a head with no backlog file, or git's own error; a probe that cannot answer never guesses 'not fetched'"
+    ]
+  },
+  {
+    "name": "970 r2 (3): a row missing everywhere hides the step's filed rows and fates",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if src.get(\"branch_rows_error\") else \"\")] + said)",
+        "if src.get(\"branch_rows_error\") else \"\")])"
+      ]
+    ],
+    "expect": [
+      "backlog #970 r2 (Codex Low): a row missing everywhere keeps CANNOT RUN, and still names the step's filed rows and fates after its reason"
     ]
   },
   {
