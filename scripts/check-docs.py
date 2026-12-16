@@ -29,7 +29,7 @@ WHAT IS ONLY REPORTED (never fails the build)
 SCOPE NOTE: `docs/reviews/` and `docs/superpowers/` are point-in-time artifacts —
 a review records what was true on its date, and rewriting it later would be
 falsifying the record. They are excluded from link checking on purpose.
-    --self-test  # 22 cases
+    --self-test  # 21 cases
 """
 
 from __future__ import annotations
@@ -38,6 +38,9 @@ import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import backlog_status as _BS  # noqa: E402  (backlog #471: which rows are pending, one module object)
 
 ROOT = Path(__file__).resolve().parent.parent
 ADR_DIR = ROOT / "docs" / "adr"
@@ -500,10 +503,11 @@ def check_backlog_table_shape(errors: list[str]) -> int:
 def backlog_marker_errors(
     lines: list[str], ok_lines: set[int], label: str = "docs/backlog.md"
 ) -> list[str]:
-    """PURE — see `backlog_shape_errors`. The self-test drives this with the exact two-column row
-    that made it close #46 and #50 while both were open."""
+    """PURE (over `backlog_status.PENDING`) — see `backlog_shape_errors`. backlog #471 Task 5: a row's state is its
+    status word, so a ✅ LEADING an Item cell is refused on every row that is not pending (a pending row keeps its old
+    form until the owner answers it). The self-test drives this with the exact two-column row that made the old rule
+    close #46 and #50 while both were open."""
     errors: list[str] = []
-    severity = "🔴🟠🟡🟢"
     for i, line in enumerate(lines, 1):
         if not re.match(r"^\|\s*\d+\s*\|", line):
             continue
@@ -522,11 +526,11 @@ def backlog_marker_errors(
         if len(cells) < 4:
             continue
         num, item, status = cells[1].strip(), cells[2].strip(), cells[-2].strip()
-        if "✅" in status and item[:1] in severity:
+        if item.startswith("✅") and not _BS.is_pending(int(num), line):
             errors.append(
-                f"{label}:{i}: item #{num} is CLOSED (its Status cell has ✅) but still "
-                f"leads with {item[:1]} — a severity scan will count it as open. Write "
-                f"`✅ (was {item[:1]})` instead, keeping the original severity in parentheses.")
+                f"{label}:{i}: backlog #{num}'s Item cell leads with ✅, but a row's state is the first word "
+                f"of its Status cell (`done`, backlog #471) — lead the Item cell with the severity it was filed "
+                f"with instead.")
     return errors
 
 
@@ -640,13 +644,17 @@ def _self_test_body() -> int:
     case("a second table with its own column count passes",
          not _shape(HDR6 + [ROW6] + [""] + HDR3 + ["| 9 | ✅ (was 🟡) **x** | ✅ **DONE** |"]))
 
-    # ── closed markers ───────────────────────────────────────────────────────────────────────
-    closed = "| 1 | 🟡 **thing** | `lib/x.ts` | S | (cloud) | ✅ **DONE — PR #1** |"
-    case("a CLOSED row still leading with a severity marker is caught",
-         any("is CLOSED" in e for e in _markers(HDR6 + [closed])))
-    case("`✅ (was 🟡)` on a closed row passes",
-         not _markers(HDR6 + [closed.replace("| 🟡 **thing**", "| ✅ (was 🟡) **thing**")]))
-    case("an OPEN row leading with a severity marker passes", not _markers(HDR6 + [ROW6]))
+    # ── a tick leading an Item cell (backlog #471 Task 5) ─────────────────────────────────────
+    ticked = "| 1 | ✅ (was 🟡) **T** | `lib/x.ts` | S | (cloud) | done |"
+    later = "| 1 | 🟡 **T** ✅ later | `lib/x.ts` | S | (cloud) | open |"
+    with _BS.bound_pending({}):
+        _tk, _lt = _markers(HDR6 + [ticked]), _markers(HDR6 + [later])
+    case("a tick leading an item cell is refused",
+         len(_tk) == 1 and "backlog #1's Item cell leads with ✅" in _tk[0] and _lt == [])
+    with _BS.bound_pending({1: _BS.row_pin(ticked)}):
+        _pend = _markers(HDR6 + [ticked])
+    case("the leading-tick refusal spares a pending row and no other",
+         _pend == [] and _tk != [] and "backlog #1" in _tk[0])
 
     # ⭐ the defect that shipped on 2026-08-18 and closed two open items
     two_col = "| 46 | 🟢 **thing** — **✅ PROD MEASURED 2026-08-14** — still open |"

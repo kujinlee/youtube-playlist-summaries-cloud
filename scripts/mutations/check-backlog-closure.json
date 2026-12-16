@@ -22,17 +22,6 @@
     "expect": "subject tail matches"
   },
   {
-    "name": "the marker is read from a fixed POSITIVE index further into the row",
-    "file": "scripts/check-backlog-closure.py",
-    "edits": [
-      [
-        "        out[m.group(1)] = cells[1][:1]",
-        "        out[m.group(1)] = cells[2][:1]"
-      ]
-    ],
-    "expect": "closed marker read"
-  },
-  {
     "name": "an id with no row is counted as STALE instead of orphaned",
     "file": "scripts/check-backlog-closure.py",
     "edits": [
@@ -55,14 +44,14 @@
     "expect": "stale ids come back in numeric order"
   },
   {
-    "name": "a row too short to carry a description is read anyway instead of skipped",
+    "name": "row_markers reads the Item cell's first character again, so a row closed in its Status cell reads open (backlog #471)",
     "file": "scripts/check-backlog-closure.py",
     "edits": [
       [
-        "        if len(cells) < 2:",
-        "        if len(cells) < 0:"
+        "    return {str(r[\"num\"]): r[\"closed\"] for r in _gen().parse(text.split(\"\\n\"))}",
+        "    return {str(r[\"num\"]): r[\"sev\"] == \"done\" for r in _gen().parse(text.split(\"\\n\"))}"
       ]
     ],
-    "expect": "a too-short row is skipped, not crashed"
+    "expect": "closure is read from the one parser"
   }
 ]

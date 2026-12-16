@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 79 cases
+    python3 scripts/gen-features-page.py --self-test  # 80 cases
 
 WHY THIS EXISTS
 ---------------
@@ -869,7 +869,8 @@ def backlog_page():
 
 def backlog_rows() -> list[dict]:
     """Every backlog row, parsed by the SHIPPED backlog parser. Raises on an unparseable table."""
-    return backlog_page().parse((DOCS / "backlog.md").read_text().split("\n"))
+    # backlog #471 Task 5: the file the backlog page reads (`gen-backlog-page.BACKLOG`), never a second path to it.
+    return backlog_page().parse(backlog_page().BACKLOG.read_text().split("\n"))
 
 
 def _claims(nodes: list[Node]) -> dict[str, str]:
@@ -2233,14 +2234,30 @@ def _self_test_body() -> int:
     # out, and each row keeps the severity glyph the card shows.
     _bl768 = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
               "|---|------|---------|------|--------|--------|\n"
-              "| 5 | 🟠 **five** | x | S | (alpha) | open |\n| 6 | 🟡 **six** | x | S | (alpha) | ✅ done |\n"
+              "| 5 | 🟠 **five** | x | S | (alpha) | open |\n| 6 | 🟡 **six** | x | S | (alpha) | done |\n"
               "| 7 | 🟢 **seven** | x | S | (beta) (alpha) | open |\n")
     _n768, _ = parse_features("## T\n### a\nfor: A.\nareas: alpha\n### b\nfor: B.\nareas: beta\n")
+    # backlog #471 Task 5: the rows carry status words, so the case binds NO pending row (`{}`) — never the real
+    # record, which a fixture row's number could share.
+    with backlog_page()._BS.bound_pending({}):
+        _o768 = (_caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(_n768, _bl768).items()}),
+                 _caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(
+                     _n768[1:], _bl768 + "| 8 | 🔴 **eight** | x | S | (beta) | open |\n").items()}))
     check("backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept",
-          (_caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(_n768, _bl768).items()}),
-           _caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(
-               _n768[1:], _bl768 + "| 8 | 🔴 **eight** | x | S | (beta) | open |\n").items()})),
-          ({"a": [(5, "🟠")], "b": [(7, "🟢")]}, {"b": [(7, "🟢"), (8, "🔴")]}))
+          _o768, ({"a": [(5, "🟠")], "b": [(7, "🟢")]}, {"b": [(7, "🟢"), (8, "🔴")]}))
+    # backlog #471 Task 5: a feature's open gaps are the rows whose status word is not `done`; a PENDING row (bound by
+    # the case's own pins) is counted by today's reading, so one that reads closed today is not open (R1-CL-M5).
+    _bs = backlog_page()._BS
+    _bl6 = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+            "|---|------|---------|------|--------|--------|\n"
+            "| 5 | 🟠 **five** | x | S | (alpha) | open |\n| 6 | 🟡 **six** | x | S | (alpha) | parked |\n"
+            "| 7 | 🟢 **seven** | x | S | (alpha) | needs-you — pick |\n| 8 | 🔴 **eight** | x | S | (alpha) | done |\n")
+    _pl6 = "| 9 | 🟡 **nine** | x | S | (alpha) | ✅ fixed in PR #1 |"
+    with _bs.bound_pending({}):
+        _o6a = _caught(lambda: [e["num"] for e in open_rows_by_node(_n768[:1], _bl6)["a"]])
+    with _bs.bound_pending({9: _bs.row_pin(_pl6)}):
+        _o6b = _caught(lambda: [e["num"] for e in open_rows_by_node(_n768[:1], _bl6 + _pl6 + "\n")["a"]])
+    check("a feature's open gaps are the rows that are not done", (_o6a, _o6b), ([5, 6, 7], [5, 6, 7]))
     # r1 XH1/CH1: each input the parser reads as `[]` without raising, and one row it refuses, RAISES — never 0.
     _head768 = "# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|------|---------|------|--------|--------|\n"
     for _what, _txt in (("an empty backlog", ""), ("a backlog with no Items table", "# Backlog\n\nnothing\n"),

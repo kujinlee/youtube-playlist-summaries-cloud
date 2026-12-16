@@ -317,9 +317,12 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
         # unconditional, and the guard is locally runnable with `--base origin/master`.
         # ⟳ 2026-12-10, backlog #479: 5 -> 6. `check-page-types.py` reads which pages are NEW from the fork point, so
         # it needs a base ref too. Its `--self-test` is unconditional, and it runs locally with `--base origin/master`.
-        (6, "the six pull-request-only steps: the two this script invokes itself, plus the "
-            "reference-namespace, doc-citations, sweep-growth and page-types gates, none of which can run "
-            "without a base ref"),
+        # ⟳ 2026-12-15, backlog #471 S2 Task 3: 6 -> 8. `backlog_status.py --check --base` and `--verify --base` compare
+        # the migration record against the base, so they need a base ref. The base-free `--check` and the `--self-test`
+        # run unconditionally, and both run locally with `--base origin/master`.
+        (8, "the eight pull-request-only steps: the two this script invokes itself, plus the "
+            "reference-namespace, doc-citations, sweep-growth, page-types and the two backlog-status gates, none of "
+            "which can run without a base ref"),
     # ⟳ 2026-11-02, backlog #405 r1: a concurrency SETTING keyed on the event — a pull request's
     # older run is cancelled, a push to master's never is. It gates no step.
     # ⟳ 2026-12-07, backlog #811 S1b-2 (Task 12): that line is gone — `cancel-in-progress` is now plain `false` (the
@@ -2445,9 +2448,10 @@ def _self_test_body() -> int:
     check("the `${{ }}` wrapper form is recognised",
           pr_only_steps("      - name: x\n        if: ${{ github.event_name == 'pull_request' }}\n        run: y\n"), ["x"])
     # ⚠ The REAL workflow, not a fixture: the derivation must agree with what CI actually gates.
-    check("the derivation finds exactly the SIX steps ci.yml gates today",
+    check("the derivation finds exactly the EIGHT steps ci.yml gates today",
           sorted(pr_only_steps(WORKFLOW.read_text())) if WORKFLOW.is_file() else [],
-          ["ask store (pull request)", "check-review-recorded (PR only)",
+          ["ask store (pull request)", "backlog status migration count pin",
+           "backlog status pending-set gate against the base", "check-review-recorded (PR only)",
            "doc citations resolve", "page types (pull request; the generated pages are NOT checked here)",
            "reference namespaces are qualified", "sweep growth ratchet"])
 
