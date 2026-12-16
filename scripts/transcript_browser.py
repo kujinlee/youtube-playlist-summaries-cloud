@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 126 cases
+    python3 scripts/transcript_browser.py --self-test  # 130 cases
 """
 from __future__ import annotations
 
@@ -2240,6 +2240,40 @@ def _self_test_body() -> int:
                  (r10a.get("calls"), on_disk, r10a.get("pending"), r10a.get("stop"), r10b.get("calls"),
                   r10b.get("pending"), r10b.get("stop"), started(ok_marks) - n0),
                  (2, 2, 8, "calls", 8, 0, "", 10))
+            projw = td / "pw"                   # ONE session: a section two days old, and one 90 minutes old
+            projw.mkdir()
+            _jsonl(projw / "cccccccc-0004.jsonl", [
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(days=2)),
+                 "message": {"content": "fixture ask wold"}},
+                {"type": "assistant", "timestamp": _iso(t0 - dt.timedelta(days=2) + dt.timedelta(seconds=5)),
+                 "message": {"content": [{"type": "text", "text": "fixture reply wold"}]}},
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(minutes=90)),
+                 "message": {"content": "fixture ask wnew"}},
+                {"type": "assistant", "timestamp": _iso(t0 - dt.timedelta(minutes=90) + dt.timedelta(seconds=5)),
+                 "message": {"content": [{"type": "text", "text": "fixture reply wnew"}]}}])
+            ow_run, ow_start, ow_rounds = (switched(td / f"t4w{x}" / OUT_REL) for x in "rsn")
+            n10 = len(load_titles(titles_path(o10))[0])
+
+            def w_titles(o: pathlib.Path) -> list[str]:
+                return sorted(e["title"] for e in load_titles(titles_path(o))[0].values())
+            rw1 = run_pass(ow_run, 1, projw)
+            seen_w1 = w_titles(ow_run)
+            rw3 = run_pass(ow_run, 3, projw)
+            sw1 = read_pass(start_pass(ow_start, 1, projw))
+            tw1 = title_rounds(ow_rounds, 1, projw, 2)
+            case("4.20 window: a pass titles only the sections inside its `days` — 1 day leaves the two-day-old "
+                 "section alone and 3 days takes it — started by run_pass, start_pass or title_rounds alike; "
+                 "title_rounds writes the cache beside ITS page, from ITS projects, and leaves another page's alone",
+                 (rw1.get("new"), seen_w1, rw3.get("new"), w_titles(ow_run), sw1.get("new"), w_titles(ow_start),
+                  tw1.get("new"), w_titles(ow_rounds), len(load_titles(titles_path(o10))[0]) == n10),
+                 (1, ["title for wnew"], 1, ["title for wnew", "title for wold"], 1, ["title for wnew"], 1,
+                  ["title for wnew"], True))
+            ol = switched(td / "t4wl" / OUT_REL)
+            began_l = time.monotonic()
+            rl = run_pass(ol, 3, proj3, binary=hang_bin, limit=1.0)
+            case("4.21 limit: run_pass hands its `limit` to the read — a pass whose call hangs, given 1 s, is ended "
+                 "past it and SAID to have run past its limit, long before the default limit",
+                 (rl, time.monotonic() - began_l < TITLE_PASS_LIMIT / 2), ({"limit": True}, True))
             o7 = switched(td / "t4d" / OUT_REL)
             peekf = td / "peek7"
             peek_bin, _ = fake_bin("peek", answer_ok + (
@@ -2469,6 +2503,14 @@ def _self_test_body() -> int:
                  (rc15, "CANNOT RUN" in err15.getvalue() and TITLES_SWITCH in err15.getvalue(),
                   (td / "t4f").exists()), (2, True, False))
             n0 = started(ok_marks)
+            err22 = io.StringIO()
+            with contextlib.redirect_stderr(err22):
+                rc22 = main(["--title-rounds", "51", "--out", str(out4), "--projects", str(proj)])
+            case("4.22 who calls: --title-rounds past 50 is CANNOT RUN, rc 2, and names the bound — with titling ON, "
+                 "and starts no call",
+                 (titles_switch(out4).is_file(), rc22, "--title-rounds 51 is outside 0..50" in err22.getvalue(),
+                  started(ok_marks) - n0), (True, 2, True, 0))
+            n0 = started(ok_marks)
             r19 = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out",
                                   str(out4), "--projects", str(proj), "--suite-bin", str(td), "--title-bin", ok_bin],
                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
@@ -2525,11 +2567,24 @@ def _self_test_body() -> int:
             titles_switch(out4).unlink()
             bar_off = page_response()[1].decode()
             titles_switch(out4).write_text("", encoding="utf-8")
+            how_other = titles_how(out4.parent / "elsewhere" / "page.html")
             case("5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers "
-                 "no Refresh titles, and the button's busy label promises no titles",
+                 "no Refresh titles, and the button's busy label promises no titles; the file named is the one "
+                 "beside THAT page",
                  (f"titles: off — create the file {titles_switch(out4)} to turn titling on" in off_line,
                   "Refresh titles" in off_line, f"'{BUSY_PLAIN}'" in bar_off, BUSY_TITLES in bar_off,
-                  BUSY_TITLES in bar_on), (True, False, True, False, True))
+                  BUSY_TITLES in bar_on, str(out4.parent / "elsewhere" / "titles.on") in how_other,
+                  str(titles_switch(out4)) in how_other), (True, False, True, False, True, True, False))
+            built10 = _T0 + dt.timedelta(hours=5, minutes=7)
+            rp10 = render(rs, 7, built10, "fixture marked</script>", ["fixture-bad.jsonl (PermissionError)"])
+            case("5.10 page: the head meta and the header carry the page's OWN days and build time, the vendored "
+                 "library is inlined with `</script` escaped, and a skipped file is named",
+                 ('<meta name="transcripts-days" content="7">' in rp10,
+                  f'<meta name="transcripts-built" content="{built10.isoformat(timespec="seconds")}">' in rp10,
+                  f"last 7 day(s) · built {built10.strftime('%m-%d %H:%M')} · 4 sections" in rp10,
+                  "fixture marked<\\/script>" in rp10, "fixture marked</script>" in rp10,
+                  "⚠ 1 unreadable file(s) SKIPPED: fixture-bad.jsonl (PermissionError)" in rp10),
+                 (True, True, True, True, False, True))
             hostile_reply = json.dumps({
                 "title": "<img src=x onerror=window.__pwned=1> [t](javascript:alert(1))",
                 "gist": "<script>window.__pwned=1</script> **boldgist** ![leakgist](https://elsewhere.invalid/x)"})
