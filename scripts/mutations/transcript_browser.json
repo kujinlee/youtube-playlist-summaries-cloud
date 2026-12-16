@@ -571,5 +571,456 @@
     "expect": [
       "GET: the response sends X-DNS-Prefetch-Control: off (r3 R3-CL-H1)"
     ]
+  },
+  {
+    "name": "section_key leaves the reply texts out of the hash (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                       [v for kind, _t, v in sec[\"items\"] if kind == \"text\"]], ensure_ascii=False)",
+        "                       []], ensure_ascii=False)"
+      ]
+    ],
+    "expect": [
+      "1.1 key: the same text gives the same key at another time and in another session; one more reply, one changed character of the message, or another kind each gives a new one"
+    ]
+  },
+  {
+    "name": "section_key puts the section's time in the hash (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    blob = json.dumps([TITLE_PROMPT_V, TITLE_MODEL, sec[\"kind\"], sec[\"text\"],",
+        "    blob = json.dumps([TITLE_PROMPT_V, TITLE_MODEL, str(sec[\"t\"]), sec[\"kind\"], sec[\"text\"],"
+      ]
+    ],
+    "expect": [
+      "1.1 key: the same text gives the same key at another time and in another session; one more reply, one changed character of the message, or another kind each gives a new one"
+    ]
+  },
+  {
+    "name": "model_input adds each tool's output to what the model is shown (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    rep = _squeeze(reply_text(sec).strip(), room, min(TITLE_HEAD, room // 2))",
+        "    rep = _squeeze((reply_text(sec) + \"\".join(str(v[3]) for k, _t, v in sec[\"items\"] if k == \"tool\")).strip(), room, min(TITLE_HEAD, room // 2))"
+      ]
+    ],
+    "expect": [
+      "1.2 key and input: a tool call and its output change neither — only the message and the reply texts are read"
+    ]
+  },
+  {
+    "name": "_squeeze keeps only the start of over-long text — the END is dropped (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return text[:head] + cut + text[len(text) - (room - head):]",
+        "    return text[:room] + cut"
+      ]
+    ],
+    "expect": [
+      "1.3 input: an over-long section is cut to the cap, keeps the START and the END of the replies, and says what it omitted"
+    ]
+  },
+  {
+    "name": "needs_title is always true — a section the fold line already shows whole is sent to the model (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return bool(reply_text(sec).strip()) or len(sec[\"text\"].strip()) > TITLE_CLIP",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "1.5 needs_title: a short message with no reply needs none; a reply, or a message over the clip, needs one"
+    ]
+  },
+  {
+    "name": "parse_title_reply accepts a blank title (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if _blank(title) or _blank(gist):",
+        "    if _blank(gist):"
+      ]
+    ],
+    "expect": [
+      "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
+    ]
+  },
+  {
+    "name": "model_input does not squeeze the MESSAGE — an 18,000-character message overruns the cap (backlog #967, r1 Claude M3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    msg = _squeeze(sec[\"text\"].strip(), TITLE_PROMPT_CAP, TITLE_PROMPT_CAP // 2)",
+        "    msg = sec[\"text\"].strip()"
+      ]
+    ],
+    "expect": [
+      "1.10 input: an 18,000-character MESSAGE is cut to its own cap too — its start and end are kept, the replies keep their end, and the whole stays under the cap"
+    ]
+  },
+  {
+    "name": "the title prompt is appended to the argv instead of written to stdin (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            p = subprocess.Popen(title_argv(binary, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE,",
+        "            p = subprocess.Popen(title_argv(binary, model) + [prompt], stdin=subprocess.PIPE, stdout=subprocess.PIPE,"
+      ],
+      [
+        "            out, _ = p.communicate(prompt, timeout=timeout)",
+        "            out, _ = p.communicate(\"\", timeout=timeout)"
+      ]
+    ],
+    "expect": [
+      "2.1 call: the reply text comes back; the prompt went on STDIN and is in no argument; the run had an EMPTY directory outside the repository"
+    ]
+  },
+  {
+    "name": "--tools \"\" is dropped from title_argv, so the title call may use tools (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return [binary, \"-p\", \"--model\", model, \"--output-format\", \"json\", \"--max-turns\", \"1\", \"--tools\", \"\",",
+        "    return [binary, \"-p\", \"--model\", model, \"--output-format\", \"json\", \"--max-turns\", \"1\","
+      ]
+    ],
+    "expect": [
+      "2.2 call: the argv names the model it was GIVEN, allows NO tool, and loads no settings, MCP server, skill or saved session"
+    ]
+  },
+  {
+    "name": "a timed-out title call is not killed — p.kill() removed (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            p.kill()\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
+    ]
+  },
+  {
+    "name": "the title call starts a session of its own, so it would leave the pass's process group (backlog #967, Phase 6)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
+        "                                 stderr=subprocess.DEVNULL, encoding=\"utf-8\", errors=\"replace\", cwd=cwd, start_new_session=True)"
+      ]
+    ],
+    "expect": [
+      "2.3 call: a run past its timeout is KILLED and reaped, and is TitleFailed naming the limit; it runs in its caller's process group"
+    ]
+  },
+  {
+    "name": "an error result's text is returned as the title reply (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if d.get(\"is_error\") or d.get(\"subtype\") != \"success\" or not str(d.get(\"result\") or \"\").strip():",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "2.4 call: exit 3, output that is not JSON, an error result and an empty answer are each TitleFailed"
+    ]
+  },
+  {
+    "name": "the CLI's subtype is echoed into a failed title's reason (backlog #967, r1 Codex 3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        raise TitleFailed(f\"{why or 'the call ended in a way this module does not know'} (exit {p.returncode})\")",
+        "        raise TitleFailed(f\"{why or sub} (exit {p.returncode})\")"
+      ]
+    ],
+    "expect": [
+      "2.6 call: a failure's reason is a FIXED sentence — no prompt, no field the run printed, not even an unknown subtype; a known one has its own sentence"
+    ]
+  },
+  {
+    "name": "the suite's refusal of a model binary outside its directory is removed (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if root is not None:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "2.7 call: inside the suite only an ABSOLUTE path under the suite's directory runs — a fake elsewhere, a bare name PATH would find, and a relative name are each refused before anything starts"
+    ]
+  },
+  {
+    "name": "the suite's refusal drops its is_absolute test — a bare or relative binary name passes (backlog #967, r1 Codex 4, Claude H1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if not pathlib.Path(binary).is_absolute() or pathlib.Path(str(root)).resolve() not in real.parents:",
+        "        if pathlib.Path(str(root)).resolve() not in real.parents:"
+      ]
+    ],
+    "expect": [
+      "2.7 call: inside the suite only an ABSOLUTE path under the suite's directory runs — a fake elsewhere, a bare name PATH would find, and a relative name are each refused before anything starts"
+    ]
+  },
+  {
+    "name": "a title prompt is built from secs[0] instead of the section its key names (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            return parse_title_reply(call(title_prompt(todo[key][0])))",
+        "            return parse_title_reply(call(title_prompt(secs[0])))"
+      ]
+    ],
+    "expect": [
+      "3.1 pass: every section gets the title made from ITS OWN text, though the calls finish out of order"
+    ]
+  },
+  {
+    "name": "a key already in the title cache is queued anyway (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    queue = sorted((k for k in todo if k not in cache),",
+        "    queue = sorted((k for k in todo),"
+      ]
+    ],
+    "expect": [
+      "3.2 pass: a second pass over UNCHANGED sections starts no call and gives the same titles"
+    ]
+  },
+  {
+    "name": "a title pass does not check max_calls (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                why = (\"calls\" if started >= max_calls else",
+        "                why = (\"calls\" if False else"
+      ]
+    ],
+    "expect": [
+      "3.5 pass: max_calls=4 over 10 sections starts 4 calls, NEWEST first; the other 6 are pending — not blank and not failed"
+    ]
+  },
+  {
+    "name": "the title queue is not sorted by kind — newest first only (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "key=lambda k: (KIND_FIRST.get(todo[k][0][\"kind\"], 3), ",
+        "key=lambda k: (0, "
+      ]
+    ],
+    "expect": [
+      "3.6 pass: the owner's own section is titled before a NEWER event's"
+    ]
+  },
+  {
+    "name": "a title pass does not check TITLE_FAIL_STOP (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "else \"failures\" if len(failed) >= TITLE_FAIL_STOP",
+        "else \"failures\" if False"
+      ]
+    ],
+    "expect": [
+      "3.7 pass: after TITLE_FAIL_STOP failed calls no further call starts; the failed say why, the rest are pending",
+      "3.13 pass: the fail-stop is checked before a call STARTS, so up to WORKERS - 1 calls already in flight still end — 4 failed, then 6 together, is 10 started and no more"
+    ]
+  },
+  {
+    "name": "a title pass does not check its deadline (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "else \"deadline\" if clock() >= end else \"\")",
+        "else \"deadline\" if False else \"\")"
+      ]
+    ],
+    "expect": [
+      "3.8 pass: once the clock passes the deadline no further call starts — 2 of 5 started, 3 pending"
+    ]
+  },
+  {
+    "name": "a failed title is written into the cache with a blank title (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                    failed[key] = got\n",
+        "                    failed[key] = got\n                    cache[key] = {\"title\": \"\", \"gist\": \"\", \"last\": \"\"}\n"
+      ]
+    ],
+    "expect": [
+      "3.9 pass: a FAILED call is not cached — the cache gains the two good titles only"
+    ]
+  },
+  {
+    "name": "a failed section's reason is not shown — title_states skips the report's why (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        elif k in why:\n",
+        "        elif False:\n"
+      ]
+    ],
+    "expect": [
+      "3.7 pass: after TITLE_FAIL_STOP failed calls no further call starts; the failed say why, the rest are pending"
+    ]
+  },
+  {
+    "name": "a title pass never calls on_new, so new titles are not saved as they come (backlog #967)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                    if on_new:\n                        on_new(cache)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "3.16 pass: `on_new` is called after EACH new title, with the cache that holds it"
+    ]
+  },
+  {
+    "name": "a CALL thread calls on_new — two owners of the title pass's state (backlog #967, Phase 6)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            return parse_title_reply(call(title_prompt(todo[key][0])))",
+        "            got = parse_title_reply(call(title_prompt(todo[key][0])))\n            if on_new:\n                on_new(cache)\n            return got"
+      ],
+      [
+        "                    if on_new:\n                        on_new(cache)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; each new entry's `last` is its section's start, in UTC"
+    ]
+  },
+  {
+    "name": "a title's last is written in a non-UTC local time, not UTC (backlog #967, r3 L3)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "\"last\": _utc(max(s[\"t\"] for s in todo[key]))}",
+        "\"last\": max(s[\"t\"] for s in todo[key]).astimezone(dt.timezone(dt.timedelta(hours=-8))).isoformat(timespec=\"seconds\")}"
+      ]
+    ],
+    "expect": [
+      "3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; each new entry's `last` is its section's start, in UTC"
+    ]
+  },
+  {
+    "name": "section_key encodes with replace again, so a lone surrogate and `?` share a key (Codex M1) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return hashlib.sha256(blob.encode(\"utf-8\", \"surrogatepass\")).hexdigest()",
+        "    return hashlib.sha256(blob.encode(\"utf-8\", \"replace\")).hexdigest()"
+      ]
+    ],
+    "expect": [
+      "1.11 key: a lone surrogate and the `?` that would replace it give different keys; an ordinary section's key is unchanged"
+    ]
+  },
+  {
+    "name": "the title prompt is encoded strictly, so a lone surrogate raises inside communicate (Claude M1) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "encoding=\"utf-8\", errors=\"replace\", cwd=cwd)",
+        "encoding=\"utf-8\", cwd=cwd)"
+      ]
+    ],
+    "expect": [
+      "2.8 call: a section holding a lone surrogate is sent and answered — no encoding error, the child is reaped"
+    ]
+  },
+  {
+    "name": "only a timeout kills and reaps the title call; any other exception leaves it running (Claude M1) (backlog #967, S1 r1; re-bound by Phase 6 on titles-call)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        except BaseException as exc:\n            p.kill()\n",
+        "        except subprocess.TimeoutExpired as exc:\n            p.kill()\n"
+      ]
+    ],
+    "expect": [
+      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+    ]
+  },
+  {
+    "name": "a non-timeout exception from communicate is reported as no answer instead of raised (Claude M1) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            if not isinstance(exc, subprocess.TimeoutExpired):\n                raise\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was"
+    ]
+  },
+  {
+    "name": "a success-shaped reply from a run that exits non-zero is accepted (Codex M2) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if p.returncode != 0:\n        raise TitleFailed(",
+        "    if False:\n        raise TitleFailed("
+      ]
+    ],
+    "expect": [
+      "2.10 call: a success-shaped reply from a run that exits non-zero is TitleFailed, never a title"
+    ]
+  },
+  {
+    "name": "_utc writes local time with a local offset instead of UTC (L1, both halves) (backlog #967, S1 r1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return t.astimezone(dt.timezone.utc).isoformat(timespec=\"seconds\")",
+        "    return t.isoformat(timespec=\"seconds\")"
+      ]
+    ],
+    "expect": [
+      "3.19 pass: `on_new` runs on the CALLING thread with the cache itself, and the calls ran on others; each new entry's `last` is its section's start, in UTC"
+    ]
+  },
+  {
+    "name": "parse_title_reply accepts a title of only punctuation, the template's `...` (Claude L2) (backlog #967, S1 r1; re-bound in r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if _blank(title) or",
+        "    if not title or"
+      ]
+    ],
+    "expect": [
+      "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
+    ]
+  },
+  {
+    "name": "the blank rule is the letter-or-digit rule again, so an emoji-only title is refused (R2-CX-L2) (backlog #967, S1 r2)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return all(unicodedata.category(ch)[0] in \"PZC\" for ch in s)",
+        "    return not any(ch.isalnum() for ch in s)"
+      ]
+    ],
+    "expect": [
+      "1.7 parse: no object, a non-string or missing field, or a title or gist of only punctuation or spaces is TitleFailed — never a blank title; an emoji-only title is kept"
+    ]
   }
 ]
