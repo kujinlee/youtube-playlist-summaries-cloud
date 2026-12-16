@@ -4,8 +4,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "            title = html.escape(s[\"text\"].strip().replace(\"\\n\", \" \")[:160])",
-        "            title = s[\"text\"].strip().replace(\"\\n\", \" \")[:160]"
+        "return html.escape(head), mark, \"\", False",
+        "return head, mark, \"\", False"
       ]
     ],
     "expect": [
@@ -1519,6 +1519,123 @@
     ],
     "expect": [
       "P19 end_pass (r6 H1): it stops only on TWO consecutive empty scans with a kill between — an empty scan followed by a live member, or by /proc unreadable, starts the count again"
+    ]
+  },
+  {
+    "name": "the model's title is not escaped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "return html.escape(sm[\"title\"]), \"\",",
+        "return sm[\"title\"], \"\","
+      ]
+    ],
+    "expect": [
+      "5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing inside, escaped and never markdown source; the message follows in full, then the reply"
+    ]
+  },
+  {
+    "name": "the gist is not escaped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "html.escape(sm[\"gist\"])",
+        "sm[\"gist\"]"
+      ]
+    ],
+    "expect": [
+      "5.8 page under jsdom: a HOSTILE title and gist run no script, add no on* attribute, no bad URL and no remote image, and the gist's markdown is shown as typed, not rendered"
+    ]
+  },
+  {
+    "name": "the gist is emitted through `md()` (the markdown renderer reads it) (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "<div class=\"gist\">{html.escape(sm[\"gist\"])}</div>",
+        "{md(sm[\"gist\"])}"
+      ]
+    ],
+    "expect": [
+      "5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing inside, escaped and never markdown source; the message follows in full, then the reply"
+    ]
+  },
+  {
+    "name": "a titled section's message is shown only when longer than 160 characters (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            if titled or len(s[\"text\"]) > TITLE_CLIP:",
+        "            if len(s[\"text\"]) > TITLE_CLIP:"
+      ]
+    ],
+    "expect": [
+      "5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing inside, escaped and never markdown source; the message follows in full, then the reply"
+    ]
+  },
+  {
+    "name": "the `failed` mark is dropped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            \"failed\": f' <span class=\"untitled\">",
+        "            \"x-failed\": f' <span class=\"untitled\">"
+      ]
+    ],
+    "expect": [
+      "5.3 page (failed): the title is the message's first 160 characters and the line SAYS the title failed and why; no gist"
+    ]
+  },
+  {
+    "name": "the `pending` mark is dropped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    mark = {\"pending\":",
+        "    mark = {\"x-pending\":"
+      ]
+    ],
+    "expect": [
+      "5.4 page (pending): the message's first 160 characters, marked not yet titled"
+    ]
+  },
+  {
+    "name": "a blank message gives a blank title (no `(no message text — <kind>)` fallback) (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "[:TITLE_CLIP] or f\"(no message text — {s['kind']})\"",
+        "[:TITLE_CLIP]"
+      ]
+    ],
+    "expect": [
+      "5.6 page: every fold has exactly ONE title and it is not blank, in all four states — a message of only whitespace says it has no text"
+    ]
+  },
+  {
+    "name": "the header's titling-off sentence is dropped (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not t.get(\"on\"):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles"
+    ]
+  },
+  {
+    "name": "the busy label always promises titles (backlog #967, S2 Task 5)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "\"busy\": BUSY_TITLES if titles_on(_out()) else BUSY_PLAIN}",
+        "\"busy\": BUSY_TITLES}"
+      ]
+    ],
+    "expect": [
+      "5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers no Refresh titles, and the button's busy label promises no titles"
     ]
   }
 ]

@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 117 cases
+    python3 scripts/transcript_browser.py --self-test  # 126 cases
 """
 from __future__ import annotations
 
@@ -875,10 +875,47 @@ def pass_note(report: dict | None) -> str:
     return r.get("note") or ""
 
 
+def section_head(s: dict) -> tuple[str, str, str, bool]:
+    """(title, mark, gist, titled) of one section's fold, each already ESCAPED HTML. A model title and gist are
+    untrusted text: escaped, and never given to the markdown renderer. With no model title the title is the
+    message's first TITLE_CLIP characters — as before backlog #967 — and `mark` SAYS why when one was due."""
+    sm = s.get("sum") or {"state": "plain"}
+    if sm["state"] == "titled":
+        return html.escape(sm["title"]), "", f'<div class="gist">{html.escape(sm["gist"])}</div>', True
+    mark = {"pending": ' <span class="untitled">· not yet titled</span>',
+            "failed": f' <span class="untitled">· ⚠ title FAILED ({html.escape(str(sm.get("why", "")))}) — '
+                      f'showing the message</span>'}.get(sm["state"], "")
+    # ⟳ r1 (R1-CX-H5, R1-CL-M1): a message of only whitespace still gets a title that SAYS so, never a blank one
+    head = s["text"].strip().replace("\n", " ")[:TITLE_CLIP] or f"(no message text — {s['kind']})"
+    return html.escape(head), mark, "", False
+
+
+def titles_line(t: dict | None) -> str:
+    """The header's account of the titles, ESCAPED: how many sections carry one, how many this build made, how
+    many calls failed, how many are still due — and the cache's note, when it has one."""
+    if not t:
+        return ""
+    if not t.get("on"):
+        # ⟳ r1 (owner Q2): titling is off — say so, and how to turn it on; never offer a Refresh that would title
+        parts = [f'off — {t.get("how") or "no switch file"}'] + ([f'{t["titled"]} shown from the cache'] if t["titled"] else [])
+        if t["note"]:
+            parts.append("⚠ " + t["note"])
+        return ' <span class="titles">· titles: ' + html.escape(" · ".join(parts)) + "</span>"
+    parts = [f'{t["titled"]} titled', f'{t["new"]} new']
+    if t["failed"]:
+        parts.append(f'⚠ {t["failed"]} FAILED')
+    if t["pending"]:
+        parts.append(f'{t["pending"]} not yet titled — Refresh titles up to {TITLE_CALLS} more')
+    if t["note"]:
+        parts.append("⚠ " + t["note"])
+    return ' <span class="titles">· titles: ' + html.escape(" · ".join(parts)) + "</span>"
+
+
 ICON = {"event": "⚙", "owner": "💬", "mid-turn": "💬↪", "scheduled": "⏰", "compaction": "📦"}
 
 
-def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped: list[str] = ()) -> str:
+def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped: list[str] = (),
+           titles: dict | None = None) -> str:
     by_day: dict[str, list[dict]] = {}
     for s in secs:
         by_day.setdefault(s["t"].strftime("%a %m-%d"), []).append(s)
@@ -890,11 +927,11 @@ def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped
         for s in reversed(ss):
             n_text = sum(1 for i in s["items"] if i[0] == "text")
             n_tool = len(s["items"]) - n_text
-            title = html.escape(s["text"].strip().replace("\n", " ")[:160])
+            title, mark, gist, titled = section_head(s)
             banners = [re.sub(r"^#+ ", "", ln) for i in s["items"] if i[0] == "text"
                        for ln in i[2].split("\n") if re.match(r"^#{2,3} .*▶", ln)]
             inner = []
-            if len(s["text"]) > 160:
+            if titled or len(s["text"]) > TITLE_CLIP:
                 inner.append(f'<div class="prompt">{md(s["text"])}</div>')
             for kind, t, v in s["items"]:
                 hm = t.strftime("%H:%M")
@@ -910,16 +947,16 @@ def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped
             bl = "".join(f"<li>{html.escape(b)}</li>" for b in banners)
             body.append(
                 f'<details class="sec {s["kind"]}"><summary><span class="tm">{s["t"].strftime("%H:%M")}</span> '
-                f'{ICON[s["kind"]]} <span class="title">{title}</span> '
+                f'{ICON[s["kind"]]} <span class="title">{title}</span>{mark} '
                 f'<span class="muted">· {n_text} replies · {n_tool} tools</span></summary>'
-                + (f'<ul class="steps">{bl}</ul>' if bl else "") + "\n".join(inner) + "</details>")
+                + gist + (f'<ul class="steps">{bl}</ul>' if bl else "") + "\n".join(inner) + "</details>")
     meta = (f'<meta name="transcripts-built" content="{built.isoformat(timespec="seconds")}">'
             f'<meta name="transcripts-days" content="{days}">')
     lib = marked.replace("</script", "<\\/script")
     skip = (f' <span class="skipped">· ⚠ {len(skipped)} unreadable file(s) SKIPPED: '
             f'{html.escape(", ".join(skipped))}</span>' if skipped else "")
     slots = {"@@HEADMETA@@": meta, "__MARKED__": lib, "__PAGE_JS__": PAGE_JS, "@@BODY@@": "\n".join(body),
-             "@@META@@": f"last {days} day(s) · built {built.strftime('%m-%d %H:%M')} · {len(secs)} sections" + skip}
+             "@@META@@": f"last {days} day(s) · built {built.strftime('%m-%d %H:%M')} · {len(secs)} sections" + skip + titles_line(titles)}
     # ONE pass over the template: a slot's name inside transcript text (or a file name) is never itself filled
     return re.sub("|".join(map(re.escape, slots)), lambda m: slots[m.group(0)], PAGE)
 
@@ -945,7 +982,7 @@ def build(days: int, out: pathlib.Path | None = None, projects: pathlib.Path | N
     titles = {**title_states(secs, cache, r, on), "on": on, "new": r.get("new", 0), "failed": r.get("failed", 0),
               "calls": r.get("calls", 0), "stop": r.get("stop", ""),
               "note": " · ".join(x for x in (note, pass_note(r)) if x), "how": titles_how(path)}
-    write_private(out, render(secs, days, at, marked, skipped))
+    write_private(out, render(secs, days, at, marked, skipped, titles))
     return {"out": str(out), "sections": len(secs), "built": at.strftime("%m-%d %H:%M"), "days": days,
             "skipped": skipped, "titles": titles}
 
@@ -985,7 +1022,7 @@ font:13px system-ui;color:#333;box-shadow:0 2px 6px #0002">
 <script nonce="%(nonce)s">
 document.getElementById('tb-refresh').onclick=async()=>{
   const b=document.getElementById('tb-refresh'),m=document.getElementById('tb-msg');
-  b.disabled=true;b.textContent='Refreshing…';m.textContent='';
+  b.disabled=true;b.textContent='%(busy)s';m.textContent='';
   try{const r=await fetch('/transcripts/refresh',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({days:Number(document.getElementById('tb-days').value)})});
     if(!r.ok){m.textContent='REFRESH FAILED: '+(await r.text());b.disabled=false;b.textContent='Refresh';return}
@@ -993,6 +1030,8 @@ document.getElementById('tb-refresh').onclick=async()=>{
   }catch(e){m.textContent='REFRESH FAILED: '+e;b.disabled=false;b.textContent='Refresh'}
 };
 </script>"""
+BUSY_PLAIN = "Refreshing…"     # FIXED strings: no transcript or environment text reaches the JS literal
+BUSY_TITLES = f"Refreshing… (new titles can take up to {TITLE_PASS_LIMIT:g} s)"
 
 
 def _error_page(msg: str) -> bytes:
@@ -1067,7 +1106,8 @@ def page_response() -> tuple[int, bytes, dict]:
         when, msg = STATE["error"]  # type: ignore[misc]
         err = f"REFRESH FAILED at {when}: {msg} — the page below is from {built}, NOT fresh"
     bar = BAR % {"built": html.escape(built), "days": int(d.group(1)) if d else DEFAULT_DAYS,
-                 "max": MAX_DAYS, "err": html.escape(err), "nonce": nonce}
+                 "max": MAX_DAYS, "err": html.escape(err), "nonce": nonce,
+                 "busy": BUSY_TITLES if titles_on(_out()) else BUSY_PLAIN}
     page = page.replace(NONCE_SLOT, f'<script nonce="{nonce}">')
     page, n = re.subn(r"</body>", lambda _m: bar + "</body>", page, count=1)
     return 200, (page if n else page + bar).encode(), headers
@@ -1160,6 +1200,8 @@ details.sec{background:var(--card);border:1px solid var(--line);border-radius:8p
 details.sec>summary{padding:8px 12px;cursor:pointer;list-style-position:outside}
 details.sec.scheduled,details.sec.compaction,details.sec.event{opacity:.72}
 details.sec[open]>summary{border-bottom:1px solid var(--line)} .title{font-weight:600}
+.gist{padding:8px 14px;border-bottom:1px solid var(--line);background:var(--card);font-size:15px}
+.untitled,.titles{color:var(--mut);font-weight:normal;font-size:13px}
 .tm{display:inline-block;min-width:44px;color:var(--mut);font-variant-numeric:tabular-nums;font-size:13px}
 .reply,.prompt{padding:8px 14px;border-bottom:1px dashed var(--line)} .prompt{background:var(--code)}
 .l{white-space:pre-wrap;overflow-wrap:anywhere} .h{font-weight:700;margin-top:6px} .banner{color:var(--acc)}
@@ -1287,6 +1329,7 @@ function scan(w){const d=w.document,main=d.querySelector('main'),base=w.location
   strong:md.some(x=>[...x.querySelectorAll('strong')].some(s=>s.textContent==='boldfixture')),
   safeLink:md.some(x=>!!x.querySelector('a[href="https://example.invalid/ok"]')),
   safeImg:md.some(x=>!!x.querySelector('img[src="/p.png"]')),remoteImg,
+  gistAsTyped:[...main.querySelectorAll('.gist')].some(g=>g.textContent.includes('**boldgist**')&&!g.querySelector('*')),
   altAsText:alts.filter(t=>md.some(x=>[...x.querySelectorAll('p')].some(p=>p.textContent.includes(t)&&![...p.querySelectorAll('a,img')].some(e=>e.textContent.includes(t)||(e.getAttribute('alt')||'').includes(t))))),
   rawAsText:md.some(x=>x.textContent.includes('<img src=x onerror=')),
   marks:main.querySelectorAll('mark').length,ltIntact:main.textContent.includes('x<y')}}
@@ -2185,7 +2228,7 @@ def _self_test_body() -> int:
             i9 = attempt(lambda: build(3, out=o9, projects=proj3, report=r9))
             case("P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed",
                  (r9, isinstance(i9, dict) and "the title pass FAILED (exit 1)" in i9["titles"]["note"],
-                  o9.is_file()),
+                  o9.is_file() and "the title pass FAILED (exit 1)" in o9.read_text(encoding="utf-8")),
                  ({"broken": 1}, True, True))
             o10 = switched(td / "t4b" / OUT_REL)
             n0 = started(ok_marks)
@@ -2385,7 +2428,7 @@ def _self_test_body() -> int:
                  "own text, and its answer counts the titles",
                  (n_plain_build, isinstance(i0, dict) and i0["titles"]["pending"] > 0, code_get, n_get, code_post,
                   started(ok_marks) - n0, answer.get("titles", {}).get("new"), answer.get("titles", {}).get("pending"),
-                  out4.is_file()),
+                  "title for widgets" in out4.read_text(encoding="utf-8")),
                  (0, True, 200, 0, 200, 1, 1, 0, True))
             n0 = started(ok_marks)
             refresh_response({"days": 3})
@@ -2400,7 +2443,7 @@ def _self_test_body() -> int:
             out4.unlink(missing_ok=True)
             page_response()
             case("4.13 who calls: a GET that must BUILD the first page starts no call, and shows the cached titles",
-                 (started(ok_marks) - n0, out4.is_file()),
+                 (started(ok_marks) - n0, out4.is_file() and "title for widgets" in out4.read_text(encoding="utf-8")),
                  (0, True))
             page_response()
             case("P10 a page load with titling on leaves the cache file's bytes and mtime unchanged",
@@ -2410,7 +2453,7 @@ def _self_test_body() -> int:
             page_response()
             case("4.14 who calls: a GET that must build the first page with a section DUE and no cache starts no "
                  "call, and marks the section not yet titled",
-                 (started(ok_marks) - n0, out4.is_file()),
+                 (started(ok_marks) - n0, out4.is_file() and "· not yet titled" in out4.read_text(encoding="utf-8")),
                  (0, True))
             a14 = start_pass(out4, 3, proj, binary=hang_bin)
             grew14 = until(lambda: len(members(a14.pid)) >= 2)
@@ -2432,6 +2475,76 @@ def _self_test_body() -> int:
             case("4.19 pass child: --title-pass started INSIDE another process's group (not by start_pass) is "
                  "CANNOT RUN, rc 2, and starts no call",
                  (r19.returncode, "own process group" in r19.stderr, started(ok_marks) - n0), (2, True, 0))
+            # ── titles: the fold line and the gist ──
+            rs = [_sec("fixture short delta", mins=0), _sec("fixture ask gamma", "fixture reply gamma", mins=1),
+                  _sec("fixture ask beta", "fixture reply beta", mins=2),
+                  _sec("fixture ask alpha", "fixture reply alpha", mins=3)]
+            rs[3]["sum"] = {"state": "titled", "title": "Fixture <b>title</b> alpha",
+                            "gist": "Fixture gist **alpha** <img src=x onerror=1>"}
+            rs[2]["sum"] = {"state": "failed", "why": "no answer in 45 s"}
+            rs[1]["sum"] = {"state": "pending"}
+            rs[0]["sum"] = {"state": "plain"}
+            rpage = render(rs, 3, _T0, "", titles={"titled": 1, "new": 1, "failed": 1, "pending": 1, "note": "",
+                                                    "calls": 2, "stop": "", "on": True})
+            folds = re.findall(r'<details class="sec owner">.*?</details>', rpage, re.S)   # newest first: alpha…delta
+            heads = [f.split("</summary>")[0] for f in folds]
+            case("5.1 page: four folds, newest first", len(folds), 4)
+            case("5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing "
+                 "inside, escaped and never markdown source; the message follows in full, then the reply",
+                 ("Fixture &lt;b&gt;title&lt;/b&gt; alpha" in heads[0], "fixture ask alpha" in heads[0],
+                  folds[0].split("</summary>")[1].startswith(
+                      '<div class="gist">Fixture gist **alpha** &lt;img src=x onerror=1&gt;</div>'),
+                  '<div class="prompt"><div class="mdsrc">fixture ask alpha</div></div>' in folds[0],
+                  "<img" in folds[0],
+                  0 <= folds[0].find('class="gist"') < folds[0].find('class="prompt"') < folds[0].find('class="reply"')),
+                 (True, False, True, True, False, True))
+            case("5.3 page (failed): the title is the message's first 160 characters and the line SAYS the title "
+                 "failed and why; no gist",
+                 ("fixture ask beta" in heads[1], "title FAILED (no answer in 45 s)" in heads[1],
+                  'class="gist"' in folds[1]), (True, True, False))
+            case("5.4 page (pending): the message's first 160 characters, marked not yet titled",
+                 ("fixture ask gamma" in heads[2], "· not yet titled" in heads[2]), (True, True))
+            case("5.5 page (plain): the message and NO mark — nothing was due; the header counts the titles and "
+                 "says Refresh titles more",
+                 ("fixture short delta" in heads[3], 'class="untitled"' in folds[3],
+                  "titles: 1 titled · 1 new · ⚠ 1 FAILED · 1 not yet titled — Refresh titles up to 60 more" in rpage),
+                 (True, False, True))
+            blank = [_sec("   ", "fixture reply blank one", mins=5), _sec("\n\t", "fixture reply blank two", mins=6)]
+            blank[0]["sum"], blank[1]["sum"] = {"state": "failed", "why": "fixture failure"}, {"state": "pending"}
+            folds6 = re.findall(r'<details class="sec owner">.*?</summary>', render(blank + rs, 3, _T0, ""), re.S)
+            case("5.6 page: every fold has exactly ONE title and it is not blank, in all four states — a message of "
+                 "only whitespace says it has no text",
+                 ([len(re.findall(r'<span class="title">(.*?)</span>', f)) for f in folds6],
+                  [bool(re.search(r'<span class="title">\s*\S', f)) for f in folds6],
+                  sum("(no message text — owner)" in f for f in folds6)), ([1] * 6, [True] * 6, 2))
+            case("5.7 page: a section with no `sum` (a caller that titled nothing) renders with no mark",
+                 'class="untitled"' in render([_sec("fixture ask alpha", "fixture reply alpha")], 3, _T0, ""), False)
+            off_line = render(rs, 3, _T0, "", titles={"titled": 2, "new": 0, "failed": 0, "pending": 0, "note": "",
+                                                       "calls": 0, "stop": "", "on": False, "how": titles_how(out4)})
+            bar_on = page_response()[1].decode()      # the page is out4, whose switch file exists
+            titles_switch(out4).unlink()
+            bar_off = page_response()[1].decode()
+            titles_switch(out4).write_text("", encoding="utf-8")
+            case("5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers "
+                 "no Refresh titles, and the button's busy label promises no titles",
+                 (f"titles: off — create the file {titles_switch(out4)} to turn titling on" in off_line,
+                  "Refresh titles" in off_line, f"'{BUSY_PLAIN}'" in bar_off, BUSY_TITLES in bar_off,
+                  BUSY_TITLES in bar_on), (True, False, True, False, True))
+            hostile_reply = json.dumps({
+                "title": "<img src=x onerror=window.__pwned=1> [t](javascript:alert(1))",
+                "gist": "<script>window.__pwned=1</script> **boldgist** ![leakgist](https://elsewhere.invalid/x)"})
+            hostile_bin, _ = fake_bin("hostile", "sys.stdin.read()\nprint(json.dumps({'type': 'result', "
+                                      "'subtype': 'success', 'is_error': False, 'result': " + repr(hostile_reply) + "}))\n")
+            out5 = switched(td / "t5" / OUT_REL)
+            r5h = run_pass(out5, 3, proj, binary=hostile_bin)
+            attempt(lambda: build(3, out=out5, projects=proj, report=r5h))
+            drv5 = _drive_page(out5)
+            d5 = drv5["direct"] if isinstance(drv5, dict) else drv5
+            case("5.8 page under jsdom: a HOSTILE title and gist run no script, add no on* attribute, no bad URL "
+                 "and no remote image, and the gist's markdown is shown as typed, not rendered",
+                 (d5 if not isinstance(d5, dict) else
+                  (d5["on"], d5["bad"], d5["mainScripts"], d5["pwned"], d5["remoteImg"], d5["gistAsTyped"])),
+                 ([], [], 0, None, [], True))
         finally:
             CONFIG.clear(); CONFIG.update(saved[0])
             STATE.clear(); STATE.update(saved[1])

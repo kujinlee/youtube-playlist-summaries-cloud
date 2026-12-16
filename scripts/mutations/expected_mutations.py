@@ -3142,7 +3142,11 @@ EXPECTED_MUTATIONS = {
     # /proc scans, read_pass's grace, cap and limit, pass_note) — each run by hand on a scratch copy and seen red
     # via its named case (the full suite is over the 10-minute local budget); "a good refresh does not clear the
     # failure" re-bound to `build(days, report=report)`.
-    "scripts/transcript_browser.py": 116,
+    # 2026-12-15, backlog #967 S2 Task 5: +9 — the fold line and the gist (the model's title and the gist escaped,
+    # the gist never through md(), the message shown under a title, the failed and pending marks, the blank-message
+    # title, the titling-off header, the busy label) — each seen red on a scratch copy via its named case; "the
+    # section title is no longer escaped" re-bound to `section_head`'s `return html.escape(head), ...`.
+    "scripts/transcript_browser.py": 125,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's
