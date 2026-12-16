@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 825 cases
+    python3 scripts/goal-tree.py --self-test                 # 834 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -44,7 +44,8 @@ dashboard-retire S2: the old dashboard store is no longer read — an ask is a f
   * the open ask files in `docs/asks/` — the gate's `read_asks()`, its ONE reader — each shown with its
     options and, when its decision block is malformed or missing, a warning (dashboard-retire S1);
   * in-flight entries marked `WAITS-ON-OWNER:` — `session-state.waits_on_owner()`, main checkout's ledger;
-  * open backlog rows still marked NEEDS-OWNER (`needs_owner`), parsed by `gen-backlog-page.parse`, with
+  * backlog rows whose status is `needs-you`, or pending rows still marked NEEDS-OWNER (`needs_owner`, backlog
+    #471), parsed by `gen-backlog-page.parse`, with
     any line that parser refused to read reported as unreadable; a row whose status says it was settled after
     its marker is FLAGGED "may already be settled" with the remedy, and stays listed (backlog #496);
   * a living spec or plan whose `**Status:**` says needs-you — `check-goal-status.living_documents`, the ONE
@@ -126,6 +127,7 @@ import ask_answerer  # noqa: E402
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
 import suite_stop  # noqa: E402
+import backlog_status as _BS  # noqa: E402  (backlog #471: the four values, ONE module object with the page parser's)
 
 ROOT = SCRIPTS.parent
 THREADS_REL = "docs/goal-threads.md"
@@ -1683,7 +1685,16 @@ BACKLOG_REF = re.compile(r"\bbacklog +#(\d+)\b", re.I)
 
 
 def needs_owner(row: dict) -> bool:
-    """PURE. Does this backlog row still wait on the OWNER? Open, carries `NEEDS-OWNER` (or
+    """PURE. Does this backlog row wait on the OWNER? backlog #471: a row with a status word waits exactly when the
+    word is `needs-you` (a marker in its prose is only text); a PENDING row (one the record still holds, read by
+    today's rule) waits by `legacy_needs_owner`. Task 7 retires the second half with the pending set."""
+    if row.get("pending"):
+        return legacy_needs_owner(row)
+    return row.get("state") == _BS.NEEDS_YOU
+
+
+def legacy_needs_owner(row: dict) -> bool:
+    """PURE. Today's rule, for a pending row: does it still wait on the OWNER? Open, carries `NEEDS-OWNER` (or
     `NEEDS-OWNER-ACTION`), and the text after its LAST marker does not begin `answered`. ⚠ BOUND: a row
     whose decision was recorded in some other wording, with the marker left in place, still reads as
     waiting — the marker is the claim. backlog #496 FLAGS the measured shape of that (`settled_in_prose`);
@@ -1714,7 +1725,9 @@ def settled_in_prose(status: str):
     """PURE. Clause 1 of backlog #496: the flag text when the status records a decision AFTER its last
     marker in the repo's recording words, not negated right before them, else None."""
     # ⟳ 2026-12-09 comp-suite S3 r1 (CL-M2): through `negated`, so `**not** DECIDED` is a negation (emphasis read).
-    tail = status[status.rfind(NEEDS_OWNER):]
+    # backlog #471: the whole prose when there is no marker (a `rfind` of -1 would read only the last character).
+    i = status.rfind(NEEDS_OWNER)
+    tail = status[i:] if i >= 0 else status
     m = next((m for m in SETTLED_WORDS.finditer(tail) if not _CHECK_GOAL_STATUS.negated(tail[:m.start()])), None)
     return (f"may already be settled: its status says “{m.group(0)}” after the NEEDS-OWNER marker — "
             + SETTLED_REMEDY) if m else None
@@ -2245,16 +2258,22 @@ def needs_from_backlog(text: str) -> tuple[list[dict], list[str]]:
     for r in rows:
         if not needs_owner(r):
             continue
-        tail = r["status"][r["status"].rfind(NEEDS_OWNER) + len(NEEDS_OWNER):]
-        kind = "action" if tail.startswith(ACTION_SUFFIX) else "decision"
-        tail = tail[len(ACTION_SUFFIX):] if kind == "action" else tail
+        # backlog #471: read from the PROSE (the whole Status cell for a pending row). A needs-you row's kind and
+        # text come from its LAST marker when it has one; with none it is a decision and its text is all the prose.
+        p = r["prose"]
+        i = p.rfind(NEEDS_OWNER)
+        kind, tail = "decision", p
+        if i >= 0:
+            tail = p[i + len(NEEDS_OWNER):]
+            kind = "action" if tail.startswith(ACTION_SUFFIX) else "decision"
+            tail = tail[len(ACTION_SUFFIX):] if kind == "action" else tail
         tail = tail.lstrip(" —-")
         it = _item(kind, "backlog", f"backlog #{r['num']}", page_markup.key_link("backlog", r["num"]),
                    _SS.clean(html.unescape(gb.plain(r["title"])), 140) + " — " + _SS.clean(tail, 160),
                    full=f"{r['title']} {tail}")
         it["row"] = r["num"]
         it["identity"] = [r["num"], kind]
-        it["flag"] = settled_in_prose(r["status"])   # backlog #496 clause 1: the row's OWN words first
+        it["flag"] = settled_in_prose(r["prose"])   # backlog #496 clause 1: the row's OWN words first
         # Y4: only an explicit `backlog #N` is a row — never a bare `#N`, a `pr #N` or an `issue #N`.
         for n in sorted({int(x) for x in BACKLOG_REF.findall(tail)} - {r["num"]}) if it["flag"] is None else []:
             o = by_num.get(n)
@@ -2363,7 +2382,7 @@ def row_fates(text: str) -> tuple[dict, list[str]]:
     for r in gb.parse(text.split("\n"), unread):
         if r["section"] != ITEMS_SECTION:
             continue
-        t = fate_text(r["status"])
+        t = fate_text(r["prose"])   # backlog #471: after the status word, so a marker that led the cell still leads
         marks = [m for m in FATE_RE.finditer(t) if not _reopened_after(t, m)]
         sup = next((m for m in marks if m.group(1) == "SUPERSEDED"), None)
         if sup:
@@ -5398,17 +5417,74 @@ def _asks_items(files: dict) -> list[dict]:
     return items
 BACKLOG_FIXTURE = ("# B\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
                    "|---|---|---|---|---|---|\n"
-                   "| 5 | **Pick a name** — body | x | S | (t) | NEEDS-OWNER — waits on you |\n"
-                   "| 6 | **Done one** | x | S | (t) | NEEDS-OWNER — answered 10-27 |\n"
-                   "| 7 | ✅ **Closed** | x | S | (t) | ✅ fixed NEEDS-OWNER — old |\n"
-                   "| 8 | **Plain** | x | S | (t) | OPEN |\n"
-                   "| 9 | **Run it** | x | S | (t) | NEEDS-OWNER-ACTION — run the falsifier |\n"
-                   "| 10 | **Depends** | x | S | (t) | NEEDS-OWNER — waits on backlog #11's call |\n"
-                   "| 11 | **Parent** | x | S | (t) | DECIDED 2026-10-28 by the owner: A |\n")
+                   # backlog #471 Task 5: each row carries its status word (the fixture is read as no pending row).
+                   "| 5 | **Pick a name** — body | x | S | (t) | needs-you NEEDS-OWNER — waits on you |\n"
+                   "| 6 | **Done one** | x | S | (t) | open NEEDS-OWNER — answered 10-27 |\n"
+                   "| 7 | **Closed** | x | S | (t) | done fixed NEEDS-OWNER — old |\n"
+                   "| 8 | **Plain** | x | S | (t) | open |\n"
+                   "| 9 | **Run it** | x | S | (t) | needs-you NEEDS-OWNER-ACTION — run the falsifier |\n"
+                   "| 10 | **Depends** | x | S | (t) | needs-you NEEDS-OWNER — waits on backlog #11's call |\n"
+                   "| 11 | **Parent** | x | S | (t) | open DECIDED 2026-10-28 by the owner: A |\n")
 BACKLOG_BAD = BACKLOG_FIXTURE + "| x9 | broken row | x |\n"
 
 
 # ── self-test ─────────────────────────────────────────────────────────────────────────────────
+def _self_test_cases_t5(case) -> None:
+    """backlog #471 Task 5: the NEEDS YOU source and the fate reader read the status WORD. A row with a word waits
+    exactly when it is `needs-you`; a marker in its prose is text (and gives a needs-you row its kind and its text).
+    A PENDING row still waits by today's marker rule. Each case binds its own pending set: `{}` for worded rows,
+    its own pins for a pending row (Decision 11: no suite binds it)."""
+    head = "# B\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+
+    def text(*statuses, start=20):
+        return head + "".join(f"| {n} | **T{n}** | x | S | (t) | {st} |\n" for n, st in enumerate(statuses, start))
+
+    def listed(*statuses):
+        with _BS.bound_pending({}):
+            return [(n["row"], n["kind"], n["text"]) for n in needs_from_backlog(text(*statuses))[0]]
+    case("a row whose status is needs-you waits on the owner",
+         listed("needs-you — pick A or B"), [(20, "decision", "T20 — pick A or B")])
+    case("an open row that only mentions the owner marker does not wait",
+         listed("open — NEEDS-OWNER pick A", "open NEEDS-OWNER answered"), [])
+    case("a done or parked row never waits on the owner",
+         listed("done NEEDS-OWNER pick", "parked NEEDS-OWNER pick"), [])
+    _k = listed("needs-you NEEDS-OWNER-ACTION — run X", "needs-you NEEDS-OWNER — pick A", "needs-you — pick A")
+    case("a needs-you row's kind and text come from its marker when it has one",
+         ([(k, t.split(" — ", 1)[1]) for _, k, t in _k], any("NEEDS-OWNER" in t for _, _, t in _k)),
+         ([("action", "run X"), ("decision", "pick A"), ("decision", "pick A")], False))
+    case("needs-you rows are listed at two inputs",
+         ([r for r, _, _ in listed("open", "needs-you — a", "done")],
+          [r for r, _, _ in listed("needs-you — a", "open", "needs-you — b", "parked", "needs-you — c")]),
+         ([21], [20, 22, 24]))
+    with _BS.bound_pending({}):
+        _f = row_fates(text("done **SUPERSEDED by backlog #9**", "done ✅ **WITHDRAWN**",
+                            "done — once **SUPERSEDED** was proposed"))
+    case("a fate marker is read after the status word",
+         _f, ({20: ("superseded", "superseded → backlog #9"), 21: ("withdrawn", "withdrawn"), 22: None}, []))
+    case("settled prose is read from the whole prose when there is no marker",
+         (bool(settled_in_prose("pick A — DECIDED 12-01")), settled_in_prose("pick A")), (True, None))
+    _pt = text("OPEN — NEEDS-OWNER pick A")
+    _pl = next(ln for ln in _pt.split("\n") if ln.startswith("| 20 |"))
+    # A raise here is a red case, never the end of the suite: under the T5 mutant (two module objects) the
+    # parser raises, and the share case below must still run to name it (PR #760 CI shard 92).
+    try:
+        with _BS.bound_pending({20: _BS.row_pin(_pl)}):
+            _pend = [(n["row"], n["text"]) for n in needs_from_backlog(_pt)[0]]
+    except Exception as e:  # noqa: BLE001 — reported as the case's value
+        _pend = f"raised {type(e).__name__}"
+    case("a pending row waits on the owner by its marker", _pend, [(20, "T20 — pick A")])
+    _g1, _g2 = _sibling("gen-backlog-page"), _sibling("gen-backlog-page")
+    _L = "| 7 | **T7** | x | S | (t) | OPEN legacy |"
+    try:
+        with _BS.bound_pending({7: _BS.row_pin(_L)}):
+            _p7 = [r["pending"] for r in _g2.parse((head + _L + "\n").split("\n"), [])]
+    except Exception as e:  # noqa: BLE001 — reported as the case's value
+        _p7 = f"raised {type(e).__name__}"
+    case("goal-tree and the page parser share one backlog_status",
+         (_g1._BS is sys.modules["backlog_status"], _g2._BS is sys.modules["backlog_status"],
+          _BS is sys.modules["backlog_status"], _p7), (True, True, True, [True]))
+
+
 def _self_test_cases_768(case) -> None:
     """backlog #768 (owner 2026-11-30: a goal with no work in flight read as finished however many rows sat under it):
     each goal carries `N open backlog rows not shown here (by severity)`, linking its `/features` card, counted by
@@ -5419,7 +5495,7 @@ def _self_test_cases_768(case) -> None:
     head = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
             "|---|------|---------|------|--------|--------|\n")
     row = lambda n, sev, area, status="open": f"| {n} | {sev} **r{n}** | x | S | ({area}) | {status} |\n"
-    bl1 = head + row(5, "🟠", "alpha") + row(6, "🟡", "alpha") + row(7, "🟢", "alpha", "✅ done") + row(8, "🟡", "beta") \
+    bl1 = head + row(5, "🟠", "alpha") + row(6, "🟡", "alpha") + row(7, "🟢", "alpha", "done ✅") + row(8, "🟡", "beta") \
         + row(9, "🟢", "delta")
     bl2 = bl1 + row(10, "🔴", "beta") + row(11, "🟡", "beta")          # the SECOND input: goal b gains two rows
     nodes = _CHECK_FEATURES.parse_features("# F\n## PRODUCT\n### a\nfor: A.\nareas: alpha\n### b\nfor: B.\n"
@@ -8734,9 +8810,18 @@ def _self_test_cases(st, *, outside: dict) -> None:
          one("- fix · PR #20, PR #21 · f\n", src())["state"], "open")
 
     # ── backlog #484: a fate MARKER in a backlog row's Status cell beats the merge ──────────────────────
+    def worded(item, status):
+        """backlog #471 Task 5: the fixture's Status cell with the status word its legacy reading meant (`done` for a
+        row today's rule reads closed, else `open`), so the fate cases below read their marker from the PROSE after
+        the word, as the real migrated file has it. A cell that already leads with a word is kept."""
+        if (status.split() or [""])[0] in _BS.STATUSES:
+            return status
+        closed = _sibling("gen-backlog-page").status_closed(status, "done" if item.lstrip().startswith("✅") else "none")
+        return ("done " if closed else "open ") + status
+
     def bl(*rows, testing=""):
         return ("# B\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
-                + "".join(f"| {n} | {item} | x | S | (t) | {status} |\n" for n, item, status in rows)
+                + "".join(f"| {n} | {item} | x | S | (t) | {worded(item, status)} |\n" for n, item, status in rows)
                 + (f"\n## Found during testing\n\n| # | Item | Status |\n|---|---|---|\n{testing}" if testing else ""))
 
     def fated_line(text):
@@ -8833,7 +8918,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          fated_line(bl((10, "✅ **SUPERSEDED by backlog #77 and WITHDRAWN, in the title only**", "✅ FIXED"))),
          (["✅ backlog #10, PR #20 · f — merged time unread · aaaa111"], []))
     case("⛔ backlog #484 (r1 L1): only the Items table's rows have fates — the second table's same number does not",
-         [row_fates(bl((10, "**T**", "OPEN"), testing=f"| {n} | **t** | ✖ **WITHDRAWN** |\n"))[0] for n in (10, 12)],
+         [row_fates(bl((10, "**T**", "OPEN"), testing=f"| {n} | **t** | done ✖ **WITHDRAWN** |\n"))[0] for n in (10, 12)],
          [{10: None}, {10: None}])
 
     # Several refs: each contributes its own state (the precedence comment in `derive_thread`).
@@ -9459,16 +9544,19 @@ def _self_test_cases(st, *, outside: dict) -> None:
          "no longer in flight: loose-7" in changes(snap, dict(snap, inflight_loose=[])), True)
 
     # ── NEEDS YOU ────────────────────────────────────────────────────────────────────────────
-    case("an open row marked NEEDS-OWNER waits on the owner",
-         needs_owner({"status": "audited: NEEDS-OWNER — pick one", "closed": False}), True)
-    case("⛔ a marker followed by 'answered' does not", needs_owner(
+    # backlog #471 Task 5: today's marker rule is `legacy_needs_owner`, the PENDING half of `needs_owner`.
+    case("legacy_needs_owner: an open row marked NEEDS-OWNER waits on the owner",
+         legacy_needs_owner({"status": "audited: NEEDS-OWNER — pick one", "closed": False}), True)
+    case("⛔ legacy_needs_owner: a marker followed by 'answered' does not", legacy_needs_owner(
         {"status": "NEEDS-OWNER — answered 2026-10-27", "closed": False}), False)
-    case("⛔ only the LAST marker counts — an old answered one does not clear a new ask", needs_owner(
-        {"status": "NEEDS-OWNER — answered · later: NEEDS-OWNER — a new question", "closed": False}), True)
-    case("⛔ a closed row does not wait, marker or not",
-         needs_owner({"status": "✅ NEEDS-OWNER — x", "closed": True}), False)
-    case("a row without the marker does not wait", needs_owner({"status": "OPEN", "closed": False}),
-         False)
+    case("⛔ legacy_needs_owner: only the LAST marker counts — an old answered one does not clear a new ask",
+         legacy_needs_owner({"status": "NEEDS-OWNER — answered · later: NEEDS-OWNER — a new question",
+                             "closed": False}), True)
+    case("⛔ legacy_needs_owner: a closed row does not wait, marker or not",
+         legacy_needs_owner({"status": "✅ NEEDS-OWNER — x", "closed": True}), False)
+    case("legacy_needs_owner: a row without the marker does not wait",
+         legacy_needs_owner({"status": "OPEN", "closed": False}), False)
+    _self_test_cases_t5(case)
     # ⟳ dashboard-retire S2: the old store's reader is gone; one open ask FILE stands where its ask stood.
     _d = _asks_items({"2026-10-01-pick": "# Pick one for backlog #5.\n\n" + ASK_BODY})
     # ── docs/asks/: one file per ask, read by the GATE's read_asks (dashboard-retire S1, Task 3) ──────────────
@@ -9535,8 +9623,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
           ("backlog #10", "may already be answered by backlog #11")])
     case("⛔ C2: no flag when the other row still waits on the owner itself",
          needs_from_backlog(BACKLOG_FIXTURE.replace(
-             "DECIDED 2026-10-28 by the owner: A",
-             "part 1 DECIDED; NEEDS-OWNER — part 2 still open"))[0][2]["flag"], None)
+             "open DECIDED 2026-10-28 by the owner: A",
+             "needs-you part 1 DECIDED; NEEDS-OWNER — part 2 still open"))[0][2]["flag"], None)
     case("⛔ C2: a `PR #N` in the tail is not a row, so it never flags",
          needs_from_backlog(BACKLOG_FIXTURE.replace("waits on backlog #11's call",
                                                     "half shipped in PR #11"))[0][2]["flag"], None)
@@ -9546,8 +9634,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
                     "color #11", "waits on Backlog  #11")],
          [None, None, None, None, "may already be answered by backlog #11"])
     case("⛔ C2: a closed other row flags too",
-         needs_from_backlog(BACKLOG_FIXTURE.replace("| 11 | **Parent**", "| 11 | ✅ **Parent**").replace(
-             "DECIDED 2026-10-28 by the owner: A", "✅ done"))[0][2]["flag"],
+         needs_from_backlog(BACKLOG_FIXTURE.replace(
+             "open DECIDED 2026-10-28 by the owner: A", "done"))[0][2]["flag"],
          "may already be answered by backlog #11")
     # ── backlog #496: a decision recorded in prose, with the marker left asking ──────────────────
     # The FAILS-IF corpus: the six rows NEEDS YOU listed on 2026-11-03, VERBATIM from origin/master
@@ -9558,7 +9646,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
 
     def _flags(text):
         return {n["row"]: n["flag"] for n in needs_from_backlog(text)[0]}
-    _cf = _flags(_ctext)
+    # backlog #471 Task 5: the corpus is verbatim LEGACY rows, so the case binds them pending by their own pins.
+    with _BS.bound_pending({int(v["line"].split("|")[1]): _BS.row_pin(v["line"]) for v in _c["rows"].values()}):
+        _cf = _flags(_ctext)
     case("⭐ backlog #496 FAILS-IF: on the 2026-11-03 corpus backlog #306 is flagged as settled; backlog #384 (a head "
          "rewritten, no decision word) is NOT — that class moved to the PR-time check, a separate backlog row",
          (bool(_cf[306]), bool(_cf[384])), (True, False))
@@ -10571,7 +10661,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⛔ backlog #484: a partly unreadable backlog leaves no fates, so a backlog leaf is CANNOT RUN",
              (_s_bad["fates"], _s_bad["fates_error"], one("- fix · backlog #10, PR #20 · f\n", _s_bad)["state"]),
              (None, "1 line(s) of docs/backlog.md the row parser could not read", "cannot"))
-        (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE.replace("| OPEN |", "| ✖ **WITHDRAWN 2026-11-02** |"))
+        (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE.replace("| (t) | open |", "| (t) | done ✖ **WITHDRAWN 2026-11-02** |"))
         case("backlog #484: collect reads each row's fate from the backlog it is given",
              collect(r, run_ok)["fates"], {n: (("withdrawn", "withdrawn") if n == 8 else None) for n in range(5, 12)})
         (r / BACKLOG_REL).unlink()
@@ -10721,7 +10811,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
 
         def _w6(ident_line, answer="yes", status=None):
             (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE if status is None else BACKLOG_FIXTURE.replace(
-                "NEEDS-OWNER — waits on you", status), encoding="utf-8")
+                "needs-you NEEDS-OWNER — waits on you", status), encoding="utf-8")   # backlog #471: the whole cell
             _a6.write_text("# Pick the name?\n\n" + ASK_BODY + (ident_line + "\n" if ident_line else "")
                            + "## Answer\n" + answer + "\n", encoding="utf-8")
             s_ = collect(r, run_ok)
@@ -10736,12 +10826,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
              (_row5(_s61).get("answered_by"), any(_M6 in ln for ln in needs_lines(_s61n)),
               html.escape(_M6) in needs_html(_s61n), needs_group(_row5(_s61)) == needs_group(_row5(_s60))),
              (["2026-12-09-ans"], True, True, True))
-        _s62, _ = _w6("decision: backlog #5", status="NEEDS-OWNER answered 12-09 — waits on you")
+        _s62, _ = _w6("decision: backlog #5", status="open NEEDS-OWNER answered 12-09 — waits on you")
         case("comp-suite 6.2: marked answered, the row and its mark go", _row5(_s62), {"missing": True})
         case("comp-suite 6.3: no identity, or another row, marks nothing",
              [_row5(_w6(t)[0]).get("answered_by", "unset") for t in (None, "decision: backlog #6")],
              ["unset", "unset"])
-        _s64, _s64n = _w6("decision: backlog #5", status="NEEDS-OWNER — DECIDED 2026-12-09 by the owner: A")
+        _s64, _s64n = _w6("decision: backlog #5", status="needs-you NEEDS-OWNER — DECIDED 2026-12-09 by the owner: A")
         case("comp-suite 6.4: a settled-in-prose flag and the answered mark are both drawn",
              (bool(_row5(_s64).get("flag")), _row5(_s64).get("answered_by"),
               html.escape(_row5(_s64).get("flag") or "x") in needs_html(_s64n), html.escape(_M6) in needs_html(_s64n)),

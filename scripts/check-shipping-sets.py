@@ -3623,7 +3623,16 @@ def _self_test_body() -> int:
         # rule), -> `check-ask-store.py` (the ask's byte cap, and the suite reads the ask back through its reader),
         # -> `fixture_git.py` (its suite's isolation), and `check-selftest-counts.py` -> `backlog_status.py` (its
         # pinned count). Lost: 0.
-        pinned = (434, "c54acb1b5363b79b")
+        # ⟳ 2026-12-15 backlog #471 S2 Task 4 (status-s2-migrate): 434 + 1 = 435. Gained: `check-backlog-closure.py`
+        # -> `gen-backlog-page.py` (`parse`, the one row parser its closedness is now read from). Lost: 0.
+        # ⟳ 2026-12-15 backlog #471 S2 Task 3 (status-s2-migrate): 435 + 5 = 440. Gained: `gen-backlog-page.py` ->
+        # `backlog_status.py` (`parse` reads the pending set), `backlog_status.py` -> itself (the `sys.modules` name
+        # the CLI and the page parser share), and -> `ask_answerer.py`, `page_chrome.py`, `page_markup.py` (case 3.24
+        # copies gen-backlog-page's imports beside the script it relocates). Lost: 0.
+        # ⟳ 2026-12-15 backlog #471 S2 Task 5 (status-s2-migrate): 440 + 2 = 442. Gained: `check-docs.py` ->
+        # `backlog_status.py` (`is_pending`: the Item-cell ✅ refusal is for pending rows only) and `goal-tree.py` ->
+        # `backlog_status.py` (the four values and the pending set its NEEDS YOU and fate readers read). Lost: 0.
+        pinned = (442, "45575087463d966a")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

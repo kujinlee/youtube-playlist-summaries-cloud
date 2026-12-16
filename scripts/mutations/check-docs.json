@@ -53,5 +53,27 @@
       ]
     ],
     "expect": "a file one line inside the warn band is 'tight'"
+  },
+  {
+    "name": "backlog #471 T5: the leading-tick refusal becomes a contains test",
+    "file": "scripts/check-docs.py",
+    "edits": [
+      [
+        "if item.startswith(\"✅\") and not _BS.is_pending",
+        "if \"✅\" in item and not _BS.is_pending"
+      ]
+    ],
+    "expect": "a tick leading an item cell is refused"
+  },
+  {
+    "name": "backlog #471 T5: the leading-tick exemption spares every row",
+    "file": "scripts/check-docs.py",
+    "edits": [
+      [
+        "if item.startswith(\"✅\") and not _BS.is_pending(int(num), line):",
+        "if item.startswith(\"✅\") and False:"
+      ]
+    ],
+    "expect": "the leading-tick refusal spares a pending row and no other"
   }
 ]

@@ -856,8 +856,8 @@ expected-because: standard for a hosted multi-tenant service.
           bool(backlog_areas(_bl("| 1 | x ⟦kind: decision⟧ | f | S | (worker) | open |"))[1]), True)
     import contextlib as _cl, io as _io
     with _cl.redirect_stderr(_io.StringIO()) as _warn:
-        _kp = kind_problems(_bl("| 1 | x ⟦kind: task · part of: backlog #9 · epic: nope⟧ | f | S | (w) | o |\n"
-                                "| 2 | y | f | S | (w) | o |"), {"feature-map"})
+        _kp = kind_problems(_bl("| 1 | x ⟦kind: task · part of: backlog #9 · epic: nope⟧ | f | S | (w) | open |\n"
+                                "| 2 | y | f | S | (w) | open |"), {"feature-map"})
     check("⛔ #394: a parent naming a missing row or an unregistered anchor FAILS the gate",
           _kp, ["backlog.md row 1: `part of: backlog #9` names a row that does not exist",
                 "backlog.md row 1: `epic: nope` is not a current, settled node in docs/features.md"])
@@ -865,14 +865,14 @@ expected-because: standard for a hosted multi-tenant service.
     _pn = parse_features("## T\n### feature-map\nstate: built\nfor: The map.\n"
                          "### fresh\nfor: A fresh name.\nproposed: 2026-11-23 10:00\n")[0]
     with _cl.redirect_stderr(_io.StringIO()):
-        _kpp = kind_problems(_bl("| 5 | x ⟦kind: story · epic: fresh⟧ | f | S | (w) | o |"), settled_slugs(_pn))
+        _kpp = kind_problems(_bl("| 5 | x ⟦kind: story · epic: fresh⟧ | f | S | (w) | open |"), settled_slugs(_pn))
     check("⛔ F3: an epic naming a proposed node FAILS the gate",
           (_kpp, sorted(settled_slugs(_pn)), sorted(settled_slugs(_pn[1:]))),
           (["backlog.md row 5: `epic: fresh` is not a current, settled node in docs/features.md"], ["feature-map"], []))
     check("#394: a row with NO kind is a WARNING, not a failure", "row 2 declares no kind" in _warn.getvalue(), True)
     with _cl.redirect_stderr(_io.StringIO()) as _quiet:
-        _ok = kind_problems(_bl("| 3 | x ⟦kind: story · epic: feature-map⟧ | f | S | (w) | o |",
-                                "| 4 | y ⟦kind: defect · part of: backlog #3⟧ | f | S | (w) | o |"), {"feature-map", "cloud-sync"})
+        _ok = kind_problems(_bl("| 3 | x ⟦kind: story · epic: feature-map⟧ | f | S | (w) | open |",
+                                "| 4 | y ⟦kind: defect · part of: backlog #3⟧ | f | S | (w) | open |"), {"feature-map", "cloud-sync"})
     check("#394: valid kinds and parents raise nothing and warn nothing", (_ok, _quiet.getvalue()), ([], ""))
     # ── PER TAG, NORMALISED (backlog #381) ───────────────────────────────────────────────────────
     check("a cell with two tags puts BOTH in use",
@@ -912,7 +912,7 @@ expected-because: standard for a hosted multi-tenant service.
     check("a decorated or non-integer row number is a gate FAILURE naming the line, for every shape",
           [(len(b), f"| {n} |" in " ".join(b)) for n, (_a, b) in zip(_decorated, _undecor)],
           [(1, True)] * len(_decorated))
-    _real = BACKLOG.read_text().split("\n")
+    _real = tags().BACKLOG.read_text().split("\n")   # backlog #471 Task 5: the file the backlog page reads
     _at = next(i for i, l in enumerate(_real) if l.startswith("| 381 |"))
     _inside = backlog_areas("\n".join(_real[:_at + 1] + ["| ⭐999 | 🟡 **Probe** | f | S | (not-claimed) | open |"]
                                        + _real[_at + 1:]))
