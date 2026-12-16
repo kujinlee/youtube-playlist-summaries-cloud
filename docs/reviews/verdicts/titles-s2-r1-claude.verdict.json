@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/titles-s2-r1-claude.md": "100644 18ec487c3a4bf61ef54768fa2b0d989d72dd66e1",
+    "docs/reviews/codex/titles-s2-r1-codex.md": "100644 35dc7ff7932ab538c09880a0f93471d22e3c6ea7",
+    "docs/reviews/verdicts/titles-s2-r1-codex.verdict.json": "100644 adbe6d99a3724fa8cb580f4f6373017f3246d8e6"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4e4fe77ec0221d8ab7bee0da7641bbae8392c6e8",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/rev-titles-s2/prompt-titles-s2-r1.txt",
+  "reason": "claude half filed: 10331 chars, names 4e4fe77ec022",
+  "refused": false,
+  "review": "titles-s2-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/titles-s2-page",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

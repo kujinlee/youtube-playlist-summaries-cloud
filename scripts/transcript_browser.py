@@ -36,20 +36,23 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 84 cases
+    python3 scripts/transcript_browser.py --self-test  # 142 cases
 """
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
 import datetime as dt
+import fcntl
 import hashlib
 import html
 import json
+import math
 import os
 import pathlib
 import re
 import secrets
+import select
 import signal
 import subprocess
 import sys
@@ -412,6 +415,7 @@ def parse_title_reply(raw: str) -> tuple[str, str]:
 
 TITLE_CALL_TIMEOUT = 45
 KILL_DRAIN = 5            # seconds a killed process is given to be reaped, and a group kill to read empty
+CALL_OUT_MAX = 1 << 20    # bytes of one call's output read at most; a reply is a few KB (S2 r1 Codex M3)
 # What a FAILED call is said to be. ⟳ r1 (R1-CX-H3): a fixed sentence per known ending, never text the run printed.
 CALL_ENDS = {"error_max_turns": "the call ran out of turns", "error_during_execution": "the call failed while running",
              "success": "the call answered with an error or an empty reply"}
@@ -428,6 +432,42 @@ def title_argv(binary: str, model: str) -> list[str]:
             "--exclude-dynamic-system-prompt-sections", "--no-session-persistence"]
 
 
+def _feed(pipe, data: bytes) -> None:
+    """On its own thread: write the prompt to the call's stdin and close it. A call that exits or is killed first
+    breaks the pipe; that is not this thread's to report — the call's own read says what happened."""
+    try:
+        pipe.write(data)
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            pipe.close()
+        except (OSError, ValueError):
+            pass
+
+
+def _read_call(p: subprocess.Popen, data: bytes, timeout: float) -> str:
+    """What the call printed, once it has closed its output AND exited, within `timeout` s and at most CALL_OUT_MAX
+    bytes. ⟳ S2 r1 (Codex M3): `communicate` read without a byte limit, so a run printing without end grew this
+    process to its timeout. subprocess.TimeoutExpired past the time; TitleFailed past the size, read no further."""
+    give_up = time.monotonic() + timeout
+    threading.Thread(target=_feed, args=(p.stdin, data), daemon=True).start()
+    buf = b""
+    while True:
+        left = give_up - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired(p.args, timeout)
+        if select.select([p.stdout], [], [], left)[0]:
+            chunk = os.read(p.stdout.fileno(), 65536)
+            if not chunk:
+                break
+            buf += chunk
+            if len(buf) > CALL_OUT_MAX:
+                raise TitleFailed(f"the call printed over {CALL_OUT_MAX} bytes")
+    p.wait(timeout=max(0.0, give_up - time.monotonic()))
+    return buf.decode("utf-8", "replace")
+
+
 def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
                timeout: float = TITLE_CALL_TIMEOUT) -> str:
     """The model's reply text to `prompt`, sent on STDIN (never argv: `ps` shows argv). Runs in a fresh EMPTY
@@ -438,8 +478,9 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
     is to kill the pass's group at the pass's end (slice S2; no such code exists in S1). Nothing here is shared with
     another call: no registry, no flag.
     ⟳ r1 (Claude M1, Codex M2, Claude L3): the prompt is encoded with `replace`, so a lone surrogate in a section
-    cannot raise; ANY exception out of `communicate` kills and reaps the call before it is raised again; a run that
-    exits non-zero is a failure even when it printed a success.
+    cannot raise; ANY exception out of the read (`_read_call`) kills and reaps the call before it is raised again —
+    a TitleFailed (output over CALL_OUT_MAX bytes, S2 r1 Codex M3) included; a run that exits non-zero is a failure
+    even when it printed a success.
     BOUND (Phase 6 on titles-call, 2026-12-15): `no answer in N s` says what this module saw — nothing complete came
     back in N s — never why. A run that printed its answer and exited while something it started held its output
     open reads the same as one killed at the limit. Either way the call is failed, nothing is cached, and the
@@ -456,11 +497,11 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
     with tempfile.TemporaryDirectory(prefix="tb-title-") as cwd:
         try:
             p = subprocess.Popen(title_argv(binary, model), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", cwd=cwd)
+                                 stderr=subprocess.DEVNULL, cwd=cwd)
         except OSError as exc:
             raise TitleFailed(f"the claude binary did not start ({type(exc).__name__})") from None
         try:
-            out, _ = p.communicate(prompt, timeout=timeout)
+            out = _read_call(p, prompt.encode("utf-8", errors="replace"), timeout)
         except BaseException as exc:
             p.kill()
             try:
@@ -473,6 +514,7 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
             if not isinstance(exc, subprocess.TimeoutExpired):
                 raise
             raise TitleFailed(f"no answer in {timeout:g} s") from None
+        p.stdout.close()
     try:
         d = json.loads(out)
     except ValueError:
@@ -483,9 +525,9 @@ def call_model(prompt: str, *, binary: str = "claude", model: str = TITLE_MODEL,
         sub = d.get("subtype")
         why = CALL_ENDS.get(sub, "") if isinstance(sub, str) else ""
         raise TitleFailed(f"{why or 'the call ended in a way this module does not know'} (exit {p.returncode})")
-    # BOUND (r3 Claude L1): under an inherited SIGCHLD = SIG_IGN the kernel reaps the child itself and CPython records
-    # 0 for it, so this rule is blind there — a success printed by a run that exited non-zero is taken as a title.
-    # Whether the pass's parent restores SIG_DFL before it starts a pass child is slice S2's to decide
+    # Under an inherited SIGCHLD = SIG_IGN the kernel reaps the child itself and CPython records 0 for it, so this
+    # rule would be blind. ⟳ S2 r1 (Claude L1): `pass_main` restores SIG_DFL before its first call, and `start_pass`
+    # refuses to start a pass from a process that ignores SIGCHLD (`_sigchld_ignored`)
     if p.returncode != 0:
         raise TitleFailed(f"the call answered but exited {p.returncode}")
     return str(d["result"])
@@ -580,10 +622,482 @@ def title_sections(secs: list[dict], cache: dict, call, *, max_calls: int = TITL
             "pending": len(queue), "stop": stop, "why": failed}
 
 
+TITLES_SWITCH = "titles.on"   # titling is OFF unless this FILE is beside the page (r2 Codex 5)
+TITLE_SAVE_EVERY = 5      # a pass saves the cache after every this-many new titles, and once more at its end
+REPORT_GRACE = 2          # seconds a pass that has closed its stdout is given to EXIT before end_pass (r4 H1)
+REPORT_MAX = 1 << 20      # bytes of a pass's report read at most; the one-line report is a few KB (r4 M1)
+TITLE_PASS_BOUND = TITLE_PASS_LIMIT + REPORT_GRACE + 2 * KILL_DRAIN   # 152 s: what read_pass ENFORCES (r4 M2)
+TITLE_END_MARGIN = 3      # seconds the child keeps, after its last call's timeout, for its final save and report
+TOKEN_PREFIX = ".title-pass."   # a pass's one-time token file, in the cache directory (S2 r1 Codex H1)
+REPORT_KEYS = {"new": int, "failed": int, "calls": int, "pending": int, "stop": str, "why": dict, "note": str}
+STOPS = ("", "calls", "failures", "deadline")
+
+
+def titles_switch(path: pathlib.Path) -> pathlib.Path:
+    """The opt-in file beside `path` — the page or its title cache, which share one git-ignored directory."""
+    return path.parent / TITLES_SWITCH
+
+
+def titles_on(path: pathlib.Path) -> bool:
+    """⟳ r1 (owner Q2): titling sends transcript text to a model, so it is OFF unless this install opted in.
+    ⟳ r2 (Codex 5): the opt-in is a FILE, asked at EVERY press — no restart, and the same whoever started the
+    process. A directory of that name is not the switch."""
+    return titles_switch(path).is_file()
+
+
+def titles_how(path: pathlib.Path) -> str:
+    # ⟳ S2 r1 (Claude I1): the switch and the title cache are per DIRECTORY, so the sentence says so
+    return (f"create the file {titles_switch(path)} to turn titling on (git ignores it; no restart) — it turns "
+            f"titling on for every page in that directory, which share one title cache")
+
+
+def titles_path(out: pathlib.Path) -> pathlib.Path:
+    return out.parent / TITLES_NAME
+
+
+def _last(raw: str) -> dt.datetime:
+    """An entry's `last`, parsed. ValueError unless it is an ISO time AT UTC — a naive time, another offset or a
+    string that does not parse is refused (r3 L3: compared as strings with a local offset, any string accepted)."""
+    t = dt.datetime.fromisoformat(raw)
+    if t.utcoffset() != dt.timedelta(0):
+        raise ValueError("`last` is not a UTC time")
+    return t
+
+
+def load_titles(path: pathlib.Path) -> tuple[dict, str]:
+    """(key -> {"title", "gist", "last"}, note). No file: ({}, ""). A file that cannot be read, or is not the shape
+    `save_titles` writes — a blank title or gist, or a `last` that is not a UTC time, included — is ({}, a note
+    SAYING so): the titles are made again, TITLE_CALLS a pass, never silently. Reading writes nothing."""
+    if not path.is_file():
+        return {}, ""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        got = d["titles"] if isinstance(d, dict) and d.get("v") == 1 else None
+        if not isinstance(got, dict) or not all(
+                isinstance(e, dict) and all(isinstance(e.get(f), str) for f in ("title", "gist", "last"))
+                and e["title"].strip() and e["gist"].strip() and _last(e["last"]) for e in got.values()):
+            raise ValueError("not the shape this module writes")
+    except (OSError, ValueError, KeyError) as exc:
+        return {}, f"the title cache {path.name} could not be read ({type(exc).__name__}) — every title is made again"
+    return got, ""
+
+
+def save_titles(path: pathlib.Path, cache: dict, secs: list[dict], at: dt.datetime) -> None:
+    """Write `cache` where the page is written (`write_private`: ignored by git, atomic). Only a pass child calls
+    this, holding the pass's lock, so it is the ONE writer: no merge, no wait. A key a section in `secs` carries is
+    stamped `last` = that section's newest start, if later; an entry whose `last` is more than MAX_DAYS + 1 days
+    before `at` is dropped — compared as TIMES. Raises on a failed write: the pass then ends nonzero (r3 L5)."""
+    newest: dict[str, dt.datetime] = {}
+    for s in secs:
+        if needs_title(s):
+            k = section_key(s)
+            newest[k] = max(newest.get(k, s["t"]), s["t"])
+    floor = at - dt.timedelta(days=MAX_DAYS + 1)
+    keep = {}
+    for k, e in cache.items():
+        last = max(_last(e["last"]), newest[k]) if k in newest else _last(e["last"])
+        if last >= floor:
+            keep[k] = {**e, "last": _utc(last)}
+    write_private(path, json.dumps({"v": 1, "titles": keep}, ensure_ascii=False))
+
+
+def token_dir(out: pathlib.Path) -> pathlib.Path:
+    """The ONE place the token's directory is named, RESOLVED (S2 r2 Codex H1): `start_pass` makes the token in it and
+    `_claim_token` accepts only a token whose resolved parent it is, so a relative `--out`, or a cache directory
+    behind a symlink, names the same directory on both sides."""
+    return titles_path(out).parent.resolve()
+
+
+def _claim_token(out: pathlib.Path, token: str | None) -> None:
+    """CannotRun unless this child was started by `start_pass` (S2 r1 Codex H1). `start_pass` writes a fresh random
+    token to a file in the cache directory and the SAME token to the child's stdin; the child reads the file, removes
+    it — one use — and compares. A `--title-pass` run by hand has no token, or a file name it was not given a
+    matching stdin for, and starts no call. BOUND (S2 r2 Codex H2, declined): the token stops an ACCIDENTAL run, not a
+    deliberate one — a process of the same user can forge it (case 4.25 does), and that user can also run the model."""
+    if not token:
+        raise CannotRun("--title-pass runs only as start_pass starts it (no token) — nothing was called")
+    tok = pathlib.Path(os.path.abspath(token))
+    if tok.parent.resolve() != token_dir(out) or not tok.name.startswith(TOKEN_PREFIX):
+        raise CannotRun("--title-pass runs only as start_pass starts it (a token outside the cache directory)")
+    try:
+        want = tok.read_text(encoding="utf-8")
+        tok.unlink()
+    except OSError:
+        raise CannotRun("--title-pass runs only as start_pass starts it (the token is gone or used)") from None
+    got = b""
+    while len(got) < 256:
+        chunk = os.read(0, 256)
+        if not chunk:
+            break
+        got += chunk
+    if not want or not secrets.compare_digest(want.encode(), got):
+        raise CannotRun("--title-pass runs only as start_pass starts it (the token does not match)")
+
+
+def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: str = "claude",
+              calls: int = TITLE_CALLS, workers: int = TITLE_WORKERS, deadline: float = TITLE_DEADLINE,
+              timeout: float = TITLE_CALL_TIMEOUT, token: str | None = None, end: float | None = None) -> int:
+    """`--title-pass`: ONE bounded pass, in its own process. Refuses unless it leads its own process group (the
+    parent kills that group) and titling is on. Holds an exclusive lock on the cache directory for its WHOLE life,
+    so it is the only writer of the cache; a second pass prints {"busy": true} and starts nothing. Saves every
+    TITLE_SAVE_EVERY new titles and at the end, on this thread; prints ONE line of JSON — counts, the stop reason
+    and `why`: key -> a fixed reason, never section text. A save that raises ends the process nonzero (r3 L5).
+    ⟳ S2 r1: it runs only with the one-time token `start_pass` gave it (Codex H1, `_claim_token`); it restores
+    SIGCHLD to SIG_DFL before any call, so an ignored SIGCHLD inherited from its parent cannot blind a call's exit
+    code (Claude L1); and it starts no call after `end` — a wall-clock time the PARENT computed from its own limit —
+    so its last call's timeout and its final save fit inside that limit (Claude L2).
+    ⟳ S2 r2 (Codex M2): `end` must be FINITE — missing, nan or inf is CannotRun, before any call; a finite end
+    later than the child's own deadline is clamped to that deadline (`min`), so a skewed value cannot lengthen it.
+    BOUND (S2 r1 Claude I2): it does not kill its own group on the way out. When its parent dies before `end_pass`,
+    whatever a timed-out call started is left running in the orphaned group.
+    BOUND (S2 r2 Codex H2, declined): the token stops an ACCIDENTAL `--title-pass` — a person or a script running the
+    internal flag by hand. It cannot stop a DELIBERATE local actor: whoever can write a token file into the cache
+    directory and the same text to stdin can equally run the model binary directly, so no in-process check raises
+    that bar. A stale token (a parent killed before `end_pass`) is harmless: each pass names its own fresh `mkstemp`
+    file and reads only the one on its argv, so a later pass neither reuses nor is blocked by it."""
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    began = time.monotonic()
+    if os.getpgrp() != os.getpid():
+        raise CannotRun("--title-pass runs only as the leader of its own process group, as run_pass starts it")
+    _claim_token(out, token)
+    if end is None or not math.isfinite(end):
+        raise CannotRun(f"--title-pass needs a finite --title-end, as start_pass gives it (got {end}) — nothing "
+                        "was called")
+    deadline = min(deadline, end - time.time())
+    path = titles_path(out)
+    if not titles_on(path):
+        raise CannotRun(f"titling is off — {titles_how(path)}")
+    held = os.open(cache_dir(path), os.O_RDONLY)   # never closed: the lock is released when this process ends
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(json.dumps({"busy": True}), flush=True)
+        return 0
+    at = now()
+    secs = sections(load(projects, days, at)[0])
+    cache, note = load_titles(path)
+    unsaved = [0]
+
+    def every(c: dict) -> None:
+        unsaved[0] += 1
+        if unsaved[0] >= TITLE_SAVE_EVERY:
+            unsaved[0] = 0
+            save_titles(path, c, secs, at)
+    try:
+        st = title_sections(secs, cache, lambda prompt: call_model(prompt, binary=binary, timeout=timeout),
+                            max_calls=calls, workers=workers,
+                            deadline=max(0.0, deadline - (time.monotonic() - began)), on_new=every)
+    finally:
+        save_titles(path, cache, secs, at)
+    print(json.dumps({"new": st["new"], "failed": st["failed"], "calls": st["called"], "pending": st["pending"],
+                      "stop": st["stop"], "why": st["why"], "note": note}), flush=True)
+    return 0
+
+
+def _sigchld_ignored() -> bool:
+    return signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN
+
+
+def child_end(began: float, limit: float, timeout: float) -> float:
+    """PURE. The wall-clock time after which a pass child starts no call: the parent's own `limit`, from `began`
+    (when the parent started it), less the last call's `timeout`, its kill drain and TITLE_END_MARGIN for the save
+    and the report (S2 r1 Claude L2: the child's deadline was counted from ITS start and left no room after)."""
+    return began + limit - timeout - KILL_DRAIN - TITLE_END_MARGIN
+
+
+def start_pass(out: pathlib.Path, days: int, projects: pathlib.Path | None = None, *, binary: str | None = None,
+               limit: float = TITLE_PASS_LIMIT, **knobs) -> subprocess.Popen:
+    """Start `--title-pass` as a child in a NEW process group, which it leads. The server never calls the model.
+    ⟳ S2 r1: the child gets a one-time token — a file in the cache directory, and the same text on its stdin — and
+    runs nothing without it (Codex H1); and the wall-clock `--title-end` after which it starts no call, so a pass
+    fits `limit` (Claude L2). CannotRun when this process ignores SIGCHLD: the child's exit could not be read, and
+    its pid could be reused before `end_pass` kills its group (Claude L1)."""
+    if _sigchld_ignored():
+        raise CannotRun("this process ignores SIGCHLD, so a title pass's exit could not be read — restart it "
+                        "without that; no pass was started")
+    cache_dir(titles_path(out))
+    token = secrets.token_urlsafe(32)
+    name = None
+    try:                                # ⟳ S2 r2 (Codex L1): from the token's creation on, a failure removes it
+        fd, name = tempfile.mkstemp(dir=token_dir(out), prefix=TOKEN_PREFIX, suffix=".token")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(token)
+        timeout = knobs.get("timeout", TITLE_CALL_TIMEOUT)
+        argv = [sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out", str(out),
+                "--days", str(days), "--projects", str(projects or _projects()), "--title-token", name,
+                "--title-end", repr(child_end(time.time(), limit, timeout))]
+        for flag, v in (("--suite-bin", CONFIG.get("suite_bin")), ("--title-bin", binary or CONFIG.get("title_bin"))):
+            if v is not None:
+                argv += [flag, str(v)]
+        for k, v in knobs.items():          # calls, workers, deadline, timeout: the suite's smaller bounds
+            argv += [f"--title-{k}", str(v)]
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+    except BaseException:
+        if name is not None:
+            pathlib.Path(name).unlink(missing_ok=True)
+        raise
+    p.tb_token = pathlib.Path(name)
+    _feed(p.stdin, token.encode())      # 43 bytes: one write a pipe takes whole; a child already gone breaks it
+    return p
+
+
+def _proc_stat(text: str) -> tuple[str, int] | None:
+    """(state, process group) from the text of one `/proc/<pid>/stat`, or None when it does not parse. ⟳ r5: the
+    second field is the command name in parentheses, and it may itself hold spaces and `)`, so the fields after it
+    are split from the LAST `)` — state, parent, group."""
+    head, close, tail = text.rpartition(")")
+    f = tail.split()
+    if not close or len(f) < 3 or not f[2].isdigit():
+        return None
+    return f[0], int(f[2])
+
+
+def _group_has_live(pgid: int, stats: list[tuple[int, str]]) -> bool | None:
+    """The RULE, given (pid, stat text) for every process: whether group `pgid` has a LIVE member — one whose state
+    is not `Z` (a zombie) or `X` (dead). ⟳ r5: None — CANNOT TELL, never "empty" — when a line does not parse, or
+    when the group's leader (pid == pgid) is not among them: end_pass has not reaped it, so its pid must be listed,
+    and a listing without it is not this process's view of the system."""
+    leader = False
+    for pid, text in stats:
+        st = _proc_stat(text)
+        if st is None:
+            return None
+        if st[1] != pgid:
+            continue
+        leader = leader or pid == pgid
+        if st[0] not in ("Z", "X"):
+            return True
+    return False if leader else None
+
+
+def _proc_stats() -> list[tuple[int, str]] | None:
+    """The FETCH for `_group_has_live`: (pid, text of /proc/<pid>/stat) for every process, or None when /proc cannot
+    be read (macOS has none). A process that ends between the listing and the read is skipped."""
+    try:
+        names = [n for n in os.listdir("/proc") if n.isdigit()]
+    except OSError:
+        return None
+    out = []
+    for n in names:
+        try:
+            with open(f"/proc/{n}/stat", "rb") as f:
+                out.append((int(n), f.read().decode("utf-8", "replace")))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except OSError:
+            return None
+    return out
+
+
+def end_pass(p: subprocess.Popen) -> None:
+    """Kill the pass's whole group UNTIL IT HAS NO LIVE MEMBER, bounded by KILL_DRAIN, and only THEN reap the child:
+    while it is unreaped its pid cannot be reused, so the group id still names this pass. "No live member" is
+    `killpg` raising ESRCH, or EPERM, which macOS returns when only zombies are left; ⟳ r5 (H1): on Linux `killpg`
+    on a group of zombies SUCCEEDS, so there it is also /proc reading no member that is not a zombie
+    (`_group_has_live` is False) on TWO consecutive scans with a kill between them. ⟳ r6 (H1): ONE scan is not
+    enough — it lists the pids before it reads their states, so a member that forks after the listing and then dies
+    before its state is read leaves a live child the scan never saw. A child forked before the second kill is in the
+    group when that kill lands, so it is either killed by it or listed by the second scan, which reads it live and
+    starts the count again. /proc unreadable, or CANNOT TELL, is not empty and starts the count
+    again: the kills go on to KILL_DRAIN, as before r5. One kill is not enough against a group that is forking
+    (Phase 6 review: 26 of 300 single kills left a child; the repeat, 0 of 1,100). At most 2 * KILL_DRAIN: one for
+    the kills, one for the reap. ⟳ r4 (M2): a child still UNREAPED after both — it ignored SIGKILL, stuck in the
+    kernel — is left: `p.returncode` stays None, `read_pass` reports {"broken": None}, and the page says it did not
+    exit. Until it exits it holds the cache's lock, so a later press reads `busy`. BOUND: a process that left the
+    group (`setsid`, `setpgid`) is not killed, and the two scans do not see it."""
+    empty = 0                # consecutive scans, each after a kill, that showed the group with no live member
+    give_up = time.monotonic() + KILL_DRAIN
+    while time.monotonic() < give_up:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            break
+        stats = _proc_stats()
+        empty = empty + 1 if stats is not None and _group_has_live(p.pid, stats) is False else 0
+        if empty == 2:
+            break
+        time.sleep(0.01)
+    try:
+        p.wait(timeout=KILL_DRAIN)
+    except subprocess.TimeoutExpired:
+        pass
+    tok = getattr(p, "tb_token", None)
+    if tok is not None:
+        tok.unlink(missing_ok=True)     # a child that died before it claimed its token leaves none behind
+
+
+def _exited(p: subprocess.Popen, wait: float) -> bool:
+    """Whether the child has EXITED within `wait` seconds — WITHOUT reaping it (`WNOWAIT`), so its pid, and so the
+    group id `end_pass` kills, still names this pass. ⟳ S2 r1 (Claude L1): ChildProcessError — the kernel already
+    reaped it, as it does when SIGCHLD is ignored — raises UnreadExit: it exited, and its status is unknown."""
+    give_up = time.monotonic() + wait
+    try:
+        while os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None:
+            if time.monotonic() >= give_up:
+                return False
+            time.sleep(0.01)
+    except ChildProcessError:
+        raise UnreadExit() from None
+    return True
+
+
+class UnreadExit(Exception):
+    """The pass child was reaped by someone else, so its exit status cannot be read."""
+
+
+def report_ok(rep: object) -> bool:
+    """PURE. Whether `rep` is a report a pass child prints (S2 r1 Codex M2): exactly `{"busy": true}`, or exactly
+    the keys of REPORT_KEYS, each of its type — counts are non-negative ints, `stop` one of STOPS, `why` maps
+    strings to strings. Anything else, `{}` included, is read as a BROKEN pass. ⟳ S2 r2 (Codex M1): and the counts
+    must be ones `title_sections` can produce — `new` + `failed` == `calls` (new is called less failed), `why` has
+    one entry per failure, a stop reason exactly when sections are left pending (the loop stops starting calls only
+    with the queue non-empty, and never shrinks it after), and `failures` only at TITLE_FAIL_STOP or more."""
+    if rep == {"busy": True} and isinstance(rep.get("busy"), bool):
+        return True
+    if not isinstance(rep, dict) or set(rep) != set(REPORT_KEYS):
+        return False
+    for k, kind in REPORT_KEYS.items():
+        v = rep[k]
+        if not isinstance(v, kind) or isinstance(v, bool) or (kind is int and v < 0):
+            return False
+    if rep["stop"] not in STOPS or not all(isinstance(k, str) and isinstance(v, str) for k, v in rep["why"].items()):
+        return False
+    return (rep["new"] + rep["failed"] == rep["calls"] and len(rep["why"]) == rep["failed"]
+            and (rep["pending"] > 0) == (rep["stop"] != "")
+            and (rep["stop"] != "failures" or rep["failed"] >= TITLE_FAIL_STOP))
+
+
+def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
+    """The pass's report: read its stdout until EOF, `limit` seconds or REPORT_MAX bytes, then — however that
+    ended — `end_pass`. {"limit": True} when it ran past the limit; {"broken": rc} when it exited nonzero or printed
+    no report. ⟳ r4 (H1): at EOF the child is given REPORT_GRACE s to EXIT first — a child that printed its report
+    and closed stdout may still be exiting, and killed then its valid report read as {"broken": -9}; one still alive
+    after the grace is killed, and is broken. ⟳ r4 (M1): past REPORT_MAX bytes the read stops and the pass is
+    ended, {"broken": rc, "big": True}. ⟳ r4 (M2): ENFORCED end to end, `limit` + REPORT_GRACE + 2 * KILL_DRAIN
+    (TITLE_PASS_BOUND at the default limit)."""
+    buf, give_up, late, big, unread = b"", time.monotonic() + limit, False, False, False
+    try:
+        while True:
+            left = give_up - time.monotonic()
+            if left <= 0:
+                late = True
+                break
+            if select.select([p.stdout], [], [], left)[0]:
+                chunk = os.read(p.stdout.fileno(), 65536)
+                if not chunk:
+                    try:
+                        _exited(p, REPORT_GRACE)
+                    except UnreadExit:
+                        unread = True
+                    break
+                buf += chunk
+                if len(buf) > REPORT_MAX:
+                    big = True
+                    break
+    finally:
+        end_pass(p)
+        p.stdout.close()
+    if late:
+        return {"limit": True}
+    if big:
+        return {"broken": p.returncode, "big": True}
+    if unread:
+        return {"broken": None, "unread": True}
+    try:
+        rep = json.loads(buf.decode("utf-8", "replace"))
+    except ValueError:
+        rep = None
+    if p.returncode != 0 or not isinstance(rep, dict):
+        return {"broken": p.returncode}
+    if not report_ok(rep):
+        return {"broken": p.returncode, "shape": True}
+    return rep
+
+
+def run_pass(out: pathlib.Path, days: int, projects: pathlib.Path | None = None, *, binary: str | None = None,
+             limit: float = TITLE_PASS_LIMIT, **knobs) -> dict:
+    return read_pass(start_pass(out, days, projects, binary=binary, limit=limit, **knobs), limit)
+
+
+def title_rounds(out: pathlib.Path, days: int, projects: pathlib.Path | None, rounds: int, **knobs) -> dict:
+    """`--title-rounds N`: up to N passes, one after another, stopping when one ends for a reason other than its
+    call budget or its deadline. The LAST report, with `new`, `failed`, `calls` and `why` taken over all of them.
+    ⟳ S2 r1 (Claude L4): only a FIRST round that finds a pass running is `busy`; a later one ends the rounds, keeps
+    what the earlier rounds did, and says so in the note."""
+    total, why, rep = {"new": 0, "failed": 0, "calls": 0}, {}, {}
+    for i in range(rounds):
+        got = run_pass(out, days, projects, **knobs)
+        if got.get("busy") and i:
+            rep = {**rep, "note": " · ".join(x for x in (rep.get("note"), "a later round found a title pass "
+                                                         "already running and stopped") if x)}
+            break
+        rep = got
+        for k in total:
+            total[k] += rep.get(k, 0)
+        why.update(rep.get("why") or {})
+        if rep.get("stop") not in ("calls", "deadline"):
+            break
+    return {**rep, **total, "why": why}
+
+
+def pass_note(report: dict | None) -> str:
+    """What the header says about a pass that did not end with a report: FIXED sentences."""
+    r = report or {}
+    if r.get("limit"):
+        return (f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit and was ended — the titles it saved "
+                f"are shown")
+    if "broken" in r:
+        why = ("its exit could not be read" if r.get("unread")
+               else "it did not exit when killed" if r["broken"] is None
+               else f"its report was over {REPORT_MAX} bytes" if r.get("big")
+               else "its report was not the shape a pass prints" if r.get("shape") else f"exit {r['broken']}")
+        return f"the title pass FAILED ({why}) — the titles it saved are shown"
+    return r.get("note") or ""
+
+
+def section_head(s: dict) -> tuple[str, str, str, bool]:
+    """(title, mark, gist, titled) of one section's fold, each already ESCAPED HTML. A model title and gist are
+    untrusted text: escaped, and never given to the markdown renderer. With no model title the title is the
+    message's first TITLE_CLIP characters — as before backlog #967 — and `mark` SAYS why when one was due."""
+    sm = s.get("sum") or {"state": "plain"}
+    if sm["state"] == "titled":
+        return html.escape(sm["title"]), "", f'<div class="gist">{html.escape(sm["gist"])}</div>', True
+    mark = {"pending": ' <span class="untitled">· not yet titled</span>',
+            "failed": f' <span class="untitled">· ⚠ title FAILED ({html.escape(str(sm.get("why", "")))}) — '
+                      f'showing the message</span>'}.get(sm["state"], "")
+    # ⟳ r1 (R1-CX-H5, R1-CL-M1): a message of only whitespace still gets a title that SAYS so, never a blank one
+    head = s["text"].strip().replace("\n", " ")[:TITLE_CLIP] or f"(no message text — {s['kind']})"
+    return html.escape(head), mark, "", False
+
+
+def titles_line(t: dict | None) -> str:
+    """The header's account of the titles, ESCAPED: how many sections carry one, how many this build made, how
+    many calls failed, how many are still due — and the cache's note, when it has one."""
+    if not t:
+        return ""
+    if not t.get("on"):
+        # ⟳ r1 (owner Q2): titling is off — say so, and how to turn it on; never offer a Refresh that would title
+        parts = [f'off — {t.get("how") or "no switch file"}'] + ([f'{t["titled"]} shown from the cache'] if t["titled"] else [])
+        if t["note"]:
+            parts.append("⚠ " + t["note"])
+        return ' <span class="titles">· titles: ' + html.escape(" · ".join(parts)) + "</span>"
+    # ⟳ S2 r1 (Claude L3): a pass that ended with no report saved titles this build cannot count — never "0 new"
+    parts = [f'{t["titled"]} titled', f'{t["new"]} new' if t.get("new") is not None else "new: unknown"]
+    if t["failed"]:
+        parts.append(f'⚠ {t["failed"]} FAILED')
+    if t["pending"]:
+        parts.append(f'{t["pending"]} not yet titled — Refresh titles up to {TITLE_CALLS} more')
+    if t["note"]:
+        parts.append("⚠ " + t["note"])
+    return ' <span class="titles">· titles: ' + html.escape(" · ".join(parts)) + "</span>"
+
+
 ICON = {"event": "⚙", "owner": "💬", "mid-turn": "💬↪", "scheduled": "⏰", "compaction": "📦"}
 
 
-def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped: list[str] = ()) -> str:
+def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped: list[str] = (),
+           titles: dict | None = None) -> str:
     by_day: dict[str, list[dict]] = {}
     for s in secs:
         by_day.setdefault(s["t"].strftime("%a %m-%d"), []).append(s)
@@ -595,11 +1109,11 @@ def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped
         for s in reversed(ss):
             n_text = sum(1 for i in s["items"] if i[0] == "text")
             n_tool = len(s["items"]) - n_text
-            title = html.escape(s["text"].strip().replace("\n", " ")[:160])
+            title, mark, gist, titled = section_head(s)
             banners = [re.sub(r"^#+ ", "", ln) for i in s["items"] if i[0] == "text"
                        for ln in i[2].split("\n") if re.match(r"^#{2,3} .*▶", ln)]
             inner = []
-            if len(s["text"]) > 160:
+            if titled or len(s["text"]) > TITLE_CLIP:
                 inner.append(f'<div class="prompt">{md(s["text"])}</div>')
             for kind, t, v in s["items"]:
                 hm = t.strftime("%H:%M")
@@ -615,24 +1129,27 @@ def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped
             bl = "".join(f"<li>{html.escape(b)}</li>" for b in banners)
             body.append(
                 f'<details class="sec {s["kind"]}"><summary><span class="tm">{s["t"].strftime("%H:%M")}</span> '
-                f'{ICON[s["kind"]]} <span class="title">{title}</span> '
+                f'{ICON[s["kind"]]} <span class="title">{title}</span>{mark} '
                 f'<span class="muted">· {n_text} replies · {n_tool} tools</span></summary>'
-                + (f'<ul class="steps">{bl}</ul>' if bl else "") + "\n".join(inner) + "</details>")
+                + gist + (f'<ul class="steps">{bl}</ul>' if bl else "") + "\n".join(inner) + "</details>")
     meta = (f'<meta name="transcripts-built" content="{built.isoformat(timespec="seconds")}">'
             f'<meta name="transcripts-days" content="{days}">')
     lib = marked.replace("</script", "<\\/script")
     skip = (f' <span class="skipped">· ⚠ {len(skipped)} unreadable file(s) SKIPPED: '
             f'{html.escape(", ".join(skipped))}</span>' if skipped else "")
     slots = {"@@HEADMETA@@": meta, "__MARKED__": lib, "__PAGE_JS__": PAGE_JS, "@@BODY@@": "\n".join(body),
-             "@@META@@": f"last {days} day(s) · built {built.strftime('%m-%d %H:%M')} · {len(secs)} sections" + skip}
+             "@@META@@": f"last {days} day(s) · built {built.strftime('%m-%d %H:%M')} · {len(secs)} sections" + skip + titles_line(titles)}
     # ONE pass over the template: a slot's name inside transcript text (or a file name) is never itself filled
     return re.sub("|".join(map(re.escape, slots)), lambda m: slots[m.group(0)], PAGE)
 
 
 # ── the build, and the two responses the explainer server routes to ─────────────────────────────
 
-def build(days: int, out: pathlib.Path | None = None, projects: pathlib.Path | None = None) -> dict:
-    """Render and write the page atomically. The CALLER holds `LOCK` when it serves a route. Raises CannotRun."""
+def build(days: int, out: pathlib.Path | None = None, projects: pathlib.Path | None = None, *,
+          report: dict | None = None) -> dict:
+    """Render and write the page atomically. The CALLER holds `LOCK` when it serves a route. Raises CannotRun.
+    ⟳ Phase 6 (2026-12-15): a build NEVER calls the model. Titles come from the cache a pass wrote; `report` is that
+    pass's account (`run_pass`), or None when none ran."""
     out = out or _out()
     projects = projects or _projects()
     if not MARKED.is_file():
@@ -641,9 +1158,16 @@ def build(days: int, out: pathlib.Path | None = None, projects: pathlib.Path | N
     at = now()
     recs, skipped = load(projects, days, at)
     secs = sections(recs)
-    write_private(out, render(secs, days, at, marked, skipped))
+    path = titles_path(out)
+    cache, note = load_titles(path)
+    on, r = titles_on(path), report or {}
+    titles = {**title_states(secs, cache, r, on), "on": on, "new": r.get("new", None if r else 0),
+              "failed": r.get("failed", 0),
+              "calls": r.get("calls", 0), "stop": r.get("stop", ""),
+              "note": " · ".join(x for x in (note, pass_note(r)) if x), "how": titles_how(path)}
+    write_private(out, render(secs, days, at, marked, skipped, titles))
     return {"out": str(out), "sections": len(secs), "built": at.strftime("%m-%d %H:%M"), "days": days,
-            "skipped": skipped}
+            "skipped": skipped, "titles": titles}
 
 
 def write_private(out: pathlib.Path, page: str) -> None:
@@ -681,7 +1205,7 @@ font:13px system-ui;color:#333;box-shadow:0 2px 6px #0002">
 <script nonce="%(nonce)s">
 document.getElementById('tb-refresh').onclick=async()=>{
   const b=document.getElementById('tb-refresh'),m=document.getElementById('tb-msg');
-  b.disabled=true;b.textContent='Refreshing…';m.textContent='';
+  b.disabled=true;b.textContent='%(busy)s';m.textContent='';
   try{const r=await fetch('/transcripts/refresh',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({days:Number(document.getElementById('tb-days').value)})});
     if(!r.ok){m.textContent='REFRESH FAILED: '+(await r.text());b.disabled=false;b.textContent='Refresh';return}
@@ -689,6 +1213,8 @@ document.getElementById('tb-refresh').onclick=async()=>{
   }catch(e){m.textContent='REFRESH FAILED: '+e;b.disabled=false;b.textContent='Refresh'}
 };
 </script>"""
+BUSY_PLAIN = "Refreshing…"     # FIXED strings: no transcript or environment text reaches the JS literal
+BUSY_TITLES = f"Refreshing… (new titles can take up to {TITLE_PASS_LIMIT:g} s)"
 
 
 def _error_page(msg: str) -> bytes:
@@ -763,22 +1289,33 @@ def page_response() -> tuple[int, bytes, dict]:
         when, msg = STATE["error"]  # type: ignore[misc]
         err = f"REFRESH FAILED at {when}: {msg} — the page below is from {built}, NOT fresh"
     bar = BAR % {"built": html.escape(built), "days": int(d.group(1)) if d else DEFAULT_DAYS,
-                 "max": MAX_DAYS, "err": html.escape(err), "nonce": nonce}
+                 "max": MAX_DAYS, "err": html.escape(err), "nonce": nonce,
+                 "busy": BUSY_TITLES if titles_on(_out()) else BUSY_PLAIN}
     page = page.replace(NONCE_SLOT, f'<script nonce="{nonce}">')
     page, n = re.subn(r"</body>", lambda _m: bar + "</body>", page, count=1)
     return 200, (page if n else page + bar).encode(), headers
 
 
 def refresh_response(payload: dict) -> tuple[int, bytes]:
-    """POST /transcripts/refresh `{"days": N}`: rebuild under the lock. 400 bad days, 409 busy, 500 failed."""
+    """POST /transcripts/refresh `{"days": N}`: with titling on, ONE title pass in a child process (`run_pass`,
+    bounded by TITLE_PASS_LIMIT, outside the lock); then rebuild under the lock. 400 bad days, 409 busy (a pass or a
+    build already running), 500 failed. ⟳ Phase 6 (2026-12-15): the server never calls the model itself."""
     try:
         days = parse_days(payload.get("days"))
     except ValueError as exc:
         return 400, json.dumps({"ok": False, "error": str(exc)}).encode()
+    report = None
+    if titles_on(_out()):
+        try:
+            report = run_pass(_out(), days)
+        except Exception as exc:  # noqa: BLE001 — a pass that could not start is a failed refresh, said
+            return 500, json.dumps({"ok": False, "error": _failed(exc)}).encode()
+        if report.get("busy"):
+            return 409, json.dumps({"ok": False, "error": "a title pass is already running — one at a time"}).encode()
     if not LOCK.acquire(blocking=False):
         return 409, json.dumps({"ok": False, "error": "a build is already running — one at a time"}).encode()
     try:
-        info = build(days)
+        info = build(days, report=report)
         STATE["error"] = None
     except Exception as exc:  # noqa: BLE001 — said in the response AND on the page, never swallowed
         return 500, json.dumps({"ok": False, "error": _failed(exc)}).encode()
@@ -846,6 +1383,8 @@ details.sec{background:var(--card);border:1px solid var(--line);border-radius:8p
 details.sec>summary{padding:8px 12px;cursor:pointer;list-style-position:outside}
 details.sec.scheduled,details.sec.compaction,details.sec.event{opacity:.72}
 details.sec[open]>summary{border-bottom:1px solid var(--line)} .title{font-weight:600}
+.gist{padding:8px 14px;border-bottom:1px solid var(--line);background:var(--card);font-size:15px}
+.untitled,.titles{color:var(--mut);font-weight:normal;font-size:13px}
 .tm{display:inline-block;min-width:44px;color:var(--mut);font-variant-numeric:tabular-nums;font-size:13px}
 .reply,.prompt{padding:8px 14px;border-bottom:1px dashed var(--line)} .prompt{background:var(--code)}
 .l{white-space:pre-wrap;overflow-wrap:anywhere} .h{font-weight:700;margin-top:6px} .banner{color:var(--acc)}
@@ -973,6 +1512,7 @@ function scan(w){const d=w.document,main=d.querySelector('main'),base=w.location
   strong:md.some(x=>[...x.querySelectorAll('strong')].some(s=>s.textContent==='boldfixture')),
   safeLink:md.some(x=>!!x.querySelector('a[href="https://example.invalid/ok"]')),
   safeImg:md.some(x=>!!x.querySelector('img[src="/p.png"]')),remoteImg,
+  gistAsTyped:[...main.querySelectorAll('.gist')].some(g=>g.textContent.includes('**boldgist**')&&!g.querySelector('*')),
   altAsText:alts.filter(t=>md.some(x=>[...x.querySelectorAll('p')].some(p=>p.textContent.includes(t)&&![...p.querySelectorAll('a,img')].some(e=>e.textContent.includes(t)||(e.getAttribute('alt')||'').includes(t))))),
   rawAsText:md.some(x=>x.textContent.includes('<img src=x onerror=')),
   marks:main.querySelectorAll('mark').length,ltIntact:main.textContent.includes('x<y')}}
@@ -1519,22 +2059,25 @@ def _self_test_body() -> int:
                  "starts",
                  ([r.split(":")[0] for r in refused], ran), (["raised RuntimeError"] * 3, False))
 
-            def recorded(fn, communicate=None):
-                """Run `fn` with Popen recorded (and its `communicate` replaced, if given): (what fn gave,
-                each launched child's returncode). A child still running is killed AFTER its returncode is read."""
+            def recorded(fn, read=None):
+                """Run `fn` with Popen recorded (and the call's read, `_read_call`, replaced, if given): (what fn
+                gave, each launched child's returncode). A child still running is killed AFTER its returncode is
+                read."""
                 kids: list = []
 
                 class Rec(real_popen):
                     def __init__(self, *a, **k):
                         super().__init__(*a, **k)
                         kids.append(self)
-                if communicate is not None:
-                    Rec.communicate = communicate
+                real_read = globals()["_read_call"]
+                if read is not None:
+                    globals()["_read_call"] = read
                 subprocess.Popen = Rec
                 try:
                     got = attempt(fn)
                 finally:
                     subprocess.Popen = real_popen
+                    globals()["_read_call"] = real_read
                 codes = [k.returncode for k in kids]
                 for k in kids:
                     if k.poll() is None:
@@ -1553,8 +2096,8 @@ def _self_test_body() -> int:
 
             def boom(self, *a, **k):
                 raise FixtureBoom("fixture")
-            case("2.9 call: ANY exception out of communicate kills and reaps the child, then is raised as it was",
-                 recorded(lambda: call_model("p", binary=slow, timeout=1), communicate=boom),
+            case("2.9 call: ANY exception out of the call's read kills and reaps the child, then is raised as it was",
+                 recorded(lambda: call_model("p", binary=slow, timeout=1), read=boom),
                  ("raised FixtureBoom: fixture", [-signal.SIGKILL]))
             liar = fake_claude("print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, "
                                "'result': 'fixture model reply'}))\nsys.stdout.flush()\nsys.exit(2)\n")
@@ -1567,7 +2110,7 @@ def _self_test_body() -> int:
                 f"open({str(gpid)!r}, 'w').write(str(g.pid))\n"
                 "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'r'}))\n")
             # ⟳ Phase 6 on titles-call: the one case where something the run started holds its output open, so
-            # `communicate` can never see EOF. It needs no seam and cannot race: whether the run has printed and
+            # the call's read can never see EOF. It needs no seam and cannot race: whether the run has printed and
             # exited, is still starting, or was killed first, the pipe is held (by the run or by what it started)
             # until the 1 s timeout fires, and the only sentence a timeout has is "no answer". The returncode is not
             # asserted: it is 0 or -9 depending on whether the run exited before the kill
@@ -1582,6 +2125,14 @@ def _self_test_body() -> int:
             case("2.11 call: a run whose output stays held open by something it started still ends, TitleFailed "
                  "at its timeout",
                  why11, "raised TitleFailed: no answer in 1 s")
+            flood = fake_claude(f"sys.stdout.buffer.write(b'x' * {3 * CALL_OUT_MAX})\nsys.stdout.flush()\n"
+                                "time.sleep(600)\n")
+            began12 = time.monotonic()
+            got12 = recorded(lambda: call_model("p", binary=flood, timeout=20))
+            case("2.12 call (S2 r1 Codex M3): a run printing more than CALL_OUT_MAX bytes is ended once the cap is "
+                 "passed — TitleFailed naming the cap, long before its timeout — and is killed and reaped",
+                 (got12, time.monotonic() - began12 < 10),
+                 ((f"raised TitleFailed: the call printed over {CALL_OUT_MAX} bytes", [-signal.SIGKILL]), True))
             # ── titles: the bounded pass, with a FAKE call ──
             def marker(prompt: str) -> str:
                 return re.search(r"fixture ask (\w+)", prompt).group(1)
@@ -1712,6 +2263,724 @@ def _self_test_body() -> int:
                  "each new entry's `last` is its section's start, in UTC",
                  (on19, me in calls19, c19[section_key(s19[2])]["last"]),
                  ([(me, True)] * 4, False, "2026-01-02T17:02:00+00:00"))
+            # ── titles: the pass child, the cache file, and who may start a call ──
+            # A pass is a CHILD PROCESS, so its fake is an EXECUTABLE under the suite's directory (`call_model`'s
+            # guard refuses any other), one per behaviour. Each fake that starts leaves an empty file named by its
+            # pid in its own marker directory: the PARENT counts them afterwards, and nothing waits for one.
+            # Every wait below is for an EVENT about the group the parent launched — `ps` by group id, EOF, a report
+            # — with a far cap; none is for a duration (Phase 6 review, 2026-12-15).
+            import contextlib
+            import io
+
+            def switched(p: pathlib.Path) -> pathlib.Path:
+                """The suite's opt-in: the switch FILE beside `p`, inside the suite's temporary directory."""
+                p.parent.mkdir(parents=True, exist_ok=True)
+                titles_switch(p).write_text("", encoding="utf-8")
+                return p
+
+            def fake_bin(name: str, body: str) -> tuple[str, pathlib.Path]:
+                marks = td / f"marks-{name}"
+                marks.mkdir()
+                return fake_claude(f"open(os.path.join({str(marks)!r}, str(os.getpid())), 'w').close()\n" + body), marks
+
+            def started(marks: pathlib.Path) -> int:
+                return len(list(marks.iterdir()))
+            answer_ok = ("import re\nprompt = sys.stdin.read()\n"
+                         "m = re.search(r'fixture ask (\\w+)|fixture question about (\\w+)', prompt)\n"
+                         "m = (m.group(1) or m.group(2)) if m else 'NOTHING'\n")
+            reply_ok = ("print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, "
+                        "'result': json.dumps({'title': 'title for ' + m, 'gist': 'fixture gist'})}))\n")
+            ok_bin, ok_marks = fake_bin("ok", answer_ok + reply_ok)
+            hang_bin, hang_marks = fake_bin("hang", "time.sleep(600)\n")
+            kid_bin, kid_marks = fake_bin("kid", "import subprocess\nsubprocess.Popen([sys.executable, '-S', '-c', "
+                                                 "'import time; time.sleep(600)'])\ntime.sleep(600)\n")
+            CONFIG["title_bin"] = ok_bin
+
+            def members(pgid: int) -> list[str]:
+                """The LIVE processes (a zombie is not one) whose process group is `pgid`, as `ps` lists them."""
+                rows = subprocess.run(["ps", "-A", "-o", "pid=,pgid=,stat="], capture_output=True, text=True).stdout
+                return [r.split()[0] for r in rows.splitlines()
+                        if len(r.split()) >= 3 and r.split()[1] == str(pgid) and "Z" not in r.split()[2]]
+
+            def until(f, cap: float = 60.0):
+                """`f()` once it is truthy, else its value at the FAR cap: a wait for an event, never a duration."""
+                give_up = time.monotonic() + cap
+                while time.monotonic() < give_up:
+                    v = f()
+                    if v:
+                        return v
+                    time.sleep(0.05)
+                return f()
+
+            def eof(p: subprocess.Popen, cap: float = 60.0) -> bytes:
+                """Everything the pass printed, read to EOF (the child has exited, NOT yet reaped), or what came
+                by the far cap."""
+                buf, give_up = b"", time.monotonic() + cap
+                while time.monotonic() < give_up:
+                    if select.select([p.stdout], [], [], max(0.0, give_up - time.monotonic()))[0]:
+                        chunk = os.read(p.stdout.fileno(), 65536)
+                        if not chunk:
+                            break
+                        buf += chunk
+                return buf
+
+            def pworld(name: str, n: int) -> pathlib.Path:
+                """A projects directory of ONE session: owner messages `fixture ask w0..w<n-1>`, each with a reply,
+                a minute apart, the newest last — the same text, so the same keys, whatever `n`."""
+                d = td / name
+                d.mkdir()
+                m, recs = dt.timedelta(minutes=1), []
+                for i in range(n):
+                    recs += [{"type": "user", "timestamp": _iso(t0 - (90 - i) * m),
+                              "message": {"content": f"fixture ask w{i}"}},
+                             {"type": "assistant", "timestamp": _iso(t0 - (90 - i) * m + dt.timedelta(seconds=5)),
+                              "message": {"content": [{"type": "text", "text": f"fixture reply w{i}"}]}}]
+                _jsonl(d / "cccccccc-0003.jsonl", recs)
+                return d
+            proj12, proj13, proj3, proj10 = pworld("p12", 12), pworld("p13", 13), pworld("p3", 3), pworld("p10", 10)
+            entry = {"title": "t", "gist": "g", "last": "2026-01-02T12:00:00+00:00"}
+
+            o1 = switched(td / "t4" / OUT_REL)
+            tp = titles_path(o1)
+            n0 = started(ok_marks)
+            r1 = run_pass(o1, 3, proj12)
+            case("P1 pass child: one pass titles 12 sections, starts 12 fakes and SAVES the 12",
+                 (r1.get("new"), r1.get("calls"), started(ok_marks) - n0, len(load_titles(tp)[0])), (12, 12, 12, 12))
+            n0 = started(ok_marks)
+            r2 = run_pass(o1, 3, proj12)
+            case("P2 pass child: a second pass over the same sections starts no call",
+                 (r2.get("calls"), r2.get("new"), started(ok_marks) - n0), (0, 0, 0))
+            ign = tp.parent / ".gitignore"
+            case("4.2 cache: the file is written inside a .cache/transcripts directory that ignores itself",
+                 (tp.is_file(), ign.is_file() and ign.read_text(encoding="utf-8")), (True, "*\n"))
+            n0 = started(ok_marks)
+            d4 = build(3, out=o1, projects=proj13)["titles"]
+            case("4.3 build: a build starts no call — cached titles are shown and the new section is pending",
+                 (started(ok_marks) - n0, d4["titled"], d4["pending"], d4["calls"]), (0, 12, 1, 0))
+            sw4, offs, off_builds = titles_switch(o1), [], []
+            sw4.unlink()
+            offs.append(run_pass(o1, 3, proj13))               # no switch file
+            off_builds.append(build(3, out=o1, projects=proj13)["titles"])
+            sw4.mkdir()
+            offs.append(run_pass(o1, 3, proj13))               # a DIRECTORY of that name
+            off_builds.append(build(3, out=o1, projects=proj13)["titles"])
+            sw4.rmdir()
+            sw4.write_text("", encoding="utf-8")
+            on4 = run_pass(o1, 3, proj13)                       # the same process, no restart
+            case("4.4 switch: titling is OFF unless the FILE titles.on is beside the cache — absent, or a directory "
+                 "of that name, the pass child refuses (exit 2) and starts no call, and a build still shows the "
+                 "cached titles and marks no section due; the file, created between two passes, starts the one due",
+                 (offs, [(t["on"], t["titled"], t["pending"]) for t in off_builds], started(ok_marks) - n0,
+                  on4.get("new")), ([{"broken": 2}] * 2, [(False, 12, 0)] * 2, 1, 1))
+            o5 = switched(td / "t4e" / OUT_REL)
+            tp5 = titles_path(o5)
+            tp5.write_text("{not json", encoding="utf-8")
+            r5 = run_pass(o5, 3, proj3)
+            shapes = ['{"v": 2, "titles": {}}', "[]"] + [
+                json.dumps({"v": 1, "titles": {"k": {**entry, **change}}})
+                for change in ({"title": 1}, {"last": None}, {"title": "  "}, {"gist": "\n"})]
+            case("4.5 cache: an unreadable file is SAID, the titles are made again and the file is rewritten "
+                 "whole; a file of another version or shape — a blank title or gist included — is said too",
+                 ("could not be read" in r5.get("note", ""), r5.get("new"),
+                  sorted(e["title"] for e in load_titles(tp5)[0].values())[:1],
+                  load_titles(tp5)[1],
+                  [bool((tp5.write_text(x, encoding="utf-8"), load_titles(tp5)[1])[1]) for x in shapes]),
+                 (True, 3, ["title for w0"], "", [True] * 6))
+
+            def ago(days: int) -> str:
+                return _utc(_T0 - dt.timedelta(days=days))
+            tp6, live6 = titles_path(switched(td / "t4g" / OUT_REL)), tworld(1)
+            key6 = section_key(live6[0])
+            save_titles(tp6, {"k-gone": {**entry, "last": ago(MAX_DAYS + 2)},
+                              "k-recent": {**entry, "last": ago(MAX_DAYS)},
+                              key6: {**entry, "last": ago(MAX_DAYS + 9)}}, live6, _T0)
+            kept = load_titles(tp6)[0]
+            case("4.6 cache: an entry whose `last` is more than MAX_DAYS + 1 days before the pass is dropped at a "
+                 "save; one MAX_DAYS old is kept; one long unseen that this pass still holds is kept, its `last` "
+                 "moved to that section's start, in UTC",
+                 (sorted(kept) == sorted(["k-recent", key6]), kept.get(key6, {}).get("last")),
+                 (True, _utc(live6[0]["t"])))
+            at11 = dt.datetime(2026, 2, 3, 12, 0, 0, 700000, tzinfo=dt.timezone.utc)   # floor: 01-03 12:00:00.7
+            tp11 = titles_path(switched(td / "t4p11" / OUT_REL))
+            save_titles(tp11, {"k-before": {**entry, "last": "2026-01-03T12:00:00Z"},           # 0.7 s BEFORE
+                               "k-after": {**entry, "last": "2026-01-03T12:00:00.900000+00:00"}},   # 0.2 s after
+                        [], at11)
+            pruned = sorted(load_titles(tp11)[0])
+            forms = ("2026-01-02T21:00:00+09:00", "2026-01-02T12:00:00", "fixture not a time", "2026-02-30T00:00:00Z")
+            refused = [bool((tp11.write_text(json.dumps({"v": 1, "titles": {"k": {**entry, "last": v}}}),
+                                             encoding="utf-8"), load_titles(tp11)[1])[1]) for v in forms]
+            taken = [load_titles((tp11.write_text(json.dumps({"v": 1, "titles": {"k": {**entry, "last": v}}}),
+                                                  encoding="utf-8"), tp11)[1])[1]
+                     for v in ("2026-01-02T12:00:00Z", "2026-01-02T12:00:00+00:00")]
+            case("P11 cache: `last` at another offset, with no offset, or not a time at all is REFUSED at load; the "
+                 "prune compares TIMES — of two entries whose string order is the reverse of their time order, the "
+                 "earlier is dropped",
+                 (pruned, refused, taken), (["k-after"], [True] * 4, ["", ""]))
+            o9 = switched(td / "t4p9" / OUT_REL)
+            titles_path(o9).mkdir()                 # a save there RAISES in the child
+            r9 = run_pass(o9, 3, proj3)
+            i9 = attempt(lambda: build(3, out=o9, projects=proj3, report=r9))
+            case("P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed",
+                 (r9, isinstance(i9, dict) and "the title pass FAILED (exit 1)" in i9["titles"]["note"],
+                  o9.is_file() and "the title pass FAILED (exit 1)" in o9.read_text(encoding="utf-8")),
+                 ({"broken": 1}, True, True))
+            o10 = switched(td / "t4b" / OUT_REL)
+            n0 = started(ok_marks)
+            r10a = title_rounds(o10, 3, proj10, 1, calls=2)
+            on_disk = len(load_titles(titles_path(o10))[0])
+            r10b = title_rounds(o10, 3, proj10, 4, calls=3)
+            case("4.9 rounds: one round of 2 calls titles 2 of 10 and SAVES them; up to four more rounds of 3 title "
+                 "the other 8 and then stop",
+                 (r10a.get("calls"), on_disk, r10a.get("pending"), r10a.get("stop"), r10b.get("calls"),
+                  r10b.get("pending"), r10b.get("stop"), started(ok_marks) - n0),
+                 (2, 2, 8, "calls", 8, 0, "", 10))
+            projw = td / "pw"                   # ONE session: a section two days old, and one 90 minutes old
+            projw.mkdir()
+            _jsonl(projw / "cccccccc-0004.jsonl", [
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(days=2)),
+                 "message": {"content": "fixture ask wold"}},
+                {"type": "assistant", "timestamp": _iso(t0 - dt.timedelta(days=2) + dt.timedelta(seconds=5)),
+                 "message": {"content": [{"type": "text", "text": "fixture reply wold"}]}},
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(minutes=90)),
+                 "message": {"content": "fixture ask wnew"}},
+                {"type": "assistant", "timestamp": _iso(t0 - dt.timedelta(minutes=90) + dt.timedelta(seconds=5)),
+                 "message": {"content": [{"type": "text", "text": "fixture reply wnew"}]}}])
+            ow_run, ow_start, ow_rounds = (switched(td / f"t4w{x}" / OUT_REL) for x in "rsn")
+            n10 = len(load_titles(titles_path(o10))[0])
+
+            def w_titles(o: pathlib.Path) -> list[str]:
+                return sorted(e["title"] for e in load_titles(titles_path(o))[0].values())
+            rw1 = run_pass(ow_run, 1, projw)
+            seen_w1 = w_titles(ow_run)
+            rw3 = run_pass(ow_run, 3, projw)
+            sw1 = read_pass(start_pass(ow_start, 1, projw))
+            tw1 = title_rounds(ow_rounds, 1, projw, 2)
+            case("4.20 window: a pass titles only the sections inside its `days` — 1 day leaves the two-day-old "
+                 "section alone and 3 days takes it — started by run_pass, start_pass or title_rounds alike; "
+                 "title_rounds writes the cache beside ITS page, from ITS projects, and leaves another page's alone",
+                 (rw1.get("new"), seen_w1, rw3.get("new"), w_titles(ow_run), sw1.get("new"), w_titles(ow_start),
+                  tw1.get("new"), w_titles(ow_rounds), len(load_titles(titles_path(o10))[0]) == n10),
+                 (1, ["title for wnew"], 1, ["title for wnew", "title for wold"], 1, ["title for wnew"], 1,
+                  ["title for wnew"], True))
+            ol = switched(td / "t4wl" / OUT_REL)
+            began_l, reads_l, real_read_pass, hang0 = time.monotonic(), [], read_pass, started(hang_marks)
+
+            def read_l(p, limit=TITLE_PASS_LIMIT):
+                reads_l.append(limit)
+                return real_read_pass(p, limit)
+            globals()["read_pass"] = read_l
+            try:
+                rl = run_pass(ol, 3, proj3, binary=hang_bin, limit=1.0)
+            finally:
+                globals()["read_pass"] = real_read_pass
+            case("4.21 limit: run_pass hands its `limit` to the read AND to the child — given 1 s, the read is held to "
+                 "1 s, and the child, whose calls hang, starts none (S2 r1 Claude L2) and reports at once",
+                 (reads_l, rl.get("calls"), rl.get("stop"), started(hang_marks) - hang0,
+                  time.monotonic() - began_l < 10),
+                 ([1.0], 0, "deadline", 0, True))
+            # S2 r1 (Claude L2): the child stops starting calls at `child_end`, on the PARENT's clock, so a last call
+            # that runs its whole timeout still ends — and the pass reports — inside the parent's limit. Call timeout
+            # 10 s, limit 19 s: the child may start a call only in its first second; were the timeout left out of the
+            # cut-off (or the cut-off ignored), a second call would start at ~10 s and end past 19 s
+            oe = switched(td / "t4we" / OUT_REL)
+            began_e = time.monotonic()
+            re_ = run_pass(oe, 3, proj12, binary=hang_bin, workers=1, timeout=10, limit=19)
+            case("P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the "
+                 "parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, "
+                 "the kill drain and the margin",
+                 (sorted(re_) == sorted(REPORT_KEYS) and re_.get("stop"), time.monotonic() - began_e < 19,
+                  child_end(1000.0, 140, 45), child_end(0.0, 19, 10)),
+                 ("deadline", True, 1000.0 + 140 - 45 - KILL_DRAIN - TITLE_END_MARGIN,
+                  19 - 10 - KILL_DRAIN - TITLE_END_MARGIN))
+            # the end start_pass hands its child is the one child_end computes from start_pass's OWN limit — at the
+            # default limit and at another. Titling is off here, so each child refuses and starts no call
+            ends = []
+            for lim in (TITLE_PASS_LIMIT, 60):
+                ol2, t0 = td / f"t4lim{lim}" / OUT_REL, time.time()
+                lp = start_pass(ol2, 3, proj3, binary=hang_bin, limit=lim)
+                ends.append(float(lp.args[lp.args.index("--title-end") + 1])
+                            - child_end(t0, lim, TITLE_CALL_TIMEOUT))
+                read_pass(lp, limit=30)
+            case("P25 limit (S2 r1 Claude L2): the end start_pass hands its child is child_end of the moment it starts "
+                 "and of its OWN limit — the default, and 60 s",
+                 [0 <= e < 5 for e in ends], [True, True])
+            # S2 r2 (Codex L1): a token whose write fails is removed — the failure is inside start_pass's cleanup
+            ol27, real_fdopen, err27 = td / "t4tok" / OUT_REL, os.fdopen, None
+
+            def bad_fdopen(fd, *a, **k):
+                os.close(fd)
+                raise OSError("fixture: the token write failed")
+            os.fdopen = bad_fdopen
+            try:
+                start_pass(ol27, 3, proj3, binary=hang_bin)
+            except OSError as exc:
+                err27 = str(exc)
+            finally:
+                os.fdopen = real_fdopen
+            case("P27 token (S2 r2 Codex L1): a token whose write fails raises, and leaves no token file behind",
+                 (err27, sorted(x.name for x in token_dir(ol27).glob(TOKEN_PREFIX + "*"))),
+                 ("fixture: the token write failed", []))
+            o7 = switched(td / "t4d" / OUT_REL)
+            peekf = td / "peek7"
+            peek_bin, _ = fake_bin("peek", answer_ok + (
+                f"if m == 'w3':\n    open({str(peekf)!r}, 'w').write(str(len(json.load(open("
+                f"{str(titles_path(o7))!r}))['titles'])))\n") + reply_ok)
+            run_pass(o7, 3, proj10, binary=peek_bin, workers=1)
+            case("4.10 cache: a pass SAVES as it goes — the 7th call, newest first, finds the first 5 titles on disk",
+                 peekf.is_file() and peekf.read_text(encoding="utf-8"), str(TITLE_SAVE_EVERY))
+            # single flight, and the end of a pass: a pass whose calls hang holds the lock
+            o3 = switched(td / "t4p3" / OUT_REL)
+            a3 = start_pass(o3, 3, proj3, binary=hang_bin)
+            grew3 = until(lambda: started(hang_marks) >= 1 and len(members(a3.pid)) >= 2)   # a call has STARTED
+            n0 = started(ok_marks)
+            b3 = run_pass(o3, 3, proj3)
+            case("P3 single flight: while a pass runs, a second on the same cache reports busy and starts NO fake",
+                 (grew3, b3, started(ok_marks) - n0), (True, {"busy": True}, 0))
+            end_pass(a3)
+            a3.stdout.close()
+            case("P4 end_pass: ending a pass whose calls hang leaves no live member of its group",
+                 until(lambda: not members(a3.pid)), True)
+            r5b = run_pass(o3, 3, proj3)
+            case("P5 the lock dies with the pass: the next pass is not busy, and titles the 3",
+                 (r5b.get("busy"), r5b.get("new")), (None, 3))
+            o6 = switched(td / "t4p6" / OUT_REL)
+            a6 = start_pass(o6, 3, proj3, binary=kid_bin)
+            grew6 = until(lambda: len(members(a6.pid)) >= 3)
+            end_pass(a6)
+            a6.stdout.close()
+            case("P6 end_pass: a call's own child dies with the pass's group",
+                 (grew6, until(lambda: not members(a6.pid))), (True, True))
+            # P12: a group that is FORKING when it is killed. One `killpg` misses a child forked while it runs
+            # (measured here: 2 of 20 single kills left one; the repeat, 0 of 20), so end_pass repeats until the group
+            # reads empty. Each trial checks AT ONCE, no wait: end_pass returns only once the group is empty.
+            breed = ("import os, time\nfor i in range(150):\n    time.sleep(0.002)\n    if os.fork():\n"
+                     "        time.sleep(600)\n        os._exit(0)\ntime.sleep(600)\n")
+            missed12, trials12 = 0, 0
+            for _ in range(40):
+                g12 = subprocess.Popen([sys.executable, "-S", "-c", breed], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+                trials12 += bool(until(lambda: len(members(g12.pid)) >= 5, cap=30))
+                end_pass(g12)
+                g12.stdout.close()
+                if members(g12.pid):
+                    missed12 += 1
+                    with contextlib.suppress(OSError):
+                        os.killpg(g12.pid, signal.SIGKILL)    # the suite leaves nothing behind, red or green
+            case("P12 end_pass: a group that is FORKING as it is ended reads empty when end_pass returns — 40 trials",
+                 (trials12, missed12), (40, 0))
+            o7b = switched(td / "t4p7" / OUT_REL)
+            a7 = start_pass(o7b, 3, proj3, binary=hang_bin)
+            r7 = read_pass(a7, limit=1.0)
+            case("P7 read_pass: a pass that never ends is ended at its limit, reports `limit`, leaves nothing, "
+                 "and the page names the 140 s limit",
+                 (r7, until(lambda: not members(a7.pid)), "past its 140 s limit" in pass_note(r7)),
+                 ({"limit": True}, True, True))
+            o8 = switched(td / "t4p8" / OUT_REL)
+            a8 = start_pass(o8, 3, proj12, binary=kid_bin, timeout=2)
+            raw8 = eof(a8)                     # the pass printed its report and exited; NOT yet reaped
+            left8 = len(members(a8.pid))
+            end_pass(a8)
+            a8.stdout.close()
+            r8 = attempt(lambda: json.loads(raw8))
+            case("P8 a call past its timeout fails, the fail-stop holds, and what the calls left — alive when the pass "
+                 "reported — is gone after its end",
+                 (r8.get("stop") if isinstance(r8, dict) else r8,
+                  isinstance(r8, dict) and TITLE_FAIL_STOP <= r8["failed"] <= TITLE_FAIL_STOP + TITLE_WORKERS - 1,
+                  isinstance(r8, dict) and r8["new"], left8 > 0, until(lambda: not members(a8.pid))),
+                 ("failures", True, 0, True, True))
+            # r4: what the PARENT reads. A stand-in child (no `--title-pass`, no call) in its own group: it prints,
+            # closes its stdout, then lingers — exiting 0 after a moment, or never.
+
+            def child(prog: str) -> subprocess.Popen:
+                return subprocess.Popen([sys.executable, "-S", "-c", "import os, sys, time\n" + prog],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        start_new_session=True)
+
+            def linger(report: str, then: str) -> str:
+                return f"os.write(1, {report!r}.encode())\nos.close(1)\ntime.sleep(0.2)\n{then}\n"
+            ok13 = {"new": 1, "failed": 0, "calls": 1, "pending": 0, "stop": "", "why": {}, "note": ""}
+            got13 = [read_pass(child(linger(json.dumps(ok13) + "\n", "sys.exit(0)")), limit=30),
+                     read_pass(child(linger('{"busy": true}\n', "sys.exit(0)")), limit=30),
+                     read_pass(child(linger(json.dumps(ok13) + "\n", "sys.exit(3)")), limit=30)]
+            hang13 = child(linger(json.dumps(ok13) + "\n", "time.sleep(600)"))
+            got13.append(read_pass(hang13, limit=30))
+            case("P13 read_pass (r4 H1): a pass that printed its report and closed stdout is given REPORT_GRACE to "
+                 "EXIT — its report, or `busy`, is read as sent; one that exits 3 in the grace is broken with 3 (the "
+                 "grace does not reap it, r5 L2); one still alive after the grace is killed, broken",
+                 (got13, until(lambda: not members(hang13.pid))),
+                 ([ok13, {"busy": True}, {"broken": 3}, {"broken": -signal.SIGKILL}], True))
+            big14 = child(f"os.write(1, b'x' * {3 * REPORT_MAX})\ntime.sleep(600)\n")
+            r14 = read_pass(big14, limit=10)
+            case("P14 read_pass (r4 M1): a pass printing more than REPORT_MAX bytes is ended once the cap is passed "
+                 "— broken, said as too big — and leaves nothing",
+                 (r14, until(lambda: not members(big14.pid)), f"over {REPORT_MAX} bytes" in pass_note(r14)),
+                 ({"broken": -signal.SIGKILL, "big": True}, True, True))
+            # S2 r1 (Codex M2): a report from a child that exits 0 is taken only in the shape a pass prints
+            odd = [{}, {"busy": False}, {"busy": 1}, {**ok13, "new": "1"}, {**ok13, "new": True},
+                   # negative, yet every count relation holds (-1 + 2 == 1, two whys), so only the sign refuses it
+                   {**ok13, "new": -1, "failed": 2, "calls": 1, "why": {"a": "x", "b": "y"}},
+                   {**ok13, "stop": "fixture"}, {**ok13, "why": {"k": 1}}, {**ok13, "why": []}, {**ok13, "x": 1},
+                   {k: v for k, v in ok13.items() if k != "note"}]
+            got_odd = [read_pass(child(linger(json.dumps(x) + "\n", "sys.exit(0)")), limit=30) for x in odd]
+            case("P21 read_pass (S2 r1 Codex M2): a report missing a key, carrying another, or with a value of the "
+                 "wrong type or range is BROKEN, and the page says the report was not a pass's; the two real shapes "
+                 "pass report_ok",
+                 (got_odd, pass_note(got_odd[0]), report_ok(ok13), report_ok({"busy": True})),
+                 ([{"broken": 0, "shape": True}] * len(odd),
+                  "the title pass FAILED (its report was not the shape a pass prints) — the titles it saved are shown",
+                  True, True))
+            # S2 r2 (Codex M1): a report of the right shape whose counts no pass can produce is BROKEN too. Each bad
+            # report breaks ONE relation; the good ones are an empty pass, a deadline pass and a failures pass
+            five = {f"k{i}": "fixture failure" for i in range(TITLE_FAIL_STOP)}
+            bad26 = [{**ok13, "new": 100, "calls": 0},                                    # new + failed != calls
+                     {**ok13, "new": 0, "failed": 1},                                     # a failure with no why
+                     {**ok13, "pending": 3},                                              # pending, and no stop
+                     {**ok13, "stop": "calls"},                                           # a stop, and none pending
+                     {**ok13, "new": 0, "failed": 1, "why": {"k": "x"}, "stop": "failures", "pending": 2}]
+            good26 = [{**ok13, "new": 0, "calls": 0}, {**ok13, "new": 0, "calls": 0, "pending": 3, "stop": "deadline"},
+                      {**ok13, "new": 2, "failed": TITLE_FAIL_STOP, "calls": 2 + TITLE_FAIL_STOP, "why": five,
+                       "pending": 4, "stop": "failures"}]
+            case("P26 read_pass (S2 r2 Codex M1): a report whose counts no pass produces — new + failed != calls, a "
+                 "failure without its why, pending without a stop or a stop without pending, `failures` under "
+                 "TITLE_FAIL_STOP — is not a pass's report; real ones are",
+                 ([report_ok(x) for x in bad26], [report_ok(x) for x in good26]), ([False] * 5, [True] * 3))
+            stuck15 = child("os.write(1, b'{}')\n")
+
+            def never_reaped(timeout=None):
+                raise subprocess.TimeoutExpired("fixture", timeout)
+            stuck15.wait = never_reaped        # as a child that ignores SIGKILL looks to end_pass
+            r15 = read_pass(stuck15, limit=30)
+            del stuck15.wait                   # the real one again: the suite reaps what it started
+            stuck15.wait(timeout=30)
+            case("P15 read_pass (r4 M2): a pass that cannot be reaped after its kill is broken with no exit code, "
+                 "and the page says it did not exit",
+                 (r15, pass_note(r15)),
+                 ({"broken": None}, "the title pass FAILED (it did not exit when killed) — the titles it saved are "
+                                    "shown"))
+            # r5 (H1): on Linux `killpg` on a group of zombies SUCCEEDS, so end_pass also asks /proc. SYNTHETIC stat
+            # lines: the rule and the parser are pure. BOUND: the real /proc read (`_proc_stats`) runs only on Linux;
+            # on macOS it returns None and EPERM ends the loop, so there these cases are its only witness.
+            case("P16 _proc_stat (r5): state and group are read after the LAST `)`, so a command name holding `) ` "
+                 "or a space is not misread; a line that does not parse is None",
+                 [_proc_stat(t) for t in ("4242 (python3) S 1 4242 4242 0 -1 4194560 100 0",
+                                          "4243 (a) Z 9 (b) R 1 4242 4242 0 -1", "4244 (my kid) Z 4242 4242 4242 0",
+                                          "4245 (x)", "garbage", "")],
+                 [("S", 4242), ("R", 4242), ("Z", 4242), None, None, None])
+            zed16 = [(4242, "4242 (python3) Z 1 4242 4242 0"), (4243, "4243 (kid) Z 4242 4242 4242 0"),
+                     (1, "1 (init) S 0 1 1 0"), (7, "7 (other) R 1 7 7 0")]
+            case("P17 _group_has_live (r5): a group of zombies (and `X`) has no live member; one live member is "
+                 "enough; a line that does not parse, or a listing without the unreaped leader, is CANNOT TELL "
+                 "(None), never empty",
+                 [_group_has_live(4242, s) for s in (
+                     zed16, zed16 + [(4244, "4244 (kid) S 4242 4242 4242 0")],
+                     zed16 + [(4245, "4245 (kid) X 4242 4242 4242 0")], zed16[1:], zed16 + [(9, "garbage")], [])],
+                 [False, True, False, None, None, None])
+
+            def linux_end(stats) -> tuple[int, int | None]:
+                """end_pass on an EXITED, unreaped child, with `killpg` answering as Linux does for a group of zombies
+                (it succeeds, and is counted) and /proc as `stats(pid)` gives it: how many kills end_pass sent, and
+                what it reaped. KILL_DRAIN is 0.6 s here, so a loop that never stops ends soon."""
+                k = child("sys.exit(0)")
+                k.stdout.close()
+                _exited(k, 30)
+                kills = []
+                saved = os.killpg, globals()["_proc_stats"], globals()["KILL_DRAIN"]
+                os.killpg = lambda pgid, sig: kills.append(pgid)
+                globals()["_proc_stats"], globals()["KILL_DRAIN"] = (lambda: stats(k.pid)), 0.6
+                try:
+                    end_pass(k)
+                    return len(kills), k.returncode
+                finally:
+                    os.killpg = saved[0]
+                    globals()["_proc_stats"], globals()["KILL_DRAIN"] = saved[1], saved[2]
+
+            def dead18(pid: int) -> list[tuple[int, str]]:
+                return [(pid, f"{pid} (pass) Z 1 {pid} {pid} 0"), (1, "1 (init) S 0 1 1 0")]
+
+            def live18(pid: int) -> list[tuple[int, str]]:
+                return dead18(pid) + [(pid + 1, f"{pid + 1} (kid) S {pid} {pid} {pid} 0")]
+            r18 = [linux_end(dead18), linux_end(live18), linux_end(lambda pid: None)]
+            case("P18 end_pass (r5 H1, r6 H1), killpg answering as Linux does: exactly TWO kills when /proc shows the "
+                 "group has no live member (one scan after each); it kills on, to KILL_DRAIN, while a member lives or "
+                 "/proc cannot be read — reaping the child each time",
+                 [(n == 2, n > 2, rc) for n, rc in r18],
+                 [(True, False, 0), (False, True, 0), (False, True, 0)])
+
+            def scans19(*seq):
+                """/proc as a SEQUENCE of scans, one per call, the last repeated: each `dead18`, `live18` or None
+                (unreadable)."""
+                at = [0]
+
+                def stats(pid: int):
+                    s = seq[min(at[0], len(seq) - 1)]
+                    at[0] += 1
+                    return s(pid) if s else None
+                return stats
+            # r6 (H1): a scan lists the pids before it reads their states, so ONE scan can miss a child forked in
+            # between. The first scan here reads empty and the second shows a live member: one empty scan must not
+            # stop the kills. Kills: 1 (empty), 2 (live: count 0), 3 (empty), 4 (empty: two in a row, stop).
+            r19 = [linux_end(scans19(dead18, live18, dead18)), linux_end(scans19(dead18, None, dead18))]
+            case("P19 end_pass (r6 H1): it stops only on TWO consecutive empty scans with a kill between — an empty "
+                 "scan followed by a live member, or by /proc unreadable, starts the count again",
+                 r19, [(4, 0), (4, 0)])
+            # who may start a call: the world of `_world` has one section with a reply ("fixture question about widgets")
+            out4 = switched(td / "t4c" / OUT_REL)
+            CONFIG["out"], CONFIG["projects"] = out4, proj
+            n0 = started(ok_marks)
+            i0 = attempt(lambda: build(3))
+            n_plain_build = started(ok_marks) - n0
+            code_get = page_response()[0]
+            n_get = started(ok_marks) - n0
+            code_post, body_post = refresh_response({"days": 3})
+            answer = json.loads(body_post)
+            case("4.11 who calls: a build and a GET start NO call; a Refresh runs ONE pass, which sends the section's "
+                 "own text, and its answer counts the titles",
+                 (n_plain_build, isinstance(i0, dict) and i0["titles"]["pending"] > 0, code_get, n_get, code_post,
+                  started(ok_marks) - n0, answer.get("titles", {}).get("new"), answer.get("titles", {}).get("pending"),
+                  "title for widgets" in out4.read_text(encoding="utf-8")),
+                 (0, True, 200, 0, 200, 1, 1, 0, True))
+            n0 = started(ok_marks)
+            refresh_response({"days": 3})
+            case("4.12 who calls: a second Refresh over the unchanged transcripts starts no call",
+                 started(ok_marks) - n0, 0)
+            def snap10():
+                """The cache file's bytes and mtime, or None when there is none: a mutant that never saves turns
+                this case red instead of crashing the suite before its summary line."""
+                p = titles_path(out4)
+                return (p.read_bytes(), p.stat().st_mtime_ns) if p.is_file() else None
+            before10 = snap10()
+            out4.unlink(missing_ok=True)
+            page_response()
+            case("4.13 who calls: a GET that must BUILD the first page starts no call, and shows the cached titles",
+                 (started(ok_marks) - n0, out4.is_file() and "title for widgets" in out4.read_text(encoding="utf-8")),
+                 (0, True))
+            page_response()
+            case("P10 a page load with titling on leaves the cache file's bytes and mtime unchanged",
+                 (before10 is not None, snap10() == before10), (True, True))
+            out4.unlink(missing_ok=True)
+            titles_path(out4).unlink(missing_ok=True)
+            page_response()
+            case("4.14 who calls: a GET that must build the first page with a section DUE and no cache starts no "
+                 "call, and marks the section not yet titled",
+                 (started(ok_marks) - n0, out4.is_file() and "· not yet titled" in out4.read_text(encoding="utf-8")),
+                 (0, True))
+            a14 = start_pass(out4, 3, proj, binary=hang_bin)
+            grew14 = until(lambda: len(members(a14.pid)) >= 2)
+            busy14 = refresh_response({"days": 3})
+            end_pass(a14)
+            a14.stdout.close()
+            case("4.18 who calls: a Refresh while a pass runs answers 409 and builds nothing",
+                 (grew14, busy14[0], "title pass is already running" in busy14[1].decode()), (True, 409, True))
+            err15 = io.StringIO()
+            with contextlib.redirect_stderr(err15):
+                rc15 = main(["--title-rounds", "1", "--out", str(td / "t4f" / OUT_REL), "--projects", str(proj)])
+            case("4.15 who calls: --title-rounds with titling off is CANNOT RUN, rc 2, and names the switch file",
+                 (rc15, "CANNOT RUN" in err15.getvalue() and TITLES_SWITCH in err15.getvalue(),
+                  (td / "t4f").exists()), (2, True, False))
+            n0 = started(ok_marks)
+            err22 = io.StringIO()
+            with contextlib.redirect_stderr(err22):
+                rc22 = main(["--title-rounds", "51", "--out", str(out4), "--projects", str(proj)])
+            case("4.22 who calls: --title-rounds past 50 is CANNOT RUN, rc 2, and names the bound — with titling ON, "
+                 "and starts no call",
+                 (titles_switch(out4).is_file(), rc22, "--title-rounds 51 is outside 0..50" in err22.getvalue(),
+                  started(ok_marks) - n0), (True, 2, True, 0))
+            n0 = started(ok_marks)
+            r19 = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out",
+                                  str(out4), "--projects", str(proj), "--suite-bin", str(td), "--title-bin", ok_bin],
+                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+            case("4.19 pass child: --title-pass started INSIDE another process's group (not by start_pass) is "
+                 "CANNOT RUN, rc 2, and starts no call",
+                 (r19.returncode, "own process group" in r19.stderr, started(ok_marks) - n0), (2, True, 0))
+            # S2 r1 (Codex H1): a --title-pass run by hand AS ITS OWN GROUP'S LEADER — every other check passes —
+            # with no token, or with a token file whose text its stdin does not match, starts no call
+            forged = out4.parent / f"{TOKEN_PREFIX}fixture.token"
+            forged.write_text("fixture-token-text", encoding="utf-8")
+            by_hand = [subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out",
+                                       str(out4), "--projects", str(proj), "--suite-bin", str(td), "--title-bin",
+                                       ok_bin] + extra, input=stdin, capture_output=True, text=True, timeout=60,
+                                      start_new_session=True)
+                       for extra, stdin in (([], ""), (["--title-token", str(forged)], "fixture-other-text"))]
+            case("4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, "
+                 "with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses "
+                 "the token up; a pass start_pass ran leaves no token behind",
+                 ([(r.returncode, "only as start_pass starts it" in r.stderr) for r in by_hand],
+                  started(ok_marks) - n0, forged.exists(), sorted(x.name for x in out4.parent.glob(TOKEN_PREFIX + "*"))),
+                 ([(2, True), (2, True)], 0, False, []))
+            # S2 r2 (Codex H1): a RELATIVE --out, as a person types it, under a cwd of the suite's own. mkstemp names the
+            # token absolutely, so a parent compared against the relative cache directory refused every real pass
+            here24, rel24 = os.getcwd(), pathlib.Path("t4rel") / OUT_REL
+            os.chdir(td)
+            try:
+                switched(rel24)
+                r24 = run_pass(rel24, 3, proj, binary=ok_bin, workers=1, calls=1)
+                left24 = sorted(x.name for x in rel24.parent.glob(TOKEN_PREFIX + "*"))
+                same24 = token_dir(rel24) == token_dir(td / rel24)
+            finally:
+                os.chdir(here24)
+            case("4.24 pass child (S2 r2 Codex H1): a pass started with a RELATIVE --out claims its token and reports "
+                 "in a pass's shape — never broken — and leaves no token; token_dir names ONE directory for the "
+                 "relative --out and its absolute form",
+                 (report_ok(r24), "broken" in r24, left24, same24), (True, False, [], True))
+            # S2 r2 (Codex M2): a child whose --title-end is nan, inf or missing is CANNOT RUN before any call — even
+            # with a token that passes (a forged one: the stated bound). Before the fix, min(deadline, nan) kept the
+            # deadline, and the pass called the model
+            n0, by_end = started(ok_marks), []
+            for i, extra in enumerate((["--title-end", "nan"], ["--title-end", "inf"], [])):
+                tok25 = out4.parent / f"{TOKEN_PREFIX}fixture{i}.token"
+                tok25.write_text(f"fixture-token-{i}", encoding="utf-8")
+                r25 = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out",
+                                      str(out4), "--projects", str(proj), "--suite-bin", str(td), "--title-bin", ok_bin,
+                                      "--title-token", str(tok25)] + extra, input=f"fixture-token-{i}",
+                                     capture_output=True, text=True, timeout=60, start_new_session=True)
+                by_end.append((r25.returncode, "needs a finite --title-end" in r25.stderr))
+            case("4.25 pass child (S2 r2 Codex M2): --title-end nan, inf or missing is CANNOT RUN, rc 2, names the "
+                 "flag, and starts no call",
+                 (by_end, started(ok_marks) - n0), ([(2, True)] * 3, 0))
+            # S2 r1 (Claude L1): SIGCHLD ignored. A process that ignores it is refused a pass outright; a pass child
+            # that INHERITS it restores SIG_DFL, so a call that printed a success and exited 2 is still a failure;
+            # and the parent, whose child the kernel reaped, reads its exit as UNKNOWN — never as a clean one.
+            # MEASURED 12-15: on macOS an ignored SIGCHLD is inherited across exec but its auto-reap is not, so there
+            # the liar's exit 2 is read even without the reset, and only `reset` below goes red; Linux auto-reaps
+            liar_bin, liar_marks = fake_bin("liar", answer_ok + reply_ok + "sys.stdout.flush()\nsys.exit(2)\n")
+            oi = switched(td / "t4si" / OUT_REL)
+            real_ignored = globals()["_sigchld_ignored"]
+            old_chld = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+            try:
+                refused_i = attempt(lambda: run_pass(oi, 3, proj3, binary=liar_bin))
+                refused_n = started(liar_marks)
+                with contextlib.redirect_stderr(io.StringIO()):            # refused before any call, past the reset
+                    main(["--title-pass", "--out", str(oi), "--projects", str(proj3), "--title-bin", liar_bin])
+                reset = signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL
+                signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+                globals()["_sigchld_ignored"] = lambda: False      # past the refusal, to reach the child's rule
+                got_i = attempt(lambda: run_pass(oi, 3, proj3, binary=liar_bin))
+            finally:
+                signal.signal(signal.SIGCHLD, old_chld)
+                globals()["_sigchld_ignored"] = real_ignored
+            case("P22 SIGCHLD ignored (S2 r1 Claude L1): start_pass refuses and starts nothing; a pass child that "
+                 "inherits it restores SIG_DFL first, and caches no title from a call that exited 2; the parent reads "
+                 "the reaped child's exit as unknown",
+                 ("ignores SIGCHLD" in str(refused_i), refused_n, reset, got_i, started(liar_marks) > 0,
+                  len(load_titles(titles_path(oi))[0]), pass_note(got_i if isinstance(got_i, dict) else {})),
+                 (True, 0, True, {"broken": None, "unread": True}, True, 0,
+                  "the title pass FAILED (its exit could not be read) — the titles it saved are shown"))
+            # S2 r1 (Claude L3): a pass that ended with no report cannot say how many titles it made — never "0 new"
+            on_ = switched(td / "t4nn" / OUT_REL)
+            nn = [build(3, out=on_, projects=proj3, report=r) for r in ({"limit": True}, {"broken": 1}, None)]
+            case("P23 header (S2 r1 Claude L3): after a pass that ran past its limit or broke, `new` is UNKNOWN and "
+                 "the header says so, never 0 new; with no pass it is 0",
+                 ([b["titles"]["new"] for b in nn], "new: unknown" in titles_line(nn[0]["titles"]),
+                  "0 new" in titles_line(nn[0]["titles"]), "0 new" in titles_line(nn[2]["titles"])),
+                 ([None, None, 0], True, False, True))
+            # S2 r1 (Claude L4): --title-rounds keeps what finished rounds did when a LATER round finds a pass running
+            ok_round = {"new": 2, "failed": 0, "calls": 2, "pending": 8, "stop": "calls", "why": {}, "note": ""}
+
+            def rounds_with(seq: list):
+                at, real_run = [0], globals()["run_pass"]
+
+                def fake_run(*a, **k):
+                    at[0] += 1
+                    return dict(seq[min(at[0] - 1, len(seq) - 1)])
+                globals()["run_pass"] = fake_run
+                try:
+                    err = io.StringIO()
+                    with contextlib.redirect_stderr(err):
+                        rc = main(["--title-rounds", "3", "--out", str(out4), "--projects", str(proj)])
+                    at[0] = 0                  # the same sequence again, read directly
+                    return title_rounds(out4, 3, proj, 3), rc
+                finally:
+                    globals()["run_pass"] = real_run
+            later, rc_later = rounds_with([ok_round, {"busy": True}])
+            first, rc_first = rounds_with([{"busy": True}])
+            case("P24 rounds (S2 r1 Claude L4): a LATER round that finds a pass running ends the rounds, keeps the "
+                 "earlier rounds' counts and SAYS it stopped — the page is built, rc 0; a FIRST busy round is busy, rc 2",
+                 ((later.get("busy"), later.get("new"), later.get("calls"), "already running" in later.get("note", ""),
+                   rc_later), (first.get("busy"), rc_first)),
+                 ((None, 2, 2, True, 0), (True, 2)))
+            # ── titles: the fold line and the gist ──
+            rs = [_sec("fixture short delta", mins=0), _sec("fixture ask gamma", "fixture reply gamma", mins=1),
+                  _sec("fixture ask beta", "fixture reply beta", mins=2),
+                  _sec("fixture ask alpha", "fixture reply alpha", mins=3)]
+            rs[3]["sum"] = {"state": "titled", "title": "Fixture <b>title</b> alpha",
+                            "gist": "Fixture gist **alpha** <img src=x onerror=1>"}
+            rs[2]["sum"] = {"state": "failed", "why": "no answer in 45 s"}
+            rs[1]["sum"] = {"state": "pending"}
+            rs[0]["sum"] = {"state": "plain"}
+            rpage = render(rs, 3, _T0, "", titles={"titled": 1, "new": 1, "failed": 1, "pending": 1, "note": "",
+                                                    "calls": 2, "stop": "", "on": True})
+            folds = re.findall(r'<details class="sec owner">.*?</details>', rpage, re.S)   # newest first: alpha…delta
+            heads = [f.split("</summary>")[0] for f in folds]
+            case("5.1 page: four folds, newest first", len(folds), 4)
+            case("5.2 page (titled): the fold line is the model's title, ESCAPED; the gist is the FIRST thing "
+                 "inside, escaped and never markdown source; the message follows in full, then the reply",
+                 ("Fixture &lt;b&gt;title&lt;/b&gt; alpha" in heads[0], "fixture ask alpha" in heads[0],
+                  folds[0].split("</summary>")[1].startswith(
+                      '<div class="gist">Fixture gist **alpha** &lt;img src=x onerror=1&gt;</div>'),
+                  '<div class="prompt"><div class="mdsrc">fixture ask alpha</div></div>' in folds[0],
+                  "<img" in folds[0],
+                  0 <= folds[0].find('class="gist"') < folds[0].find('class="prompt"') < folds[0].find('class="reply"')),
+                 (True, False, True, True, False, True))
+            case("5.3 page (failed): the title is the message's first 160 characters and the line SAYS the title "
+                 "failed and why; no gist",
+                 ("fixture ask beta" in heads[1], "title FAILED (no answer in 45 s)" in heads[1],
+                  'class="gist"' in folds[1]), (True, True, False))
+            case("5.4 page (pending): the message's first 160 characters, marked not yet titled",
+                 ("fixture ask gamma" in heads[2], "· not yet titled" in heads[2]), (True, True))
+            case("5.5 page (plain): the message and NO mark — nothing was due; the header counts the titles and "
+                 "says Refresh titles more",
+                 ("fixture short delta" in heads[3], 'class="untitled"' in folds[3],
+                  "titles: 1 titled · 1 new · ⚠ 1 FAILED · 1 not yet titled — Refresh titles up to 60 more" in rpage),
+                 (True, False, True))
+            blank = [_sec("   ", "fixture reply blank one", mins=5), _sec("\n\t", "fixture reply blank two", mins=6)]
+            blank[0]["sum"], blank[1]["sum"] = {"state": "failed", "why": "fixture failure"}, {"state": "pending"}
+            folds6 = re.findall(r'<details class="sec owner">.*?</summary>', render(blank + rs, 3, _T0, ""), re.S)
+            case("5.6 page: every fold has exactly ONE title and it is not blank, in all four states — a message of "
+                 "only whitespace says it has no text",
+                 ([len(re.findall(r'<span class="title">(.*?)</span>', f)) for f in folds6],
+                  [bool(re.search(r'<span class="title">\s*\S', f)) for f in folds6],
+                  sum("(no message text — owner)" in f for f in folds6)), ([1] * 6, [True] * 6, 2))
+            case("5.7 page: a section with no `sum` (a caller that titled nothing) renders with no mark",
+                 'class="untitled"' in render([_sec("fixture ask alpha", "fixture reply alpha")], 3, _T0, ""), False)
+            off_line = render(rs, 3, _T0, "", titles={"titled": 2, "new": 0, "failed": 0, "pending": 0, "note": "",
+                                                       "calls": 0, "stop": "", "on": False, "how": titles_how(out4)})
+            bar_on = page_response()[1].decode()      # the page is out4, whose switch file exists
+            titles_switch(out4).unlink()
+            bar_off = page_response()[1].decode()
+            titles_switch(out4).write_text("", encoding="utf-8")
+            how_other = titles_how(out4.parent / "elsewhere" / "page.html")
+            case("5.9 page (titling off): the header SAYS titling is off and names the file that turns it on, offers "
+                 "no Refresh titles, and the button's busy label promises no titles; the file named is the one "
+                 "beside THAT page",
+                 (f"titles: off — create the file {titles_switch(out4)} to turn titling on" in off_line,
+                  "Refresh titles" in off_line, f"'{BUSY_PLAIN}'" in bar_off, BUSY_TITLES in bar_off,
+                  BUSY_TITLES in bar_on, str(out4.parent / "elsewhere" / "titles.on") in how_other,
+                  str(titles_switch(out4)) in how_other), (True, False, True, False, True, True, False))
+            built10 = _T0 + dt.timedelta(hours=5, minutes=7)
+            rp10 = render(rs, 7, built10, "fixture marked</script>", ["fixture-bad.jsonl (PermissionError)"])
+            case("5.10 page: the head meta and the header carry the page's OWN days and build time, the vendored "
+                 "library is inlined with `</script` escaped, and a skipped file is named",
+                 ('<meta name="transcripts-days" content="7">' in rp10,
+                  f'<meta name="transcripts-built" content="{built10.isoformat(timespec="seconds")}">' in rp10,
+                  f"last 7 day(s) · built {built10.strftime('%m-%d %H:%M')} · 4 sections" in rp10,
+                  "fixture marked<\\/script>" in rp10, "fixture marked</script>" in rp10,
+                  "⚠ 1 unreadable file(s) SKIPPED: fixture-bad.jsonl (PermissionError)" in rp10),
+                 (True, True, True, True, False, True))
+            hostile_reply = json.dumps({
+                "title": "<img src=x onerror=window.__pwned=1> [t](javascript:alert(1))",
+                "gist": "<script>window.__pwned=1</script> **boldgist** ![leakgist](https://elsewhere.invalid/x)"})
+            hostile_bin, _ = fake_bin("hostile", "sys.stdin.read()\nprint(json.dumps({'type': 'result', "
+                                      "'subtype': 'success', 'is_error': False, 'result': " + repr(hostile_reply) + "}))\n")
+            out5 = switched(td / "t5" / OUT_REL)
+            r5h = run_pass(out5, 3, proj, binary=hostile_bin)
+            attempt(lambda: build(3, out=out5, projects=proj, report=r5h))
+            drv5 = _drive_page(out5)
+            d5 = drv5["direct"] if isinstance(drv5, dict) else drv5
+            case("5.8 page under jsdom: a HOSTILE title and gist run no script, add no on* attribute, no bad URL "
+                 "and no remote image, and the gist's markdown is shown as typed, not rendered",
+                 (d5 if not isinstance(d5, dict) else
+                  (d5["on"], d5["bad"], d5["mainScripts"], d5["pwned"], d5["remoteImg"], d5["gistAsTyped"])),
+                 ([], [], 0, None, [], True))
         finally:
             CONFIG.clear(); CONFIG.update(saved[0])
             STATE.clear(); STATE.update(saved[1])
@@ -1730,18 +2999,51 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=pathlib.Path)
     ap.add_argument("--projects", type=pathlib.Path)
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--title-rounds", type=int, default=0, help="passes of up to 60 model calls each "
+                    f"(0: none; cached titles are still shown). Needs the file {TITLES_SWITCH} beside the page")
+    ap.add_argument("--title-pass", action="store_true", help="internal: ONE title pass, as run_pass starts it")
+    ap.add_argument("--suite-bin", help=argparse.SUPPRESS)
+    ap.add_argument("--title-bin", default="claude", help=argparse.SUPPRESS)
+    for k, kind in (("calls", int), ("workers", int), ("deadline", float), ("timeout", float)):
+        ap.add_argument(f"--title-{k}", type=kind, help=argparse.SUPPRESS)
+    ap.add_argument("--title-token", help=argparse.SUPPRESS)
+    ap.add_argument("--title-end", type=float, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.self_test:
         sys.path.insert(0, str(SCRIPTS))
         return _self_test()
+    knobs = {k: getattr(a, f"title_{k}") for k in ("calls", "workers", "deadline", "timeout")
+             if getattr(a, f"title_{k}") is not None}
+    if a.title_pass:
+        if a.suite_bin:
+            CONFIG["suite_bin"] = a.suite_bin
+        try:
+            return pass_main(a.out or _out(), parse_days(a.days), a.projects or _projects(), binary=a.title_bin,
+                             token=a.title_token, end=a.title_end, **knobs)
+        except (CannotRun, ValueError) as exc:
+            print(f"CANNOT RUN — {exc}", file=sys.stderr)
+            return 2
     try:
         days = parse_days(a.days)
+        if not 0 <= a.title_rounds <= 50:
+            raise CannotRun(f"--title-rounds {a.title_rounds} is outside 0..50")
+        if a.title_rounds and not titles_on(a.out or _out()):
+            raise CannotRun(f"--title-rounds {a.title_rounds} asks for model calls, and titling is off — "
+                            f"{titles_how(a.out or _out())}")
+        if a.title_rounds and _sigchld_ignored():
+            signal.signal(signal.SIGCHLD, signal.SIG_DFL)   # the CLI owns its process; a server is refused instead
+        report = title_rounds(a.out or _out(), days, a.projects, a.title_rounds, **knobs) if a.title_rounds else None
+        if report and report.get("busy"):
+            raise CannotRun("a title pass is already running — one at a time")
         with LOCK:
-            info = build(days, out=a.out, projects=a.projects)
+            info = build(days, out=a.out, projects=a.projects, report=report)
     except (CannotRun, ValueError) as exc:
         print(f"CANNOT RUN — {exc}", file=sys.stderr)
         return 2
-    print(f"{info['out']}  {info['sections']} sections  built {info['built']}")
+    t = info["titles"]
+    print(f"{info['out']}  {info['sections']} sections  built {info['built']}"
+          f"  titles: {t['titled']} titled, {'unknown' if t['new'] is None else t['new']} new, {t['failed']} failed, "
+          f"{t['pending']} not yet titled")
     return 0
 
 
