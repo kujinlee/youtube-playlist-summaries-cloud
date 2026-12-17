@@ -48,8 +48,8 @@
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
       [
-        "    value = answers.values.get(n) or (f\"other: {other}\" if other else \"\")",
-        "    value = \"\""
+        "    value, item = shown(answers, \"status\", n), shown(answers, \"item\", n)",
+        "    value, item = \"\", shown(answers, \"item\", n)"
       ]
     ],
     "expect": "an answer line in the ask draws its card answered; an unanswered card stays open"
@@ -147,7 +147,7 @@
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
       [
-        "answered = sum(1 for e in entries if e[\"num\"] in answers.values)",
+        "answered = sum(1 for e in entries if e.get(\"applied\") or BS.complete(answers, e[\"num\"], e[\"needs_item\"]))",
         "answered = 0"
       ]
     ],
@@ -202,10 +202,87 @@
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
       [
-        "    other = answers.others.get(n, \"\")",
-        "    other = \"\""
+        "    return value[n] if n in value else (BS.OTHER + other[n] if n in other else \"\")",
+        "    return value[n] if n in value else \"\""
       ]
     ],
     "expect": "the word-map answer and an Other answer are drawn from the ask"
+  },
+  {
+    "name": "S2a r2: the card never says what an answer changed from",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    h = answers.changes.get((field, n))",
+        "    h = None"
+      ]
+    ],
+    "expect": "a later answer line wins on the card, which says what it changed from"
+  },
+  {
+    "name": "S2a r2: an Item Other is drawn on no card",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "else (answers.items, answers.item_others))",
+        "else (answers.items, {}))"
+      ]
+    ],
+    "expect": "an Item Other is drawn on the Item card, and the status on its own"
+  },
+  {
+    "name": "S2a r2: an applied card claims the answer is current whatever the row reads",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "text = APPLIED_TEXT[e[\"state\"]]",
+        "text = APPLIED_TEXT[\"current\"]"
+      ]
+    ],
+    "expect": "an applied row's card says what the row reads now: a later answer pending, or an edit made after"
+  },
+  {
+    "name": "S2a r2: a closed ask with rows left is not flagged on the page",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if left:\n        alarm.append",
+        "    if False:\n        alarm.append"
+      ]
+    ],
+    "expect": "a closed ask with rows left is flagged at the top with its follow-up command"
+  },
+  {
+    "name": "S2a r2: the page drops the lines it could not read",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if answers.problems:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "an unreadable or fenced answer line is listed on the page, not read"
+  },
+  {
+    "name": "S2a r2: a row a follow-up ask decided is refused",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "        if k not in record[\"pending\"] and record[\"decided\"].get(k) in later:",
+        "        if False:"
+      ]
+    ],
+    "expect": "a row a follow-up ask took over is drawn as answered or asked there, never as left"
+  },
+  {
+    "name": "S2a r2: a row a later ask lists carries no note",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "        e[\"later\"] = next(",
+        "        e[\"later\"] = None and next("
+      ]
+    ],
+    "expect": "a row a follow-up ask took over is drawn as answered or asked there, never as left"
   }
 ]

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 67 cases
+    python3 scripts/backlog_status.py --self-test  # 73 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
     python3 scripts/backlog_status.py --migrate [--write] [--base REF]
     python3 scripts/backlog_status.py --ask --write PATH          # an ask over exactly the pending rows
     python3 scripts/backlog_status.py --apply --ask PATH          # one ask's answers onto their own rows
+    python3 scripts/backlog_status.py --ask --followup PATH       # a new ask for the rows a closed ask left
 
 Plan: `docs/superpowers/plans/2026-12-13-backlog-status-facet.md`, Task 1 (slice S1) and Task 3 (slice S2).
 """
@@ -332,11 +333,16 @@ def ask_text(entries: list[dict], counts: dict, commit: str) -> str:
             "    - backlog #N: item <🔴|🟠|🟡|🟢|none>    (a row marked item required also needs this)",
             "    - backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>    (both halves on one line)",
             "    - backlog #N: other <your own words>    (none of the four: recorded, never applied)",
+            "    - backlog #N: item other <your own words>    (the Item's own Other: recorded, never applied)",
             "    - word map: <answer the listed rows|change the word map first>", "",
-            "A row may get its value and its item in different visits; one half answered twice must agree, or the "
-            "ask is refused. `--apply` writes only the rows whose answer is complete and reports the rest as "
-            "waiting. When every listed row is answered, or you say the rest stay as they are, append a line that "
-            "is exactly `## Answer`: that line closes this ask. Any other line under either heading is a note.", ""]
+            "A row may get its value and its item in different visits. To change an answer, append a new line: the "
+            "LATER line wins, the page says what it changed from, and `--apply` rewrites a row it already applied "
+            "unless that row was edited since. A line that cannot be read is reported by `--apply` and on the page, "
+            "never dropped: append a corrected one. `--apply` writes only the rows whose answer is complete and "
+            "reports the rest as waiting. When every listed row is answered, or you say the rest stay as they are, "
+            "append a line that is exactly `## Answer`: that line closes this ask. A row it leaves unanswered is "
+            "reported loudly, and `--ask --followup <this ask>` asks it again in a new ask. Any other line under "
+            "either heading is a note.", ""]
     return "\n".join(out)
 
 
@@ -363,10 +369,13 @@ NO_RECORD = "no migration record — the migration has not run"
 FIRST_RECORD = "first record — the shrink rule does not apply"
 APPENDED_ONLY = "the record's asks were reordered or rewritten: an ask is only ever appended"
 NO_BASE = object()                    # `pending_errors`: no base compared (the every-run clauses only)
-# One answer line, four shapes (S2a r1 fold): `<value>`, `<value>; item <glyph>`, `item <glyph>` (the Item's half
-# alone, in a later visit), and `other <words>` (the composer's ✎ Other…, recorded and never applied).
-_ANSWER = re.compile(r"^- backlog #(\d+): (?:item (?P<only>\S+)|other (?P<other>\S.*?)|(?P<value>\S+)"
-                     r"(?:; item (?P<item>\S+))?)\s*$")
+# One answer line, five shapes (S2a r1 + r2 folds): `<value>`, `<value>; item <glyph>`, `item <glyph>` (the Item's
+# half alone, in a later visit), `other <words>` (the status card's ✎ Other…) and `item other <words>` (the Item
+# card's); an Other is recorded and never applied.
+_ANSWER = re.compile(r"^- backlog #(\d+): (?:item other (?P<iother>\S.*?)|item (?P<only>\S+)|other (?P<other>\S.*?)"
+                     r"|(?P<value>\S+)(?:; item (?P<item>\S+))?)\s*$")
+# A line that LOOKS like an answer: inside a fence it is not read, and is reported (never dropped in silence).
+_ANSWER_LIKE = re.compile(r"^\s*- (?:backlog\b|word map\b)")
 _ANSWERED = re.compile(r"^- backlog #(\d+):")
 _WORD_MAP_ANSWER = re.compile(r"^- word map: (?P<v>\S.*?)\s*$")
 # The heading answers collect under over several visits. It is NOT the ask store's closing line, so an ask holding
@@ -465,11 +474,11 @@ def classify_rows(text: str) -> list[Row]:
     return rows
 
 
-def _answer_lines(ask_text: str) -> list[tuple[int, str]]:
-    """PURE. `(index, line)` for every line that can carry an answer: after the FIRST heading that is either
-    `PROGRESS` (answers so far; the ask stays open) or the ask store's own closing line — `check-ask-store`'s
-    `answer_line`, CALLED, never re-implemented (R1-CL-m1: a second reader of one boundary drifts) — and outside
-    every fence (`check-ask-store.fenced_lines`). Empty when the ask has neither heading."""
+def _answer_span(ask_text: str) -> tuple[int, list[str], set[int]]:
+    """PURE. `(start, lines, fenced)`: answers are read from line `start` on — just after the FIRST heading that is
+    either `PROGRESS` (answers so far; the ask stays open) or the ask store's own closing line — `check-ask-store`'s
+    `answer_line`, CALLED, never re-implemented (R1-CL-m1: a second reader of one boundary drifts) — and never from
+    a line in `fenced` (`check-ask-store.fenced_lines`). `start` is `len(lines)` when the ask has neither heading."""
     CS = _load("check-ask-store")
     lines = ask_text.split("\n")
     fenced = CS.fenced_lines(ask_text)
@@ -477,6 +486,12 @@ def _answer_lines(ask_text: str) -> list[tuple[int, str]]:
     close = CS.answer_line(ask_text)
     heads += [close] if close is not None else []
     start = min(heads) + 1 if heads else len(lines)
+    return start, lines, fenced
+
+
+def _answer_lines(ask_text: str) -> list[tuple[int, str]]:
+    """PURE. `(index, line)` for every line that can carry an answer (`_answer_span`), outside every fence."""
+    start, lines, fenced = _answer_span(ask_text)
     return [(i, lines[i]) for i in range(start, len(lines)) if i not in fenced]
 
 
@@ -486,11 +501,18 @@ def answered_rows(ask_text: str) -> set[int]:
     return {int(m.group(1)) for m in (_ANSWERED.match(l) for _i, l in _answer_lines(ask_text)) if m}
 
 
+OTHER = "other: "                                     # how an ✎ Other… answer is SHOWN: `other: <the owner's words>`
+
+
 class Answers(NamedTuple):
     values: dict
     items: dict
-    others: dict = {}                                 # {num: the owner's own words} — ✎ Other…; never applied
+    others: dict = {}                                 # {num: the owner's own words} — the STATUS card's ✎ Other…
     word_map: str | None = None                       # the answer to the ask's decision, `- word map: …`
+    item_others: dict = {}                            # {num: words} — the ITEM card's ✎ Other… (R2-CX-M1)
+    changes: dict = {}                                # {(field, key): [(line, shown), …]} a field answered 2+ ways
+    problems: tuple = ()                              # lines under the heading NOT read, one sentence each
+    closed: bool = False                              # the ask carries the ask store's closing line
 
     def __getitem__(self, num):                       # noqa: D105 - `answers[num]` is the decision for one row
         if isinstance(num, int) and not isinstance(num, bool) and num in self.values:
@@ -499,43 +521,78 @@ class Answers(NamedTuple):
 
 
 def read_answers(ask_text: str) -> Answers:
-    """PURE. The answer lines (`_answer_lines`: under `## Answers so far` or `## Answer`, whichever is first); of
-    those, only lines beginning `- backlog` or `- word map` — any other line is a note. A row's answer may arrive in
-    PARTS over several visits (its value on one line, its Item on a later one) and is MERGED per field; a field
-    answered twice with the SAME value is one answer. Raises `ValueError`, naming the line, on a malformed
-    `- backlog` line, a value outside `STATUSES`, an item outside the four glyphs and `none`, and ONE field answered
-    twice with different values (both lines named)."""
-    fields: dict[str, dict] = {"value": {}, "item": {}, "other": {}, "word map": {}}
-    where: dict[tuple[str, object], int] = {}
+    """PURE, and NEVER RAISES on what the owner wrote (S2a r2 fold, R2-CX-H1): the ask only grows, so a refusal over
+    a line could never be cleared by appending, and would block the ask for good. The answer lines are those
+    `_answer_lines` reads; of those, only lines beginning `- backlog` or `- word map` — any other line is a note.
 
-    def put(field: str, key, v: str, i: int) -> None:
-        got = fields[field]
-        if key in got and got[key] != v:
-            name = "the word map" if field == "word map" else f"backlog #{key}'s {field}"
-            raise ValueError(f"{name} is answered twice, differently: line {where[(field, key)]} and line {i + 1}")
-        if key not in got:
-            got[key], where[(field, key)] = v, i + 1
+    Each row has TWO fields, its status and its Item, each answered by a value or by `other <words>` (✎ Other…; the
+    Item's is `item other <words>`), plus the ask's one `word map` field. The LATER line wins, per field: a changed
+    mind is a new line, and `changes` keeps every distinct answer a field was given, in order, so the page can say
+    what it changed from. A malformed `- backlog` line, a value outside `STATUSES`, an item outside the four glyphs
+    and `none`, and an answer-shaped line inside a fence are NOT read: each is one sentence in `problems`, which
+    `apply` reports and the page draws — never dropped in silence."""
+    start, lines, fenced = _answer_span(ask_text)
+    latest: dict[tuple[str, object], str] = {}
+    history: dict[tuple[str, object], list] = {}
+    problems: list[str] = []
+    fix = "it is not read; append a corrected line"
 
-    for i, line in _answer_lines(ask_text):
+    def put(field: str, key, shown: str, i: int) -> None:
+        latest[(field, key)] = shown
+        h = history.setdefault((field, key), [])
+        if not h or h[-1][1] != shown:
+            h.append((i + 1, shown))
+
+    for i in range(start, len(lines)):
+        line = lines[i]
+        if i in fenced:
+            if _ANSWER_LIKE.match(line):
+                problems.append(f"line {i + 1} is inside a fence, so it is not read as an answer; append it "
+                                f"outside the fence: {line!r}")
+            continue
         w = _WORD_MAP_ANSWER.match(line)
         if w:
             put("word map", 0, w.group("v"), i)
             continue
         if not line.startswith("- backlog"):
+            if _ANSWER_LIKE.match(line):
+                problems.append(f"line {i + 1} looks like an answer but does not start `- backlog` or `- word map` "
+                                f"at the line's start; {fix}: {line!r}")
             continue
         m = _ANSWER.match(line)
         if not m:
-            raise ValueError(f"line {i + 1} is not `- backlog #N: <value>[; item <glyph>]`, `- backlog #N: item "
-                             f"<glyph>` or `- backlog #N: other <words>`: {line!r}")
+            problems.append(f"line {i + 1} is not `- backlog #N: <value>[; item <glyph>]`, `- backlog #N: item "
+                            f"<glyph>`, `- backlog #N: other <words>` or `- backlog #N: item other <words>`; {fix}: "
+                            f"{line!r}")
+            continue
         num, value, item = int(m.group(1)), m.group("value"), m.group("item") or m.group("only")
         if value is not None and value not in STATUSES:
-            raise ValueError(f"line {i + 1}: `{value}` is not one of {', '.join(STATUSES)}: {line!r}")
+            problems.append(f"line {i + 1}: `{value}` is not one of {', '.join(STATUSES)}; {fix}: {line!r}")
+            continue
         if item is not None and item not in ITEM_ANSWERS:
-            raise ValueError(f"line {i + 1}: item `{item}` is not one of {' '.join(SEVERITY_GLYPHS)} none: {line!r}")
-        for field, v in (("value", value), ("item", item), ("other", m.group("other"))):
-            if v is not None:
-                put(field, num, v, i)
-    return Answers(fields["value"], fields["item"], fields["other"], fields["word map"].get(0))
+            problems.append(f"line {i + 1}: item `{item}` is not one of {' '.join(SEVERITY_GLYPHS)} none; {fix}: "
+                            f"{line!r}")
+            continue
+        status = value if value is not None else (OTHER + m.group("other") if m.group("other") else None)
+        item = item if item is not None else (OTHER + m.group("iother") if m.group("iother") else None)
+        for field, shown in (("status", status), ("item", item)):
+            if shown is not None:
+                put(field, num, shown, i)
+
+    def pick(field: str, other: bool) -> dict:
+        return {k: (v[len(OTHER):] if other else v) for (f, k), v in latest.items()
+                if f == field and v.startswith(OTHER) == other}
+
+    return Answers(pick("status", False), pick("item", False), pick("status", True),
+                   latest.get(("word map", 0)), pick("item", True),
+                   {k: h for k, h in history.items() if len(h) > 1}, tuple(problems),
+                   _load("check-ask-store").answer_line(ask_text) is not None)
+
+
+def complete(answers: Answers, num: int, needs_item: bool) -> bool:
+    """PURE. Does row `num` carry an answer `apply` can write: one of the four values, and a severity (or `none`)
+    when its Item needs one? An ✎ Other… on either card is recorded, never complete."""
+    return num in answers.values and (num in answers.items or not needs_item)
 
 
 def _cells(line: str) -> list[tuple[int, int]]:
@@ -703,13 +760,134 @@ def register_ask(record: dict, path, pins: dict) -> dict:
     return rec
 
 
+def _now(line: str) -> tuple[str, str]:
+    """PURE. `(status token, item lead)` a row's line reads now: its Status cell's first token, and the severity
+    glyph its Item cell leads with (`none` when it leads with no glyph)."""
+    cells = _cells(line)
+    if len(cells) < 3:
+        raise ValueError(f"not a table row: {line[:70]!r}")
+    item = line[cells[1][0]:cells[1][1]].lstrip()
+    return _status_token(line[cells[-1][0]:cells[-1][1]]), next((g for g in SEVERITY_GLYPHS if item.startswith(g)),
+                                                                "none")
+
+
+def applied_state(line: str, answers: Answers, num: int) -> tuple[str, str, str]:
+    """PURE. For a row THIS ask already applied: `(state, now, now_item)`, read from the row's CURRENT line, never
+    from the answer (R2-CX-M3). `state` is
+      `current` — the row reads this ask's latest answer;
+      `other`   — the latest answer is an ✎ Other…, which is never applied: the row keeps what it reads;
+      `changed` — the owner answered again on a later line and the row still reads one of THIS ask's earlier
+                  answers: `apply` writes the latest (R2-CX-H1);
+      `edited`  — the row reads something this ask never answered: it was edited after the apply, and `apply`
+                  does not write over that edit."""
+    now, now_item = _now(line)
+    has_item = num in answers.items or num in answers.item_others
+    if num not in answers.values or num in answers.item_others:
+        return "other", now, now_item
+    want_item = answers.items.get(num)
+    if now == answers.values[num] and (not has_item or now_item == want_item):
+        return "current", now, now_item
+    seen = {v for _l, v in answers.changes.get(("status", num), [])} | {answers.values[num]}
+    seen_items = {v for _l, v in answers.changes.get(("item", num), [])} | {want_item}
+    if now in seen and (not has_item or now_item in seen_items):
+        return "changed", now, now_item
+    return "edited", now, now_item
+
+
+def reanswer_line(line: str, value: str, item: str | None) -> str:
+    """PURE. A line THIS ask already applied, re-answered: its Status cell's first token becomes `value`, and with
+    an `item` its Item cell's leading severity glyph (if any) is replaced by `item` (`none`: no glyph). Every
+    other byte is kept."""
+    cells = _cells(line)
+    (i0, i1), (s0, s1) = cells[1], cells[-1]
+    status = line[s0:s1]
+    body = status.lstrip()
+    first = (body.split() or [""])[0]
+    status = status[:len(status) - len(body)] + value + body[len(first):]
+    cell = line[i0:i1]
+    if item is not None:
+        rest = cell.lstrip()
+        lead = cell[:len(cell) - len(rest)]
+        glyph = next((g for g in SEVERITY_GLYPHS if rest.startswith(g)), None)
+        if glyph:
+            rest = rest[len(glyph):].lstrip()
+        cell = lead + ("" if item == "none" else f"{item} ") + rest
+    return line[:i0] + cell + line[i1:s0] + status + line[s1:]
+
+
+def closed_early(record: dict, ask_path: str, ask_text: str, needs_item) -> list[int]:
+    """PURE given `needs_item(num) -> bool`. The rows a CLOSED ask leaves unanswered (R2-CX-M2): listed by it,
+    still pending, asked by no later ask, and with no answer `apply` could write. The ask store's closing rule is
+    its own and is not changed; an ask closed with rows left is recovered by APPENDING a new ask, the follow-up
+    (`--ask --followup`). Empty while the ask is open."""
+    answers = read_answers(ask_text)
+    if not answers.closed:
+        return []
+    order = list(record["asks"])
+    later = order[order.index(ask_path) + 1:]
+    return sorted(int(k) for k in record["asks"][ask_path]
+                  if k in record["pending"] and not any(k in record["asks"][p] for p in later)
+                  and not complete(answers, int(k), needs_item(int(k))))
+
+
+def closed_early_line(ask_path: str, left: list[int]) -> str:
+    """PURE. The one loud sentence `apply` and the page both print for a closed ask with rows left."""
+    return (f"⛔ CLOSED EARLY — `{ask_path}` carries `## Answer` with {len(left)} listed row(s) unanswered "
+            f"(backlog #{', backlog #'.join(map(str, left))}). They are still pending and no longer reach NEEDS "
+            f"YOU. Recover them with a follow-up ask: python3 scripts/backlog_status.py --ask --followup {ask_path}")
+
+
+def followup_path(taken, ask_path: str, today: str) -> str:
+    """PURE. A NEW ask's path for the follow-up of `ask_path`: `docs/asks/<today>-<slug>-followup[-N].md`, the
+    first whose file name is not in `taken` (names already in `docs/asks/` or registered)."""
+    m = re.fullmatch(r"docs/asks/[0-9]{4}-[0-9]{2}-[0-9]{2}-([a-z0-9-]+?)(?:-followup(?:-[0-9]+)?)?\.md", ask_path)
+    if not m:
+        raise ValueError(f"`{ask_path}` is not docs/asks/<YYYY-MM-DD>-<slug>.md")
+    n = 1
+    while True:
+        name = f"{today}-{m.group(1)}-followup{'' if n == 1 else f'-{n}'}.md"
+        if name not in taken:
+            return f"docs/asks/{name}"
+        n += 1
+
+
+def followup_errors(entries: list[dict], record: dict, read_ask) -> list[str]:
+    """PURE given `read_ask(path) -> text | None`. Why a NEW ask over `entries` (the pending rows) would ask a row
+    twice: the newest ask listing it is still OPEN (answer it there, or close it), or that ask already holds a
+    complete answer not yet applied (run `--apply` on it first). Both are cleared by an append or an apply, never
+    blocked for good. Empty for the first ask."""
+    out: list[str] = []
+    order = list(record["asks"])
+    texts: dict[str, str | None] = {}
+    for e in entries:
+        key = str(e["num"])
+        newest = next((p for p in reversed(order) if key in record["asks"][p]), None)
+        if newest is None:
+            continue
+        if newest not in texts:
+            texts[newest] = read_ask(newest)
+        body = texts[newest]
+        if body is None:
+            out.append(f"backlog #{key} is listed by `{newest}`, which cannot be read")
+            continue
+        answers = read_answers(body)
+        if not answers.closed:
+            out.append(f"backlog #{key} is listed by `{newest}`, which is still open: answer it there, or append "
+                       "`## Answer` to close it first")
+        elif complete(answers, e["num"], e["needs_item"]):
+            out.append(f"backlog #{key} is answered in `{newest}` and not applied: run --apply --ask {newest} first")
+    return out
+
+
 def apply(text: str, record: dict, ask_path, ask_text: str):
     """PURE. `(text, record, report)`: the answers of one REGISTERED ask written onto their own pending rows. A
     deleted pending row leaves `pending` and is reported `deleted`; an answer line is skipped (and reported) when
-    its row is not pending, not in this ask, listed by a newer ask, or changed since the ask; reported `applied
-    earlier` when THIS ask already decided it, and `waiting` while its answer is partial (a value with no item a
-    row needs, an item alone, or only an `other`); else its row is rewritten with `migrate_line(..., answered=True)`
-    and moves to `decided`."""
+    its row is not pending, not in this ask, listed by a newer ask, or changed since the ask; `waiting` while its
+    answer is partial (a value with no item a row needs, an item alone, or an ✎ Other…); else its row is rewritten
+    with `migrate_line(..., answered=True)` and moves to `decided`. A row THIS ask already decided is judged by
+    `applied_state` on its current line: re-answered when the owner changed their answer on a later line and the
+    row still reads this ask's earlier answer (R2-CX-H1), else reported. Every line `read_answers` could not read
+    is reported first, and a closed ask with rows left is reported LOUDLY last (`closed_early_line`)."""
     path = norm_ask_path(ask_path)
     if path not in record["asks"]:
         raise ValueError(f"`{path}` is not a registered ask — an ask is registered by `--ask --write`, which "
@@ -718,7 +896,7 @@ def apply(text: str, record: dict, ask_path, ask_text: str):
     rec = copy.deepcopy(record)
     lines = text.split("\n")
     at = _row_index(lines)
-    report: list[str] = []
+    report: list[str] = [f"⚠ NOT READ — {p}" for p in answers.problems]
     for key in list(rec["pending"]):
         if int(key) not in at:
             del rec["pending"][key]
@@ -727,10 +905,27 @@ def apply(text: str, record: dict, ask_path, ask_text: str):
     later = order[order.index(path) + 1:]
     rows = None
     needs_owner = _load("goal-tree").legacy_needs_owner
-    for num in sorted(set(answers.values) | set(answers.items) | set(answers.others)):
+    for num in sorted(set(answers.values) | set(answers.items) | set(answers.others) | set(answers.item_others)):
         key = str(num)
         if rec["decided"].get(key) == path and key not in rec["pending"]:
-            report.append(f"backlog #{num}: applied earlier")         # a later visit's apply re-reads its line
+            if num not in at:
+                report.append(f"backlog #{num}: applied earlier; the row is no longer in the file")
+                continue
+            state, now, now_item = applied_state(lines[at[num]], answers, num)
+            if state == "changed":
+                lines[at[num]] = reanswer_line(lines[at[num]], answers.values[num], answers.items.get(num))
+                had = num in answers.items
+                report.append(f"backlog #{num}: changed from {now}{f'; item {now_item}' if had else ''} to "
+                              f"{answers.values[num]}{f'; item {answers.items[num]}' if had else ''} "
+                              "(a later answer line)")
+            elif state == "edited":
+                report.append(f"backlog #{num}: applied earlier; the row now reads {now}, an edit made after the "
+                              f"apply, so the later answer {answers.values[num]} is not written over it")
+            elif state == "other":
+                report.append(f"backlog #{num}: applied earlier and reads {now}; the latest answer is an Other, "
+                              "which is never applied")
+            else:
+                report.append(f"backlog #{num}: applied earlier")         # a later visit's apply re-reads its line
             continue
         if key not in rec["pending"]:
             why = "not pending"
@@ -748,21 +943,32 @@ def apply(text: str, record: dict, ask_path, ask_text: str):
         if rows is None:
             rows = {r["num"]: r for r in classify_rows(text)}
         needs_item = ITEM_REASON in reasons(rows[num], needs_owner)
-        if num in answers.items and not needs_item:
-            raise ValueError(f"backlog #{num}: an `item` part is required exactly when its reasons include "
-                             f"{ITEM_REASON}")
-        # A PARTIAL answer is not an error (S2a r1 fold, R1-CX-H1): it waits for its other half in a later visit.
-        missing = [f for f, have in (("value", num in answers.values),
-                                     ("item", num in answers.items or not needs_item)) if not have]
-        if missing:
-            other = answers.others.get(num)
+        if not complete(answers, num, needs_item):
+            # A PARTIAL answer is not an error (S2a r1 fold, R1-CX-H1): it waits for its other half in a later visit.
+            missing = [f for f, have in (("value", num in answers.values),
+                                         ("item", num in answers.items or not needs_item)) if not have]
+            other = [f"{c} other: {answers_[num]}" for c, answers_ in (("answered", answers.others),
+                                                                      ("item", answers.item_others))
+                     if num in answers_]
             report.append(f"backlog #{num}: waiting, no {' and no '.join(missing)} yet"
-                          + (f" (answered other: {other})" if other else ""))
+                          + (f" ({'; '.join(other)})" if other else ""))
             continue
+        # An item on a row that needs none is NOT a refusal (an append could never remove it): it is reported, and
+        # `migrate_line` uses it only where the Item cell leads with ✅ (the same call `pending_errors` checks).
+        if num in answers.items and not needs_item:
+            report.append(f"⚠ backlog #{num}: `item {answers.items[num]}` was given where no Item severity is "
+                          "needed; it changes the Item cell only if that cell leads with ✅")
         lines[at[num]] = migrate_line(lines[at[num]], answers[num], answered=True)
         del rec["pending"][key]
         rec["decided"][key] = path
         report.append(f"backlog #{num}: {answers.values[num]}")
+    if answers.closed:
+        if rows is None:
+            rows = {r["num"]: r for r in classify_rows(text)}
+        left = closed_early(rec, path, ask_text,
+                            lambda n: n in rows and ITEM_REASON in reasons(rows[n], needs_owner))
+        if left:
+            report.append(closed_early_line(path, left))
     return "\n".join(lines), rec, report
 
 
@@ -1018,6 +1224,10 @@ def ask_main(path: str) -> int:
         return 2
     GT = _load("goal-tree")
     entries, pins = ask_entries(text, record, GT.legacy_needs_owner)
+    twice = followup_errors(entries, record, _read_ask_file)
+    if twice:
+        print("REFUSED — a new ask would ask a row twice; nothing was written:\n  " + "\n  ".join(twice))
+        return 2
     rec = register_ask(record, path, pins)
     sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
                          check=True).stdout.strip()
@@ -1025,6 +1235,30 @@ def ask_main(path: str) -> int:
     _save_record(rec)
     print(f"{len(entries)} row(s) asked in {norm_ask_path(path)}")
     return 0
+
+
+def followup_main(path: str, today: str | None = None) -> int:
+    """`--ask --followup PATH`: the recovery of an ask CLOSED with rows left (R2-CX-M2) — a NEW ask, under a name
+    not taken (`followup_path`), over the rows still pending; `ask_main` writes it, refusing a row asked twice."""
+    import datetime
+    p = norm_ask_path(path)
+    record = _head_record()
+    if record is None:
+        print(NO_RECORD)
+        return 2
+    if p not in record["asks"]:
+        print(f"REFUSED — `{p}` is not a registered ask")
+        return 2
+    text = _backlog().read_text(encoding="utf-8")
+    rows = {r["num"]: r for r in classify_rows(text)}
+    needs_owner = _load("goal-tree").legacy_needs_owner
+    left = closed_early(record, p, (ROOT / p).read_text(encoding="utf-8"),
+                        lambda n: n in rows and ITEM_REASON in reasons(rows[n], needs_owner))
+    if not left:
+        print(f"REFUSED — `{p}` is open, or closed with no row left unanswered: there is nothing to follow up")
+        return 2
+    taken = {f.name for f in (ROOT / "docs/asks").iterdir()} | {posixpath.basename(k) for k in record["asks"]}
+    return ask_main(followup_path(taken, p, today or datetime.date.today().isoformat()))
 
 
 def apply_main(path: str) -> int:
@@ -1119,6 +1353,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ask", nargs="?", const=True, default=None,
                     help="with --write PATH: write an ask over the pending rows; with --apply: the ask's path")
     ap.add_argument("--apply", action="store_true", help="--apply --ask PATH: one ask's answers onto their rows")
+    ap.add_argument("--followup", default=None,
+                    help="--ask --followup PATH: a new ask over the rows a CLOSED ask left unanswered")
     ap.add_argument("--base", default=None, help="the base ref (a PR's merge base)")
     ap.add_argument("--probe-identity", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -1150,6 +1386,8 @@ def _command(a, ap) -> int:
         return apply_main(a.ask)
     if a.ask is True and isinstance(a.write, str):
         return ask_main(a.write)
+    if a.ask is True and isinstance(a.followup, str):
+        return followup_main(a.followup)
     ap.print_help()
     return 2
 
@@ -1196,17 +1434,22 @@ def _self_test_cases_s2(case) -> None:
     case("only lines after the answer heading are answers",
          lambda: read_answers(ask("- backlog #6: parked", above=("- backlog #5: done",))).values, {6: "parked"})
 
-    # 3.2
+    # 3.2 (S2a r2 fold, R2-CX-H1): nothing the owner writes RAISES — an append can never remove a line, so a refusal
+    # would block the ask for good. A repeat: the LATER line wins. A bad line: reported in `problems`, not read.
     def _refusals():
-        twice = err(lambda: read_answers("# a\n## Answer\n- backlog #7: open\n- backlog #7: done\n"))
-        out = [("line 3" in twice and "line 4" in twice, twice.startswith("ValueError"))]
-        for bad in ("- backlog #8: closed", "- backlog #9: done; item 🟣", "- backlog #10 done"):
-            e = err(lambda: read_answers(ask(bad)))
-            out.append(e.startswith("ValueError") and bad in e)
+        twice = read_answers("# a\n## Answer\n- backlog #7: open\n- backlog #7: open\n- backlog #7: done\n")
+        out = [(twice.values, twice.changes, twice.problems)]
+        for bad in ("- backlog #8: closed", "- backlog #9: done; item 🟣", "- backlog #10 done",
+                    "  - backlog #11: done"):
+            got = read_answers(ask(bad))
+            out.append((got.values, got.items, len(got.problems), bad in got.problems[0],
+                        "append a corrected line" in got.problems[0]))
         return out
 
-    case("a repeated answer, an unknown value, or a malformed backlog line refuses", _refusals,
-         [(True, True), True, True, True])
+    case("a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised",
+         _refusals, [({7: "done"}, {("status", 7): [(3, "open"), (5, "done")]}, ()),
+                     ({}, {}, 1, True, True), ({}, {}, 1, True, True), ({}, {}, 1, True, True),
+                     ({}, {}, 1, True, True)])
 
     # 3.2b (S2a r1 fold, R1-CX-H1 / R1-CL-M2): answers APPENDED over three visits under the progress heading.
     def _parts():
@@ -1219,16 +1462,17 @@ def _self_test_cases_s2(case) -> None:
         t1, r1, rep1 = apply(tx(stacked), r, A, v1)
         t2, r2, rep2 = apply(t1, r1, A, v2)
         t3, _r3, rep3 = apply(t2, r2, A, v3)
-        clash = err(lambda: read_answers(v2 + "- backlog #11: item 🟠\n"))
+        clash = read_answers(v2 + "- backlog #11: item 🟠\n")                 # the later line wins (R2-CX-H1)
         more = read_answers(v1 + "- backlog #12: other ask me again later\n- word map: change the word map first\n"
                             "- word map: change the word map first\n")
         return (rep1, r1["decided"], rep2, r2["decided"], rep3, t3 == t2,
-                (clash.startswith("ValueError"), "item" in clash, "line 7" in clash, "line 8" in clash),
+                (clash.items, clash.changes, clash.problems),
                 more.others, more.word_map, sorted(more.values))
 
     case("a row's answer may arrive in parts over several visits, merged per field", _parts,
          (["backlog #11: waiting, no item yet"], {}, ["backlog #11: done"], {"11": A},
-          ["backlog #11: applied earlier"], True, (True, True, True, True), {12: "ask me again later"},
+          ["backlog #11: applied earlier"], True, ({11: "🟠"}, {("item", 11): [(7, "🟡"), (8, "🟠")]}, ()),
+          {12: "ask me again later"},
           "change the word map first", [11]))
 
     # 3.2c (R1-CL-m1): ONE closing rule — the ask store's `answer_line`, read through it, never a second copy.
@@ -1243,6 +1487,107 @@ def _self_test_cases_s2(case) -> None:
 
     case("answers are read where the ask store closes the ask, and a progress heading leaves it open", _one_boundary,
          ((True, {6: "open"}, {6}), (False, {}), (False, {8: "done"}, {8})))
+
+    # 3.2d (S2a r2 fold, R2-CX-H1 + R2-CX-M3): a changed answer on a later line is re-applied to a row this ask
+    # already applied, unless the row was edited after the apply; an Other as the latest answer is never applied.
+    def _later_wins():
+        plain, stacked = ln(14, "🟡 **T**", "BUILT d"), ln(11, "✅ **T**", "BUILT")
+        p = {"14": pin(plain), "11": pin(stacked)}
+        v1 = f"# q\n\n{PROGRESS}\n- backlog #14: done\n- backlog #11: done; item 🟡\n"
+        t1, r1, _rep = apply(tx(plain, stacked), rec(p, {A: dict(p)}), A, v1)
+        v2 = v1 + "- backlog #14: open\n- backlog #11: item 🟠\n"
+        t2, r2, rep2 = apply(t1, r1, A, v2)
+        rows2 = row_lines(t2)
+        t3 = t2.replace(rows2[14], rows2[14].replace("| open BUILT d |", "| parked BUILT d |"))
+        t4, _r4, rep4 = apply(t3, r2, A, v2 + "- backlog #14: done\n")
+        _t5, _r5, rep5 = apply(t2, r2, A, v2 + "- backlog #14: other ask me later\n")
+        return (rep2, status_of(rows2[14]), status_of(rows2[11]), item_of(rows2[11]), rep4, t4 == t3, rep5)
+
+    case("a later answer line re-applies a row this ask applied, never over a later edit", _later_wins,
+         (["backlog #11: changed from done; item 🟡 to done; item 🟠 (a later answer line)",
+           "backlog #14: changed from done to open (a later answer line)"], "open BUILT d", "done BUILT", "🟠 **T**",
+          ["backlog #11: applied earlier", "backlog #14: applied earlier; the row now reads parked, an edit made "
+           "after the apply, so the later answer done is not written over it"], True,
+          ["backlog #11: applied earlier", "backlog #14: applied earlier and reads open; the latest answer is an "
+           "Other, which is never applied"]))
+
+    # 3.2e (R2 fold, LOOSENING-CHECK 7936cb2e2728): an answer-shaped line inside a fence is not read — and is
+    # REPORTED, by `read_answers` and first in `apply`'s report, never dropped in silence.
+    def _fenced():
+        body = f"# q\n\n{PROGRESS}\n```\n- backlog #6: open\n- word map: x\n```\n- backlog #7: done\n"
+        got = read_answers(body)
+        plain = ln(7, "🟡 **T**", "BUILT e")
+        p = {"7": pin(plain)}
+        _t, _r, rep = apply(tx(plain), rec(p, {A: dict(p)}), A, body)
+        return (got.values, got.word_map, [("line 5" in x or "line 6" in x, "inside a fence" in x)
+                                           for x in got.problems], rep[0].startswith("⚠ NOT READ — line 5"), rep[-1])
+
+    case("an answer-shaped line inside a fence is reported, not read", _fenced,
+         ({7: "done"}, None, [(True, True), (True, True)], True, "backlog #7: done"))
+
+    # 3.2f (R2-CX-M1): the Item card's Other is its own field, `item other <words>`; the status field's value and
+    # Other are one field (the later line wins between them).
+    def _item_other():
+        body = (f"# q\n\n{PROGRESS}\n- backlog #3: done\n- backlog #3: item other ask the filer\n"
+                "- backlog #4: other later\n- backlog #4: open\n")
+        got = read_answers(body)
+        both = read_answers(f"# q\n\n{PROGRESS}\n- backlog #3: done; item 🟡\n")
+        return (got.values, got.items, got.item_others, got.others, complete(got, 3, True), complete(got, 4, False),
+                complete(both, 3, True))
+
+    case("an Item card's Other is recorded against the Item, apart from the status", _item_other,
+         ({3: "done", 4: "open"}, {}, {3: "ask the filer"}, {}, False, True, True))
+
+    # 3.2g (R2-CX-M2): an ask CLOSED with rows left is reported loudly; a later ask listing a row recovers it.
+    def _closed():
+        r21, r22 = ln(21, "🟡 **T**", "BUILT f"), ln(22, "🟡 **T**", "BUILT g")
+        p = {"21": pin(r21), "22": pin(r22)}
+        r = rec(p, {A: dict(p)})
+        opened = f"# q\n\n{PROGRESS}\n- backlog #21: done\n"
+        closed = opened + "## Answer\n"
+        _t, after, rep = apply(tx(r21, r22), r, A, closed)
+        no = lambda n: False  # noqa: E731
+        return (closed_early(r, A, opened, no), closed_early(r, A, closed, no), closed_early(after, A, closed, no),
+                rep[-1].startswith("⛔ CLOSED EARLY") and "--ask --followup docs/asks/a.md" in rep[-1],
+                closed_early(rec(p, {A: dict(p), B: {"22": p["22"]}}), A, closed, no),
+                closed_early(rec(p, {A: dict(p), B: {"22": p["22"]}}), B, closed, no),
+                closed_early(r, A, closed, lambda n: True))
+
+    case("a closed ask with rows left is reported, and a later ask listing them recovers it", _closed,
+         ([], [22], [22], True, [], [22], [21, 22]))
+
+    # 3.2h (R2-CX-M2): the follow-up ask's name is never taken, and a row is never asked twice.
+    def _followup():
+        src = "docs/asks/2026-01-02-backlog-status-facet.md"
+        names = (followup_path(set(), src, "2026-01-05"),
+                 followup_path({"2026-01-05-backlog-status-facet-followup.md"}, src, "2026-01-05"),
+                 followup_path(set(), "docs/asks/2026-01-05-backlog-status-facet-followup.md", "2026-01-09"))
+        p = {"21": pin(ln(21, "🟡 **T**", "BUILT f")), "22": pin(ln(22, "🟡 **T**", "BUILT g"))}
+        r = rec(p, {A: dict(p)})
+        entries = [{"num": 21, "needs_item": False}, {"num": 22, "needs_item": False}]
+        texts = {A: f"# q\n\n{PROGRESS}\n- backlog #21: done\n"}
+        still_open = followup_errors(entries, r, texts.get)
+        texts[A] += "## Answer\n"
+        unapplied = followup_errors(entries, r, texts.get)
+        after = {**r, "pending": {"22": p["22"]}, "decided": {"21": A}}
+        return (names, ["still open" in x for x in still_open], unapplied,
+                followup_errors([entries[1]], after, texts.get), followup_errors(entries, rec(p), texts.get),
+                followup_errors(entries[:1], r, lambda _p: None))
+
+    case("a follow-up ask takes a free name and never asks a row twice", _followup,
+         (("docs/asks/2026-01-05-backlog-status-facet-followup.md",
+           "docs/asks/2026-01-05-backlog-status-facet-followup-2.md",
+           "docs/asks/2026-01-09-backlog-status-facet-followup.md"), [True, True],
+          ["backlog #21 is answered in `docs/asks/a.md` and not applied: run --apply --ask docs/asks/a.md first"],
+          [], [], ["backlog #21 is listed by `docs/asks/a.md`, which cannot be read"]))
+
+    def _reanswer():
+        line = ln(31, "🟡 **T**", "done BUILT h")
+        return (reanswer_line(line, "open", None), reanswer_line(line, "done", "none"),
+                reanswer_line(ln(31, "**T**", "done x"), "parked", "🔴"))
+
+    case("a re-answer rewrites the status's first token and the Item's leading glyph only", _reanswer,
+         (ln(31, "🟡 **T**", "open BUILT h"), ln(31, "**T**", "done BUILT h"), ln(31, "🔴 **T**", "parked x")))
 
     # 3.3
     def _reaches():
@@ -1370,15 +1715,17 @@ def _self_test_cases_s2(case) -> None:
         t = tx(stacked, alone, plain)
         # Without its item the row WAITS (a partial answer, S2a r1 fold); an item on a row that needs none refuses.
         waits = apply(t, r, A, ask("- backlog #11: done"))
-        out = [(waits[1]["decided"], waits[2])]
+        out = [(waits[1]["decided"], waits[2][0])]
         out.append(apply(t, r, A, ask("- backlog #11: done; item 🟡"))[1]["decided"])
         out.append(apply(t, r, A, ask("- backlog #12: done; item 🔴"))[1]["decided"])
-        out.append((lambda e: (e.startswith("ValueError"), "backlog #13" in e))(
-            err(lambda: apply(t, r, A, ask("- backlog #13: open; item 🟡")))))
+        # An item where none is needed is REPORTED, never refused (an append could not remove it; R2 fold).
+        extra = apply(t, r, A, ask("- backlog #13: open; item 🟡"))
+        out.append((extra[1]["decided"], [l for l in extra[2] if l.startswith("⚠ backlog #13")] != [],
+                    status_of(row_lines(extra[0])[13])))
         return out
 
     case("an item answer is required wherever a row's reasons include the item reason", _item_required,
-         [({}, ["backlog #11: waiting, no item yet"]), {"11": A}, {"12": A}, (True, True)])
+         [({}, "backlog #11: waiting, no item yet"), {"11": A}, {"12": A}, ({"13": A}, True, "open BUILT c")])
 
     # 3.13
     def _shrinks():
@@ -2239,8 +2586,8 @@ def _self_test_body() -> int:
     _self_test_cases_s2(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 67:
-        print(f"  [DRIFT] the docstring declares 67 cases; the suite ran {ok + fail}")
+    if ok + fail != 73:
+        print(f"  [DRIFT] the docstring declares 73 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

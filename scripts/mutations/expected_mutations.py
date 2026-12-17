@@ -3183,9 +3183,16 @@ EXPECTED_MUTATIONS = {
     # of `reasons` (Codex High); each killed by case 3.32.
     # ⟳ 2026-12-17, S2a: 66 -> 67. the ask's quoted Status cell drawn bare instead of as inline code (a row's own
     # bare `#22` then reads as a reference the ask makes); killed by the case that runs check-reference-namespace on it.
-    "scripts/backlog_status.py": 76,
+    # ⟳ 2026-12-17, S2a r2 fold: 76 -> 92. sixteen new — the later answer line winning per field (R2-CX-H1), every
+    # line not read reported rather than dropped (malformed, indented, fenced, and apply's NOT READ lines), the Item's
+    # own Other, the re-apply of a changed answer never over a later edit, and the closed-early report plus the
+    # follow-up ask's name and its never-ask-twice guard (R2-CX-M2).
+    "scripts/backlog_status.py": 92,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).
-    "scripts/gen-status-ask-page.py": 19,
+    # ⟳ 2026-12-17, S2a r2 fold: 19 -> 26. seven new — the changed-from note, the Item Other on its own card, the
+    # applied card reading the row's CURRENT line (R2-CX-M3), the closed-early banner, the lines-not-read box, and a
+    # row a follow-up ask decided or still lists.
+    "scripts/gen-status-ask-page.py": 26,
 }

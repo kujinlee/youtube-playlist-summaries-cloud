@@ -135,6 +135,7 @@ Answers are APPENDED over as many visits as you like; nothing above them is ever
     - backlog #N: item <🔴|🟠|🟡|🟢|none>    (a row marked item required also needs this)
     - backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>    (both halves on one line)
     - backlog #N: other <your own words>    (none of the four: recorded, never applied)
+    - backlog #N: item other <your own words>    (the Item's own Other: recorded, never applied)
     - word map: <answer the listed rows|change the word map first>
 
-A row may get its value and its item in different visits; one half answered twice must agree, or the ask is refused. `--apply` writes only the rows whose answer is complete and reports the rest as waiting. When every listed row is answered, or you say the rest stay as they are, append a line that is exactly `## Answer`: that line closes this ask. Any other line under either heading is a note.
+A row may get its value and its item in different visits. To change an answer, append a new line: the LATER line wins, the page says what it changed from, and `--apply` rewrites a row it already applied unless that row was edited since. A line that cannot be read is reported by `--apply` and on the page, never dropped: append a corrected one. `--apply` writes only the rows whose answer is complete and reports the rest as waiting. When every listed row is answered, or you say the rest stay as they are, append a line that is exactly `## Answer`: that line closes this ask. A row it leaves unanswered is reported loudly, and `--ask --followup <this ask>` asks it again in a new ask. Any other line under either heading is a note.

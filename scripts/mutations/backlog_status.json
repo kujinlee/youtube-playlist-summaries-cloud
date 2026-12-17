@@ -352,15 +352,15 @@
   "expect": "only lines after the answer heading are answers"
  },
  {
-  "name": "backlog #471: one field answered twice, differently, keeps the first line instead of refusing",
+  "name": "backlog #471 r2: one field answered twice keeps the FIRST line, not the later",
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "        if key in got and got[key] != v:",
-    "        if False:"
+    "        latest[(field, key)] = shown",
+    "        latest.setdefault((field, key), shown)"
    ]
   ],
-  "expect": "a repeated answer, an unknown value, or a malformed backlog line refuses"
+  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
  },
  {
   "name": "backlog #471: an answer for a row that is not pending is applied",
@@ -510,8 +510,8 @@
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "if not line.startswith(\"- backlog\"):\n            continue",
-    "if not line.startswith(\"- backlog\"):\n            raise ValueError(f\"not an answer: {line!r}\")"
+    "if not line.startswith(\"- backlog\"):\n            if _ANSWER_LIKE.match(line):",
+    "if not line.startswith(\"- backlog\"):\n            raise ValueError(f\"not an answer: {line!r}\")\n            if _ANSWER_LIKE.match(line):"
    ]
   ],
   "expect": "a note after the answer heading is ignored, and an applied ask stays valid"
@@ -737,15 +737,15 @@
   "expect": "a row's own bare #N, quoted in the ask, is not a reference the ask makes"
  },
  {
-  "name": "S2a fold: an identical repeat of one field refuses",
+  "name": "S2a r2: an identical repeat is recorded as a change",
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "if key in got and got[key] != v:\n            name",
-    "if key in got:\n            name"
+    "        if not h or h[-1][1] != shown:",
+    "        if True:"
    ]
   ],
-  "expect": "a row's answer may arrive in parts over several visits, merged per field"
+  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
  },
  {
   "name": "S2a fold: the progress heading is not a start of the answers",
@@ -785,8 +785,8 @@
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "        if missing:\n            other",
-    "        if False:\n            other"
+    "        if not complete(answers, num, needs_item):\n            # A PARTIAL",
+    "        if False:\n            # A PARTIAL"
    ]
   ],
   "expect": "a row's answer may arrive in parts over several visits, merged per field"
@@ -829,10 +829,186 @@
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "(\"other\", m.group(\"other\"))",
-    "(\"other\", None)"
+    "else (OTHER + m.group(\"other\") if m.group(\"other\") else None)",
+    "else None"
    ]
   ],
   "expect": "a row's answer may arrive in parts over several visits, merged per field"
+ },
+ {
+  "name": "S2a r2: a malformed backlog line is dropped in silence",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            problems.append(f\"line {i + 1} is not `",
+    "            (lambda *a: None)(f\"line {i + 1} is not `"
+   ]
+  ],
+  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
+ },
+ {
+  "name": "S2a r2: an indented answer-shaped line is dropped in silence",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "                problems.append(f\"line {i + 1} looks like an answer",
+    "                (lambda *a: None)(f\"line {i + 1} looks like an answer"
+   ]
+  ],
+  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
+ },
+ {
+  "name": "S2a r2: an answer-shaped line inside a fence is dropped in silence",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            if _ANSWER_LIKE.match(line):\n                problems.append(f\"line {i + 1} is inside a fence",
+    "            if False:\n                problems.append(f\"line {i + 1} is inside a fence"
+   ]
+  ],
+  "expect": "an answer-shaped line inside a fence is reported, not read"
+ },
+ {
+  "name": "S2a r2: apply does not report the lines it could not read",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "report: list[str] = [f\"⚠ NOT READ — {p}\" for p in answers.problems]",
+    "report: list[str] = []"
+   ]
+  ],
+  "expect": "an answer-shaped line inside a fence is reported, not read"
+ },
+ {
+  "name": "S2a r2: an Item Other is not recorded",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "else (OTHER + m.group(\"iother\") if m.group(\"iother\") else None)",
+    "else None"
+   ]
+  ],
+  "expect": "an Item card's Other is recorded against the Item, apart from the status"
+ },
+ {
+  "name": "S2a r2: a changed answer is never re-applied",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            if state == \"changed\":\n                lines[at[num]] = reanswer_line(",
+    "            if False:\n                lines[at[num]] = reanswer_line("
+   ]
+  ],
+  "expect": "a later answer line re-applies a row this ask applied, never over a later edit"
+ },
+ {
+  "name": "S2a r2: an edit made after the apply is overwritten",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if now in seen and (not has_item or now_item in seen_items):",
+    "    if True:"
+   ]
+  ],
+  "expect": "a later answer line re-applies a row this ask applied, never over a later edit"
+ },
+ {
+  "name": "S2a r2: an Other as the latest answer counts as current",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if num not in answers.values or num in answers.item_others:\n        return \"other\"",
+    "    if False:\n        return \"other\""
+   ]
+  ],
+  "expect": "a later answer line re-applies a row this ask applied, never over a later edit"
+ },
+ {
+  "name": "S2a r2: a closed ask with rows left is not reported by apply",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if answers.closed:\n        if rows is None:",
+    "    if False:\n        if rows is None:"
+   ]
+  ],
+  "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
+ },
+ {
+  "name": "S2a r2: closed_early counts rows a later ask took over",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "if k in record[\"pending\"] and not any(k in record[\"asks\"][p] for p in later)",
+    "if k in record[\"pending\"] and not any(False for p in later)"
+   ]
+  ],
+  "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
+ },
+ {
+  "name": "S2a r2: an open ask reports rows as closed early",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if not answers.closed:\n        return []\n    order",
+    "    if False:\n        return []\n    order"
+   ]
+  ],
+  "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
+ },
+ {
+  "name": "S2a r2: a follow-up takes a name already taken",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if name not in taken:\n            return f\"docs/asks/{name}\"",
+    "        if True:\n            return f\"docs/asks/{name}\""
+   ]
+  ],
+  "expect": "a follow-up ask takes a free name and never asks a row twice"
+ },
+ {
+  "name": "S2a r2: a follow-up's slug keeps the earlier followup suffix",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "([a-z0-9-]+?)(?:-followup(?:-[0-9]+)?)?\\.md\"",
+    "([a-z0-9-]+?)\\.md\""
+   ]
+  ],
+  "expect": "a follow-up ask takes a free name and never asks a row twice"
+ },
+ {
+  "name": "S2a r2: a follow-up asks a row whose newest ask is still open",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if not answers.closed:\n            out.append(f\"backlog #{key} is listed by",
+    "        if False:\n            out.append(f\"backlog #{key} is listed by"
+   ]
+  ],
+  "expect": "a follow-up ask takes a free name and never asks a row twice"
+ },
+ {
+  "name": "S2a r2: a follow-up asks a row answered and not applied",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        elif complete(answers, e[\"num\"], e[\"needs_item\"]):\n            out.append",
+    "        elif False:\n            out.append"
+   ]
+  ],
+  "expect": "a follow-up ask takes a free name and never asks a row twice"
+ },
+ {
+  "name": "S2a r2: a re-answer leaves the old Item glyph in front",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if glyph:\n            rest = rest[len(glyph):].lstrip()",
+    "        if False:\n            rest = rest[len(glyph):].lstrip()"
+   ]
+  ],
+  "expect": "a re-answer rewrites the status's first token and the Item's leading glyph only"
  }
 ]
