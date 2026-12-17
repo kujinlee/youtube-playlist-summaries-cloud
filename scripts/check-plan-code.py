@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 675 cases
+    python3 scripts/check-plan-code.py --self-test          # 678 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -580,12 +580,13 @@ HARNESS_TREE = (
 #      ⟳ backlog #651 (owner 11-15, option A): WITH a `sample_key` (CI passes the head SHA) it is
 #      instead a SAMPLE — `sample_manifests`, ceil(`SAMPLE_FRACTION`) of the targets ranked by
 #      sha256(key, target) — plus the harness file's own manifest and whatever the diff's OTHER paths
-#      select by rules 4-8 (a FULL from one of those stays FULL). No key -> the WHOLE manifest.
+#      select by rules 4-8 (under a key only rule 6's manifest with no target is still FULL; ⟳ backlog #978
+#      r1 CL3). No key -> the WHOLE manifest.
 #      ⟳ backlog #533: the PINS FILE (`PINS_FILE`) is not a harness file. It is data the harness
 #      reads, so a pin bump goes through rules 5-8 like any other path under `scripts/`
 #   3a. a `DATA_PATHS` path (backlog #978: `docs/backlog.md`) ......... only its declared readers, the
 #      targets whose self-test was MEASURED to open it — while its staleness pin holds; a stale
-#      declaration says so and falls through to rules 4-8
+#      declaration says so, keeps its declared readers, and falls through to rules 4-8 (r1 CM1)
 #   ⟳ backlog #978 (owner 12-16): WITH a `sample_key`, rule 4, rule 7's SHARED and rule 8's unplaceable
 #      are SAMPLED exactly like rule 3 (the sample plus the manifests the diff names directly), not the
 #      WHOLE manifest; a manifest with no target (rule 6) stays the WHOLE manifest. No key -> as below.
@@ -640,10 +641,18 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # path -> (the READERS it selects, the targets whose source holds the path as a QUOTED literal).
 # ⛔ THE SECOND SET IS THE STALENESS PIN, and it fails BOTH ways: when the live holders differ from it, or a
 # declared reader is no longer a target, the declaration is STALE — the ordinary rules apply to that path
-# (it selects MORE, never fewer: SHARED -> the whole manifest, or a sample under a key), the log says so,
-# and the real-tree self-test case goes red until the declaration is re-measured.
-# ⚠ BOUND: a NEW target that walks `docs/` without quoting the file name changes no holder; the pin does not
-# see it, and only the nightly FULL sweep does. Re-measure with an open audit hook when you add a walker.
+# (it selects MORE, never fewer: SHARED -> the whole manifest, or under a key the sample PLUS the declared
+# readers — r1 CM1), the `stale:` line rides on every return, FULL ones too (r1 XL1), and the real-tree
+# self-test case goes red until the declaration is re-measured.
+# ⚠ BOUND — the pin tracks QUOTED LITERALS, not READERS (r1 XM1 + CL1, FILED, not fixed). It cannot see:
+#   - a target that ALREADY quotes the name (14 of the 19 holders are not readers) STARTING to open it;
+#   - a NEW target that walks `docs/`, or builds the path without a quoted literal (an f-string);
+#   - a non-target module quoting it (holders are counted over targets only; measured 2026-12-16: none).
+# In each the pin holds, so the declaration reads CURRENT while a reader is missing from it. What still holds:
+# that reader's mutants run in the nightly FULL sweep, so a mutant escaping its case is caught within a night.
+# What is lost: PR-time selection of that reader for a backlog-only PR, until someone re-measures. The real fix
+# is a committed re-measure (the file-open audit run on the nightly schedule, failing when the readers it
+# measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
@@ -875,30 +884,45 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     harness_hit: list = []
     sampled: list = []   # backlog #978: WHY each non-harness path was sampled instead of sweeping the whole
     notes: list = []
+    # r1 XL1: every DATA path's verdict is decided BEFORE the loop, so its `data:`/`stale:` line rides on every
+    # return below — a FULL one included — whatever order the diff lists the paths in.
+    fresh: dict = {}
+    for path in dict.fromkeys(p.strip() for p in changed):
+        if path not in data:
+            continue
+        declared, pinned = data[path]
+        gone = sorted(declared - readers.keys())
+        live = _data_literal_holders(path, readers)
+        fresh[path] = (live == pinned and not gone, declared)
+        if fresh[path][0]:
+            notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
+                         f"it are selected (backlog #978)")
+        else:
+            notes.append(f"stale: the DATA declaration of {path} no longer matches the tree (literal holders "
+                         f"+{sorted(live - pinned)} -{sorted(pinned - live)}, readers gone {gone}) — the ordinary "
+                         f"rules apply to it, with its declared readers kept; re-measure and update `DATA_PATHS` "
+                         f"(backlog #978)")
     for path in (p.strip() for p in changed):
         if not path:
             continue
         if path in harness:
             if not sample_key:
-                return None, [f"full: {path} is the sweep harness itself"]
+                return None, [f"full: {path} is the sweep harness itself"] + notes
             # backlog #651: SAMPLED below; the harness file is named directly, so its own manifest is in.
             harness_hit.append(path)
             if path in sources:
                 picked.setdefault(path, []).append(path)
             continue
-        if path in data:
-            declared, pinned = data[path]
-            gone = sorted(declared - readers.keys())
-            live = _data_literal_holders(path, readers)
-            if live == pinned and not gone:
+        if path in fresh:
+            current, declared = fresh[path]
+            if current:
                 for t in declared:
                     picked.setdefault(t, []).append(path)
-                notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
-                             f"it are selected (backlog #978)")
                 continue
-            notes.append(f"stale: the DATA declaration of {path} no longer matches the tree (literal holders "
-                         f"+{sorted(live - pinned)} -{sorted(pinned - live)}, readers gone {gone}) — the ordinary "
-                         f"rules apply to it; re-measure and update `DATA_PATHS` (backlog #978)")
+            # r1 CM1: STALE — the ordinary rules below apply, and the declared readers that are still targets
+            # are UNIONED in first: under a key rule 7's SHARED is a SAMPLE, which alone could omit them all.
+            for t in declared & readers.keys():
+                picked.setdefault(t, []).append(path)
         if path in DEPENDENCY_MANIFESTS:
             if sample_key:   # backlog #978: SAMPLED below, like the harness
                 sampled.append(f"{path} changes what is installed under a staged root")
@@ -963,7 +987,9 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     else:
         head = (f"diff-scoped: {len(picked)} of {len(sources)} manifest(s) selected from the changed "
                 f"path(s), {outside} outside the staged tree")
-    return frozenset(picked), [head] + notes + [f"  {t} <- {', '.join(picked[t][:5])}"
+    # r1 XL2: the head names the first path that caused sampling; each further one gets its own line, with why.
+    return frozenset(picked), [head] + [f"  sampled: {w}" for w in whys[1:]] + notes + [
+                                        f"  {t} <- {', '.join(picked[t][:5])}"
                                         + (" …" if len(picked[t]) > 5 else "")
                                         for t in sorted(picked)]
 
@@ -9573,6 +9599,27 @@ def _self_test_body() -> int:
          "and the ordinary rules apply (SHARED: the WHOLE manifest), the log saying it is stale",
          [(s[0], any(l.startswith("stale: the DATA declaration of docs/backlog.md") for l in s[1])) for s in _stale],
          [(None, True), (None, True)])
+    # r1 CM1: under a key the stale path is SAMPLED (rule 7 SHARED), and the bare sample could omit every declared
+    # reader — measured 0 of 5 on the real tree with one key. The readers are UNIONED in, under every key.
+    _DST = dict(_DS, **{"scripts/check-t.py": "X = 'docs/backlog.md'\n"})
+    # XL1 needs a stale path that is NOT shared (one namer of three), so the diff's OTHER path reaches its return.
+    _DXS = {"scripts/check-r1.py": "B = ROOT / 'docs' / 'backlog.md'\n", "scripts/check-c.py": "x = 1\n",
+            "scripts/check-d.py": "y = 1\n", "scripts/check-plan-code.py": ""}
+    _DXD = {"docs/backlog.md": (frozenset({"scripts/check-r1.py", "scripts/check-gone.py"}),
+                                frozenset({"scripts/check-r1.py"}))}
+    case("⭐ r1 CM1: a STALE declaration under a KEY is the sample PLUS every declared reader — never fewer than "
+         "the fresh declaration, under eight keys",
+         [(s is not None, _DR <= (s or set())) for s in (_dsel(["docs/backlog.md"], f"{k:040x}", src=_DST)[0]
+                                                        for k in range(8))], [(True, True)] * 8)
+    # r1 XL1: every return path keeps the `stale:` line — FULL ones included, whichever order the diff lists.
+    case("r1 XL1: a FULL return keeps the stale line — the harness after it, before it, package.json, and a "
+         "manifest with no target",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/backlog.md") for l in s[1]))
+          for s in (_dsel(["docs/backlog.md", "scripts/check-plan-code.py"], src=_DXS, data=_DXD),
+                    _dsel(["scripts/check-plan-code.py", "docs/backlog.md"], src=_DXS, data=_DXD),
+                    _dsel(["docs/backlog.md", "package.json"], src=_DXS, data=_DXD),
+                    _dsel(["docs/backlog.md", "scripts/mutations/nope.json"], src=_DXS, data=_DXD))],
+         [(None, True)] * 4)
     case("#978: the log says the path was taken as DATA",
          _dsel(["docs/backlog.md"])[1][1:2], ["data: docs/backlog.md is DATA — only the 2 target(s) whose self-test "
                                               "opens it are selected (backlog #978)"])
@@ -9607,6 +9654,12 @@ def _self_test_body() -> int:
           ("sampled: supabase/x.sql is staged, and no target names it or quotes a directory above it", True),
           ("sampled: package.json changes what is installed under a staged root (and 1 more path(s) sampled)",
            True)])
+    # r1 XL2: every path that caused sampling is named, with its reason — not only the first.
+    case("r1 XL2: a sampled run names EVERY path that caused sampling, and why — three triggers, three lines",
+         [l for l in _smp(["scripts/check-plan-code.py", "package.json", "supabase/x.sql"], _SK1)[1]
+          if l.startswith("  sampled: ")],
+         ["  sampled: package.json changes what is installed under a staged root",
+          "  sampled: supabase/x.sql is staged, and no target names it or quotes a directory above it"])
     with tempfile.TemporaryDirectory() as _tds:
         _ts = pathlib.Path(_tds)
         (_ts / "scripts" / "mutations").mkdir(parents=True)

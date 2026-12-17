@@ -710,9 +710,12 @@ def reached(select, diffs: dict[int, set[str]], sources: dict, harness: frozense
     the target became the sole owner and was ejected. Now there is ONE rule, and the batch can never disagree with
     the pull-request sweep about what a diff reaches. ⚠ It inherits that rule's stated limit (`_walks_dir`: a lister
     applied to a bare parameter is not seen), and a miss there can still eject an innocent member — as it would
-    leave a defect unswept on that member's own PR. ⚠ MEASURED 2026-11-07: a `docs/backlog.md` edit reaches 64 of
-    89 targets, and nearly every member makes one, so most failures BISECT; an eject survives only for a target no
-    union-file edit reaches. That is the honest answer, and a bisect only costs sweeps.
+    leave a defect unswept on that member's own PR. ⟳ backlog #978 (r1 CL2): a `docs/backlog.md` edit no longer
+    reaches 64 of 89 targets (measured 2026-11-07) — it is DATA, and reaches only its DECLARED readers
+    (`check-plan-code.DATA_PATHS`, 5 targets on 2026-12-16), so a failure in another target is owned by the member
+    whose CODE reaches it, and is EJECTED, not bisected. If a reader is missing from that declaration (backlog
+    #979), a failure caused by a backlog edit can be pinned on an innocent member whose code reaches that reader, and
+    ejected — the same class as the `_walks_dir` limit above. A bisect only costs sweeps; a wrong eject a re-queue.
     """
     return {n: select("pull_request", sorted(files), "", sources, harness, modules=modules)[0]
             for n, files in diffs.items()}

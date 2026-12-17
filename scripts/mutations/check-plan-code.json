@@ -2008,8 +2008,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    return frozenset(picked), [head] + notes + [f\"  {t} <- {', '.join(picked[t][:5])}\"",
-        "    return frozenset(picked), [head] + notes + [f\"  {t}\""
+        "                                        f\"  {t} <- {', '.join(picked[t][:5])}\"",
+        "                                        f\"  {t}\""
       ]
     ],
     "expect": [
@@ -5219,8 +5219,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        if path in data:\n            declared, pinned = data[path]",
-        "        if False:\n            declared, pinned = data[path]"
+        "        if path in fresh:\n            current, declared = fresh[path]",
+        "        if False:\n            current, declared = fresh[path]"
       ]
     ],
     "expect": [
@@ -5233,8 +5233,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "            if live == pinned and not gone:",
-        "            if not gone:"
+        "        fresh[path] = (live == pinned and not gone, declared)",
+        "        fresh[path] = (not gone, declared)"
       ]
     ],
     "expect": [
@@ -5246,8 +5246,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "            gone = sorted(declared - readers.keys())",
-        "            gone = []"
+        "        gone = sorted(declared - readers.keys())",
+        "        gone = []"
       ]
     ],
     "expect": [
@@ -5259,8 +5259,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "are selected (backlog #978)\")\n                continue\n",
-        "are selected (backlog #978)\")\n"
+        "                    picked.setdefault(t, []).append(path)\n                continue\n            # r1 CM1",
+        "                    picked.setdefault(t, []).append(path)\n            # r1 CM1"
       ]
     ],
     "expect": [
@@ -5285,8 +5285,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        if path in data:\n            declared, pinned = data[path]\n            gone =",
-        "        if path.endswith('.md'):\n            declared, pinned = data.get(path, (frozenset(), frozenset()))\n            gone ="
+        "        if path not in data:\n            continue\n        declared, pinned = data[path]",
+        "        if not path.endswith('.md'):\n            continue\n        declared, pinned = data.get(path, (frozenset(), frozenset()))"
       ]
     ],
     "expect": [
@@ -5409,6 +5409,45 @@
     ],
     "expect": [
       "⛔ #978: package.json on a master push or the schedule is the WHOLE manifest, key or not"
+    ]
+  },
+  {
+    "name": "backlog #978 r1 CM1: a STALE declaration drops its declared readers, so under a key the bare sample can omit them all",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            for t in declared & readers.keys():",
+        "            for t in ():"
+      ]
+    ],
+    "expect": [
+      "⭐ r1 CM1: a STALE declaration under a KEY is the sample PLUS every declared reader — never fewer than the fresh declaration, under eight keys"
+    ]
+  },
+  {
+    "name": "backlog #978 r1 XL1: the harness's FULL return drops the stale line",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                return None, [f\"full: {path} is the sweep harness itself\"] + notes",
+        "                return None, [f\"full: {path} is the sweep harness itself\"]"
+      ]
+    ],
+    "expect": [
+      "r1 XL1: a FULL return keeps the stale line — the harness after it, before it, package.json, and a manifest with no target"
+    ]
+  },
+  {
+    "name": "backlog #978 r1 XL2: a sampled run names only the FIRST path that caused sampling",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "[head] + [f\"  sampled: {w}\" for w in whys[1:]] + notes",
+        "[head] + [] + notes"
+      ]
+    ],
+    "expect": [
+      "r1 XL2: a sampled run names EVERY path that caused sampling, and why — three triggers, three lines"
     ]
   }
 ]
