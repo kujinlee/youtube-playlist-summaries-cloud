@@ -15,6 +15,8 @@ findings:
   - {id: XH1, severity: High, aim: deliverable, fix_induced: true, component: ended-early-reporter, disposition: fixed}
   - {id: XM2, severity: Medium, aim: deliverable, fix_induced: true, component: setup-stand-in, disposition: fixed}
   - {id: XL3, severity: Low, aim: deliverable, fix_induced: true, component: ended-early-reporter, disposition: fixed}
+  - {id: CL1, severity: Low, aim: deliverable, fix_induced: false, component: ended-early-reporter, disposition: declined}
+  - {id: CL3, severity: Low, aim: deliverable, fix_induced: false, component: ended-early-reporter, disposition: declined}
 ```
 
 | Id | Finding | Disposition |
@@ -34,3 +36,9 @@ no `GeneratorExit` exemption, `==` False, `!=` True, `__hash__` None.
 attributed 49: the `GeneratorExit` case printed the child's stray `[FAIL]` line as its `got`, whose `": got "` moved
 `parse_fail_names`'s split; the case now compares a bool (as the nested-block case already did), and the re-run
 attributed all 50.
+
+**r1's two filed findings, re-recorded as declined on this branch (coordinator, 12-17).** `filed` is not an answer
+about this branch before the 4th hunt, so r1's CL1 and CL3 are closed here: **declined** for `fix-977-setup-raise`,
+because neither misleads a live suite today (CL1: every live suite's body is named `_self_test*`, so the location
+is the raise; CL3: the two reporters write disjoint outputs and no reader compares them). Both stay open as backlog
+#991 and #992.
