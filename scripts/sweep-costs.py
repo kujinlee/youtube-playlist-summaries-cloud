@@ -1387,6 +1387,18 @@ def _self_test_body() -> int:
         _rc_fp = _val(lambda: main(["--fit", "--plan", "--event", "pull_request"]))
     case("⛔ #983 r1 (Codex Medium): --fit with --plan is CANNOT RUN (rc 2), naming both, and prints nothing on stdout",
          (_rc_fp, "--fit and --plan" in _e.getvalue(), _o.getvalue()), (2, True, ""))
+    # ⟳ #983 r3 fold (Claude m1): every table-building flag beside --plan or --fit is refused and NAMED — two different
+    # flag sets, so the message cannot be a constant, and each mode at least once.
+    _m1 = []
+    for _args in (["--plan", "--event", "pull_request", "--run", "L", "/nonexistent", "/nonexistent", "--keep", "x.py"],
+                  ["--fit", "--predict", "3", "--out", "elsewhere.json"]):
+        with contextlib.redirect_stdout(io.StringIO()) as _o, contextlib.redirect_stderr(io.StringIO()) as _e:
+            _rc = _val(lambda: main(_args))
+        _m1.append((_rc, _o.getvalue(), _e.getvalue().split(" — ", 1)[-1].split(" builds")[0],
+                    _e.getvalue().split("so ", 1)[-1].split(" would")[0]))
+    case("⛔ #983 r3 (Claude m1): --plan or --fit beside --run/--keep/--predict/--out is CANNOT RUN (rc 2), stdout empty, "
+         "naming the mode and every dropped flag",
+         _m1, [(2, "", "--plan", "--run, --keep"), (2, "", "--fit", "--predict, --out")])
     # M1: the HARD ceiling, per arm. Literals worked by hand from need_s: other ((70 x 60 - 120 - 60) / 1 - 2 x 600) /
     # 1.44 = 1958.33; schedule ((133 x 60 - 120 - 60) / 2 - 2 x 600) / 1.44 = 1875.00. A push is the other arm.
     # A second shape, headroom and ceiling: push ((50 x 60 - 60 - 60) / 1 - 2 x 300) / 1.44 = 1583.33; schedule
@@ -1424,11 +1436,17 @@ def _self_test_body() -> int:
     _tg["scripts/w19.py"] = {"control": 40, "recontrol": 40, "mutation": 60}
     _cd, _ = cpc.parse_sweep_costs(json.dumps({"schema": 1, "sources": ["x"], "defaults": {"mutation": 10, "fixed": 20},
                                                "targets": _tg}))
+    # ⟳ #983 r3 fold (Claude i1): _cw's rows EQUAL its defaults, so dropping the defaults from the max passed. _cx's
+    # defaults (50 / 70 s) exceed every row (10 / 20 s), so only the defaults clause can produce its answer.
+    _cx, _ = cpc.parse_sweep_costs(json.dumps({"schema": 1, "sources": ["x"], "defaults": {"mutation": 50, "fixed": 70},
+                                               "targets": {"scripts/a.py": {"control": 10, "recontrol": 10,
+                                                                            "mutation": 10}}}))
     case("⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one "
-         "dear row; the defaults 10 / 20 s where no row is dearer",
+         "dear row; the defaults 10 / 20 s where no row is dearer; the defaults 50 / 70 s where they exceed every row",
          [_val(lambda: (lambda r: (r["mutation"], r["fixed"]))(plan_prices(_cd))),
-          _val(lambda: (lambda r: (r["mutation"], r["fixed"]))(plan_prices(_cw)))],
-         [(60000, 80000), (10000, 20000)])
+          _val(lambda: (lambda r: (r["mutation"], r["fixed"]))(plan_prices(_cw))),
+          _val(lambda: (lambda r: (r["mutation"], r["fixed"]))(plan_prices(_cx)))],
+         [(60000, 80000), (10000, 20000), (50000, 70000)])
     _sel_new = _pick(5) | {"scripts/new.py"}
     def _m2(k):
         pool = cpc.sweep_pool(_tw, _sel_new) + [{"file": "scripts/new.py", "name": f"n{i}"} for i in range(k)]
@@ -1437,6 +1455,19 @@ def _self_test_body() -> int:
     case("⛔ #983 r1 (M2): a new unpriced target UNDER the coverage floor (1 and 2 entries of 51-52) plans MORE shards "
          "than the defaults' price would — 5 and 6 at a 250 s cap, where the defaults plan 3",
          [_val(_m2, k) for k in (1, 2)], [(None, 5), (None, 6)])   # the defaults' price: 3 and 3 (measured)
+    # ⟳ #983 r3 fold (Claude i2): the PLAN line's worst shard is priced as the plan prices (plan_prices), never at the
+    # cheaper committed table. Recomputed here over the planned partition both ways; they must differ, so it can fail.
+    def _i2(k):
+        pool = cpc.sweep_pool(_tw, _sel_new) + [{"file": "scripts/new.py", "name": f"n{i}"} for i in range(k)]
+        n, why = _ptx(cpc, pool, _cd, cpc.cost_coverage(_cd, pool), _sel_new, 24, 250.0, target_s=1000.0)
+        parts = cpc.sweep_partition(pool, n, _cd)
+        dear = round(max(cpc.shard_estimate(q, plan_prices(_cd)) for q in parts) / 1000)
+        cheap = round(max(cpc.shard_estimate(q, _cd) for q in parts) / 1000)
+        said = re.search(r"the worst priced at ([0-9]+) s", why)
+        return (int(said.group(1)) if said else None) == dear, dear != cheap
+    case("⛔ #983 r3 (Claude i2): the PLAN line's worst shard is priced by plan_prices (a new target at the dearest "
+         "row), not by the committed table, at 1 and 2 new entries",
+         [_val(_i2, k) for k in (1, 2)], [(True, True), (True, True)])
     # M1 end to end over the REAL tree: a backlog-only pull request. The budget is read here by an INDEPENDENT pattern
     # from the committed ci.yml (the other arm, one seed) and priced by need_s's own terms; the PLAN line names it,
     # and the target's 583 s, and the planned N's worst shard is under both.
@@ -1472,6 +1503,14 @@ def main(argv: "list | None" = None) -> int:
         return _self_test()
     if a.fit and a.plan:   # ⟳ #983 r1 fold (Codex Medium): two modes, one output — never one silently dropped
         print("CANNOT RUN — --fit and --plan are two modes; give one", file=sys.stderr)
+        return 2
+    # ⟳ #983 r3 fold (Claude m1): the rest of that class. --fit and --plan read the committed table and build none, so
+    # a table-building flag beside either was dropped in silence (rc 0). Refused, every dropped flag named.
+    _dropped = [f for f, given in (("--run", a.run), ("--keep", a.keep), ("--predict", a.predict is not None),
+                                   ("--out", a.out != ap.get_default("out"))) if given]
+    if (a.fit or a.plan) and _dropped:
+        print(f"CANNOT RUN — {'--fit' if a.fit else '--plan'} builds no table, so {', '.join(_dropped)} would be "
+              f"dropped; give them without it", file=sys.stderr)
         return 2
     if a.fit:
         return fit(HERE.parent)

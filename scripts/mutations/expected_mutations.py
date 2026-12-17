@@ -2081,7 +2081,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 80 -> 78, backlog #754 r3 fold (Phase 6, prototype A; LOWERED DELIBERATELY): fit_refusal deleted with the
     # runtime check (-3); the step-level timeout refusal re-bound to `fit` asking check-plan-code.sweep_limit_pin
     # (0), and a check-plan-code without that pin is CANNOT RUN (+1).
-    "scripts/sweep-costs.py": 101,  # 79 -> 88 (backlog #983: --plan sizes the shard list — 9 mutations); -> 101 (#983 r1 fold: budget arm/headroom/seeds, target, dearest price, --fit+--plan — 13)
+    "scripts/sweep-costs.py": 105,  # 79 -> 88 (backlog #983: --plan sizes the shard list — 9 mutations); -> 101 (#983 r1 fold: budget arm/headroom/seeds, target, dearest price, --fit+--plan — 13); -> 102 (#983 r2 fold: the binding-cap reason — 1); -> 105 (#983 r3 fold: table flags beside --plan/--fit, defaults clause, worst-shard price — 3)
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which

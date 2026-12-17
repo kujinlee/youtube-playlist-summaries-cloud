@@ -591,13 +591,13 @@
     "name": "backlog #983 r1 (M2): the dearest per-mutation price is the default's",
     "file": "scripts/sweep-costs.py",
     "edits": [["mutation=max([costs[\"mutation\"]] + [r[2] for r in rows])", "mutation=costs[\"mutation\"]"]],
-    "expect": "⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one dear row; the defaults 10 / 20 s where no row is dearer"
+    "expect": "⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one dear row; the defaults 10 / 20 s where no row is dearer; the defaults 50 / 70 s where they exceed every row"
   },
   {
     "name": "backlog #983 r1 (M2): the dearest fixed price is the default's",
     "file": "scripts/sweep-costs.py",
     "edits": [["fixed=max([costs[\"fixed\"]] + [r[0] + r[1] for r in rows])", "fixed=costs[\"fixed\"]"]],
-    "expect": "⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one dear row; the defaults 10 / 20 s where no row is dearer"
+    "expect": "⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one dear row; the defaults 10 / 20 s where no row is dearer; the defaults 50 / 70 s where they exceed every row"
   },
   {
     "name": "backlog #983 r1 (Codex Medium): --fit with --plan runs --fit alone",
@@ -610,5 +610,38 @@
     "file": "scripts/sweep-costs.py",
     "edits": [["if target_s is None or cap_s <= target_s else", "if target_s is None else"]],
     "expect": "#983 r2 (m2): the plan's reason names the binding cap — 'the job budget' when the budget (250 s) is under the target (1,000 s), 'the wall-clock target' when the target (250 s) is under the budget (1,000 s)"
+  },
+  {
+    "name": "backlog #983 r3 (Claude m1): a table-building flag beside --plan or --fit is dropped in silence",
+    "file": "scripts/sweep-costs.py",
+    "edits": [
+      [
+        "    if (a.fit or a.plan) and _dropped:",
+        "    if False:"
+      ]
+    ],
+    "expect": "⛔ #983 r3 (Claude m1): --plan or --fit beside --run/--keep/--predict/--out is CANNOT RUN (rc 2), stdout empty, naming the mode and every dropped flag"
+  },
+  {
+    "name": "backlog #983 r3 (Claude i1): plan_prices drops the defaults from the dearest price",
+    "file": "scripts/sweep-costs.py",
+    "edits": [
+      [
+        "mutation=max([costs[\"mutation\"]] + [r[2] for r in rows]),",
+        "mutation=max([r[2] for r in rows]),"
+      ]
+    ],
+    "expect": "⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one dear row; the defaults 10 / 20 s where no row is dearer; the defaults 50 / 70 s where they exceed every row"
+  },
+  {
+    "name": "backlog #983 r3 (Claude i2): the PLAN line prices its worst shard at the committed table",
+    "file": "scripts/sweep-costs.py",
+    "edits": [
+      [
+        "worst = max(cpc.shard_estimate(p, est) for p",
+        "worst = max(cpc.shard_estimate(p, costs) for p"
+      ]
+    ],
+    "expect": "⛔ #983 r3 (Claude i2): the PLAN line's worst shard is priced by plan_prices (a new target at the dearest row), not by the committed table, at 1 and 2 new entries"
   }
 ]
