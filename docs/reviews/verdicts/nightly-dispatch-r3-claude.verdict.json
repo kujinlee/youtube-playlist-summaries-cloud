@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/nightly-dispatch-r3-claude.md": "100644 14ed1e99575a62d814b1bae1a1c3c1b97430e0a7"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0d7f25770c84fbbffa8afe19ae8f43b33c462337",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9098 chars, names 0d7f25770c84",
+  "refused": false,
+  "review": "nightly-dispatch-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/nightly-dispatch",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
