@@ -1,0 +1,288 @@
+<meta name="page-type" content="topic">
+<meta name="subject" content="concept">
+<title>CI mutation sweep: why every PR still pays the full sweep, and what to change</title>
+
+<style>
+:root{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+    /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+}
+/* The two explicit palettes the theme control needs. DERIVED from the bare `:root` and the
+   `prefers-color-scheme` block above by `scripts/`-side extraction, not retyped: a second copy of
+   a token list is a copy that drifts (this repository's most-measured defect, 17 instances).
+   Without these, `page_chrome.missing_palettes(fragment + theme_control())` returns
+   `['light','dark']` and `brief-compose.py:766` withholds BOTH controls — deliberately, because a
+   toggle over undeclared tokens is a button that changes an attribute nothing styles. */
+:root[data-theme="light"]{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+:root[data-theme="dark"]{--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-text-size-adjust:100%}
+.wrap{max-width:860px;margin:0 auto;padding:40px 22px 120px}
+h1{font-size:30px;line-height:1.2;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:21px;margin:46px 0 12px;padding-top:16px;border-top:1px solid var(--rule);
+  position:relative;letter-spacing:-.01em}
+h3{font-size:16.5px;margin:28px 0 8px;position:relative;color:var(--fg)}
+p{margin:12px 0}
+a{color:var(--link)}
+.reading{font-size:15px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-left:3px solid var(--accent);border-radius:4px;padding:12px 14px;margin:18px 0}
+.horizon{font-size:13px;color:var(--fg3);margin:0 0 18px}
+.lede{font-size:17.5px;line-height:1.55;color:var(--fg2)}
+.howto{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px 16px;
+  margin:22px 0;font-size:13.5px;color:var(--fg2)}
+.howto b{color:var(--fg)}
+.howto code{font-size:12.5px}
+.howto ol{margin:8px 0 0 18px;padding:0}
+.howto li{margin:4px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:14px 0}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--fg3);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+code{background:var(--code);padding:1.5px 5px;border-radius:3px;font-size:13.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:5px;padding:12px 14px;
+  overflow-x:auto;margin:14px 0;white-space:pre}
+pre code{background:none;padding:0;font-size:12.5px;line-height:1.5;white-space:pre}
+blockquote{margin:16px 0;padding:10px 16px;border-left:3px solid var(--accent2);
+  background:var(--panel);color:var(--fg2);font-size:15.5px}
+blockquote p{margin:4px 0}
+.k{border-radius:5px;padding:12px 15px;margin:16px 0;font-size:15px;border:1px solid}
+.k.red{background:var(--redbg);border-color:var(--red);color:var(--fg)}
+.k.green{background:var(--greenbg);border-color:var(--verified-br);color:var(--fg)}
+.k.warn{background:var(--amberbg);border-color:var(--amber);color:var(--fg)}
+.k b{color:var(--fg)}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:15px}
+.big td:first-child{font-weight:600}
+ul,ol{margin:12px 0 12px 22px;padding:0}
+li{margin:5px 0}
+.tag{display:inline-block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;
+  padding:2px 7px;border-radius:3px;border:1px solid var(--rule);color:var(--fg3);
+  background:var(--panel);vertical-align:middle;margin-left:6px}
+.tag.m{color:var(--verified);border-color:var(--verified-br)}
+.tag.i{color:var(--amber);border-color:var(--amber)}
+hr{border:0;border-top:1px solid var(--rule);margin:40px 0}
+.toc{font-size:14px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-radius:6px;padding:12px 16px;margin:22px 0}
+.toc ol{margin:6px 0 0 20px}
+.toc a{text-decoration:none}
+.toc a:hover{text-decoration:underline}
+.fig{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:16px;margin:18px 0}
+.fig figcaption{font-size:13px;color:var(--fg3);margin-top:10px}
+@media (max-width:560px){
+  .wrap{padding:26px 16px 110px} h1{font-size:25px} h2{font-size:19px} body{font-size:15.5px}
+}
+.fig svg{display:block;max-width:100%;height:auto}
+.bad{color:var(--red)} .warn{color:var(--amber)}
+.rev{border:1px solid var(--rule);border-radius:7px;background:var(--panel);padding:4px 18px 14px;margin:20px 0}
+.rev h3{margin-top:14px}
+.chip{display:inline-block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;
+  border-radius:10px;border:1px solid var(--amber);color:var(--amber);margin-left:8px;vertical-align:middle}
+.chip.set{border-color:var(--verified-br);color:var(--verified)}
+.chip.ret{border-color:var(--red);color:var(--red)}
+.rev dl{margin:8px 0;display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:15px}
+.rev dt{color:var(--fg3);font-weight:600}
+.rev dd{margin:0}
+.ans{margin-top:12px;border:1px dashed var(--rule);border-radius:5px;padding:9px 12px;
+  color:var(--fg3);font-size:14.5px;background:var(--bg)}
+.ans b{color:var(--fg2)}
+@media (max-width:560px){ .rev dl{grid-template-columns:1fr} }
+.d-box{fill:var(--panel);stroke:var(--rule);stroke-width:1.5}
+.d-acc{fill:var(--panel);stroke:var(--accent);stroke-width:2}
+.d-ok{fill:var(--greenbg);stroke:var(--verified-br);stroke-width:1.5}
+.d-idle{fill:var(--amberbg);stroke:var(--amber);stroke-width:1.5}
+.d-t{fill:var(--fg);font:13px -apple-system,Segoe UI,sans-serif}
+.d-s{fill:var(--fg3);font:11.5px -apple-system,Segoe UI,sans-serif}
+.d-l{stroke:var(--fg3);stroke-width:1.5;fill:none}
+td.ok{color:var(--verified);font-weight:600}
+td.warn{color:var(--amber);font-weight:600}
+.rec{background:var(--greenbg);border:1px solid var(--verified-br);border-radius:6px;padding:10px 14px}
+</style>
+
+
+<h1>CI mutation sweep: why every PR still pays the full sweep, and what to change</h1>
+<p class="horizon">as of <code>origin/master</code> <code>bd631232b</code>, 2026-12-16 15:40 PST, with PR #764's run 49930411067 in flight. Built from <code>scripts/check-plan-code.py</code>, <code>scripts/sweep-costs.json</code>, <code>.github/workflows/ci.yml</code> and the GitHub run list.</p>
+
+<div class="reading"><b>Reading chosen:</b> the owner asked, after PR #763's run took 3 h 23 min, why the sweep is still slow when three optimisations exist (diff-scoped partial sweep, a 20% sample, the nightly full sweep as a backstop), and which further optimisations are reasonable. This page answers that question. For how shards and runner slots work, see the 12-14 page <a href="2026-12-14-topic-ci-shards.html">CI mutation-sweep shards</a>.</div>
+
+<nav class="toc"><b>Contents</b><ol>
+<li><a href="#hole">The three optimisations exist, but almost nothing reaches them</a></li>
+<li><a href="#today">Measured: every PR today ran the full sweep</a></li>
+<li><a href="#night">The second cause: the "nightly" runs in the daytime</a></li>
+<li><a href="#cost">Where the sweep's time goes</a></li>
+<li><a href="#opts">The options, with saving, risk and cost</a></li>
+<li><a href="#rec">Recommendation</a></li>
+<li><a href="#evidence">Measured vs inferred</a></li>
+</ol></nav>
+
+<h2 id="hole">1. The three optimisations exist, but almost nothing reaches them</h2>
+<p>A pull request's sweep is chosen by <code>select_manifests</code> (<code>scripts/check-plan-code.py:810</code>). It walks the changed files. <b>Any one of four triggers returns FULL</b>, and the 20% sample is applied on only one of them:</p>
+
+<figure class="fig">
+<svg viewBox="0 0 760 330" role="img" aria-label="Selection flow: changed files pass through four full-sweep triggers before reaching the partial selection">
+  <rect class="d-acc" x="10" y="135" width="130" height="56" rx="6"/>
+  <text class="d-t" x="75" y="160" text-anchor="middle">PR changed files</text>
+  <text class="d-s" x="75" y="178" text-anchor="middle">select_manifests</text>
+  <path class="d-l" d="M140 163 H180"/>
+  <rect class="d-idle" x="180" y="10" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="31">Mentioned by more than half the scripts</text>
+  <text class="d-s" x="195" y="49">line 863 · docs/backlog.md: 64 of 116 → FULL</text>
+  <rect class="d-idle" x="180" y="72" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="93">Changes what npm installs</text>
+  <text class="d-s" x="195" y="111">line 842 → FULL</text>
+  <rect class="d-idle" x="180" y="134" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="155">Changed file matches no script</text>
+  <text class="d-s" x="195" y="173">line 878 → FULL</text>
+  <rect class="d-ok" x="180" y="196" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="217">The sweep harness itself</text>
+  <text class="d-s" x="195" y="235">line 835 → 20% SAMPLE (the only sampled path)</text>
+  <rect class="d-ok" x="180" y="258" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="279">Anything else</text>
+  <text class="d-s" x="195" y="297">diff-scoped: only the scripts the diff names</text>
+  <path class="d-l" d="M160 163 V35 H180 M160 97 H180 M160 159 H180 M160 163 V221 H180 M160 221 V283 H180"/>
+  <rect class="d-idle" x="540" y="60" width="200" height="70" rx="6"/>
+  <text class="d-t" x="640" y="88" text-anchor="middle">FULL: 96 shards</text>
+  <text class="d-s" x="640" y="108" text-anchor="middle">~1,826 job-minutes</text>
+  <rect class="d-ok" x="540" y="220" width="200" height="70" rx="6"/>
+  <text class="d-t" x="640" y="248" text-anchor="middle">PARTIAL</text>
+  <text class="d-s" x="640" y="268" text-anchor="middle">only what is selected</text>
+  <path class="d-l" d="M480 35 H510 V95 H540 M480 97 H540 M480 159 H510 V95"/>
+  <path class="d-l" d="M480 221 H510 V255 H540 M480 283 H510 V255"/>
+</svg>
+<figcaption>Amber = returns FULL even on a pull request. Green = the paths the three optimisations actually serve. PR #763's shard log: <code>SELECTION — full: docs/backlog.md is named by 64 of 116 targets — a shared module</code>.</figcaption>
+</figure>
+
+<p><b>The top trigger fires on almost every PR.</b> The house rule is that a PR ticks its own backlog row, so it edits <code>docs/backlog.md</code>: <b>27 of the last 30 master merges did</b>. And <code>docs/backlog.md</code> counts as a "shared module" because 64 scripts <em>mention</em> it, mostly by name in text, not because 64 scripts read it while they test. A rule written for widely imported code is firing on a data file.</p>
+
+<h2 id="today">2. Measured: every PR today ran the full sweep</h2>
+<p>Mutation-sweep job counts of today's pull-request CI runs (a full sweep is 96 shards, plus one aggregator):</p>
+<div class="scroll"><table class="num">
+<tr><th>Run</th><th>Branch</th><th>Sweep jobs</th><th>Start → end (UTC)</th><th>Wall</th><th>Nightly overlapping?</th></tr>
+<tr><td>49889963426</td><td>fix-970-step-states (PR #763)</td><td>97</td><td>19:53 → 23:16</td><td><b>3 h 23</b></td><td>yes: run 49879348669</td></tr>
+<tr><td>49848347647</td><td>titles-s2-page</td><td>97</td><td>16:37 → 18:22</td><td>1 h 45</td><td>no</td></tr>
+<tr><td>49820172865</td><td>titles-s2-page</td><td>97</td><td>14:29 → 16:21</td><td>1 h 52</td><td>no</td></tr>
+<tr><td>49799097891</td><td>status-s2-migrate</td><td>97</td><td>12:41 → 14:22</td><td>1 h 40</td><td>no</td></tr>
+<tr><td>49777363131</td><td>status-s2-migrate</td><td>97</td><td>10:40 → 12:36</td><td>1 h 56</td><td>no</td></tr>
+<tr><td>49727541424</td><td>status-s2-migrate</td><td>97</td><td>05:34 → 08:45</td><td><b>3 h 11</b></td><td>yes: run 49713275399</td></tr>
+<tr><td>49719859555</td><td>fix-966-standing-block</td><td>97</td><td>04:38 → 10:32</td><td><b>5 h 54</b></td><td>yes: run 49713275399</td></tr>
+<tr><td>49700885469</td><td>titles-s1-core</td><td>97</td><td>02:22 → 04:06</td><td>1 h 44</td><td>no</td></tr>
+<tr><td>49930411067</td><td>titles-s2-live (PR #764)</td><td>96</td><td>23:20 → running</td><td>—</td><td>yes</td></tr>
+</table></div>
+<p><b>9 of 9 runs with a job count went full.</b> (Three cancelled runs returned no count; one cancelled run had 0.) So nothing about the partial sweep or the sample helped today.</p>
+
+<h2 id="night">3. The second cause: the "nightly" runs in the daytime</h2>
+<p>The schedule is <code>cron: '30 8 * * *'</code> (<code>ci.yml:43</code>), 00:30 PST. GitHub starts scheduled runs late, and here very late:</p>
+<div class="scroll"><table class="num">
+<tr><th>Scheduled run</th><th>Started (UTC)</th><th>Late by</th><th>Ran</th></tr>
+<tr><td>49045239166</td><td>12-13 00:22</td><td>~16 h</td><td>5 h 53</td></tr>
+<tr><td>49181875353</td><td>12-13 23:57</td><td>~15 h</td><td>6 h 25</td></tr>
+<tr><td>49471031141</td><td>12-15 05:26</td><td>~21 h</td><td>4 h 54</td></tr>
+<tr><td>49713275399</td><td>12-16 03:50</td><td>~19 h</td><td>5 h 25</td></tr>
+<tr><td>49879348669</td><td>12-16 19:02 (11:02 PST)</td><td>~10.5 h</td><td>queued/running</td></tr>
+</table></div>
+<p>A full sweep holds up to <b>12 of the 20</b> runner slots (<code>max-parallel</code>, <code>ci.yml:1426</code>) for about 5–6 hours. A PR that runs alongside it gets about 8 slots. That matches §2: <b>with a nightly overlapping, 3 h 11 – 5 h 54; without, 1 h 40 – 1 h 56.</b></p>
+<p class="warn">⚠ Which hour counts as "late" depends on whether GitHub delayed the cron by ~a day or ran a different day's trigger. The delays above are measured from the nearest preceding 08:30 UTC, so they are an estimate.</p>
+
+<h2 id="cost">4. Where the sweep's time goes</h2>
+<p>From <code>scripts/sweep-costs.json</code> (prices include a ×1.44 safety margin, so the predicted total is about twice the 1,826 job-minutes measured on PR #763):</p>
+<div class="scroll"><table class="num big">
+<tr><th>Script</th><th>Mutants</th><th>Seconds per mutant</th><th>Predicted seconds</th></tr>
+<tr><td>check-plan-code.py</td><td>1,110</td><td>35</td><td>38,920</td></tr>
+<tr><td>ci-capacity.py</td><td>315</td><td>115</td><td>36,455</td></tr>
+<tr><td>goal-tree.py</td><td>1,660</td><td>12.9</td><td>21,444</td></tr>
+<tr><td>check-merge-ready.py</td><td>637</td><td>25.7</td><td>16,415</td></tr>
+<tr><td>explainer-serve.py</td><td>127</td><td>83</td><td>10,707</td></tr>
+<tr><td><i>the other 113</i></td><td></td><td></td><td>104,655</td></tr>
+<tr><td><b>all 118</b></td><td></td><td></td><td><b>228,596 (3,810 job-min)</b></td></tr>
+</table></div>
+<p><b>Five scripts are half the cost.</b> The reason a mutant is expensive: the harness re-runs the script's <em>whole</em> self-test for every mutant (<code>run_suite</code>, <code>check-plan-code.py:1602</code>), even though each mutant names the one case that should kill it. ci-capacity's 115 s per mutant is its whole suite, 315 times.</p>
+
+<h2 id="opts">5. The options, with saving, risk and cost</h2>
+<div class="scroll"><table>
+<tr><th></th><th>Change</th><th>Saves</th><th>Risk</th><th>Build cost</th><th>Status</th></tr>
+<tr><td><b>A</b></td><td>Treat <code>docs/backlog.md</code> as data: select only the scripts whose self-test opens the live file</td><td>A backlog tick no longer forces FULL. Affects ~90% of PRs</td><td>A self-test that does read the live backlog and is not declared: the nightly catches it</td><td>small</td><td>building now (owner chose 12-16)</td></tr>
+<tr><td><b>B</b></td><td>Sample instead of FULL on the other PR triggers (lines 842, 863, 878)</td><td>A widely imported module edit: ~20% of the sweep instead of 100%</td><td>The ~80% not sampled run only at night: a fault is found up to ~38 h later</td><td>small</td><td>building now, with A</td></tr>
+<tr><td><b>C</b></td><td>A planning job sizes the shard list (12-14 page, option A)</td><td>With A+B a PR may select 5 scripts but still start 96 shards, each paying ~3 min setup and a slot. C starts only what is needed</td><td>The aggregator must check that the record count equals the planned count</td><td>medium</td><td>proposed 12-14, not built</td></tr>
+<tr><td><b>D</b></td><td>Make the nightly run at night: trigger it from the local 01:57 daily wake (<code>workflow_dispatch</code>), or skip it when master has not changed since the last green full sweep</td><td>Removes the 12-slot competition from working hours: §3's 3–6 h runs become ~1 h 45 at today's selection</td><td>A local trigger depends on the Mac being awake; keep the cron as a fallback</td><td>small</td><td>new</td></tr>
+<tr><td><b>E</b></td><td>For a script the diff names, sweep only the mutants on or near the changed lines</td><td>PR #763 changed a few functions of goal-tree.py but swept all 1,660 mutants (21,444 s predicted)</td><td>A change can break a distant function's mutant: the nightly catches it</td><td>medium</td><td>new</td></tr>
+<tr><td><b>F</b></td><td>Run only the mutant's named case, not the whole self-test</td><td>Largest per-mutant saving (a suite of 300+ cases down to 1); unmeasured, possibly 10× or more on the top five</td><td>Changes what "killed" means: the harness today also checks incidental reds for flakiness. Needs every self-test (118) to accept a case filter</td><td>large</td><td>new</td></tr>
+</table></div>
+
+<h2 id="rec">6. Recommendation</h2>
+<p class="rec"><b>Recommended: A + B (in progress), then D, then C.</b> A and B change <em>what</em> a PR selects; D removes the daytime competition, which today is half of the wall clock on bad runs; C makes a small selection cheap to start. Together they should bring a typical PR from 1 h 45 – 5 h 54 to roughly 30–45 min (inferred, not measured). E and F are bigger: file them, and decide after measuring the result of A–D on a week of PRs.</p>
+<p>Ask in the tray below if you want a different order, or one of E/F now.</p>
+
+<h2 id="evidence">7. Measured vs inferred</h2>
+<div class="scroll"><table>
+<tr><th>Claim</th><th>Status</th><th>Source</th></tr>
+<tr><td>PR #763 selected FULL because of docs/backlog.md (64 of 116)</td><td class="ok">measured</td><td>shard 9 log, run 49889963426</td></tr>
+<tr><td>27 of the last 30 master merges touched docs/backlog.md</td><td class="ok">measured</td><td><code>git log origin/master --first-parent</code></td></tr>
+<tr><td>Only the harness path samples; 842/863/878 return FULL</td><td class="ok">measured</td><td><code>check-plan-code.py</code> source, lines quoted</td></tr>
+<tr><td>9 of 9 counted PR runs today went full; wall times</td><td class="ok">measured</td><td>GitHub run list + jobs API</td></tr>
+<tr><td>Scheduled run start times and durations</td><td class="ok">measured</td><td>GitHub run list, event=schedule</td></tr>
+<tr><td>Late-by hours of the schedule</td><td class="warn">estimate</td><td>distance from the nearest preceding 08:30 UTC</td></tr>
+<tr><td>The nightly's overlap causes the slow runs</td><td class="warn">inferred</td><td>a strong correlation (3 of 3 overlapping slow, 5 of 5 others ~1 h 45), not a controlled test</td></tr>
+<tr><td>Per-script costs</td><td class="ok">measured, with ×1.44 margin</td><td><code>scripts/sweep-costs.json</code></td></tr>
+<tr><td>Savings of C, E, F and the 30–45 min target</td><td class="warn">inferred</td><td>not built, not measured</td></tr>
+</table></div>
