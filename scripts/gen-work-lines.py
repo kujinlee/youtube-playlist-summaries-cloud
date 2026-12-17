@@ -63,7 +63,14 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PLAN_DIR = ROOT / ".claude" / "plans"
+PLANS_REL = ".claude/plans"     # every checkout's plan directory, relative to the checkout (`plan_dirs`)
+# backlog #982 r2 CL2-H1: the git-IGNORED work-state a session leaves in a checkout and a reader looks for there —
+# the plans (`plan_dirs`, so the goal tree and check-banner-armed), the SDD ledger, the session handoff. ONE
+# definition: `prune-merged-worktrees.py` imports it and KEEPS a detached checkout holding any file under one of
+# these, since being ignored, the file is found nowhere else. (`.claude/executing-plan` names a plan in PLANS_REL.)
+WORK_STATE_DIRS = (PLANS_REL, ".superpowers", ".remember")
+PLAN_DIR = ROOT / PLANS_REL
+ARCHIVER = pathlib.Path(__file__).with_name("prune-merged-worktrees.py")   # `archived_dests` imports it
 ARCHIVE_REL = "docs/explainers/work-lines-archive.html"   # the frozen last page (backlog #389)
 
 STARTED = "-"   # the `parent:` value `begin-plan` writes when nothing else was armed
@@ -229,7 +236,7 @@ def plan_dirs(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, pathlib.Path
     RESULT IS THIS CHECKOUT ONLY, AND A NOTE SAYS SO — a silent fallback would make "no plan in any
     checkout" and "no other checkout was looked at" read the same.
     """
-    own = (root, root / ".claude" / "plans")
+    own = (root, root / PLANS_REL)
     try:
         # ⛔ Inherited GIT_* are DROPPED: a hook context can set `GIT_DIR`, which `-C` does NOT
         # override, and then this would list some other repository's checkouts. `root` decides.
@@ -254,21 +261,22 @@ def plan_dirs(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, pathlib.Path
             continue            # gone, so it holds no plans — see the docstring for why no note
         if os.path.realpath(t) in moved:
             continue            # backlog #982: the archiver moved it there after its PR merged (`archived_dests`)
-        out.append((t, t / ".claude" / "plans"))
+        out.append((t, t / PLANS_REL))
     return out, notes
 
 
 def archived_dests(main: pathlib.Path) -> tuple[set, str]:
     """backlog #982 r1. The archive paths of the checkouts `prune-merged-worktrees.py` RECORDS moving (its
     `archived_moves`, imported — one rule, one place): `plan_dirs` skips them. They stay registered with git, so
-    every reader walked ~100 merged checkouts. ⚠ BOUND: loading the archiver costs ~130 ms (it imports
-    check-stalled-work.py), paid by `check-banner-armed.py`'s Stop hook too; a plan left inside an ARCHIVED checkout
-    is no longer read (0 of 99 held one on 2026-12-16), and a move logged under another `--log-dir` is not seen.
-    A record that cannot be read is a NOTE and nothing is skipped."""
+    every reader walked ~100 merged checkouts. ⚠ BOUND: loading the archiver costs 57-66 ms on the first call and
+    ~10 ms after (r2 Claude CL2-L3, measured 2026-12-16 against the main checkout: it imports check-stalled-work.py),
+    paid by `check-banner-armed.py`'s Stop hook too; a plan left inside an ARCHIVED checkout is no longer read (0 of
+    99 held one on 2026-12-16; a DETACHED checkout holding one is never archived, r2 CL2-H1), and a move logged
+    under another `--log-dir` is not seen. A record that cannot be read is a NOTE and nothing is skipped."""
     import importlib.util
     try:
         spec = importlib.util.spec_from_file_location(
-            "_prune_merged_worktrees_for_work_lines", pathlib.Path(__file__).with_name("prune-merged-worktrees.py"))
+            "_prune_merged_worktrees_for_work_lines", ARCHIVER)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod   # a dataclass looks its module up by name
         try:
@@ -623,9 +631,23 @@ def _self_test_body() -> int:
             _log982.write_text("\t".join(["t", "n", "b", "h", "archived", "/old", _dest, "-"]) + "\n")
             _d982, _n982 = plan_dirs(_main)
             _got982.append(([str(c) for c, _ in _d982], _n982))
+        # r2 CL2-L1: an archiver that cannot be loaded is a NOTE and skips NOTHING — the log above still names _wt
+        _log982.write_text("\t".join(["t", "n", "b", "h", "archived", "/old", str(_wt), "-"]) + "\n")
+        _broken = pathlib.Path(_dw) / "broken-archiver.py"
+        _broken.write_text("raise RuntimeError('a broken archiver')\n")
+        _real_archiver = globals()["ARCHIVER"]
+        globals()["ARCHIVER"] = _broken
+        try:
+            _gb = _try(lambda: plan_dirs(_main))
+        finally:
+            globals()["ARCHIVER"] = _real_archiver
         _log982.unlink()
         case("⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is",
              _got982, [([str(_main)], []), ([str(_main), str(_wt)], [])])
+        case("⭐ WT1c backlog #982 r2 CL2-L1: an archiver that cannot be loaded is a NOTE, and nothing is skipped",
+             _gb if isinstance(_gb, str) else ([str(c) for c, _ in _gb[0]], _gb[1]),
+             ([str(_main), str(_wt)], ["the archiver's record of moved checkouts could not be read (RuntimeError), "
+                                       "so archived checkouts were read too"]))
         (_main / ".claude/plans/twin.md").write_text("# t\n- [ ] a\n- [x] b")
         (_wt / ".claude/plans/twin.md").write_text("# t\n- [ ] a\n- [x] b")
         # ⟳ r6: identity is `plan_key`; a case observes the DISPLAY name through `label()`, and a

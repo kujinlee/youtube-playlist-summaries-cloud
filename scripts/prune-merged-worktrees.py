@@ -593,7 +593,48 @@ def evaluate_detached(b: Budget, row: Row, now: datetime.datetime, refused: "dic
         r.append("tracked changes (work in progress)")
     elif out.strip("\0"):
         r.append("untracked files (a detached checkout has no PR that published them)")
+    try:
+        held = work_state_held(path, work_state_dirs())
+    except Exception as exc:  # noqa: BLE001 - KEPT, named
+        held = f"? (the work-state list could not be read: {type(exc).__name__})"
+    if held:
+        r.append(f"work-state file {shape(held, 'path', 200)} (git-ignored, so held nowhere else; a reader looks "
+                 "for it here)")
     return row
+
+
+def work_state_dirs() -> tuple:
+    """`gen-work-lines.WORK_STATE_DIRS`, imported (backlog #982 r2 CL2-H1: ONE definition, owned by the reader that
+    looks for them). Raises if it cannot be loaded; `evaluate_detached` then KEEPS the checkout."""
+    spec = importlib.util.spec_from_file_location("_gen_work_lines_for_prune",
+                                                  Path(__file__).resolve().parent / "gen-work-lines.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return tuple(mod.WORK_STATE_DIRS)
+
+
+def work_state_held(path: str, dirs: tuple) -> "str | None":
+    """backlog #982 r2 CL2-H1. The first file (relative to `path`) under one of `dirs` — an open plan, an SDD ledger,
+    a handoff: git-IGNORED, so `git status` does not show it and no PR published it — or why one could not be ruled
+    out, or None. Anything at that name that is not a plain directory (a file, a link), a link inside it, or a
+    directory that cannot be read counts as HELD: the error keeps the checkout. Generic ignored output (node_modules,
+    .next, __pycache__) is NOT in `dirs`, so it still does not keep a checkout."""
+    for rel in dirs:
+        top = os.path.join(path, rel)
+        if not os.path.lexists(top):
+            continue
+        if os.path.islink(top) or not os.path.isdir(top):
+            return rel
+        errs: list = []
+        for d, subdirs, files in os.walk(top, onerror=errs.append):
+            if files:
+                return os.path.relpath(os.path.join(d, sorted(files)[0]), path)
+            links = [x for x in subdirs if os.path.islink(os.path.join(d, x))]
+            if links:
+                return os.path.relpath(os.path.join(d, sorted(links)[0]), path)
+        if errs:
+            return f"{rel} (could not be read: {type(errs[0]).__name__})"
+    return None
 
 
 def log_line(log: Path, *fields: str) -> None:
@@ -712,6 +753,7 @@ def logged_moves(log: Path) -> dict:
 
 
 ARCHIVED_OUTCOMES = ("archived", "archived, NO placeholder")
+LOG_FIELDS = 8   # stamp, name, branch, head, outcome, old path, archive path, detail: every `log_line` in `archive`
 
 
 def archived_moves(main: Path) -> dict:
@@ -722,8 +764,13 @@ def archived_moves(main: Path) -> dict:
     changes nothing. ONE rule, read by
     `goal-tree.py`, `check-stalled-work.py` and `gen-work-lines.py` to skip a checkout POSITIVELY identified as
     archived, never by its directory: a live checkout someone puts under the archive is still read. An absent or
-    unreadable log is {} (nothing skipped: they read more, never less). ⚠ BOUND: a move logged under another
-    `--log-dir` is not seen, so that checkout is still read."""
+    unreadable log is {} (nothing skipped: they read more, never less). r2 CL2-M1: an `archived` line counts only
+    when it is WELL-FORMED — the full `LOG_FIELDS` count, both paths absolute — since a cut write (`log_line` is one
+    unflushed write) or a hand edit can leave an empty or relative archive path, and `realpath` of that is the
+    READER's cwd, which every reader would then skip; anything else is ignored, so it fails toward SHOWING.
+    ⚠ BOUND: a move logged under another `--log-dir` is not seen, so that checkout is still read. ⚠ BOUND (r2
+    CL2-L2): keyed by OLD path, so a reused old path (archived to D1, a new worktree made there, then archived to D2
+    or FAILED) drops D1 from the map: D1 is listed and measured again — a reader reads MORE, never hides."""
     out: dict = {}
     try:
         lines = (main / LOG_SUBDIR / "log.tsv").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -731,12 +778,13 @@ def archived_moves(main: Path) -> dict:
         return out
     for ln in lines:
         f = ln.split("\t")
-        if len(f) < 7 or f[4] == "archiving":
+        if len(f) < 6 or f[4] == "archiving":
             continue
         if f[4] in ARCHIVED_OUTCOMES:
-            out[f[5]] = f[6]
+            if len(f) == LOG_FIELDS and os.path.isabs(f[5]) and os.path.isabs(f[6]):
+                out[f[5]] = f[6]
         elif f[4].startswith("failed"):
-            out.pop(f[5], None)
+            out.pop(f[5], None)     # un-records even from a short line: it shows MORE
     return out
 
 
@@ -1071,9 +1119,13 @@ def _self_test_body() -> int:
                                                     + "\n" for n, out in (
         ("done", "archiving"), ("done", "archived"), ("noph", "archived, NO placeholder"), ("half", "archiving"),
         ("undone", "archived"), ("undone", "failed rc=128"), ("peer", "archived"), ("peer", "archived by a concurrent run"),
-        ("short", "archived"))).replace("/wt/short\t/arc/short\t-", "/wt/short"))
+        ("short", "archived"))).replace("/wt/short\t/arc/short\t-", "/wt/short")
+        # r2 CL2-M1: a cut write (empty archive path), a relative archive or old path, a field short: none counts
+        + "t\tcut\t-\th\tarchived\t/wt/cut\t\n" + "t\trel\t-\th\tarchived\t/wt/rel\t.\t-\n"
+        + "t\trelold\t-\th\tarchived\twt/relold\t/arc/relold\t-\n" + "t\tseven\t-\th\tarchived\t/wt/seven\t/arc/seven\n")
     case("982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later "
-         "FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none",
+         "FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an "
+         "archived line with an empty or relative path, or short of LOG_FIELDS, is skipped",
          (archived_moves(am), archived_moves(am / "absent")),
          ({"/wt/done": "/arc/done", "/wt/noph": "/arc/noph", "/wt/peer": "/arc/peer"}, {}))
     shutil.rmtree(am, ignore_errors=True)
@@ -1282,7 +1334,8 @@ def _repo(tmp: Path):
     origin, mrepo = tmp / "o.git", tmp / "m"
     _g(tmp, "init", "-q", "--bare", "-b", "master", str(origin))
     _g(tmp, "clone", "-q", str(origin), str(mrepo))
-    (mrepo / ".gitignore").write_text("node_modules/\n.remember/\n.env*\n.claude/worktrees/\n")
+    (mrepo / ".gitignore").write_text("node_modules/\n.remember/\n.env*\n.claude/worktrees/\n"
+                                      ".claude/plans/\n.superpowers/\n.next/\n__pycache__/\n")   # as this repo (r2 CL2-H1)
     (mrepo / "f.txt").write_text("base\n")
     (mrepo / "g.txt").write_text("base\n")
     _g(mrepo, "add", ".")
@@ -1710,6 +1763,15 @@ def _detached_world(tmp: Path, case, now) -> None:
     lh.write_text("".join(lh.read_text().splitlines(keepends=True)[2:]))
     (det("duntracked") / "notes.txt").write_text("found nowhere else\n")   # r1 CX-H2
     (det("dignored") / ".env.local").write_text("ignored\n")                # its adjacent negative: archived
+    # r2 CL2-H1: git-IGNORED work-state a reader looks for KEEPS it; generic ignored build output does not
+    p = det("dplan"); (p / ".claude/plans").mkdir(parents=True)
+    (p / ".claude/plans/2026-12-16-open.md").write_text("# open\n- [x] a\n- [ ] b still owed\n")
+    p = det("dsdd"); (p / ".superpowers/sdd").mkdir(parents=True); (p / ".superpowers/sdd/progress.md").write_text("3/5\n")
+    p = det("dremember"); (p / ".remember").mkdir(); (p / ".remember/remember.md").write_text("handoff\n")
+    p = det("dplanempty")                       # dplan's adjacent negative: the directory, no plan, and build output
+    (p / ".claude/plans").mkdir(parents=True)
+    for junk in ("node_modules/pkg/index.js", ".next/cache/x", "__pycache__/m.cpython-312.pyc"):
+        (p / junk).parent.mkdir(parents=True, exist_ok=True); (p / junk).write_text("regenerable\n")
     g(mrepo, "fetch", "-q", "--prune")
     prs = [_merged("br-pr", pr_head, later - datetime.timedelta(hours=3)),
            _merged("br-gone", gone_head, later - datetime.timedelta(hours=3)),
@@ -1725,7 +1787,7 @@ def _detached_world(tmp: Path, case, now) -> None:
     rc, by = dry(later)
     case("982: detached at origin/master or at a merged PR's head, idle 24 h, nothing unpublished: WOULD-ARCHIVE",
          (rc, sorted(n for n, ln in by.items() if n.startswith("d") and ln.startswith("WOULD-ARCHIVE"))),
-         (0, ["dgone", "dignored", "dmaster", "dpr", "dpushed"]))
+         (0, ["dgone", "dignored", "dmaster", "dplanempty", "dpr", "dpushed"]))
     case("982: a detached commit made here and PUBLISHED does not keep the checkout (identity)",
          by.get("dpushed", "").split()[:1], ["WOULD-ARCHIVE"])
     for n, why in (("dunpushed", "records 1 commit(s) on no origin branch"),
@@ -1737,7 +1799,10 @@ def _detached_world(tmp: Path, case, now) -> None:
                    ("drebase", "records 1 commit(s) on no origin branch"),
                    ("dreset", "records 1 commit(s) on no origin branch"),
                    ("dexpired", "not provably complete: its oldest entry is not the worktree's creation"),
-                   ("duntracked", "untracked files")):                            # r1 CX-H2
+                   ("duntracked", "untracked files"),                             # r1 CX-H2
+                   ("dplan", "work-state file .claude/plans/2026-12-16-open.md"),  # r2 CL2-H1
+                   ("dsdd", "work-state file .superpowers/sdd/progress.md"),
+                   ("dremember", "work-state file .remember/remember.md")):
         case(f"982: KEPT {n} ({why})", (by.get(n, "").split()[:1], why in by.get(n, "")), (["KEPT"], True))
     rc, by = dry(now)
     case("982: the same checkouts, under 24 h after they last moved: every detached one is KEPT",
@@ -1767,12 +1832,35 @@ def _detached_world(tmp: Path, case, now) -> None:
          (by.get("dmaster", "").split()[:1], "git refused to move it before" in by.get("dmaster", ""),
           by.get("dpr", "").split()[:1]), (["KEPT"], True, ["WOULD-ARCHIVE"]))
     (logs / REFUSED_FILE).unlink()
+    # r2 CL2-L1: a detached checkout past every rule whose `git status` FAILS is KEPT on git's rc (beside the same
+    # checkout, same inputs, read by a Budget whose status succeeds: nothing keeps it)
+    dm = os.path.realpath(root / "dmaster")
+    dm_head = g(root / "dmaster", "rev-parse", "HEAD")
+    st = [evaluate_detached(bud, Row("dmaster", None, dm_head, dm), later, None, {}, {}, []).reasons
+          for bud in (_StatusFails(30.0), Budget(30.0))]
+    case("982 r2 CL2-L1: a detached checkout whose git status exits non-zero is KEPT (beside the same one, read: none)",
+         st, [["git status exited 128"], []])
     rc, lines = run(base, now=later)
-    case("982: the real run archives exactly those five detached checkouts, and leaves a placeholder at each",
+    gone6 = ("dgone", "dignored", "dmaster", "dplanempty", "dpr", "dpushed")
+    gwl = importlib.util.spec_from_file_location("_gwl_for_prune_test", Path(__file__).resolve().parent / "gen-work-lines.py")
+    gwl_mod = importlib.util.module_from_spec(gwl); gwl.loader.exec_module(gwl_mod)
+    listed = [Path(c).name for c, _ in gwl_mod.plan_dirs(mrepo)[0]]
+    case("982: the real run archives exactly those six detached checkouts, and leaves a placeholder at each; r2 CL2-H1: "
+         "the one holding a plan stays, and plan_dirs still lists it",
          (rc, sorted(ln.split()[1] for ln in lines if ln.startswith("ARCHIVED") and ln.split()[1].startswith("d")),
-          [(root / n).is_file() for n in ("dgone", "dignored", "dmaster", "dpr", "dpushed")],
-          (root / "dunpushed").is_dir(), (root / "duntracked" / "notes.txt").is_file()),
-         (0, ["dgone", "dignored", "dmaster", "dpr", "dpushed"], [True] * 5, True, True))
+          [(root / n).is_file() for n in gone6],
+          (root / "dunpushed").is_dir(), (root / "duntracked" / "notes.txt").is_file(),
+          (root / "dplan" / ".claude/plans/2026-12-16-open.md").is_file(), "dplan" in listed),
+         (0, list(gone6), [True] * 6, True, True, True, True))
+
+
+class _StatusFails(Budget):
+    """Fixture: `git status` exits 128; every other call runs for real (982 r2 CL2-L1)."""
+
+    def call(self, what, argv, cwd=None, stdin=None):
+        if what == "git status":
+            return 128, "", "fatal: simulated"
+        return super().call(what, argv, cwd=cwd, stdin=stdin)
 
 
 class _MadeHere(Budget):

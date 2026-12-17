@@ -985,8 +985,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "        if len(f) < 7 or f[4] == \"archiving\":\n            continue\n        if f[4] in ARCHIVED_OUTCOMES:",
-        "        if len(f) < 7:\n            continue\n        if f[4] in ARCHIVED_OUTCOMES or f[4] == \"archiving\":"
+        "        if len(f) < 6 or f[4] == \"archiving\":\n            continue\n        if f[4] in ARCHIVED_OUTCOMES:",
+        "        if len(f) < 6:\n            continue\n        if f[4] in ARCHIVED_OUTCOMES or f[4] == \"archiving\":"
       ]
     ],
     "expect": [
@@ -998,7 +998,7 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "        elif f[4].startswith(\"failed\"):\n            out.pop(f[5], None)\n",
+        "        elif f[4].startswith(\"failed\"):\n            out.pop(f[5], None)     # un-records even from a short line: it shows MORE\n",
         ""
       ]
     ],
@@ -1082,6 +1082,45 @@
     ],
     "expect": [
       "982: KEPT duntracked (untracked files)"
+    ]
+  },
+  {
+    "name": "982 r2 CL2-H1: a detached checkout holding git-ignored work-state (an open plan) is admitted",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if held:\n        r.append(f\"work-state file",
+        "    if False:\n        r.append(f\"work-state file"
+      ]
+    ],
+    "expect": [
+      "982: KEPT dplan (work-state file .claude/plans/2026-12-16-open.md)"
+    ]
+  },
+  {
+    "name": "982 r2 CL2-M1: archived_moves counts an archived line whose archive path is empty or relative, or short",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "            if len(f) == LOG_FIELDS and os.path.isabs(f[5]) and os.path.isabs(f[6]):",
+        "            if len(f) >= 7:"
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an archived line with an empty or relative path, or short of LOG_FIELDS, is skipped"
+    ]
+  },
+  {
+    "name": "982 r2 CL2-L1: a detached checkout whose git status fails reads as clean",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "\"--untracked-files=normal\")\n    if rc != 0:",
+        "\"--untracked-files=normal\")\n    if False:"
+      ]
+    ],
+    "expect": [
+      "982 r2 CL2-L1: a detached checkout whose git status exits non-zero is KEPT (beside the same one, read: none)"
     ]
   }
 ]

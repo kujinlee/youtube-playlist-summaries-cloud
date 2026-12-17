@@ -339,5 +339,18 @@
     "expect": [
       "⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read"
     ]
+  },
+  {
+    "name": "backlog #982 r2 CL2-L1: archived_dests lets an archiver that cannot be loaded raise",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "    except Exception as exc:  # noqa: BLE001 - a NOTE, named",
+        "    except ZeroDivisionError as exc:  # noqa: BLE001 - a NOTE, named"
+      ]
+    ],
+    "expect": [
+      "⭐ WT1c backlog #982 r2 CL2-L1: an archiver that cannot be loaded is a NOTE, and nothing is skipped"
+    ]
   }
 ]
