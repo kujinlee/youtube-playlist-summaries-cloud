@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 658 cases
+    python3 scripts/check-plan-code.py --self-test          # 675 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -583,6 +583,12 @@ HARNESS_TREE = (
 #      select by rules 4-8 (a FULL from one of those stays FULL). No key -> the WHOLE manifest.
 #      ⟳ backlog #533: the PINS FILE (`PINS_FILE`) is not a harness file. It is data the harness
 #      reads, so a pin bump goes through rules 5-8 like any other path under `scripts/`
+#   3a. a `DATA_PATHS` path (backlog #978: `docs/backlog.md`) ......... only its declared readers, the
+#      targets whose self-test was MEASURED to open it — while its staleness pin holds; a stale
+#      declaration says so and falls through to rules 4-8
+#   ⟳ backlog #978 (owner 12-16): WITH a `sample_key`, rule 4, rule 7's SHARED and rule 8's unplaceable
+#      are SAMPLED exactly like rule 3 (the sample plus the manifests the diff names directly), not the
+#      WHOLE manifest; a manifest with no target (rule 6) stays the WHOLE manifest. No key -> as below.
 #   4. `package.json` / `package-lock.json` (`DEPENDENCY_MANIFESTS`) — they change the staged
 #      `node_modules/typescript` without changing any staged path (r1 C3) .. the WHOLE manifest
 #   5. outside every `HARNESS_TREE` root — it is never staged, so no suite can read it: nothing
@@ -623,6 +629,35 @@ SAMPLE_FRACTION = 0.2
 # r1 C3: `node_modules/typescript` is staged but untracked, so no diff ever names a path under it;
 # it changes when one of these does. Exact repository paths, never a file name anywhere.
 DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
+# ── backlog #978 (owner 12-16, option A): a DATA path selects only the targets whose self-test OPENS it ──
+# Measured 2026-12-16 on bd631232b: `docs/backlog.md` is NAMED by 64 of 116 targets (mostly in prose), so
+# rule 7 called it SHARED and every pull request touching it ran the WHOLE manifest — 27 of the last 30
+# merges touched it. An audit hook (`sys.addaudithook`, "open") on EVERY target's self-test, run in a staged
+# tree, found 5 that open the LIVE staged file: the four whose outcome flips when it is replaced by a
+# sentinel (check-features, check-page-types, gen-backlog-page, gen-features-page) and check-canonical-source,
+# which walks `docs/` and reads it without its outcome flipping (kept: it OPENS the file). Six more open
+# only a fixture copy in a temp dir; the other 105 never open a `backlog.md`.
+# path -> (the READERS it selects, the targets whose source holds the path as a QUOTED literal).
+# ⛔ THE SECOND SET IS THE STALENESS PIN, and it fails BOTH ways: when the live holders differ from it, or a
+# declared reader is no longer a target, the declaration is STALE — the ordinary rules apply to that path
+# (it selects MORE, never fewer: SHARED -> the whole manifest, or a sample under a key), the log says so,
+# and the real-tree self-test case goes red until the declaration is re-measured.
+# ⚠ BOUND: a NEW target that walks `docs/` without quoting the file name changes no holder; the pin does not
+# see it, and only the nightly FULL sweep does. Re-measure with an open audit hook when you add a walker.
+DATA_PATHS = {
+    "docs/backlog.md": (
+        frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
+                   "scripts/check-page-types.py", "scripts/gen-backlog-page.py",
+                   "scripts/gen-features-page.py"}),
+        frozenset({"scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/check-backlog-closure.py",
+                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-features.py",
+                   "scripts/check-group-claims.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
+                   "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
+                   "scripts/check-review-recorded.py", "scripts/check-selftest-counts.py",
+                   "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
+                   "scripts/goal-tree.py", "scripts/mkt_seed_repo.py", "scripts/regen-pages.py"}),
+    ),
+}
 # r1 C2: the staged root whose files a target reaches by IMPORT NAME (rule 7 and its closure),
 # not by QUOTING it. Measured 2026-11-04: 54 of 87 targets quote `scripts`, nearly all to build the
 # path of one sibling, so treating every quoter as a walker would select ~54 for every script change.
@@ -807,16 +842,27 @@ def _importers(start: set, modules: dict) -> set:
     return reach
 
 
+def _data_literal_holders(path: str, readers: dict) -> frozenset:
+    """PURE. backlog #978: the targets whose source holds `path`, or its file name, as a QUOTED literal —
+    the staleness pin of a `DATA_PATHS` declaration (prose that only mentions the file is not counted)."""
+    base = path.rsplit("/", 1)[-1]
+    keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
+    return frozenset(t for t, s in readers.items() if any(k in s for k in keys))
+
+
 def select_manifests(event: str, changed: "list[str] | None", why: str, sources: dict,
                      harness: frozenset, roots=HARNESS_TREE,
                      modules: "dict | None" = None,
-                     sample_key: "str | None" = None) -> "tuple[frozenset | None, list[str]]":
+                     sample_key: "str | None" = None,
+                     data: "dict | None" = None) -> "tuple[frozenset | None, list[str]]":
     """PURE. The targets whose manifests a run executes — None means the WHOLE manifest — and the
     log lines saying why. `sources` maps every manifest target to its text; `modules` adds the
     importable modules no manifest targets, for the import closure. Rules: the block above.
-    `sample_key` (the pull request's head SHA) turns rule 3 into a SAMPLE (backlog #651); without
-    one, rule 3 is the WHOLE manifest, as before.
+    `sample_key` (the pull request's head SHA) turns rules 3, 4, 7's SHARED and 8's unplaceable into a
+    SAMPLE (backlog #651, #978); without one, each is the WHOLE manifest, as before. `data` is
+    `DATA_PATHS` unless given (backlog #978).
     """
+    data = DATA_PATHS if data is None else data
     if event != "pull_request":
         return None, [f"full: the event is {event!r}, not a pull request — the schedule and a "
                       f"`batch/**` push run the WHOLE manifest (a master push runs no sweep: backlog #651)"]
@@ -827,6 +873,8 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     picked: dict = {}
     outside = 0
     harness_hit: list = []
+    sampled: list = []   # backlog #978: WHY each non-harness path was sampled instead of sweeping the whole
+    notes: list = []
     for path in (p.strip() for p in changed):
         if not path:
             continue
@@ -838,9 +886,25 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
             if path in sources:
                 picked.setdefault(path, []).append(path)
             continue
+        if path in data:
+            declared, pinned = data[path]
+            gone = sorted(declared - readers.keys())
+            live = _data_literal_holders(path, readers)
+            if live == pinned and not gone:
+                for t in declared:
+                    picked.setdefault(t, []).append(path)
+                notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
+                             f"it are selected (backlog #978)")
+                continue
+            notes.append(f"stale: the DATA declaration of {path} no longer matches the tree (literal holders "
+                         f"+{sorted(live - pinned)} -{sorted(pinned - live)}, readers gone {gone}) — the ordinary "
+                         f"rules apply to it; re-measure and update `DATA_PATHS` (backlog #978)")
         if path in DEPENDENCY_MANIFESTS:
+            if sample_key:   # backlog #978: SAMPLED below, like the harness
+                sampled.append(f"{path} changes what is installed under a staged root")
+                continue
             return None, [f"full: {path} changes what is installed under a staged root "
-                          f"(`node_modules/typescript`) without changing any staged path"]
+                          f"(`node_modules/typescript`) without changing any staged path"] + notes
         root = _staged_root(path, roots)
         if root is None:
             outside += 1
@@ -852,7 +916,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         if own:
             target = f"scripts/{own.group(1)}.py"
             if target not in sources:
-                return None, [f"full: {path} is a manifest with no target this tree loads"]
+                return None, [f"full: {path} is a manifest with no target this tree loads"] + notes
             hit.add(target)
         names = _names_of(path)
         namers = {m for m, s in mods.items() if any(k in s for k in names)}
@@ -860,8 +924,13 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         named = {t for t in namers | _importers({m for m in start if m.endswith(".py")}, mods)
                  if t in readers}
         if len(named) > len(readers) * SHARED_FULL_FRACTION:
+            if sample_key:   # backlog #978: the paths the diff names directly, then SAMPLED below
+                for t in hit:
+                    picked.setdefault(t, []).append(path)
+                sampled.append(f"{path} is named by {len(named)} of {len(readers)} targets — a shared module")
+                continue
             return None, [f"full: {path} is named by {len(named)} of {len(readers)} targets — "
-                          f"a shared module"]
+                          f"a shared module"] + notes
         parts = path.split("/")
         # r1 C2: a reader that walks the staged ROOT itself (`ROOT / 'docs'`, then `rglob`) reads
         # every file under it, so it is selected by any change there — not only when nothing else
@@ -874,22 +943,27 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
             hit |= {t for t, s in readers.items() if _walks_dir(s, root)}
         if not hit:
             hit = {t for t, s in readers.items() if _quotes_dir(s, root)}
+        if not hit and sample_key:   # backlog #978: SAMPLED below
+            sampled.append(f"{path} is staged, and no target names it or quotes a directory above it")
+            continue
         if not hit:
             return None, [f"full: {path} is staged, and no target names it or quotes a directory "
-                          f"above it — an unrecognised path selects MORE, never fewer"]
+                          f"above it — an unrecognised path selects MORE, never fewer"] + notes
         for t in hit:
             picked.setdefault(t, []).append(path)
-    if harness_hit:
+    whys = [f"{p} is the sweep harness" for p in harness_hit] + sampled
+    if whys:
         sample = sample_manifests(sample_key, sources)
         for t in sample:
             picked.setdefault(t, []).append(f"the sample keyed {sample_key[:12]}")
-        head = (f"sampled: {harness_hit[0]} is the sweep harness — {len(sample)} of {len(sources)} manifest(s) "
+        more = f" (and {len(whys) - 1} more path(s) sampled)" if len(whys) > 1 else ""
+        head = (f"sampled: {whys[0]}{more} — {len(sample)} of {len(sources)} manifest(s) "
                 f"sampled ({SAMPLE_FRACTION:.0%}) by the key {sample_key[:12]}, {len(picked)} selected with the "
                 f"ones the diff names; the FULL sweep runs nightly on the schedule")
     else:
         head = (f"diff-scoped: {len(picked)} of {len(sources)} manifest(s) selected from the changed "
                 f"path(s), {outside} outside the staged tree")
-    return frozenset(picked), [head] + [f"  {t} <- {', '.join(picked[t][:5])}"
+    return frozenset(picked), [head] + notes + [f"  {t} <- {', '.join(picked[t][:5])}"
                                         + (" …" if len(picked[t]) > 5 else "")
                                         for t in sorted(picked)]
 
@@ -9448,15 +9522,22 @@ def _self_test_body() -> int:
              f"{k:040x}")[0] or set()) for k in range(12)], [True] * 12)
     case("...and a harness-only diff of the workflow selects the sample alone: 9 of 41",
          len(_smp([".github/workflows/ci.yml"], _SK1)[0] or ()), 9)
+    # backlog #978: under a key an unplaceable path is SAMPLED too, so a harness path that fell through to rule 8
+    # selects the same set; only the log can tell — it would give a SECOND reason.
+    case("#978: a harness path is sampled ONCE — it never also falls through to the unplaceable rule",
+         _smp([".github/workflows/ci.yml"], _SK1)[1][0].split(" — ")[0],
+         "sampled: .github/workflows/ci.yml is the sweep harness")
     case("⭐ #651: a NON-harness pull request is unchanged by a sample key",
          [_smp(p, _SK1)[0] == select_manifests("pull_request", p, "w", _SMP, _H)[0]
           for p in (["scripts/check-s03.py"], ["app/page.tsx"], [])]
          + [select_manifests("pull_request", p, "w", _SRC, _H, sample_key=_SK1)[0] == _sel(p)
-            for p in (["scripts/check-a.py"], ["docs/reviews/r1.md"], ["supabase/migrations/0099_x.sql"])],
+            for p in (["scripts/check-a.py"], ["docs/reviews/r1.md"], ["scripts/check-e.py"])],
          [True] * 6)
-    case("⛔ #651: a harness diff that is FULL for ANOTHER reason stays FULL — only the harness is sampled",
-         [_smp(["scripts/check-plan-code.py", p], _SK1)[0] for p in ("package.json", "supabase/x.sql")],
-         [None, None])
+    # ⟳ backlog #978 (owner 12-16): package.json and an unplaceable path are SAMPLED under a key too now; what
+    # stays FULL is a manifest with no target, a structural fault a sample cannot stand in for.
+    case("⛔ #651/#978: a harness diff that is FULL for a STRUCTURAL reason stays FULL — a manifest with no target",
+         [_smp(["scripts/check-plan-code.py", p], _SK1)[0]
+          for p in ("scripts/mutations/check-zz.json", "scripts/mutations/nope.json")], [None, None])
     case("⛔ #651: a master push and the schedule ignore the key — the WHOLE manifest",
          [select_manifests(e, ["scripts/check-plan-code.py"], "w", _SMP, _H, sample_key=_SK1)[0]
           for e in ("push", "schedule")], [None, None])
@@ -9464,6 +9545,68 @@ def _self_test_body() -> int:
     case("#651: the log says SAMPLED, the key it used, and that the full sweep is nightly",
          (_slog[0].startswith("sampled: scripts/check-plan-code.py is the sweep harness"), _SK1[:12] in _slog[0],
           "9 of 41" in _slog[0], "nightly" in _slog[0]), (True, True, True, True))
+    # ── backlog #978 (owner 12-16, option A): a DATA path selects only the targets whose self-test OPENS it ─────
+    # Six targets NAME the file in prose (over half: rule 7 calls it SHARED), r1 OPENS it by a literal, r2 walks
+    # `docs`, q quotes `docs`. The declaration: r1 and r2 read it; r1 is the one literal holder.
+    _DS = {f"scripts/check-n{i}.py": "# the rows of docs/backlog.md, see docs/features.md\n" for i in range(6)}
+    _DS.update({"scripts/check-r1.py": "B = ROOT / 'docs' / 'backlog.md'\n",
+                "scripts/check-r2.py": "for p in (ROOT / 'docs').rglob('*.md'): pass\n",
+                "scripts/check-q.py": "D = ROOT / 'docs'\n", "scripts/check-s.py": "import fixture_lib\n",
+                "scripts/fixture_lib.py": "", "scripts/check-plan-code.py": ""})
+    _DR = frozenset({"scripts/check-r1.py", "scripts/check-r2.py"})
+    _DD = {"docs/backlog.md": (_DR, frozenset({"scripts/check-r1.py"}))}
+
+    def _dsel(changed, key=None, data=_DD, src=_DS):
+        return select_manifests("pull_request", changed, "w", src, _H, sample_key=key, data=data)
+    case("⭐ #978: a DATA path alone selects ONLY its declared readers — with no key and under two keys",
+         [_dsel(["docs/backlog.md"], k)[0] for k in (None, _SK1, _SK2)], [_DR, _DR, _DR])
+    case("⭐ #978: data + code selects the code's ordinary selection beside the readers — at two code paths",
+         [_dsel(["docs/backlog.md", "scripts/check-s.py"])[0], _dsel(["scripts/fixture_lib.py", "docs/backlog.md"])[0]],
+         [_DR | {"scripts/check-s.py"}, _DR | {"scripts/fixture_lib.py", "scripts/check-s.py"}])
+    case("⛔ #978: a SHARED path that is not declared stays the WHOLE manifest — another file, and the same file "
+         "undeclared",
+         [_dsel(["docs/features.md"])[0], _dsel(["docs/backlog.md"], data={})[0]], [None, None])
+    _stale = [_dsel(["docs/backlog.md"], src=dict(_DS, **{"scripts/check-t.py": "X = 'docs/backlog.md'\n"})),
+              _dsel(["docs/backlog.md"], data={"docs/backlog.md": (_DR | {"scripts/check-gone.py"},
+                                                                    frozenset({"scripts/check-r1.py"}))})]
+    case("⛔ #978: a STALE declaration fails SAFE and LOUD — a new literal holder, or a declared reader gone, "
+         "and the ordinary rules apply (SHARED: the WHOLE manifest), the log saying it is stale",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/backlog.md") for l in s[1])) for s in _stale],
+         [(None, True), (None, True)])
+    case("#978: the log says the path was taken as DATA",
+         _dsel(["docs/backlog.md"])[1][1:2], ["data: docs/backlog.md is DATA — only the 2 target(s) whose self-test "
+                                              "opens it are selected (backlog #978)"])
+    case("#978: a holder is a QUOTED literal of the path or its file name — prose naming it is not one",
+         _data_literal_holders("docs/backlog.md", {"a": "'docs/backlog.md'", "b": '"backlog.md"', "c": "docs/backlog.md",
+                                                   "d": "# backlog.md", "e": "'docs/backlog.mdx'"}),
+         frozenset({"a", "b"}))
+    # ── backlog #978 scope (owner 12-16 15:31): SHARED, DEPENDENCY and UNPLACEABLE are SAMPLED under a key ──────
+    _SMS = {t: ("import fixture_lib\n" if i < 30 else s) for i, (t, s) in enumerate(sorted(_SMP.items()))}
+    _SMS["scripts/fixture_lib.py"] = ""
+    for _p, _src, _direct in (("scripts/fixture_lib.py", _SMS, {"scripts/fixture_lib.py"}),
+                              ("package.json", _SMP, set()),
+                              ("supabase/migrations/0099_x.sql", _SMP, set())):
+        _k = [_smp([_p], k, src=_src)[0] for k in (_SK1, _SK2, None, "")]
+        case(f"⭐ #978: {_p} under a key is the SAMPLE plus what the diff names directly; two keys differ; "
+             f"no key (or an empty one) is the WHOLE manifest",
+             (_k[0] == sample_manifests(_SK1, _src) | _direct, _k[1] == sample_manifests(_SK2, _src) | _direct,
+              _k[0] != _k[1], _k[2:]), (True, True, True, [None, None]))
+        case(f"⛔ #978: {_p} on a master push or the schedule is the WHOLE manifest, key or not",
+             [select_manifests(e, [_p], "w", _src, _H, sample_key=_SK1)[0] for e in ("push", "schedule")],
+             [None, None])
+    case("⭐ #978: a sampled path keeps every manifest the diff names directly, under every key",
+         [{"scripts/check-s07.py", "scripts/check-s31.py"} <= (_smp(
+             [p, "scripts/mutations/check-s07.json", "scripts/check-s31.py"], f"{k:040x}")[0] or set())
+          for p in ("package.json", "supabase/x.sql") for k in range(6)], [True] * 12)
+    case("#978: the log says WHY each was sampled, and that the FULL sweep runs nightly",
+         [(l[0].split(" — ")[0], "nightly" in l[0]) for l in (
+             _smp(["scripts/fixture_lib.py"], _SK1, src=_SMS)[1], _smp(["package.json"], _SK1)[1],
+             _smp(["supabase/x.sql"], _SK1)[1], _smp(["package.json", "supabase/x.sql"], _SK1)[1])],
+         [("sampled: scripts/fixture_lib.py is named by 29 of 41 targets", True),
+          ("sampled: package.json changes what is installed under a staged root", True),
+          ("sampled: supabase/x.sql is staged, and no target names it or quotes a directory above it", True),
+          ("sampled: package.json changes what is installed under a staged root (and 1 more path(s) sampled)",
+           True)])
     with tempfile.TemporaryDirectory() as _tds:
         _ts = pathlib.Path(_tds)
         (_ts / "scripts" / "mutations").mkdir(parents=True)
@@ -9509,6 +9652,15 @@ def _self_test_body() -> int:
     # ⟳ backlog #849 r1 (R1-CL-H2): the earlier pair (agent-watchdog -> check-stalled-work via goal-tree.py) stopped
     # witnessing once check-stalled-work named agent-watchdog's stem itself.
     # Measured: under the backlog #498 mutation this pair is lost, and severing that one literal loses it too.
+    # ⭐ backlog #978 ON THE REAL TREE: the declaration is CURRENT (this goes red when it goes stale), and a
+    # backlog-only diff selects exactly the declared readers — it was the WHOLE manifest before.
+    _rd = {t: s for t, s in _rs.items() if t not in _rh}
+    case("⭐ #978 on the real tree: the DATA declaration of docs/backlog.md is current — its literal holders "
+         "equal the pin, and every declared reader is a target",
+         [(_data_literal_holders(_p, _rd) == _pin, sorted(_rdr - _rd.keys())) for _p, (_rdr, _pin) in DATA_PATHS.items()],
+         [(True, [])] * len(DATA_PATHS))
+    case("⭐ #978 on the real tree: a backlog-only diff selects the 5 declared readers, not the WHOLE manifest",
+         _rsel("docs/backlog.md"), DATA_PATHS["docs/backlog.md"][0])
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",

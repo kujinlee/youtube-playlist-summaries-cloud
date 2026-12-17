@@ -2008,8 +2008,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    return frozenset(picked), [head] + [f\"  {t} <- {', '.join(picked[t][:5])}\"",
-        "    return frozenset(picked), [head] + [f\"  {t}\""
+        "    return frozenset(picked), [head] + notes + [f\"  {t} <- {', '.join(picked[t][:5])}\"",
+        "    return frozenset(picked), [head] + notes + [f\"  {t}\""
       ]
     ],
     "expect": [
@@ -4519,7 +4519,7 @@
         "            harness_hit.append(path)\n            if path in sources:\n                picked.setdefault(path, []).append(path)\n"
       ]
     ],
-    "expect": "...and a harness-only diff of the workflow selects the sample alone: 9 of 41"
+    "expect": "#978: a harness path is sampled ONCE — it never also falls through to the unplaceable rule"
   },
   {
     "name": "backlog #651 r1: the sample takes the HIGHEST-ranked targets, not the lowest",
@@ -5213,5 +5213,202 @@
     {"name": "backlog #790 r4 CL4-B1: the verify job's opening indent is never checked (keys at 6 are never read)", "file": "scripts/check-plan-code.py", "edits": [["    out += _ci_opens_at(body.split(\"\\n\"), ANCHORS_INDENTS[\"job\"],", "    _ = _ci_opens_at(body.split(\"\\n\"), ANCHORS_INDENTS[\"job\"],"]], "expect": "⭐ #790 r4 CL4-B1: the verify job's keys at indent 6 carrying `if: false` / `needs: skip_job` / `continue-on-error: true` -> UNREADABLE (opens at 6, not 4) each"},
     {"name": "backlog #790 r4: a level with NO key line passes the indent check", "file": "scripts/check-plan-code.py", "edits": [["        return [f\"UNREADABLE: {where} opens no key line at indent {want}\"]", "        return []"]], "expect": "#790 r4 CL4-B1: a `verify` job with NO body line at all -> UNREADABLE (opens no key line)"},
     {"name": "backlog #790 r4: the W-1 step's `- ` indent is never checked", "file": "scripts/check-plan-code.py", "edits": [["    if found[0].indent != ANCHORS_INDENTS[\"step_dash\"]:", "    if False:"]], "expect": "#790 r4 exhaustiveness L3: verify's `steps:` items at indent 8, W-1 given `if: false` -> UNREADABLE (the step's `- ` at 8, not 6)"},
-    {"name": "backlog #790 r4: the W-1 step's key indent is never checked", "file": "scripts/check-plan-code.py", "edits": [["    if _key_col != ANCHORS_INDENTS[\"step_key\"]:", "    if False:"]], "expect": "#790 r4 exhaustiveness L4: W-1's keys at indent 10 (`-   name:`), given `continue-on-error: true` -> UNREADABLE (keys at 10, not 8)"}
+    {"name": "backlog #790 r4: the W-1 step's key indent is never checked", "file": "scripts/check-plan-code.py", "edits": [["    if _key_col != ANCHORS_INDENTS[\"step_key\"]:", "    if False:"]], "expect": "#790 r4 exhaustiveness L4: W-1's keys at indent 10 (`-   name:`), given `continue-on-error: true` -> UNREADABLE (keys at 10, not 8)"},
+  {
+    "name": "backlog #978: the DATA rule is dropped, so a backlog-only diff is SHARED again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if path in data:\n            declared, pinned = data[path]",
+        "        if False:\n            declared, pinned = data[path]"
+      ]
+    ],
+    "expect": [
+      "⭐ #978: a DATA path alone selects ONLY its declared readers — with no key and under two keys",
+      "⭐ #978 on the real tree: a backlog-only diff selects the 5 declared readers, not the WHOLE manifest"
+    ]
+  },
+  {
+    "name": "backlog #978: the staleness pin ignores the literal holders, so a new reader of the data is never swept",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if live == pinned and not gone:",
+        "            if not gone:"
+      ]
+    ],
+    "expect": [
+      "⛔ #978: a STALE declaration fails SAFE and LOUD — a new literal holder, or a declared reader gone, and the ordinary rules apply (SHARED: the WHOLE manifest), the log saying it is stale"
+    ]
+  },
+  {
+    "name": "backlog #978: the staleness pin ignores a declared reader that is gone",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            gone = sorted(declared - readers.keys())",
+        "            gone = []"
+      ]
+    ],
+    "expect": [
+      "⛔ #978: a STALE declaration fails SAFE and LOUD — a new literal holder, or a declared reader gone, and the ordinary rules apply (SHARED: the WHOLE manifest), the log saying it is stale"
+    ]
+  },
+  {
+    "name": "backlog #978: a DATA path selects its readers AND falls through to the SHARED rule",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "are selected (backlog #978)\")\n                continue\n",
+        "are selected (backlog #978)\")\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #978: a DATA path alone selects ONLY its declared readers — with no key and under two keys"
+    ]
+  },
+  {
+    "name": "backlog #978: the default declaration is empty, so the real tree's backlog is SHARED again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    data = DATA_PATHS if data is None else data",
+        "    data = {} if data is None else data"
+      ]
+    ],
+    "expect": [
+      "⭐ #978 on the real tree: a backlog-only diff selects the 5 declared readers, not the WHOLE manifest"
+    ]
+  },
+  {
+    "name": "backlog #978: an UNDECLARED .md path is taken as DATA with no readers",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if path in data:\n            declared, pinned = data[path]\n            gone =",
+        "        if path.endswith('.md'):\n            declared, pinned = data.get(path, (frozenset(), frozenset()))\n            gone ="
+      ]
+    ],
+    "expect": [
+      "⛔ #978: a SHARED path that is not declared stays the WHOLE manifest — another file, and the same file undeclared"
+    ]
+  },
+  {
+    "name": "backlog #978: a holder is any MENTION of the file, prose included",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    keys = {f'\"{path}\"', f\"'{path}'\", f'\"{base}\"', f\"'{base}'\"}",
+        "    keys = {path, base}"
+      ]
+    ],
+    "expect": [
+      "#978: a holder is a QUOTED literal of the path or its file name — prose naming it is not one",
+      "⭐ #978 on the real tree: the DATA declaration of docs/backlog.md is current — its literal holders equal the pin, and every declared reader is a target"
+    ]
+  },
+  {
+    "name": "backlog #978: a stale declaration's note is dropped from a FULL selection's log",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "f\"a shared module\"] + notes",
+        "f\"a shared module\"]"
+      ]
+    ],
+    "expect": [
+      "⛔ #978: a STALE declaration fails SAFE and LOUD — a new literal holder, or a declared reader gone, and the ordinary rules apply (SHARED: the WHOLE manifest), the log saying it is stale"
+    ]
+  },
+  {
+    "name": "backlog #978: a dependency manifest under a key is the WHOLE manifest again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if sample_key:   # backlog #978: SAMPLED below, like the harness",
+        "            if False:   # backlog #978: SAMPLED below, like the harness"
+      ]
+    ],
+    "expect": [
+      "⭐ #978: package.json under a key is the SAMPLE plus what the diff names directly; two keys differ; no key (or an empty one) is the WHOLE manifest"
+    ]
+  },
+  {
+    "name": "backlog #978: a SHARED path under a key is the WHOLE manifest again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if sample_key:   # backlog #978: the paths the diff names directly",
+        "            if False:   # backlog #978: the paths the diff names directly"
+      ]
+    ],
+    "expect": [
+      "⭐ #978: scripts/fixture_lib.py under a key is the SAMPLE plus what the diff names directly; two keys differ; no key (or an empty one) is the WHOLE manifest"
+    ]
+  },
+  {
+    "name": "backlog #978: a sampled SHARED path drops the manifests the diff names directly",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                for t in hit:\n                    picked.setdefault(t, []).append(path)\n                sampled.append(",
+        "                for t in ():\n                    picked.setdefault(t, []).append(path)\n                sampled.append("
+      ]
+    ],
+    "expect": [
+      "⭐ #978: scripts/fixture_lib.py under a key is the SAMPLE plus what the diff names directly; two keys differ; no key (or an empty one) is the WHOLE manifest"
+    ]
+  },
+  {
+    "name": "backlog #978: an unplaceable staged path under a key is the WHOLE manifest again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if not hit and sample_key:   # backlog #978: SAMPLED below",
+        "        if False:   # backlog #978: SAMPLED below"
+      ]
+    ],
+    "expect": [
+      "⭐ #978: supabase/migrations/0099_x.sql under a key is the SAMPLE plus what the diff names directly; two keys differ; no key (or an empty one) is the WHOLE manifest"
+    ]
+  },
+  {
+    "name": "backlog #978: a sampled non-harness path adds no sample, only what the diff names",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    whys = [f\"{p} is the sweep harness\" for p in harness_hit] + sampled",
+        "    whys = [f\"{p} is the sweep harness\" for p in harness_hit]"
+      ]
+    ],
+    "expect": [
+      "⭐ #978: package.json under a key is the SAMPLE plus what the diff names directly; two keys differ; no key (or an empty one) is the WHOLE manifest"
+    ]
+  },
+  {
+    "name": "backlog #978: a manifest with no target is sampled under a key instead of the WHOLE manifest",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                return None, [f\"full: {path} is a manifest with no target this tree loads\"] + notes",
+        "                if sample_key:\n                    sampled.append(path)\n                    continue\n                return None, [f\"full: {path} is a manifest with no target this tree loads\"] + notes"
+      ]
+    ],
+    "expect": [
+      "⛔ #651/#978: a harness diff that is FULL for a STRUCTURAL reason stays FULL — a manifest with no target"
+    ]
+  },
+  {
+    "name": "backlog #978: a master push samples a dependency change under a key",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if event != \"pull_request\":\n        return None,",
+        "    if event not in (\"pull_request\", \"push\"):\n        return None,"
+      ]
+    ],
+    "expect": [
+      "⛔ #978: package.json on a master push or the schedule is the WHOLE manifest, key or not"
+    ]
+  }
 ]
