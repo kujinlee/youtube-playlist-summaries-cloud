@@ -916,16 +916,16 @@
     ]
   },
   {
-    "name": "982: a commit made here on no origin branch does not keep a detached checkout (D2 reads only rc)",
+    "name": "982: a commit HEAD recorded on no origin branch does not keep a detached checkout (D2 reads only rc)",
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "        if rc != 0 or n.strip() != \"0\":\n            r.append(f\"detached HEAD whose reflog",
-        "        if rc != 0:\n            r.append(f\"detached HEAD whose reflog"
+        "    if rc != 0 or n.strip() != \"0\":\n        r.append(f\"detached HEAD whose reflog records",
+        "    if rc != 0:\n        r.append(f\"detached HEAD whose reflog records"
       ]
     ],
     "expect": [
-      "982: KEPT dunpushed (commit(s) made here on no origin branch)"
+      "982: KEPT dunpushed (records 1 commit(s) on no origin branch)"
     ]
   },
   {
@@ -933,8 +933,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "*sorted(made), \"--not\", \"--remotes=origin\", \"--\")",
-        "*sorted(made), \"--not\", \"--branches\", \"--\")"
+        "+ \"--not\\n--remotes=origin\\n\"",
+        "+ \"--not\\n--branches\\n\""
       ]
     ],
     "expect": [
@@ -964,7 +964,7 @@
       ]
     ],
     "expect": [
-      "982: detached at a merged PR's head, the PR merged under 2 h ago: KEPT (rule 3)"
+      "982 r1 CX-M1: idle 25 h, at a merged PR's head merged 1 h ago: KEPT"
     ]
   },
   {
@@ -972,8 +972,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "    elif out.strip(\"\\0\"):\n        r.append(\"tracked changes (work in progress)\")\n    return row\n",
-        "    elif False:\n        r.append(\"tracked changes (work in progress)\")\n    return row\n"
+        "    elif any(e and not e.startswith(\"?? \") for e in out.split(\"\\0\")):\n        r.append(\"tracked changes",
+        "    elif False:\n        r.append(\"tracked changes"
       ]
     ],
     "expect": [
@@ -981,16 +981,107 @@
     ]
   },
   {
-    "name": "982: head_reflog counts every entry as made here, a checkout too",
+    "name": "backlog #982 r1 CX-H3: an 'archiving' line alone (no move done) counts as archived",
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "made_here(\"\\n\".join(f\"{o}\\t{gs}\" for o, _gd, gs in rows))",
-        "{o for o, _gd, _gs in rows}"
+        "        if len(f) < 7 or f[4] == \"archiving\":\n            continue\n        if f[4] in ARCHIVED_OUTCOMES:",
+        "        if len(f) < 7:\n            continue\n        if f[4] in ARCHIVED_OUTCOMES or f[4] == \"archiving\":"
       ]
     ],
     "expect": [
-      "head_reflog (backlog #982): the NEWEST entry's time, and the commits it records MAKING, never a checkout"
+      "982 r1 CX-H3: archived_moves records DONE moves only"
+    ]
+  },
+  {
+    "name": "backlog #982 r1 CX-H3: a later FAILED line does not un-record a move",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        elif f[4].startswith(\"failed\"):\n            out.pop(f[5], None)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only"
+    ]
+  },
+  {
+    "name": "982 r1 CL-H1: a reflog whose oldest entry is not the creation reads as complete",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if set(entries[0][0]) != {\"0\"}:\n        why =",
+        "    if False:\n        why ="
+      ]
+    ],
+    "expect": [
+      "head_reflog (982 r1): an oldest entry that is not the creation (expired, or cut) is NOT PROVABLY COMPLETE"
+    ]
+  },
+  {
+    "name": "982 r1 CL-H1: a gap between two remaining reflog entries reads as complete",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    elif any(cur[0] != prev[1] for prev, cur in zip(entries, entries[1:])):",
+        "    elif False:"
+      ]
+    ],
+    "expect": [
+      "head_reflog (982 r1): a gap between two entries that remain is NOT PROVABLY COMPLETE"
+    ]
+  },
+  {
+    "name": "982 r1 CL-H1: a reflog that is not provably complete does not keep a detached checkout",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if gap:\n        r.append(f\"detached HEAD whose reflog is not provably complete",
+        "    if False:\n        r.append(f\"detached HEAD whose reflog is not provably complete"
+      ]
+    ],
+    "expect": [
+      "982: KEPT dexpired (not provably complete: its oldest entry is not the worktree's creation)"
+    ]
+  },
+  {
+    "name": "982 r1 CX-H1: D2 asks only the commits HEAD moved TO via a commit-like subject (the old allow-list back)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    oids = {o for e in entries for o in e[:2] if set(o) != {\"0\"}}",
+        "    oids = {e[1] for e in entries[-1:]}"
+      ]
+    ],
+    "expect": [
+      "982: KEPT drevert (records 1 commit(s) on no origin branch)"
+    ]
+  },
+  {
+    "name": "982 r1: D2 ignores a merged PR's head, so a checkout at a PR whose branch origin deleted is kept",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "\n                       + \"\".join(o + \"\\n\" for o in sorted(published or ())))",
+        ")"
+      ]
+    ],
+    "expect": [
+      "982: detached at origin/master or at a merged PR's head, idle 24 h, nothing unpublished: WOULD-ARCHIVE"
+    ]
+  },
+  {
+    "name": "982 r1 CX-H2: a detached checkout holding an untracked file is admitted",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    elif out.strip(\"\\0\"):\n        r.append(\"untracked files",
+        "    elif False:\n        r.append(\"untracked files"
+      ]
+    ],
+    "expect": [
+      "982: KEPT duntracked (untracked files)"
     ]
   }
 ]

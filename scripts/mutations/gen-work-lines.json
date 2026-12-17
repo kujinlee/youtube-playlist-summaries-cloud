@@ -326,5 +326,18 @@
     "expect": [
       "⛔ the retired page-writing main exits 2, names the goal tree and the archive, and writes nothing"
     ]
+  },
+  {
+    "name": "backlog #982 r1: plan_dirs reads a checkout the archiver recorded moving",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        if os.path.realpath(t) in moved:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": [
+      "⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read"
+    ]
   }
 ]

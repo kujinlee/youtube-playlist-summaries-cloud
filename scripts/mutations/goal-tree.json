@@ -7761,8 +7761,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not r[\"bare\"] and real != me and not real.startswith",
-        "            if not r[\"bare\"] and not real.startswith"
+        "            if not r[\"bare\"] and real != me and real not in moved], None",
+        "            if not r[\"bare\"] and real not in moved], None"
       ]
     ],
     "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
@@ -10633,29 +10633,42 @@
     "expect": "goal-tree and the page parser share one backlog_status"
   },
   {
-    "name": "backlog #982: a checkout inside the archive is listed, and measured",
+    "name": "backlog #982: a checkout the archiver recorded moving is listed, and measured",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        " and not real.startswith(arc + os.sep)], None",
+        " and real not in moved], None",
         "], None"
       ]
     ],
     "expect": [
-      "⭐ backlog #982: a checkout the archiver MOVED (inside its archive directory) is not listed"
+      "⭐ backlog #982: a checkout the archiver RECORDS moving is not listed"
     ]
   },
   {
-    "name": "backlog #982: the archive is matched as a bare prefix, so a sibling named like it is dropped",
+    "name": "backlog #982 r1 CX-H3: every checkout under the archive DIRECTORY is skipped, recorded or not",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "real.startswith(arc + os.sep)], None",
-        "real.startswith(arc)], None"
+        "{resolve(a) for a in archived}",
+        "{resolve(r[\"path\"]) for r in recs if any(resolve(r[\"path\"]).startswith(os.path.dirname(resolve(a)) + os.sep) for a in archived)}"
       ]
     ],
     "expect": [
-      "⭐ backlog #982: a checkout the archiver MOVED (inside its archive directory) is not listed"
+      "⭐ backlog #982: a checkout the archiver RECORDS moving is not listed"
+    ]
+  },
+  {
+    "name": "backlog #982 r1 CL-L2: an archiver that cannot be imported raises",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        except Exception as exc:   # noqa: BLE001 - CANNOT RUN, named (r1 CL-L2)",
+        "        except ZeroDivisionError as exc:   # noqa: BLE001 - CANNOT RUN, named (r1 CL-L2)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #982 r1 CL-L2: an archiver that cannot be imported is CANNOT RUN"
     ]
   }
 ]

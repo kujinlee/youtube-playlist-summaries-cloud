@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The plan-file reader: every checkout's `.claude/plans/`, each plan's parent, objective and progress.
 
-    python3 scripts/gen-work-lines.py --self-test  # 44 cases
+    python3 scripts/gen-work-lines.py --self-test  # 45 cases
     python3 scripts/gen-work-lines.py              # RETIRED: exits 2, naming the archive
 
 ⛔ THE WORK-LINES PAGE IS RETIRED (backlog #389, the owner's decision D2, 2026-10-28). The goal tree
@@ -246,11 +246,40 @@ def plan_dirs(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, pathlib.Path
         return [own], [f"git could not list the worktrees ({why}), so only this checkout's plans "
                        f"were read"]
     out, notes = [], []
+    moved, why = archived_dests(trees[0])
+    if why:
+        notes.append(why)
     for t in trees:
         if not t.is_dir():
             continue            # gone, so it holds no plans — see the docstring for why no note
+        if os.path.realpath(t) in moved:
+            continue            # backlog #982: the archiver moved it there after its PR merged (`archived_dests`)
         out.append((t, t / ".claude" / "plans"))
     return out, notes
+
+
+def archived_dests(main: pathlib.Path) -> tuple[set, str]:
+    """backlog #982 r1. The archive paths of the checkouts `prune-merged-worktrees.py` RECORDS moving (its
+    `archived_moves`, imported — one rule, one place): `plan_dirs` skips them. They stay registered with git, so
+    every reader walked ~100 merged checkouts. ⚠ BOUND: loading the archiver costs ~130 ms (it imports
+    check-stalled-work.py), paid by `check-banner-armed.py`'s Stop hook too; a plan left inside an ARCHIVED checkout
+    is no longer read (0 of 99 held one on 2026-12-16), and a move logged under another `--log-dir` is not seen.
+    A record that cannot be read is a NOTE and nothing is skipped."""
+    import importlib.util
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "_prune_merged_worktrees_for_work_lines", pathlib.Path(__file__).with_name("prune-merged-worktrees.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod   # a dataclass looks its module up by name
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(spec.name, None)
+            raise
+        return {os.path.realpath(d) for d in mod.archived_moves(main).values()}, ""
+    except Exception as exc:  # noqa: BLE001 - a NOTE, named
+        return set(), (f"the archiver's record of moved checkouts could not be read ({type(exc).__name__}), so "
+                       "archived checkouts were read too")
 
 
 def _read_dir(d: pathlib.Path) -> list[dict]:
@@ -585,6 +614,18 @@ def _self_test_body() -> int:
         case("WT1 plan_dirs lists EVERY checkout from a real `git worktree add`, main first",
              (_added.returncode, [str(c) for c, _ in _dirs], _notes),
              (0, [str(_main), str(_wt)], []))
+        # backlog #982 r1: a checkout the archiver RECORDS moving is not read; the same log naming another one
+        # leaves this one read (adjacent negative, the WT1 fixture above)
+        _log982 = _main / ".claude" / "pruned-worktrees" / "log.tsv"
+        _log982.parent.mkdir(parents=True, exist_ok=True)
+        _got982 = []
+        for _dest in (str(_wt), str(_wt) + "-other"):
+            _log982.write_text("\t".join(["t", "n", "b", "h", "archived", "/old", _dest, "-"]) + "\n")
+            _d982, _n982 = plan_dirs(_main)
+            _got982.append(([str(c) for c, _ in _d982], _n982))
+        _log982.unlink()
+        case("⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is",
+             _got982, [([str(_main)], []), ([str(_main), str(_wt)], [])])
         (_main / ".claude/plans/twin.md").write_text("# t\n- [ ] a\n- [x] b")
         (_wt / ".claude/plans/twin.md").write_text("# t\n- [ ] a\n- [x] b")
         # ⟳ r6: identity is `plan_key`; a case observes the DISPLAY name through `label()`, and a
