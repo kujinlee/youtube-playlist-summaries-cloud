@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 678 cases
+    python3 scripts/check-plan-code.py --self-test          # 700 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -586,7 +586,9 @@ HARNESS_TREE = (
 #      reads, so a pin bump goes through rules 5-8 like any other path under `scripts/`
 #   3a. a `DATA_PATHS` path (backlog #978: `docs/backlog.md`) ......... only its declared readers, the
 #      targets whose self-test was MEASURED to open it — while its staleness pin holds; a stale
-#      declaration says so, keeps its declared readers, and falls through to rules 4-8 (r1 CM1)
+#      declaration says so, keeps its declared readers, and falls through to rules 4-8 (r1 CM1).
+#      ⟳ backlog #980: a DIRECTORY key (`docs/explainers/`) declares the DATED pages directly in it
+#      (`DATED_PAGE`, `_data_key`): its readers, plus any target NAMING that page; standing pages are not dated
 #   ⟳ backlog #978 (owner 12-16): WITH a `sample_key`, rule 4, rule 7's SHARED and rule 8's unplaceable
 #      are SAMPLED exactly like rule 3 (the sample plus the manifests the diff names directly), not the
 #      WHOLE manifest; a manifest with no target (rule 6) stays the WHOLE manifest. No key -> as below.
@@ -638,7 +640,7 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # sentinel (check-features, check-page-types, gen-backlog-page, gen-features-page) and check-canonical-source,
 # which walks `docs/` and reads it without its outcome flipping (kept: it OPENS the file). Six more open
 # only a fixture copy in a temp dir; the other 105 never open a `backlog.md`.
-# path -> (the READERS it selects, the targets whose source holds the path as a QUOTED literal).
+# path -> (the READERS it selects, the targets whose IMPORT CLOSURE holds the path as a QUOTED literal).
 # ⛔ THE SECOND SET IS THE STALENESS PIN, and it fails BOTH ways: when the live holders differ from it, or a
 # declared reader is no longer a target, the declaration is STALE — the ordinary rules apply to that path
 # (it selects MORE, never fewer: SHARED -> the whole manifest, or under a key the sample PLUS the declared
@@ -647,7 +649,9 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # ⚠ BOUND — the pin tracks QUOTED LITERALS, not READERS (r1 XM1 + CL1, FILED, not fixed). It cannot see:
 #   - a target that ALREADY quotes the name (15 of the 20 holders are not readers) STARTING to open it;
 #   - a NEW target that walks `docs/`, or builds the path without a quoted literal (an f-string);
-#   - a non-target module quoting it (holders are counted over targets only; measured 2026-12-16: none).
+#   (⟳ backlog #980 r3 R3-CX-H1: a module a target IMPORTS quoting it is no longer unseen — a target holds when any
+#   module of its import closure does, or that closure cannot be resolved (`_reaching`). Pin 19 -> 60; the 41 added
+#   were in the #978 audit of every target, and the 2026-12-17 re-audit on the r3 fold finds the same 5 openers.)
 # In each the pin holds, so the declaration reads CURRENT while a reader is missing from it. What still holds:
 # that reader's mutants run in the nightly FULL sweep, so a mutant escaping its case is caught within a night.
 # What is lost: PR-time selection of that reader for a backlog-only PR, until someone re-measures. The real fix
@@ -658,16 +662,107 @@ DATA_PATHS = {
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
                    "scripts/check-page-types.py", "scripts/gen-backlog-page.py",
                    "scripts/gen-features-page.py"}),
-        frozenset({"scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/check-backlog-closure.py",
-                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-features.py",
-                   "scripts/check-group-claims.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
+        frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
+                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/bounded_read.py",
+                   "scripts/brief-compose.py", "scripts/check-anchors.py", "scripts/check-backlog-closure.py",
+                   "scripts/check-banner-armed.py", "scripts/check-ci-watched.py", "scripts/check-closing-table.py",
+                   "scripts/check-decision-scheme.py", "scripts/check-doc-citations.py", "scripts/check-docs.py",
+                   "scripts/check-explain-wave1.py", "scripts/check-explainer-inventory.py",
+                   "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
+                   "scripts/check-fixture-variation.py", "scripts/check-goal-status.py",
+                   "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
+                   "scripts/check-inventory.py", "scripts/check-main-drivable.py", "scripts/check-merge-ready.py",
+                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
                    "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
-                   "scripts/check-review-recorded.py", "scripts/check-selftest-counts.py",
+                   "scripts/check-retired-references.py", "scripts/check-review-decision.py",
+                   "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",
+                   "scripts/check-selftest-counts.py", "scripts/check-shipping-sets.py", "scripts/check-spend-log.py",
+                   "scripts/check-stalled-work.py", "scripts/check-theme-token-coverage.py",
+                   "scripts/check-transcript-references.py", "scripts/check-unlinked-keys.py",
+                   "scripts/ci-capacity.py", "scripts/codex-review.py", "scripts/compaction-state.py",
+                   "scripts/explainer-serve.py", "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py",
+                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py", "scripts/goal-tree.py",
+                   "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
+                   "scripts/page_markup.py", "scripts/prune-merged-worktrees.py", "scripts/record-review-verdict.py",
+                   "scripts/regen-pages.py", "scripts/session-state.py"}),
+    ),
+    # ── backlog #980: a DIRECTORY key (ending `/`) declares the DATED pages directly in it (`DATED_PAGE`) ──────
+    # Measured 2026-12-16 on 073c40b33: a diff of one new dated page and its fragment selected 74 of 118, every
+    # target quoting `docs` or `docs/explainers` (rule 7's directory-above-the-path quote). The same audit hook as
+    # above, on each of the 74 self-tests in a staged tree holding a NEW dated page pair: four OPEN the new page
+    # (brief-compose, check-canonical-source, gen-backlog-page, goal-tree) and ask_answerer globs the live
+    # `*.fragment.html` and opens them in order until one is usable, so an EDITED dated page can flip it. The other
+    # 68 never touch a live path under the directory (fixtures only); batch-ci's suite did not finish in 255 s
+    # locally (NOT audited) and its source names no `explainers` and walks no `docs` (`_walks_dir`), so it is not a
+    # reader by its code. Standing pages (`work-lines-archive.html`, `dashboard-archive.html`, …) are NOT dated:
+    # goal-tree and gen-backlog-page open them by name, and they keep the ordinary rules.
+    # The pin: EVERY target quoting the directory or `docs` (`_quotes_dir`), plus `_walks_dir(s, 'docs')` — the
+    # set rule 7 selects undeclared (r2 R2-CL-M1, fail safe, 29 -> 74: r1 pinned quoters of the directory and the
+    # walkers `_walks_dir` SEES, and it cannot see a walk through a parameter, `pages(ROOT / 'docs')` or an imported
+    # helper's). So a NEW target quoting `docs` in any form flips the declaration stale, reader or not.
+    # ⟳ r3 R3-CX-H1, 74 -> 116 (EVERY target): a target holds when any module of its IMPORT CLOSURE within
+    # `scripts/` holds, or the closure cannot be resolved (`_reaching`) — `fixture_git`, imported by most targets,
+    # quotes `docs/explainers` in its fixtures. So ANY new target flips the declaration stale (the real-tree case
+    # goes red until the pin is re-measured), a new target reading through an imported helper included. Re-audited
+    # 2026-12-17 on the r3 fold, the same hook on all 116 self-tests: none of the 42 added opens or lists a live
+    # path under the directory (check-fixture-variation and check-run-hook: see the r3 coordinator doc).
+    # A dated page a target NAMES in a STRING (`_names_page`, comments dropped: r3 R3-CX-M1), itself or through
+    # its import closure, also selects that target (`select_manifests`). ⚠ Same BOUND as above,
+    # for a target ALREADY in the pin: one that starts reading the pages (a walker widening its glob, a quoter
+    # starting to open, a helper it imports doing either) does not move the pin — backlog #979 (also for this key).
+    "docs/explainers/": (
+        frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
+                   "scripts/gen-backlog-page.py", "scripts/goal-tree.py"}),
+        frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
+                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/begin-plan.py",
+                   "scripts/bounded_read.py", "scripts/brief-compose.py", "scripts/build-shipped-corpus.py",
+                   "scripts/check-agent-large-read.py", "scripts/check-agent-long-call.py",
+                   "scripts/check-anchors.py", "scripts/check-anon-exposure.py", "scripts/check-arch-findings.py",
+                   "scripts/check-ask-store.py", "scripts/check-backlog-closure.py", "scripts/check-banner-armed.py",
+                   "scripts/check-canonical-source.py", "scripts/check-catalog-coverage.py",
+                   "scripts/check-ci-watched.py", "scripts/check-claim-propagation.py",
+                   "scripts/check-closing-table.py", "scripts/check-compaction-boundary.py",
+                   "scripts/check-decision-scheme.py", "scripts/check-diff-coverage.py",
+                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-explain-wave1.py",
+                   "scripts/check-explainer-delivery.py", "scripts/check-explainer-inventory.py",
+                   "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
+                   "scripts/check-fixture-variation.py", "scripts/check-function-revokes.py",
+                   "scripts/check-gate-falsifiability.py", "scripts/check-goal-status.py",
+                   "scripts/check-group-claims.py", "scripts/check-guard-coverage.py",
+                   "scripts/check-handoff-path.py", "scripts/check-hook-commands.py", "scripts/check-idle-stop.py",
+                   "scripts/check-inventory.py", "scripts/check-live-schema.py", "scripts/check-main-drivable.py",
+                   "scripts/check-memory-index-budget.py", "scripts/check-memory-link.py",
+                   "scripts/check-memory-shape.py", "scripts/check-merge-ready.py", "scripts/check-page-links.py",
+                   "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
+                   "scripts/check-plan-file-tags.py", "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
+                   "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
+                   "scripts/check-publishability.py", "scripts/check-python-pin.py",
+                   "scripts/check-ratchet-contract.py", "scripts/check-rc-contract.py",
+                   "scripts/check-reference-namespace.py", "scripts/check-regen-features-hook.py",
+                   "scripts/check-retired-references.py", "scripts/check-review-decision.py",
+                   "scripts/check-review-recorded.py", "scripts/check-review-rounds.py", "scripts/check-rm-backup.py",
+                   "scripts/check-roadmap-consistency.py", "scripts/check-run-hook.py",
+                   "scripts/check-selection-card.py", "scripts/check-selftest-counts.py",
+                   "scripts/check-sentinel-meanings.py", "scripts/check-shipping-sets.py",
+                   "scripts/check-spend-log.py", "scripts/check-stalled-work.py",
+                   "scripts/check-storage-grant-pin.py", "scripts/check-storage-independence.py",
+                   "scripts/check-surface-recall.py", "scripts/check-sweep-growth.py", "scripts/check-test-counts.py",
+                   "scripts/check-theme-token-coverage.py", "scripts/check-transcript-references.py",
+                   "scripts/check-unlinked-keys.py", "scripts/check-usage-pace.py",
+                   "scripts/check-vocabulary-collisions.py", "scripts/ci-capacity.py", "scripts/ci-durations.py",
+                   "scripts/codex-frontier-model.py", "scripts/codex-review.py", "scripts/compaction-state.py",
+                   "scripts/explainer-serve.py", "scripts/fixture_git.py", "scripts/gates-for-pr.py",
                    "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
-                   "scripts/gen-status-ask-page.py", "scripts/goal-tree.py", "scripts/mkt_seed_repo.py",
-                   "scripts/regen-pages.py"}),
+                   "scripts/gen-status-ask-page.py", "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
+                   "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py",
+                   "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
+                   "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
+                   "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py",
+                   "scripts/transcript_browser.py"}),
     ),
 }
+# backlog #980: the file name a DIRECTORY key of `DATA_PATHS` declares — a dated page or its `.fragment.html`.
+DATED_PAGE = re.compile(r"\d{4}-\d{2}-\d{2}-[^/]+\.html")
 # r1 C2: the staged root whose files a target reaches by IMPORT NAME (rule 7 and its closure),
 # not by QUOTING it. Measured 2026-11-04: 54 of 87 targets quote `scripts`, nearly all to build the
 # path of one sibling, so treating every quoter as a walker would select ~54 for every script change.
@@ -852,12 +947,136 @@ def _importers(start: set, modules: dict) -> set:
     return reach
 
 
-def _data_literal_holders(path: str, readers: dict) -> frozenset:
-    """PURE. backlog #978: the targets whose source holds `path`, or its file name, as a QUOTED literal —
-    the staleness pin of a `DATA_PATHS` declaration (prose that only mentions the file is not counted)."""
+def _data_key(path: str, data: dict) -> "str | None":
+    """PURE. The `DATA_PATHS` key declaring `path`: the path itself, or (backlog #980) a DIRECTORY key, ending
+    `/`, when `path` is a `DATED_PAGE` directly in that directory. None when nothing declares it."""
+    if path in data:
+        return path
+    d, _, base = path.rpartition("/")
+    return d + "/" if d + "/" in data and DATED_PAGE.fullmatch(base) else None
+
+
+# backlog #980 r3 R3-CX-H1: one match per spelling `_import_spellings` closes over — a quoted stem or `stem.py`
+# (`_sibling`, `import_module`, `spec_from_file_location(…, with_name("x.py"))`), `import stem` before a newline,
+# space or comma, `, stem` before a newline, `from stem import` (that branch consumes no `import`, so the next
+# branch still sees `from a import b`). The same edges as `_importers`, read in ONE regex pass per source: the
+# substring search costs ~5 s over `scripts/`, this ~1.5 s, once per source (`_import_names` is cached).
+_IMPORT_NAME = re.compile(r"""["']([\w-]+)(?:\.py)?["']|import (\w+)(?=[\n ,])|(?<=, )(\w+)(?=\n)|from (\w+) (?=import)""")
+# The calls that load a module by a name computed at run time (`_loads_unresolved`).
+LOADER_CALLS = frozenset({"import_module", "spec_from_file_location", "__import__", "run_path",
+                          "SourceFileLoader", "load_source"})
+
+
+@functools.lru_cache(maxsize=None)
+def _import_names(src: str) -> frozenset:
+    """PURE. backlog #980 r3: the module stems `src` imports or loads, by the spellings `_import_spellings` lists."""
+    return frozenset(g for mt in _IMPORT_NAME.finditer(src) for g in mt.groups() if g)
+
+
+@functools.lru_cache(maxsize=None)
+def _loads_unresolved(src: str) -> bool:
+    """PURE. backlog #980 r3 R3-CX-H1, FAIL SAFE: can `src`'s import closure NOT be resolved — a `LOADER_CALLS` call
+    carrying no string literal at all (`import_module(stem)`, `spec_from_file_location(name, src)`), whose module only
+    the caller knows, or source naming a loader that does not parse? `_sibling(stem)`'s own `f"{stem}.py"` carries a literal: its
+    CALLERS quote the stem, and that quote is the edge. Measured 2026-12-17: 7 modules under `scripts/`."""
+    if not any(c in src for c in LOADER_CALLS):
+        return False
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return True
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and (n.func.attr if isinstance(n.func, ast.Attribute)
+                                        else getattr(n.func, "id", None)) in LOADER_CALLS:
+            if not any(isinstance(c, ast.Constant) and isinstance(c.value, str)
+                       for a in list(n.args) + [k.value for k in n.keywords] for c in ast.walk(a)):
+                return True
+    return False
+
+
+def _reaching(seeds: set, readers: dict, mods: dict) -> frozenset:
+    """PURE. backlog #980 r3 R3-CX-H1: the targets of `readers` whose IMPORT CLOSURE within `mods` — the target and
+    every module it imports or loads, followed transitively (`_import_names`) — holds a module of `seeds`. FAIL SAFE:
+    a closure holding a module whose loads cannot be resolved (`_loads_unresolved`) may reach any seed, so with ANY
+    seed at all that target is in. The one closure both the reader pin and the page namers ask."""
+    if not seeds:
+        return frozenset()
+    mods = {**mods, **readers}
+    stem = {m.rsplit("/", 1)[-1][:-3]: m for m in mods if m.endswith(".py")}
+    hit = set(seeds) | {m for m, s in mods.items() if _loads_unresolved(s)}
+    out = set()
+    for t in readers:
+        seen, todo = {t}, [t]
+        while todo and not (seen & hit):
+            for n in _import_names(mods.get(todo.pop(), "")):
+                if n in stem and stem[n] not in seen:
+                    seen.add(stem[n])
+                    todo.append(stem[n])
+        if seen & hit:
+            out.add(t)
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=None)
+def _string_text(src: str) -> str:
+    """PURE. backlog #980 r3 R3-CX-M1: `src`'s STRING tokens only, one per line (`tokenize`) — comments dropped, an
+    f-string kept as its quotes and literal parts (`f"{d}/x.html"` -> `f"/x.html"`), a string inside one kept too.
+    ⚠ A DOCSTRING IS A STRING and is kept, on purpose: telling one from a value needs the AST, and a module that
+    names a page in its docstring is rare (measured 2026-12-17: no dated page selects more through one). Source
+    that does not tokenize is returned WHOLE (fail safe: a comment then counts)."""
+    out, stack = [], []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            kind = tokenize.tok_name[tok.type]
+            if kind == "STRING":
+                out.append(tok.string)
+            elif kind in ("FSTRING_START", "TSTRING_START"):
+                stack.append([tok.string])
+            elif kind in ("FSTRING_MIDDLE", "TSTRING_MIDDLE") and stack:
+                stack[-1].append(tok.string)
+            elif kind in ("FSTRING_END", "TSTRING_END") and stack:
+                out.append("".join(stack.pop()) + tok.string)
+    except (tokenize.TokenError, SyntaxError):
+        return src
+    return "\n".join(out)
+
+
+def _names_page(src: str, path: str) -> bool:
+    """PURE. backlog #980 r2 R2-CL-L1: does `src` NAME page `path` in a QUOTE — its file name closing a string that
+    opens at it or runs through a `/` (`'docs/explainers/x.html'`, `ROOT / 'x.html'`, `f"{d}/x.html"`)? Prose that
+    only mentions it (a comment, a backticked name) is not counted, as for a holder (`_data_literal_holders`).
+    r3 R3-CX-M1: matched over the STRING tokens alone (`_string_text`), so a quoted name inside a COMMENT
+    (`# Example: "x.html"`) is not one; a docstring is a string, and counts."""
     base = path.rsplit("/", 1)[-1]
-    keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
-    return frozenset(t for t, s in readers.items() if any(k in s for k in keys))
+    if base not in src:
+        return False
+    return re.search(r"""["'/]""" + re.escape(path.rsplit("/", 1)[-1]) + r"""["']""", _string_text(src)) is not None
+
+
+def _data_literal_holders(path: str, readers: dict, modules: "dict | None" = None) -> frozenset:
+    """PURE. backlog #978: the targets whose source holds `path`, or its file name, as a QUOTED literal —
+    the staleness pin of a `DATA_PATHS` declaration (prose that only mentions the file is not counted).
+    backlog #980: for a DIRECTORY key, the targets QUOTING that directory or its TOP-LEVEL directory (`_quotes_dir`),
+    or WALKING the top-level directory (`_walks_dir`; it adds only unparseable source, a walker it sees quotes the top).
+    r2 R2-CL-M1, FAIL SAFE: `_walks_dir` cannot see a walk through a PARAMETER (`pages(ROOT / 'docs')`, an imported
+    `html_under(ROOT / 'docs')`), so the pin does not try to classify a quoter of `docs` as reader or not — it holds
+    EVERY quoter of `docs`, the very set rule 7 selects undeclared. Any NEW target naming `docs` in a quote flips the
+    declaration stale, whatever it does with it.
+    r3 R3-CX-H1, both kinds of key: a target holds when ANY module of its IMPORT CLOSURE within `modules` (plus the
+    targets) holds, or that closure cannot be resolved (`_reaching`) — a new target whose imported helper globs and
+    reads the pages, quoting nothing itself, flips the declaration stale. ⚠ BOUND, kept: a target ALREADY in the
+    pin that starts reading (a walker widening its glob, a quoter starting to open, a helper it imports doing either)
+    does not move it — the nightly FULL sweep catches it; the committed re-measure is backlog #979."""
+    mods = {**(modules or {}), **readers}
+    if path.endswith("/"):
+        top = path.split("/", 1)[0]
+        held = frozenset(m for m, s in mods.items()
+                         if _quotes_dir(s, path[:-1]) or _quotes_dir(s, top) or _walks_dir(s, top))
+    else:
+        base = path.rsplit("/", 1)[-1]
+        keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
+        held = frozenset(m for m, s in mods.items() if any(k in s for k in keys))
+    return _reaching(held, readers, mods)
 
 
 def select_manifests(event: str, changed: "list[str] | None", why: str, sources: dict,
@@ -889,17 +1108,30 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     # return below — a FULL one included — whatever order the diff lists the paths in.
     fresh: dict = {}
     for path in dict.fromkeys(p.strip() for p in changed):
-        if path not in data:
+        key = _data_key(path, data)
+        if key is None:
             continue
-        declared, pinned = data[path]
+        declared, pinned = data[key]
         gone = sorted(declared - readers.keys())
-        live = _data_literal_holders(path, readers)
-        fresh[path] = (live == pinned and not gone, declared)
-        if fresh[path][0]:
+        live = _data_literal_holders(key, readers, mods)
+        # backlog #980: a page under a DIRECTORY key also selects the targets that NAME it (path or file name) —
+        # r1 CL-L2: over `mods`, closed over imports, so a target importing a helper that names the page is selected
+        # too. r2 R2-CL-L1: only a QUOTED name (`_names_page`) seeds the closure — a comment naming the page in
+        # `page_chrome`, imported by ~45 targets, selected 50 of 118 for one page edit. r3 R3-CX-H1: the closure is
+        # the reader pin's own (`_reaching`, fail safe on an unresolved load); r3 R3-CX-M1: string tokens only.
+        pn = set() if key == path else {m for m, s in mods.items() if _names_page(s, path)}
+        named = _reaching(pn, readers, mods)
+        # r3 R3-CX-H1: STALE because of NEW holders — they are the targets no audit has seen, so they are selected
+        # too (the ordinary rules quote-match a target's OWN text, and miss one reading through an imported helper).
+        fresh[path] = (live == pinned and not gone, declared | named | (live - pinned))
+        if fresh[path][0] and key == path:
             notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
                          f"it are selected (backlog #978)")
+        elif fresh[path][0]:
+            notes.append(f"data: {path} is a dated page under {key}, DATA — only the {len(fresh[path][1])} "
+                         f"target(s) whose self-test opens it, or that name it, are selected (backlog #980)")
         else:
-            notes.append(f"stale: the DATA declaration of {path} no longer matches the tree (literal holders "
+            notes.append(f"stale: the DATA declaration of {key} no longer matches the tree (literal holders "
                          f"+{sorted(live - pinned)} -{sorted(pinned - live)}, readers gone {gone}) — the ordinary "
                          f"rules apply to it, with its declared readers kept; re-measure and update `DATA_PATHS` "
                          f"(backlog #978)")
@@ -9630,6 +9862,150 @@ def _self_test_body() -> int:
          _data_literal_holders("docs/backlog.md", {"a": "'docs/backlog.md'", "b": '"backlog.md"', "c": "docs/backlog.md",
                                                    "d": "# backlog.md", "e": "'docs/backlog.mdx'"}),
          frozenset({"a", "b"}))
+    # ── backlog #980: a DIRECTORY key declares the DATED pages directly in it (`DATED_PAGE`) ───────────────────────
+    # Six targets quote `docs` (rule 7's directory-above-the-path quote selects them all, over half: SHARED), e1
+    # globs the pages and is the one reader, e2 names one OLD page by its path; both quote the directory.
+    _ES = {f"scripts/check-n{i}.py": "D = ROOT / 'docs'\n" for i in range(6)}
+    _ES.update({"scripts/check-e1.py": "for p in (ROOT / 'docs' / 'explainers').glob('*.html'): pass\n",
+                "scripts/check-e2.py": "P = 'docs/explainers/2026-01-02-topic-old.html'\n",
+                "scripts/check-plan-code.py": ""})
+    _ER = frozenset({"scripts/check-e1.py"})
+    # r2 R2-CL-M1: the pin is EVERY quoter of `docs` or the directory — here all eight.
+    _ED = {"docs/explainers/": (_ER, frozenset(t for t in _ES if t != "scripts/check-plan-code.py"))}
+    _EP = "docs/explainers/2026-12-17-topic-new"
+
+    def _esel(changed, key=None, data=_ED, src=_ES):
+        return select_manifests("pull_request", changed, "w", src, _H, sample_key=key, data=data)
+    case("⭐ #980 identity: a NEW dated page — the page, its fragment, or both — selects EXACTLY the declared "
+         "readers, with no key and under two keys",
+         [_esel(c, k)[0] for c in ([_EP + ".html"], [_EP + ".fragment.html"], [_EP + ".html", _EP + ".fragment.html"])
+          for k in (None, _SK1, _SK2)], [_ER] * 9)
+    case("#980: an EDITED dated page that a target names by path selects that target beside the readers",
+         _esel(["docs/explainers/2026-01-02-topic-old.html"])[0], _ER | {"scripts/check-e2.py"})
+    # Not a dated page directly under the declared directory: the ordinary rules, exactly as with no declaration.
+    _END = ["docs/explainers/work-lines-archive.html", "docs/explainers/_explainer-style.css",
+            "docs/explainers/sub/2026-12-17-topic-new.html", "docs/explainers/2026-12-17-topic-new.md",
+            "docs/explainers/2026-12-17.html", "docs/2026-12-17-topic-new.html", "docs/explainersx/2026-12-17-topic-a.html",
+            "docs/explainers/2026-12-17-topic-new.html.orig", "docs/explainers/2026-12-17-topic-new.html~"]
+    case("⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — "
+         "a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory, "
+         "a dated name with trailing garbage (r1 CL-L1: `DATED_PAGE` is a FULL match)",
+         [_esel([p])[0] == _esel([p], data={})[0] for p in _END], [True] * len(_END))
+    _EALL = frozenset(t for t in _ES if t != "scripts/check-plan-code.py")
+    case("#980 control: undeclared, a new dated page selects EVERY target quoting `docs` or the directory (the "
+         "real tree's 74 of 118)",
+         _esel([_EP + ".html"], data={})[0], _EALL)
+    _estale = [_esel([_EP + ".html"], src=dict(_ES, **{"scripts/check-t.py": "X = ROOT / 'docs/explainers'\n"})),
+               _esel([_EP + ".html"], data={"docs/explainers/": (_ER | {"scripts/check-gone.py"}, _ED["docs/explainers/"][1])})]
+    case("⛔ #980: a STALE directory declaration fails SAFE and LOUD — a new holder of the directory, or a declared "
+         "reader gone: the ordinary rules apply (every quoter of `docs`), the log saying it is stale",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1])) for s in _estale],
+         [(_EALL | {"scripts/check-t.py"}, True), (_EALL, True)])
+    # r1 CL-L2: a NON-target helper names an old page and a target imports it — the target is selected (rule 7's
+    # importer closure), and the helper itself, not a target, is not.
+    case("#980: an EDITED dated page named only by a helper selects the target that IMPORTS that helper",
+         select_manifests("pull_request", ["docs/explainers/2026-01-03-topic-h.html"], "w",
+                          dict(_ES, **{"scripts/check-e3.py": "import helper_x\n"}), _H, data=_ED,
+                          modules={"scripts/helper_x.py": "P = '2026-01-03-topic-h.html'\n"})[0],
+         _ER | {"scripts/check-e3.py"})
+    case("#980: the log names the dated page, its directory key, and the readers' count",
+         _esel([_EP + ".html"])[1][1:2], [f"data: {_EP}.html is a dated page under docs/explainers/, DATA — only the "
+                                         f"1 target(s) whose self-test opens it, or that name it, are selected "
+                                         f"(backlog #980)"])
+    # r2 R2-CL-L2: with a NAMER the count is readers + namers (2), not the declared readers (1).
+    case("#980 r2: the log's count includes the targets that NAME the page — e2 names the old page, so 2",
+         _esel(["docs/explainers/2026-01-02-topic-old.html"])[1][1:2],
+         ["data: docs/explainers/2026-01-02-topic-old.html is a dated page under docs/explainers/, DATA — only the "
+          "2 target(s) whose self-test opens it, or that name it, are selected (backlog #980)"])
+    # r2 R2-CL-L1: a COMMENT naming the page in a helper a target imports seeds nothing — only a quoted name does.
+    case("#980 r2: a page named only in a COMMENT or backticks (a helper's, or a target's) selects nothing beyond "
+         "the readers",
+         select_manifests("pull_request", ["docs/explainers/2026-01-03-topic-h.html"], "w",
+                          dict(_ES, **{"scripts/check-e3.py": "import helper_x\n# 2026-01-03-topic-h.html\n"}), _H,
+                          data=_ED, modules={"scripts/helper_x.py":
+                                             "# see `docs/explainers/2026-01-03-topic-h.html`\n"})[0], _ER)
+    case("#980 r2: `_names_page` counts a quoted path, a quoted file name, a joined or f-string tail — never prose",
+         [_names_page(x, "docs/explainers/2026-01-03-topic-h.html") for x in (
+             "'docs/explainers/2026-01-03-topic-h.html'", 'ROOT / "2026-01-03-topic-h.html"',
+             'f"{d}/2026-01-03-topic-h.html"', "# docs/explainers/2026-01-03-topic-h.html",
+             "`2026-01-03-topic-h.html`", "'2026-01-03-topic-h.html.orig'", "'x2026-01-03-topic-h.html'")],
+         [True, True, True, False, False, False, False])
+    case("#980: a DIRECTORY key's holders are the targets QUOTING the directory or `docs` — a bare mention is not one",
+         _data_literal_holders("docs/explainers/", {"a": "'docs/explainers'", "b": "ROOT / 'explainers' / x",
+                                                    "c": "'docs/explainers/2026-x.html'", "d": "# docs/explainers",
+                                                    "e": "'docs'", "f": "# the docs folder", "g": "'docsx'"}),
+         frozenset({"a", "b", "c", "e"}))
+    # r1 CX-H2 + CL-L3, r2 R2-CL-M1: a walk of `docs` is a holder however it is spelled — through a PARAMETER
+    # (`_walks_dir` cannot see it; the quote of `docs` carries it), an implicitly joined literal no quote spells
+    # (`_walks_dir` sees it), unparseable source (`_walks_dir` says walker) — and a bare `ROOT / 'docs'` too (fail safe).
+    case("#980 r2: a walk of `docs` through a PARAMETER is a holder of the directory key, as is every other form",
+         _data_literal_holders("docs/explainers/", {
+             "p": "def pages(d):\n    return sorted(d.rglob('*.html'))\nX = pages(ROOT / 'docs')\n",
+             "w": "for p in (ROOT / 'docs').rglob('*.html'): pass\n",
+             "j": "import glob\nfor p in glob.glob('do' 'cs/*.html'): pass\n",
+             "u": "def (:\n", "n": "D = ROOT / 'docs'\n", "x": "D = ROOT / 'src'\n"}),
+         frozenset({"p", "w", "j", "u", "n"}))
+    case("⛔ #980: a NEW walker of `docs` makes the directory declaration STALE — the ordinary rules, the log says so",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1]))
+          for s in [_esel([_EP + ".html"], src=dict(_ES, **{
+              "scripts/check-w.py": "for p in (ROOT / 'docs').rglob('*.html'): pass\n"}))]],
+         [(_EALL | {"scripts/check-w.py"}, True)])
+    # r2 R2-CL-M1, the realistic shape: a NEW target walks `docs` through an IMPORTED helper's parameter. The pin is
+    # what `_data_literal_holders` itself measures on the tree BEFORE the target, so the declaration is fresh there
+    # and only a holder test that sees the new target can flip it.
+    _EDM = {"docs/explainers/": (_ER, _data_literal_holders("docs/explainers/", {t: _ES[t] for t in _EALL}))}
+    case("⛔ #980 r2: a NEW target walking `docs` through an IMPORTED helper makes the declaration STALE",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1]))
+          for s in [select_manifests("pull_request", [_EP + ".html"], "w", src, _H, data=_EDM,
+                                     modules={"scripts/zz_walk.py": "def html_under(d): return sorted(d.rglob('*.html'))\n"})
+                    for src in (_ES, dict(_ES, **{"scripts/check-zz.py":
+                                                  "from zz_walk import html_under\nPAGES = html_under(ROOT / 'docs')\n"}))]],
+         [(_ER, False), (_EALL | {"scripts/check-zz.py"}, True)])
+    # r3 R3-CX-H1, Codex's failing input exactly: a NEW target imports a helper that globs `docs/explainers/*.html`
+    # and reads each page; the target quotes nothing under `docs`. The pin is measured on the tree before it, with
+    # the helper among the modules — fresh there; the target's IMPORT CLOSURE holds the helper, so it flips stale.
+    _EHM = {"scripts/zh_pages.py": "import glob, pathlib\ndef pages():\n"
+                                   "    return [pathlib.Path(p).read_text() for p in glob.glob('docs/explainers/*.html')]\n"}
+    _EDH = {"docs/explainers/": (_ER, _data_literal_holders("docs/explainers/", {t: _ES[t] for t in _EALL}, _EHM))}
+    case("⛔ #980 r3: a NEW target whose IMPORTED helper globs and reads the pages makes the declaration STALE",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1]))
+          for s in [select_manifests("pull_request", [_EP + ".html"], "w", src, _H, data=_EDH, modules=_EHM)
+                    for src in (_ES, dict(_ES, **{"scripts/check-zh.py":
+                                                  "from zh_pages import pages\nfor _ in pages(): pass\n"}))]],
+         [(_ER, False), (_EALL | {"scripts/check-zh.py"}, True)])
+    case("#980 r3: the closure is TRANSITIVE and follows a quoted load; an unrelated or merely mentioned module is not "
+         "in it",
+         _data_literal_holders("docs/backlog.md", {
+             "scripts/t1.py": "import h1\n", "scripts/t2.py": "_sibling('h-2')\n", "scripts/t3.py": "import h3\n",
+             "scripts/t4.py": "# see h1\n"},
+             {"scripts/h1.py": "import h2\n", "scripts/h2.py": "B = 'docs/backlog.md'\n",
+              "scripts/h-2.py": "from h2 import B\n", "scripts/h3.py": "X = 1\n"}),
+         frozenset({"scripts/t1.py", "scripts/t2.py"}))
+    case("⛔ #980 r3: an UNRESOLVED load (a loader call with no literal, or unparseable source naming a loader) in the closure reaches "
+         "every seed — fail safe — and no seed reaches nothing",
+         [_reaching({"scripts/h.py"}, {"scripts/t.py": src}, {"scripts/h.py": "", "scripts/u.py": "import_module(n)\n"})
+          for src in ("importlib.import_module(name)\n", "import u\n", "import_module(\n", "importlib.import_module('x')\n",
+                      "import os\n")]
+         + [_reaching(set(), {"scripts/t.py": "import_module(n)\n"}, {})],
+         [frozenset({"scripts/t.py"})] * 3 + [frozenset()] * 3)
+    case("#980 r3: `_import_names` reads exactly the spellings `_import_spellings` lists, one regex pass",
+         [("a" in _import_names(x)) == any(k in x for k in _import_spellings("a")) for x in (
+             "import a\n", "import a, b\n", "import b, a\n", "from a import x\n", "from x import a\n",
+             "_sibling('a')\n", 'spec(n, with_name("a.py"))\n', "import ab\n", "# a\n", "'a-b'\n", "x.a\n")],
+         [True] * 11)
+    # r3 R3-CX-M1, Codex's failing input exactly: a helper EVERY target imports carries the page name, quoted, in a
+    # COMMENT (`page_markup.py` + `# Example: "2099-01-01-topic-new.html"`). It selected 49 of 118; only a string names.
+    _EMS = {t: "import pm_markup\n" + s for t, s in _ES.items()}
+    case("⛔ #980 r3: a page named, quoted, inside a COMMENT of a helper every target imports selects nothing beyond "
+         "the readers — the same name in a STRING of it selects them all",
+         [select_manifests("pull_request", [_EP + ".html"], "w", _EMS, _H, data=_ED,
+                           modules={"scripts/pm_markup.py": f"X = 1\n{c}\n"})[0]
+          for c in ('# Example: "2026-12-17-topic-new.html"', 'X = "2026-12-17-topic-new.html"')],
+         [_ER, _EALL])
+    case("#980 r3: `_string_text` keeps strings (a docstring, an f-string's literal parts, a string inside one), drops "
+         "comments, and returns untokenizable source whole",
+         [_string_text(x) for x in ('"""Doc."""\n# c\nX = f"{d}/p.html"  # q\n', "Y = f\"{'a'}b\"\n", "X = '\n")],
+         ['"""Doc."""\nf"/p.html"', "'a'\nf\"b\"", "X = '\n"])
     # ── backlog #978 scope (owner 12-16 15:31): SHARED, DEPENDENCY and UNPLACEABLE are SAMPLED under a key ──────
     _SMS = {t: ("import fixture_lib\n" if i < 30 else s) for i, (t, s) in enumerate(sorted(_SMP.items()))}
     _SMS["scripts/fixture_lib.py"] = ""
@@ -9717,6 +10093,16 @@ def _self_test_body() -> int:
          [(True, [])] * len(DATA_PATHS))
     case("⭐ #978 on the real tree: a backlog-only diff selects the 5 declared readers, not the WHOLE manifest",
          _rsel("docs/backlog.md"), DATA_PATHS["docs/backlog.md"][0])
+    # ⭐ backlog #980 ON THE REAL TREE: a page-only diff (a NEW dated page and its fragment) selects exactly the
+    # measured readers — it was 74 of 118 before. A standing page under the same directory is NOT declared.
+    _r980 = select_manifests("pull_request", ["docs/explainers/2099-01-01-topic-new.fragment.html",
+                                              "docs/explainers/2099-01-01-topic-new.html"], "w", _rs, _rh, modules=_rm)[0]
+    case("⭐ #980 on the real tree: a new dated explainer page selects the 5 declared readers, not 74",
+         _r980, DATA_PATHS.get("docs/explainers/", ((),))[0])
+    _r980s = _rsel("docs/explainers/work-lines-archive.html")
+    case("#980 on the real tree: a STANDING page keeps the ordinary rules — more than the readers, goal-tree among them",
+         (_r980s is None or len(_r980s) > 5, "scripts/goal-tree.py" in (_r980s or {"scripts/goal-tree.py"})),
+         (True, True))
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
