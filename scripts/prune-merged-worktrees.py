@@ -110,7 +110,7 @@ checkout <branch>` elsewhere and `git branch -d` refuse until it is moved back o
 in `git worktree list`, so every reader of that list (`compaction-state`'s per-worktree `git status` among
 them) keeps paying for it, and the set only grows — except `goal-tree.py` (backlog #982: 99 of them ate its
 measuring budget), `gen-work-lines.py` and `check-stalled-work.py`, which skip only what `archived_moves`
-(this log) RECORDS moving (r1 CX-H3: never every path under an archive directory) — and the first two only at the
+(this log, read by `gen-work-lines.py`, its one reader) RECORDS moving (r1 CX-H3: never every path under an archive directory) — and the first two only at the
 HEAD the move recorded (`archived_at`, r3 CX-H1: a different worktree at a reused archive path is read). ⚠ A move logged under another
 `--log-dir` is not seen by them: it is read as before.
 `git worktree remove <archive path>` is the owner's cleanup, prompted by the over-`ARCHIVE_WARN` line.
@@ -614,14 +614,22 @@ def keep_work_state(row: Row) -> None:
                            "looks for it here)")
 
 
-def work_state_paths() -> tuple:
-    """`gen-work-lines.WORK_STATE_PATHS`, imported (backlog #982 r2 CL2-H1: ONE definition, owned by the reader that
-    looks for them). Raises if it cannot be loaded; `keep_work_state` then KEEPS the checkout."""
+def work_lines():
+    """`gen-work-lines.py`, loaded by path: the reader that owns `WORK_STATE_PATHS` and the archive log's reader
+    (`archived_moves`, `archived_at`). This archiver imports the reader, never the reverse (PR #766 CI, option B: a
+    reader that loaded this governance script pulled it into the `comprehensibility` package). Raises if it cannot
+    be loaded."""
     spec = importlib.util.spec_from_file_location("_gen_work_lines_for_prune",
                                                   Path(__file__).resolve().parent / "gen-work-lines.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return tuple(mod.WORK_STATE_PATHS)
+    return mod
+
+
+def work_state_paths() -> tuple:
+    """`gen-work-lines.WORK_STATE_PATHS`, imported (backlog #982 r2 CL2-H1: ONE definition, owned by the reader that
+    looks for them). Raises if it cannot be loaded; `keep_work_state` then KEEPS the checkout."""
+    return tuple(work_lines().WORK_STATE_PATHS)
 
 
 def work_state_held(path: str, paths: tuple) -> "str | None":
@@ -763,64 +771,6 @@ def logged_moves(log: Path) -> dict:
         f = ln.split("\t")
         if len(f) >= 7 and f[4] == "archiving":
             out[f[5]] = f[6]
-    return out
-
-
-ARCHIVED_OUTCOMES = ("archived", "archived, NO placeholder")
-LOG_FIELDS = 8   # stamp, name, branch, head, outcome, old path, archive path, detail: every `log_line` in `archive`
-
-
-def archived_moves(main: Path) -> dict:
-    """backlog #982 r1 CX-H3. old path -> archive path, for every move THIS archiver's log (`<main>/LOG_SUBDIR/log.tsv`)
-    records as DONE (`ARCHIVED_OUTCOMES`; never 'archiving', which a deadline can leave with no move, nor 'archived by
-    a concurrent run', whose target field is this run's, not the peer's — the peer logs its own). The LAST line per old
-    path decides: a later FAILED line (the checkout was moved back and tried again) un-records it; a BY-PEER line
-    changes nothing. ONE rule, read by
-    `goal-tree.py`, `check-stalled-work.py` and `gen-work-lines.py` to skip a checkout POSITIVELY identified as
-    archived, never by its directory: a live checkout someone puts under the archive is still read. An absent or
-    unreadable log is {} (nothing skipped: they read more, never less). r2 CL2-M1: an `archived` line counts only
-    when it is WELL-FORMED — the full `LOG_FIELDS` count, both paths absolute — since a cut write (`log_line` is one
-    unflushed write) or a hand edit can leave an empty or relative archive path, and `realpath` of that is the
-    READER's cwd, which every reader would then skip; anything else is ignored, so it fails toward SHOWING.
-    ⚠ BOUND: a move logged under another `--log-dir` is not seen, so that checkout is still read. ⚠ BOUND (r2
-    CL2-L2): keyed by OLD path, so a reused old path (archived to D1, a new worktree made there, then archived to D2
-    or FAILED) drops D1 from the map: D1 is listed and measured again — a reader reads MORE, never hides.
-    ⛔ r3 CX-H1: a reader that skips a REGISTERED checkout by its archive path asks `archived_at` instead, which
-    also names the HEAD the move recorded: a path alone does not say the checkout there now is the one moved."""
-    return {old: dest for old, (dest, _head) in _archived_records(main).items()}
-
-
-def archived_at(main: Path) -> dict:
-    """backlog #982 r3 CX-H1. archive path (as logged) -> the HEAD the move recorded, for every move `archived_moves`
-    counts (the same parse). A reader skips a registered checkout only when git registers it at that path AT that
-    HEAD: an archived checkout's directory may be removed and a different worktree registered at the same path later,
-    and the path alone would hide it. WHY HEAD, the identity: every log line already holds it (field 4, the HEAD
-    every rule was asked of and `archive_one` re-checked live just before the move), so the records written before
-    this fix carry it too and none is shown again; nothing changes it while the checkout sits archived (an archived
-    checkout is a merged one nobody works in) — and if someone DOES move HEAD there, the checkout is shown again,
-    which is the safe direction. The admin dir name under `.git/worktrees/` was rejected: `git worktree remove`
-    frees it and a new worktree with the same basename takes it back. ⚠ BOUND: a different worktree registered at
-    the very same archive path (a minute-stamped name) AT the very same commit is still skipped. A record whose HEAD
-    field is not a commit id never matches git's, so that checkout is shown."""
-    return {dest: head for dest, head in _archived_records(main).values()}
-
-
-def _archived_records(main: Path) -> dict:
-    """The ONE parse behind `archived_moves` and `archived_at`: old path -> (archive path, HEAD)."""
-    out: dict = {}
-    try:
-        lines = (main / LOG_SUBDIR / "log.tsv").read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return out
-    for ln in lines:
-        f = ln.split("\t")
-        if len(f) < 6 or f[4] == "archiving":
-            continue
-        if f[4] in ARCHIVED_OUTCOMES:
-            if len(f) == LOG_FIELDS and os.path.isabs(f[5]) and os.path.isabs(f[6]):
-                out[f[5]] = (f[6], f[3])
-        elif f[4].startswith("failed"):
-            out.pop(f[5], None)     # un-records even from a short line: it shows MORE
     return out
 
 
@@ -1149,29 +1099,24 @@ def _self_test_body() -> int:
     case("head_reflog (982): no entry, or an entry that does not parse, is None (the row is KEPT)",
          (head_reflog("")[0], head_reflog(rl((z0, oa, "x", "")))[0], head_reflog("a\tHEAD@{17}\tcommit: y")[0]),
          (None, None, None))
-    am = Path(tempfile.mkdtemp(prefix="pmw-am-"))
-    (am / LOG_SUBDIR).mkdir(parents=True)
-    (am / LOG_SUBDIR / "log.tsv").write_text("".join("\t".join(["t", n, n, "h", out, f"/wt/{n}", f"/arc/{n}", "-"])
-                                                    + "\n" for n, out in (
-        ("done", "archiving"), ("done", "archived"), ("noph", "archived, NO placeholder"), ("half", "archiving"),
-        ("undone", "archived"), ("undone", "failed rc=128"), ("peer", "archived"), ("peer", "archived by a concurrent run"),
-        ("short", "archived"))).replace("/wt/short\t/arc/short\t-", "/wt/short")
-        # r2 CL2-M1: a cut write (empty archive path), a relative archive or old path, a field short: none counts
-        + "t\tcut\t-\th\tarchived\t/wt/cut\t\n" + "t\trel\t-\th\tarchived\t/wt/rel\t.\t-\n"
-        + "t\trelold\t-\th\tarchived\twt/relold\t/arc/relold\t-\n" + "t\tseven\t-\th\tarchived\t/wt/seven\t/arc/seven\n")
-    case("982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later "
-         "FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an "
-         "archived line with an empty or relative path, or short of LOG_FIELDS, is skipped",
-         (archived_moves(am), archived_moves(am / "absent")),
-         ({"/wt/done": "/arc/done", "/wt/noph": "/arc/noph", "/wt/peer": "/arc/peer"}, {}))
-    (am / LOG_SUBDIR / "log.tsv").write_text("t\ta\t-\taaa1\tarchived\t/wt/a\t/arc/a\t-\n"
-                                            "t\tb\tbr\tbbb2\tarchived, NO placeholder\t/wt/b\t/arc/b\t-\n"
-                                            "t\tc\t-\tccc3\tarchived\t/wt/c\t/arc/c\t-\n"
-                                            "t\tc\t-\tccc3\tfailed rc=1\t/wt/c\t/arc/c2\t-\n")
-    case("982 r3 CX-H1: archived_at names each counted move's ARCHIVE path with the HEAD its line recorded (the "
-         "identity a reader matches git's registration against); a move archived_moves does not count is absent",
-         (archived_at(am), archived_at(am / "absent")), ({"/arc/a": "aaa1", "/arc/b": "bbb2"}, {}))
-    shutil.rmtree(am, ignore_errors=True)
+    # ── backlog #982, PR #766 CI option B: the archive log's READER and the work-state list live in gen-work-lines
+    # (comprehensibility), which loads no governance script; this WRITER asserts here that both still match it ────
+    wl = work_lines()
+
+    def _sib(n):
+        sp = importlib.util.spec_from_file_location("_pmw_ws_" + n.replace("-", "_"), Path(__file__).with_name(n + ".py"))
+        m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+        return m
+    _cap = _sib("compaction-state").SESSIONS_REL + "/sess-1/snapshot.md"
+    case("⭐ backlog #982 r4 CL-H1 (owners): the handoff entry IS the path the SessionStart reader consumes "
+         "(check-handoff-path.CONSUMED_PATH), and no entry covers a hook-written compaction capture "
+         "(compaction-state.SESSIONS_REL; 86 of 103 archived checkouts held one)",
+         (_sib("check-handoff-path").CONSUMED_PATH in wl.WORK_STATE_PATHS,
+          [e for e in wl.WORK_STATE_PATHS if _cap == e or (e.endswith("/") and _cap.startswith(e))],
+          wl.PLANS_REL + "/" in wl.WORK_STATE_PATHS),
+         (True, [], True))
+    case("982 option B: this writer logs where the reader reads (LOG_SUBDIR is gen-work-lines.ARCHIVE_LOG_SUBDIR)",
+         LOG_SUBDIR, wl.ARCHIVE_LOG_SUBDIR)
     case("pr_index: a fork's MERGED PR is not a merge of this branch; an OPEN fork PR still keeps",
          pr_index([{"headRefName": "x", "state": "MERGED", "headRefOid": "a" * 40, "isCrossRepository": True,
                     "mergedAt": "2026-01-01T00:00:00Z"},
@@ -1603,6 +1548,19 @@ def _world(tmp: Path, case, now) -> None:
     case("the log has an 'archiving' line, with its undo command, BEFORE an 'archived' line, per move",
          sorted((ln.split("\t")[1], ln.split("\t")[4]) for ln in log),
          sorted([(n, s) for n in want for s in ("archiving", "archived")]))
+    # 982 option B: the log THIS run wrote, read by the reader the goal tree uses (gen-work-lines.archived_moves),
+    # names every move it made — the fields and outcomes the writer emits are the ones the reader counts
+    wl = work_lines()
+    rd = Path(tempfile.mkdtemp(prefix="pmw-rd-"))
+    (rd / wl.ARCHIVE_LOG_SUBDIR).mkdir(parents=True)
+    if (log_dir / "log.tsv").exists():
+        shutil.copy2(log_dir / "log.tsv", rd / wl.ARCHIVE_LOG_SUBDIR / "log.tsv")
+    _mv, _at = wl.archived_moves(rd), wl.archived_at(rd)
+    case("982 option B: the reader (gen-work-lines.archived_moves) counts every move this run logged, and archived_at "
+         "names each one's archive path with a HEAD",
+         (sorted(Path(o).name for o in _mv), sorted(_at) == sorted(_mv.values()), all(_at.values())),
+         (sorted(want), True, True))
+    shutil.rmtree(rd, ignore_errors=True)
     rroot = Path(os.path.realpath(root))   # git prints real paths (/private/var on macOS)
     case("the logged undo command is the documented one, ABSOLUTE both ways, and removes the placeholder",
          any(ln.split("\t")[1] == "ok" and ln.endswith(f"undo: rm {rroot / 'ok'} && git worktree move "

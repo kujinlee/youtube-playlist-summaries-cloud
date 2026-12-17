@@ -1424,11 +1424,11 @@ def archived_aware(main: Path, present):
     """backlog #982 r1. The archiver (`prune-merged-worktrees.py`) moves a merged checkout away and leaves a
     placeholder FILE at its old path, so a ledger entry still naming it made `worktree_present` raise
     NotADirectoryError: a NOT READ note on every prompt for work that is done. A checkout is GONE here only when the
-    archiver's own record (`archived_moves`, its log) names its old path AND that path is no directory now — the one
+    archiver's own record (`gen-work-lines.archived_moves`, the archive log's one reader) names its old path AND that path is no directory now — the one
     rule, imported, never a second copy. Anything else asks `present` as before. A record that cannot be read is a
     `builder-unread:` note and no checkout is skipped. BOUND: a move logged under another `--log-dir` is not seen."""
     try:
-        old = {os.path.realpath(k) for k in _sibling("prune-merged-worktrees").archived_moves(main)}
+        old = {os.path.realpath(k) for k in _sibling("gen-work-lines").archived_moves(main)}
     except Exception as exc:  # noqa: BLE001 - NOT READ, named
         return present, [f"builder-unread:the archiver's record of moved checkouts: {type(exc).__name__}: {exc} — "
                          "a moved checkout may show as NOT READ"]
@@ -3870,7 +3870,7 @@ def _self_test_body() -> int:
         real_sib = _sibling
 
         def broken(name):
-            if name == "prune-merged-worktrees":
+            if name == "gen-work-lines":
                 raise SyntaxError("planted")
             return real_sib(name)
         globals()["_sibling"] = broken

@@ -3145,8 +3145,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "        old = {os.path.realpath(k) for k in _sibling(\"prune-merged-worktrees\").archived_moves(main)}\n    except Exception as exc:",
-        "        old = {os.path.realpath(k) for k in _sibling(\"prune-merged-worktrees\").archived_moves(main)}\n    except ZeroDivisionError as exc:"
+        "        old = {os.path.realpath(k) for k in _sibling(\"gen-work-lines\").archived_moves(main)}\n    except Exception as exc:",
+        "        old = {os.path.realpath(k) for k in _sibling(\"gen-work-lines\").archived_moves(main)}\n    except ZeroDivisionError as exc:"
       ]
     ],
     "expect": [

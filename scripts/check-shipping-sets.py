@@ -3632,7 +3632,13 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-15 backlog #471 S2 Task 5 (status-s2-migrate): 440 + 2 = 442. Gained: `check-docs.py` ->
         # `backlog_status.py` (`is_pending`: the Item-cell ✅ refusal is for pending rows only) and `goal-tree.py` ->
         # `backlog_status.py` (the four values and the pending set its NEEDS YOU and fate readers read). Lost: 0.
-        pinned = (442, "45575087463d966a")
+        # ⟳ 2026-12-17 backlog #982 (prune-batch-landed, PR #766): 442 + 4 = 446. Gained, all from GOVERNANCE scripts
+        # into the plan reader or between governance scripts, so no governance file joins `comprehensibility`:
+        # `prune-merged-worktrees.py` -> `gen-work-lines.py` (WORK_STATE_PATHS and the archive log's ONE reader,
+        # `archived_moves`/`archived_at`, which the archiver imports — never the reverse), -> `check-handoff-path.py`
+        # and -> `compaction-state.py` (its self-test asserts the work-state list against their paths), and
+        # `check-stalled-work.py` -> `gen-work-lines.py` (`archived_moves`). Lost: 0.
+        pinned = (446, "e1401e91e8a3d13c")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

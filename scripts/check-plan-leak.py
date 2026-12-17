@@ -839,12 +839,6 @@ def _self_test_body() -> int:
           "ValueError")
 
     # ── REAL `git push` through the SHIPPED hook, into bare remotes the cases build ─────────────────
-    # What the hook RUNS, copied into each world: this checker, `gen-work-lines.py` (`plan_dirs`), and since
-    # backlog #982 the archiver `plan_dirs` loads for its record of moved checkouts (`archived_dests`), with the two
-    # scripts the archiver loads at import. Without them `plan_dirs` notes an unread record, the gate is CANNOT
-    # RUN, and every real-push case below is refused for the wrong reason (PR #766's CI red).
-    runtime = ("scripts/check-plan-leak.py", "scripts/gen-work-lines.py", "scripts/prune-merged-worktrees.py",
-               "scripts/check-stalled-work.py", "scripts/check-review-rounds.py")
     td = pathlib.Path(tempfile.mkdtemp(prefix="plan-leak-"))
     real_git = shutil.which("git")
     try:
@@ -863,7 +857,8 @@ def _self_test_body() -> int:
             subprocess.run(["git", "clone", "-q", str(bare), str(w)], check=True, capture_output=True)
             git(w, "checkout", "-q", "-b", "master")
             (w / ".git" / "info" / "exclude").write_text(".claude/\nscripts/\n.githooks/\n")
-            for rel in (*runtime, "scripts/install-git-hooks.sh", ".githooks/pre-push"):
+            for rel in ("scripts/check-plan-leak.py", "scripts/gen-work-lines.py", "scripts/install-git-hooks.sh",
+                        ".githooks/pre-push"):
                 (w / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / rel, w / rel)
             for rel, text in (base_files or {"README.md": "base\n"}).items():
@@ -1170,7 +1165,7 @@ def _self_test_body() -> int:
         # the SessionStart hook: enable when unset, warn LOUDLY and change nothing when pointed elsewhere
         ss = td / "ss"
         subprocess.run(["git", "init", "-q", str(ss)], check=True)
-        for rel in (*runtime, ".githooks/pre-push",
+        for rel in ("scripts/check-plan-leak.py", "scripts/gen-work-lines.py", ".githooks/pre-push",
                     ".claude/hooks/ensure-plan-leak-hook.sh"):
             (ss / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / rel, ss / rel)

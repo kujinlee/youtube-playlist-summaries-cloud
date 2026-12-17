@@ -341,7 +341,7 @@
     ]
   },
   {
-    "name": "backlog #982 r2 CL2-L1: archived_dests lets an archiver that cannot be loaded raise",
+    "name": "backlog #982 r2 CL2-L1: archived_dests lets an archive record that cannot be read raise",
     "file": "scripts/gen-work-lines.py",
     "edits": [
       [
@@ -350,7 +350,7 @@
       ]
     ],
     "expect": [
-      "⭐ WT1c backlog #982 r2 CL2-L1: an archiver that cannot be loaded is a NOTE, and nothing is skipped"
+      "⭐ WT1c backlog #982 r2 CL2-L1: an archive record that cannot be read is a NOTE, and nothing is skipped"
     ]
   },
   {
@@ -378,5 +378,61 @@
     "expect": [
       "⭐ backlog #982 r4 CL-H1: the handoff entry IS the path the SessionStart reader consumes, and no entry covers a hook-written compaction capture (86 of 103 archived checkouts held one)"
     ]
+  },
+  {
+    "name": "backlog #982 r1 CX-H3: an 'archiving' line alone (no move done) counts as archived",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        if len(f) < 6 or f[4] == \"archiving\":\n            continue\n        if f[4] in ARCHIVED_OUTCOMES:",
+        "        if len(f) < 6:\n            continue\n        if f[4] in ARCHIVED_OUTCOMES or f[4] == \"archiving\":"
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "backlog #982 r1 CX-H3: a later FAILED line does not un-record a move",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        elif f[4].startswith(\"failed\"):\n            out.pop(f[5], None)     # un-records even from a short line: it shows MORE\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "982 r2 CL2-M1: archived_moves counts an archived line whose archive path is empty or relative, or short",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "            if len(f) == ARCHIVE_LOG_FIELDS and os.path.isabs(f[5]) and os.path.isabs(f[6]):",
+        "            if len(f) >= 7:"
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an archived line with an empty or relative path, or short of ARCHIVE_LOG_FIELDS, is skipped"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "982 r3 CX-H1: archived_at drops the HEAD a move recorded, so no reader can match a registration's identity",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "                out[f[5]] = (f[6], f[3])",
+        "                out[f[5]] = (f[6], \"\")"
+      ]
+    ],
+    "expect": [
+      "982 r3 CX-H1: archived_at names each counted move's ARCHIVE path"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
   }
 ]

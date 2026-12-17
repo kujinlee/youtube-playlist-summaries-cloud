@@ -884,7 +884,7 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
     linked checkout is never lost; a listing that does not name the main checkout is CANNOT RUN. ⛔ r2 R2-CX-B1: the
     realpaths (`resolve`, injectable) run inside a deadline — `budget_s` seconds, or until `deadline`, the instant
     `measure_worktrees` shares — and a listing they cannot finish in time is CANNOT RUN. ⛔ backlog #982: a checkout
-    the archiver RECORDS moving (`archived`; default `prune-merged-worktrees.py:archived_at`, its log) is EXCLUDED
+    the archiver RECORDS moving (`archived`; default `gen-work-lines.py:archived_at`, the archiver's log) is EXCLUDED
     too: it stays registered, so on 2026-12-16 99 of them (about 100 MB each) were walked first
     and every live checkout went NOT READ. A late write meant for it fails at its old path (the archiver's
     placeholder), so no work happens there. ⛔ r1 CX-H3: skipped only when POSITIVELY recorded, never by directory: a
@@ -896,9 +896,9 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
     resolve = resolve or os.path.realpath
     if archived is None:
         try:
-            archived = _sibling("prune-merged-worktrees").archived_at(main)
+            archived = _sibling("gen-work-lines").archived_at(main)
         except Exception as exc:   # noqa: BLE001 - CANNOT RUN, named (r1 CL-L2)
-            return None, ("the archiver's record of archived checkouts could not be read (prune-merged-worktrees.py: "
+            return None, ("the archiver's record of archived checkouts could not be read (gen-work-lines.py: "
                           f"{_SS.clean(f'{type(exc).__name__}: {exc}', 160)})")
     archived = {str(a): h for a, h in archived.items()}
     rc, out = run(["git", "worktree", "list", "--porcelain", "-z"], main, 30)
@@ -6294,7 +6294,7 @@ def _cases_815(case) -> None:
         real_sib = _sibling
 
         def broken_sib(name):
-            if name == "prune-merged-worktrees":
+            if name == "gen-work-lines":
                 raise SyntaxError("planted")
             return real_sib(name)
         globals()["_sibling"] = broken_sib
