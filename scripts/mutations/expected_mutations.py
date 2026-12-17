@@ -3187,12 +3187,16 @@ EXPECTED_MUTATIONS = {
     # line not read reported rather than dropped (malformed, indented, fenced, and apply's NOT READ lines), the Item's
     # own Other, the re-apply of a changed answer never over a later edit, and the closed-early report plus the
     # follow-up ask's name and its never-ask-twice guard (R2-CX-M2).
-    "scripts/backlog_status.py": 92,
+    # ⟳ 2026-12-17, S2a Phase 6 fold: 92 -> 98. 16 bound to deleted code (applied_state, reanswer_line, the re-apply
+    # branch) out; 22 on row_states' branches, the ready rule, apply writing only ready rows, rederive and closed_early in.
+    "scripts/backlog_status.py": 98,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).
     # ⟳ 2026-12-17, S2a r2 fold: 19 -> 26. seven new — the changed-from note, the Item Other on its own card, the
     # applied card reading the row's CURRENT line (R2-CX-M3), the closed-early banner, the lines-not-read box, and a
     # row a follow-up ask decided or still lists.
-    "scripts/gen-status-ask-page.py": 26,
+    # ⟳ 2026-12-17, S2a Phase 6 fold: 26 -> 21. 12 bound to deleted code (the applied states, changed_note, gather's
+    # raises) out; 7 on the closed-state card, the decided card reading the row, the answered count and the closed group.
+    "scripts/gen-status-ask-page.py": 21,
 }

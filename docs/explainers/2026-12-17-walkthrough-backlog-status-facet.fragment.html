@@ -20,7 +20,6 @@ code{font:.86em ui-monospace,Menlo,monospace;background:var(--card);border:1px s
 pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:.7em .9em;font:.85rem ui-monospace,Menlo,monospace}
 .howto{font-size:.88rem;color:var(--fg3);background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:.6em .9em;margin:1em 0}
 .alarm{border:2px solid var(--hot);border-radius:8px;padding:.5em .9em;margin:1em 0;color:var(--fg)}
-li.changed{color:var(--warn)}
 .why-group{color:var(--fg2);border-left:3px solid var(--accent);padding:.2em .8em}
 article.row{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:.7em 1em;margin:1em 0}
 article.row .today{margin:.2em 0;color:var(--fg2)}
@@ -39,7 +38,7 @@ svg .ar{stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#ah)}
 </style>
 <main class="ex-body">
 <h1>Backlog status: the rows waiting on your answer</h1>
-<p>Built from <code>docs/asks/2026-12-17-backlog-status-facet.md</code> and the migration record. 92 rows are listed (12 also need an Item severity); 0 already carry an answer. Answer any subset, in any visit: an unanswered row stays exactly as it is. Each answer is appended to the ask under <code>## Answers so far</code>, which keeps it open; a row needing an Item severity is applied once both halves are in, and a ✎ Other… answer is recorded on its card but never applied. To change an answer, append it again: the later line wins and the card says what it changed from. The ask closes only when <code>## Answer</code> is appended, after the last row.</p>
+<p>Built from <code>docs/asks/2026-12-17-backlog-status-facet.md</code> and the migration record. 92 rows are listed (12 also need an Item severity); 0 already carry an answer. Answer any subset, in any visit: a row with no answer stays exactly as it is. Each answer is appended to the ask under <code>## Answers so far</code>, which keeps it open; a row needing an Item severity is applied once both halves are in, and a ✎ Other… answer is recorded on its card but never applied. To change an answer before <code>--apply</code> has written its row, append it again: the later line wins. Once that apply has merged, the row is decided and this ask no longer writes it: change it by editing <code>docs/backlog.md</code>. The ask closes only when <code>## Answer</code> is appended, after the last row.</p>
 <div class="howto">Served at <code>http://127.0.0.1:7391/latest</code> (the newest page) or by this page's own file name. If that does not load, run <code>python3 scripts/explainer-serve.py</code> from the project's top directory (safe to run twice; a reboot stops it). A <code>file://</code> copy reads fine but cannot send. To ask a question instead, select text, press <b>ask</b>, type, <b>Send</b>, then say <i>read my questions</i>.</div>
 <h2>First, the two rules the answers rest on</h2>
 <p><b>1. The word map, as applied.</b> It was already applied to every row it settles; changing an entry later is an ordinary edit of the rows that carry that word.</p>
