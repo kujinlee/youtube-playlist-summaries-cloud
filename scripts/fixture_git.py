@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 84 cases
+    python3 scripts/fixture_git.py --self-test  # 81 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -51,6 +51,7 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
+import sys
 import tempfile
 
 # The variables a fixture's git may see from the caller. Nothing named GIT_* is here, and nothing is
@@ -84,53 +85,57 @@ def _replace_environ(target: dict[str, str]) -> None:
 
 @contextlib.contextmanager
 def isolated(**extra: str):
-    """A suite's DISPATCH block: the environment of `environment(**extra)`, and a raise out of it named on stdout.
+    """The environment of `_environment(**extra)`, and a raise out of the OUTERMOST block named on stdout.
 
     ⭐ A RAISE OUTSIDE ANY CASE (backlog #977). Every dispatched `--self-test` entry is
     `with fixture_git.isolated(): return <body>()`, so this block is the one place every suite passes through. A
     raise that escapes the body came from code outside any case (setup between cases): it ended the suite there,
     and before #977 its stdout said nothing — no `[FAIL]`, no summary — while the cases after it silently never
-    ran (PR #760: `backlog_status.py` case 3.22). Now the block prints `ended_early(exc)` — one
+    ran (PR #760: `backlog_status.py` case 3.22). Now the outermost block prints `ended_early(exc)` — one
     `[FAIL] <ENDED_EARLY>` line `check-plan-code.parse_fail_names` reads — and RE-RAISES, so the rc stays non-zero (fail closed: swallowing would make
     `return <body>()` return None, and `sys.exit(None)` is 0).
 
-    ⛔ THIS BLOCK IS A SUITE'S TOP LEVEL BY NAME, NOT BY A RUN-TIME TEST (Phase 6, 2026-12-17). What makes that
-    static is `check-fixture-git-isolation.py` rule 2: every dispatched entry's body is exactly ONE
-    `with fixture_git.isolated():`, so the block is the whole of the suite. A block ANYWHERE else — inside a case,
-    or in a command that is not a suite (`check-explain-wave1.accept_main`) — uses `environment(**extra)`, which
-    reports nothing and lets a raise propagate. Misuse is loud, never silent: an `isolated()` inside a case that
-    raises through it prints a stray ended-early line (this suite asserts it).
-
     ⚠ IT CANNOT RUN THE LATER CASES. Python cannot resume a function after a raise left it; only code that never
-    let the raise out can go on. That is `setup(name, thunk, case)`: a fixture built AS a case. ONLY
-    `KeyboardInterrupt` (the person at the terminal) is exempt, re-raised unreported. Every other `BaseException`
-    is reported (r1 Codex HIGH = Claude M1): a `SystemExit` from setup — argparse's `parser.error`, a driven `main`
-    calling `sys.exit` — ended the suite as silently as any raise, and a `SystemExit(0)`/`(None)` would even exit
-    0, so that one is re-raised as `SystemExit(1)`. ⚠ The OTHER reporter disagrees on `KeyboardInterrupt`, and
-    nobody chose that (backlog #992): `suite_stop._collect` catches `BaseException` around the body and counts a
-    Ctrl-C as the failed case `suite body ended early: KeyboardInterrupt`; stated here, not changed. `suite_stop`'s
-    deliberate ends (`Stopped`, `Fatal`) are `BaseException`s too, but `_collect` catches both (and every other
-    raise) around the body, so none reaches this block — it needs no exemption. A suite that prints fewer cases than its docstring declares is
+    let the raise out can go on. That is `setup(name, thunk, case)`: a fixture built AS a case. Bounds: a raise
+    inside a NESTED block is the caller's (a case driving `isolated()` may expect one) and prints nothing; ONLY
+    `KeyboardInterrupt` (the person at the terminal) and `GeneratorExit` (a generator yielding inside the block,
+    closed by its caller — normal closure, r2 Codex LOW) are exempt, re-raised unreported. Every other `BaseException` is reported (r1 Codex
+    HIGH = Claude M1): a `SystemExit` from setup — argparse's `parser.error`, a driven `main` calling `sys.exit` —
+    ended the suite as silently as any raise, and a `SystemExit(0)`/`(None)` would even exit 0, so that one is
+    re-raised as `SystemExit(1)`. `suite_stop`'s deliberate ends (`Stopped`, `Fatal`) are `BaseException`s too, but
+    `suite_stop._collect` catches both (and every other raise) around the body, so none reaches this block — it
+    needs no exemption. A suite that prints fewer cases than its docstring declares is
     `check-selftest-counts.py`'s to report; this block does not read the declaration, since the declaration's
     reader would be a load outside the explain-wave-1 subset that ships this file (backlog #977)."""
-    with environment(**extra) as inner, _reports_a_raise():
+    with _environment(**extra) as inner, _reports_a_raise():
         yield inner
 
 
 ENDED_EARLY = "the suite ended early: a raise outside any case"
+# ONE depth per PROCESS, not per module object: a script run as `__main__` and its own `import fixture_git` are two
+# module objects (fixture_git's own suite is exactly that), and a per-module count made a nested block outermost.
+_DEPTH = sys.__dict__.setdefault("_fixture_git_isolated_depth", [0])
+# ⚠ BOUNDS (r3 Claude L2, L3), both outside every live suite: (a) `GeneratorExit` is exempt so a generator CLOSED by
+# its caller is not a failure, which also lets a plain body that raises `GeneratorExit` itself end with rc 1 and no
+# `[FAIL]` line; (b) the depth is per PROCESS, so a generator left SUSPENDED inside `isolated()` keeps it raised and
+# the real outermost block then reports nothing (rc still 1). Neither is silent about the exit code.
 
 
 @contextlib.contextmanager
 def _reports_a_raise():
+    _DEPTH[0] += 1
     try:
         yield
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, GeneratorExit):
         raise
     except BaseException as exc:  # noqa: BLE001 — a SystemExit from setup ends a suite as silently as any raise
-        print("\n".join(ended_early(exc)), flush=True)
-        if isinstance(exc, SystemExit) and (exc.code is None or exc.code == 0):
-            raise SystemExit(1) from exc
+        if _DEPTH[0] == 1:
+            print("\n".join(ended_early(exc)), flush=True)
+            if isinstance(exc, SystemExit) and (exc.code is None or exc.code == 0):
+                raise SystemExit(1) from exc
         raise
+    finally:
+        _DEPTH[0] -= 1
 
 
 def ended_early(exc: BaseException) -> list[str]:
@@ -215,11 +220,8 @@ def setup(name: str, thunk, case):
 
 
 @contextlib.contextmanager
-def environment(**extra: str):
+def _environment(**extra: str):
     """Replace `os.environ` with `env(**extra)` (plus `PROCESS_PASSED`) for the block; restore it exactly.
-
-    The block for anywhere that is NOT a suite's dispatch: inside a case, or in a command. It reports nothing; a
-    raise propagates to the caller. A dispatched `--self-test` entry uses `isolated()`, which adds the report.
 
     `HOME` becomes a fresh EMPTY directory unless the caller passes one: a reader that builds its own
     environment from an allow-list keeping `HOME` but not `GIT_CONFIG_GLOBAL` (`check-diff-coverage`'s
@@ -458,7 +460,7 @@ def _self_test_body() -> int:
             host_tmp = tempfile.gettempdir()
             entries = lambda: sorted(os.listdir(host_tmp))  # noqa: E731
             before_tmp = entries()
-            with environment():
+            with isolated():
                 block_tmp = os.environ.get("TMPDIR")
                 case("⭐ inside isolated(), TMPDIR is a fresh directory directly under the caller's",
                      (block_tmp != host_tmp, os.path.dirname(block_tmp or "") == host_tmp,
@@ -472,7 +474,7 @@ def _self_test_body() -> int:
                                         capture_output=True, text=True).stdout.strip()
                 case("...so an in-process mkdtemp, a child's mktemp and a child's mkdtemp all land inside it",
                      [os.path.dirname(p) for p in (made, kid, py_kid)], [block_tmp] * 3)
-                with environment(HOME=str(t)):
+                with isolated(HOME=str(t)):
                     nested_tmp = os.environ.get("TMPDIR")
                     case("a NESTED isolated() takes its own temp directory, inside the outer one",
                          os.path.dirname(nested_tmp or ""), block_tmp)
@@ -484,7 +486,7 @@ def _self_test_body() -> int:
             case("...and this process's tempfile names the caller's directory again", tempfile.gettempdir(), host_tmp)
             tempfile.tempdir = host_tmp   # so a red case above cannot crash the cases below (a removed directory)
             try:
-                with environment():
+                with isolated():
                     tempfile.mkdtemp(prefix="failed-case-")
                     raise KeyError("a failed case")
             except KeyError:
@@ -492,7 +494,7 @@ def _self_test_body() -> int:
             case("⭐ a block that RAISES leaves nothing behind either", entries(), before_tmp)
             tempfile.tempdir = host_tmp   # likewise: a red restore must not crash the cases below
             try:
-                with environment(GIT_DIR="x"):
+                with isolated(GIT_DIR="x"):
                     pass
             except ValueError:
                 pass
@@ -516,10 +518,10 @@ def _self_test_body() -> int:
                     tempfile.tempdir = cache
                     try:
                         if path == "refused":
-                            with environment(GIT_DIR="x"):
+                            with isolated(GIT_DIR="x"):
                                 pass
                         else:
-                            with environment():
+                            with isolated():
                                 if path == "raising":
                                     raise KeyError("a failed case")
                     except (KeyError, ValueError):
@@ -543,7 +545,7 @@ def _self_test_body() -> int:
             leak_cfg = victim / ".git" / "config"
             work2 = t / "work2"
             work2.mkdir()
-            with environment() as inner:
+            with isolated() as inner:
                 case("inside isolated(), os.environ IS the isolated environment", dict(os.environ), inner)
                 case("...with no planted GIT_* variable", sorted(k for k in os.environ if k.startswith("GIT_")),
                      sorted(ISOLATION))
@@ -565,7 +567,7 @@ def _self_test_body() -> int:
                 case("⭐ ...and none of os.system, shell=True or {**env(), **os.environ} touched the victim",
                      (tree_hash(victim) == before, "leak" in leak_cfg.read_text()), (True, False))
                 case("⭐ ...nor ran the caller's fsmonitor", marker.exists(), False)
-                with environment(HOME=str(t)) as nested:
+                with isolated(HOME=str(t)) as nested:
                     case("a NESTED isolated() takes its extras", os.environ.get("HOME"), str(t))
                 case("...and on leaving it the OUTER isolated environment is back exactly", dict(os.environ), inner)
             case("⭐ on leaving isolated() os.environ is restored EXACTLY", dict(os.environ), outer)
@@ -573,13 +575,13 @@ def _self_test_body() -> int:
                                    capture_output=True, text=True).stdout.strip()
             case("...at the PROCESS level too: a child sees the planted GIT_DIR again", child, planted["GIT_DIR"])
             try:
-                with environment():
+                with isolated():
                     raise KeyError("boom")
             except KeyError:
                 pass
             case("⭐ an exception inside isolated() still restores os.environ exactly", dict(os.environ), outer)
             try:
-                with environment(GIT_DIR="x"):
+                with isolated(GIT_DIR="x"):
                     pass
                 got = "accepted"
             except ValueError:
@@ -589,7 +591,7 @@ def _self_test_body() -> int:
 
 
             def returns_inside():
-                with environment():
+                with isolated():
                     return os.environ.get("GIT_DIR"), os.environ.get("GIT_CONFIG_GLOBAL")
             case("a `return` from inside isolated() returns the isolated view...", returns_inside(), (None, os.devnull))
             case("...and restores os.environ exactly on the way out", dict(os.environ), outer)
@@ -762,40 +764,21 @@ def _self_test_body() -> int:
          "and the suite exits non-zero",
          (_rcz not in (0, None), _parsed_fails(_outz), ["Odd" in l and _at in l for l in _outz if "[FAIL]" in l]),
          (True, [_ended], [True]))
-    # r2 (Codex LOW): a generator yielding inside a block, closed by its caller, raises GeneratorExit at the
-    # yield — normal closure, not a failure. Phase 6 (2026-12-17): such a block is not a suite's dispatch, so it
-    # is `environment()`, which reports nothing; no exception type is exempted for it.
+    # r2 (Codex LOW): a generator yielding inside isolated(), closed by its caller, raises GeneratorExit at the
+    # yield — normal closure, not a failure.
     def _closed_gen() -> tuple:
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "gen.py").write_text(
-                "import fixture_git\n\n\ndef g():\n    with fixture_git.environment():\n        yield 1\n\n\n"
+                "import fixture_git\n\n\ndef g():\n    with fixture_git.isolated():\n        yield 1\n\n\n"
                 "it = g()\nnext(it)\nit.close()\nprint('closed')\n")
             p = subprocess.run([sys.executable, "gen.py"], cwd=d, capture_output=True, text=True, timeout=60,
                                env=dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent)))
             # A bool, never the stray line: printed as this case's `got`, its `": got "` would move
             # `parse_fail_names`'s split and make this case unattributable (measured on its own mutant).
             return p.returncode, "[FAIL]" not in p.stdout, "closed" in p.stdout
-    case("backlog #977 r2: a generator closed by its caller inside environment() (GeneratorExit) prints no `[FAIL]` "
+    case("backlog #977 r2: a generator closed by its caller inside isolated() (GeneratorExit) prints no `[FAIL]` "
          "and the run goes on",
          attempt(_closed_gen), (0, True, True))
-    # Phase 6 (r3 Claude L2): a plain suite body that raises GeneratorExit itself ended with rc 1 and no line while
-    # GeneratorExit was exempt. No type but KeyboardInterrupt is exempt now.
-    _rcg, _outg = _fxr(_throw.format("GeneratorExit()"))
-    case("backlog #977 Phase 6: a GeneratorExit raised outside any case is the named `[FAIL]` too, and the suite "
-         "exits non-zero",
-         (_rcg not in (0, None), _parsed_fails(_outg), ["GeneratorExit" in l and _at in l for l in _outg if "[FAIL]" in l]),
-         (True, [_ended], [True]))
-    # Phase 6 (r3 Claude L3): a generator left SUSPENDED inside a block held a process-wide depth up, so the real
-    # dispatch then reported nothing. The report has no run-time state now: it cannot be held up.
-    _fx_held = _fx_src.replace(
-        "import sys\n",
-        "import sys\nimport fixture_git\n\n\ndef _g():\n    with fixture_git.environment():\n        yield 1\n\n\n"
-        "_held = _g()\n", 1)
-    _rch, _outh = _fxr('[next(_held), {}["missing"]]', src=_fx_held)
-    case("backlog #977 Phase 6: a generator SUSPENDED inside an environment() block does not silence the dispatch — "
-         "a later raise outside any case is still the named `[FAIL]`",
-         (_rch not in (0, None), _parsed_fails(_outh), any("two" in l for l in _outh)),
-         (True, [_ended], False))
     # r1 (Codex M3): a multi-line message put its second line, `  [FAIL] unrelated case`, on stdout as a SECOND
     # case name `parse_fail_names` read — a mutant attributed to a case that never ran.
     _rcm, _outm = _fxr(_throw.format('ValueError("bad\\n  [FAIL] unrelated case")'))
@@ -804,25 +787,20 @@ def _self_test_body() -> int:
          (_rcm != 0, _parsed_fails(_outm), ["bad" in l and _at in l for l in _outm if "[FAIL]" in l]),
          (True, [_ended], [True]))
 
-    # A block inside a case is `environment()`: a case that drives it and expects a raise (this suite does, above)
-    # gets the raise and no stray `[FAIL]` in its output.
-    def _nested(block):
+    # A raise inside a NESTED isolated() is the caller's: a case that drives isolated() and expects it to raise
+    # (this suite does, above) must not have a stray `[FAIL]` printed into its output. Only the outermost reports.
+    def _nested():
         buf = _io.StringIO()
         try:
-            with _cl.redirect_stdout(buf), block():
+            with _cl.redirect_stdout(buf), isolated():
                 raise ValueError("inner")
         except ValueError as e:
-            return buf.getvalue() == "", ENDED_EARLY in buf.getvalue(), str(e)
-        return buf.getvalue() == "", ENDED_EARLY in buf.getvalue(), "no raise"
+            return buf.getvalue() == "", str(e)
+        return buf.getvalue() == "", "no raise"
     # Compared as a bool, never as the text: a stray line holds `": got "`, and printed as this case's `got` it
     # would move `parse_fail_names`'s split and make this case unattributable (measured on its own mutant).
-    case("backlog #977: a raise inside an environment() block in a case prints nothing and still propagates",
-         attempt(lambda: _nested(environment)), (True, False, "inner"))
-    # Phase 6: `isolated()` is the DISPATCH block by name and always reports, so one misused inside a case is LOUD —
-    # a stray ended-early line, the raise still propagating. Asserted, so it cannot drift back to silent.
-    case("backlog #977 Phase 6: an isolated() misused inside a case DOES print the ended-early line, and still "
-         "propagates",
-         attempt(lambda: _nested(isolated)), (False, True, "inner"))
+    case("backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates",
+         attempt(_nested), (True, "inner"))
 
     # `setup(name, thunk, case)`: a fixture built AS a case, so a raise is a named failure and later cases run.
     def _setup_world():

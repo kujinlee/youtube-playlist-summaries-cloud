@@ -1292,7 +1292,7 @@ def accept_main(argv) -> int:
         print(f"CANNOT RUN: --port {opts['--port']!r} is not a number")
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
-    with fixture_git.environment(HOME=str(Path(opts["--world"]).resolve())):
+    with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
         got = acceptance(lambda dst: wave1_tree(REPO, dst, files={FRAGMENT_FILE: FIRST_FRAGMENT}), opts["--world"],
                          port)
     print("\n".join(got.lines))

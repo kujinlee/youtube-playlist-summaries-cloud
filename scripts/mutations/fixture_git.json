@@ -416,8 +416,8 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "        print(\"\\n\".join(ended_early(exc)), flush=True)\n",
-        "        pass\n"
+        "            print(\"\\n\".join(ended_early(exc)), flush=True)\n",
+        "            pass\n"
       ]
     ],
     "expect": [
@@ -429,8 +429,8 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "            raise SystemExit(1) from exc\n        raise\n",
-        "            raise SystemExit(1) from exc\n"
+        "        raise\n    finally:\n        _DEPTH[0] -= 1\n",
+        "    finally:\n        _DEPTH[0] -= 1\n"
       ]
     ],
     "expect": [
@@ -451,16 +451,29 @@
     ]
   },
   {
-    "name": "backlog #977: the environment() block reports a raise too, so a case driving one gets a stray [FAIL]",
+    "name": "backlog #977: a NESTED block reports a raise too",
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "            tempfile.tempdir = scratch\n            yield inner\n",
-        "            tempfile.tempdir = scratch\n            with _reports_a_raise():\n                yield inner\n"
+        "        if _DEPTH[0] == 1:\n",
+        "        if True:\n"
       ]
     ],
     "expect": [
-      "backlog #977: a raise inside an environment() block in a case prints nothing and still propagates"
+      "backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates"
+    ]
+  },
+  {
+    "name": "backlog #977: the depth is per module object, not per process",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "_DEPTH = sys.__dict__.setdefault(\"_fixture_git_isolated_depth\", [0])",
+        "_DEPTH = [0]"
+      ]
+    ],
+    "expect": [
+      "backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates"
     ]
   },
   {
@@ -507,8 +520,8 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "    except KeyboardInterrupt:\n        raise\n",
-        ""
+        "(KeyboardInterrupt, GeneratorExit)",
+        "(GeneratorExit,)"
       ]
     ],
     "expect": [
@@ -520,8 +533,8 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "            raise SystemExit(1) from exc\n",
-        "            pass\n"
+        "                raise SystemExit(1) from exc\n",
+        "                pass\n"
       ]
     ],
     "expect": [
@@ -581,6 +594,19 @@
     ]
   },
   {
+    "name": "backlog #977 r2: GeneratorExit is not exempt, so a generator closed by its caller prints an ended-early [FAIL]",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    except (KeyboardInterrupt, GeneratorExit):\n        raise\n",
+        "    except (KeyboardInterrupt,):\n        raise\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a generator closed by its caller inside isolated() (GeneratorExit) prints no `[FAIL]` and the run goes on"
+    ]
+  },
+  {
     "name": "backlog #977 r2: the stand-in's == answers False (the r1 shape), so `bad == 1` want False passes",
     "file": "scripts/fixture_git.py",
     "edits": [
@@ -622,53 +648,6 @@
     ],
     "expect": [
       "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass"
-    ]
-  },
-  {
-    "name": "backlog #977 Phase 6: GeneratorExit is exempt again, so a GeneratorExit outside any case is unreported",
-    "file": "scripts/fixture_git.py",
-    "edits": [
-      [
-        "        raise\n    except BaseException as exc:",
-        "        raise\n    except GeneratorExit:\n        raise\n    except BaseException as exc:"
-      ]
-    ],
-    "expect": [
-      "backlog #977 Phase 6: a GeneratorExit raised outside any case is the named `[FAIL]` too, and the suite exits non-zero"
-    ]
-  },
-  {
-    "name": "backlog #977 Phase 6: a process-wide count of open blocks decides who reports, so a generator held in an environment() block silences the dispatch",
-    "file": "scripts/fixture_git.py",
-    "edits": [
-      [
-        "            tempfile.tempdir = scratch\n            yield inner\n",
-        "            tempfile.tempdir = scratch\n            __import__(\"sys\").__dict__.setdefault(\"_fg_open\", [0])[0] += 1\n            yield inner\n"
-      ],
-      [
-        "        print(\"\\n\".join(ended_early(exc)), flush=True)\n",
-        "        __import__(\"sys\").__dict__.get(\"_fg_open\", [0])[0] <= 1 and print(\"\\n\".join(ended_early(exc)), flush=True)\n"
-      ]
-    ],
-    "expect": [
-      "backlog #977 Phase 6: a generator SUSPENDED inside an environment() block does not silence the dispatch — a later raise outside any case is still the named `[FAIL]`"
-    ]
-  },
-  {
-    "name": "backlog #977 Phase 6: only the OUTERMOST isolated() reports (a process-wide depth), so a misused nested one is silent",
-    "file": "scripts/fixture_git.py",
-    "edits": [
-      [
-        "def _reports_a_raise():\n    try:\n        yield\n",
-        "def _reports_a_raise(_d=__import__(\"sys\").__dict__.setdefault(\"_fg_depth\", [0])):\n    _d[0] += 1\n    try:\n        yield\n"
-      ],
-      [
-        "        print(\"\\n\".join(ended_early(exc)), flush=True)\n",
-        "        _d[0] == 1 and print(\"\\n\".join(ended_early(exc)), flush=True)\n"
-      ]
-    ],
-    "expect": [
-      "backlog #977 Phase 6: an isolated() misused inside a case DOES print the ended-early line, and still propagates"
     ]
   }
 ]

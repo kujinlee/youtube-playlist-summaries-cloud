@@ -2259,7 +2259,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-07, backlog #512: 13 -> 19, the block's own temp directory (TMPDIR, tempfile.tempdir set and given
     # back, removed on every exit, the fresh HOME inside it). r1 fold: 19 -> 23, the restore of TMPDIR and the
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
-    "scripts/fixture_git.py": 51,  # 39 -> 47 (backlog #977 r1: SystemExit reported, KeyboardInterrupt exempt, the report always one line) -> 50 (r2: any BaseException from formatting, GeneratorExit exempt, the stand-in raises on ==, != and hash) -> 51 (Phase 6 B: the depth and GeneratorExit entries dropped, -2; GeneratorExit reported, a held block cannot silence the dispatch, a misused isolated() is loud, +3)
+    "scripts/fixture_git.py": 50,  # 39 -> 47 (backlog #977 r1: SystemExit reported, KeyboardInterrupt exempt, the report always one line) -> 50 (r2: any BaseException from formatting, GeneratorExit exempt, the stand-in raises on ==, != and hash)
     # backlog #481 (2026-12-03, plan Task 1): the early-stop reporter and exit rule, pinned in the commit that creates it.
     "scripts/suite_stop.py": 22,  # 21 -> 22 (backlog #481 build r1 L3: a stop re-raised to run after a swallow)
     # ⟳ 2026-09-07. Third of PR #247's four, and the money one — backlog #26's trigger. Six
