@@ -3,6 +3,7 @@
 ```yaml
 round: 1
 subject: status-s2a-ask
+fixes_nontrivial: true
 halves:
   codex: ran
   claude: ran

@@ -8,6 +8,7 @@ Round 3 ran the Claude half only (rounds 2 and later alternate). It is the last 
 ```yaml
 round: 3
 subject: status-s2a-ask
+fixes_nontrivial: true
 halves:
   codex: gap
   claude: ran
@@ -17,43 +18,43 @@ findings:
     aim: deliverable
     fix_induced: true
     component: ask-answer-protocol
-    disposition: deferred-to-phase-6
+    disposition: fixed
   - id: R3-CL-M2
     severity: major
     aim: deliverable
     fix_induced: true
     component: ask-answer-protocol
-    disposition: deferred-to-phase-6
+    disposition: fixed
   - id: R3-CL-M3
     severity: major
     aim: deliverable
     fix_induced: false
     component: gen-status-ask-page
-    disposition: deferred-to-phase-6
+    disposition: fixed
   - id: R3-CL-m1
     severity: minor
     aim: deliverable
     fix_induced: true
     component: ask-closing
-    disposition: deferred-to-phase-6
+    disposition: fixed
   - id: R3-CL-m2
     severity: minor
     aim: deliverable
     fix_induced: true
     component: ask-answer-protocol
-    disposition: deferred-to-phase-6
+    disposition: fixed
   - id: R3-CL-m3
     severity: minor
-    aim: tests
+    aim: instrument
     fix_induced: true
     component: ask-answer-protocol
-    disposition: deferred-to-phase-6
+    disposition: fixed
   - id: R3-CL-i1
     severity: info
     aim: deliverable
     fix_induced: false
     component: gen-status-ask-page
-    disposition: deferred-to-phase-6
+    disposition: fixed
 ```
 
 ## Q5 — thrashing: YES, Phase 6 fires
@@ -75,3 +76,5 @@ protocol is convened (`docs/reviews/architecture-review-2026-12-17-backlog-statu
 redesign removes the class (an event log folded by a pure function, a shrunk one-line-per-row protocol, or a property
 test over random append sequences), and to pre-agree a retreat. Every finding above is carried into that review and
 its fold; their final dispositions are recorded in the fold's coordinator record.
+
+⟳ 2026-12-17: the seven findings above were recorded as `deferred-to-phase-6`, which the decision tool cannot read. The Phase 6 fold (`docs/reviews/coordinator/status-s2a-ask-p6-fold.md`) closed every one, fixed or fixed by construction, so each now reads `fixed`.

@@ -7,6 +7,7 @@ Rounds 2 and later run one half each, and round 1 ran both. Round 3 owes the Cla
 ```yaml
 round: 2
 subject: status-s2a-ask
+fixes_nontrivial: true
 halves:
   codex: ran
   claude: gap
