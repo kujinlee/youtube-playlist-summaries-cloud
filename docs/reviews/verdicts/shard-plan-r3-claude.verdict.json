@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/shard-plan-r3-claude.md": "100644 1b5353ab5698633d2ec977c10dfa322d79678658"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "29534cbb8eed231dda67664188f30acaeea50f7b",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7046 chars, names 29534cbb8eed",
+  "refused": false,
+  "review": "shard-plan-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/shard-plan",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
