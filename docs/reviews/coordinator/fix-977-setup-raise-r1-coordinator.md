@@ -27,8 +27,8 @@ findings:
 | XM2 (= Claude L2) | an exception whose `__str__` raises replaced the report with that second raise | **Fixed.** `ended_early` guards `raised(exc)` and falls back to the type name. Case: an `Odd` exception with a raising `__str__` prints one named `[FAIL]` carrying `Odd` and the location |
 | XM3 | a multi-line message put `  [FAIL] unrelated case` on its own line, a second name for `parse_fail_names` | **Fixed.** The formatted message is collapsed to one line (every `str.splitlines` break written `\n`). Case: `ValueError("bad\n  [FAIL] unrelated case")` parses to exactly `[ENDED_EARLY]`, the location on that line |
 | CM2 | `_Unbuilt.__eq__` raised, so a stand-in returned as `got` or passed as `want` raised in the runner's comparison, outside its `try`, and ended the suite | **Fixed.** `__eq__`/`__ne__` return False/True (unequal to everything, itself included); `setup`'s docstring says the fixture may be USED only inside a `got` thunk, since an eager argument is evaluated outside any case. Case: the reviewer's runner shape (comparison outside the `try`) — both shapes are failed cases and the next case runs |
-| CL1 | the ended-early location is the dispatch wrapper's line when the body is not named `_self_test*` | **Filed** as backlog #981 (no live suite misled today) |
-| CL3 | two reporters for "the suite ended early" (`suite_stop._collect` counted, `fixture_git` uncounted) | **Filed** as backlog #982 |
+| CL1 | the ended-early location is the dispatch wrapper's line when the body is not named `_self_test*` | **Filed** as backlog #991 (no live suite misled today) |
+| CL3 | two reporters for "the suite ended early" (`suite_stop._collect` counted, `fixture_git` uncounted) | **Filed** as backlog #992 |
 
 **Mutation evidence.** 8 new mutations in `scripts/mutations/fixture_git.json` (pin 39 → 47), one per new branch, each
 naming the case that kills it: `except Exception`, no `KeyboardInterrupt` exemption, no `SystemExit(1)` re-raise, only
