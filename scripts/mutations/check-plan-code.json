@@ -5233,8 +5233,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        fresh[path] = (live == pinned and not gone, declared)",
-        "        fresh[path] = (not gone, declared)"
+        "        fresh[path] = (live == pinned and not gone, declared | named)",
+        "        fresh[path] = (not gone, declared | named)"
       ]
     ],
     "expect": [
@@ -5285,8 +5285,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        if path not in data:\n            continue\n        declared, pinned = data[path]",
-        "        if not path.endswith('.md'):\n            continue\n        declared, pinned = data.get(path, (frozenset(), frozenset()))"
+        "        key = _data_key(path, data)\n        if key is None:\n            continue\n        declared, pinned = data[key]",
+        "        key = path if path.endswith('.md') else None\n        if key is None:\n            continue\n        declared, pinned = data.get(key, (frozenset(), frozenset()))"
       ]
     ],
     "expect": [
@@ -5449,5 +5449,15 @@
     "expect": [
       "r1 XL2: a sampled run names EVERY path that caused sampling, and why — three triggers, three lines"
     ]
-  }
+  },
+  {"name": "backlog #980: the directory key is never looked up, so a dated page is the ordinary rules again", "file": "scripts/check-plan-code.py", "edits": [["        key = _data_key(path, data)\n", "        key = path if path in data else None\n"]], "expect": ["⭐ #980 identity: a NEW dated page — the page, its fragment, or both — selects EXACTLY the declared readers, with no key and under two keys"]},
+  {"name": "backlog #980: ANY file directly under a declared directory is taken as a dated page", "file": "scripts/check-plan-code.py", "edits": [["    return d + \"/\" if d + \"/\" in data and DATED_PAGE.fullmatch(base) else None", "    return d + \"/\" if d + \"/\" in data else None"]], "expect": ["⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory"]},
+  {"name": "backlog #980: a bare date with no slug is taken as a dated page", "file": "scripts/check-plan-code.py", "edits": [["DATED_PAGE = re.compile(r\"\\d{4}-\\d{2}-\\d{2}-[^/]+\\.html\")", "DATED_PAGE = re.compile(r\"\\d{4}-\\d{2}-\\d{2}.*\\.html\")"]], "expect": ["⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory"]},
+  {"name": "backlog #980: a dated page in a SUBDIRECTORY is declared by its grandparent", "file": "scripts/check-plan-code.py", "edits": [["    d, _, base = path.rpartition(\"/\")\n", "    d, _, base = path.partition(\"/explainers/\")[0] + \"/explainers\", \"/\", path.rsplit(\"/\", 1)[-1]\n"]], "expect": ["⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory"]},
+  {"name": "backlog #980: a target NAMING an edited dated page is not selected", "file": "scripts/check-plan-code.py", "edits": [["        named = frozenset() if key == path else frozenset(", "        named = frozenset() if True else frozenset("]], "expect": ["#980: an EDITED dated page that a target names by path selects that target beside the readers"]},
+  {"name": "backlog #980: the directory key's pin counts any mention of the directory, prose included", "file": "scripts/check-plan-code.py", "edits": [["        return frozenset(t for t, s in readers.items() if _quotes_dir(s, path[:-1]))", "        return frozenset(t for t, s in readers.items() if path[:-1] in s)"]], "expect": ["#980: a DIRECTORY key's holders are the targets QUOTING the directory — a bare mention is not one"]},
+  {"name": "backlog #980: the directory key's pin is read as a file name, so it never matches and is always stale", "file": "scripts/check-plan-code.py", "edits": [["    if path.endswith(\"/\"):\n        return frozenset(t for t, s in readers.items() if _quotes_dir", "    if False:\n        return frozenset(t for t, s in readers.items() if _quotes_dir"]], "expect": ["#980: a DIRECTORY key's holders are the targets QUOTING the directory — a bare mention is not one", "⭐ #980 on the real tree: a new dated explainer page selects the 5 declared readers, not 74"]},
+  {"name": "backlog #980: a dated page logs the #978 line, naming no directory", "file": "scripts/check-plan-code.py", "edits": [["        elif fresh[path][0]:\n", "        elif False:\n"]], "expect": ["#980: the log names the dated page, its directory key, and the readers' count"]},
+  {"name": "backlog #980: the real tree declares no explainer directory", "file": "scripts/check-plan-code.py", "edits": [["    \"docs/explainers/\": (\n        frozenset({\"scripts/ask_answerer.py\"", "    \"docs/explainers-x/\": (\n        frozenset({\"scripts/ask_answerer.py\""]], "expect": ["⭐ #980 on the real tree: a new dated explainer page selects the 5 declared readers, not 74"]},
+  {"name": "backlog #980: the stale log names the page, not the declaration", "file": "scripts/check-plan-code.py", "edits": [["            notes.append(f\"stale: the DATA declaration of {key} no longer", "            notes.append(f\"stale: the DATA declaration of {path} no longer"]], "expect": ["⛔ #980: a STALE directory declaration fails SAFE and LOUD — a new holder of the directory, or a declared reader gone: the ordinary rules apply (every quoter of `docs`), the log saying it is stale"]}
 ]

@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 678 cases
+    python3 scripts/check-plan-code.py --self-test          # 687 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -586,7 +586,9 @@ HARNESS_TREE = (
 #      reads, so a pin bump goes through rules 5-8 like any other path under `scripts/`
 #   3a. a `DATA_PATHS` path (backlog #978: `docs/backlog.md`) ......... only its declared readers, the
 #      targets whose self-test was MEASURED to open it — while its staleness pin holds; a stale
-#      declaration says so, keeps its declared readers, and falls through to rules 4-8 (r1 CM1)
+#      declaration says so, keeps its declared readers, and falls through to rules 4-8 (r1 CM1).
+#      ⟳ backlog #980: a DIRECTORY key (`docs/explainers/`) declares the DATED pages directly in it
+#      (`DATED_PAGE`, `_data_key`): its readers, plus any target NAMING that page; standing pages are not dated
 #   ⟳ backlog #978 (owner 12-16): WITH a `sample_key`, rule 4, rule 7's SHARED and rule 8's unplaceable
 #      are SAMPLED exactly like rule 3 (the sample plus the manifests the diff names directly), not the
 #      WHOLE manifest; a manifest with no target (rule 6) stays the WHOLE manifest. No key -> as below.
@@ -666,7 +668,35 @@ DATA_PATHS = {
                    "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
                    "scripts/goal-tree.py", "scripts/mkt_seed_repo.py", "scripts/regen-pages.py"}),
     ),
+    # ── backlog #980: a DIRECTORY key (ending `/`) declares the DATED pages directly in it (`DATED_PAGE`) ──────
+    # Measured 2026-12-16 on 073c40b33: a diff of one new dated page and its fragment selected 74 of 118, every
+    # target quoting `docs` or `docs/explainers` (rule 7's directory-above-the-path quote). The same audit hook as
+    # above, on each of the 74 self-tests in a staged tree holding a NEW dated page pair: four OPEN the new page
+    # (brief-compose, check-canonical-source, gen-backlog-page, goal-tree) and ask_answerer globs the live
+    # `*.fragment.html` and opens them in order until one is usable, so an EDITED dated page can flip it. The other
+    # 68 never touch a live path under the directory (fixtures only); batch-ci's suite did not finish in 255 s
+    # locally (NOT audited) and its source names no `explainers` and walks no `docs` (`_walks_dir`), so it is not a
+    # reader by its code. Standing pages (`work-lines-archive.html`, `dashboard-archive.html`, …) are NOT dated:
+    # goal-tree and gen-backlog-page open them by name, and they keep the ordinary rules.
+    # The pin: the targets QUOTING the directory (`_quotes_dir`). A dated page a target NAMES (path or file name)
+    # also selects that target (`select_manifests`). ⚠ Same BOUND as above: a target that already quotes the
+    # directory starting to read the pages, or a new walker of `docs`, does not move the pin.
+    "docs/explainers/": (
+        frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
+                   "scripts/gen-backlog-page.py", "scripts/goal-tree.py"}),
+        frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
+                   "scripts/check-claim-propagation.py", "scripts/check-compaction-boundary.py",
+                   "scripts/check-doc-citations.py", "scripts/check-explain-wave1.py",
+                   "scripts/check-explainer-inventory.py", "scripts/check-page-links.py", "scripts/check-page-types.py",
+                   "scripts/check-publishability.py", "scripts/check-retired-references.py",
+                   "scripts/check-unlinked-keys.py", "scripts/explainer-serve.py", "scripts/fixture_git.py",
+                   "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
+                   "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
+                   "scripts/page_markup.py", "scripts/regen-pages.py"}),
+    ),
 }
+# backlog #980: the file name a DIRECTORY key of `DATA_PATHS` declares — a dated page or its `.fragment.html`.
+DATED_PAGE = re.compile(r"\d{4}-\d{2}-\d{2}-[^/]+\.html")
 # r1 C2: the staged root whose files a target reaches by IMPORT NAME (rule 7 and its closure),
 # not by QUOTING it. Measured 2026-11-04: 54 of 87 targets quote `scripts`, nearly all to build the
 # path of one sibling, so treating every quoter as a walker would select ~54 for every script change.
@@ -851,9 +881,21 @@ def _importers(start: set, modules: dict) -> set:
     return reach
 
 
+def _data_key(path: str, data: dict) -> "str | None":
+    """PURE. The `DATA_PATHS` key declaring `path`: the path itself, or (backlog #980) a DIRECTORY key, ending
+    `/`, when `path` is a `DATED_PAGE` directly in that directory. None when nothing declares it."""
+    if path in data:
+        return path
+    d, _, base = path.rpartition("/")
+    return d + "/" if d + "/" in data and DATED_PAGE.fullmatch(base) else None
+
+
 def _data_literal_holders(path: str, readers: dict) -> frozenset:
     """PURE. backlog #978: the targets whose source holds `path`, or its file name, as a QUOTED literal —
-    the staleness pin of a `DATA_PATHS` declaration (prose that only mentions the file is not counted)."""
+    the staleness pin of a `DATA_PATHS` declaration (prose that only mentions the file is not counted).
+    backlog #980: for a DIRECTORY key, the targets QUOTING that directory (`_quotes_dir`)."""
+    if path.endswith("/"):
+        return frozenset(t for t, s in readers.items() if _quotes_dir(s, path[:-1]))
     base = path.rsplit("/", 1)[-1]
     keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
     return frozenset(t for t, s in readers.items() if any(k in s for k in keys))
@@ -888,17 +930,24 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     # return below — a FULL one included — whatever order the diff lists the paths in.
     fresh: dict = {}
     for path in dict.fromkeys(p.strip() for p in changed):
-        if path not in data:
+        key = _data_key(path, data)
+        if key is None:
             continue
-        declared, pinned = data[path]
+        declared, pinned = data[key]
         gone = sorted(declared - readers.keys())
-        live = _data_literal_holders(path, readers)
-        fresh[path] = (live == pinned and not gone, declared)
-        if fresh[path][0]:
+        live = _data_literal_holders(key, readers)
+        # backlog #980: a page under a DIRECTORY key also selects the targets that NAME it (path or file name).
+        named = frozenset() if key == path else frozenset(
+            t for t, s in readers.items() if any(n in s for n in _names_of(path)))
+        fresh[path] = (live == pinned and not gone, declared | named)
+        if fresh[path][0] and key == path:
             notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
                          f"it are selected (backlog #978)")
+        elif fresh[path][0]:
+            notes.append(f"data: {path} is a dated page under {key}, DATA — only the {len(fresh[path][1])} "
+                         f"target(s) whose self-test opens it, or that name it, are selected (backlog #980)")
         else:
-            notes.append(f"stale: the DATA declaration of {path} no longer matches the tree (literal holders "
+            notes.append(f"stale: the DATA declaration of {key} no longer matches the tree (literal holders "
                          f"+{sorted(live - pinned)} -{sorted(pinned - live)}, readers gone {gone}) — the ordinary "
                          f"rules apply to it, with its declared readers kept; re-measure and update `DATA_PATHS` "
                          f"(backlog #978)")
@@ -9627,6 +9676,51 @@ def _self_test_body() -> int:
          _data_literal_holders("docs/backlog.md", {"a": "'docs/backlog.md'", "b": '"backlog.md"', "c": "docs/backlog.md",
                                                    "d": "# backlog.md", "e": "'docs/backlog.mdx'"}),
          frozenset({"a", "b"}))
+    # ── backlog #980: a DIRECTORY key declares the DATED pages directly in it (`DATED_PAGE`) ───────────────────────
+    # Six targets quote `docs` (rule 7's directory-above-the-path quote selects them all, over half: SHARED), e1
+    # globs the pages and is the one reader, e2 names one OLD page by its path; both quote the directory.
+    _ES = {f"scripts/check-n{i}.py": "D = ROOT / 'docs'\n" for i in range(6)}
+    _ES.update({"scripts/check-e1.py": "for p in (ROOT / 'docs' / 'explainers').glob('*.html'): pass\n",
+                "scripts/check-e2.py": "P = 'docs/explainers/2026-01-02-topic-old.html'\n",
+                "scripts/check-plan-code.py": ""})
+    _ER = frozenset({"scripts/check-e1.py"})
+    _ED = {"docs/explainers/": (_ER, frozenset({"scripts/check-e1.py", "scripts/check-e2.py"}))}
+    _EP = "docs/explainers/2026-12-17-topic-new"
+
+    def _esel(changed, key=None, data=_ED, src=_ES):
+        return select_manifests("pull_request", changed, "w", src, _H, sample_key=key, data=data)
+    case("⭐ #980 identity: a NEW dated page — the page, its fragment, or both — selects EXACTLY the declared "
+         "readers, with no key and under two keys",
+         [_esel(c, k)[0] for c in ([_EP + ".html"], [_EP + ".fragment.html"], [_EP + ".html", _EP + ".fragment.html"])
+          for k in (None, _SK1, _SK2)], [_ER] * 9)
+    case("#980: an EDITED dated page that a target names by path selects that target beside the readers",
+         _esel(["docs/explainers/2026-01-02-topic-old.html"])[0], _ER | {"scripts/check-e2.py"})
+    # Not a dated page directly under the declared directory: the ordinary rules, exactly as with no declaration.
+    _END = ["docs/explainers/work-lines-archive.html", "docs/explainers/_explainer-style.css",
+            "docs/explainers/sub/2026-12-17-topic-new.html", "docs/explainers/2026-12-17-topic-new.md",
+            "docs/explainers/2026-12-17.html", "docs/2026-12-17-topic-new.html", "docs/explainersx/2026-12-17-topic-a.html"]
+    case("⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — "
+         "a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory",
+         [_esel([p])[0] == _esel([p], data={})[0] for p in _END], [True] * len(_END))
+    _EALL = frozenset(t for t in _ES if t != "scripts/check-plan-code.py")
+    case("#980 control: undeclared, a new dated page selects EVERY target quoting `docs` or the directory (the "
+         "real tree's 74 of 118)",
+         _esel([_EP + ".html"], data={})[0], _EALL)
+    _estale = [_esel([_EP + ".html"], src=dict(_ES, **{"scripts/check-t.py": "X = ROOT / 'docs/explainers'\n"})),
+               _esel([_EP + ".html"], data={"docs/explainers/": (_ER | {"scripts/check-gone.py"}, _ED["docs/explainers/"][1])})]
+    case("⛔ #980: a STALE directory declaration fails SAFE and LOUD — a new holder of the directory, or a declared "
+         "reader gone: the ordinary rules apply (every quoter of `docs`), the log saying it is stale",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1])) for s in _estale],
+         [(_EALL | {"scripts/check-t.py"}, True), (_EALL, True)])
+    case("#980: the log names the dated page, its directory key, and the readers' count",
+         _esel([_EP + ".html"])[1][1:2], [f"data: {_EP}.html is a dated page under docs/explainers/, DATA — only the "
+                                         f"1 target(s) whose self-test opens it, or that name it, are selected "
+                                         f"(backlog #980)"])
+    case("#980: a DIRECTORY key's holders are the targets QUOTING the directory — a bare mention is not one",
+         _data_literal_holders("docs/explainers/", {"a": "'docs/explainers'", "b": "ROOT / 'explainers' / x",
+                                                    "c": "'docs/explainers/2026-x.html'", "d": "# docs/explainers",
+                                                    "e": "'docs'"}),
+         frozenset({"a", "b", "c"}))
     # ── backlog #978 scope (owner 12-16 15:31): SHARED, DEPENDENCY and UNPLACEABLE are SAMPLED under a key ──────
     _SMS = {t: ("import fixture_lib\n" if i < 30 else s) for i, (t, s) in enumerate(sorted(_SMP.items()))}
     _SMS["scripts/fixture_lib.py"] = ""
@@ -9714,6 +9808,16 @@ def _self_test_body() -> int:
          [(True, [])] * len(DATA_PATHS))
     case("⭐ #978 on the real tree: a backlog-only diff selects the 5 declared readers, not the WHOLE manifest",
          _rsel("docs/backlog.md"), DATA_PATHS["docs/backlog.md"][0])
+    # ⭐ backlog #980 ON THE REAL TREE: a page-only diff (a NEW dated page and its fragment) selects exactly the
+    # measured readers — it was 74 of 118 before. A standing page under the same directory is NOT declared.
+    _r980 = select_manifests("pull_request", ["docs/explainers/2099-01-01-topic-new.fragment.html",
+                                              "docs/explainers/2099-01-01-topic-new.html"], "w", _rs, _rh, modules=_rm)[0]
+    case("⭐ #980 on the real tree: a new dated explainer page selects the 5 declared readers, not 74",
+         _r980, DATA_PATHS.get("docs/explainers/", ((),))[0])
+    _r980s = _rsel("docs/explainers/work-lines-archive.html")
+    case("#980 on the real tree: a STANDING page keeps the ordinary rules — more than the readers, goal-tree among them",
+         (_r980s is None or len(_r980s) > 5, "scripts/goal-tree.py" in (_r980s or {"scripts/goal-tree.py"})),
+         (True, True))
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
