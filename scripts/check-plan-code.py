@@ -657,6 +657,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # What is lost: PR-time selection of that reader for a backlog-only PR, until someone re-measures. The real fix
 # is a committed re-measure (the file-open audit run on the nightly schedule, failing when the readers it
 # measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
+# ⟳ backlog #471 S2a (2026-12-17): gen-status-ask-page.py joins the pin as a HOLDER, not a reader — it quotes the
+# path, and an "open" audit hook on its self-test saw 0 opens of any backlog.md (control: check-features, 35).
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
@@ -681,7 +683,8 @@ DATA_PATHS = {
                    "scripts/check-transcript-references.py", "scripts/check-unlinked-keys.py",
                    "scripts/ci-capacity.py", "scripts/codex-review.py", "scripts/compaction-state.py",
                    "scripts/explainer-serve.py", "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py",
-                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py", "scripts/goal-tree.py",
+                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
+                   "scripts/gen-status-ask-page.py", "scripts/goal-tree.py",
                    "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
                    "scripts/page_markup.py", "scripts/prune-merged-worktrees.py", "scripts/record-review-verdict.py",
                    "scripts/regen-pages.py", "scripts/session-state.py"}),
