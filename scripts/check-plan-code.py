@@ -9808,13 +9808,17 @@ def _self_test_body() -> int:
           for s in [_esel([_EP + ".html"], src=dict(_ES, **{
               "scripts/check-w.py": "for p in (ROOT / 'docs').rglob('*.html'): pass\n"}))]],
          [(_EALL | {"scripts/check-w.py"}, True)])
-    # r2 R2-CL-M1, the realistic shape: a NEW target walks `docs` through an IMPORTED helper's parameter.
+    # r2 R2-CL-M1, the realistic shape: a NEW target walks `docs` through an IMPORTED helper's parameter. The pin is
+    # what `_data_literal_holders` itself measures on the tree BEFORE the target, so the declaration is fresh there
+    # and only a holder test that sees the new target can flip it.
+    _EDM = {"docs/explainers/": (_ER, _data_literal_holders("docs/explainers/", {t: _ES[t] for t in _EALL}))}
     case("⛔ #980 r2: a NEW target walking `docs` through an IMPORTED helper makes the declaration STALE",
          [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1]))
-          for s in [select_manifests("pull_request", [_EP + ".html"], "w", dict(_ES, **{
-              "scripts/check-zz.py": "from zz_walk import html_under\nPAGES = html_under(ROOT / 'docs')\n"}), _H,
-              data=_ED, modules={"scripts/zz_walk.py": "def html_under(d): return sorted(d.rglob('*.html'))\n"})]],
-         [(_EALL | {"scripts/check-zz.py"}, True)])
+          for s in [select_manifests("pull_request", [_EP + ".html"], "w", src, _H, data=_EDM,
+                                     modules={"scripts/zz_walk.py": "def html_under(d): return sorted(d.rglob('*.html'))\n"})
+                    for src in (_ES, dict(_ES, **{"scripts/check-zz.py":
+                                                  "from zz_walk import html_under\nPAGES = html_under(ROOT / 'docs')\n"}))]],
+         [(_ER, False), (_EALL | {"scripts/check-zz.py"}, True)])
     # ── backlog #978 scope (owner 12-16 15:31): SHARED, DEPENDENCY and UNPLACEABLE are SAMPLED under a key ──────
     _SMS = {t: ("import fixture_lib\n" if i < 30 else s) for i, (t, s) in enumerate(sorted(_SMP.items()))}
     _SMS["scripts/fixture_lib.py"] = ""
