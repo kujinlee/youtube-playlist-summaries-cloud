@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 694 cases
+    python3 scripts/check-plan-code.py --self-test          # 700 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -640,7 +640,7 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # sentinel (check-features, check-page-types, gen-backlog-page, gen-features-page) and check-canonical-source,
 # which walks `docs/` and reads it without its outcome flipping (kept: it OPENS the file). Six more open
 # only a fixture copy in a temp dir; the other 105 never open a `backlog.md`.
-# path -> (the READERS it selects, the targets whose source holds the path as a QUOTED literal).
+# path -> (the READERS it selects, the targets whose IMPORT CLOSURE holds the path as a QUOTED literal).
 # ⛔ THE SECOND SET IS THE STALENESS PIN, and it fails BOTH ways: when the live holders differ from it, or a
 # declared reader is no longer a target, the declaration is STALE — the ordinary rules apply to that path
 # (it selects MORE, never fewer: SHARED -> the whole manifest, or under a key the sample PLUS the declared
@@ -649,7 +649,9 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # ⚠ BOUND — the pin tracks QUOTED LITERALS, not READERS (r1 XM1 + CL1, FILED, not fixed). It cannot see:
 #   - a target that ALREADY quotes the name (14 of the 19 holders are not readers) STARTING to open it;
 #   - a NEW target that walks `docs/`, or builds the path without a quoted literal (an f-string);
-#   - a non-target module quoting it (holders are counted over targets only; measured 2026-12-16: none).
+#   (⟳ backlog #980 r3 R3-CX-H1: a module a target IMPORTS quoting it is no longer unseen — a target holds when any
+#   module of its import closure does, or that closure cannot be resolved (`_reaching`). Pin 19 -> 60; the 41 added
+#   were in the #978 audit of every target, and the 2026-12-17 re-audit on the r3 fold finds the same 5 openers.)
 # In each the pin holds, so the declaration reads CURRENT while a reader is missing from it. What still holds:
 # that reader's mutants run in the nightly FULL sweep, so a mutant escaping its case is caught within a night.
 # What is lost: PR-time selection of that reader for a backlog-only PR, until someone re-measures. The real fix
@@ -660,13 +662,29 @@ DATA_PATHS = {
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
                    "scripts/check-page-types.py", "scripts/gen-backlog-page.py",
                    "scripts/gen-features-page.py"}),
-        frozenset({"scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/check-backlog-closure.py",
-                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-features.py",
-                   "scripts/check-group-claims.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
+        frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
+                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/bounded_read.py",
+                   "scripts/brief-compose.py", "scripts/check-anchors.py", "scripts/check-backlog-closure.py",
+                   "scripts/check-banner-armed.py", "scripts/check-ci-watched.py", "scripts/check-closing-table.py",
+                   "scripts/check-decision-scheme.py", "scripts/check-doc-citations.py", "scripts/check-docs.py",
+                   "scripts/check-explain-wave1.py", "scripts/check-explainer-inventory.py",
+                   "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
+                   "scripts/check-fixture-variation.py", "scripts/check-goal-status.py",
+                   "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
+                   "scripts/check-inventory.py", "scripts/check-main-drivable.py", "scripts/check-merge-ready.py",
+                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
                    "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
-                   "scripts/check-review-recorded.py", "scripts/check-selftest-counts.py",
-                   "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
-                   "scripts/goal-tree.py", "scripts/mkt_seed_repo.py", "scripts/regen-pages.py"}),
+                   "scripts/check-retired-references.py", "scripts/check-review-decision.py",
+                   "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",
+                   "scripts/check-selftest-counts.py", "scripts/check-shipping-sets.py", "scripts/check-spend-log.py",
+                   "scripts/check-stalled-work.py", "scripts/check-theme-token-coverage.py",
+                   "scripts/check-transcript-references.py", "scripts/check-unlinked-keys.py",
+                   "scripts/ci-capacity.py", "scripts/codex-review.py", "scripts/compaction-state.py",
+                   "scripts/explainer-serve.py", "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py",
+                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py", "scripts/goal-tree.py",
+                   "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
+                   "scripts/page_markup.py", "scripts/prune-merged-worktrees.py", "scripts/record-review-verdict.py",
+                   "scripts/regen-pages.py", "scripts/session-state.py"}),
     ),
     # ── backlog #980: a DIRECTORY key (ending `/`) declares the DATED pages directly in it (`DATED_PAGE`) ──────
     # Measured 2026-12-16 on 073c40b33: a diff of one new dated page and its fragment selected 74 of 118, every
@@ -681,43 +699,67 @@ DATA_PATHS = {
     # The pin: EVERY target quoting the directory or `docs` (`_quotes_dir`), plus `_walks_dir(s, 'docs')` — the
     # set rule 7 selects undeclared (r2 R2-CL-M1, fail safe, 29 -> 74: r1 pinned quoters of the directory and the
     # walkers `_walks_dir` SEES, and it cannot see a walk through a parameter, `pages(ROOT / 'docs')` or an imported
-    # helper's). So a NEW target quoting `docs` in any form flips the declaration stale, reader or not. A dated page
-    # a target NAMES in a quote (`_names_page`) also selects that target (`select_manifests`). ⚠ Same BOUND as above,
+    # helper's). So a NEW target quoting `docs` in any form flips the declaration stale, reader or not.
+    # ⟳ r3 R3-CX-H1, 74 -> 116 (EVERY target): a target holds when any module of its IMPORT CLOSURE within
+    # `scripts/` holds, or the closure cannot be resolved (`_reaching`) — `fixture_git`, imported by most targets,
+    # quotes `docs/explainers` in its fixtures. So ANY new target flips the declaration stale (the real-tree case
+    # goes red until the pin is re-measured), a new target reading through an imported helper included. Re-audited
+    # 2026-12-17 on the r3 fold, the same hook on all 116 self-tests: none of the 42 added opens or lists a live
+    # path under the directory (check-fixture-variation and check-run-hook: see the r3 coordinator doc).
+    # A dated page a target NAMES in a STRING (`_names_page`, comments dropped: r3 R3-CX-M1), itself or through
+    # its import closure, also selects that target (`select_manifests`). ⚠ Same BOUND as above,
     # for a target ALREADY in the pin: one that starts reading the pages (a walker widening its glob, a quoter
     # starting to open, a helper it imports doing either) does not move the pin — backlog #979 (also for this key).
     "docs/explainers/": (
         frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
                    "scripts/gen-backlog-page.py", "scripts/goal-tree.py"}),
         frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
-                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/brief-compose.py",
-                   "scripts/build-shipped-corpus.py", "scripts/check-anchors.py", "scripts/check-anon-exposure.py",
+                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/begin-plan.py",
+                   "scripts/bounded_read.py", "scripts/brief-compose.py", "scripts/build-shipped-corpus.py",
+                   "scripts/check-agent-large-read.py", "scripts/check-agent-long-call.py",
+                   "scripts/check-anchors.py", "scripts/check-anon-exposure.py", "scripts/check-arch-findings.py",
                    "scripts/check-ask-store.py", "scripts/check-backlog-closure.py", "scripts/check-banner-armed.py",
-                   "scripts/check-canonical-source.py", "scripts/check-claim-propagation.py",
-                   "scripts/check-compaction-boundary.py", "scripts/check-decision-scheme.py",
+                   "scripts/check-canonical-source.py", "scripts/check-catalog-coverage.py",
+                   "scripts/check-ci-watched.py", "scripts/check-claim-propagation.py",
+                   "scripts/check-closing-table.py", "scripts/check-compaction-boundary.py",
+                   "scripts/check-decision-scheme.py", "scripts/check-diff-coverage.py",
                    "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-explain-wave1.py",
-                   "scripts/check-explainer-inventory.py", "scripts/check-features.py",
+                   "scripts/check-explainer-delivery.py", "scripts/check-explainer-inventory.py",
+                   "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
+                   "scripts/check-fixture-variation.py", "scripts/check-function-revokes.py",
                    "scripts/check-gate-falsifiability.py", "scripts/check-goal-status.py",
-                   "scripts/check-group-claims.py", "scripts/check-guard-coverage.py", "scripts/check-inventory.py",
-                   "scripts/check-live-schema.py", "scripts/check-main-drivable.py",
+                   "scripts/check-group-claims.py", "scripts/check-guard-coverage.py",
+                   "scripts/check-handoff-path.py", "scripts/check-hook-commands.py", "scripts/check-idle-stop.py",
+                   "scripts/check-inventory.py", "scripts/check-live-schema.py", "scripts/check-main-drivable.py",
                    "scripts/check-memory-index-budget.py", "scripts/check-memory-link.py",
                    "scripts/check-memory-shape.py", "scripts/check-merge-ready.py", "scripts/check-page-links.py",
-                   "scripts/check-page-types.py", "scripts/check-plan-file-tags.py", "scripts/check-plan-leak.py",
+                   "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
+                   "scripts/check-plan-file-tags.py", "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
                    "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
-                   "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
+                   "scripts/check-publishability.py", "scripts/check-python-pin.py",
+                   "scripts/check-ratchet-contract.py", "scripts/check-rc-contract.py",
+                   "scripts/check-reference-namespace.py", "scripts/check-regen-features-hook.py",
                    "scripts/check-retired-references.py", "scripts/check-review-decision.py",
-                   "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",
-                   "scripts/check-roadmap-consistency.py", "scripts/check-selftest-counts.py",
+                   "scripts/check-review-recorded.py", "scripts/check-review-rounds.py", "scripts/check-rm-backup.py",
+                   "scripts/check-roadmap-consistency.py", "scripts/check-run-hook.py",
+                   "scripts/check-selection-card.py", "scripts/check-selftest-counts.py",
                    "scripts/check-sentinel-meanings.py", "scripts/check-shipping-sets.py",
                    "scripts/check-spend-log.py", "scripts/check-stalled-work.py",
                    "scripts/check-storage-grant-pin.py", "scripts/check-storage-independence.py",
-                   "scripts/check-test-counts.py", "scripts/check-unlinked-keys.py",
-                   "scripts/check-vocabulary-collisions.py", "scripts/codex-review.py",
-                   "scripts/compaction-state.py", "scripts/explainer-serve.py", "scripts/fixture_git.py",
-                   "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py", "scripts/gen-features-page.py",
-                   "scripts/gen-goals-page.py", "scripts/gen-work-lines.py", "scripts/goal-tree.py",
-                   "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
-                   "scripts/page_markup.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py",
-                   "scripts/session-state.py", "scripts/strace_reads.py", "scripts/transcript_browser.py"}),
+                   "scripts/check-surface-recall.py", "scripts/check-sweep-growth.py", "scripts/check-test-counts.py",
+                   "scripts/check-theme-token-coverage.py", "scripts/check-transcript-references.py",
+                   "scripts/check-unlinked-keys.py", "scripts/check-usage-pace.py",
+                   "scripts/check-vocabulary-collisions.py", "scripts/ci-capacity.py", "scripts/ci-durations.py",
+                   "scripts/codex-frontier-model.py", "scripts/codex-review.py", "scripts/compaction-state.py",
+                   "scripts/explainer-serve.py", "scripts/fixture_git.py", "scripts/gates-for-pr.py",
+                   "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
+                   "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
+                   "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py", "scripts/observer_log.py",
+                   "scripts/page_chrome.py", "scripts/page_markup.py", "scripts/peer-sites.py",
+                   "scripts/prune-merged-worktrees.py", "scripts/push-command.py", "scripts/recall-llm.py",
+                   "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
+                   "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py",
+                   "scripts/sweep-red-alert.py", "scripts/transcript_browser.py"}),
     ),
 }
 # backlog #980: the file name a DIRECTORY key of `DATA_PATHS` declares — a dated page or its `.fragment.html`.
@@ -915,14 +957,104 @@ def _data_key(path: str, data: dict) -> "str | None":
     return d + "/" if d + "/" in data and DATED_PAGE.fullmatch(base) else None
 
 
+# backlog #980 r3 R3-CX-H1: one match per spelling `_import_spellings` closes over — a quoted stem or `stem.py`
+# (`_sibling`, `import_module`, `spec_from_file_location(…, with_name("x.py"))`), `import stem` before a newline,
+# space or comma, `, stem` before a newline, `from stem import` (that branch consumes no `import`, so the next
+# branch still sees `from a import b`). The same edges as `_importers`, read in ONE regex pass per source: the
+# substring search costs ~5 s over `scripts/`, this ~1.5 s, once per source (`_import_names` is cached).
+_IMPORT_NAME = re.compile(r"""["']([\w-]+)(?:\.py)?["']|import (\w+)(?=[\n ,])|(?<=, )(\w+)(?=\n)|from (\w+) (?=import)""")
+# The calls that load a module by a name computed at run time (`_loads_unresolved`).
+LOADER_CALLS = frozenset({"import_module", "spec_from_file_location", "__import__", "run_path",
+                          "SourceFileLoader", "load_source"})
+
+
+@functools.lru_cache(maxsize=None)
+def _import_names(src: str) -> frozenset:
+    """PURE. backlog #980 r3: the module stems `src` imports or loads, by the spellings `_import_spellings` lists."""
+    return frozenset(g for mt in _IMPORT_NAME.finditer(src) for g in mt.groups() if g)
+
+
+@functools.lru_cache(maxsize=None)
+def _loads_unresolved(src: str) -> bool:
+    """PURE. backlog #980 r3 R3-CX-H1, FAIL SAFE: can `src`'s import closure NOT be resolved — a `LOADER_CALLS` call
+    carrying no string literal at all (`import_module(stem)`, `spec_from_file_location(name, src)`), whose module only
+    the caller knows, or source naming a loader that does not parse? `_sibling(stem)`'s own `f"{stem}.py"` carries a literal: its
+    CALLERS quote the stem, and that quote is the edge. Measured 2026-12-17: 7 modules under `scripts/`."""
+    if not any(c in src for c in LOADER_CALLS):
+        return False
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return True
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and (n.func.attr if isinstance(n.func, ast.Attribute)
+                                        else getattr(n.func, "id", None)) in LOADER_CALLS:
+            if not any(isinstance(c, ast.Constant) and isinstance(c.value, str)
+                       for a in list(n.args) + [k.value for k in n.keywords] for c in ast.walk(a)):
+                return True
+    return False
+
+
+def _reaching(seeds: set, readers: dict, mods: dict) -> frozenset:
+    """PURE. backlog #980 r3 R3-CX-H1: the targets of `readers` whose IMPORT CLOSURE within `mods` — the target and
+    every module it imports or loads, followed transitively (`_import_names`) — holds a module of `seeds`. FAIL SAFE:
+    a closure holding a module whose loads cannot be resolved (`_loads_unresolved`) may reach any seed, so with ANY
+    seed at all that target is in. The one closure both the reader pin and the page namers ask."""
+    if not seeds:
+        return frozenset()
+    mods = {**mods, **readers}
+    stem = {m.rsplit("/", 1)[-1][:-3]: m for m in mods if m.endswith(".py")}
+    hit = set(seeds) | {m for m, s in mods.items() if _loads_unresolved(s)}
+    out = set()
+    for t in readers:
+        seen, todo = {t}, [t]
+        while todo and not (seen & hit):
+            for n in _import_names(mods.get(todo.pop(), "")):
+                if n in stem and stem[n] not in seen:
+                    seen.add(stem[n])
+                    todo.append(stem[n])
+        if seen & hit:
+            out.add(t)
+    return frozenset(out)
+
+
+@functools.lru_cache(maxsize=None)
+def _string_text(src: str) -> str:
+    """PURE. backlog #980 r3 R3-CX-M1: `src`'s STRING tokens only, one per line (`tokenize`) — comments dropped, an
+    f-string kept as its quotes and literal parts (`f"{d}/x.html"` -> `f"/x.html"`), a string inside one kept too.
+    ⚠ A DOCSTRING IS A STRING and is kept, on purpose: telling one from a value needs the AST, and a module that
+    names a page in its docstring is rare (measured 2026-12-17: no dated page selects more through one). Source
+    that does not tokenize is returned WHOLE (fail safe: a comment then counts)."""
+    out, stack = [], []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            kind = tokenize.tok_name[tok.type]
+            if kind == "STRING":
+                out.append(tok.string)
+            elif kind in ("FSTRING_START", "TSTRING_START"):
+                stack.append([tok.string])
+            elif kind in ("FSTRING_MIDDLE", "TSTRING_MIDDLE") and stack:
+                stack[-1].append(tok.string)
+            elif kind in ("FSTRING_END", "TSTRING_END") and stack:
+                out.append("".join(stack.pop()) + tok.string)
+    except (tokenize.TokenError, SyntaxError):
+        return src
+    return "\n".join(out)
+
+
 def _names_page(src: str, path: str) -> bool:
     """PURE. backlog #980 r2 R2-CL-L1: does `src` NAME page `path` in a QUOTE — its file name closing a string that
     opens at it or runs through a `/` (`'docs/explainers/x.html'`, `ROOT / 'x.html'`, `f"{d}/x.html"`)? Prose that
-    only mentions it (a comment, a backticked name) is not counted, as for a holder (`_data_literal_holders`)."""
-    return re.search(r"""["'/]""" + re.escape(path.rsplit("/", 1)[-1]) + r"""["']""", src) is not None
+    only mentions it (a comment, a backticked name) is not counted, as for a holder (`_data_literal_holders`).
+    r3 R3-CX-M1: matched over the STRING tokens alone (`_string_text`), so a quoted name inside a COMMENT
+    (`# Example: "x.html"`) is not one; a docstring is a string, and counts."""
+    base = path.rsplit("/", 1)[-1]
+    if base not in src:
+        return False
+    return re.search(r"""["'/]""" + re.escape(path.rsplit("/", 1)[-1]) + r"""["']""", _string_text(src)) is not None
 
 
-def _data_literal_holders(path: str, readers: dict) -> frozenset:
+def _data_literal_holders(path: str, readers: dict, modules: "dict | None" = None) -> frozenset:
     """PURE. backlog #978: the targets whose source holds `path`, or its file name, as a QUOTED literal —
     the staleness pin of a `DATA_PATHS` declaration (prose that only mentions the file is not counted).
     backlog #980: for a DIRECTORY key, the targets QUOTING that directory or its TOP-LEVEL directory (`_quotes_dir`),
@@ -930,16 +1062,22 @@ def _data_literal_holders(path: str, readers: dict) -> frozenset:
     r2 R2-CL-M1, FAIL SAFE: `_walks_dir` cannot see a walk through a PARAMETER (`pages(ROOT / 'docs')`, an imported
     `html_under(ROOT / 'docs')`), so the pin does not try to classify a quoter of `docs` as reader or not — it holds
     EVERY quoter of `docs`, the very set rule 7 selects undeclared. Any NEW target naming `docs` in a quote flips the
-    declaration stale, whatever it does with it. ⚠ BOUND, kept: a target ALREADY in the pin that starts reading the
-    pages (a walker widening its glob, a quoter starting to open, through a helper or not) does not move it — the
-    nightly FULL sweep catches it; the committed re-measure is backlog #979."""
+    declaration stale, whatever it does with it.
+    r3 R3-CX-H1, both kinds of key: a target holds when ANY module of its IMPORT CLOSURE within `modules` (plus the
+    targets) holds, or that closure cannot be resolved (`_reaching`) — a new target whose imported helper globs and
+    reads the pages, quoting nothing itself, flips the declaration stale. ⚠ BOUND, kept: a target ALREADY in the
+    pin that starts reading (a walker widening its glob, a quoter starting to open, a helper it imports doing either)
+    does not move it — the nightly FULL sweep catches it; the committed re-measure is backlog #979."""
+    mods = {**(modules or {}), **readers}
     if path.endswith("/"):
         top = path.split("/", 1)[0]
-        return frozenset(t for t, s in readers.items()
+        held = frozenset(m for m, s in mods.items()
                          if _quotes_dir(s, path[:-1]) or _quotes_dir(s, top) or _walks_dir(s, top))
-    base = path.rsplit("/", 1)[-1]
-    keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
-    return frozenset(t for t, s in readers.items() if any(k in s for k in keys))
+    else:
+        base = path.rsplit("/", 1)[-1]
+        keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
+        held = frozenset(m for m, s in mods.items() if any(k in s for k in keys))
+    return _reaching(held, readers, mods)
 
 
 def select_manifests(event: str, changed: "list[str] | None", why: str, sources: dict,
@@ -976,14 +1114,17 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
             continue
         declared, pinned = data[key]
         gone = sorted(declared - readers.keys())
-        live = _data_literal_holders(key, readers)
+        live = _data_literal_holders(key, readers, mods)
         # backlog #980: a page under a DIRECTORY key also selects the targets that NAME it (path or file name) —
-        # r1 CL-L2: over `mods`, closed by `_importers`, as rule 7 does, so a target importing a helper that names
-        # the page is selected too. r2 R2-CL-L1: only a QUOTED name (`_names_page`) seeds the closure — a comment
-        # naming the page in `page_chrome`, imported by ~45 targets, selected 50 of 118 for one page edit.
+        # r1 CL-L2: over `mods`, closed over imports, so a target importing a helper that names the page is selected
+        # too. r2 R2-CL-L1: only a QUOTED name (`_names_page`) seeds the closure — a comment naming the page in
+        # `page_chrome`, imported by ~45 targets, selected 50 of 118 for one page edit. r3 R3-CX-H1: the closure is
+        # the reader pin's own (`_reaching`, fail safe on an unresolved load); r3 R3-CX-M1: string tokens only.
         pn = set() if key == path else {m for m, s in mods.items() if _names_page(s, path)}
-        named = frozenset(t for t in pn | _importers({m for m in pn if m.endswith(".py")}, mods) if t in readers)
-        fresh[path] = (live == pinned and not gone, declared | named)
+        named = _reaching(pn, readers, mods)
+        # r3 R3-CX-H1: STALE because of NEW holders — they are the targets no audit has seen, so they are selected
+        # too (the ordinary rules quote-match a target's OWN text, and miss one reading through an imported helper).
+        fresh[path] = (live == pinned and not gone, declared | named | (live - pinned))
         if fresh[path][0] and key == path:
             notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
                          f"it are selected (backlog #978)")
@@ -9819,6 +9960,51 @@ def _self_test_body() -> int:
                     for src in (_ES, dict(_ES, **{"scripts/check-zz.py":
                                                   "from zz_walk import html_under\nPAGES = html_under(ROOT / 'docs')\n"}))]],
          [(_ER, False), (_EALL | {"scripts/check-zz.py"}, True)])
+    # r3 R3-CX-H1, Codex's failing input exactly: a NEW target imports a helper that globs `docs/explainers/*.html`
+    # and reads each page; the target quotes nothing under `docs`. The pin is measured on the tree before it, with
+    # the helper among the modules — fresh there; the target's IMPORT CLOSURE holds the helper, so it flips stale.
+    _EHM = {"scripts/zh_pages.py": "import glob, pathlib\ndef pages():\n"
+                                   "    return [pathlib.Path(p).read_text() for p in glob.glob('docs/explainers/*.html')]\n"}
+    _EDH = {"docs/explainers/": (_ER, _data_literal_holders("docs/explainers/", {t: _ES[t] for t in _EALL}, _EHM))}
+    case("⛔ #980 r3: a NEW target whose IMPORTED helper globs and reads the pages makes the declaration STALE",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1]))
+          for s in [select_manifests("pull_request", [_EP + ".html"], "w", src, _H, data=_EDH, modules=_EHM)
+                    for src in (_ES, dict(_ES, **{"scripts/check-zh.py":
+                                                  "from zh_pages import pages\nfor _ in pages(): pass\n"}))]],
+         [(_ER, False), (_EALL | {"scripts/check-zh.py"}, True)])
+    case("#980 r3: the closure is TRANSITIVE and follows a quoted load; an unrelated or merely mentioned module is not "
+         "in it",
+         _data_literal_holders("docs/backlog.md", {
+             "scripts/t1.py": "import h1\n", "scripts/t2.py": "_sibling('h-2')\n", "scripts/t3.py": "import h3\n",
+             "scripts/t4.py": "# see h1\n"},
+             {"scripts/h1.py": "import h2\n", "scripts/h2.py": "B = 'docs/backlog.md'\n",
+              "scripts/h-2.py": "from h2 import B\n", "scripts/h3.py": "X = 1\n"}),
+         frozenset({"scripts/t1.py", "scripts/t2.py"}))
+    case("⛔ #980 r3: an UNRESOLVED load (a loader call with no literal, or unparseable source naming a loader) in the closure reaches "
+         "every seed — fail safe — and no seed reaches nothing",
+         [_reaching({"scripts/h.py"}, {"scripts/t.py": src}, {"scripts/h.py": "", "scripts/u.py": "import_module(n)\n"})
+          for src in ("importlib.import_module(name)\n", "import u\n", "import_module(\n", "importlib.import_module('x')\n",
+                      "import os\n")]
+         + [_reaching(set(), {"scripts/t.py": "import_module(n)\n"}, {})],
+         [frozenset({"scripts/t.py"})] * 3 + [frozenset()] * 3)
+    case("#980 r3: `_import_names` reads exactly the spellings `_import_spellings` lists, one regex pass",
+         [("a" in _import_names(x)) == any(k in x for k in _import_spellings("a")) for x in (
+             "import a\n", "import a, b\n", "import b, a\n", "from a import x\n", "from x import a\n",
+             "_sibling('a')\n", 'spec(n, with_name("a.py"))\n', "import ab\n", "# a\n", "'a-b'\n", "x.a\n")],
+         [True] * 11)
+    # r3 R3-CX-M1, Codex's failing input exactly: a helper EVERY target imports carries the page name, quoted, in a
+    # COMMENT (`page_markup.py` + `# Example: "2099-01-01-topic-new.html"`). It selected 49 of 118; only a string names.
+    _EMS = {t: "import pm_markup\n" + s for t, s in _ES.items()}
+    case("⛔ #980 r3: a page named, quoted, inside a COMMENT of a helper every target imports selects nothing beyond "
+         "the readers — the same name in a STRING of it selects them all",
+         [select_manifests("pull_request", [_EP + ".html"], "w", _EMS, _H, data=_ED,
+                           modules={"scripts/pm_markup.py": f"X = 1\n{c}\n"})[0]
+          for c in ('# Example: "2026-12-17-topic-new.html"', 'X = "2026-12-17-topic-new.html"')],
+         [_ER, _EALL])
+    case("#980 r3: `_string_text` keeps strings (a docstring, an f-string's literal parts, a string inside one), drops "
+         "comments, and returns untokenizable source whole",
+         [_string_text(x) for x in ('"""Doc."""\n# c\nX = f"{d}/p.html"  # q\n', "Y = f\"{'a'}b\"\n", "X = '\n")],
+         ['"""Doc."""\nf"/p.html"', "'a'\nf\"b\"", "X = '\n"])
     # ── backlog #978 scope (owner 12-16 15:31): SHARED, DEPENDENCY and UNPLACEABLE are SAMPLED under a key ──────
     _SMS = {t: ("import fixture_lib\n" if i < 30 else s) for i, (t, s) in enumerate(sorted(_SMP.items()))}
     _SMS["scripts/fixture_lib.py"] = ""
