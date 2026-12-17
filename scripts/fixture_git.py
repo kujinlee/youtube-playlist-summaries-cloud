@@ -115,6 +115,10 @@ ENDED_EARLY = "the suite ended early: a raise outside any case"
 # ONE depth per PROCESS, not per module object: a script run as `__main__` and its own `import fixture_git` are two
 # module objects (fixture_git's own suite is exactly that), and a per-module count made a nested block outermost.
 _DEPTH = sys.__dict__.setdefault("_fixture_git_isolated_depth", [0])
+# ⚠ BOUNDS (r3 Claude L2, L3), both outside every live suite: (a) `GeneratorExit` is exempt so a generator CLOSED by
+# its caller is not a failure, which also lets a plain body that raises `GeneratorExit` itself end with rc 1 and no
+# `[FAIL]` line; (b) the depth is per PROCESS, so a generator left SUSPENDED inside `isolated()` keeps it raised and
+# the real outermost block then reports nothing (rc still 1). Neither is silent about the exit code.
 
 
 @contextlib.contextmanager
@@ -166,7 +170,13 @@ class SetupFailed(Exception):
 
 
 class _Unbuilt:
-    """What `setup` returns when its thunk raised: EVERY use raises `SetupFailed` — comparison included.
+    """What `setup` returns when its thunk raised: comparison, truth, hashing, calling, indexing, iterating, `len`,
+    `in` and attribute access raise `SetupFailed`.
+
+    ⚠ BOUND (r3 Claude L1): NOT every use. `is`, `isinstance`, `callable`, `str`/`repr`, and a container holding
+    the SAME stand-in on both sides (`(bad,) == (bad,)`, `bad in [bad]` — identity is checked first) answer without
+    raising, so a case built only on those can print `ok`. The suite still exits non-zero, because the
+    `setup: <name>` case has already failed by name; use the fixture through its real API, not by identity.
 
     WHY `==`, `!=`, `bool()` and `hash()` RAISE (r2 Codex MEDIUM). Any answer a comparison gives can be the one a
     case wanted: the r1 fold made `==` False and `!=` True, and `case(n, lambda: bad != 1, True)` then PASSED on a
