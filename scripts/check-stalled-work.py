@@ -152,7 +152,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 346 cases
+    python3 scripts/check-stalled-work.py --self-test  # 349 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -3860,6 +3860,13 @@ def _self_test_body() -> int:
               "NotADirectoryError note; an unrecorded file still raises; a recorded one that is a directory again is "
               "present", lambda: ([ask982(n) for n in ("moved", "stray", "back")], notes982),
               ([False, "NotADirectoryError", True], []))
+        # r4 CL-B1: both inputs varied at the call. ANOTHER main (no archiver log) records nothing, so `moved` is
+        # asked of `present` like any other; and a different `present` is what an unrecorded path's answer comes from.
+        (t982 / "other-main").mkdir()
+        aware_o, notes_o = archived_aware(t982 / "other-main", lambda wt: "asked " + Path(wt).name)
+        check("backlog #982 r4 CL-B1: the record is read from `main` (another main's log names nothing) and every "
+              "path it does not name is answered by `present`",
+              lambda: ([aware_o(str(t982 / n)) for n in ("moved", "back")], notes_o), (["asked moved", "asked back"], []))
         real_sib = _sibling
 
         def broken(name):

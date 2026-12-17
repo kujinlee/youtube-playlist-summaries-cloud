@@ -365,5 +365,18 @@
     "expect": [
       "⭐ WT1b backlog #982 r1"
     ]
+  },
+  {
+    "name": "982 r4 CL-H1: the handoff entry widens to all of .remember/, so a hook-written compaction capture keeps a checkout",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "WORK_STATE_PATHS = (PLANS_REL + \"/\", \".superpowers/sdd/\", \".remember/remember.md\")",
+        "WORK_STATE_PATHS = (PLANS_REL + \"/\", \".superpowers/sdd/\", \".remember/\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #982 r4 CL-H1: the handoff entry IS the path the SessionStart reader consumes, and no entry covers a hook-written compaction capture (86 of 103 archived checkouts held one)"
+    ]
   }
 ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The plan-file reader: every checkout's `.claude/plans/`, each plan's parent, objective and progress.
 
-    python3 scripts/gen-work-lines.py --self-test  # 45 cases
+    python3 scripts/gen-work-lines.py --self-test  # 47 cases
     python3 scripts/gen-work-lines.py              # RETIRED: exits 2, naming the archive
 
 ⛔ THE WORK-LINES PAGE IS RETIRED (backlog #389, the owner's decision D2, 2026-10-28). The goal tree
@@ -64,12 +64,17 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLANS_REL = ".claude/plans"     # every checkout's plan directory, relative to the checkout (`plan_dirs`)
-# backlog #982 r2 CL2-H1: the git-IGNORED work-state a session leaves in a checkout and a reader looks for there —
-# the plans (`plan_dirs`, so the goal tree and check-banner-armed), the SDD ledger, the session handoff. ONE
-# definition: `prune-merged-worktrees.py` imports it and KEEPS a checkout (detached, or since r3 CX-H2 on a
-# branch) holding any file under one of these, since being ignored, the file is found nowhere else.
-# (`.claude/executing-plan` names a plan in PLANS_REL.)
-WORK_STATE_DIRS = (PLANS_REL, ".superpowers", ".remember")
+# backlog #982 r2 CL2-H1: the git-IGNORED work-state a session leaves in a checkout and a reader looks for there.
+# ONE definition: `prune-merged-worktrees.py` imports it and KEEPS a checkout (detached, or since r3 CX-H2 on a
+# branch) holding one, since being ignored, it is found nowhere else. r4 CL-H1: ONLY what a reader opens — a
+# whole `.remember/` kept 86 of the 103 archived checkouts over hook-written `.remember/compaction/` captures,
+# which no reader of a checkout opens (the same session's capture sits in the main checkout too). Each entry,
+# relative to the checkout; a trailing "/" means a directory, any file under it:
+#   PLANS_REL/              `plan_dirs` (the goal tree, check-banner-armed); `.claude/executing-plan` names one;
+#   .superpowers/sdd/       the SDD ledger the subagent-driven-development skill resumes from (its `sdd-workspace`
+#                           writes `<plan>/` there; `.superpowers/brainstorm/` is a disposable visual companion);
+#   .remember/remember.md   the session handoff the SessionStart hook reads (`check-handoff-path.CONSUMED_PATH`).
+WORK_STATE_PATHS = (PLANS_REL + "/", ".superpowers/sdd/", ".remember/remember.md")
 PLAN_DIR = ROOT / PLANS_REL
 ARCHIVER = pathlib.Path(__file__).with_name("prune-merged-worktrees.py")   # `archived_dests` imports it
 ARCHIVE_REL = "docs/explainers/work-lines-archive.html"   # the frozen last page (backlog #389)
@@ -458,6 +463,21 @@ def _self_test_body() -> int:
         if got != want:
             failures += 1
             print(f"  [FAIL] {name}\n    got:  {got!r}\n    want: {want!r}")
+
+    # ── backlog #982 r4 CL-H1: WORK_STATE_PATHS names what a reader opens, and NOT the compaction captures ────────
+    import importlib.util as _ilu
+
+    def _sib(n):
+        sp = _ilu.spec_from_file_location("_gwl_ws_" + n.replace("-", "_"), pathlib.Path(__file__).with_name(n + ".py"))
+        m = _ilu.module_from_spec(sp); sp.loader.exec_module(m)
+        return m
+    _cap = _sib("compaction-state").SESSIONS_REL + "/sess-1/snapshot.md"
+    case("⭐ backlog #982 r4 CL-H1: the handoff entry IS the path the SessionStart reader consumes, and no entry covers "
+         "a hook-written compaction capture (86 of 103 archived checkouts held one)",
+         (_sib("check-handoff-path").CONSUMED_PATH in WORK_STATE_PATHS,
+          [e for e in WORK_STATE_PATHS if _cap == e or (e.endswith("/") and _cap.startswith(e))],
+          PLANS_REL + "/" in WORK_STATE_PATHS),
+         (True, [], True))
 
     # ── parsing ──────────────────────────────────────────────────────────────────────────────
     _p = parse_plan("a", "# a\n<!-- parent: b -->\n<!-- serving: why -->\n- [x] one\n- [ ] two",

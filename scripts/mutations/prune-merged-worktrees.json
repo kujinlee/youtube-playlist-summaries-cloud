@@ -401,7 +401,7 @@
       ]
     ],
     "expect": [
-      "an inherited GIT_DIR is dropped: the dry run still sees the same seven (r2 F5)"
+      "an inherited GIT_DIR is dropped: the dry run still sees the same eight (r2 F5)"
     ]
   },
   {
