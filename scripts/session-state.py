@@ -123,17 +123,26 @@ MARKER_JQ = ("{t: .total_count, a: [.artifacts[] | {created_at, head_branch: .wo
 # A GREEN marker older than this is STALE. ⟳ backlog #981 (owner 2026-12-16 22:01): the full sweep runs EVERY OTHER
 # NIGHT, so the limit is declared ONCE, beside that cadence, as `GREEN_STALE_HOURS` in sweep-gate.py (its reasoning
 # is there), and read here by path — a cadence change cannot leave this alarm on the old one.
+# ⟳ r1 Claude L2: READ, never RUN — the file is parsed and the one assignment taken, so a sweep-gate.py that fails to
+# import cannot crash this block; an unreadable limit makes the FULL SWEEP line CANNOT RUN, never a default.
 
 
-def _sweep_gate():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("_sweep_gate_for_state", Path(__file__).with_name("sweep-gate.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+def read_stale_hours(path: Path) -> tuple[int | None, str | None]:
+    """(hours, None) from the top-level `GREEN_STALE_HOURS = <int>` of `path`, by parsing it; (None, why) otherwise."""
+    import ast
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError) as exc:
+        return None, f"{path.name} could not be parsed ({exc.__class__.__name__})"
+    found = [n.value.value for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
+             and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "GREEN_STALE_HOURS"
+             and isinstance(n.value, ast.Constant) and type(n.value.value) is int]
+    if len(found) != 1 or found[0] <= 0:
+        return None, f"{path.name} has no single positive `GREEN_STALE_HOURS = <int>` ({len(found)} found)"
+    return found[0], None
 
 
-FULL_SWEEP_STALE_HOURS = _sweep_gate().GREEN_STALE_HOURS
+FULL_SWEEP_STALE_HOURS, FULL_SWEEP_STALE_WHY = read_stale_hours(Path(__file__).with_name("sweep-gate.py"))
 SWEEP_RED_SHOWN = 3  # open sweep-red issues named in the block; the rest is a count
 LIMIT = 100
 MAX_LEDGER = 64 * 1024
@@ -1026,7 +1035,7 @@ def fetch_green_markers(root: Path, run=_run) -> tuple[list[dict] | None, str | 
     return page["a"], None
 
 
-def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
+def green_sweep_status(markers, why: str | None, now: float, limit=None) -> tuple[str, str]:
     """PURE. (state, text) for the block's FULL SWEEP line, from `fetch_green_markers`' answer; `now` is epoch seconds.
     ⛔ THE CONTRACT (backlog #651, docs/reviews/coordinator/architecture-review-2026-11-15-sweep-liveness.md §5.2): a
     full sweep counts when the summary job `mutation-sweep-complete` PUBLISHED the `full-sweep-green` marker. This
@@ -1037,7 +1046,9 @@ def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
       "cannot"  gh did not answer, or a marker is malformed — NOT CHECKED, never fresh;
       "never"   gh answered and no marker counts (they are kept MARKER_KEPT_DAYS days);
       "stale"   the newest counted marker is over FULL_SWEEP_STALE_HOURS old;
-      "fresh"   it is within them."""
+      "fresh"   it is within them.
+    `limit` is (hours, why) — default the module's read of sweep-gate.py; hours None makes a found marker "cannot"."""
+    stale_h, stale_why = (FULL_SWEEP_STALE_HOURS, FULL_SWEEP_STALE_WHY) if limit is None else limit
     if why is not None:
         return "cannot", f"CANNOT VERIFY — {clean(why)}. Treat the nightly full sweep as NOT CHECKED, never as run."
     if not isinstance(markers, list):
@@ -1065,8 +1076,11 @@ def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
     age_h = (now - best_t) / 3600
     what = (f"last GREEN full sweep {age_h:.0f} h ago (run {clean(best['run_id'], 20)}, "
             f"commit {clean(best['head_sha'], 40)[:8]})")
-    if age_h > FULL_SWEEP_STALE_HOURS:
-        return "stale", (f"⚠ STALE — {what}, over {FULL_SWEEP_STALE_HOURS} h. The every-other-night run is the only regular "
+    if stale_h is None:
+        return "cannot", (f"CANNOT RUN — {what}, but the staleness limit is unreadable ({clean(stale_why)}). Treat "
+                          "the nightly full sweep as NOT CHECKED, never as fresh.")
+    if age_h > stale_h:
+        return "stale", (f"⚠ STALE — {what}, over {stale_h} h. The every-other-night run is the only regular "
                          "full sweep (backlog #651, #981), and a red one is its sweep-red issue: "
                          f"{SWEEP_RUNS_HINT}.")
     return "fresh", f"{what}."
@@ -1457,17 +1471,33 @@ def _self_test_body() -> int:
 
     def _gs(markers, stamp):
         return green_sweep_status(markers, None, _at(stamp))
-    case("⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 61 h old "
+    case("⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 73 h old "
          "is STALE",
-         (_gs([_m15], "2026-11-16T14:21:00"), _gs([_m15], "2026-11-18T04:21:00")[0],
-          _gs([_m15], "2026-11-18T04:21:00")[1].split(". ")[0]),
+         (_gs([_m15], "2026-11-16T14:21:00"), _gs([_m15], "2026-11-18T16:21:00")[0],
+          _gs([_m15], "2026-11-18T16:21:00")[1].split(". ")[0]),
          (("fresh", "last GREEN full sweep 23 h ago (run 43726583726, commit 65e6f562)."), "stale",
-          "⚠ STALE — last GREEN full sweep 61 h ago (run 43726583726, commit 65e6f562), over 60 h"))
-    case("...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 60 h is fresh, a minute more is stale — and a "
-         "marker 48 h old (one skipped night, backlog #981) is FRESH",
-         (_gs([_m15], "2026-11-18T03:21:00")[0], _gs([_m15], "2026-11-18T03:22:00")[0], FULL_SWEEP_STALE_HOURS,
-          _gs([_m15], "2026-11-17T15:21:00")[0]),
-         ("fresh", "stale", 60, "fresh"))
+          "⚠ STALE — last GREEN full sweep 73 h ago (run 43726583726, commit 65e6f562), over 72 h"))
+    case("...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 72 h is fresh, a minute more is stale — and a "
+         "marker 64 h old (the worst healthy cron-only gap, backlog #981 r1) is FRESH",
+         (_gs([_m15], "2026-11-18T15:21:00")[0], _gs([_m15], "2026-11-18T15:22:00")[0], FULL_SWEEP_STALE_HOURS,
+          _gs([_m15], "2026-11-18T07:21:00")[0]),
+         ("fresh", "stale", 72, "fresh"))
+    case("⭐ r1 Claude L2: the limit is READ from sweep-gate.py, never run — a file that would crash on import still "
+         "yields its constant; a file without one, or unparseable, or missing, is (None, why), never a crash",
+         (lambda d: (read_stale_hours(d / "ok.py"), read_stale_hours(d / "none.py")[0],
+                     read_stale_hours(d / "bad.py")[0], read_stale_hours(d / "gone.py")[0]))(
+             (lambda d: ((d / "ok.py").write_text("raise SystemExit(9)\nGREEN_STALE_HOURS = 40\n"),
+                         (d / "none.py").write_text("GREEN_STALE_HOURS = '72'\n"),
+                         (d / "bad.py").write_text("def (\n"), d)[-1])(Path(tempfile.mkdtemp(prefix="ss-l2-")))),
+         ((40, None), None, None, None))
+    case("⭐ r1 Claude L2: an unreadable limit makes a found marker CANNOT RUN (never fresh, never a crash); the "
+         "other states are unchanged, and a limit of 40 moves the line",
+         (_gs_l := (lambda lim, stamp: green_sweep_status([_m15], None, _at(stamp), lim)),
+          _gs_l((None, "sweep-gate.py could not be parsed (SyntaxError)"), "2026-11-16T14:21:00")[0],
+          _gs_l((None, "x"), "2026-11-16T14:21:00")[1].startswith("CANNOT RUN — last GREEN full sweep 23 h ago"),
+          green_sweep_status([], None, _at("2026-11-16T14:21:00"), (None, "x"))[0],
+          _gs_l((40, None), "2026-11-17T08:21:00")[0])[1:],
+         ("cannot", True, "never", "stale"))
     case("⭐ #651 redesign: NO marker is NO GREEN SWEEP — never fresh — and the line says markers are kept 7 days",
          (lambda r: (r[0], r[1].startswith("⚠ NO GREEN SWEEP"), "kept 7 days" in r[1], MARKER_KEPT_DAYS))(
              _gs([], "2026-11-15T20:21:00")),
@@ -1475,7 +1505,7 @@ def _self_test_body() -> int:
     case("⭐ backlog #981: the NO GREEN SWEEP and STALE lines point at the STARTED nightly (`workflow_dispatch`) "
          "first, and at the backstop (`schedule`) after it",
          [(lambda t: "--event workflow_dispatch" in t and t.index("workflow_dispatch") < t.index("--event schedule"))(
-             _gs(m, at)[1]) for m, at in (([], "2026-11-15T20:21:00"), ([_m15], "2026-11-18T04:21:00"))],
+             _gs(m, at)[1]) for m, at in (([], "2026-11-15T20:21:00"), ([_m15], "2026-11-18T16:21:00"))],
          [True, True])
     case("⭐ #651 redesign: of two markers the NEWER created_at wins, in either list order",
          (_gs([_m14, _m15], "2026-11-15T20:21:00"), _gs([_m15, _m14], "2026-11-15T20:21:00")),
@@ -2047,10 +2077,10 @@ def _self_test_body() -> int:
               sum(t + DRAIN for _, t in COLLECT_BOUNDS) + HOOK_MARGIN <= (_hooks or [{}])[0].get("timeout", 0), HOOK_MARGIN),
              (True, 1, True, 5))
         case("⭐ #651 redesign: collect() — the hook's entry — prints the last GREEN sweep's AGE at the clock it is given "
-             "(10 h, then 70 h and STALE), and CANNOT VERIFY when only the marker list fails",
+             "(10 h, then 80 h and STALE), and CANNOT VERIFY when only the marker list fails",
              ("FULL SWEEP: last GREEN full sweep 10 h ago (run 43726583726, commit 65e6f562)." in out,
-              "FULL SWEEP: ⚠ STALE — last GREEN full sweep 70 h ago" in collect(root, run=fake, now="T",
-                                                                                clock=lambda: _at("2026-11-18T13:21:00")),
+              "FULL SWEEP: ⚠ STALE — last GREEN full sweep 80 h ago" in collect(root, run=fake, now="T",
+                                                                                clock=lambda: _at("2026-11-18T23:21:00")),
               "FULL SWEEP: CANNOT VERIFY — gh exited 1: HTTP 502" in collect(
                   root, run=lambda c, w, timeout=TIMEOUT: (1, "HTTP 502") if c[:2] == ["gh", "api"]
                   else fake(c, w, timeout), now="T")),

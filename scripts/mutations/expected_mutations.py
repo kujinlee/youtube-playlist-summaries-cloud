@@ -2029,7 +2029,7 @@ EXPECTED_MUTATIONS = {
     # check (`dt.date(2000, …)`), deleted — the year loop refuses an impossible month or day itself. New 6: the year
     # never rolling forward, a leap day sought only four years on, the day itself pushed to next year, a passed date
     # stored as this year's, and --add / --set-until ignoring the day they are given. The rest re-bound, same intent.
-    "scripts/session-state.py": 181,  # 180 -> 181 (backlog #981: the sweep hint names the started nightly first); 179 -> 180 (goal node tree S3 r1 Claude F4: a repeated --also stored twice); 172 -> 179 (goal node tree S3 Task 15: G5 current-slug test, proposed accepted, --also checked, --also repeating --goal, also stored, a node-less tree, --also stray)
+    "scripts/session-state.py": 184,  # 181 -> 184 (backlog #981 r1 Claude L2: the limit is read by ast, a CANNOT RUN instead of a default, the limit passed in, the name read); 180 -> 181 (backlog #981: the sweep hint names the started nightly first); 179 -> 180 (goal node tree S3 r1 Claude F4: a repeated --also stored twice); 172 -> 179 (goal node tree S3 Task 15: G5 current-slug test, proposed accepted, --also checked, --also repeating --goal, also stored, a node-less tree, --also stray)
     # ⟳ 2026-11-04, PR #496 r2 X1: the sweep-red alert, moved out of shell into a tested helper — an older green
     # closing, ancestry misread, the marker dropped, unreadable ancestry closing, a failed gh swallowed.
     # ⟳ 5 -> 6, PR #496 r3: auto-close REMOVED, and the two ancestry mutations with it — a green closes, comments on
@@ -2091,7 +2091,14 @@ EXPECTED_MUTATIONS = {
     # name, two records refused (3); main: FORCE read, no fetch when forced, the jobs reader wired, no GITHUB_OUTPUT
     # is rc 2, the decision written as decided (5). Not mutated: maxpar's zone-failure branch (no case reaches an
     # unreadable zone database).
-    "scripts/sweep-gate.py": 38,
+    # ⟳ r1 fold (12-16): 38 -> 52, the manifest rewritten against the nights rule. decide: the 30 h window value and
+    # edge, the total order (two: created_at only, no id tie-break), later runs and this run's own time, the event and
+    # branch filters, force on a dispatch only, a non-master ref (M3), the backstop's stand-down (three: never, for a
+    # dispatch too, for any nightly), the classify outcomes (none/pending/swept read wrong, three), SWEPT's red member,
+    # a started sweep vs one skipped shard (H1), a cancelled or running sweep, a crashed gate counted as a sweep or as
+    # aborted (H1, two), a startup failure, the bound (L3), the matrix names (two), unreadable inputs fail toward MORE
+    # (three); GREEN_STALE_HOURS; SWEEP_BOUND's arm; maxpar (4); fetch_runs (5); fetch_jobs (3); main (7).
+    "scripts/sweep-gate.py": 52,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which

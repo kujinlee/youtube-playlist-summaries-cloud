@@ -1,38 +1,38 @@
 [
   {
-    "name": "backlog #981: the cadence edge is inclusive, so a sweep exactly 44 h old still stands the night down",
+    "name": "backlog #981: the window is 24 h, so the night after a 25 h DST day sweeps again",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "if age < dt.timedelta(hours=CADENCE_HOURS):",
-        "if age <= dt.timedelta(hours=CADENCE_HOURS):"
+        "WINDOW_HOURS = 30       #",
+        "WINDOW_HOURS = 24       #"
       ]
     ],
     "expect": [
-      "⭐ the 44 h edge: 44 h - 1 s SKIPs, 44 h exactly RUNs"
-    ]
-  },
-  {
-    "name": "backlog #981: the cadence is 24 h (every night again), not 44 h",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "CADENCE_HOURS = 44      #",
-        "CADENCE_HOURS = 24      #"
-      ]
-    ],
-    "expect": [
-      "⭐ a sweep 24 h ago (last night's): SKIP — every other night",
+      "⭐ a DST night: the dispatch after a 25 h day and after a 23 h day still SKIPs the night after a sweep, and the one after that (49 h / 47 h) RUNs",
       "the pinned constants (ci-capacity reads NIGHT_MAXPAR; session-state reads GREEN_STALE_HOURS)"
     ]
   },
   {
-    "name": "backlog #981: session-state's stale limit is 48 h, so one skipped night is flagged",
+    "name": "backlog #981: the window edge is inclusive, so a sweep exactly 30 h old still stands the night down",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "GREEN_STALE_HOURS = 60  #",
-        "GREEN_STALE_HOURS = 48  #"
+        "now - k[0] < window]",
+        "now - k[0] <= window]"
+      ]
+    ],
+    "expect": [
+      "⭐ the 30 h edge: a sweep 30 h - 1 s ago SKIPs, 30 h exactly RUNs"
+    ]
+  },
+  {
+    "name": "backlog #981: session-state's stale limit is the old 60 h, so a healthy cron-only gap alarms",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "GREEN_STALE_HOURS = 72\n",
+        "GREEN_STALE_HOURS = 60\n"
       ]
     ],
     "expect": [
@@ -44,8 +44,8 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "return True, f\"the event is {event!r}, not a nightly one",
-        "return False, f\"the event is {event!r}, not a nightly one"
+        "if event not in SWEEP_EVENTS:\n        return True, f\"the event",
+        "if event not in SWEEP_EVENTS:\n        return False, f\"the event"
       ]
     ],
     "expect": [
@@ -53,12 +53,12 @@
     ]
   },
   {
-    "name": "backlog #981: force: true is ignored, so the manual override follows the cadence",
+    "name": "backlog #981: force: true is ignored, so the manual override follows the nights rule",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
         "if event == \"workflow_dispatch\" and force:",
-        "if False:"
+        "if event == \"workflow_dispatch\" and force and False:"
       ]
     ],
     "expect": [
@@ -70,8 +70,8 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "if event == \"workflow_dispatch\" and",
-        "if True and"
+        "event == \"workflow_dispatch\" and force:\n        return True",
+        "force:\n        return True"
       ]
     ],
     "expect": [
@@ -79,110 +79,68 @@
     ]
   },
   {
-    "name": "backlog #981: main never reads FORCE",
+    "name": "backlog #981: r1 Claude M3: a nightly on a feature ref sweeps like master's",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "force = env.get(\"FORCE\", \"\") == \"true\"",
-        "force = False"
+        "if ref != MASTER_REF:\n        return False",
+        "if False:\n        return False"
       ]
     ],
     "expect": [
-      "⭐ main: FORCE=true on a dispatch writes run=true and reads no runs"
+      "⭐ r1 Claude M3: a dispatch on a feature ref never sweeps (whatever ran) — unless forced"
     ]
   },
   {
-    "name": "backlog #981: main reads the runs on a forced dispatch too",
+    "name": "backlog #981: runs that could not be read stand the night down (fails toward LESS)",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "if event in SWEEP_EVENTS and not (event == \"workflow_dispatch\" and force):",
-        "if event in SWEEP_EVENTS:"
+        "return True, f\"could not read the recent nightly runs",
+        "return False, f\"could not read the recent nightly runs"
       ]
     ],
     "expect": [
-      "⭐ main: FORCE=true on a dispatch writes run=true and reads no runs"
+      "⭐ runs that could not be read: RUN, and says why"
     ]
   },
   {
-    "name": "backlog #981: a night that stood down counts as an aborted attempt, not as no sweep",
+    "name": "backlog #981: r1 Codex H2: the order is by created_at only, so of two runs in one second neither is earlier and both run",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "== \"skipped\":\n            continue   # that run stood down",
-        "== \"skipped\":\n            pass   # that run stood down"
+        "if k < me and",
+        "if k[0] < me[0] and"
       ]
     ],
     "expect": [
-      "⭐ a night that STOOD DOWN is not a sweep: look past it (24 h stood down, 48 h swept: RUN; 30 h swept: SKIP)",
-      "...unless its own gate already stood it down: look past it"
+      "⭐ r1 Codex H2: two runs created in the SAME second, both in progress with unanswered gates: exactly ONE skips — the higher run id"
     ]
   },
   {
-    "name": "backlog #981: a success run whose sweep job is missing counts as a sweep",
+    "name": "backlog #981: r1 Codex H2: this run's own id is not its tie-break, so of two runs in one second both run",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        " and job is not None and job.get(\"conclusion\") in SWEPT:",
-        ":"
+        "me = (_parse_time(mine[0][\"created_at\"]) if mine else now, me_key)",
+        "me = (_parse_time(mine[0][\"created_at\"]) if mine else now, 0)"
       ]
     ],
     "expect": [
-      "a success run whose sweep job is missing or red-cancelled is an aborted attempt: RUN"
+      "⭐ r1 Codex H2: two runs created in the SAME second, both in progress with unanswered gates: exactly ONE skips — the higher run id"
     ]
   },
   {
-    "name": "backlog #981: the run's own conclusion is not read, so a cancelled run counts as a sweep",
+    "name": "backlog #981: a run created after this one counts, so two simultaneous gates both skip",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "if r.get(\"conclusion\") in SWEPT and",
-        "if True and"
+        "[(k[0], r) for k, r in rows if k < me",
+        "[(k[0], r) for k, r in rows if True"
       ]
     ],
     "expect": [
-      "⭐ the last attempt CANCELLED (11-12): RUN, though a sweep 30 h ago succeeded",
-      "...timed_out and startup_failure RUN too (a startup failure lists no jobs at all)"
-    ]
-  },
-  {
-    "name": "backlog #981: a red sweep is not a sweep, so the night after a red one sweeps again",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "SWEPT = (\"success\", \"failure\")",
-        "SWEPT = (\"success\",)"
-      ]
-    ],
-    "expect": [
-      "a sweep that ended RED still counts as a sweep (its sweep-red issue is the alarm): SKIP at 24 h"
-    ]
-  },
-  {
-    "name": "backlog #981: a run in flight does not stand the night down",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "return False, f\"run {r['id']} ({r['event']}, {h} ago) is {r.get('status')}: a sweep is under way, SKIP\"",
-        "return True, f\"run {r['id']} ({r['event']}, {h} ago) is {r.get('status')}: a sweep is under way, SKIP\""
-      ]
-    ],
-    "expect": [
-      "⭐ an earlier run in progress or queued: SKIP — a sweep is under way"
-    ]
-  },
-  {
-    "name": "backlog #981: a run created after this one stands it down (two simultaneous gates both skip)",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "if made > me:",
-        "if False:"
-      ]
-    ],
-    "expect": [
-      "⭐ a run created AFTER this one is never its reason (the later of two simultaneous gates defers, not both)",
-      "a run created in the FUTURE (clock skew) is no reason to skip"
+      "⭐ a run created AFTER this one is never its reason"
     ]
   },
   {
@@ -190,51 +148,12 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "me = _parse_time(mine[0][\"created_at\"]) if mine else now",
-        "me = now"
+        "_parse_time(mine[0][\"created_at\"]) if mine else now, me_key)",
+        "now, me_key)"
       ]
     ],
     "expect": [
-      "⭐ a run created AFTER this one is never its reason (the later of two simultaneous gates defers, not both)"
-    ]
-  },
-  {
-    "name": "backlog #981: this run is found by an int compare to the env's string, so it is never found",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "mine = [r for r in runs if str(r[\"id\"]) == str(run_id)]",
-        "mine = [r for r in runs if r[\"id\"] == run_id]"
-      ]
-    ],
-    "expect": [
-      "⭐ a run created AFTER this one is never its reason (the later of two simultaneous gates defers, not both)"
-    ]
-  },
-  {
-    "name": "backlog #981: this run is not skipped, so it stands itself down",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "if str(r[\"id\"]) != str(run_id) and r[\"event\"]",
-        "if True and r[\"event\"]"
-      ]
-    ],
-    "expect": [
-      "⭐ THIS run is never its own reason (gh gives an int id, the env a string)"
-    ]
-  },
-  {
-    "name": "backlog #981: this run is skipped by an int compare, so it never matches",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "str(r[\"id\"]) != str(run_id)",
-        "r[\"id\"] != run_id"
-      ]
-    ],
-    "expect": [
-      "⭐ THIS run is never its own reason (gh gives an int id, the env a string)"
+      "⭐ a run created AFTER this one is never its reason"
     ]
   },
   {
@@ -242,8 +161,8 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        " and r[\"event\"] in SWEEP_EVENTS and r[\"head_branch\"]",
-        " and r[\"head_branch\"]"
+        "if r[\"event\"] in SWEEP_EVENTS and r[\"head",
+        "if r[\"head"
       ]
     ],
     "expect": [
@@ -260,21 +179,60 @@
       ]
     ],
     "expect": [
-      "a nightly on another branch is not master's"
+      "a nightly on another branch is not master's (and a dispatch there does not stand the backstop down)"
     ]
   },
   {
-    "name": "backlog #981: runs that could not be read stand the night down (fails toward LESS)",
+    "name": "backlog #981: an unreadable run record stands the night down",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "return True, f\"could not read the recent nightly runs",
-        "return False, f\"could not read the recent nightly runs"
+        "return True, f\"a run record is unreadable",
+        "return False, f\"a run record is unreadable"
       ]
     ],
     "expect": [
-      "⭐ runs that could not be read: RUN, and says why",
-      "main: a gh failure still writes run=true (fails toward more)"
+      "an unreadable record (no created_at, a naive time, a non-numeric id) RUNS"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Claude M1: the backstop never stands down for a dispatch",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if event == \"schedule\":\n",
+        "if event == \"never\":\n"
+      ]
+    ],
+    "expect": [
+      "⭐ r1 Claude M1: a backstop the night after a dispatch sweep, created D + 44.5 h (PDT, 21 h lag), with the stood-down dispatch of D + 24 h behind it: SKIP",
+      "⭐ ...a backstop stands down for ANY dispatch in the window — stood down, crashed, cancelled, or forced"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Claude M1: a dispatch stands down for an earlier dispatch that did not sweep",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "    if event == \"schedule\":\n        d = ",
+        "    if True:\n        d = "
+      ]
+    ],
+    "expect": [
+      "⭐ a night that STOOD DOWN is not a sweep: look past it (24 h stood down, 29 h swept: SKIP; 31 h: RUN)"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Claude M1: the backstop stands down for any earlier nightly, not only a dispatch",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "d = [r for _, r in rows if r[\"event\"] == \"workflow_dispatch\"]",
+        "d = [r for _, r in rows]"
+      ]
+    ],
+    "expect": [
+      "⭐ cron only (no dispatch): a backstop SKIPs a sweep under 30 h ago and RUNs one 30 h or more ago; a backstop that STOOD DOWN 20 h ago does not stand the next one down (only a dispatch does)"
     ]
   },
   {
@@ -291,16 +249,276 @@
     ]
   },
   {
-    "name": "backlog #981: an unreadable run record stands the night down",
+    "name": "backlog #981: a night that is not a sweep is read as an aborted attempt",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "return True, f\"a run record is unreadable",
-        "return False, f\"a run record is unreadable"
+        "if kind == \"none\":\n            continue",
+        "if kind == \"nothing\":\n            continue"
       ]
     ],
     "expect": [
-      "an unreadable record (no created_at, a naive time) RUNS"
+      "⭐ a night that STOOD DOWN is not a sweep: look past it (24 h stood down, 29 h swept: SKIP; 31 h: RUN)"
+    ]
+  },
+  {
+    "name": "backlog #981: a sweep that may be starting does not hold the night back",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if kind == \"pending\":\n            return False",
+        "if kind == \"pending\":\n            return True"
+      ]
+    ],
+    "expect": [
+      "⭐ an earlier run whose gate has not answered, created within SWEEP_BOUND: SKIP — a sweep may be starting"
+    ]
+  },
+  {
+    "name": "backlog #981: a sweep that started does not stand the night down",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if kind == \"swept\":\n            return False",
+        "if kind == \"swept\":\n            return True"
+      ]
+    ],
+    "expect": [
+      "⭐ a dispatch the night after a sweep (24 h): SKIP — every other night"
+    ]
+  },
+  {
+    "name": "backlog #981: a red sweep is not a sweep, so the night after a red one sweeps again",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "SWEPT = (\"success\", \"failure\")",
+        "SWEPT = (\"success\",)"
+      ]
+    ],
+    "expect": [
+      "a sweep that ended RED still counts as a sweep (its sweep-red issue is the alarm): SKIP at 24 h"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Codex H1: one skipped shard makes a started sweep a stood-down night",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if shards and all(j.get(\"conclusion\") == \"skipped\" for j in shards):",
+        "if shards and any(j.get(\"conclusion\") == \"skipped\" for j in shards):"
+      ]
+    ],
+    "expect": [
+      "...one matrix job that ran is enough (the rest skipped by a cancelled run is still a started sweep)"
+    ]
+  },
+  {
+    "name": "backlog #981: the run's own conclusion is not read, so a cancelled sweep counts as a sweep",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "return \"swept\" if not done or",
+        "return \"swept\" if True or"
+      ]
+    ],
+    "expect": [
+      "⭐ the last attempt CANCELLED (11-12): RUN, though a sweep 29 h ago succeeded"
+    ]
+  },
+  {
+    "name": "backlog #981: a sweep still running counts as aborted",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "\"swept\" if not done or r.get",
+        "\"swept\" if r.get"
+      ]
+    ],
+    "expect": [
+      "⭐ an earlier run whose sweep is RUNNING: SKIP — a sweep started"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Codex H1: a crashed gate counts as a sweep, so the next night skips",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "return \"none\" if not done or r.get(\"conclusion\") in SWEPT else \"aborted\"",
+        "return \"swept\""
+      ]
+    ],
+    "expect": [
+      "⭐ r1 Codex H1: a night whose gate CRASHED (gate failure, matrix skipped, the run red) is NOT a sweep: the next night RUNs"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Codex H1: a crashed gate is an aborted attempt, so it hides the sweep behind it",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "\"none\" if not done or r.get(\"conclusion\") in SWEPT else \"aborted\"",
+        "\"aborted\""
+      ]
+    ],
+    "expect": [
+      "...a crashed gate is LOOKED PAST, not an aborted attempt: a sweep 26 h behind it still SKIPs"
+    ]
+  },
+  {
+    "name": "backlog #981: a completed run with no answered gate (a startup failure) is looked past",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "    if done:\n        return \"aborted\"",
+        "    if done:\n        return \"none\""
+      ]
+    ],
+    "expect": [
+      "...timed_out and startup_failure RUN too, though a sweep 29 h ago succeeded (a startup failure lists no jobs at all)"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Claude L3: an unanswered gate holds the night back however old its run",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if bound is not None and now - made < bound:",
+        "if bound is not None:"
+      ]
+    ],
+    "expect": [
+      "⭐ r1 Claude L3: an unanswered gate in a run created PAST SWEEP_BOUND (an old run re-run by hand) holds nothing back: RUN; with no bound at all it is looked past too (fails toward more)"
+    ]
+  },
+  {
+    "name": "backlog #981: the matrix's single skipped record is not read, so a stood-down night is an aborted one",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "shards = [j for j in jobs if j.get(\"name\") == MATRIX_JOB or str(",
+        "shards = [j for j in jobs if False or str("
+      ]
+    ],
+    "expect": [
+      "⭐ a night that STOOD DOWN is not a sweep: look past it (24 h stood down, 29 h swept: SKIP; 31 h: RUN)"
+    ]
+  },
+  {
+    "name": "backlog #981: the aggregate job is read as a matrix shard",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "str(j.get(\"name\", \"\")).startswith(MATRIX_JOB + \" (\")]",
+        "str(j.get(\"name\", \"\")).startswith(MATRIX_JOB)]"
+      ]
+    ],
+    "expect": [
+      "...`mutation-sweep-complete` is not the matrix: its record alone is not a shard that ran"
+    ]
+  },
+  {
+    "name": "backlog #981: the jobs GET drops the gate from its select",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "sel = (f'.name == \"{GATE_JOB}\" or",
+        "sel = (f'.name == \"nope\" or"
+      ]
+    ],
+    "expect": [
+      "⭐ the jobs GET is paginated, names the run, selects the gate and the matrix (not the aggregate), and returns their records"
+    ]
+  },
+  {
+    "name": "backlog #981: the jobs GET is not paginated, so a job on page two is missed",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "[\"--paginate\", f\"repos/{repo}/actions/runs/",
+        "[f\"repos/{repo}/actions/runs/"
+      ]
+    ],
+    "expect": [
+      "⭐ the jobs GET is paginated, names the run, selects the gate and the matrix (not the aggregate), and returns their records"
+    ]
+  },
+  {
+    "name": "backlog #981: two gate records are read as one",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if sum(j[\"name\"] == GATE_JOB for j in found) > 1:",
+        "if sum(j[\"name\"] == GATE_JOB for j in found) > 2:"
+      ]
+    ],
+    "expect": [
+      "...no such job is an empty list; two gate records, or garbage, or a gh failure, is a reason"
+    ]
+  },
+  {
+    "name": "backlog #981: only the first nightly event is fetched, so a dispatch run is never seen",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "for ev in SWEEP_EVENTS:\n        q = ",
+        "for ev in SWEEP_EVENTS[:1]:\n        q = "
+      ]
+    ],
+    "expect": [
+      "⭐ fetch asks once per nightly event and joins them"
+    ]
+  },
+  {
+    "name": "backlog #981: the created>= bound drops its hour of slack",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "hours=WINDOW_HOURS + 1)).strftime",
+        "hours=WINDOW_HOURS)).strftime"
+      ]
+    ],
+    "expect": [
+      "...each GET names master, its event, a created>= bound of WINDOW_HOURS + 1 h, and status + conclusion"
+    ]
+  },
+  {
+    "name": "backlog #981: the runs are read without status and conclusion",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "\"{id, event, created_at, head_branch, status, conclusion}]}\"",
+        "\"{id, event, created_at, head_branch}]}\""
+      ]
+    ],
+    "expect": [
+      "...each GET names master, its event, a created>= bound of WINDOW_HOURS + 1 h, and status + conclusion"
+    ]
+  },
+  {
+    "name": "backlog #981: a page shorter than its total_count is read as the whole list",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if len(page[\"a\"]) != page[\"t\"]:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ a page SHORTER than its total_count is a reason, never a partial list"
+    ]
+  },
+  {
+    "name": "backlog #981: a gh failure is not checked, so its output is parsed",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "if p.returncode != 0:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a gh failure is a reason naming it"
     ]
   },
   {
@@ -308,8 +526,8 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        " 22)   # 08:00-21:59",
-        " 21)   # 08:00-21:59"
+        "DAY_HOURS = range(8, 22)",
+        "DAY_HOURS = range(8, 21)"
       ]
     ],
     "expect": [
@@ -321,17 +539,16 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "DAY_HOURS = range(8,",
-        "DAY_HOURS = range(7,"
+        "range(8, 22)   #",
+        "range(7, 22)   #"
       ]
     ],
     "expect": [
-      "the day's edges in PST: 07:59 night, 08:00 day, 21:59 day, 22:00 night",
-      "⭐ the zone, not a fixed offset: 15:30 UTC is 08:30 PDT in July (day), 07:30 PST in December (night)"
+      "the day's edges in PST: 07:59 night, 08:00 day, 21:59 day, 22:00 night"
     ]
   },
   {
-    "name": "backlog #981: a fixed UTC-8 offset is read instead of the zone, so PDT is an hour off",
+    "name": "backlog #981: a fixed UTC-8 offset is read instead of the zone",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
@@ -348,117 +565,78 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "if local.hour in DAY_HOURS:",
-        "if local.hour not in DAY_HOURS:"
+        "return DAY_MAXPAR, f\"{local:%H:%M} {ZONE} is in",
+        "return NIGHT_MAXPAR, f\"{local:%H:%M} {ZONE} is in"
       ]
     ],
     "expect": [
-      "⭐ 01:57 PST (09:57 UTC) is night: 12",
       "⭐ 11:02 PST (19:02 UTC, the measured 12-16 backstop) is day: 6"
     ]
   },
   {
-    "name": "backlog #981: only the first nightly event is fetched, so a dispatch run is never seen",
+    "name": "backlog #981: SWEEP_BOUND reads the pull-request arm, not the nightly one",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "for ev in SWEEP_EVENTS:\n        q =",
-        "for ev in SWEEP_EVENTS[:1]:\n        q ="
+        "int(shape(ci_text)[\"limit\"][\"schedule\"])",
+        "int(shape(ci_text)[\"limit\"][\"other\"])"
       ]
     ],
     "expect": [
-      "⭐ fetch asks once per nightly event and joins them"
+      "⭐ SWEEP_BOUND on the real tree is ci.yml's nightly limit, read through sweep-costs.ci_sweep_shape"
     ]
   },
   {
-    "name": "backlog #981: the created>= bound drops its hour of slack",
+    "name": "backlog #981: main never reads FORCE",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "hours=CADENCE_HOURS + 1)).strftime",
-        "hours=CADENCE_HOURS)).strftime"
+        "force = env.get(\"FORCE\", \"\") == \"true\"",
+        "force = False"
       ]
     ],
     "expect": [
-      "...each GET names master, its event, a created>= bound of CADENCE_HOURS + 1 h, and status + conclusion"
+      "⭐ main: FORCE=true on a dispatch writes run=true and reads no runs"
     ]
   },
   {
-    "name": "backlog #981: the runs are read without status and conclusion, so every run looks unfinished",
+    "name": "backlog #981: main reads the runs on a forced dispatch and a feature ref too",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "\"{id, event, created_at, head_branch, status, conclusion}]}\"",
-        "\"{id, event, created_at, head_branch}]}\""
+        "if event in SWEEP_EVENTS and not (event == \"workflow_dispatch\" and force) and ref == MASTER_REF:",
+        "if event in SWEEP_EVENTS:"
       ]
     ],
     "expect": [
-      "...each GET names master, its event, a created>= bound of CADENCE_HOURS + 1 h, and status + conclusion"
+      "⭐ main: FORCE=true on a dispatch writes run=true and reads no runs",
+      "⭐ main: a dispatch on a feature ref writes run=false and reads no runs (r1 Claude M3)"
     ]
   },
   {
-    "name": "backlog #981: a page shorter than its total_count is read as the whole list",
+    "name": "backlog #981: r1 Claude M3: main never reads GITHUB_REF",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "            if len(page[\"a\"]) != page[\"t\"]:",
-        "            if False:"
+        "ref = env.get(\"GITHUB_REF\", \"\")",
+        "ref = MASTER_REF"
       ]
     ],
     "expect": [
-      "⭐ a page SHORTER than its total_count is a reason, never a partial list"
+      "⭐ main: a dispatch on a feature ref writes run=false and reads no runs (r1 Claude M3)"
     ]
   },
   {
-    "name": "backlog #981: a gh failure is not checked, so its output is parsed",
+    "name": "backlog #981: main never passes SWEEP_BOUND to decide",
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "    if p.returncode != 0:",
-        "    if False:"
+        ", i, run), bound)",
+        ", i, run), None)"
       ]
     ],
     "expect": [
-      "a gh failure is a reason naming it"
-    ]
-  },
-  {
-    "name": "backlog #981: the jobs GET is not paginated, so the aggregate job on page two is missed",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "[\"--paginate\", f\"repos/{repo}/actions/runs/",
-        "[f\"repos/{repo}/actions/runs/"
-      ]
-    ],
-    "expect": [
-      "⭐ the jobs GET is paginated, names the run and the aggregate job, and returns its record"
-    ]
-  },
-  {
-    "name": "backlog #981: the gate reads the matrix job, not the aggregate one",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "SWEEP_JOB = \"mutation-sweep-complete\"",
-        "SWEEP_JOB = \"mutation-sweep\""
-      ]
-    ],
-    "expect": [
-      "⭐ the jobs GET is paginated, names the run and the aggregate job, and returns its record"
-    ]
-  },
-  {
-    "name": "backlog #981: two aggregate-job records are read as one",
-    "file": "scripts/sweep-gate.py",
-    "edits": [
-      [
-        "if len(found) > 1 or any(",
-        "if any("
-      ]
-    ],
-    "expect": [
-      "...no such job is (None, None); two, or garbage, or a gh failure, is a reason"
+      "main: an unanswered gate 1 h old holds the night with a bound, and not without one (main passes it)"
     ]
   },
   {
@@ -466,12 +644,12 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "lambda i: fetch_sweep_job(repo, i, run)",
-        "lambda i: (None, None)"
+        "lambda i: fetch_jobs(repo, i, run)",
+        "lambda i: ([], None)"
       ]
     ],
     "expect": [
-      "⭐ main: a backstop the night after a sweep writes run=false, with maxpar, in one write (3 GETs)"
+      "⭐ main: the 01:57 dispatch the night after a sweep reads that run's jobs and writes run=false"
     ]
   },
   {
@@ -479,8 +657,8 @@
     "file": "scripts/sweep-gate.py",
     "edits": [
       [
-        "        return 2\n    if event in SWEEP_EVENTS",
-        "        return 0\n    if event in SWEEP_EVENTS"
+        "nowhere to write the decision\")\n        return 2",
+        "nowhere to write the decision\")\n        return 0"
       ]
     ],
     "expect": [
@@ -497,7 +675,6 @@
       ]
     ],
     "expect": [
-      "⭐ main: a backstop the night after a sweep writes run=false, with maxpar, in one write (3 GETs)",
       "⭐ main: the 01:57 dispatch two nights after a sweep writes run=true and maxpar=12"
     ]
   }

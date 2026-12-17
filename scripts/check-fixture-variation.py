@@ -741,10 +741,13 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # on the delivered source: 12 keys, 0 findings (decide's run_id and now, and fetch_runs' repo and now, each get a
     # second value in a case that names what it decides). 12 -> 17 with the every-other-night cadence (owner 12-16
     # 22:01): decide's force and sweep_of, and fetch_sweep_job's repo, run_id and run, re-derived the same way.
-    "sweep-gate.py": ("decide.event", "decide.force", "decide.now", "decide.run_id", "decide.runs", "decide.sweep_of",
-                      "decide.why", "fetch_runs.now", "fetch_runs.repo", "fetch_runs.run", "fetch_sweep_job.repo",
-                      "fetch_sweep_job.run", "fetch_sweep_job.run_id", "main.env", "main.now", "main.run",
-                      "maxpar.now"),
+    # ⟳ r1 fold (12-16): 17 -> 22, re-derived by `analyse()`, 0 findings. `fetch_sweep_job` became `fetch_jobs` (it reads
+    # the gate and the matrix, r1 Codex H1) and `decide.sweep_of` became `decide.jobs_of`; new: decide's ref (r1 Claude
+    # M3) and bound (L3), main's bound_of, and sweep_bound's ci_text and shape.
+    "sweep-gate.py": ("decide.bound", "decide.event", "decide.force", "decide.jobs_of", "decide.now", "decide.ref",
+                      "decide.run_id", "decide.runs", "decide.why", "fetch_jobs.repo", "fetch_jobs.run",
+                      "fetch_jobs.run_id", "fetch_runs.now", "fetch_runs.repo", "fetch_runs.run", "main.bound_of",
+                      "main.env", "main.now", "main.run", "maxpar.now", "sweep_bound.ci_text", "sweep_bound.shape"),
     # backlog #362 (2026-10-26; re-pinned at the r2 REDESIGN and again at the r3 SPLIT, which removed the branch reads).
     "session-state.py": (
         "check_summary.rollup",

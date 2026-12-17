@@ -1,0 +1,34 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2534 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-17T07:19:46Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b30d490bd061017dabf43e36fd95d6e836bd9dfa",
+  "intrusions": [],
+  "loosening_answers": {
+    "0d84a8d9ea5c": "finding",
+    "270a30153afe": "finding",
+    "2e8e8b95223f": "finding",
+    "615c8a38d051": "not a loosening",
+    "632a9e8e0c22": "finding",
+    "72a405281c55": "not a loosening",
+    "8a66b4f2187c": "finding",
+    "8aff44e8da09": "finding",
+    "cdbe096dd63f": "finding",
+    "d8715c9af54e": "finding",
+    "e505ac682d2c": "finding",
+    "fb91cf72129e": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/nd-review/prompt-r1.txt",
+  "reason": "2534 chars",
+  "refused": false,
+  "review": "nightly-dispatch-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-17T07:16:49Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/nightly-dispatch"
+}

@@ -1558,25 +1558,25 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "    if age_h > FULL_SWEEP_STALE_HOURS:\n",
+        "    if age_h > stale_h:\n",
         "    if False:\n"
       ]
     ],
     "expect": [
-      "⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 61 h old is STALE"
+      "⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 73 h old is STALE"
     ]
   },
   {
-    "name": "backlog #981: the stale limit is a literal 72 h, not sweep-gate's GREEN_STALE_HOURS, so a lost sweep goes unflagged a day longer",
+    "name": "backlog #981: the stale limit is a literal 60 h, not sweep-gate's GREEN_STALE_HOURS, so a healthy cron-only gap alarms",
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "FULL_SWEEP_STALE_HOURS = _sweep_gate().GREEN_STALE_HOURS\n",
-        "FULL_SWEEP_STALE_HOURS = 72\n"
+        "FULL_SWEEP_STALE_HOURS, FULL_SWEEP_STALE_WHY = read_stale_hours(Path(__file__).with_name(\"sweep-gate.py\"))\n",
+        "FULL_SWEEP_STALE_HOURS, FULL_SWEEP_STALE_WHY = 60, None\n"
       ]
     ],
     "expect": [
-      "...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 60 h is fresh, a minute more is stale — and a marker 48 h old (one skipped night, backlog #981) is FRESH"
+      "...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 72 h is fresh, a minute more is stale — and a marker 64 h old (the worst healthy cron-only gap, backlog #981 r1) is FRESH"
     ]
   },
   {
@@ -2352,5 +2352,44 @@
       ]
     ],
     "expect": "⭐ backlog #981: the NO GREEN SWEEP and STALE lines point at the STARTED nightly (`workflow_dispatch`) first, and at the backstop (`schedule`) after it"
+  },
+  {
+    "name": "backlog #981: r1 Claude L2: an unreadable limit falls back to a default, so the line says fresh instead of CANNOT RUN",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if stale_h is None:\n        return \"cannot\"",
+        "    if stale_h is None:\n        stale_h = 72\n    if False:\n        return \"cannot\""
+      ]
+    ],
+    "expect": [
+      "⭐ r1 Claude L2: an unreadable limit makes a found marker CANNOT RUN (never fresh, never a crash); the other states are unchanged, and a limit of 40 moves the line"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Claude L2: the limit passed in is ignored, so the module's read is the only one tested",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "if limit is None else limit",
+        "if True else limit"
+      ]
+    ],
+    "expect": [
+      "⭐ r1 Claude L2: an unreadable limit makes a found marker CANNOT RUN (never fresh, never a crash); the other states are unchanged, and a limit of 40 moves the line"
+    ]
+  },
+  {
+    "name": "backlog #981: r1 Claude L2: the read looks for the wrong name, so the real constant is never found",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "n.targets[0].id == \"GREEN_STALE_HOURS\"",
+        "n.targets[0].id == \"GREEN_STALE_HOUR\""
+      ]
+    ],
+    "expect": [
+      "⭐ r1 Claude L2: the limit is READ from sweep-gate.py, never run — a file that would crash on import still yields its constant; a file without one, or unparseable, or missing, is (None, why), never a crash"
+    ]
   }
 ]
