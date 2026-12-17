@@ -19,7 +19,7 @@ usage:
   python3 scripts/sweep-costs.py --fit        # does the committed cut fit ci.yml's budget? (backlog #754)
   python3 scripts/sweep-costs.py --plan --event E [--changed FILE] [--sample-key SHA]
                                               # the sweep job's matrix for this run, sized (backlog #983)
-  python3 scripts/sweep-costs.py --self-test  # 77 cases
+  python3 scripts/sweep-costs.py --self-test  # 85 cases
 
   LABEL   names the run in the table's `sources` (e.g. `43662666915@033fe20c`: run id @ commit).
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
@@ -682,7 +682,7 @@ def plan_total(cpc, pool: list, costs: "dict | None", why: "str | None", select,
     cap = cap_s if target_s is None else min(cap_s, target_s)
     start = int(cpc.shard_estimate(pool, est) // (cap * 1000)) if cap > 0 else 1
     n = min_shards(cpc, pool, costs, cap, start, full_n, est) if cap > 0 else None
-    caps = f"{cap:.0f} s cap ({'the job budget' if target_s is None else f'the wall-clock target; the job budget allows {cap_s:.0f} s'})"
+    caps = f"{cap:.0f} s cap ({'the job budget' if target_s is None or cap_s <= target_s else f'the wall-clock target; the job budget allows {cap_s:.0f} s'})"
     if n is None:
         return full_n, (f"capped: no N up to {full_n} keeps {len(pool)} mutation(s) under the {caps} — "
                         f"today's {full_n} shard(s)")
@@ -1412,6 +1412,12 @@ def _self_test_body() -> int:
          "budget is 250 s and the target 1,000 s, and 3 when they swap",
          [_val(lambda c, t, f: _ptx(cpc, _p5, _cw, cpc.cost_coverage(_cw, _p5), _pick(5), f, c, target_s=t)[0], c, t, f)
           for c, t, f in ((250.0, 1000.0, 96), (1000.0, 250.0, 12))], [3, 3])
+    # r2 (R2-CX-m2): the reason names the cap that BINDS — the budget when it is the lower, the target otherwise.
+    case("#983 r2 (m2): the plan's reason names the binding cap — 'the job budget' when the budget (250 s) is under "
+         "the target (1,000 s), 'the wall-clock target' when the target (250 s) is under the budget (1,000 s)",
+         [_val(lambda c, t: (lambda s: ("the job budget)" in s, "the wall-clock target" in s))(
+             _ptx(cpc, _p5, _cw, cpc.cost_coverage(_cw, _p5), _pick(5), 96, c, target_s=t)[1]), c, t)
+          for c, t in ((250.0, 1000.0), (1000.0, 250.0))], [(True, False), (False, True)])
     # M2: a NEW target with no row, under the coverage floor (1 and 2 of 51-52 entries), is priced at the table's
     # DEAREST row (w19: 60 s a mutation, 40 + 40 s fixed), never the defaults' 10 / 20 s — the plan grows.
     _tg = {f"scripts/w{i:02}.py": {"control": 10, "recontrol": 10, "mutation": 10} for i in range(19)}

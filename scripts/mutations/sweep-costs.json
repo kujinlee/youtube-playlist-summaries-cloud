@@ -604,5 +604,11 @@
     "file": "scripts/sweep-costs.py",
     "edits": [["    if a.fit and a.plan:", "    if False:"]],
     "expect": "⛔ #983 r1 (Codex Medium): --fit with --plan is CANNOT RUN (rc 2), naming both, and prints nothing on stdout"
+  },
+  {
+    "name": "backlog #983 r2 (R2-CX-m2): the reason calls the target the cap even when the budget binds",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["if target_s is None or cap_s <= target_s else", "if target_s is None else"]],
+    "expect": "#983 r2 (m2): the plan's reason names the binding cap — 'the job budget' when the budget (250 s) is under the target (1,000 s), 'the wall-clock target' when the target (250 s) is under the budget (1,000 s)"
   }
 ]
