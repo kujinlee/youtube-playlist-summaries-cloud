@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 64 cases
+    python3 scripts/backlog_status.py --self-test  # 65 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -291,7 +291,10 @@ _HEAD = "| Row | Status now | Proposed | Reasons | Item |"
 def _table_line(e: dict) -> str:
     item = (f"item required (proposed {e['proposed_item'] or 'none'})" if e["needs_item"] else "")
     why = ", ".join(e["reasons"]) or "none now"
-    return f"| backlog #{e['num']} | {e['status_head']} | {e['proposed']} | {why} | {item} |"
+    # The Status cell is QUOTED, so it is drawn as inline code: a bare `#22` inside a row's own words is a quotation,
+    # not a reference this ask makes (check-reference-namespace exempts inline code; S2a, 2026-12-17).
+    head = f"`{e['status_head']}`" if e["status_head"] else ""
+    return f"| backlog #{e['num']} | {head} | {e['proposed']} | {why} | {item} |"
 
 
 def ask_text(entries: list[dict], counts: dict, commit: str) -> str:
@@ -1862,9 +1865,19 @@ def _self_test_body() -> int:
         rows[0]["status"] = "BUILT `x` | y"          # a pipe no markdown table could carry, set after the parse
         text = ask_text(owner_list(rows, GT.legacy_needs_owner), counts(rows, GT.legacy_needs_owner), "abc1234")
         table = [l for l in text.split("\n") if l.startswith("|")]
-        return sorted({l.count("|") for l in table}), "`" in "".join(table[2:])
+        return sorted({l.count("|") for l in table}), [l.split(" | ")[1] for l in table[2:]]
 
-    case("a status holding a pipe or a backtick cannot break the ask's table", _cells_hold, ([6], False))
+    case("a status holding a pipe or a backtick cannot break the ask's table", _cells_hold,
+         ([6], ["`BUILT 'x' ¦ y`"]))
+
+    def _quoted_refs():
+        CRN = _load("check-reference-namespace")
+        rows = _rows([(8, "🟡 **T**", "BLOCKED on #22 / M5"), (9, "🟠 **U**", "half done at #59, rest open")])
+        text = ask_text(owner_list(rows, GT.legacy_needs_owner), counts(rows, GT.legacy_needs_owner), "abc1234")
+        table = [l for l in text.split("\n") if l.startswith("| backlog #")]
+        return len(table), CRN.violations("docs/asks/2026-01-02-x.md", table)
+
+    case("a row's own bare #N, quoted in the ask, is not a reference the ask makes", _quoted_refs, (2, []))
 
     def _no_blanket():
         text = ask_text(owner_list(reason_rows, only_4), counts(reason_rows, only_4), "abc1234")
@@ -1910,7 +1923,7 @@ def _self_test_body() -> int:
         rows = _rows([(9, "🟡 **T**", long), (10, "🟡 **T**", "BUILT short")])
         text = ask_text(owner_list(rows, GT.legacy_needs_owner), counts(rows, GT.legacy_needs_owner), "abc1234")
         cells = {n: next(l for l in text.split("\n") if l.startswith(f"| backlog #{n} |")).split("|")[2].strip()
-                 for n in (9, 10)}
+                 .strip("`") for n in (9, 10)}       # the cell is a code span (a quotation); its text is what is cut
         return len(long), cells[9] == long[:80], cells[10]
 
     case("a long status is cut to 80 characters in the ask's table", _cut_to_80, (200, True, "BUILT short"))
@@ -2132,8 +2145,8 @@ def _self_test_body() -> int:
     _self_test_cases_s2(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 64:
-        print(f"  [DRIFT] the docstring declares 64 cases; the suite ran {ok + fail}")
+    if ok + fail != 65:
+        print(f"  [DRIFT] the docstring declares 65 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

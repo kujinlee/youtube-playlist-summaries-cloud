@@ -1,0 +1,90 @@
+[
+  {
+    "name": "an unregistered ask is walked",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if ask_rel not in record[\"asks\"]:\n        raise ValueError(",
+        "    if False:\n        raise ValueError("
+      ]
+    ],
+    "expect": "an ask the record does not hold is refused"
+  },
+  {
+    "name": "a row that left the pending set is still drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "        if record[\"pending\"].get(k) != pin:",
+        "        if False:"
+      ]
+    ],
+    "expect": "a listed row that has left the pending set is refused"
+  },
+  {
+    "name": "every pending row drawn, not only the ask's",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    entries = [e for e in entries if str(e[\"num\"]) in listed]",
+        "    entries = list(entries)"
+      ]
+    ],
+    "expect": "an older ask shows only the rows it listed"
+  },
+  {
+    "name": "an Item card on every row",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if e[\"needs_item\"]:\n        parts.append(",
+        "    if True:\n        parts.append("
+      ]
+    ],
+    "expect": "one card per listed row, and an Item card only where the Item needs a severity"
+  },
+  {
+    "name": "an answer in the ask not drawn on its card",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    value = answers.values.get(n, \"\")",
+        "    value = \"\""
+      ]
+    ],
+    "expect": "an answer line in the ask draws its card answered; an unanswered card stays open"
+  },
+  {
+    "name": "a reason with no sentence drawn blank",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if reason not in WHY:\n        raise ValueError(",
+        "    if False:\n        raise ValueError("
+      ]
+    ],
+    "expect": "a reason with no sentence is refused, never drawn blank"
+  },
+  {
+    "name": "cards not grouped in the rule's order",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    return [(r, sorted(groups[r], key=lambda e: e[\"num\"])) for r in order if r in groups]",
+        "    return [(r, sorted(groups[r], key=lambda e: e[\"num\"])) for r in sorted(groups)]"
+      ]
+    ],
+    "expect": "cards are grouped by first reason, in the rule's order"
+  },
+  {
+    "name": "the walks declaration dropped",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "        f'<meta name=\"walks\" content=\"{_attr(ask_rel)}\">',",
+        "        \"\","
+      ]
+    ],
+    "expect": "the fixture composes into a page"
+  }
+]

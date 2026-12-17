@@ -724,5 +724,16 @@
    ]
   ],
   "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+ },
+ {
+  "name": "the quoted Status cell drawn bare, not as inline code",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    head = f\"`{e['status_head']}`\" if e[\"status_head\"] else \"\"",
+    "    head = e[\"status_head\"]"
+   ]
+  ],
+  "expect": "a row's own bare #N, quoted in the ask, is not a reference the ask makes"
  }
 ]

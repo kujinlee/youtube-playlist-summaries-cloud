@@ -124,6 +124,7 @@
       "scripts/mutations/gen-backlog-page.json",
       "scripts/mutations/gen-features-page.json",
       "scripts/mutations/gen-goals-page.json",
+      "scripts/mutations/gen-status-ask-page.json",
       "scripts/mutations/gen-work-lines.json",
       "scripts/mutations/goal-tree.json",
       "scripts/mutations/mkt_isolate.json",
@@ -145,7 +146,7 @@
       "scripts/mutations/sweep-red-alert.json",
       "scripts/mutations/transcript_browser.json"
      ],
-     "expected_count": 119
+     "expected_count": 120
     },
     "mutation-sweep-job": {
      "files": [

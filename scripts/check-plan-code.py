@@ -645,7 +645,7 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # readers — r1 CM1), the `stale:` line rides on every return, FULL ones too (r1 XL1), and the real-tree
 # self-test case goes red until the declaration is re-measured.
 # ⚠ BOUND — the pin tracks QUOTED LITERALS, not READERS (r1 XM1 + CL1, FILED, not fixed). It cannot see:
-#   - a target that ALREADY quotes the name (14 of the 19 holders are not readers) STARTING to open it;
+#   - a target that ALREADY quotes the name (15 of the 20 holders are not readers) STARTING to open it;
 #   - a NEW target that walks `docs/`, or builds the path without a quoted literal (an f-string);
 #   - a non-target module quoting it (holders are counted over targets only; measured 2026-12-16: none).
 # In each the pin holds, so the declaration reads CURRENT while a reader is missing from it. What still holds:
@@ -664,7 +664,8 @@ DATA_PATHS = {
                    "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
                    "scripts/check-review-recorded.py", "scripts/check-selftest-counts.py",
                    "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
-                   "scripts/goal-tree.py", "scripts/mkt_seed_repo.py", "scripts/regen-pages.py"}),
+                   "scripts/gen-status-ask-page.py", "scripts/goal-tree.py", "scripts/mkt_seed_repo.py",
+                   "scripts/regen-pages.py"}),
     ),
 }
 # r1 C2: the staged root whose files a target reaches by IMPORT NAME (rule 7 and its closure),
@@ -7289,6 +7290,8 @@ def _self_test_body() -> int:
                                       "scripts/gen-backlog-page.py",
                                       "scripts/gen-features-page.py",
                                       "scripts/gen-goals-page.py",
+                                      # backlog #471 S2a: the status ask's walkthrough page, with its manifest.
+                                      "scripts/gen-status-ask-page.py",
                                       "scripts/gen-work-lines.py",
                                       "scripts/goal-tree.py",
                                       # ⟳ 2026-11-15, marketplace-inventory Task 2: a library.
