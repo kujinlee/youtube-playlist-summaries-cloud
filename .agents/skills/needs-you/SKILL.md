@@ -59,9 +59,10 @@ A later change of mind is another note appended below the answer, never a rewrit
 
 **An ask answered over several visits** (one listing many rows) collects partial answers under `## Answers so far`,
 which leaves it OPEN; append `## Answer` only once the last row is answered. Its own "How to answer" gives the lines.
-To change an answer before `--apply` has written its row, append a new line: the later line wins. Once that apply
-has merged, the row is decided and the ask no longer writes it: edit the row in `docs/backlog.md` (before the merge,
-`--apply --base <the PR's base>` decides it again from the ask). If `## Answer` went in with rows still not decided,
+To change an answer before `--apply` has written its row, append a new line: the later line wins. Once `--apply` has
+written the row, it is decided and the ask no longer writes it: edit the row in `docs/backlog.md`. To correct an
+answer before the apply that wrote it has merged, restore `docs/backlog.md` and the record from the base, run
+`--apply` again. If `## Answer` went in with rows still not decided,
 do not edit it — `--apply` reports `CLOSED EARLY`, and `scripts/backlog_status.py --ask --followup <ask>` writes a new
 ask over the rows left.
 
