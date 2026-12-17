@@ -11,7 +11,11 @@ refused when recording and never placed under a day; rows closed with no merge a
 log; one zone and a fixed build cutoff; the build fetches. Round 2 folded 2026-12-17
 (`docs/reviews/coordinator/goal-tree-timeline-plan-r2-coordinator.md`): a stored undated group is shown under the
 date its agenda was RECORDED (the row's words); the build is one AWARE instant end to end; merge commits' diffs are
-read; every date endpoint is checked against the year it resolves to when recording. Nothing is built.
+read; every date endpoint is checked against the year it resolves to when recording. **Phase 6 redesign folded
+2026-12-17** (`docs/reviews/architecture-review-2026-12-17-goal-tree-timeline.md`, the fold
+`docs/reviews/coordinator/goal-tree-timeline-plan-p6-fold.md`): the house zone is gone; ONE typed `Clock(at, tz)`
+alone writes and reads stamps, every clock-taking function raises on anything else, cases inject a zone, and a
+landed record carries only its instant. Nothing is built.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
 > task, per fold and per review round. Steps use checkbox (`- [ ]`) syntax. Read backlog #969 whole before
@@ -24,8 +28,9 @@ indented child lines.
 
 **Architecture:** Everything is in `scripts/goal-tree.py`. Three layers, each pure and each under cases.
 (1) **Dates:** `dated_when` reads a dated group heading, `when_dates` gives it a year, and `day_heading`,
-`range_heading` and `undated_heading` write every heading from real dates and the build clock. Every wall time is
-read in ONE zone, `HOUSE_TZ` (America/Los_Angeles), and ages compare instants; the build is ONE aware instant. (2) **Nodes:**
+`range_heading` and `undated_heading` write every heading from real dates and the build clock. The build clock is
+ONE typed `Clock(at, tz)` — an aware UTC instant and the zone its stamps are written in — and it alone writes a
+stamp (`stamp`) and reads one (`read`); ages compare instants. (2) **Nodes:**
 `step_nodes` is the ONE source of the steps for `--print` and the page; `steps_html` renders it as nested lists.
 (3) **Timeline:** `read_landed` fetches, then reads master's commits and the rows `docs/backlog.md` closed, up to
 the build's instant; `past_items` dates what was done, and
@@ -51,14 +56,14 @@ backlog #499 and backlog #509 (the agenda and its digest), backlog #970 (a step'
 | Stored headings that start with a digit | 0 of 74 distinct headings; 0 match the dated form | counted over the log, shapes only |
 | What a snapshot stores about merges | per thread, `merged_at`; no list of every merged PR. `collect` reads `git log origin/master -n500` with `--date=format-local:` and `--format=%h%x09%cd%x09%s` | read (`collect`, `derive`) |
 | What must never be stored | a value that depends on the moment the tree is DRAWN (the comment above `MINUTE_FMT`: the bucket is never stored) | read |
-| The build clock reaches the agenda | `render_page` calls `agenda_html(newest, built if judge is None else judge)` | read |
+| The build clock reaches the agenda (BEFORE this plan) | `render_page` calls `agenda_html(newest, built if judge is None else judge)`; Task 3 passes the `Clock` beside it | read |
 | The suite today | 852 of 852 cases, 49 s wall clock; mutation pin 832 | `python3 scripts/goal-tree.py --self-test`; `expected_mutations.py` |
 | Mutations whose anchor a task REMOVES | 7 (listed in *Global constraints*); `collect` is no longer edited, so backlog #497's anchor stays | r1 fold: every anchor in `scripts/mutations/goal-tree.json` resolved against the functions each task rewrites (`agenda_step_items`, `agenda_html`'s All-steps and history joins, `render_text`'s call) |
 | The subject form of a batch | `REF_RE` reads one key per prefix: `(backlog #493 #940 #941 #942) (#742)` gives `backlog 493` only | r1 Claude H2, re-read in `page_markup.KEY_REF` |
 | Rows closed with no merge naming them | over the 30 days to `073c40b33`: 142 commits touched `docs/backlog.md`; 135 row closes (a `+` line classified `done`, its `-` line not); **59** of them in a commit whose subject does not name the row (one audit commit closed 31). `git log -p --unified=0` over the file took 1.8–2.7 s | a measuring script over `git log origin/master --since=30d -p --unified=0 -- docs/backlog.md`, statuses through `backlog_status.classify` |
 | The build clock | `main.read_clock` is the process's naive local clock; `--page` alone never calls `collect`, so nothing fetches | read |
 | Row closes that only a merge commit's diff holds | over the 60 days to `073c40b33`: **0** merge commits on master (first-parent or not; the newest of 82 merges ever is 2026-07-30); `git log -p` of `docs/backlog.md` read 323 commits and 215 closes in 2.57 s, `-m --first-parent` and `--first-parent --diff-merges=first-parent` the same 215 (set difference empty both ways) in 2.32 s and 2.41 s | r2 fold, a measuring script over the three `git log` forms, statuses through `backlog_status.classify` |
-| The code blocks marked RUN below | executed against the worktree's `scripts/goal-tree.py` (Task 1's two edits applied to an in-memory copy): 24 of 24 cases passed, also under `TZ=UTC` and `TZ=Asia/Tokyo` (*Self-review*) | the extract-and-run script in the scratch directory |
+| The code blocks marked RUN below | executed against the worktree's `scripts/goal-tree.py` with all 28 `# REPLACE`/`# WITH` edits applied to a copy (P6 fold): 42 of 42 cases passed under the default zone, `TZ=UTC` and `TZ=Asia/Tokyo`; the copy's whole `--self-test` 847 of 853, the 6 being Task 3 Step 4's list (*Self-review*) | the extract-and-run script in the scratch directory |
 
 ## Decisions this plan makes
 
@@ -78,11 +83,12 @@ backlog #499 and backlog #509 (the agenda and its digest), backlog #970 (a step'
    group headed `Mon 12-14 (undated plan, written 12-14 15:02, 3 days ago)`, with no relative word even when it
    was written on the build's day, band `always`; its own words sit on a sub-line, `its own heading said "today" —
    not a date this page computed`. It is never joined to Today's group or a past day's. See *Open decisions* 1.
-5. **Every relative word is computed from the BUILD clock.** A caller with no clock (`built=None`) gets headings
-   with no relative word at all, never one computed from the snapshot's or the agenda's time.
+5. **Every relative word is computed from the BUILD clock.** A caller with no clock (`clock=None`) gets headings
+   with no relative word at all, never one computed from the snapshot's or the agenda's time. A clock-taking
+   function given anything but `None` or a `Clock` RAISES `TypeError` (`_clock`).
 6. **Master's merges are read at BUILD time and are never stored in a snapshot.** `read_landed` FETCHES
    (`git fetch --quiet origin ASK_FETCH_REFSPEC`, 60 s), names `origin/master`'s tip, then reads the log between
-   HOUSE midnight X days back and the build's own instant. A failed fetch is said on the page and the past days are
+   the clock's midnight X days back (`clock.midnight(X)`) and the clock's own instant. A failed fetch is said on the page and the past days are
    marked NOT COMPLETE. When the tip differs from the snapshot's `head`, the page says the plan's states are the
    snapshot's. Storing a sliding window would log a new snapshot each time a merge left it.
 7. **A step that declares a status source is not listed as done; its merge is.** Past groups list merges, hand
@@ -95,14 +101,14 @@ backlog #499 and backlog #509 (the agenda and its digest), backlog #970 (a step'
 10. **`--print` keeps one line per step.** Its headings and its past days come from the same functions as the
     page's; only the page gets nested lists (the row's complaint is the page's `<pre>`).
 11. **The "Earlier agendas" fold stays** (owner 2026-11-04: kept for analytics) and its steps become a list too.
-12. **One zone, one cutoff, one AWARE build instant.** `HOUSE_TZ = ZoneInfo("America/Los_Angeles")`. `main`
-    reads the build clock ONCE as an aware instant, `build_at` (`_dt.datetime.now(_dt.timezone.utc).astimezone()`:
-    its two existing stamps are cut from it as before, and the instant itself is what dates, ages and cuts — r2
-    Codex H1: a house wall stamp read back is ambiguous for the hour after fall-back). `build_instant(built)` takes
-    an aware datetime as it is, and reads a house stamp (a fixture, an injected `now`) under `house_instant`'s fold-0
-    BOUND; a naive datetime is refused. Every stored `at` is read as house wall time; git's `%cI` (with its offset)
-    is converted. The cutoff is the build instant: `--until=` it, and a row after it is dropped in Python too. Ages
-    subtract in UTC.
+12. **The build has ONE clock, a `Clock`** (Phase 6). `main` reads it; nothing else constructs one outside a test.
+    `Clock(at, tz)` holds an aware instant (kept in UTC) and the zone its stamps are written in (`None` = this
+    process's zone, the script's convention); a naive or non-datetime `at`, or a `tz` that is not a `tzinfo`,
+    raises. It ALONE writes a stamp (`stamp`) and reads one (`read`); `day`, `midnight(back)` and `age(stamp)` are
+    its only other answers. Every stored stamp is wall time in the clock's zone. **There is no house zone**: no
+    `HOUSE_TZ`, no module-level `zoneinfo` import, no record that holds both a wall stamp and an instant (git's
+    `%cI` is kept as an instant and rendered by the clock). The cutoff is `clock.at`: `--until=` it, and a row after
+    it is dropped in Python too. Ages subtract in UTC.
 13. **A subject names every key after its prefix.** `subject_keys` expands `backlog #A #B, #C and #D`; it places a
     merge under every goal any key names, once, and is the key set rule 7.4 excludes.
 14. **A backlog row closed with no merge naming it is dated by `docs/backlog.md`'s own log** (`parse_closes`): one
@@ -111,6 +117,30 @@ backlog #499 and backlog #509 (the agenda and its digest), backlog #970 (a step'
     log diffs a merge against its first parent (`--diff-merges=first-parent`), so a close that only a merge commit
     carries is read (r2 Codex H2; 0 such merges in the last 60 days, measured, and no cost measured). Output the
     parser does not recognise is `closes_why` (NOT READ), never an empty list.
+
+## Bounds (Phase 6, written down)
+
+1. **A stamp written in the fall-back hour reads one hour early.** A stored minute has no offset; `read` takes the
+   first occurrence (`fold=0`). 1 of 8,760 hourly instants a year. Ages and cutoffs use instants, so only a stored
+   stamp read back is affected; 2.10 pins the side.
+2. **A stored stamp is read in the reader's zone.** A log written under one `TZ` and read under another is shifted
+   by the difference. The script has always written process-local stamps; the clock makes the assumption one line.
+3. **`tz=None` (the process's zone) is tested only as far as C8's rule string goes** (2.12: `PST8PDT,M3.2.0,M11.1.0`
+   in a subprocess). Every other case injects a fixed or named zone.
+4. **An injected `now`** (`main(now=…)`, a fixture) is read by `read_stamp` and so inherits bound 1.
+
+## Decided now (Phase 6, "what did we decide that isn't written down")
+
+1. A stored stamp means wall time in the WRITER's process zone — the clock that wrote it.
+2. "House" is moot: there is no house zone, only a clock's.
+3. A module-level `ZoneInfo` would make `tzdata` a requirement of every command; the zone is only ever injected.
+4. The page is never built in CI; CI runs only the suite, whose cases inject their zones.
+5. The fall-back hour is read as its first occurrence (bound 1).
+6. `judge` is a second reading of time: headings and ages obey the clock; `now` and `judge` keep their existing
+   consumers unchanged.
+7. A done item's day comes from two sources — a stored stamp (tick, replacement) and an instant (a landed row) —
+   made comparable by rendering the instant in the clock's zone (Task 7).
+8. A mutation must die in every zone; one that needs a zone to die is not added (T6e is retired).
 
 ## Global constraints
 
@@ -126,11 +156,14 @@ backlog #499 and backlog #509 (the agenda and its digest), backlog #970 (a step'
   every group (Decision 4). The snapshot gains only `parts` (per step) and `ticked_at`
   (per agenda), both OPTIONAL: `snap_agenda` and `snap_history` accept their absence and refuse a wrong shape.
 - **ONE source for the text and the page.** `step_nodes` and `timeline` feed both renders.
+- **Every case injects its zone** (a `Clock` built with an explicit `tz`, or a subprocess with its own `TZ`): the
+  suite's result does not depend on the zone it runs in, and the P6 fold ran every block under three.
 - **Every mutation named in a task is seen RED by hand first** against the case it names, then added to
   `scripts/mutations/goal-tree.json`. Local runs are PARTIAL: `python3 scripts/check-plan-code.py --mutate .
   --only scripts/goal-tree.py`. Run `python3 scripts/check-plan-code.py --anchors` after every task.
-- **The suite's time.** 852 cases take 49 s (measured). Every mutation re-runs the suite, so the plan's **56** new
-  mutations (T1 8, T2 9, T3 5, T4 3, T5 6, T6 9, T7 5, T8 11 — counted from the tasks' tables after the r2 fold)
+- **The suite's time.** 852 cases take 49 s (measured). Every mutation re-runs the suite, so the plan's **60** new
+  mutations (T1 8, T2 12, T3 6, T4 3, T5 6, T6 8, T7 6, T8 11 — counted from the tasks' tables after the P6 fold;
+  every one dies in every zone, Phase 6 not-written-down 8)
   add predicted sweep seconds that `check-sweep-growth.py` judges on each slice's PR.
 - **Seven existing mutations lose their anchor and are RE-BOUND, each seen red by its own case; their count does
   not change.** Task 3: *"the text output drops the agenda block (backlog #499, the call site)"* (`render_text`'s
@@ -142,8 +175,8 @@ backlog #499 and backlog #509 (the agenda and its digest), backlog #970 (a step'
   `check-plan-code.py --anchors`: *"the page omits the earlier agendas"*, the CSS *"the group title loses its
   accent style rule (PR #559 r1)"*, `agendas`' replay-record mutation, and `_agenda_body_lines`' print anchors.
 - **The docstring's case count** (`--self-test  # 852 cases`) is set to the total the suite prints, in each task.
-- **Shared ledgers are the coordinator's at landing:** `docs/backlog.md`, `expected_mutations.py` (832 + 56 =
-  **888**, raised per slice by that slice's count: S1 +22, S2 +9, S3 +25), `scripts/sweep-growth.jsonl`.
+- **Shared ledgers are the coordinator's at landing:** `docs/backlog.md`, `expected_mutations.py` (832 + 60 =
+  **892**, raised per slice by that slice's count: S1 +26, S2 +9, S3 +25), `scripts/sweep-growth.jsonl`.
 - **Concurrency.** Branch `prune-batch-landed` (backlog #982, unmerged) edits `list_checkouts`,
   `parse_worktree_list`, a block in `_cases_815` and the docstring's case-count line. No task here reads or
   edits those functions. The merge is expected to be mechanical: one conflict on the case-count line (take the
@@ -174,7 +207,7 @@ the row's clauses it meets (below); a clause a slice meets stays met in every la
   a `.st-title` element holds anything but the step's escaped text; or a `section.agenda li` has no
   `overflow-wrap:anywhere` rule.
 - **S3** (adds: past merges, row closes, the window; the row's whole FAILS IF): the SET of shas that `git log
-  --first-parent origin/master --since=<7 days, house midnight> --until=<build>` lists is not a subset of the
+  --first-parent origin/master --since=<the build clock's midnight 7 days back> --until=<the build's instant>` lists is not a subset of the
   page's `data-sha` values on MERGE items (`data-kind` `pr` or `commit`) in groups that are not hidden, or the two
   counts differ; or a row close `parse_closes` reads over that window is not a `data-kind="row"` item; or a step under a dated heading sits in a day group of another date; or a
   done item's status or goals sit on its title's line; or the Done heading does not name the tip it read and
@@ -196,9 +229,10 @@ Eight inputs the row implies and its FAILS IF does not name. Each has a case in 
 5. **A snapshot taken before this plan** (no `parts`, no `ticked_at`), and one whose new keys have a wrong shape.
    Expected: the first renders; the second is MALFORMED, said in the section (4.3, 7.3).
 6. **A window of 0 days, and a blank number field.** Expected: today and the current plan still show; a blank or out-of-range field is clamped and said (8.6, 8.1c).
-7. **A build in another zone, at midnight, across DST.** A UTC process at 00:30 UTC is 16:30 the day before in the
-   house zone; a merge after the build's instant is not listed; a plan 24.5 elapsed hours old across fall-back
-   warns; a build INSIDE the repeated fall-back hour keeps its own instant (2.4b, 2.4c, 2.4d, 6.1, 6.4, 6.4b).
+7. **A build in another zone, at midnight, across DST.** The clock's zone decides the day, so a case injects it:
+   the same instant is a different day under PST and UTC (2.11, 7.9); a merge after the build's instant is not
+   listed; a plan 24.5 elapsed hours old across fall-back warns; a clock at the SECOND 01:30 of fall-back keeps
+   its own instant (2.4b, 2.10, 6.4, 6.4b); a real zone rule is exercised in a subprocess (2.12, 3.9).
 8. **A batch subject** `(backlog #493 #940 #941 #942) (#742)` and an audit commit closing 31 rows. Expected: every
    key places the merge, once; each closed row is one `row` item (6.1b, 6.3, 6.6, 7.7, 7.8).
 
@@ -385,12 +419,15 @@ def _bad969d(text, recorded="2026-12-14 15:02"):
     return "ACCEPTED"
 
 
-case("969 1.7 ⛔ RECORDING refuses an undated group, naming its line and the form; a READER still accepts it",
+case("969 1.7 ⛔ RECORDING refuses an undated group, naming its line, the form and THIS rule's own words (r3 "
+     "CLAUDE M3: the year branch also names line and form); a READER still accepts it",
      [("line 4" in _bad969d(f"window: w\n## 12-15\n- a\n## {w}\n- b\n"),
-       "MM-DD" in _bad969d(f"window: w\n## 12-15\n- a\n## {w}\n- b\n")) for w in ("later", "today", "tomorrow")]
+       "MM-DD" in _bad969d(f"window: w\n## 12-15\n- a\n## {w}\n- b\n"),
+       "dates every group" in _bad969d(f"window: w\n## 12-15\n- a\n## {w}\n- b\n"))
+      for w in ("later", "today", "tomorrow")]
      + [_bad969d("window: w\n## 12-15\n- a\n## 12-16..12-18 later\n- b\n"),
         [st["when"] for st in parse_agenda("window: w\n## later\n- b\n")["steps"]]],
-     [(True, True)] * 3 + ["ACCEPTED", ["later"]])
+     [(True, True, True)] * 3 + ["ACCEPTED", ["later"]])
 case("969 1.7b ⛔ RECORDING checks every end against the year it resolves to: 02-29 and 02-28..02-29 recorded in "
      "2026 are refused, naming the line; 02-29 recorded in 2028 is accepted (r2 Codex H4, M1)",
      [("line 2" in _bad969d("window: w\n## 02-29\n- a\n", "2026-02-20 09:00"),
@@ -420,25 +457,49 @@ case("969 1.7b ⛔ RECORDING checks every end against the year it resolves to: 0
 - [ ] **Step 7: commit** — `git add scripts/goal-tree.py scripts/mutations/goal-tree.json`, subject
   `Goal-tree timeline S1 (backlog #969): a group heading may carry its date`.
 
-### Task 2: every heading is computed
+### Task 2: every heading is computed, against ONE typed build clock
 
 **Files:** Modify `scripts/goal-tree.py`: the functions below, right after `when_dates`. Cases in `_cases_969`.
 
 **Interfaces — produces:**
+`read_stamp(stamp, tz=None) -> datetime | None` (a stored stamp written in zone `tz`, `None` = this machine's, as
+its aware UTC instant); `stamp_day(stamp) -> date | None` (the day a stamp NAMES: its first ten characters);
+`class Clock(at, tz=None)` with `at`, `tz`, `wall(instant=None)`, `stamp(fmt=MINUTE_FMT, instant=None)`,
+`read(stamp)`, `day(instant=None)`, `midnight(back=0)`, `age(stamp)`; `_clock(clock) -> Clock | None`;
 `day_heading(day: date, today: date | None = None) -> str`;
 `range_heading(first: date, last: date, today: date | None = None, label: str = "") -> str`;
-`undated_heading(recorded: str, built=None) -> str`; `undated_note(when: str) -> str`;
-`plan_age_warning(recorded: str, built) -> str | None`;
-`group_heading(when: str, recorded: str, built=None) -> str` (the one function a renderer calls);
-`build_instant(built) -> datetime | None`; `_day(stamp) -> date | None`; `_build_day(built) -> date | None`.
-`built` is the BUILD clock: an aware datetime (what `main` passes, Decision 12) or a house stamp (a fixture, an
-injected `now`).
+`undated_heading(recorded: str, clock=None) -> str`; `undated_note(when: str) -> str`;
+`plan_age_warning(recorded: str, clock) -> str | None`;
+`group_heading(when: str, recorded: str, clock=None) -> str` (the one function a renderer calls).
+`clock` is the BUILD clock: a `Clock` (Decision 12), or `None` when the caller has none. **Every function that
+takes it opens with `_clock(clock)`, which RAISES `TypeError` on a `str`, a datetime or anything else** — a
+stamp or a bare instant can no longer stand in for the clock (r3 CLAUDE M1, M2; Phase 6). There is no house zone,
+no module-level `zoneinfo` import and no `HOUSE_TZ`: the zone is the `Clock`'s, `None` (this machine's) in
+production and injected by every case.
 
 - [ ] **Step 1: write the cases**
 
 ```python
 # RUN: cases
 D, T = _dt.date, _dt.date(2026, 12, 17)        # 2026-12-17 is a Thursday
+_PST = _dt.timezone(_dt.timedelta(hours=-8), "PST")     # backlog #969: every case INJECTS its zone (Phase 6)
+
+
+def _ck(stamp, tz=_PST):
+    """A build clock at a wall stamp in an injected zone: the ONE fixture for a clock."""
+    return Clock(read_stamp(stamp, tz), tz)
+
+
+def _raises969(f, *a):
+    """The name of the exception `f(*a)` raises, or "no error"."""
+    try:
+        f(*a)
+    except Exception as exc:                       # noqa: BLE001 — the case reads WHICH exception
+        return type(exc).__name__
+    return "no error"
+
+
+_U = _dt.timezone.utc
 case("969 2.1 a day's heading is its weekday and date; today, yesterday and tomorrow say the word AND the date",
      [day_heading(T + _dt.timedelta(days=n), T) for n in (0, -1, 1, -3, 2)],
      ["Today — Thu 12-17", "Yesterday — Wed 12-16", "Tomorrow — Fri 12-18", "Mon 12-14", "Sat 12-19"])
@@ -449,112 +510,177 @@ case("969 2.2 a planned range says both ends, that it is planned, and its label;
 case("969 2.3 ⛔ an undated STORED group is shown under the date its agenda was RECORDED, labelled when it was "
      "written and how many days ago — never a relative word, not even when written on the build's day — and "
      "holds none of its own words; an unreadable recorded time is said",
-     [undated_heading("2026-12-14 15:02", "2026-12-17 09:30"), undated_heading("2026-12-16 08:00", "2026-12-17 09:30"),
-      undated_heading("2026-12-17 08:00", "2026-12-17 09:30"), undated_heading("t", "2026-12-17 09:30"),
+     [undated_heading("2026-12-14 15:02", _ck("2026-12-17 09:30")),
+      undated_heading("2026-12-16 08:00", _ck("2026-12-17 09:30")),
+      undated_heading("2026-12-17 08:00", _ck("2026-12-17 09:30")), undated_heading("t", _ck("2026-12-17 09:30")),
       undated_note("today")],
      ["Mon 12-14 (undated plan, written 12-14 15:02, 3 days ago)",
       "Wed 12-16 (undated plan, written 12-16 08:00, 1 day ago)",
       "Thu 12-17 (undated plan, written 12-17 08:00, 0 days ago)",
       "undated plan, written at an unreadable time (t)",
       'its own heading said "today" — not a date this page computed'])
-case("969 2.4 a plan more than 24 h older than the BUILD carries a warning with its recorded time; at 24 h "
-     "exactly it does not, 15 s past it does; an unreadable time is NOT KNOWN, never silent",
-     [plan_age_warning("2026-12-16 09:30", "2026-12-17 09:30"),
-      plan_age_warning("2026-12-16 09:30", "2026-12-17 09:30:15"),
-      plan_age_warning("2026-12-11 15:02", "2026-12-17 09:30"),
-      plan_age_warning("t", "2026-12-17 09:30"), plan_age_warning("2026-12-16 09:30", "t")],
+case("969 2.4 a plan more than 24 h older than the BUILD carries a warning with its recorded time and the clock's "
+     "zone; at 24 h exactly it does not, 15 s past it does; an unreadable recorded time is NOT KNOWN, never "
+     "silent; with no clock there is no age",
+     [plan_age_warning("2026-12-16 09:30", _ck("2026-12-17 09:30")),
+      plan_age_warning("2026-12-16 09:30", _ck("2026-12-17 09:30:15")),
+      plan_age_warning("2026-12-11 15:02", _ck("2026-12-17 09:30")),
+      plan_age_warning("t", _ck("2026-12-17 09:30")), plan_age_warning("2026-12-16 09:30", None)],
      [None,
-      "⚠ this plan was written 2026-12-16 09:30, 1 d 0 h before this page was built (2026-12-17 09:30 "
-      "America/Los_Angeles)",
-      "⚠ this plan was written 2026-12-11 15:02, 5 d 18 h before this page was built (2026-12-17 09:30 "
-      "America/Los_Angeles)",
+      "⚠ this plan was written 2026-12-16 09:30, 1 d 0 h before this page was built (2026-12-17 09:30 PST)",
+      "⚠ this plan was written 2026-12-11 15:02, 5 d 18 h before this page was built (2026-12-17 09:30 PST)",
       "⚠ this plan's recorded time is unreadable (t): its age is NOT KNOWN",
-      "⚠ the build time is unreadable (t): this plan's age is NOT KNOWN"])
+      None])
+from zoneinfo import ZoneInfo as _ZI969     # ONLY the daylight-saving cases need the zone database (Phase 6)
+_LA = _ZI969("America/Los_Angeles")
 case("969 2.4b ⛔ the age is ELAPSED time across a DST change: 10-31 12:00 to 11-01 11:30 is 24.5 h (fall back), "
      "03-07 12:00 to 03-08 12:15 is 23.25 h (spring forward)",
-     [plan_age_warning("2026-10-31 12:00", "2026-11-01 11:30"), plan_age_warning("2026-03-07 12:00", "2026-03-08 12:15")],
-     ["⚠ this plan was written 2026-10-31 12:00, 1 d 0 h before this page was built (2026-11-01 11:30 "
-      "America/Los_Angeles)", None])
-case("969 2.4c one zone whatever the process's: an aware UTC instant is stamped in HOUSE wall time, and a house "
-     "stamp reads back as the same instant",
-     [house_stamp(_dt.datetime(2026, 12, 17, 8, 30, tzinfo=_dt.timezone.utc)),
-      house_instant("2026-12-17 00:30:00") == _dt.datetime(2026, 12, 17, 8, 30, tzinfo=_dt.timezone.utc),
-      house_instant("2026-12-17 00:30") is not None, house_instant("yesterday")],
-     ["2026-12-17 00:30:00", True, True, None])
-_fb969 = _dt.datetime(2026, 11, 1, 9, 30, tzinfo=_dt.timezone.utc)     # 01:30 PST: the SECOND 01:30 of fall-back
-case("969 2.4d ⛔ an AWARE build instant inside the repeated fall-back hour is kept: 01:30 PST is 24.5 h after "
-     "10-31 02:00 PDT and warns (read back from its house stamp it would be 01:30 PDT, 23.5 h, and would not); "
-     "a naive datetime is refused, a house stamp is read",
-     [plan_age_warning("2026-10-31 02:00", _fb969), build_instant(_fb969) == _fb969,
-      build_instant(_dt.datetime(2026, 11, 1, 1, 30)), build_instant("2026-11-01 01:30") is not None,
-      build_instant(None), _build_day(_dt.datetime(2026, 12, 17, 7, 0, tzinfo=_dt.timezone.utc))],
-     ["⚠ this plan was written 2026-10-31 02:00, 1 d 0 h before this page was built (2026-11-01 01:30 "
-      "America/Los_Angeles)", True, None, True, None, _dt.date(2026, 12, 16)])
+     [plan_age_warning("2026-10-31 12:00", _ck("2026-11-01 11:30", _LA)),
+      plan_age_warning("2026-03-07 12:00", _ck("2026-03-08 12:15", _LA))],
+     ["⚠ this plan was written 2026-10-31 12:00, 1 d 0 h before this page was built (2026-11-01 11:30 PST)", None])
+case("969 2.7 ⛔ (C1) a str, a naive datetime and a bare aware datetime handed as the clock each RAISE TypeError",
+     [_raises969(f, "2026-12-16 09:30", bad)
+      for f in (plan_age_warning, undated_heading)
+      for bad in ("2026-12-17 09:30", _dt.datetime(2026, 12, 17, 9, 30), _dt.datetime(2026, 12, 17, 17, 30, tzinfo=_U))]
+     + [_raises969(group_heading, "12-17", "2026-12-14 15:02", "2026-12-17 09:30")],
+     ["TypeError"] * 7)
+case("969 2.8 ⛔ (C2) a Clock is built from an AWARE instant only: a naive datetime and a stamp raise, and it "
+     "cannot be changed once built",
+     [_raises969(Clock, _dt.datetime(2026, 12, 17, 9, 30)), _raises969(Clock, "2026-12-17 09:30"),
+      _raises969(Clock, _dt.datetime(2026, 12, 17, 17, 30, tzinfo=_U), "PST"),
+      _raises969(setattr, _ck("2026-12-17 09:30"), "at", None)],
+     ["TypeError", "TypeError", "TypeError", "AttributeError"])
+_i969 = (_dt.datetime(2026, 12, 17, 17, 30, 15, tzinfo=_U), _dt.datetime(2026, 6, 2, 3, 4, 5, tzinfo=_U))
+_w969 = Clock(_i969[0], _PST).stamp()
+case("969 2.9 ⛔ (C3) the clock READS what it WRITES, at two distinct instants; a plan stamped by one clock is "
+     "30 h old to a clock 30 h later (warns) and 20 h old to one 20 h later (silent)",
+     [[Clock(i, _PST).read(Clock(i, _PST).stamp(SECOND_FMT)) == i for i in _i969], _w969,
+      plan_age_warning(_w969, Clock(_i969[0] + _dt.timedelta(hours=30), _PST)) is not None,
+      plan_age_warning(_w969, Clock(_i969[0] + _dt.timedelta(hours=20), _PST))],
+     [[True, True], "2026-12-17 09:30", True, None])
+_fb969 = _dt.datetime(2026, 11, 1, 9, 30, tzinfo=_U)     # 01:30 PST: the SECOND 01:30 of fall-back
+case("969 2.10 ⛔ (C4, C6) a clock built at the SECOND 01:30 of fall-back keeps that instant (a merge at 09:10Z "
+     "is inside its cut); a plan stamped 10-31 02:00 is 24.5 h old to it and warns (read back from its own "
+     "stamp it would be the first 01:30, 23.5 h, and would not)",
+     [Clock(_fb969, _LA).at == _fb969, _dt.datetime(2026, 11, 1, 9, 10, tzinfo=_U) <= Clock(_fb969, _LA).at,
+      plan_age_warning("2026-10-31 02:00", Clock(_fb969, _LA))],
+     [True, True,
+      "⚠ this plan was written 2026-10-31 02:00, 1 d 0 h before this page was built (2026-11-01 01:30 PST)"])
+case("969 2.11 ⛔ (C5) midnight 7 days back crosses fall-back through the zone's own rules: from 11-03 10:00 PST "
+     "it is 10-27 00:00 PDT; the build's day is the clock's",
+     [Clock(_dt.datetime(2026, 11, 3, 18, 0, tzinfo=_U), _LA).midnight(7),
+      _ck("2026-12-16 23:30").day(), Clock(_dt.datetime(2026, 12, 17, 7, 30, tzinfo=_U), _PST).day()],
+     [_dt.datetime(2026, 10, 27, 7, 0, tzinfo=_U), D(2026, 12, 16), D(2026, 12, 16)])
+import subprocess as _sp969
+_c8 = ("import importlib.util as u, sys, datetime as d\n"
+       "s = u.spec_from_file_location('gt969', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)\n"
+       "c = m.Clock(d.datetime(2026, 11, 3, 18, 0, tzinfo=d.timezone.utc))\n"
+       "print(c.read(c.stamp(m.SECOND_FMT)) == c.at, c.midnight(7).isoformat(), c.stamp())\n")
+case("969 2.12 ⛔ (C8) with NO injected zone the clock is this machine's: in a child under "
+     "TZ=PST8PDT,M3.2.0,M11.1.0 (a rule string, no zone database) it round-trips and midnight(7) crosses fall-back",
+     _sp969.run([sys.executable, "-c", _c8, __file__], capture_output=True, text=True, timeout=60,
+                env={**os.environ, "TZ": "PST8PDT,M3.2.0,M11.1.0",
+                     "PYTHONPATH": str(pathlib.Path(__file__).resolve().parent)}).stdout.strip(),
+     "True 2026-10-27T07:00:00+00:00 2026-11-03 10:00")
 case("969 2.5 with NO build clock a heading holds no relative word and no age",
      [day_heading(T), range_heading(T, T), undated_heading("2026-12-14 15:02"),
       group_heading("12-15..12-18 x", "2026-12-14 15:02"), group_heading("today", "2026-12-14 15:02")],
      ["Thu 12-17", "Thu 12-17 (planned)", "Mon 12-14 (undated plan, written 12-14 15:02)",
       "Tue 12-15 – Fri 12-18 (planned, x)", "Mon 12-14 (undated plan, written 12-14 15:02)"])
 case("969 2.6 group_heading dates a dated heading against the BUILD day, never the recorded day",
-     [group_heading("12-17", "2026-12-14 15:02", "2026-12-17 09:30"),
-      group_heading("12-17", "2026-12-14 15:02", "2026-12-18 00:10")],
+     [group_heading("12-17", "2026-12-14 15:02", _ck("2026-12-17 09:30")),
+      group_heading("12-17", "2026-12-14 15:02", _ck("2026-12-18 00:10"))],
      ["Today — Thu 12-17 (planned)", "Yesterday — Thu 12-17 (planned)"])
 ```
 
-- [ ] **Step 2: run the suite** — expected: a `NameError` on `day_heading`.
+- [ ] **Step 2: run the suite** — expected: a `NameError` on `Clock`.
 
-- [ ] **Step 3: add the functions after `when_dates`**
+- [ ] **Step 3: add the functions after `when_dates`** (no import is added: the module stays free of `zoneinfo`,
+  so no goal-tree command needs the zone database — Phase 6, not-written-down 3)
 
 ```python
 # RUN: impl
-from zoneinfo import ZoneInfo          # (Task 2 adds this to the module's imports)
-
-# backlog #969: ONE zone for every wall time the agenda and the timeline compare — the build clock, an agenda's or a
-# tick's `at`, and master's commit times. A process run under another TZ (CI is UTC) reads the same days.
-HOUSE_TZ_NAME = "America/Los_Angeles"
-HOUSE_TZ = ZoneInfo(HOUSE_TZ_NAME)
 DAY_WORDS = {0: "Today", -1: "Yesterday", 1: "Tomorrow"}
 PLAN_OLD_HOURS = 24
 
 
-def house_instant(stamp):
-    """PURE. `YYYY-MM-DD HH:MM[:SS]` read as HOUSE wall time -> an aware instant; None when it is not a time.
-    ⚠ BOUND: a wall time inside the fall-back hour reads as its FIRST occurrence (fold 0), one inside the
-    spring-forward gap under the offset before it; a stored `at` carries no offset, so nothing finer is knowable."""
+def read_stamp(stamp, tz=None):
+    """PURE. A stored `YYYY-MM-DD HH:MM[:SS]` written in zone `tz` (None = this machine's, the script's convention
+    since its first stamp) -> its aware UTC instant; None when it is not a time.
+    ⚠ BOUND: a wall time inside the repeated fall-back hour reads as its FIRST occurrence (a stamp stores no
+    offset, so nothing finer is knowable)."""
     s = str(stamp)
     for fmt, width in ((SECOND_FMT, 19), (MINUTE_FMT, 16)):
         try:
-            return _dt.datetime.strptime(s[:width], fmt).replace(tzinfo=HOUSE_TZ)
+            t = _dt.datetime.strptime(s[:width], fmt)
         except ValueError:
             continue
+        return (t.replace(tzinfo=tz) if tz is not None else t.astimezone()).astimezone(_dt.timezone.utc)
     return None
 
 
-def house_stamp(instant) -> str:
-    """PURE given an aware instant: its HOUSE wall time to the second. A naive one is this process's local time
-    (what `_dt.datetime.now()` returns) and is converted, never relabelled."""
-    return instant.astimezone(HOUSE_TZ).strftime(SECOND_FMT)
+def stamp_day(stamp):
+    """PURE. The calendar day a stored stamp NAMES (its own first ten characters); no zone is involved."""
+    try:
+        return _dt.datetime.strptime(str(stamp)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
 
 
-def _day(stamp):
-    """PURE. `YYYY-MM-DD HH:MM[:SS]` (HOUSE wall time) -> its date; None when it is not a time."""
-    t = house_instant(stamp)
-    return t.date() if t is not None else None
+class Clock:
+    """backlog #969: the build's ONE clock — the instant it was read (aware, kept in UTC) and the zone every wall
+    time of this run is written and read in (`tz` None = this machine's). The ONLY writer (`stamp`) and the ONLY
+    reader (`read`) of a stored stamp, so the two cannot disagree about the zone. `main` builds one; nothing else
+    does outside a test (Decision 12)."""
+    __slots__ = ("at", "tz")
+
+    def __init__(self, at, tz=None):
+        if not isinstance(at, _dt.datetime) or at.tzinfo is None or at.utcoffset() is None:
+            raise TypeError(f"Clock needs an AWARE datetime, got {at!r}")
+        if tz is not None and not isinstance(tz, _dt.tzinfo):
+            raise TypeError(f"Clock's zone is a tzinfo or None, got {tz!r}")
+        object.__setattr__(self, "at", at.astimezone(_dt.timezone.utc))
+        object.__setattr__(self, "tz", tz)
+
+    def __setattr__(self, *_):
+        raise AttributeError("a Clock does not change")
+
+    def wall(self, instant=None):
+        """An aware instant (default: the build's) as wall time in this clock's zone."""
+        t = self.at if instant is None else instant
+        if not isinstance(t, _dt.datetime) or t.tzinfo is None:
+            raise TypeError(f"an instant is an AWARE datetime, got {t!r}")
+        return t.astimezone(self.tz)
+
+    def stamp(self, fmt=MINUTE_FMT, instant=None) -> str:
+        """THE writer of every stored stamp."""
+        return self.wall(instant).strftime(fmt)
+
+    def read(self, stamp):
+        """THE reader of a stored stamp: the instant `stamp` wrote (`read_stamp` in this clock's zone)."""
+        return read_stamp(stamp, self.tz)
+
+    def day(self, instant=None):
+        """The calendar day, in this clock's zone, of the build (None) or of an aware instant."""
+        return self.wall(instant).date()
+
+    def midnight(self, back: int = 0):
+        """The instant of local midnight `back` days before the build's day — through the zone's own rules, never
+        by subtracting days from an aware time (that keeps today's offset across a DST change)."""
+        n = _dt.datetime.combine(self.day() - _dt.timedelta(days=back), _dt.time())
+        return (n.replace(tzinfo=self.tz) if self.tz is not None else n.astimezone()).astimezone(_dt.timezone.utc)
+
+    def age(self, stamp):
+        """The ELAPSED time from a stored stamp to the build (both UTC); None when the stamp is not a time."""
+        t = self.read(stamp)
+        return None if t is None else self.at - t
 
 
-def build_instant(built):
-    """PURE. The BUILD's instant. An aware datetime (what `main` passes: Decision 12) is taken AS IT IS, so the
-    hour after fall-back is never read twice over (r2 Codex H1); a house stamp (a fixture, an injected `now`) is read
-    by `house_instant`, under its fold-0 BOUND; a naive datetime, or anything else, is None."""
-    if isinstance(built, _dt.datetime):
-        return built if built.tzinfo is not None else None
-    return house_instant(built) if built else None
-
-
-def _build_day(built):
-    """PURE. The BUILD's day in the house zone; None when there is no build clock."""
-    t = build_instant(built)
-    return t.astimezone(HOUSE_TZ).date() if t is not None else None
+def _clock(clock):
+    """The boundary check every clock-taking function opens with: a Clock or None; anything else RAISES."""
+    if clock is not None and not isinstance(clock, Clock):
+        raise TypeError(f"the build clock is a Clock or None, got {type(clock).__name__}: {clock!r}")
+    return clock
 
 
 def day_heading(day, today=None) -> str:
@@ -569,16 +695,17 @@ def range_heading(first, last, today=None, label: str = "") -> str:
     return f"{span} (planned{', ' + label if label else ''})"
 
 
-def undated_heading(recorded: str, built=None) -> str:
+def undated_heading(recorded: str, clock=None) -> str:
     """PURE. The heading of a STORED group that has no date (recorded before backlog #969). The row: it is shown
     "under the date its agenda was RECORDED, labelled 'written <date>, <n> days ago', never as 'today'" — so it
-    is led by that date with NO relative word, even when written on the build's day, and given the build clock it
-    says how many days ago. Its own words are NOT in the heading (they may be a relative word); `undated_note`
-    gives them a line of their own."""
-    day, today = _day(recorded), _build_day(built)
+    is led by the day its stamp NAMES with NO relative word, even when written on the build's day, and given the
+    build clock it says how many days ago. Its own words are NOT in the heading (they may be a relative word);
+    `undated_note` gives them a line of their own."""
+    c = _clock(clock)
+    day = stamp_day(recorded)
     if day is None:
         return f"undated plan, written at an unreadable time ({recorded})"
-    n = (today - day).days if today is not None else None
+    n = (c.day() - day).days if c is not None else None
     ago = "" if n is None else f", {n} day ago" if n == 1 else f", {n} days ago"
     return f"{day:%a %m-%d} (undated plan, written {day:%m-%d} {str(recorded)[11:16]}{ago})"
 
@@ -588,93 +715,107 @@ def undated_note(when: str) -> str:
     return f'its own heading said "{when}" — not a date this page computed'
 
 
-def group_heading(when: str, recorded: str, built=None) -> str:
+def group_heading(when: str, recorded: str, clock=None) -> str:
     """PURE. THE heading of one group of steps: computed from its date when it has one, else `undated_heading`."""
-    got, today = when_dates(when, recorded), _build_day(built)
-    return range_heading(got[0], got[1], today, got[2]) if got else undated_heading(recorded, built)
+    c = _clock(clock)
+    got, today = when_dates(when, recorded), (c.day() if c is not None else None)
+    return range_heading(got[0], got[1], today, got[2]) if got else undated_heading(recorded, c)
 
 
-def plan_age_warning(recorded: str, built):
-    """PURE. The warning a plan more than PLAN_OLD_HOURS older than the BUILD carries; None when it is not.
-    `recorded` is a HOUSE wall time, `built` the build clock (`build_instant`); compared as INSTANTS in UTC:
-    subtracting two aware times that share one zone object is a wall-clock difference in Python, wrong by an hour
-    across a DST change. Seconds count."""
-    r, b = house_instant(recorded), build_instant(built)
-    if r is None:
+def plan_age_warning(recorded: str, clock):
+    """PURE. The warning a plan more than PLAN_OLD_HOURS older than the BUILD carries; None when it is not, or
+    when there is no clock. The age is `clock.age`: ELAPSED time between two UTC instants, so a DST change
+    neither adds nor removes an hour. Seconds count. The zone is named as the clock's own (`%Z`)."""
+    c = _clock(clock)
+    if c is None:
+        return None
+    age = c.age(recorded)
+    if age is None:
         return f"⚠ this plan's recorded time is unreadable ({recorded}): its age is NOT KNOWN"
-    if b is None:
-        return f"⚠ the build time is unreadable ({built}): this plan's age is NOT KNOWN"
-    age = b.astimezone(_dt.timezone.utc) - r.astimezone(_dt.timezone.utc)
     if age <= _dt.timedelta(hours=PLAN_OLD_HOURS):
         return None
     hours = int(age.total_seconds() // 3600)
     return (f"⚠ this plan was written {str(recorded)[:16]}, {hours // 24} d {hours % 24} h before this page was "
-            f"built ({house_stamp(b)[:16]} {HOUSE_TZ_NAME})")
+            f"built ({c.stamp()} {c.wall():%Z})")
 ```
 
-- [ ] **Step 4: run the suite** — expected: 870 cases pass (2.1–2.6 with 2.4b, 2.4c and 2.4d). Set the docstring's count.
+- [ ] **Step 4: run the suite** — expected: 874 cases pass (2.1–2.12 with 2.4b: 861 + 13; the P6 fold's arithmetic fix, it said 875). Set the docstring's count.
 
-- [ ] **Step 5: mutations**
+- [ ] **Step 5: mutations** — each must die in EVERY zone (the default, `TZ=UTC`, `TZ=Asia/Tokyo`): a mutation
+  whose death needs a zone is not added (Phase 6, not-written-down 8). The cases inject their zones, so none does.
 
 | Mutation | Edit | Dies on |
 |---|---|---|
 | T2a the relative word loses its date | `return f"{word} — {day:%a %m-%d}" if word` → `return word if word` | 2.1 |
-| T2b an undated group's title carries a relative word | `undated_heading`'s `f"{day:%a %m-%d} (undated plan, …"` → `f"{day_heading(day, today)} (undated plan, …"` | 2.3 |
+| T2b an undated group's title carries a relative word | `undated_heading`'s `return f"{day:%a %m-%d} (undated plan, written` → `return f"{day_heading(day, c.day() if c else None)} (undated plan, written` | 2.3 |
 | T2c a plan is old only after 48 h | `PLAN_OLD_HOURS = 24` → `PLAN_OLD_HOURS = 48` | 2.4, 2.4b |
-| T2d the age is counted from the recorded day | in `undated_heading`, `today = _day(recorded), _build_day(built)` → `today = _day(recorded), _day(recorded)` | 2.3 |
-| T2e a dated heading ignores the build day | `range_heading(got[0], got[1], today, got[2]) if got` → `range_heading(got[0], got[1], _day(recorded), got[2]) if got` | 2.6 |
-| T2f the age is wall-clock, not elapsed | `b.astimezone(_dt.timezone.utc) - r.astimezone(_dt.timezone.utc)` → `b - r` | 2.4b |
+| T2d the age is counted from the recorded day | in `undated_heading`, `n = (c.day() - day).days if c is not None else None` → `n = (day - day).days if c is not None else None` | 2.3 |
+| T2e a dated heading ignores the build day | `range_heading(got[0], got[1], today, got[2]) if got` → `range_heading(got[0], got[1], stamp_day(recorded), got[2]) if got` | 2.6 |
 | T2g seconds are dropped | `((SECOND_FMT, 19), (MINUTE_FMT, 16))` → `((MINUTE_FMT, 16),)` | 2.4 |
-| T2h the build clock is relabelled, not converted | `instant.astimezone(HOUSE_TZ).strftime(SECOND_FMT)` → `instant.strftime(SECOND_FMT)` | 2.4c |
-| T2i the build instant is round-tripped through a house stamp | `return built if built.tzinfo is not None else None` → `return house_instant(house_stamp(built))` | 2.4d (and 6.4b) |
+| K1 the clock check is removed | `if clock is not None and not isinstance(clock, Clock):` → `if False:` | 2.7 (and 6.7, 8.14) |
+| K2 a naive instant makes a clock | `if not isinstance(at, _dt.datetime) or at.tzinfo is None or at.utcoffset() is None:` → `if not isinstance(at, _dt.datetime):` | 2.8 |
+| K3 the writer stamps in another zone than the reader reads | `return self.wall(instant).strftime(fmt)` → `return (self.at if instant is None else instant).strftime(fmt)` | 2.9 |
+| K4 the build instant goes through its own stamp | `object.__setattr__(self, "at", at.astimezone(_dt.timezone.utc))` → `object.__setattr__(self, "at", read_stamp(at.astimezone(tz).strftime(SECOND_FMT), tz))` | 2.10 |
+| K5 midnight by subtracting days from an instant | `combine(self.day() - _dt.timedelta(days=back), _dt.time())` → `combine(self.day(), _dt.time())` AND `.astimezone(_dt.timezone.utc)\n\n    def age` → `.astimezone(_dt.timezone.utc) - _dt.timedelta(days=back)\n\n    def age` (one mutation, two edits) | 2.11, 2.12 |
+| K6 the age is wall-clock, not elapsed (was T2f) | `return None if t is None else self.at - t` → `return None if t is None else self.wall() - t.astimezone(self.tz)` | 2.4b, 2.10 |
 
-All nine were seen red against the plan's own blocks in the r2 fold, on the cases named.
+T2f is K6; T2h and T2i are retired with `house_stamp` and `build_instant`. K5 is the edit that breaks in every
+zone: subtracting days from `wall()` would stay correct under a `ZoneInfo` (Python recomputes its offset) and break
+only under a fixed offset, so it is not the mutation used. The P6 fold ran every row above against the plan's own
+blocks under the default zone, `TZ=UTC` and `TZ=Asia/Tokyo`
+(`docs/reviews/coordinator/goal-tree-timeline-plan-p6-fold.md`).
 
-- [ ] **Step 6: commit** — subject `Goal-tree timeline S1 (backlog #969): headings computed from dates and the build clock`.
+- [ ] **Step 6: commit** — subject `Goal-tree timeline S1 (backlog #969): one typed build clock; headings computed from dates and it`.
 
 ### Task 3: the section uses them
 
 **Files:** Modify `scripts/goal-tree.py`: `agenda_step_items`, `agenda_step_lines`, `_agenda_body_lines`,
 `agenda_lines`, `render_text`, `agenda_html`, `render_page`, `write_page`, `main` (the build clock), and `CSS`.
 
-**Interfaces — consumes:** `group_heading`, `plan_age_warning`, `undated_note`, `when_dates`, `build_instant`.
-**Produces:** `agenda_step_items(snap, ag, built=None)` (kinds `when`, `note`, `step`),
-`agenda_step_lines(snap, ag, built=None)`, `agenda_lines(snap, built=None)`, `render_text(..., built=None)`,
-`agenda_html(snap, now=None, built=None)`, `render_page(..., build_at=None)`, `page_fragment(..., build_at=None)`, `write_page(..., build_at=None)` —
-`built` is the caller's BUILD clock (an aware instant from `main`, or a house stamp), `None` when it has none.
+**Interfaces — consumes:** `Clock`, `read_stamp`, `group_heading`, `plan_age_warning`, `undated_note`,
+`when_dates`.
+**Produces:** `agenda_step_items(snap, ag, clock=None)` (kinds `when`, `note`, `step`),
+`agenda_step_lines(snap, ag, clock=None)`, `agenda_lines(snap, clock=None)`, `render_text(..., clock=None)`,
+`agenda_html(snap, now=None, clock=None)`, `render_page(..., clock=None)`, `page_fragment(..., clock=None)`,
+`write_page(..., clock=None)`, `main(argv, *, root, run, now=None, clock=None, zone=None)` —
+`clock` is the caller's BUILD clock, a `Clock`, `None` when it has none. **No fallback substitutes anything for
+it** (Phase 6): `render_text`'s `at` and `agenda_html`'s `now` keep their existing consumers and never date a
+heading or age a plan. `main`'s own `clock` parameter stays what it is today, the injected READING function;
+`zone` is the injected zone (a case's `_PST`); `None` is this machine's.
 
 - [ ] **Step 1: write the cases.** Fixtures: the suite's `_a509`, `_sn509` (recorded `2026-11-04 09:00`, groups
   `today` and `after`, both UNDATED), `_d969` (one range group), `_s969` (one single-day group) and `_r969` (the
   `_a509` steps regrouped under `11-06`, `11-05`, `11-07` and one undated `today`).
 
 ```python
-# RUN: cases (the r2 fold ran these against the replacements in Step 3, under three process zones)
-_b = "2026-11-06 10:00"
+# RUN: cases (the P6 fold ran these against the replacements in Step 3, under three process zones)
+_b = _ck("2026-11-06 10:00")
 _d969 = dict(_a509, steps=[dict(_a509["steps"][0], when="11-06..11-08 after the reset")])
 _s969 = dict(_a509, steps=[dict(_a509["steps"][0], when="11-06")])
 _r969 = dict(_a509, steps=[dict(st, when=w) for st, w in zip(_a509["steps"], ("11-06", "11-06", "11-05", "11-07", "today"))])
-_h = agenda_html(dict(_sn509, repo="o/r"), _b)
+_h = agenda_html(dict(_sn509, repo="o/r"), clock=_b)
 _all = _h.split("<h3>All steps</h3>", 1)[1].split("<details", 1)[0]
 _ttl969 = lambda h: re.findall(r'<span class="ag-when">(.*?)</span>', h.split("<h3>All steps</h3>", 1)[1])
 case("969 3.1 All steps titles each group by group_heading: an undated stored group is shown under the date its "
      "agenda was recorded, written when and how many days ago",
      re.findall(r'<span class="ag-when">(.*?)</span>', _all),
      ["Wed 11-04 (undated plan, written 11-04 09:00, 2 days ago)"] * 2)
-_rel969 = [t for t in _ttl969(agenda_html({"goals": [], "repo": "o/r", "agenda": _r969}, _b))
+_rel969 = [t for t in _ttl969(agenda_html({"goals": [], "repo": "o/r", "agenda": _r969}, clock=_b))
            if re.search(r"(?i)today|yesterday|tomorrow|this week", t)]
 case("969 3.2 ⛔ every title in All steps that holds a relative word holds a date in the same title — three "
      "of them over a page with dated groups on three days, and the undated group's title holds none",
      [bool(re.search(r"\d\d-\d\d", t)) for t in _rel969], [True] * 3)
 case("969 3.3 ⛔ the same snapshot built a day later moves the dated title's relative word; the stored agenda "
      "is the same",
-     [_ttl969(agenda_html({"goals": [], "repo": "o/r", "agenda": d}, b))
+     [_ttl969(agenda_html({"goals": [], "repo": "o/r", "agenda": d}, clock=_ck(b)))
       for d in (_d969, _s969) for b in ("2026-11-06 10:00", "2026-11-07 10:00")],
      [["Fri 11-06 – Sun 11-08 (planned, after the reset)"]] * 2
      + [["Today — Fri 11-06 (planned)"], ["Yesterday — Fri 11-06 (planned)"]])
 case("969 3.4 ⛔ a plan over 24 h older than the build shows the warning, once, as a warn paragraph; a newer "
-     "one shows none",
+     "one shows none; a `now` with no clock neither dates nor ages (no fallback)",
      [_h.count('<p class="warn">' + html.escape(plan_age_warning("2026-11-04 09:00", _b))),
-      "this plan was written" in agenda_html(dict(_sn509, repo="o/r"), "2026-11-04 20:00")], [1, False])
+      "this plan was written" in agenda_html(dict(_sn509, repo="o/r"), clock=_ck("2026-11-04 20:00")),
+      "this plan was written" in agenda_html(dict(_sn509, repo="o/r"), "2026-11-06 10:00")], [1, False, False])
 _tx969 = agenda_lines(_sn509, _b)
 case("969 3.5 --print titles the groups by the same function with the caller's clock: two undated titles, each "
      "followed by its note, and the warning once",
@@ -695,9 +836,9 @@ case("969 3.7 an undated stored group's title is followed by its note, quoting i
 _rt969 = {"agenda": _s969, "goals": [], "undeclared": [], "cannot": [], "inflight_loose": [],
           "at": "2026-11-05 08:15"}
 case("969 3.8 ⛔ --print's relative word is computed against the BUILD clock it is given, never the agenda's write "
-     "time: with no clock the title is the bare date",
-     [[ln.strip() for ln in render_text(_rt969, at).split("\n") if "Fri 11-06" in ln]
-      for at in ("2026-11-07 10:00", None)],
+     "time nor the `at` beside it: with no clock the title is the bare date even when `at` is given",
+     [[ln.strip() for ln in render_text(_rt969, "2026-11-07 10:00", clock=c).split("\n") if "Fri 11-06" in ln]
+      for c in (_ck("2026-11-07 10:00"), None)],
      [["Yesterday — Fri 11-06 (planned)"], ["Fri 11-06 (planned)"]])
 ```
 
@@ -715,7 +856,7 @@ def agenda_step_items(snap: dict, ag: dict) -> list[tuple[str, str]]:
 
 ```python
 # WITH
-def agenda_step_items(snap: dict, ag: dict, built=None) -> list[tuple[str, str]]:
+def agenda_step_items(snap: dict, ag: dict, clock=None) -> list[tuple[str, str]]:
 ```
 
 ```python
@@ -727,7 +868,7 @@ def agenda_step_items(snap: dict, ag: dict, built=None) -> list[tuple[str, str]]
 ```python
 # WITH
             when = st["when"]
-            out.append(("when", group_heading(when, ag["at"], built)))   # backlog #969: computed, never the raw words
+            out.append(("when", group_heading(when, ag["at"], clock)))   # backlog #969: computed, never the raw words
             if when_dates(when, ag["at"]) is None:      # an undated group's own words, on a line of their own
                 out.append(("note", undated_note(when)))
 ```
@@ -741,9 +882,9 @@ def agenda_step_lines(snap: dict, ag: dict) -> list[str]:
 
 ```python
 # WITH
-def agenda_step_lines(snap: dict, ag: dict, built=None) -> list[str]:
+def agenda_step_lines(snap: dict, ag: dict, clock=None) -> list[str]:
     """PURE. The text form of agenda_step_items; a note is indented under its title."""
-    return [f"  {ln}" if k == "note" else ln for k, ln in agenda_step_items(snap, ag, built)]
+    return [f"  {ln}" if k == "note" else ln for k, ln in agenda_step_items(snap, ag, clock)]
 ```
 
   The text form, with the warning one line after the `AGENDA —` line, and `--print`'s clock:
@@ -755,7 +896,7 @@ def agenda_lines(snap: dict) -> list[str]:
 
 ```python
 # WITH
-def agenda_lines(snap: dict, built=None) -> list[str]:
+def agenda_lines(snap: dict, clock=None) -> list[str]:
 ```
 
 ```python
@@ -765,7 +906,7 @@ def agenda_lines(snap: dict, built=None) -> list[str]:
 
 ```python
 # WITH
-    return agenda_head_lines(snap) + _agenda_body_lines(snap, built)
+    return agenda_head_lines(snap) + _agenda_body_lines(snap, clock)
 ```
 
 ```python
@@ -775,7 +916,7 @@ def _agenda_body_lines(snap: dict) -> list[str]:
 
 ```python
 # WITH
-def _agenda_body_lines(snap: dict, built=None) -> list[str]:
+def _agenda_body_lines(snap: dict, clock=None) -> list[str]:
 ```
 
 ```python
@@ -786,7 +927,7 @@ def _agenda_body_lines(snap: dict, built=None) -> list[str]:
 ```python
 # WITH
     out = [f"AGENDA — the current plan, set {ag['at']} · {ag['window']}"]
-    if built is not None and (warn := plan_age_warning(ag["at"], built)):
+    if (warn := plan_age_warning(ag["at"], clock)):        # None with no clock
         out.append(f"  {warn}")
 ```
 
@@ -797,7 +938,7 @@ def _agenda_body_lines(snap: dict, built=None) -> list[str]:
 
 ```python
 # WITH
-    out += [f"  {ln}" for ln in agenda_step_lines(snap, ag, built)]
+    out += [f"  {ln}" for ln in agenda_step_lines(snap, ag, clock)]
 ```
 
 ```python
@@ -808,8 +949,8 @@ def render_text(snap: dict, at=None, nodes=None, open_rows=None) -> str:
 
 ```python
 # WITH
-def render_text(snap: dict, at=None, nodes=None, open_rows=None, built=None) -> str:
-    ag = agenda_lines(snap, at if built is None else built)
+def render_text(snap: dict, at=None, nodes=None, open_rows=None, clock=None) -> str:
+    ag = agenda_lines(snap, clock)        # backlog #969: the clock only — `at` is never a stand-in (Phase 6)
 ```
 
   The page: the warning under the meta lines, the note as its own span, the BUILD clock throughout:
@@ -821,7 +962,7 @@ def agenda_html(snap: dict, now=None) -> str:
 
 ```python
 # WITH
-def agenda_html(snap: dict, now=None, built=None) -> str:
+def agenda_html(snap: dict, now=None, clock=None) -> str:
 ```
 
 ```python
@@ -834,8 +975,7 @@ def agenda_html(snap: dict, now=None, built=None) -> str:
 # WITH
     if ag.get("change_if"):
         parts.append(f'<p class="meta">changes if: {html.escape(ag.get("change_if") or "")}</p>')
-    clk = now if built is None else built    # backlog #969: the BUILD's clock dates the titles and ages the plan
-    if clk is not None and (warn := plan_age_warning(ag["at"], clk)):
+    if (warn := plan_age_warning(ag["at"], clock)):   # backlog #969: the BUILD's clock alone ages the plan
         parts.append(f'<p class="warn">{html.escape(warn)}</p>')
 ```
 
@@ -849,7 +989,7 @@ def agenda_html(snap: dict, now=None, built=None) -> str:
 # WITH
         f'<span class="ag-note">{html.escape(ln)}</span>' if k == "note" else
         f'<span class="ag-when">{_html_line(ln, repo)}</span>' if k == "when" else _html_line(ln, repo)
-        for k, ln in agenda_step_items(snap, ag, clk)) + "</pre>")
+        for k, ln in agenda_step_items(snap, ag, clock)) + "</pre>")
 ```
 
 ```python
@@ -862,23 +1002,38 @@ section.agenda pre.tree{overflow-x:auto}
 section.agenda pre.tree{white-space:pre-wrap;overflow-wrap:anywhere}
 ```
 
-  The build's ONE aware instant (Decision 12, r2 Codex H1), from `main` to the page and to `--print`. The default
-  clock becomes aware (`now(utc).astimezone()`: the two stamps it is cut into read exactly as before), an injected
-  naive clock is taken as the process's local time, and an injected `now` string as house wall time:
+  The build's ONE clock (Decision 12, Phase 6), from `main` to the page and to `--print`. `read_clock` is the one
+  edge where a time becomes a `Clock`, and the `Clock` it builds WRITES the two stamps it returns, so the stamps and
+  the clock cannot disagree about the zone (r3 CLAUDE M2). The default reading is `now(utc)` in this machine's
+  zone, so every stamp reads exactly as before; an injected naive test clock is made aware HERE and nowhere else;
+  an injected `now` string is read by `read_stamp` in the injected zone (a TEST seam under the fold-0 bound — a
+  case that needs the repeated hour injects `clock=`), and is no clock at all when it is not a time:
 
 ```python
-# REPLACE (main: one cell for the instant)
+# REPLACE (main: the signature takes an injected zone)
+def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
+         now: str | None = None, clock=None) -> int:
+```
+
+```python
+# WITH
+def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
+         now: str | None = None, clock=None, zone=None) -> int:
+```
+
+```python
+# REPLACE (main: one cell for the clock)
     fixed = now
 ```
 
 ```python
 # WITH
     fixed = now
-    clock_at: list = [None]     # backlog #969: the BUILD's aware instant, of the same reading as the two stamps
+    build_clock: list = [None]  # backlog #969: the BUILD's Clock, the one that wrote the two stamps (Decision 12)
 ```
 
 ```python
-# REPLACE (main: read_clock keeps the instant)
+# REPLACE (main: read_clock builds the Clock and stamps with it)
         if fixed is not None:
             return fixed, fixed
         t = (clock or _dt.datetime.now)()
@@ -888,31 +1043,33 @@ section.agenda pre.tree{white-space:pre-wrap;overflow-wrap:anywhere}
 ```python
 # WITH
         if fixed is not None:
-            clock_at[0] = build_instant(fixed)
+            at = read_stamp(fixed, zone)
+            build_clock[0] = Clock(at, zone) if at is not None else None
             return fixed, fixed
-        t = (clock or (lambda: _dt.datetime.now(_dt.timezone.utc).astimezone()))()
-        clock_at[0] = t if t.tzinfo is not None else t.astimezone()
-        return t.strftime(MINUTE_FMT), t.strftime(SECOND_FMT)
+        t = (clock or (lambda: _dt.datetime.now(_dt.timezone.utc)))()
+        c = Clock(t if t.tzinfo is not None else t.astimezone(), zone)
+        build_clock[0] = c
+        return c.stamp(MINUTE_FMT), c.stamp(SECOND_FMT)
 ```
 
 ```python
-# REPLACE (main: the page gets the instant)
+# REPLACE (main: the page gets the clock)
         print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, nodes=tree(),
 ```
 
 ```python
 # WITH
-        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, build_at=clock_at[0], nodes=tree(),
+        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, clock=build_clock[0], nodes=tree(),
 ```
 
 ```python
-# REPLACE (main: --print gets the instant)
+# REPLACE (main: --print gets the clock)
         print(render_text(shown, now, nodes=tree(), open_rows=read_open_rows(root, tree())))
 ```
 
 ```python
 # WITH
-        print(render_text(shown, now, nodes=tree(), open_rows=read_open_rows(root, tree()), built=clock_at[0]))
+        print(render_text(shown, now, nodes=tree(), open_rows=read_open_rows(root, tree()), clock=build_clock[0]))
 ```
 
 ```python
@@ -923,7 +1080,7 @@ section.agenda pre.tree{white-space:pre-wrap;overflow-wrap:anywhere}
 ```python
 # WITH
                composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
-               build_at=None) -> str:
+               clock=None) -> str:
 ```
 
 ```python
@@ -933,7 +1090,7 @@ section.agenda pre.tree{white-space:pre-wrap;overflow-wrap:anywhere}
 
 ```python
 # WITH
-    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows, build_at)
+    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows, clock)
 ```
 
 ```python
@@ -944,7 +1101,7 @@ section.agenda pre.tree{white-space:pre-wrap;overflow-wrap:anywhere}
 
 ```python
 # WITH
-                  judge: str | None = None, nodes=None, open_rows=None, build_at=None) -> str:
+                  judge: str | None = None, nodes=None, open_rows=None, clock=None) -> str:
     """The whole page as a brief-compose fragment
 ```
 
@@ -956,7 +1113,7 @@ section.agenda pre.tree{white-space:pre-wrap;overflow-wrap:anywhere}
 ```python
 # WITH
     body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows,
-                                             build_at),
+                                             clock),
 ```
 
 ```python
@@ -968,63 +1125,92 @@ section.agenda pre.tree{white-space:pre-wrap;overflow-wrap:anywhere}
 ```python
 # WITH
                 answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None,
-                build_at=None) -> str:
+                clock=None) -> str:
     """PURE. The page body: the newest snapshot as the current tree, then the timeline newest first.
 ```
 
 ```python
-# REPLACE (render_page: the agenda gets the instant)
+# REPLACE (render_page: the agenda gets the clock; `now` keeps its meaning, `judge` its consumers)
     parts.insert(7, agenda_html(newest, built if judge is None else judge))
 ```
 
 ```python
 # WITH
-    parts.insert(7, agenda_html(newest, built if judge is None else judge, build_at))
+    parts.insert(7, agenda_html(newest, built if judge is None else judge, clock))
 ```
 
-  BOUND: no case drives `main` across the fall-back hour; the wiring is read by Task 9's built page, and the
-  instant's own rule by 2.4d and 6.4b.
+  **C7 — the wiring, end to end through `main`** (Phase 6 C7: any seam that drops or replaces the clock). Appended
+  to the suite's `main` end-to-end block, after the refused-tick case, reusing its world (`r`, `out`, `fake(ok)`):
 
-- [ ] **Step 4: re-read the existing cases this changes; loosen none.** The r2 fold ran the WHOLE suite with
+```python
+# REPLACE (the suite: C7 joins main's end-to-end block)
+        case("⛔ main exits 1 on a refused tick (a derived step)", _rc_badtick, 1)
+```
+
+```python
+# WITH
+        case("⛔ main exits 1 on a refused tick (a derived step)", _rc_badtick, 1)
+        # backlog #969 (C7): the clock that STAMPS an agenda through main is the clock that AGES it on the page
+        _R969 = _dt.datetime(2026, 11, 4, 20, 0, tzinfo=_dt.timezone.utc)
+        _Z969 = _dt.timezone(_dt.timedelta(hours=-8), "PST")
+        _af7 = r / "agenda969.txt"
+        _af7.write_text("window: w\n## 11-05\n- backlog #12 · next one\n")
+        _rc7, _pg7 = [], []
+        with contextlib.redirect_stdout(io.StringIO()):
+            _rc7.append(main(["--record-agenda", str(_af7), "--snapshot"], root=r, run=fake(ok)[0],
+                             clock=lambda: _R969, zone=_Z969))
+            for _h7 in (30, 20):
+                _rc7.append(main(["--page", "--out", str(out)], root=r, run=fake(ok)[0],
+                                 clock=lambda h=_h7: _R969 + _dt.timedelta(hours=h), zone=_Z969))
+                _pg7.append("this plan was written 2026-11-04 12:00, 1 d 6 h" in (out.read_text() if out.is_file() else ""))
+        case("969 3.9 ⛔ (C7) END TO END: an agenda recorded through main at R and paged at R + 30 h carries the age "
+             "warning; paged at R + 20 h it does not — one injected clock and zone through every seam",
+             (_rc7, _pg7), ([0, 0, 0], [True, False]))
+```
+
+  BOUND: C7 drives `main` with a fixed-offset zone; the daylight-saving rules are the `Clock`'s, read by 2.4b and
+  2.10–2.12, and the built page by Task 9.
+
+- [ ] **Step 4: re-read the existing cases this changes; loosen none.** The P6 fold ran the WHOLE suite with
   every `# REPLACE`/`# WITH` of Tasks 1 and 3 applied and the `# RUN: impl` blocks of Tasks 1, 2, 6 and 8 added
-  to the module: **841 of 852** passed, and the 11 red ones are this step's list (each re-read by its own claim,
-  none loosened). SIX are the title change: *"agenda_lines groups by when, numbers the steps…"*, *"⭐ #509:
-  each step line ends with its goals…"* (the `undated_note` line now sits between steps), *"⭐ owner 11-11
-  14:52…"*, *"⭐ PR #559 r1…"*, *"⭐ #509 r1 Codex L2: the page keeps every when heading…"*, *"an agenda with no
-  change-if draws every step…"*. FIVE are Decision 4's refusal on record,
-  because `main`'s end-to-end fixture records the shared undated agenda `AG` (`## today`, `## after`): *"⭐ main
-  records an agenda, ticks it, and --print shows it…"*, *"⭐ main lends a step the `waits on`…"*, *"the logged
-  snapshot carries the agenda…"*, *"⭐ main logs the history IN the snapshot…"* and *"⛔ a missing agenda file is
-  CANNOT RUN…"* (its `--tick-agenda 0` finds no agenda). Fix the FIXTURE, never the rule: those cases record a
-  DATED copy of `AG` (`## 11-04`, `## 11-05`, recorded at `2026-11-04 12:00`), and the rendering cases keep the
-  undated `AG` as a STORED agenda (it still parses with no `recorded`). Known: *"⭐ owner 11-11 14:52: each `## <when>` group in All steps is a
-  TITLE"* (its two titles become `group_heading` values); *"⭐ PR #559 r1: an indented or HTML-bearing group is
-  still a title, escaped"* (r2 Codex L1: the title is now the computed heading; the escaped words sit in the
-  `ag-note` that follows it — assert `&lt;b&gt;t&lt;/b&gt;` is in that note and `<b>t</b>` nowhere on the page);
-  the case holding `'<pre class="tree"><span class="ag-when">g</span>\n'` (its agenda is recorded at `"t"`, so its
-  title is the unreadable-time form and a note follows it). A fixture recorded at `"t"` rendered WITH a clock now
-  also carries the NOT KNOWN warning: a case that counts warn paragraphs is re-read against that, never widened.
+  to the module, under the default zone, `TZ=UTC` and `TZ=Asia/Tokyo` (the same result in each). With Task 1's
+  dated fixture (below) applied: **847 of 853** (852 + C7's 3.9), and the 6 red ones are this step's list, each
+  re-read by its own claim, none loosened — all six are the title change: *"agenda_lines groups by when, numbers
+  the steps…"*, *"⭐ #509: each step line ends with its goals…"* (the `undated_note` line now sits between
+  steps), *"⭐ owner 11-11 14:52…"* (its two titles become `group_heading` values), *"⭐ PR #559 r1…"* (r2 Codex
+  L1: the title is now the computed heading; the escaped words sit in the `ag-note` that follows it — assert
+  `&lt;b&gt;t&lt;/b&gt;` is in that note and `<b>t</b>` nowhere on the page), *"⭐ #509 r1 Codex L2: the page
+  keeps every when heading…"*, *"an agenda with no change-if draws every step…"*. Without the dated fixture,
+  FOUR more are red — Decision 4's refusal on record, because `main`'s end-to-end fixture records the shared
+  undated `AG`: *"⭐ main records an agenda, ticks it…"*, *"⭐ main lends a step the `waits on`…"*, *"the logged
+  snapshot carries the agenda…"* and *"⭐ main logs the history IN the snapshot…"*. Fix the FIXTURE, never the
+  rule (Task 1's note: a DATED copy of `AG` and `## 11-05`). *"⛔ a missing agenda file is CANNOT RUN…"*, red in
+  the r2 fold, is green either way here: 3.9 records a dated agenda before it, so its `--tick-agenda 0` finds
+  one and is refused as the case says. A fixture recorded at `"t"` rendered WITH a clock carries the NOT KNOWN
+  warning: a case that counts warn paragraphs is re-read against that, never widened.
 
 - [ ] **Step 5: re-bind two mutations.** *"the text output drops the agenda block (backlog #499, the call site)"*
-  anchors on `"    ag = agenda_lines(snap)\n    return"`: its edit becomes
-  `"    ag = agenda_lines(snap, at if built is None else built)\n    return"` → `"    ag = []\n    return"`, same
-  case, seen red. *"#509 r1 Codex L2: the page drops the first line of All steps"* anchors on
-  `        for k, ln in agenda_step_items(snap, ag)) + "</pre>")`: its edit becomes the same line with
-  `(snap, ag, clk)` → `(snap, ag, clk)[1:]`, same case, seen red (Task 5 re-binds it again). *"a group title is
-  not escaped (PR #559 r1)"*, *"agenda group labels render as plain step text"* and *"a group is told from a step
-  by indentation again"* keep their anchors (each still occurs once); confirm each is still red.
+  anchors on `"    ag = agenda_lines(snap)\n    return"`: its anchor becomes the WITH's two lines (the call and its
+  comment, then `return`) → `"    ag = []\n    return"`, same case, seen red. *"#509 r1 Codex L2: the page drops the
+  first line of All steps"* anchors on `        for k, ln in agenda_step_items(snap, ag)) + "</pre>")`: its edit
+  becomes the same line with `(snap, ag, clock)` → `(snap, ag, clock)[1:]`, same case, seen red (Task 5 re-binds it
+  again). *"a group title is not escaped (PR #559 r1)"*, *"agenda group labels render as plain step text"* and *"a
+  group is told from a step by indentation again"* keep their anchors (each still occurs once); confirm each is
+  still red.
 
-- [ ] **Step 6: mutations**
+- [ ] **Step 6: mutations** — each dies in every zone (the cases inject theirs).
 
 | Mutation | Edit | Dies on |
 |---|---|---|
-| T3a All steps shows the raw words | in `agenda_step_items`, `group_heading(when, ag["at"], built)` → `when` | 3.1 |
-| T3b the page's titles get no clock | in `agenda_html`, `agenda_step_items(snap, ag, clk)` → `agenda_step_items(snap, ag, None)` | 3.3 |
-| T3c an old plan carries no warning | `if clk is not None and (warn := plan_age_warning(ag["at"], clk)):` → `if False:` | 3.4 |
+| T3a All steps shows the raw words | in `agenda_step_items`, `group_heading(when, ag["at"], clock)` → `when` | 3.1 |
+| T3b the page's titles get no clock | in `agenda_html`, `agenda_step_items(snap, ag, clock)` → `agenda_step_items(snap, ag, None)` | 3.3 |
+| T3c an old plan carries no warning | `if (warn := plan_age_warning(ag["at"], clock)):   # backlog #969` → `if False:   # backlog #969` | 3.4 |
 | T3d S1's `<pre>` does not wrap | the new rule's `white-space:pre-wrap;overflow-wrap:anywhere` → `overflow-x:auto` | 3.6 |
-| T3e `--print` dates against no clock | in `render_text`, `agenda_lines(snap, at if built is None else built)` → `agenda_lines(snap, built)` | 3.8 |
+| T3e `--print` dates against no clock | in `render_text`, `ag = agenda_lines(snap, clock)` → `ag = agenda_lines(snap)` | 3.8 |
+| T3f `main` stamps with one clock and pages with none | `write_page(a.out, log, now, live, judge=judge, clock=build_clock[0],` → `write_page(a.out, log, now, live, judge=judge, clock=None,` | 3.9 |
 
-All five were seen red against the plan's own blocks in the r2 fold, on the cases named.
+The P6 fold ran T3a–T3e against the plan's own blocks under three zones, and T3f through the whole suite
+(`docs/reviews/coordinator/goal-tree-timeline-plan-p6-fold.md`).
 
 - [ ] **Step 7: run the suite, set the count, commit** — subject
   `Goal-tree timeline S1 (backlog #969): All steps is titled by date, and an old plan says so`.
@@ -1063,7 +1249,7 @@ key or none carries no `parts`. `snap_agenda` accepts a step without `parts` and
 `agenda_step_items` rebuilt on `step_nodes`; `agenda_html` (All steps and the "Earlier agendas" fold); `CSS`.
 
 **Interfaces — produces:**
-`step_nodes(snap: dict, ag: dict, built: str | None = None) -> list[dict]`: the groups in agenda order, each
+`step_nodes(snap: dict, ag: dict, clock=None) -> list[dict]` (`clock` the build's `Clock`, passed to `group_heading`): the groups in agenda order, each
 `{"when": str, "heading": str, "steps": [node]}`, a node being `{"n": int, "title": str, "glyph": str,
 "status": str, "reads": [{"label": str, "glyph": str, "status": str}], "goals": list[str] | None}`.
 `title` is the step's text; `status` its `detail`; `reads` is one entry per declared key (from `parts` when
@@ -1138,22 +1324,24 @@ and Task 8's done items — Claude M3); `section.agenda .st-facts{list-style:non
 ### Task 6: what landed, read at build time
 
 **Files:** Modify `scripts/goal-tree.py`: `MASTER_LOG_FMT`, `CLOSE_LOG_FMT`, `PAST_MAX`, `SUBJECT_KEYS_RE`,
-`subject_keys`, `parse_landed`, `parse_closes`, `landed_goals`, `row_keys`, `read_landed`, beside `collect`.
+`subject_keys`, `git_instant`, `parse_landed`, `parse_closes`, `landed_goals`, `row_keys`, `read_landed`,
+beside `collect`.
 `collect` is NOT edited (r1: rewriting its `git log` call unbound backlog #497's mutation, and nothing needs it).
 
 **Interfaces — produces:**
 `subject_keys(subject) -> list[(kind, n)]`, every key after a `backlog #`/`PR #` prefix, in order, each once;
-`parse_landed(text) -> list[dict]`, each `{"sha", "at" (house minute), "instant", "pr": int | None, "subject",
-"keys"}`, newest first; `parse_closes(text) -> list[dict]`, each `{"sha", "at", "instant", "row"}`;
+`git_instant(iso) -> datetime | None` (git's `%cI` as an aware UTC instant; None with no offset);
+`parse_landed(text) -> list[dict]`, each `{"sha", "instant", "pr": int | None, "subject", "keys"}`, newest first;
+`parse_closes(text) -> list[dict]`, each `{"sha", "instant", "subject", "row"}`. **A record carries its INSTANT
+only** — no wall stamp: the build's `Clock` renders it (Task 7), so no record holds a time in a zone (Phase 6);
 `landed_goals(keys, goals) -> list[str]`; `row_keys(row)` = its keys plus its PR;
-`read_landed(root, run, built, days=PAST_MAX, fetch=True) -> dict` with `rows`, `closes`, `why`, `tip`,
-`tip_at`, `fetched`, `fetch_why`, `closes_why`; `built` is the build clock (`build_instant`: `main` passes the
-aware instant). In order: `git fetch --quiet origin ASK_FETCH_REFSPEC` (60 s; a failure is recorded in
+`read_landed(root, run, clock, days=PAST_MAX, fetch=True) -> dict` with `rows`, `closes`, `why`, `tip`,
+`tip_at` (the tip's minute, written by the clock), `fetched`, `fetch_why`, `closes_why`; `clock` is the build's
+`Clock` (`_clock`: a `str` or a datetime RAISES; `None` is a `why`, no rows, and nothing is run). In order: `git fetch --quiet origin ASK_FETCH_REFSPEC` (60 s; a failure is recorded in
 `fetch_why` and the read goes on over the local ref); `git log -1 origin/master` names the tip (unreadable →
 `why`); then the FIRST-PARENT log and the first-parent `-p --unified=0 --diff-merges=first-parent` log of
-`docs/backlog.md` (r2 Codex H2: a merge commit's own diff is read), both bounded by `--since=` HOUSE midnight
-`days` before the build's day and `--until=` the build's instant, and both filtered on that instant in Python as
-well. A malformed line of the master log is `why`, never skipped; a line of the patch log that is neither a
+`docs/backlog.md` (r2 Codex H2: a merge commit's own diff is read), both bounded by `--since=clock.midnight(days)`
+and `--until=clock.at` (ISO, in UTC), and both filtered on `clock.at` in Python as well. A malformed line of the master log is `why`, never skipped; a line of the patch log that is neither a
 commit line nor a patch line is `closes_why` (NOT READ), never an empty list (r2 Codex M2).
 
 - [ ] **Step 1: cases**
@@ -1162,12 +1350,15 @@ commit line nor a patch line is `closes_why` (NOT READ), never an empty list (r2
 # RUN: cases
 _log969 = ("abc1234\t2026-12-17T05:05:00Z\tTitles S2 (backlog #967): one press (#762)\n"
            "def5678\t2026-12-15T08:00:00-08:00\ta direct commit\n")
-case("969 6.1 a line of master's log is a sha, its HOUSE minute (a UTC time converted), its PR number or None, "
-     "its subject and its keys",
-     [{k: r[k] for k in ("sha", "at", "pr", "subject", "keys")} for r in parse_landed(_log969)],
-     [{"sha": "abc1234", "at": "2026-12-16 21:05", "pr": 762, "subject": "Titles S2 (backlog #967): one press (#762)",
-       "keys": [("backlog", 967)]},
-      {"sha": "def5678", "at": "2026-12-15 08:00", "pr": None, "subject": "a direct commit", "keys": []}])
+case("969 6.1 ⛔ a line of master's log is a sha, its aware INSTANT and no wall stamp beside it, its PR number or "
+     "None, its subject and its keys",
+     [(sorted(r), r["instant"] == i, {k: r[k] for k in ("sha", "pr", "subject", "keys")})
+      for r, i in zip(parse_landed(_log969), (_dt.datetime(2026, 12, 17, 5, 5, tzinfo=_dt.timezone.utc),
+                                              _dt.datetime(2026, 12, 15, 16, 0, tzinfo=_dt.timezone.utc)))],
+     [(["instant", "keys", "pr", "sha", "subject"], True,
+       {"sha": "abc1234", "pr": 762, "subject": "Titles S2 (backlog #967): one press (#762)", "keys": [("backlog", 967)]}),
+      (["instant", "keys", "pr", "sha", "subject"], True,
+       {"sha": "def5678", "pr": None, "subject": "a direct commit", "keys": []})])
 case("969 6.1b ⛔ every key after a prefix is read, each once; the trailing PR number is not a backlog key",
      [subject_keys("Batch (backlog #493 #940 #941 #942) (#742)"), subject_keys("x (backlog #952, #953 and #952) y"),
       subject_keys("PR #5/#6 and backlog #7 & #8"), subject_keys("no keys (#742)")],
@@ -1204,7 +1395,8 @@ _patch969 = ("@@C c0ffee1\t2026-12-16T09:00:00-08:00\tAudit: close rows\n"
              "+| 13 | d | x | S | — | open |\n")
 case("969 6.6 a row is CLOSED by a commit whose `+` line is done while its `-` line was not; a reworded done row, "
      "a row added done and a reopened row are not closes",
-     [(c["sha"], c["at"], c["row"]) for c in parse_closes(_patch969)], [("c0ffee1", "2026-12-16 09:00", 10)])
+     [(sorted(c), c["sha"], c["instant"], c["row"]) for c in parse_closes(_patch969)],
+     [(["instant", "row", "sha", "subject"], "c0ffee1", _dt.datetime(2026, 12, 16, 17, 0, tzinfo=_dt.timezone.utc), 10)])
 _calls969 = []
 
 
@@ -1220,41 +1412,50 @@ _ok969 = [("fetch", (0, "")), ("log -1", (0, "abc1234\t2026-12-17T05:05:00Z\ttip
           (" -p ", (0, _patch969)),
           ("--until", (0, "fff0000\t2026-12-17T18:00:00Z\tafter the cutoff (#999)\n" + _log969))]
 _calls969.clear()
-_rl969 = read_landed("r", _run969(_ok969), "2026-12-17 09:30:00", 7)
-case("969 6.4 ⛔ read_landed FETCHES first, names the tip, asks git for HOUSE midnight 7 days back up to the "
-     "build's instant, and drops a commit after that cutoff",
-     (_calls969[0][:3], [r["sha"] for r in _rl969["rows"]], _rl969["tip"], _rl969["fetched"], _rl969["why"],
-      [c for c in _calls969 if "--until=2026-12-17T09:30:00-08:00" in c and "-p" not in c][0][3],
-      [c["row"] for c in _rl969["closes"]],
-      "--first-parent" in [c for c in _calls969 if "--until=2026-12-17T09:30:00-08:00" in c and "-p" not in c][0],
+_rl969 = read_landed("r", _run969(_ok969), _ck("2026-12-17 09:30:00"), 7)
+_win969 = [c for c in _calls969 if "--until=2026-12-17T17:30:00+00:00" in c and "-p" not in c]
+case("969 6.4 ⛔ read_landed FETCHES first, names the tip and its minute in the clock's zone, asks git for the "
+     "clock's midnight 7 days back up to the clock's instant, and drops a commit after that cutoff",
+     (_calls969[0][:3], [r["sha"] for r in _rl969["rows"]], _rl969["tip"], _rl969["tip_at"], _rl969["fetched"],
+      _rl969["why"], _win969[0][3] if _win969 else None, [c["row"] for c in _rl969["closes"]],
+      bool(_win969) and "--first-parent" in _win969[0],
       {"--first-parent", "--diff-merges=first-parent"} <= set([c for c in _calls969 if "-p" in c][0])),
-     (["git", "fetch", "--quiet"], ["abc1234", "def5678"], "abc1234", True, None,
-      "--since=2026-12-10T00:00:00-08:00", [10], True, True))
+     (["git", "fetch", "--quiet"], ["abc1234", "def5678"], "abc1234", "2026-12-16 21:05", True, None,
+      "--since=2026-12-10T08:00:00+00:00", [10], True, True))
 _calls969.clear()
 _rb969 = read_landed("r", _run969([("fetch", (0, "")), ("log -1", _ok969[1][1]), (" -p ", (0, "")),
                                     ("--until", (0, "bbb0002\t2026-11-01T01:45:00-08:00\tafter it (#2)\n"
                                                      "bbb0001\t2026-11-01T01:45:00-07:00\tbefore it (#1)\n"))]),
-                     _dt.datetime(2026, 11, 1, 9, 30, tzinfo=_dt.timezone.utc), 7)
-case("969 6.4b ⛔ an AWARE build instant inside the repeated fall-back hour is the cutoff AS IT IS: 01:45 PDT "
-     "(before it) is listed, 01:45 PST (after it) is not, and git is asked up to 01:30 PST (r2 Codex H1)",
+                     Clock(_fb969, _LA), 7)
+case("969 6.4b ⛔ (C4) a clock at the SECOND 01:30 of fall-back is the cutoff AS IT IS: 01:45 PDT (before it) is "
+     "listed, 01:45 PST (after it) is not, and git is asked up to 09:30Z (r2 Codex H1)",
      ([r["sha"] for r in _rb969["rows"]], [c for c in _calls969 if c[:3] == ["git", "log", "origin/master"]][0][4]),
-     (["bbb0001"], "--until=2026-11-01T01:30:00-08:00"))
-_nf969 = read_landed("r", _run969([("fetch", (128, "fatal"))] + _ok969[1:]), "2026-12-17 09:30:00", 7)
-case("969 6.5 ⛔ a failed fetch is SAID and the read goes on; git failing, a malformed line or an unreadable "
-     "build time is a why with no rows, never an empty window",
+     (["bbb0001"], "--until=2026-11-01T09:30:00+00:00"))
+_c969 = _ck("2026-12-17 09:30")
+_nf969 = read_landed("r", _run969([("fetch", (128, "fatal"))] + _ok969[1:]), _c969, 7)
+case("969 6.5 ⛔ a failed fetch is SAID and the read goes on; the tip's log failing, the WINDOW's log failing "
+     "(r3 CLAUDE L1), a malformed line, or no clock is a why with no rows, never an empty window",
      [(_nf969["fetched"], _nf969["fetch_why"], len(_nf969["rows"])),
-      read_landed("r", _run969([("log -1", (128, "fatal"))]), "2026-12-17 09:30")["why"],
-      bool(read_landed("r", _run969([("log -1", _ok969[1][1]), ("--until", (0, "junk\n"))]), "2026-12-17 09:30")["why"]),
-      read_landed("r", _run969(_ok969), "t")["why"],
-      read_landed("r", _run969(_ok969[:2]), "2026-12-17 09:30")["rows"]],
-     [(False, "git fetch exited 128", 2), "origin/master is not readable (git log exited 128)", True,
-      "the build time 't' is not a time", []])
+      read_landed("r", _run969([("log -1", (128, "fatal"))]), _c969)["why"],
+      read_landed("r", _run969([*_ok969[:2], ("--until", (128, ""))]), _c969)["why"],
+      bool(read_landed("r", _run969([("log -1", _ok969[1][1]), ("--until", (0, "junk\n"))]), _c969)["why"]),
+      read_landed("r", _run969(_ok969), None)["why"],
+      read_landed("r", _run969(_ok969[:2]), _c969)["rows"]],
+     [(False, "git fetch exited 128", 2), "origin/master is not readable (git log exited 128)",
+      "git log origin/master exited 128", True, "no build clock: the window has no end", []])
+_calls969.clear()
+case("969 6.7 ⛔ (C1) read_landed RAISES on a str, a naive datetime or a bare aware datetime as its clock, before "
+     "it runs anything",
+     ([_raises969(read_landed, "r", _run969(_ok969), bad, 7)
+       for bad in ("2026-12-17 09:30", _dt.datetime(2026, 12, 17, 9, 30),
+                   _dt.datetime(2026, 12, 17, 17, 30, tzinfo=_dt.timezone.utc))], _calls969),
+     (["TypeError"] * 3, []))
 _hdr969 = ("@@C c0ffee1\t2026-12-16T09:00:00-08:00\tAudit: close rows\n\n"
            "diff --git a/docs/backlog.md b/docs/backlog.md\nindex 1111111..2222222 100644\n--- a/docs/backlog.md\n"
            "+++ b/docs/backlog.md\n@@ -10 +10 @@ ## Rows\n"
            "-| 10 | a | x | S | — | open |\n+| 10 | a | x | S | — | done — by hand |\n")
 _jk969 = read_landed("r", _run969([("fetch", (0, "")), ("log -1", _ok969[1][1]), (" -p ", (0, "fatal: x\n")),
-                                    ("--until", (0, _log969))]), "2026-12-17 09:30", 7)
+                                    ("--until", (0, _log969))]), _ck("2026-12-17 09:30"), 7)
 case("969 6.6b ⛔ git's own patch lines are read; any other line, before the first commit line or after it, is "
      "MALFORMED, and read_landed says the closes were NOT READ and keeps the merges (r2 Codex M2)",
      [[c["row"] for c in parse_closes(_hdr969)], _mal969(lambda: parse_closes("warning: x\n" + _hdr969)),
@@ -1291,23 +1492,29 @@ def subject_keys(subject: str) -> list:
     return out
 
 
-def _house_minute(iso: str):
-    """PURE. git's `%cI` -> the HOUSE minute, or None when it is not a time with an offset."""
-    return local_minute(iso, HOUSE_TZ)
+def git_instant(iso):
+    """PURE. git's `%cI` -> its aware instant in UTC, or None when it is not a time WITH an offset (the rule
+    `local_minute` already applies: a guessed zone is a wrong time). No wall stamp is made here: the build's Clock
+    renders an instant when it is shown (Phase 6)."""
+    try:
+        t = _dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.astimezone(_dt.timezone.utc) if t.tzinfo is not None else None
 
 
 def parse_landed(text: str) -> list[dict]:
-    """PURE. `git log` in MASTER_LOG_FMT -> one dict a commit, as git orders them (newest first). `at` is the
-    commit's HOUSE minute, `instant` its aware time (compared with the build cutoff), `keys` its `subject_keys`."""
+    """PURE. `git log` in MASTER_LOG_FMT -> one dict a commit, as git orders them (newest first). `instant` is the
+    commit's aware time (compared with the build cutoff, rendered by the clock), `keys` its `subject_keys`."""
     out = []
     for ln in text.splitlines():
         sha, _, rest = ln.partition("\t")
         iso, _, subj = rest.partition("\t")
-        at = _house_minute(iso)
-        if not sha or at is None:
+        t = git_instant(iso)
+        if not sha or t is None:
             raise Malformed(f"a line of master's log is not sha, ISO time and subject: {ln[:80]!r}")
         m = SUBJECT_PR_RE.search(subj)
-        out.append({"sha": sha, "at": at, "instant": _dt.datetime.fromisoformat(iso), "subject": subj,
+        out.append({"sha": sha, "instant": t, "subject": subj,
                     "pr": int(m.group(1)) if m else None, "keys": subject_keys(subj)})
     return out
 
@@ -1323,10 +1530,10 @@ def parse_closes(text: str) -> list[dict]:
         if ln.startswith("@@C "):
             sha, _, rest = ln[4:].partition("\t")
             iso, _, subj = rest.partition("\t")
-            at = _house_minute(iso)
-            if not sha or at is None:
+            t = git_instant(iso)
+            if not sha or t is None:
                 raise Malformed(f"a commit line of docs/backlog.md's log is not sha, ISO time and subject: {ln[:80]!r}")
-            cur, before = {"sha": sha, "at": at, "instant": _dt.datetime.fromisoformat(iso), "subject": subj}, {}
+            cur, before = {"sha": sha, "instant": t, "subject": subj}, {}
             continue
         if not ln.strip():
             continue
@@ -1357,17 +1564,17 @@ def row_keys(row: dict) -> list:
     return [*row["keys"], *pr]
 
 
-def read_landed(root, run, built: str, days: int = PAST_MAX, fetch: bool = True) -> dict:
-    """What landed on origin/master from the HOUSE midnight `days` before the build's day up to the build's own
+def read_landed(root, run, clock, days: int = PAST_MAX, fetch: bool = True) -> dict:
+    """What landed on origin/master from the clock's midnight `days` before the build's day up to the clock's own
     instant (the CUTOFF: a commit after it is dropped, whenever git is asked). FETCHES first, so a page built by
     `--page` alone is as fresh as the build; a failed fetch is SAID, and the read goes on against the local ref.
     -> {"rows", "closes", "why", "tip", "tip_at", "fetched", "fetch_why", "closes_why"}: `why` is set, with rows
     and closes empty, when master's log could not be read; `closes_why` when only docs/backlog.md's patch was not."""
     out = {"rows": [], "closes": [], "why": None, "tip": None, "tip_at": None, "fetched": False, "fetch_why": None,
            "closes_why": None}
-    cut = build_instant(built)      # r2 Codex H1: an aware instant as it is, never read back from a house stamp
-    if cut is None:
-        return dict(out, why=f"the build time {built!r} is not a time")
+    c = _clock(clock)               # Phase 6: a str or a datetime RAISES, before anything runs
+    if c is None:
+        return dict(out, why="no build clock: the window has no end")
     if fetch:
         rc, msg = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC], root, 60)
         out["fetched"], out["fetch_why"] = rc == 0, (None if rc == 0 else f"git fetch exited {rc}")
@@ -1377,10 +1584,8 @@ def read_landed(root, run, built: str, days: int = PAST_MAX, fetch: bool = True)
     tips = parse_landed(tip) if rc == 0 and tip.strip() else []
     if not tips:
         return dict(out, why=f"origin/master is not readable (git log exited {rc})")
-    out["tip"], out["tip_at"] = tips[0]["sha"], tips[0]["at"]
-    house = cut.astimezone(HOUSE_TZ)
-    since = _dt.datetime.combine(house.date() - _dt.timedelta(days=days), _dt.time(), HOUSE_TZ)
-    window = [f"--since={since.isoformat()}", f"--until={house.isoformat()}"]
+    out["tip"], out["tip_at"] = tips[0]["sha"], c.stamp(instant=tips[0]["instant"])
+    window = [f"--since={c.midnight(days).isoformat()}", f"--until={c.at.isoformat()}"]   # both UTC instants
     # r2 Codex H2: master's FIRST-PARENT line, and a merge's diff against its first parent — measured over 60 days,
     # the same 215 closes as a plain `-p` and no slower; a close only a merge commit carries is read
     rc, log = run(["git", "log", "origin/master", *window, "--first-parent", MASTER_LOG_FMT], root, 30)
@@ -1389,7 +1594,7 @@ def read_landed(root, run, built: str, days: int = PAST_MAX, fetch: bool = True)
     rc2, patch = run(["git", "log", "origin/master", *window, "--first-parent", "--diff-merges=first-parent", "-p",
                       "--unified=0", CLOSE_LOG_FMT, "--", "docs/backlog.md"], root, 30)
     try:
-        rows = [r for r in parse_landed(log) if r["instant"] <= cut]
+        rows = [r for r in parse_landed(log) if r["instant"] <= c.at]
     except Malformed as exc:
         return dict(out, why=str(exc))
     closes, closes_why = [], None
@@ -1397,25 +1602,27 @@ def read_landed(root, run, built: str, days: int = PAST_MAX, fetch: bool = True)
         closes_why = f"docs/backlog.md's log exited {rc2}: rows closed with no merge NOT READ"
     else:
         try:
-            closes = [c for c in parse_closes(patch) if c["instant"] <= cut]
+            closes = [x for x in parse_closes(patch) if x["instant"] <= c.at]
         except Malformed as exc:
             closes_why = f"{exc}: rows closed with no merge NOT READ"
     return dict(out, rows=rows, closes=closes, closes_why=closes_why)
 ```
 
 - [ ] **Step 4: run, set the count.**
-- [ ] **Step 5: mutations** (each was run against the plan's own blocks in the r1 or r2 fold and seen red on
-  the case named) — T6a only the first key after a prefix is read (`for n in (first, *re.findall(…))` →
-  `for n in (first,)`), dies on 6.1b and 6.3; T6b a commit after the build's instant is kept (the `instant <=
-  cut` filter dropped), dies on 6.4; T6c nothing fetches (`if fetch:` → `if False:`), dies on 6.4 and 6.5;
-  T6d a reworded done row reads as a close (the `before[n] not in _BS.CLOSED` clause dropped), dies on 6.6;
-  T6e git's time is not converted (`local_minute(iso, HOUSE_TZ)` → `local_minute(iso)`), dies on 6.1 and 6.6
-  ONLY when the process's zone is not the house's (seen red under `TZ=UTC`, which is CI's; it SURVIVES a run in
-  America/Los_Angeles — the manifest entry runs its suite with `TZ=UTC`, or the mutation is not added); T6f a failed `git log` reads as an empty window (`if rc != 0:` → `if False:`), dies on
-  6.5; T6g a line with no offset is accepted (the offset check dropped), dies on 6.2; T6h a merge's own diff is
-  not read (`"--diff-merges=first-parent", ` dropped), dies on 6.4; T6i output the parser does not know is read as
-  no closes (`if cur is None or not ln.startswith(_PATCH_LINE):` → `if False:`), dies on 6.6b. T6h and T6i were
-  seen red in the r2 fold; the build instant's round trip (T2i) also dies on 6.4b.
+- [ ] **Step 5: mutations** — each dies in every zone (the cases inject theirs; the P6 fold ran each under the
+  default zone, `TZ=UTC` and `TZ=Asia/Tokyo`). T6a only the first key after a prefix is read
+  (`for n in (first, *re.findall(…))` → `for n in (first,)`), dies on 6.1b and 6.3; T6b a commit after the build's
+  instant is kept (`if r["instant"] <= c.at]` → `]`), dies on 6.4; T6c nothing fetches (`if fetch:` →
+  `if False:`), dies on 6.4 and 6.5; T6d a reworded done row reads as a close (the `before[n] not in _BS.CLOSED`
+  clause dropped), dies on 6.6; T6f a failed WINDOW `git log` reads as an empty window (`if rc != 0:` →
+  `if False:`), dies on 6.5's window subcase (r3 CLAUDE L1: before it no subcase answered `--until` with rc ≠ 0);
+  T6g a time with no offset is accepted (`return t.astimezone(_dt.timezone.utc) if t.tzinfo is not None else None`
+  → `return t.astimezone(_dt.timezone.utc)`), dies on 6.2; T6h a merge's own diff is not read
+  (`"--diff-merges=first-parent", ` dropped), dies on 6.4; T6i output the parser does not know is read as no
+  closes (`if cur is None or not ln.startswith(_PATCH_LINE):` → `if False:`), dies on 6.6b. **T6e is retired**
+  with the house conversion it mutated: no record holds a wall time, so there is nothing to convert, and the
+  mutation that died in one zone only is gone (Phase 6, not-written-down 8). The window's zone is K5's and K4's
+  (Task 2), the clock check K1's (dies on 6.7 too).
 - [ ] **Step 6: commit** — subject `Goal-tree timeline S3 (backlog #969): master's merges are read at build time`.
 
 ### Task 7: what was done, and when
@@ -1427,11 +1634,18 @@ def read_landed(root, run, built: str, days: int = PAST_MAX, fetch: bool = True)
 - `agendas()` gives each agenda `ticked_at: [[step, at], …]` beside `ticked`; `derive_agenda`'s result and each
   `agenda_history` entry carry it. `snap_agenda` and `snap_history` accept its absence and return malformed
   for a value that is not a list of `[int, str]` pairs.
-- `past_items(snap: dict, landed: dict) -> list[dict]` (`landed` is `read_landed`'s result), each
+- `past_items(snap: dict, landed: dict, clock) -> list[dict]` (`landed` is `read_landed`'s result; `clock` the
+  build's `Clock`, `_clock`-checked: a `str` or a datetime RAISES), each
   `{"at": "YYYY-MM-DD HH:MM", "kind": "pr" | "commit" | "row" | "tick" | "replaced", "text": str,
   "goals": list[str], "dated_by": str, "sha": str | None}`, newest first. `dated_by` is one of exactly:
   `merged on master`, `committed to master with no PR`, `closed in docs/backlog.md on master`, `ticked by hand`,
   `done by then: dated by its plan's replacement, the latest it can be`.
+- **Where an item's time comes from (Phase 6, not-written-down 7).** A `tick`'s and a `replaced` item's `at` is
+  the STORED stamp as written (`ticked_at`, `replaced_at`: wall time the recording clock wrote); a `landed` row's
+  or close's `at` is `clock.stamp(MINUTE_FMT, instant=row["instant"])` — the record holds only its instant. Both
+  are minutes in the clock's zone, so one sort orders them; a stored stamp is read in the reader's zone (Bound 2).
+  A day is `stamp_day(at)` for every kind. With `clock` None, `past_items` returns ticks and replacements only
+  (a landed instant cannot be rendered without a zone), and Task 8 says so.
 
 Rules, each a case:
 
@@ -1453,6 +1667,9 @@ Rules, each a case:
   time, goals from `landed_goals([("backlog", N)], goals)`; a close whose commit is a listed row whose
   `row_keys` already name `backlog #N` gives NO second item. Fixture: the 31-row audit shape — one commit,
   three closes, a subject naming none of them — gives three `row` items.
+- **7.9** ⛔ (Phase 6) the same landed row is `21:05` under `_ck(…)` (PST) and `05:05` under a UTC clock,
+  and its day moves from 12-16 to 12-17 with it: the time is rendered by the clock passed, never stored.
+  `past_items(snap, landed, "2026-12-17 09:30")` RAISES `TypeError`.
 - **7.8** ⛔ a batch merge `(backlog #493 #940 #941 #942) (#742)` is ONE `pr` item under every goal any of its
   keys names; a step declaring `backlog #941`, frozen `merged`, gives no `replaced` item beside it.
 
@@ -1464,20 +1681,24 @@ text was first frozen `merged` inside the window reads as a `replaced` item; the
   repeated step keeps its LATEST replacement (`min` → `max`), dies on 7.4; T7c a merged PR's step is listed
   twice (the `landed` exclusion → `False`), dies on 7.5; T7d closes are not listed (the `row` loop → nothing),
   dies on 7.7; T7e a close already named by its merge is listed twice (the `row_keys` exclusion → `False`),
-  dies on 7.7; (7.8's exclusion is T7c's line read over `row_keys`, so T7c dies on 7.8 too).
+  dies on 7.7; (7.8's exclusion is T7c's line read over `row_keys`, so T7c dies on 7.8 too); T7f a landed
+  row's time is rendered in UTC (`clock.stamp(MINUTE_FMT, instant=…)` → `instant.strftime(MINUTE_FMT)`), dies on
+  7.9 in every zone (the case's clocks are injected).
 - [ ] **Step 6: commit** — subject `Goal-tree timeline S3 (backlog #969): done work is dated by merge, tick or replacement`.
 
 ### Task 8: one timeline, and its window
 
 **Files:** Modify `scripts/goal-tree.py`: new `PAST_DAYS = 7`, `NEXT_DAYS = 7`, `tl_hidden`, `TL_JS`,
 `timeline`, `timeline_html`, `timeline_lines`; `agenda_html`, `_agenda_body_lines`, `render_page`,
-`write_page`, `render_text` gain `landed=None`; `main` reads it and gains `--past-days` and `--next-days`;
+`write_page`, `render_text` gain `landed=None` (beside Task 3's `clock`); `main` reads it and gains `--past-days` and `--next-days`;
 the page's script line (where `since_script()` is emitted) also emits `TL_JS`; `CSS`.
 
 **Interfaces — consumes:** `step_nodes`, `past_items`, `read_landed`, `day_heading`, `when_dates`.
 **Produces:**
 - `tl_hidden(band: str, off: int, past: int, nxt: int) -> bool` and the same rule in `TL_JS`.
-- `timeline(snap, landed, built, past=PAST_DAYS, nxt=NEXT_DAYS) -> dict`:
+- `timeline(snap, landed, clock, past=PAST_DAYS, nxt=NEXT_DAYS) -> dict`: opens with `_clock(clock)` — a `str`
+  or a datetime RAISES (r3 CLAUDE M1 is impossible by construction: no stamp can reach it); `today` is
+  `clock.day()`;
   `{"groups": [group], "notes": [str]}`; a group is `{"band": "today" | "next" | "past" | "always",
   "off": int, "heading": str, "done": [past item], "plans": [step_nodes group], "hidden": bool}`.
   `landed` is `read_landed`'s dict, or `None` when the caller did not read it.
@@ -1509,8 +1730,8 @@ How groups are made (each line has a case below):
    paragraph; **a `closes_why`** gives its own warn line. **When `tip` is not the snapshot's `head`**, a note
    says `plan states are the snapshot's (<head>); merges are read to <tip>` (Codex BLOCKER: the two clocks are
    named, never merged in silence).
-9. **The Today heading** reads `Today — Thu 12-17 · as of this build, 12-17 09:30 America/Los_Angeles` (Claude
-   L4: the build's own instant, in the one zone).
+9. **The Today heading** reads `Today — Thu 12-17 · as of this build, 12-17 09:30 PST` (Claude L4: the build's
+   own instant, `clock.stamp()[5:]` and `clock.wall():%Z` — the zone the clock carries, never a named house zone).
 
 The page: `<h3>All steps: done and planned, by day</h3>`, then
 
@@ -1633,12 +1854,16 @@ p.addEventListener('input',apply);n.addEventListener('input',apply);apply();
   - **8.13** ⛔ every done `li` holds a `data-sha` (the close and the PRs) or none (a tick, a replacement), one
     `st-title` holding the time and text only, and its `dated_by` and goals as `st-facts` children; the
     `backlog #10` close is ONE `row` item.
+  - **8.14** ⛔ (C1) `timeline` RAISES `TypeError` given `"2026-12-17 09:30"`, a naive datetime or a bare aware
+    datetime as its clock; the fixture's clock is `_ck("2026-12-17 09:30")` and the Today heading ends
+    `09:30 PST`.
 - [ ] **Step 3: run, see them fail. Step 4: implement.** `main` reads `landed = read_landed(root, run,
-  clock_at[0])` once when `a.page or a.print_` — `clock_at[0]` being the ONE aware build instant Task 3 reads
-  (r2 Codex H1: never its house stamp, which loses the fall-back hour) — and passes it and the two day counts
-  down; `timeline` is given the same instant. A test passes `fetch=False` through an injected `run` that answers the fetch. `agenda_html` replaces its
-  `<h3>All steps</h3>` block with `timeline_html(timeline(snap, landed, now, past, nxt), repo, past, nxt)`;
-  with `now` None it renders the plan groups only, under `<h3>All steps</h3>`, with no relative word.
+  build_clock[0])` once when `a.page or a.print_` — `build_clock[0]` being the ONE `Clock` Task 3's `read_clock`
+  builds (r2 Codex H1: the instant is kept as it is, so the fall-back hour is not lost) — and passes it and the
+  two day counts down; `timeline` is given the same `Clock`. A test passes `fetch=False` through an injected
+  `run` that answers the fetch. `agenda_html` replaces its `<h3>All steps</h3>` block with
+  `timeline_html(timeline(snap, landed, clock, past, nxt), repo, past, nxt)`; with `clock` None it renders the
+  plan groups only, under `<h3>All steps</h3>`, with no relative word.
   `--past-days` and `--next-days` are integers from 0 to `PAST_MAX`; anything else is an argparse error.
 - [ ] **Step 5: run the suite, set the count.** Existing cases that split on `<h3>All steps</h3>` are re-read.
 - [ ] **Step 6: mutations** — T8a the window hides nothing in the past (`-off > past` → `False`), dies on 8.1;
@@ -1649,7 +1874,7 @@ p.addEventListener('input',apply);n.addEventListener('input',apply);apply();
   T8h a failed fetch is not said (the `fetch_why` note dropped), dies on 8.11; T8i a past single-day plan joins
   its day's group (the "today or later" test dropped), dies on 8.6b; T8j a done item's facts are put on its
   title line, dies on 8.13; T8k the typed day count is used raw (`tlClamp` returns its input), dies on 8.1c
-  (seen red against the plan's own block in the r1 fold).
+  (seen red against the plan's own block in the r1 fold); K1 (Task 2) dies on 8.14 as well.
 - [ ] **Step 7: commit** — subject `Goal-tree timeline S3 (backlog #969): All steps is one timeline around the build day`.
 
 ### Task 9: the built page, the documents, the row
@@ -1662,7 +1887,7 @@ p.addEventListener('input',apply);n.addEventListener('input',apply);apply();
   then run one script over the built file that prints only COUNTS: headings in the timeline; headings holding a
   relative word; of those, how many hold `MM-DD` (the two must be equal); `<pre` inside the agenda section
   (must be 0); and the SHA SETS (Codex blind spot: counts can match while a merge is missing): the set from
-  `git log origin/master --first-parent --since=<house midnight 7 days back> --until=<the build's instant>
+  `git log origin/master --first-parent --since=<the build clock's midnight 7 days back> --until=<the build's instant>
   --format=%h`, minus the page's `data-sha` values of `data-kind="pr"` and `data-kind="commit"` items in groups
   that are not hidden, must be EMPTY; and the shown items' count must EQUAL that set's size PER KIND (r2 Codex
   M4: a row close carries a `data-sha` too, so a missing merge can hide behind a close of the same commit) —
@@ -1714,13 +1939,17 @@ p.addEventListener('input',apply);n.addEventListener('input',apply);apply();
   hour. The strict `parse_closes` read the real first-parent patch log of `docs/backlog.md` over 60 days (323
   commits, 215 closes) and 365 days (501 commits, 264 closes) with no malformed line. The prose cases of
   Tasks 4, 5, 7 and 8 need their task's implementation and were not run.
-- **Mutations seen red at plan time.** Against the plan's own blocks: T1e, T2a–h, T6a–e (T6e only under
-  `TZ=UTC`), T8k, and in the r2 fold T2i, T6h, T6i — each on the case its table names. The rest need their task's code; each task's mutation
+- **Extract and run (P6 fold).** Re-run over the rewritten blocks under the default zone, `TZ=UTC` and
+  `TZ=Asia/Tokyo`, with the dumped module's whole `--self-test`; counts in
+  `docs/reviews/coordinator/goal-tree-timeline-plan-p6-fold.md`.
+- **Mutations seen red at plan time.** In the P6 fold, against the plan's own blocks and in all three zones: every
+  T1, T2 (with K1–K6), T3, T6 row the extracted blocks can reach, and T8a, T8b, T8k — 36 rows, each on the case
+  its table names (the fold record lists them per zone). T2h, T2i and T6e are retired with the house zone. The rest need their task's code; each task's mutation
   step sees them red before adding them.
 - **Not verified here.** The seven re-binds were located by resolving every anchor of
-  `scripts/mutations/goal-tree.json` against the functions each task rewrites; they were not run. The count of
-  existing cases that Tasks 3 and 5 re-read is not enumerated: each task gives the search that finds them.
-- **Types.** `built` is the AWARE build instant from `main` (`clock_at[0]`); `build_instant` also reads a
-  `SECOND_FMT` or `MINUTE_FMT` house stamp (tests) and refuses a naive datetime; it is shown cut to 16
-  characters of its house stamp. `landed` is `read_landed`'s dict or `None`. A `step_nodes` group is the unit
+  `scripts/mutations/goal-tree.json` against the functions each task rewrites; they were not run. Task 3's re-read
+  list is enumerated by the P6 fold's whole-suite run (Step 4); Task 5's is not: it gives the search that finds them.
+- **Types.** `clock` is the build's `Clock` from `main` (`build_clock[0]`) or `None`; every clock-taking
+  function passes it through `_clock`, which raises on a `str` or a datetime. `built` and `judge` keep their
+  existing string consumers. `landed` is `read_landed`'s dict or `None`. A `step_nodes` group is the unit
   `timeline` places.
