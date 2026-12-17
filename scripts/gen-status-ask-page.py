@@ -852,6 +852,8 @@ def _self_test_body() -> int:
     # The wide runs (seeds 1000-1599 / 22 steps, 2000-2599 / 30) call `property_classes` from outside the suite.
     case("a bounded seeded property run over the answer protocol finds no violated class",
          lambda: sorted(property_classes(0, 200, 22)), [])
+    case("a short seeded property run at another seed range and walk length finds no violated class",
+         lambda: sorted(property_classes(5000, 20, 30)), [])
 
     case("the page path follows the ask's date and slug",
          lambda: page_paths("docs/asks/2026-12-17-backlog-status-facet.md"),

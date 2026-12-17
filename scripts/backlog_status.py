@@ -1561,12 +1561,16 @@ def _self_test_cases_s2(case) -> None:
         head_t = tx(migrate_line(a1, "done", True), migrate_line(a2, "open", True), a3)
         head_r = rec({"43": p["43"]}, base_r["asks"], {"41": A, "42": B})
         t, r = rederive(head_t, head_r, A, base_t, base_r)
+        # The other ask, over a different base (row 41 already decided there, 42 still pending): only 42 is B's.
+        b2_t, b2_r = tx(migrate_line(a1, "done", True), a2, a3), rec({"42": p["42"]}, base_r["asks"], {"41": A})
+        t2, r2 = rederive(t, r, B, b2_t, b2_r)
         return (row_lines(t)[41] == a1, row_lines(t)[42] == row_lines(head_t)[42], r["pending"], r["decided"],
-                list(r["pending"]))
+                list(r["pending"]), (row_lines(t2)[42] == a2, row_lines(t2)[41] == a1, list(r2["pending"]),
+                                     r2["decided"]))
 
     case("rederive returns only the rows this ask decided since the base", _rederive,
          (True, True, {"41": pin(ln(41, "🟡 **T**", "BUILT i")), "43": pin(ln(43, "🟡 **T**", "BUILT k"))},
-          {"42": B}, ["41", "43"]))
+          {"42": B}, ["41", "43"], (True, True, ["41", "42", "43"], {})))
 
     # 3.2d3 (Phase 6, N3 + N4): the gate over a pre-merge correction. A later answer line after the apply leaves the
     # row unlike its latest answer: the gate is RED and names the recovery (`--apply --base`), which makes it green.

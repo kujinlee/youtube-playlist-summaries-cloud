@@ -23,6 +23,11 @@ review round: it records what the redesign changed, how each open finding ended,
   - `scripts/sweep-costs.json` re-times both targets: 17 s and 13 s.
   - `scripts/sweep-growth.jsonl` records 173 s.
   - The walkthrough page is rebuilt from the committed code.
+- **The fixture-variation gate** found 8 parameters that the suites passed with only one value: the 5 of
+  `rederive` and the 3 of `property_classes`. Two calls now vary them:
+  - `rederive` is called a second time for the other ask, over a different base.
+  - A second, short property case runs seeds 5000–5019 with 30 steps.
+  - The suites now pass 74/74 and 28/28.
 
 ## Dispositions
 
