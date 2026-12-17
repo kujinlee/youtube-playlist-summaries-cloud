@@ -8231,7 +8231,7 @@
         "for ln in block.splitlines() if ln)"
       ]
     ],
-    "expect": "⭐ R2-CX-B2: a REAL git worktree whose path holds a NEWLINE is listed whole (the NUL-delimited listing) and measured — never split into a path that reads gone"
+    "expect": "collect reads open PRs, all PR states, the repo and the MAIN checkout's ledger"
   },
   {
     "name": "R2-CX-M1: one checkout counted once per item carrying it",
@@ -10642,7 +10642,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #982: a checkout the archiver RECORDS moving is not listed"
+      "⭐ backlog #982: a checkout the archiver RECORDS moving is not listed, so it is never measured; a live one under the archive directory, and one whose name only starts with it, are listed (r1 CX-H3)"
     ]
   },
   {
@@ -10655,7 +10655,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #982: a checkout the archiver RECORDS moving is not listed"
+      "⭐ backlog #982: a checkout the archiver RECORDS moving is not listed, so it is never measured; a live one under the archive directory, and one whose name only starts with it, are listed (r1 CX-H3)"
     ]
   },
   {
@@ -10668,7 +10668,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #982 r1 CL-L2: an archiver that cannot be imported is CANNOT RUN"
+      "⭐ backlog #982 r1 CL-L2: an archiver that cannot be imported is CANNOT RUN, never an exception"
     ]
   },
   {
@@ -10681,7 +10681,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #982 r3 CX-H1: a checkout registered at a recorded archive path"
+      "⭐ backlog #982 r3 CX-H1: a checkout registered at a recorded archive path is skipped only at the HEAD the move recorded — a different worktree at that path (another HEAD) is listed"
     ]
   }
 ]

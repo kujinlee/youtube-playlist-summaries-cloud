@@ -3124,7 +3124,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #982 r1: a checkout the archiver RECORDS moving (a placeholder file now) is gone"
+      "⭐ backlog #982 r1: a checkout the archiver RECORDS moving (a placeholder file now) is gone, never a NotADirectoryError note; an unrecorded file still raises; a recorded one that is a directory again is present"
     ]
   },
   {
@@ -3137,7 +3137,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #982 r1: a checkout the archiver RECORDS moving (a placeholder file now) is gone"
+      "⭐ backlog #982 r1: a checkout the archiver RECORDS moving (a placeholder file now) is gone, never a NotADirectoryError note; an unrecorded file still raises; a recorded one that is a directory again is present"
     ]
   },
   {

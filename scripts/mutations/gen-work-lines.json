@@ -337,7 +337,7 @@
       ]
     ],
     "expect": [
-      "⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read"
+      "⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is; r3 CX-H1: nor one at a recorded path but another HEAD"
     ]
   },
   {
@@ -363,7 +363,7 @@
       ]
     ],
     "expect": [
-      "⭐ WT1b backlog #982 r1"
+      "⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is; r3 CX-H1: nor one at a recorded path but another HEAD"
     ]
   },
   {
@@ -389,7 +389,7 @@
       ]
     ],
     "expect": [
-      "982 r1 CX-H3: archived_moves records DONE moves only"
+      "982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an archived line with an empty or relative path, or short of ARCHIVE_LOG_FIELDS, is skipped"
     ],
     "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
   },
@@ -403,7 +403,7 @@
       ]
     ],
     "expect": [
-      "982 r1 CX-H3: archived_moves records DONE moves only"
+      "982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an archived line with an empty or relative path, or short of ARCHIVE_LOG_FIELDS, is skipped"
     ],
     "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
   },
@@ -431,7 +431,7 @@
       ]
     ],
     "expect": [
-      "982 r3 CX-H1: archived_at names each counted move's ARCHIVE path"
+      "982 r3 CX-H1: archived_at names each counted move's ARCHIVE path with the HEAD its line recorded (the identity a reader matches git's registration against); a move archived_moves does not count is absent"
     ],
     "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
   }
