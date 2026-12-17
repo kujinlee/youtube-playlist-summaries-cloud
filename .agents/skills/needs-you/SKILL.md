@@ -59,8 +59,10 @@ A later change of mind is another note appended below the answer, never a rewrit
 
 **An ask answered over several visits** (one listing many rows) collects partial answers under `## Answers so far`,
 which leaves it OPEN; append `## Answer` only once the last row is answered. Its own "How to answer" gives the lines.
-To change an answer, append a new line: the later line wins. If `## Answer` went in with rows still unanswered, do
-not edit it — `--apply` reports `CLOSED EARLY`, and `scripts/backlog_status.py --ask --followup <ask>` writes a new
+To change an answer before `--apply` has written its row, append a new line: the later line wins. Once that apply
+has merged, the row is decided and the ask no longer writes it: edit the row in `docs/backlog.md` (before the merge,
+`--apply --base <the PR's base>` decides it again from the ask). If `## Answer` went in with rows still not decided,
+do not edit it — `--apply` reports `CLOSED EARLY`, and `scripts/backlog_status.py --ask --followup <ask>` writes a new
 ask over the rows left.
 
 **If the ask declares `decision: backlog #N` or `action: backlog #N`, write both in the SAME commit:**

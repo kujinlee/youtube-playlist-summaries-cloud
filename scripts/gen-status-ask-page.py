@@ -8,15 +8,17 @@ severity gets a second card for it. The owner answers any subset per visit: a cl
 `Q: ANSWER: <value>` under the section `backlog #N` (or `backlog #N item`, or `word map`); the coordinator APPENDS it
 to the ask under `## Answers so far` (which leaves the ask open) as `- backlog #N: <value>`, `- backlog #N: item
 <glyph>`, `- backlog #N: other <words>` (a ✎ Other… answer) or `- word map: <choice>`, and re-runs this script, which
-draws every answered card green. A row an earlier `--apply` of THIS ask decided is drawn answered, in its own group.
+draws every answered card green. The cards follow `backlog_status.row_states`: a `ready` or `waiting` row is drawn
+with its controls; a row in any other state (decided, superseded, moved, gone, unlisted) is drawn in its own group
+with what it reads now and no control, because an answer here no longer writes it.
 `backlog_status.py --apply --ask` stays the only writer of `docs/backlog.md`.
 
 WHAT IT READS, AND NOTHING ELSE. The ask (`--ask PATH`, a key of the migration record's `asks`), the record
 (`scripts/backlog-status-migration.json`) and the working `docs/backlog.md`, all through `backlog_status`: the rows
-are the record's `asks[PATH]` keys, each row's reasons and proposal come from `backlog_status.ask_entries` (the same
-function `--ask --write` used), and the answers from `backlog_status.read_answers`. It REFUSES (exit 2, nothing
-written) an ask the record does not hold, a listed row that has left `pending` other than by this ask's own applied
-answer, or whose line no longer matches the pin the ask recorded, and an ask whose answers do not read.
+and their states come from `backlog_status.row_states` (the function `--apply` reads), each answerable row's reasons
+and proposal from `backlog_status.entry_of` (the function `--ask --write` used), and the answers from
+`backlog_status.read_answers`. It REFUSES (exit 2, nothing written) only an ask the record does not hold; no row's
+state is refused.
 
 OUTPUT. The fragment `docs/explainers/<ask date>-walkthrough-<ask slug>.fragment.html`, composed into the page beside
 it by `brief-compose.py` (type `walkthrough`, walking the ask). Re-running over an unchanged ask rewrites the same
@@ -87,59 +89,35 @@ def page_paths(ask_rel: str) -> tuple[str, str]:
 
 
 def gather(backlog_text: str, record: dict, ask_rel: str, ask_text: str, needs_owner):
-    """PURE (given a pure `needs_owner`). `(entries, rows, answers)` for the ask: its listed rows, each pending and
-    matching the pin THIS ask recorded, or decided by THIS ask's own answer (drawn from the row's CURRENT line,
-    `BS.applied_state`), or decided by a LATER registered ask (a follow-up). Raises ValueError naming the first row
-    that fails."""
+    """PURE (given a pure `needs_owner`). `(entries, rows, answers)`: one entry per row `BS.row_states` returns for
+    the ask, each carrying its `state` (`st`). A `ready` or `waiting` row's entry is `BS.entry_of` (its reasons and
+    proposal, as `--ask --write` drew them); any other state's is drawn from the row as it reads now. It never
+    raises on a row's state; an ask the record does not register is refused."""
     if ask_rel not in record["asks"]:
         raise ValueError(f"`{ask_rel}` is not a registered ask in the migration record")
-    listed = record["asks"][ask_rel]
-    answers = BS.read_answers(ask_text)
-    order = list(record["asks"])
-    later = order[order.index(ask_rel) + 1:]
-    answered = BS.answered_rows(ask_text)
-    applied: list[int] = []
-    elsewhere: dict[int, str] = {}
-    for k, pin in listed.items():
-        if record["pending"].get(k) == pin:
-            continue
-        # A row THIS ask's own answer moved to `decided` is drawn answered (R1-CX-M1 / R1-CL-M1): an owner answers
-        # over several visits and the page is rebuilt between them. Its latest answer may be an Other (R2: the later
-        # line wins), so the test is that the ask ANSWERS it, not that it holds a value. A row a LATER ask decided
-        # (the follow-up of a closed ask, R2-CX-M2) is drawn as answered there. Any other departure is refused.
-        if k not in record["pending"] and record["decided"].get(k) == ask_rel and int(k) in answered:
-            applied.append(int(k))
-            continue
-        if k not in record["pending"] and record["decided"].get(k) in later:
-            elsewhere[int(k)] = record["decided"][k]
-            continue
-        raise ValueError(f"backlog #{k} has left the pending set or its pin moved since this ask was written")
-    entries, _pins = BS.ask_entries(backlog_text, record, needs_owner)
-    entries = [e for e in entries if str(e["num"]) in listed]
-    for e in entries:
-        e["later"] = next((p for p in reversed(later) if str(e["num"]) in record["asks"][p]), None)
     rows = {r["num"]: r for r in BS.classify_rows(backlog_text)}
-    lines = BS.row_lines(backlog_text)
-    for n in applied + sorted(elsewhere):
-        if n not in rows:
-            raise ValueError(f"backlog #{n} was applied from this ask and is no longer in the file")
-        state, now, now_item = (BS.applied_state(lines[n], answers, n) if n in applied else
-                                ("elsewhere", BS._now(lines[n])[0], BS._now(lines[n])[1]))
-        entries.append({"num": n, "section": rows[n]["section"], "reasons": [], "applied": True, "state": state,
-                        "now": now, "now_item": now_item, "decided_by": elsewhere.get(n, ask_rel),
-                        "proposed": now, "needs_item": n in answers.items or n in answers.item_others,
-                        "proposed_item": None, "first_word": "", "later": None})
+    states, answers = BS.row_states(backlog_text, record, ask_rel, ask_text, BS.needs_item_fn(rows, needs_owner))
+    entries = []
+    for n, s in states.items():
+        if s["state"] in ANSWERABLE:
+            e = BS.entry_of(rows[n], needs_owner)
+        else:
+            e = {"num": n, "section": rows[n]["section"] if n in rows else "", "reasons": [], "first_word": "",
+                 "proposed": s["reads"][0] if s["reads"] else "", "needs_item": False, "proposed_item": None}
+        e["st"] = s
+        entries.append(e)
     return entries, rows, answers
 
 
-APPLIED = "applied"                                    # the group of rows this ask's answers already decided
+ANSWERABLE = ("ready", "waiting")                      # the states an answer here can still decide
+CLOSED = "closed"                                     # the group of every other state, drawn without controls
 
 
 def _grouped(entries: list[dict]) -> list[tuple[str, list[dict]]]:
-    order = list(BS.REASONS) + ["", APPLIED]
+    order = list(BS.REASONS) + ["", CLOSED]
     groups: dict[str, list[dict]] = {}
     for e in entries:
-        key = APPLIED if e.get("applied") else (e["reasons"][0] if e["reasons"] else "")
+        key = (CLOSED if e["st"]["state"] not in ANSWERABLE else (e["reasons"][0] if e["reasons"] else ""))
         groups.setdefault(key, []).append(e)
     return [(r, sorted(groups[r], key=lambda e: e["num"])) for r in order if r in groups]
 
@@ -155,74 +133,73 @@ def shown(answers, field: str, n: int) -> str:
     return value[n] if n in value else (BS.OTHER + other[n] if n in other else "")
 
 
-def changed_note(answers, field: str, n: int) -> str:
-    """PURE. `<li>` saying what a field CHANGED FROM, when a later line answered it differently (R2-CX-H1); ""."""
-    h = answers.changes.get((field, n))
-    if not h:
-        return ""
-    earlier = ", then ".join(f"<code>{_attr(v)}</code> (line {line})" for line, v in h[:-1])
-    what = "The status" if field == "status" else "The Item severity"
-    return (f'<li class="changed">{what} changed from {earlier} on a later line: it now reads '
-            f"<code>{_attr(h[-1][1])}</code> (line {h[-1][0]}).</li>")
-
-
-APPLIED_TEXT = {
-    "current": "Applied from this ask: the row reads <code>{now}</code>. Nothing more to do.",
-    "changed": "This ask applied an earlier answer, and the row still reads <code>{now}</code>; your latest answer, "
-               "<code>{latest}</code>, is written by the next <code>--apply</code>.",
-    "edited": "This ask applied its answer; the row now reads <code>{now}</code>, an edit made after the apply, so "
-              "your later answer <code>{latest}</code> is not written over it.",
-    "other": "This ask applied an answer; the row now reads <code>{now}</code>. Your latest answer is an Other, which "
-             "is never applied, so the row keeps <code>{now}</code>.",
-    "elsewhere": "Answered in the later ask <code>{by}</code>; the row now reads <code>{now}</code>.",
+# What a card in a state an answer here no longer decides says: only what is READ (the row's token, the ask that
+# decided it or lists it), never a cause.
+STATE_TEXT = {
+    "decided": "Decided by <code>{by}</code>: the row reads <code>{now}</code>. This ask no longer writes it; to "
+               "change it, edit <code>docs/backlog.md</code>.",
+    "decided-off-record": "Decided (the record names no ask): the row reads <code>{now}</code>. This ask no longer "
+                          "writes it; to change it, edit <code>docs/backlog.md</code>.",
+    "superseded": "Asked again in the later ask <code>{by}</code>: answer it there. The row reads <code>{now}</code>.",
+    "moved": "Its line changed since this ask was written, so no answer here is written. The row reads "
+             "<code>{now}</code>.",
+    "gone": "The row is no longer in <code>docs/backlog.md</code>, so no answer here is written.",
+    "unlisted": "This ask does not list it, so an answer line here is not written.",
 }
 
 
 def card_html(e: dict, row: dict, answers) -> str:
-    """PURE. One row's card: its text, the reasons, today's reading, and one (or two) decision elements."""
-    n = e["num"]
+    """PURE. One row's card. A `ready` or `waiting` row: its text, the reasons, today's reading, and one (or two)
+    decision elements. Any other state: what is READ (`STATE_TEXT`) and no decision element — an answer here no
+    longer decides it."""
+    n, s = e["num"], e["st"]
     # An answer that is none of the four (✎ Other…) is DRAWN, as `other: <words>`, on the card it was given on, so a
     # rebuild keeps it (R1-CX-M2 / R1-CL-m2, R2-CX-M1); the latest line wins (R2-CX-H1).
     value, item = shown(answers, "status", n), shown(answers, "item", n)
-    reads = "closed" if e["proposed"] == "done" else "open"
-    why = "".join(f"<li><b>{_attr(r)}</b> — {_attr(reason_text(r, e))}</li>" for r in e["reasons"]) or \
-        "<li>No reason applies now; it is still pending, so it still needs your answer.</li>"
-    if e.get("applied"):
-        # What the row reads NOW, from its current line — never the answer claimed as current (R2-CX-M3).
-        text = APPLIED_TEXT[e["state"]].format(now=_attr(e["now"]), latest=_attr(value), by=_attr(e["decided_by"]))
-        today = f'<p class="today">{text} Section: {_attr(e["section"])}.</p>'
-        why = "<li>Answered and applied.</li>"
-    else:
+    answerable = s["state"] in ANSWERABLE
+    if answerable:
+        reads = "closed" if e["proposed"] == "done" else "open"
+        why = "".join(f"<li><b>{_attr(r)}</b> — {_attr(reason_text(r, e))}</li>" for r in e["reasons"]) or \
+            "<li>No reason applies now; it is still pending, so it still needs your answer.</li>"
         today = (f'<p class="today">Reads <b>{reads}</b> today, so it would show as <code>{_attr(e["proposed"])}'
                  f'</code> if nothing changed. Section: {_attr(e["section"])}.</p>')
-    if e.get("later"):
-        why += (f"<li>Asked again in the later ask <code>{_attr(e['later'])}</code>: answer it there; an answer here "
-                "is no longer applied.</li>")
+    else:
+        # What the row reads NOW, from its current line — never an answer claimed as current (R2-CX-M3).
+        now = s["reads"][0] if s["reads"] else ""
+        key = "decided-off-record" if s["state"] == "decided" and not s["by"] else s["state"]
+        text = STATE_TEXT[key].format(by=_attr(s["by"] or ""), now=_attr(now))
+        if s["state"] == "decided" and s["value"] is not None and s["value"] != now:
+            text += (f" The latest answer line here says <code>{_attr(s['value'])}</code>, which is not written.")
+        today = f'<p class="today">{text}' + (f' Section: {_attr(e["section"])}.' if e["section"] else "") + "</p>"
+        why = ""
     if n in answers.others:
         why += ("<li>Your own answer is recorded; the row stays pending until it gets one of the four values."
                 "</li>")
     if n in answers.item_others:
         why += ("<li>Your own Item answer is recorded; the Item takes a severity only from one of the five on its "
                 "card.</li>")
-    why += changed_note(answers, "status", n) + changed_note(answers, "item", n)
     body = row.get("body") or ""
     parts = [
         f'<article class="row" id="row-{n}">',
         f'<h4>backlog #{n} — {page_markup.render_inline(row.get("title") or "")}</h4>',
         today,
-        f'<ul class="why">{why}</ul>',
-        f'<div class="cell"><span class="lab">Status cell</span>{page_markup.render_inline(row["status"])}</div>',
     ]
+    if why:
+        parts.append(f'<ul class="why">{why}</ul>')
+    if row.get("status") is not None:
+        parts.append(f'<div class="cell"><span class="lab">Status cell</span>'
+                     f'{page_markup.render_inline(row["status"])}</div>')
     if body:
         parts.append(f'<details><summary>Item text</summary><div class="cell">'
                      f'{page_markup.render_inline(body)}</div></details>')
-    parts.append(f'<p data-decision="{_attr(value)}" data-decision-label="backlog #{n}" '
-                 f'data-decision-options="{_attr("|".join(BS.STATUSES))}">Which value does backlog #{n} take?</p>')
-    if e["needs_item"]:
-        parts.append(f'<p data-decision="{_attr(item)}" data-decision-label="backlog #{n} {ITEM_LABEL}" '
-                     f'data-decision-options="{_attr("|".join(BS.ITEM_ANSWERS))}">Which severity does backlog #{n}\'s '
-                     f'Item take back? Its <code>(was …)</code> records '
-                     f'<code>{_attr(e["proposed_item"] or "none")}</code>.</p>')
+    if answerable:
+        parts.append(f'<p data-decision="{_attr(value)}" data-decision-label="backlog #{n}" '
+                     f'data-decision-options="{_attr("|".join(BS.STATUSES))}">Which value does backlog #{n} take?</p>')
+        if e["needs_item"]:
+            parts.append(f'<p data-decision="{_attr(item)}" data-decision-label="backlog #{n} {ITEM_LABEL}" '
+                         f'data-decision-options="{_attr("|".join(BS.ITEM_ANSWERS))}">Which severity does backlog '
+                         f'#{n}\'s Item take back? Its <code>(was …)</code> records '
+                         f'<code>{_attr(e["proposed_item"] or "none")}</code>.</p>')
     parts.append("</article>")
     return "\n".join(parts)
 
@@ -246,7 +223,6 @@ code{font:.86em ui-monospace,Menlo,monospace;background:var(--card);border:1px s
 pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:.7em .9em;font:.85rem ui-monospace,Menlo,monospace}
 .howto{font-size:.88rem;color:var(--fg3);background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:.6em .9em;margin:1em 0}
 .alarm{border:2px solid var(--hot);border-radius:8px;padding:.5em .9em;margin:1em 0;color:var(--fg)}
-li.changed{color:var(--warn)}
 .why-group{color:var(--fg2);border-left:3px solid var(--accent);padding:.2em .8em}
 article.row{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:.7em 1em;margin:1em 0}
 article.row .today{margin:.2em 0;color:var(--fg2)}
@@ -289,14 +265,15 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
     word_rows = "".join(f"<tr><td><code>{_attr(v)}</code></td><td>{_attr(', '.join(sorted(ws)))}</td></tr>"
                         for v, ws in sorted(words.items()))
     n_items = sum(1 for e in entries if e["needs_item"])
-    answered = sum(1 for e in entries if e.get("applied") or BS.complete(answers, e["num"], e["needs_item"]))
-    # A closed ask that left listed rows unanswered (R2-CX-M2) — those rows reach NEEDS YOU no more, so the page
-    # says so first, with the recovery: a follow-up ask. A row a later ask lists is recovered already.
-    left = [e["num"] for e in entries if answers.closed and not e.get("applied") and not e.get("later")
-            and not BS.complete(answers, e["num"], e["needs_item"])]
+    states = {e["num"]: e["st"] for e in entries}
+    answered = sum(1 for s in states.values()
+                   if s["state"] == "ready" or (s["state"] == "decided" and s["by"] == ask_rel))
+    # A closed ask that left listed rows not decided (R2-CX-M2) — those rows reach NEEDS YOU no more, so the page
+    # says so first, with the recovery: a follow-up ask. The same rows `apply` reports (`BS.closed_early`).
+    left = BS.closed_early(states, answers)
     alarm = []
     if left:
-        alarm.append(f'<p class="alarm">{_attr(BS.closed_early_line(ask_rel, sorted(left)))}</p>')
+        alarm.append(f'<p class="alarm">{_attr(BS.closed_early_line(ask_rel, left))}</p>')
     if answers.problems:
         # A line that cannot be read is never dropped in silence (R2 LOOSENING-CHECK): each is named here.
         alarm.append('<div class="alarm"><b>⚠ Lines not read</b> — each is ignored until a corrected line is '
@@ -313,9 +290,11 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         f"({n_items} also need an Item severity); {answered} already carry an answer. Answer any subset, in any "
         "visit: an unanswered row stays exactly as it is. Each answer is appended to the ask under "
         "<code>## Answers so far</code>, which keeps it open; a row needing an Item severity is applied once both "
-        "halves are in, and a ✎ Other… answer is recorded on its card but never applied. To change an answer, "
-        "append it again: the later line wins and the card says what it changed from. The ask closes only "
-        "when <code>## Answer</code> is appended, after the last row.</p>",
+        "halves are in, and a ✎ Other… answer is recorded on its card but never applied. To change an answer "
+        "before <code>--apply</code> has written its row, append it again: the later line wins. Once that apply "
+        "has merged, the row is decided and this ask no longer writes it: change it by editing "
+        "<code>docs/backlog.md</code>. The ask closes only when <code>## Answer</code> is appended, after the last "
+        "row.</p>",
         '<div class="howto">Served at <code>http://127.0.0.1:7391/latest</code> (the newest page) or by this '
         "page's own file name. If that does not load, run <code>python3 scripts/explainer-serve.py</code> from the "
         "project's top directory (safe to run twice; a reboot stops it). A <code>file://</code> copy reads fine "
@@ -337,12 +316,12 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         "is what the row reads as now; it is never applied for you.</p>",
     ]
     for reason, group in _grouped(entries):
-        title = ("Already applied from this ask" if reason == APPLIED else
+        title = ("Decided, or no longer answered here" if reason == CLOSED else
                  f"First reason: {reason}" if reason else "Pending, no reason now")
         out.append(f'<h2 id="reason-{_attr(reason or "none")}">{_attr(title)} ({len(group)})</h2>')
-        if reason and reason != APPLIED:
+        if reason and reason != CLOSED:
             out.append(f'<p class="why-group">{_attr(WHY[reason])}</p>')
-        out.extend(card_html(e, rows[e["num"]], answers) for e in group)
+        out.extend(card_html(e, rows.get(e["num"], {}), answers) for e in group)
     out.append("</main>")
     return "\n".join(out) + "\n"
 
@@ -374,6 +353,265 @@ def build(ask: str, root: pathlib.Path = ROOT) -> tuple[pathlib.Path, int]:
         frag_path.write_text(fragment(ask_rel, entries, rows, answers), encoding="utf-8")
         compose(frag_path, root / page_rel, root)
     return root / page_rel, len(entries)
+
+
+# ─────────────────────────────────────────────────────────────────────────────── property run (Phase 6)
+#
+# A seeded, bounded random walk over the answer protocol, ported from the Phase 6 review's harness (candidate C):
+# appended answer lines (good, half, Other, unreadable), an early close, `--apply` (always with the base: the PR's
+# `--apply --base`), a hand edit of a DECIDED row, a deleted row, a follow-up ask, and a merge (the base moves).
+# After every step the properties hold; a violation is one CLASS (its id plus its message with numbers masked).
+#   P1 apply, the page or a follow-up raises        P2 a second apply with nothing between changes anything
+#   P3 apply overwrites a hand edit (outside the pre-merge re-derive), or rewrites a decided row with no new line
+#   P4 one appended line (and an apply) does not put a pending row where the owner says
+#   P5 a report names a later answer that does not exist, calls a row "unanswered", or names an Other wrongly
+#   P6 the page does not say what a decided row READS      P8 an unlisted row's answer is not on the page
+#   P9 the gate raises, or is red after every ask is applied (and the documented recovery does not green it)
+P_ASK1 = "docs/asks/2026-01-02-backlog-status-facet.md"
+P_ASK2 = "docs/asks/2026-01-03-backlog-status-facet-followup.md"
+P_UNLISTED = 9
+P_ROWS = {                      # independent literals: three rows whose Item needs a severity, three that do not
+    1: "| 1 | ✅ **Pa** body pa | `x` | S | (tooling) | BUILT pa |",
+    2: "| 2 | ✅ (was 🟡, then 🔴) **Pb** body pb | `x` | S | (tooling) | ✅ CLOSED 2026-01-01 |",
+    3: "| 3 | ✅ **Pc** body pc | `x` | S | (tooling) | ✅ CLOSED 2026-01-02 |",
+    4: "| 4 | 🟡 **Pd** body pd | `x` | S | (tooling) | HALF DONE, pd |",
+    5: "| 5 | 🟠 **Pe** body pe | `x` | S | (tooling) | OPEN ✅ but pe |",
+    6: "| 6 | 🟢 **Pf** body pf | `x` | S | (tooling) | DONE, said pf |",
+}
+P_HEAD = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n")
+P_ASK_HEAD = "# ask\n\ndecision: backlog #471\n\n" + BS.PROGRESS + "\n"
+
+
+def _p_world():
+    text = P_HEAD + "\n".join(P_ROWS.values()) + "\n"
+    pins = {str(n): BS.row_pin(line) for n, line in P_ROWS.items()}
+    return text, {"build_commit": "x", "counts": {}, "pending": dict(pins), "asks": {P_ASK1: dict(pins)},
+                  "decided": {}}
+
+
+def _p_edit(text: str, n: int, value: str | None = None, glyph: str | None = None) -> str:
+    """A HAND edit of row `n` (not the module's writer): its Status cell's first token, or its Item's leading glyph."""
+    lines = text.split("\n")
+    i = BS._row_index(lines)[n]
+    parts = lines[i].split(" | ")
+    if value is not None:
+        cell = parts[-1].rsplit(" |", 1)[0]
+        first, _, rest = cell.partition(" ")
+        parts[-1] = (f"{value} {rest}" if first in BS.STATUSES else f"{value} {cell}") + " |"
+    if glyph is not None:
+        cell = parts[1]
+        lead = next((g for g in BS.SEVERITY_GLYPHS + ("✅",) if cell.startswith(g)), None)
+        rest = cell[len(lead):].lstrip() if lead else cell
+        parts[1] = rest if glyph == "none" else f"{glyph} {rest}"
+    lines[i] = " | ".join(parts)
+    return "\n".join(lines)
+
+
+def _p_answer(rng, n: int) -> str:
+    k = rng.random()
+    values, items = list(BS.STATUSES), list(BS.ITEM_ANSWERS)
+    if k < .40:
+        return f"- backlog #{n}: {rng.choice(values)}"
+    if k < .60:
+        return f"- backlog #{n}: {rng.choice(values)}; item {rng.choice(items)}"
+    if k < .75:
+        return f"- backlog #{n}: item {rng.choice(items)}"
+    if k < .85:
+        return f"- backlog #{n}: other words {rng.randint(0, 9)}"
+    if k < .93:
+        return f"- backlog #{n}: item other words {rng.randint(0, 9)}"
+    return f"- backlog #{n}: {rng.choice(['closed', 'done; item x', ''])}"
+
+
+def property_violations(seed: int, steps: int) -> list[tuple[str, str, list[str]]]:
+    """PURE. One seeded walk of `steps` steps: every `(property id, what, trace)` it violates."""
+    import collections
+    import copy
+    import random
+    rng = random.Random(seed)
+    text, rec = _p_world()
+    keep = sorted(P_ROWS)
+    no_owner = lambda row: False  # noqa: E731
+    asks = {P_ASK1: P_ASK_HEAD}
+    trace: list[str] = []
+    viol: list[tuple[str, str, list[str]]] = []
+    dirty: set[int] = set()
+    fresh: collections.Counter = collections.Counter()
+    base = [text, copy.deepcopy(rec)]
+    pre: set[int] = set()
+
+    def bad(pid, what):
+        viol.append((pid, what, list(trace)))
+
+    def lines_for(ask, n):
+        return [x for x in ask.split("\n") if x.startswith(f"- backlog #{n}:")]
+
+    def token(t, n):
+        line = BS.row_lines(t).get(n)
+        return None if line is None else BS._now(line)
+
+    def do_apply(t, r, p):
+        return BS.apply(t, r, p, asks[p], base[0], base[1])
+
+    def gate(t=None, r=None):
+        t, r = (text, rec) if t is None else (t, r)
+        try:
+            return [e for e in BS.pending_errors(t, r, base[0], base[1], read_ask=asks.get) if e != BS.FIRST_RECORD]
+        except Exception as e:                                                  # noqa: BLE001
+            bad("P9-the-gate-raises", f"{type(e).__name__}: {e}"[:110])
+            return [f"left `pending` (the gate raised: {e})"]
+
+    def check_gate():
+        t0, r0 = text, rec
+        try:
+            for p in asks:
+                t0, r0, _ = do_apply(t0, r0, p)
+        except Exception:                                                       # noqa: BLE001
+            return                                                              # P1 reports it
+        errs = [e for e in gate(t0, r0) if "left `pending`" in e]
+        if errs:
+            bad("P9-gate-red-after-apply", errs[0][:100])
+
+    def check_apply(p):
+        nonlocal text, rec
+        before = {n: BS.row_lines(text).get(n) for n in keep}
+        try:
+            new, r2, rep = do_apply(text, rec, p)
+        except Exception as e:                                                  # noqa: BLE001
+            bad("P1-apply-raises", f"{type(e).__name__}: {e}"[:160])
+            return
+        after = {n: BS.row_lines(new).get(n) for n in keep}
+        for n in keep:
+            if before[n] != after[n]:
+                if n in dirty and str(n) in base[1]["pending"]:
+                    pass                                    # the pre-merge re-derive (`--apply --base`) owns it
+                elif n in dirty:
+                    bad("P3-overwrote-a-hand-edit", f"#{n}: {BS._now(before[n])} -> {BS._now(after[n])}")
+                elif str(n) not in rec["pending"] and sum(v for (_q, m), v in fresh.items() if m == n) == 0:
+                    bad("P3b-rewrote-with-no-new-answer-line", f"#{n}")
+                fresh.update({(q, m): -v for (q, m), v in fresh.items() if m == n})
+                dirty.discard(n)
+        try:
+            new2, r3, _rep2 = BS.apply(new, r2, p, asks[p], base[0], base[1])
+            if new2 != new or r3 != r2:
+                bad("P2-not-idempotent", "a second apply with nothing in between changed the backlog or the record")
+        except Exception as e:                                                  # noqa: BLE001
+            bad("P1-apply-raises", f"second apply {type(e).__name__}: {e}"[:160])
+        for line in rep:
+            m = re.match(r"backlog #(\d+): (.*)", line)
+            if m and "later answer" in m.group(2) and len(lines_for(asks[p], int(m.group(1)))) < 2:
+                bad("P5-names-a-later-answer-that-does-not-exist", m.group(2)[:90])
+            if m and "an Other" in m.group(2):
+                bad("P5-names-an-Other-as-the-answer", m.group(2)[:90])
+            if "unanswered" in line:
+                bad("P5-calls-a-row-unanswered", line[:90])
+        text, rec = new, r2
+
+    def check_page(p):
+        try:
+            entries, rows, answers = gather(text, rec, p, asks[p], no_owner)
+            frag = fragment(p, entries, rows, answers)
+        except Exception as e:                                                  # noqa: BLE001
+            bad("P1-page-raises", f"{type(e).__name__}: {e}"[:160])
+            return
+        if lines_for(asks[p], P_UNLISTED) and not re.search(rf"backlog #{P_UNLISTED}\b", frag):
+            bad("P8-unlisted-answer-not-on-the-page", f"#{P_UNLISTED}")
+        for n in keep:
+            if str(n) in rec["decided"] and token(text, n) is not None and str(n) in rec["asks"][p]:
+                if f"reads <code>{token(text, n)[0]}</code>" not in frag:
+                    bad("P6-page-does-not-show-what-a-decided-row-reads", f"#{n}")
+
+    def recoverable():
+        for n in keep:
+            if token(text, n) is None or str(n) not in rec["pending"]:
+                continue
+            p = next((q for q in reversed(list(rec["asks"])) if str(n) in rec["asks"][q]), None)
+            want = [v for v in BS.STATUSES if v != token(text, n)[0]][0]
+            try:
+                new, _r, _rep = BS.apply(text, rec, p, asks[p] + f"\n- backlog #{n}: {want}; item 🟡\n", base[0],
+                                         base[1])
+            except Exception as e:                                              # noqa: BLE001
+                bad("P1-apply-raises", f"probe {type(e).__name__}: {e}"[:160])
+                continue
+            got = token(new, n)
+            if got is None or got[0] != want:
+                bad("P4-no-single-append-recovers-a-pending-row", f"#{n}")
+
+    for _ in range(steps):
+        k = rng.random()
+        paths = list(asks)
+        p = rng.choice(paths)
+        if k < .42:
+            n = rng.choice(keep + ([P_UNLISTED] if rng.random() < .15 else []))
+            line = _p_answer(rng, n)
+            asks[p] += line + "\n"
+            fresh[(p, n)] += 1
+            trace.append(f"append[{paths.index(p) + 1}] {line}")
+        elif k < .47 and "\n## Answer\n" not in asks[p]:
+            asks[p] += "\n## Answer\n"
+            trace.append(f"close[{paths.index(p) + 1}]")
+        elif k < .75:
+            trace.append(f"apply[{paths.index(p) + 1}]")
+            check_apply(p)
+        elif k < .87:
+            dec = [n for n in keep if str(n) in rec["decided"] and token(text, n) is not None]
+            if not dec:
+                continue
+            n = rng.choice(dec)
+            if rng.random() < .7:
+                v = rng.choice([v for v in BS.STATUSES if v != token(text, n)[0]])
+                text = _p_edit(text, n, value=v)
+                trace.append(f"hand-edit #{n} status -> {v}")
+            else:
+                g = rng.choice([g for g in BS.ITEM_ANSWERS if g != token(text, n)[1]])
+                text = _p_edit(text, n, glyph=g)
+                trace.append(f"hand-edit #{n} item -> {g}")
+            dirty.add(n)
+            pre.add(n)
+        elif k < .92:
+            live = [n for n in keep if token(text, n) is not None]
+            if not live:
+                continue
+            n = rng.choice(live)
+            text = BS.delete_row(text, n) if hasattr(BS, "delete_row") else "\n".join(
+                x for x in text.split("\n") if x != BS.row_lines(text)[n])
+            trace.append(f"delete #{n}")
+        elif P_ASK2 not in asks and "\n## Answer\n" in asks[P_ASK1]:
+            pend = {k_: v for k_, v in rec["pending"].items() if int(k_) in BS.row_lines(text)}
+            if not pend or pend != rec["pending"]:
+                continue
+            try:
+                rec = BS.register_ask(rec, P_ASK2, pend)
+            except Exception as e:                                              # noqa: BLE001
+                bad("P1-followup-raises", str(e)[:120])
+                continue
+            asks[P_ASK2] = P_ASK_HEAD
+            trace.append("followup")
+        else:
+            continue
+        for q in asks:
+            check_page(q)
+        if trace and trace[-1].startswith("apply"):
+            recoverable()
+            if not (pre & {int(k_) for k_ in set(base[1]["pending"]) - set(rec["pending"])}):
+                check_gate()
+        if rng.random() < .12 and trace and trace[-1].startswith("apply") and not gate():
+            base[0], base[1] = text, copy.deepcopy(rec)
+            pre.clear()
+            trace.append("merge")
+    return viol
+
+
+def property_classes(seed0: int, n: int, steps: int) -> dict:
+    """PURE. `{class: (seed, what, shortest trace)}` over seeds `seed0 .. seed0 + n - 1`; a class is the property id
+    plus its message with row numbers and Other words masked."""
+    found: dict = {}
+    for s in range(seed0, seed0 + n):
+        for pid, what, tr in property_violations(s, steps):
+            sig = pid + " | " + re.sub(r"#\d+", "#N", re.sub(r"words \d", "words", what))[:110]
+            if sig not in found or len(tr) < len(found[sig][2]):
+                found[sig] = (s, what, tr)
+    return found
 
 
 # ─────────────────────────────────────────────────────────────────────────────── self-test
@@ -429,6 +667,9 @@ def _self_test_body() -> int:
 
     def run(rec=record, text=backlog, ask_text="# q\n", ask=ASK):
         return gather(text, rec, ask, ask_text, no_owner)
+
+    def card_of(frag, n):
+        return frag[frag.index(f'<article class="row" id="row-{n}">'):].split("</article>")[0]
 
     case("every reason the rule can report has an owner sentence",
          lambda: sorted(WHY) == sorted(["unmapped", "contradicted-by-tick", "done-word-reads-open",
@@ -490,22 +731,22 @@ def _self_test_body() -> int:
          [("", "word map"), ("", "backlog #1"), ("done", "backlog #2"), ("", "backlog #4"), ("done", "backlog #3"),
           ("🟡", "backlog #3 item"), ("", "backlog #7"), ("", "backlog #7 item"), ("", "backlog #6")])
 
-    # R1-CX-M1 / R1-CL-M1: a row THIS ask's answer applied is drawn answered on the rebuild; any other departure from
-    # `pending` is still refused (`_left`, below).
+    # Phase 6: a row THIS ask's apply decided is drawn decided, reading its CURRENT line, with no control; so is a row
+    # another ask decided. Neither raises (R1-CX-M1 / R1-CL-M1 superseded by the jurisdiction rule).
     def _applied():
         text1 = f"# q\n\n{BS.PROGRESS}\n- backlog #2: done\n"
         t2, rec2, _rep = BS.apply(backlog, json.loads(json.dumps(record)), ASK, text1)
         entries, rows, answers = gather(t2, rec2, ASK, text1, no_owner)
         frag = fragment(ASK, entries, rows, answers)
-        two = frag[frag.index('<article class="row" id="row-2">'):].split("</article>")[0]
+        two = card_of(frag, 2)
         stolen = {**rec2, "decided": {**rec2["decided"], "2": "docs/asks/2026-01-09-other.md"}}
+        other = card_of(fragment(ASK, *gather(t2, stolen, ASK, text1, no_owner)), 2)
         return (sorted(e["num"] for e in entries), [r for r, _g in _grouped(entries)][-1],
-                "Applied from this ask" in two, re.findall(r'data-decision="([^"]*)" data-decision-label="backlog #2"',
-                                                           two),
-                str(_try(lambda: gather(t2, stolen, ASK, text1, no_owner))))
-    case("a row this ask's own answer applied is drawn answered on the rebuild; another ask's is refused", _applied,
-         ([1, 2, 3, 4, 6, 7], APPLIED, True, ["done"],
-          "backlog #2 has left the pending set or its pin moved since this ask was written"))
+                f"Decided by <code>{ASK}</code>: the row reads <code>done</code>" in two, "data-decision" in two,
+                "Decided by <code>docs/asks/2026-01-09-other.md</code>: the row reads <code>done</code>" in other,
+                "1 already carry an answer" in frag)
+    case("a row this ask's apply decided is drawn decided with no control; another ask's too, never refused",
+         _applied, ([1, 2, 3, 4, 6, 7], CLOSED, True, False, True, True))
 
     # R1-CX-M2 / R1-CL-m2: the word-map answer and a ✎ Other… answer reach the page from the ask.
     def _other_and_word_map():
@@ -517,16 +758,25 @@ def _self_test_body() -> int:
     case("the word-map answer and an Other answer are drawn from the ask", _other_and_word_map,
          ([("change the word map first", "word map"), ("other: ask me later", "backlog #1")], True))
 
-    def _edited():
-        return run(text=backlog.replace("HALF DONE, rest open", "HALF DONE, rest still open"))
-    case("a listed row whose line moved since the ask is refused", lambda: str(_try(_edited)).startswith(
-        "backlog #1 is pending and its line is missing or differs"))
-
-    def _left():
+    # Phase 6 (gather is TOTAL): a moved line, a row that left `pending` with no ask on record, a deleted row and an
+    # answer line naming a row the ask does not list are each DRAWN in their state, without a control — never raised.
+    def _total():
         rec = {**record, "pending": {k: v for k, v in pins.items() if k != "2"}}
-        return run(rec=rec)
-    case("a listed row that has left the pending set is refused",
-         lambda: str(_try(_left)), "backlog #2 has left the pending set or its pin moved since this ask was written")
+        text = (backlog.replace("HALF DONE, rest open", "HALF DONE, rest still open")
+                .replace(lines[4] + "\n", ""))
+        ask_text = f"# q\n\n{BS.PROGRESS}\n- backlog #5: done\n- backlog #9: open\n- backlog #2: open\n"
+        entries, rows, answers = gather(text, rec, ASK, ask_text, no_owner)
+        frag = fragment(ASK, entries, rows, answers)
+        return ({e["num"]: e["st"]["state"] for e in entries},
+                "Its line changed since this ask was written" in card_of(frag, 1),
+                "Decided (the record names no ask): the row reads <code>OPEN</code>" in card_of(frag, 2),
+                "The row is no longer in <code>docs/backlog.md</code>" in card_of(frag, 4),
+                "This ask does not list it" in card_of(frag, 5) and "This ask does not list it" in card_of(frag, 9),
+                [l for l in _decisions(frag) if l != "word map"])
+    case("every row state is drawn, never refused: moved, decided off the record, gone, unlisted", _total,
+         ({1: "moved", 2: "decided", 3: "waiting", 4: "gone", 5: "unlisted", 6: "waiting", 7: "waiting",
+           9: "unlisted"}, True, True, True, True, ["backlog #3", "backlog #3 item", "backlog #7", "backlog #7 item",
+                                                    "backlog #6"]))
     case("an ask the record does not hold is refused",
          lambda: str(_try(lambda: run(ask="docs/asks/2026-01-03-other.md"))),
          "`docs/asks/2026-01-03-other.md` is not a registered ask in the migration record")
@@ -537,16 +787,12 @@ def _self_test_body() -> int:
         entries, _r, _a = gather(backlog, rec, "docs/asks/2026-01-01-old.md", "# q\n", no_owner)
         return [e["num"] for e in entries]
     case("an older ask shows only the rows it listed", _only_listed, [1])
-    def card_of(frag, n):
-        return frag[frag.index(f'<article class="row" id="row-{n}">'):].split("</article>")[0]
-
-    # R2-CX-H1: a later line wins; the card draws the latest and says what it changed from.
+    # R2-CX-H1: a later line wins on the card (before the apply); a card no longer says what it changed from.
     def _later():
         text = f"# q\n\n{BS.PROGRESS}\n- backlog #1: done\n- backlog #1: open\n"
         one = card_of(fragment(ASK, *run(ask_text=text)), 1)
-        return (re.findall(r'data-decision="([^"]*)" data-decision-label="backlog #1"', one),
-                "changed from <code>done</code> (line 4) on a later line" in one)
-    case("a later answer line wins on the card, which says what it changed from", _later, (["open"], True))
+        return (re.findall(r'data-decision="([^"]*)" data-decision-label="backlog #1"', one), "changed from" in one)
+    case("a later answer line wins on the card", _later, (["open"], False))
 
     # R2-CX-M1: the Item card's Other is recorded and redrawn on the Item card, apart from the status.
     def _item_other():
@@ -557,20 +803,18 @@ def _self_test_body() -> int:
     case("an Item Other is drawn on the Item card, and the status on its own", _item_other,
          (["done", "other: ask the filer"], True))
 
-    # R2-CX-M3: an applied row's card reads the row's CURRENT line; it never claims the answer is current.
+    # R2-CX-M3: a decided row's card reads the row's CURRENT line; a later answer line is named as NOT written.
     def _applied_states():
         text1 = f"# q\n\n{BS.PROGRESS}\n- backlog #2: done\n"
         t2, rec2, _rep = BS.apply(backlog, json.loads(json.dumps(record)), ASK, text1)
-        text2 = text1 + "- backlog #2: parked\n"
         edited = t2.replace("| done ", "| open ", 1)
         out = []
-        for t in (t2, edited):
-            two = card_of(fragment(ASK, *gather(t, rec2, ASK, text2, no_owner)), 2)
-            out.append(("written by the next" in two, "edit made after the apply" in two,
-                        re.findall(r"row (?:now |still )?reads <code>(\w+)</code>", two)))
+        for t, ask_text in ((t2, text1 + "- backlog #2: parked\n"), (edited, text1), (t2, text1)):
+            two = card_of(fragment(ASK, *gather(t, rec2, ASK, ask_text, no_owner)), 2)
+            out.append((re.findall(r"which is not written", two), re.findall(r"row reads <code>(\w+)</code>", two)))
         return out
-    case("an applied row's card says what the row reads now: a later answer pending, or an edit made after",
-         _applied_states, [(True, False, ["done"]), (False, True, ["open"])])
+    case("a decided row's card says what the row reads now, and names a later answer line as not written",
+         _applied_states, [(["which is not written"], ["done"]), (["which is not written"], ["open"]), ([], ["done"])])
 
     # R2-CX-M2: a closed ask with rows unanswered says so first, with the recovery command.
     def _closed():
@@ -597,10 +841,16 @@ def _self_test_body() -> int:
                "asks": {ASK: dict(pins), B: {"1": pins["1"], "4": pins["4"]}}, "decided": {"1": B}}
         frag = fragment(ASK, *gather(backlog, rec, ASK, answered_text, no_owner))
         alarm = re.findall(r'<p class="alarm">(.*?)</p>', frag)
-        return ("Answered in the later ask" in card_of(frag, 1), "Asked again in the later ask" in card_of(frag, 4),
+        return (f"Decided by <code>{B}</code>" in card_of(frag, 1),
+                f"Asked again in the later ask <code>{B}</code>" in card_of(frag, 4),
                 "backlog #6, backlog #7" in alarm[0] and "backlog #4" not in alarm[0])
-    case("a row a follow-up ask took over is drawn as answered or asked there, never as left", _superseded,
+    case("a row a follow-up ask took over is drawn as decided or asked there, never as left", _superseded,
          (True, True, True))
+
+    # Phase 6 property run, bounded: 60 seeded walks of 22 steps (seeds 0-59) violate no property (P1-P9 above).
+    # The wide runs (seeds 1000-1599 / 22 steps, 2000-2599 / 30) call `property_classes` from outside the suite.
+    case("a bounded seeded property run over the answer protocol finds no violated class",
+         lambda: sorted(property_classes(0, 60, 22)), [])
 
     case("the page path follows the ask's date and slug",
          lambda: page_paths("docs/asks/2026-12-17-backlog-status-facet.md"),
