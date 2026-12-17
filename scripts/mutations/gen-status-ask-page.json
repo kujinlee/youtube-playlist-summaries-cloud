@@ -15,8 +15,8 @@
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
       [
-        "        if record[\"pending\"].get(k) != pin:",
-        "        if False:"
+        "        if record[\"pending\"].get(k) == pin:\n            continue",
+        "        if True:\n            continue"
       ]
     ],
     "expect": "a listed row that has left the pending set is refused"
@@ -48,7 +48,7 @@
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
       [
-        "    value = answers.values.get(n, \"\")",
+        "    value = answers.values.get(n) or (f\"other: {other}\" if other else \"\")",
         "    value = \"\""
       ]
     ],
@@ -86,5 +86,126 @@
       ]
     ],
     "expect": "the fixture composes into a page"
+  },
+  {
+    "name": "R1-CL-M3: a pending row with no reason now is dropped from the page",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    order = list(BS.REASONS) + [\"\", APPLIED]",
+        "    order = list(BS.REASONS) + [APPLIED]"
+      ]
+    ],
+    "expect": "cards are grouped by first reason, in the rule's order"
+  },
+  {
+    "name": "R1-CL-M3: the Item card offers the status values",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "data-decision-options=\"{_attr(\"|\".join(BS.ITEM_ANSWERS))}\"",
+        "data-decision-options=\"{_attr(\"|\".join(BS.STATUSES))}\""
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: the status cell is not drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "        f'<div class=\"cell\"><span class=\"lab\">Status cell</span>{page_markup.render_inline(row[\"status\"])}</div>',",
+        "        \"\","
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: the Item text is not drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if body:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: every row reads open today",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "reads = \"closed\" if e[\"proposed\"] == \"done\" else \"open\"",
+        "reads = \"open\""
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: the header's answered count is zero",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "answered = sum(1 for e in entries if e[\"num\"] in answers.values)",
+        "answered = 0"
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: the Item card names no recorded severity",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "{_attr(e[\"proposed_item\"] or \"none\")}",
+        "none"
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "S2a fold: a row another ask decided is drawn as applied from this one",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "record[\"decided\"].get(k) == ask_rel and int(k)",
+        "int(k)"
+      ]
+    ],
+    "expect": "a row this ask's own answer applied is drawn answered on the rebuild; another ask's is refused"
+  },
+  {
+    "name": "S2a fold: an applied row is grouped with the pending rows",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "        key = APPLIED if e.get(\"applied\") else",
+        "        key = \"\" if e.get(\"applied\") else"
+      ]
+    ],
+    "expect": "a row this ask's own answer applied is drawn answered on the rebuild; another ask's is refused"
+  },
+  {
+    "name": "S2a fold: the word-map answer is not drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "data-decision=\"{_attr(answers.word_map or \"\")}\"",
+        "data-decision=\"\""
+      ]
+    ],
+    "expect": "the word-map answer and an Other answer are drawn from the ask"
+  },
+  {
+    "name": "S2a fold: an Other answer is not drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    other = answers.others.get(n, \"\")",
+        "    other = \"\""
+      ]
+    ],
+    "expect": "the word-map answer and an Other answer are drawn from the ask"
   }
 ]

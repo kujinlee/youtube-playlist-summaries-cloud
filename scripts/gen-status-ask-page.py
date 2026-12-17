@@ -5,16 +5,18 @@ WHAT IT BUILDS. One card per row the ask lists, grouped by the row's FIRST reaso
 the one-time rule could not settle it, what it reads as today, and the four values as buttons (the composer's
 decision card, `brief-compose.py` §3a of `.agents/skills/shared/explainer-delivery.md`). A row whose Item needs a
 severity gets a second card for it. The owner answers any subset per visit: a click lands in `questions.md` as
-`Q: ANSWER: <value>` under the section `backlog #N` (or `backlog #N item`); the coordinator copies it into the ask's
-`## Answer` lines as `- backlog #N: <value>[; item <glyph>]` and re-runs this script, which draws every answered card
-green. `backlog_status.py --apply --ask` stays the only writer of `docs/backlog.md`.
+`Q: ANSWER: <value>` under the section `backlog #N` (or `backlog #N item`, or `word map`); the coordinator APPENDS it
+to the ask under `## Answers so far` (which leaves the ask open) as `- backlog #N: <value>`, `- backlog #N: item
+<glyph>`, `- backlog #N: other <words>` (a ✎ Other… answer) or `- word map: <choice>`, and re-runs this script, which
+draws every answered card green. A row an earlier `--apply` of THIS ask decided is drawn answered, in its own group.
+`backlog_status.py --apply --ask` stays the only writer of `docs/backlog.md`.
 
 WHAT IT READS, AND NOTHING ELSE. The ask (`--ask PATH`, a key of the migration record's `asks`), the record
 (`scripts/backlog-status-migration.json`) and the working `docs/backlog.md`, all through `backlog_status`: the rows
 are the record's `asks[PATH]` keys, each row's reasons and proposal come from `backlog_status.ask_entries` (the same
 function `--ask --write` used), and the answers from `backlog_status.read_answers`. It REFUSES (exit 2, nothing
-written) an ask the record does not hold, a listed row that has left `pending` or whose line no longer matches the
-pin the ask recorded, and an ask whose answers do not read.
+written) an ask the record does not hold, a listed row that has left `pending` other than by this ask's own applied
+answer, or whose line no longer matches the pin the ask recorded, and an ask whose answers do not read.
 
 OUTPUT. The fragment `docs/explainers/<ask date>-walkthrough-<ask slug>.fragment.html`, composed into the page beside
 it by `brief-compose.py` (type `walkthrough`, walking the ask). Re-running over an unchanged ask rewrites the same
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import os
 import pathlib
 import re
@@ -89,21 +92,38 @@ def gather(backlog_text: str, record: dict, ask_rel: str, ask_text: str, needs_o
     if ask_rel not in record["asks"]:
         raise ValueError(f"`{ask_rel}` is not a registered ask in the migration record")
     listed = record["asks"][ask_rel]
+    answers = BS.read_answers(ask_text)
+    applied: list[int] = []
     for k, pin in listed.items():
-        if record["pending"].get(k) != pin:
-            raise ValueError(f"backlog #{k} has left the pending set or its pin moved since this ask was written")
+        if record["pending"].get(k) == pin:
+            continue
+        # A row THIS ask's own answer moved to `decided` is drawn answered (R1-CX-M1 / R1-CL-M1): an owner answers
+        # over several visits and the page is rebuilt between them. Any other departure is still refused.
+        if k not in record["pending"] and record["decided"].get(k) == ask_rel and int(k) in answers.values:
+            applied.append(int(k))
+            continue
+        raise ValueError(f"backlog #{k} has left the pending set or its pin moved since this ask was written")
     entries, _pins = BS.ask_entries(backlog_text, record, needs_owner)
     entries = [e for e in entries if str(e["num"]) in listed]
     rows = {r["num"]: r for r in BS.classify_rows(backlog_text)}
-    answers = BS.read_answers(ask_text)
+    for n in applied:
+        if n not in rows:
+            raise ValueError(f"backlog #{n} was applied from this ask and is no longer in the file")
+        entries.append({"num": n, "section": rows[n]["section"], "reasons": [], "applied": True,
+                        "proposed": answers.values[n], "needs_item": n in answers.items,
+                        "proposed_item": None, "first_word": ""})
     return entries, rows, answers
 
 
+APPLIED = "applied"                                    # the group of rows this ask's answers already decided
+
+
 def _grouped(entries: list[dict]) -> list[tuple[str, list[dict]]]:
-    order = list(BS.REASONS) + [""]
+    order = list(BS.REASONS) + ["", APPLIED]
     groups: dict[str, list[dict]] = {}
     for e in entries:
-        groups.setdefault(e["reasons"][0] if e["reasons"] else "", []).append(e)
+        key = APPLIED if e.get("applied") else (e["reasons"][0] if e["reasons"] else "")
+        groups.setdefault(key, []).append(e)
     return [(r, sorted(groups[r], key=lambda e: e["num"])) for r in order if r in groups]
 
 
@@ -114,17 +134,29 @@ def _attr(s: str) -> str:
 def card_html(e: dict, row: dict, answers) -> str:
     """PURE. One row's card: its text, the reasons, today's reading, and one (or two) decision elements."""
     n = e["num"]
-    value = answers.values.get(n, "")
+    other = answers.others.get(n, "")
+    # An answer that is none of the four (✎ Other…) is DRAWN, as `other: <words>`, so a rebuild keeps it (R1-CX-M2 /
+    # R1-CL-m2); a value, when there is one, wins.
+    value = answers.values.get(n) or (f"other: {other}" if other else "")
     item = answers.items.get(n, "")
     reads = "closed" if e["proposed"] == "done" else "open"
     why = "".join(f"<li><b>{_attr(r)}</b> — {_attr(reason_text(r, e))}</li>" for r in e["reasons"]) or \
         "<li>No reason applies now; it is still pending, so it still needs your answer.</li>"
+    if e.get("applied"):
+        today = (f'<p class="today">Applied from this ask: the row now reads <code>{_attr(e["proposed"])}</code>. '
+                 f'Nothing more to do. Section: {_attr(e["section"])}.</p>')
+        why = "<li>Answered and applied.</li>"
+    else:
+        today = (f'<p class="today">Reads <b>{reads}</b> today, so it would show as <code>{_attr(e["proposed"])}'
+                 f'</code> if nothing changed. Section: {_attr(e["section"])}.</p>')
+    if other and n not in answers.values:
+        why += ("<li>Your own answer is recorded; the row stays pending until it gets one of the four values."
+                "</li>")
     body = row.get("body") or ""
     parts = [
         f'<article class="row" id="row-{n}">',
         f'<h4>backlog #{n} — {page_markup.render_inline(row.get("title") or "")}</h4>',
-        f'<p class="today">Reads <b>{reads}</b> today, so it would show as <code>{_attr(e["proposed"])}</code> '
-        f'if nothing changed. Section: {_attr(e["section"])}.</p>',
+        today,
         f'<ul class="why">{why}</ul>',
         f'<div class="cell"><span class="lab">Status cell</span>{page_markup.render_inline(row["status"])}</div>',
     ]
@@ -186,7 +218,7 @@ DIAGRAM = """<figure><svg viewBox="0 0 900 120" role="img" aria-label="How an an
 <text x="330" y="55" text-anchor="middle">questions.md gets</text><text x="330" y="75" text-anchor="middle">ANSWER: &lt;value&gt;</text>
 <rect class="box" x="465" y="25" width="200" height="70" rx="8"/>
 <text x="565" y="50" text-anchor="middle">the coordinator writes</text><text x="565" y="68" text-anchor="middle">- backlog #N: &lt;value&gt;</text>
-<text x="565" y="86" text-anchor="middle">under the ask's ## Answer</text>
+<text x="565" y="86" text-anchor="middle">under ## Answers so far</text>
 <rect class="box" x="705" y="25" width="190" height="70" rx="8"/>
 <text x="800" y="55" text-anchor="middle">--apply --ask writes</text><text x="800" y="75" text-anchor="middle">that row, one PR</text>
 <path class="ar" d="M195,60 L233,60"/><path class="ar" d="M425,60 L463,60"/><path class="ar" d="M665,60 L703,60"/>
@@ -212,7 +244,10 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         "<h1>Backlog status: the rows waiting on your answer</h1>",
         f'<p>Built from <code>{_attr(ask_rel)}</code> and the migration record. {len(entries)} rows are listed '
         f"({n_items} also need an Item severity); {answered} already carry an answer. Answer any subset, in any "
-        "visit: an unanswered row stays exactly as it is.</p>",
+        "visit: an unanswered row stays exactly as it is. Each answer is appended to the ask under "
+        "<code>## Answers so far</code>, which keeps it open; a row needing an Item severity is applied once both "
+        "halves are in, and a ✎ Other… answer is recorded on its card but never applied. The ask closes only "
+        "when <code>## Answer</code> is appended, after the last row.</p>",
         '<div class="howto">Served at <code>http://127.0.0.1:7391/latest</code> (the newest page) or by this '
         "page's own file name. If that does not load, run <code>python3 scripts/explainer-serve.py</code> from the "
         "project's top directory (safe to run twice; a reboot stops it). A <code>file://</code> copy reads fine "
@@ -225,18 +260,19 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         "<p><b>2. The Item severity that replaced a tick.</b> A row whose Item cell leads with ✅ loses the tick "
         "and takes back a severity: the one its <code>(was …)</code> records when there is exactly one, else the "
         "one you name on the row's second card.</p>",
-        '<p data-decision data-decision-label="word map" data-decision-options="answer the listed rows|change the '
-        'word map first" data-decision-rec="answer the listed rows">Answer the listed rows as they stand, or change '
-        "the word map first?</p>",
+        f'<p data-decision="{_attr(answers.word_map or "")}" data-decision-label="word map" '
+        'data-decision-options="answer the listed rows|change the word map first" data-decision-rec="answer the '
+        'listed rows">Answer the listed rows as they stand, or change the word map first?</p>',
         "<h2>How an answer travels</h2>",
         DIAGRAM,
         "<p>No row becomes <code>needs-you</code> unless you answer it so. What a card shows as today's reading "
         "is what the row reads as now; it is never applied for you.</p>",
     ]
     for reason, group in _grouped(entries):
-        title = f"First reason: {reason}" if reason else "Pending, no reason now"
+        title = ("Already applied from this ask" if reason == APPLIED else
+                 f"First reason: {reason}" if reason else "Pending, no reason now")
         out.append(f'<h2 id="reason-{_attr(reason or "none")}">{_attr(title)} ({len(group)})</h2>')
-        if reason:
+        if reason and reason != APPLIED:
             out.append(f'<p class="why-group">{_attr(WHY[reason])}</p>')
         out.extend(card_html(e, rows[e["num"]], answers) for e in group)
     out.append("</main>")
@@ -303,7 +339,8 @@ def _self_test_body() -> int:
             print(f"  [FAIL] {name}: got {v!r}, want {want!r}")
 
     # A fixture backlog: rows 1-4 pending (an unmapped one, a contradicted one, an item one, a done-word-reads-open
-    # one), row 5 clean and NOT listed. Independent literals throughout (the code's own sets are not looped).
+    # one), row 5 clean and NOT listed, row 6 pending with NO reason now (R1-CL-M3: such a row must not drop), row 7
+    # an item row whose `(was …)` records a severity. Independent literals throughout (the code's own sets are not looped).
     head = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
             "|---|---|---|---|---|---|\n")
     lines = {
@@ -312,9 +349,11 @@ def _self_test_body() -> int:
         3: "| 3 | ✅ **Gamma** body three | `x` | S | (tooling) | ✅ CLOSED 2026-01-01 |",
         4: "| 4 | 🟢 **Delta** body four | `x` | S | (tooling) | DONE, said the filer |",
         5: "| 5 | 🟢 **Clean** body five | `x` | S | (tooling) | OPEN, plain |",
+        6: "| 6 | 🟢 **Zeta** body six | `x` | S | (tooling) | OPEN, plain too |",
+        7: "| 7 | ✅ (was 🟡, then 🟠) **Eta** body seven | `x` | S | (tooling) | ✅ CLOSED 2026-01-02 |",
     }
     backlog = head + "\n".join(lines.values()) + "\n"
-    pins = {str(n): BS.row_pin(lines[n]) for n in (1, 2, 3, 4)}
+    pins = {str(n): BS.row_pin(lines[n]) for n in (1, 2, 3, 4, 6, 7)}
     ASK = "docs/asks/2026-01-02-backlog-status-facet.md"
     record = {"build_commit": "x", "counts": {}, "pending": dict(pins), "asks": {ASK: dict(pins)}, "decided": {}}
     no_owner = lambda row: False  # noqa: E731
@@ -352,22 +391,63 @@ def _self_test_body() -> int:
         return (sorted(e["num"] for e in entries),
                 [l for l in _decisions(frag) if l != "word map"])
     case("one card per listed row, and an Item card only where the Item needs a severity", _cards,
-         ([1, 2, 3, 4], ["backlog #1", "backlog #2", "backlog #4", "backlog #3", "backlog #3 item"]))
+         ([1, 2, 3, 4, 6, 7], ["backlog #1", "backlog #2", "backlog #4", "backlog #3", "backlog #3 item",
+                                "backlog #7", "backlog #7 item", "backlog #6"]))
 
     def _grouping():
         entries, rows, answers = run()
         return [(r, [e["num"] for e in g]) for r, g in _grouped(entries)]
     case("cards are grouped by first reason, in the rule's order", _grouping,
          [("unmapped", [1]), ("contradicted-by-tick", [2]), ("done-word-reads-open", [4]),
-          ("item-tick-without-severity", [3])])
+          ("item-tick-without-severity", [3, 7]), ("", [6])])
+
+    # R1-CL-M3: what a card SHOWS — the row's status cell, its Item text, what it reads as today, the Item card's own
+    # options and the severity its `(was …)` records — and the header's answered count. Independent literals.
+    def _card_contents():
+        entries, rows, answers = run(ask_text=answered_text)
+        frag = fragment(ASK, entries, rows, answers)
+        card = lambda n: frag[frag.index(f'<article class="row" id="row-{n}">'):].split("</article>")[0]  # noqa
+        return ("HALF DONE, rest open" in card(1), "body one" in card(1) and "<details>" in card(1),
+                "Reads <b>open</b> today" in card(1), "Reads <b>closed</b> today" in card(3),
+                'data-decision-options="🔴|🟠|🟡|🟢|none"' in card(7), "<code>🟡</code>" in card(7),
+                "2 already carry an answer" in frag, card(6).count("data-decision-label") == 1)
+    case("a card shows its status cell, Item text, today's reading, the Item options and the recorded severity",
+         _card_contents, (True,) * 8)
 
     def _answered():
         entries, rows, answers = run(ask_text=answered_text)
         frag = fragment(ASK, entries, rows, answers)
         return re.findall(r'data-decision="([^"]*)" data-decision-label="([^"]*)"', frag)
     case("an answer line in the ask draws its card answered; an unanswered card stays open", _answered,
-         [("", "backlog #1"), ("done", "backlog #2"), ("", "backlog #4"), ("done", "backlog #3"),
-          ("🟡", "backlog #3 item")])
+         [("", "word map"), ("", "backlog #1"), ("done", "backlog #2"), ("", "backlog #4"), ("done", "backlog #3"),
+          ("🟡", "backlog #3 item"), ("", "backlog #7"), ("", "backlog #7 item"), ("", "backlog #6")])
+
+    # R1-CX-M1 / R1-CL-M1: a row THIS ask's answer applied is drawn answered on the rebuild; any other departure from
+    # `pending` is still refused (`_left`, below).
+    def _applied():
+        text1 = f"# q\n\n{BS.PROGRESS}\n- backlog #2: done\n"
+        t2, rec2, _rep = BS.apply(backlog, json.loads(json.dumps(record)), ASK, text1)
+        entries, rows, answers = gather(t2, rec2, ASK, text1, no_owner)
+        frag = fragment(ASK, entries, rows, answers)
+        two = frag[frag.index('<article class="row" id="row-2">'):].split("</article>")[0]
+        stolen = {**rec2, "decided": {**rec2["decided"], "2": "docs/asks/2026-01-09-other.md"}}
+        return (sorted(e["num"] for e in entries), [r for r, _g in _grouped(entries)][-1],
+                "Applied from this ask" in two, re.findall(r'data-decision="([^"]*)" data-decision-label="backlog #2"',
+                                                           two),
+                str(_try(lambda: gather(t2, stolen, ASK, text1, no_owner))))
+    case("a row this ask's own answer applied is drawn answered on the rebuild; another ask's is refused", _applied,
+         ([1, 2, 3, 4, 6, 7], APPLIED, True, ["done"],
+          "backlog #2 has left the pending set or its pin moved since this ask was written"))
+
+    # R1-CX-M2 / R1-CL-m2: the word-map answer and a ✎ Other… answer reach the page from the ask.
+    def _other_and_word_map():
+        text = f"# q\n\n{BS.PROGRESS}\n- word map: change the word map first\n- backlog #1: other ask me later\n"
+        entries, rows, answers = run(ask_text=text)
+        frag = fragment(ASK, entries, rows, answers)
+        return (re.findall(r'data-decision="([^"]*)" data-decision-label="(word map|backlog #1)"', frag),
+                "stays pending until it gets one of the four values" in frag)
+    case("the word-map answer and an Other answer are drawn from the ask", _other_and_word_map,
+         ([("change the word map first", "word map"), ("other: ask me later", "backlog #1")], True))
 
     def _edited():
         return run(text=backlog.replace("HALF DONE, rest open", "HALF DONE, rest still open"))
@@ -414,7 +494,7 @@ def _self_test_body() -> int:
     case("every inline script of the composed page parses (node --check)", lambda: FP.scripts_parse(page), [])
     case("the composed page's markup is well nested", lambda: page_markup.subset_problems(page), [])
     case("the composed page carries one decision tag per card, plus the word-map question",
-         lambda: len(re.findall(r"DECISION \d+ of 6\b", page)) >= 6 and len(_decisions(page)) == 6)
+         lambda: (len(re.findall(r"DECISION \d+ of 9\b", page)), len(_decisions(page))), (9, 9))
     case("the composed page declares itself a walkthrough of the ask",
          lambda: (page_markup.page_type(page), page_markup.walks(page)), ("walkthrough", ASK))
 

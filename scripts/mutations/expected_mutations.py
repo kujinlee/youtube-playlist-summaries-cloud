@@ -3183,9 +3183,9 @@ EXPECTED_MUTATIONS = {
     # of `reasons` (Codex High); each killed by case 3.32.
     # ⟳ 2026-12-17, S2a: 66 -> 67. the ask's quoted Status cell drawn bare instead of as inline code (a row's own
     # bare `#22` then reads as a reference the ask makes); killed by the case that runs check-reference-namespace on it.
-    "scripts/backlog_status.py": 67,
+    "scripts/backlog_status.py": 76,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).
-    "scripts/gen-status-ask-page.py": 8,
+    "scripts/gen-status-ask-page.py": 19,
 }

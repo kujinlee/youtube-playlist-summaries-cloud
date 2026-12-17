@@ -57,6 +57,9 @@ The owner chose the record page (selection card, 2026-11-26).
 
 A later change of mind is another note appended below the answer, never a rewrite of it.
 
+**An ask answered over several visits** (one listing many rows) collects partial answers under `## Answers so far`,
+which leaves it OPEN; append `## Answer` only once the last row is answered. Its own "How to answer" gives the lines.
+
 **If the ask declares `decision: backlog #N` or `action: backlog #N`, write both in the SAME commit:**
 the answer here, and on that row of `docs/backlog.md` its status word changed from `needs-you` to the answer's
 state (`open`, `parked` or `done`; the four values are defined in `scripts/backlog_status.py`). Otherwise the row

@@ -341,23 +341,23 @@
   "expect": "the owner list refuses a backlog it cannot read whole"
  },
  {
-  "name": "backlog #471: answers are read from the whole ask, not only after `## Answer`",
+  "name": "backlog #471: answers are read from the whole ask, not only under the progress or answer heading",
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "start = lines.index(\"## Answer\") + 1 if \"## Answer\" in lines else len(lines)",
-    "start = 0"
+    "    start = min(heads) + 1 if heads else len(lines)",
+    "    start = 0"
    ]
   ],
   "expect": "only lines after the answer heading are answers"
  },
  {
-  "name": "backlog #471: a repeated answer keeps the last line instead of refusing",
+  "name": "backlog #471: one field answered twice, differently, keeps the first line instead of refusing",
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "if num in values:",
-    "if num in values and False:"
+    "        if key in got and got[key] != v:",
+    "        if False:"
    ]
   ],
   "expect": "a repeated answer, an unknown value, or a malformed backlog line refuses"
@@ -735,5 +735,104 @@
    ]
   ],
   "expect": "a row's own bare #N, quoted in the ask, is not a reference the ask makes"
+ },
+ {
+  "name": "S2a fold: an identical repeat of one field refuses",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "if key in got and got[key] != v:\n            name",
+    "if key in got:\n            name"
+   ]
+  ],
+  "expect": "a row's answer may arrive in parts over several visits, merged per field"
+ },
+ {
+  "name": "S2a fold: the progress heading is not a start of the answers",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "heads = [i for i, l in enumerate(lines) if i not in fenced and l.rstrip() == PROGRESS]",
+    "heads = []"
+   ]
+  ],
+  "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
+ },
+ {
+  "name": "S2a fold: a fenced line is read as an answer",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    return [(i, lines[i]) for i in range(start, len(lines)) if i not in fenced]",
+    "    return [(i, lines[i]) for i in range(start, len(lines))]"
+   ]
+  ],
+  "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
+ },
+ {
+  "name": "S2a fold: the ask store's closing line is not a start of the answers",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    heads += [close] if close is not None else []",
+    "    heads += []"
+   ]
+  ],
+  "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
+ },
+ {
+  "name": "S2a fold: a partial answer is applied instead of waiting",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if missing:\n            other",
+    "        if False:\n            other"
+   ]
+  ],
+  "expect": "a row's answer may arrive in parts over several visits, merged per field"
+ },
+ {
+  "name": "S2a fold: a row this ask already decided is re-checked instead of reported applied earlier",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if rec[\"decided\"].get(key) == path and key not in rec[\"pending\"]:",
+    "        if False:"
+   ]
+  ],
+  "expect": "a row's answer may arrive in parts over several visits, merged per field"
+ },
+ {
+  "name": "S2a fold: an item on a row that needs none is accepted",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if num in answers.items and not needs_item:",
+    "        if False:"
+   ]
+  ],
+  "expect": "an item answer is required wherever a row's reasons include the item reason"
+ },
+ {
+  "name": "S2a fold: the word-map answer line is ignored",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            put(\"word map\", 0, w.group(\"v\"), i)\n            continue",
+    "            continue"
+   ]
+  ],
+  "expect": "a row's answer may arrive in parts over several visits, merged per field"
+ },
+ {
+  "name": "S2a fold: an Other answer is not recorded",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "(\"other\", m.group(\"other\"))",
+    "(\"other\", None)"
+   ]
+  ],
+  "expect": "a row's answer may arrive in parts over several visits, merged per field"
  }
 ]

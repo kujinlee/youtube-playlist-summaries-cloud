@@ -129,9 +129,12 @@ No row is needs-you unless you answer it so; a row you do not answer stays as it
 
 ### How to answer
 
-Below a line that is exactly the answer heading (`## Answer`), write at most one line per listed row:
+Answers are APPENDED over as many visits as you like; nothing above them is ever edited. At the first visit add a line that is exactly `## Answers so far` at the end of this file (it leaves this ask open), then one line per answer under it, each naming one listed row (or the word map):
 
     - backlog #N: <open|parked|needs-you|done>
-    - backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>    (a row marked item required takes this form)
+    - backlog #N: item <🔴|🟠|🟡|🟢|none>    (a row marked item required also needs this)
+    - backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>    (both halves on one line)
+    - backlog #N: other <your own words>    (none of the four: recorded, never applied)
+    - word map: <answer the listed rows|change the word map first>
 
-Any other line after the answer heading is read as a note and ignored.
+A row may get its value and its item in different visits; one half answered twice must agree, or the ask is refused. `--apply` writes only the rows whose answer is complete and reports the rest as waiting. When every listed row is answered, or you say the rest stay as they are, append a line that is exactly `## Answer`: that line closes this ask. Any other line under either heading is a note.
