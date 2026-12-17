@@ -136,10 +136,7 @@ def shown(answers, field: str, n: int) -> str:
 # What a card in a state an answer here no longer decides says: only what is READ (the row's token, the ask that
 # decided it or lists it), never a cause.
 STATE_TEXT = {
-    "decided": "Decided by <code>{by}</code>: the row reads <code>{now}</code>. This ask no longer writes it; to "
-               "change it, edit <code>docs/backlog.md</code>.",
-    "decided-off-record": "Decided (the record names no ask): the row reads <code>{now}</code>. This ask no longer "
-                          "writes it; to change it, edit <code>docs/backlog.md</code>.",
+    "decided": "Decided; reads <code>{now}</code>.",
     "superseded": "Asked again in the later ask <code>{by}</code>: answer it there. The row reads <code>{now}</code>.",
     "moved": "Its line changed since this ask was written, so no answer here is written. The row reads "
              "<code>{now}</code>.",
@@ -153,6 +150,12 @@ def card_html(e: dict, row: dict, answers) -> str:
     decision elements. Any other state: what is READ (`STATE_TEXT`) and no decision element — an answer here no
     longer decides it."""
     n, s = e["num"], e["st"]
+    if s["state"] == "decided":
+        # Plain B: a decided card shows "decided; reads X" and nothing else — no ask, no later answer, no controls.
+        return "\n".join([f'<article class="row" id="row-{n}">',
+                          f'<h4>backlog #{n} — {page_markup.render_inline(row.get("title") or "")}</h4>',
+                          f'<p class="today">{STATE_TEXT["decided"].format(now=_attr(s["reads"][0]))}</p>',
+                          "</article>"])
     # An answer that is none of the four (✎ Other…) is DRAWN, as `other: <words>`, on the card it was given on, so a
     # rebuild keeps it (R1-CX-M2 / R1-CL-m2, R2-CX-M1); the latest line wins (R2-CX-H1).
     value, item = shown(answers, "status", n), shown(answers, "item", n)
@@ -166,10 +169,7 @@ def card_html(e: dict, row: dict, answers) -> str:
     else:
         # What the row reads NOW, from its current line — never an answer claimed as current (R2-CX-M3).
         now = s["reads"][0] if s["reads"] else ""
-        key = "decided-off-record" if s["state"] == "decided" and not s["by"] else s["state"]
-        text = STATE_TEXT[key].format(by=_attr(s["by"] or ""), now=_attr(now))
-        if s["state"] == "decided" and s["value"] is not None and s["value"] != now:
-            text += (f" The latest answer line here says <code>{_attr(s['value'])}</code>, which is not written.")
+        text = STATE_TEXT[s["state"]].format(by=_attr(s["by"] or ""), now=_attr(now))
         today = f'<p class="today">{text}' + (f' Section: {_attr(e["section"])}.' if e["section"] else "") + "</p>"
         why = ""
     if n in answers.others:
@@ -292,8 +292,10 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         "<code>## Answers so far</code>, which keeps it open; a row needing an Item severity is applied once both "
         "halves are in, and a ✎ Other… answer is recorded on its card but never applied. To change an answer "
         "before <code>--apply</code> has written its row, append it again: the later line wins. Once that apply "
-        "has merged, the row is decided and this ask no longer writes it: change it by editing "
-        "<code>docs/backlog.md</code>. The ask closes only when <code>## Answer</code> is appended, after the last "
+        "has written its row, the row is decided and this ask no longer writes it: change it by editing "
+        "<code>docs/backlog.md</code>. To correct an answer before the apply that wrote it has merged, "
+        + BS.RECOVERY_TEXT.replace("`docs/backlog.md`", "<code>docs/backlog.md</code>").replace(
+            "`--apply`", "<code>--apply</code>") + ". The ask closes only when <code>## Answer</code> is appended, after the last "
         "row.</p>",
         '<div class="howto">Served at <code>http://127.0.0.1:7391/latest</code> (the newest page) or by this '
         "page's own file name. If that does not load, run <code>python3 scripts/explainer-serve.py</code> from the "
@@ -358,15 +360,16 @@ def build(ask: str, root: pathlib.Path = ROOT) -> tuple[pathlib.Path, int]:
 # ─────────────────────────────────────────────────────────────────────────────── property run (Phase 6)
 #
 # A seeded, bounded random walk over the answer protocol, ported from the Phase 6 review's harness (candidate C):
-# appended answer lines (good, half, Other, unreadable), an early close, `--apply` (always with the base: the PR's
-# `--apply --base`), a hand edit of a DECIDED row, a deleted row, a follow-up ask, and a merge (the base moves).
+# appended answer lines (good, half, Other, unreadable), an early close, `--apply` (pending rows only: plain B), a
+# hand edit of a DECIDED row, a deleted row, a follow-up ask, and a merge (the base moves).
 # After every step the properties hold; a violation is one CLASS (its id plus its message with numbers masked).
 #   P1 apply, the page or a follow-up raises        P2 a second apply with nothing between changes anything
-#   P3 apply overwrites a hand edit (outside the pre-merge re-derive), or rewrites a decided row with no new line
+#   P3 apply overwrites a hand edit, or rewrites a decided row with no new line
 #   P4 one appended line (and an apply) does not put a pending row where the owner says
 #   P5 a report names a later answer that does not exist, calls a row "unanswered", or names an Other wrongly
 #   P6 the page does not say what a decided row READS      P8 an unlisted row's answer is not on the page
-#   P9 the gate raises, or is red after every ask is applied (and the documented recovery does not green it)
+#   P9 the gate raises, or is red after every ask is applied and the written recovery (`BS.RECOVERY_TEXT`: the
+#      departed rows' base lines and the base record restored, every ask applied again) does not green it
 P_ASK1 = "docs/asks/2026-01-02-backlog-status-facet.md"
 P_ASK2 = "docs/asks/2026-01-03-backlog-status-facet-followup.md"
 P_UNLISTED = 9
@@ -451,7 +454,7 @@ def property_violations(seed: int, steps: int) -> list[tuple[str, str, list[str]
         return None if line is None else BS._now(line)
 
     def do_apply(t, r, p):
-        return BS.apply(t, r, p, asks[p], base[0], base[1])
+        return BS.apply(t, r, p, asks[p])
 
     def gate(t=None, r=None):
         t, r = (text, rec) if t is None else (t, r)
@@ -469,8 +472,25 @@ def property_violations(seed: int, steps: int) -> list[tuple[str, str, list[str]
         except Exception:                                                       # noqa: BLE001
             return                                                              # P1 reports it
         errs = [e for e in gate(t0, r0) if "left `pending`" in e]
-        if errs:
-            bad("P9-gate-red-after-apply", errs[0][:100])
+        if not errs:
+            return
+        # the written recovery: the departed rows' lines and the record restored from the base, every ask applied again
+        bl = BS.row_lines(base[0])
+        lines = text.split("\n")
+        at = BS._row_index(lines)
+        for k_ in set(base[1]["pending"]) - set(rec["pending"]):
+            if int(k_) in at and int(k_) in bl:
+                lines[at[int(k_)]] = bl[int(k_)]
+        t2, r2 = "\n".join(lines), copy.deepcopy(base[1])
+        r2["asks"] = copy.deepcopy(rec["asks"])
+        try:
+            for p in asks:
+                t2, r2, _ = do_apply(t2, r2, p)
+        except Exception as e:                                                  # noqa: BLE001
+            bad("P9-the-recovery-raises", f"{type(e).__name__}: {e}"[:110])
+            return
+        if [e for e in gate(t2, r2) if "left `pending`" in e]:
+            bad("P9-gate-red-after-apply-and-the-recovery-fails", errs[0][:100])
 
     def check_apply(p):
         nonlocal text, rec
@@ -483,16 +503,14 @@ def property_violations(seed: int, steps: int) -> list[tuple[str, str, list[str]
         after = {n: BS.row_lines(new).get(n) for n in keep}
         for n in keep:
             if before[n] != after[n]:
-                if n in dirty and str(n) in base[1]["pending"]:
-                    pass                                    # the pre-merge re-derive (`--apply --base`) owns it
-                elif n in dirty:
+                if n in dirty:
                     bad("P3-overwrote-a-hand-edit", f"#{n}: {BS._now(before[n])} -> {BS._now(after[n])}")
                 elif str(n) not in rec["pending"] and sum(v for (_q, m), v in fresh.items() if m == n) == 0:
                     bad("P3b-rewrote-with-no-new-answer-line", f"#{n}")
                 fresh.update({(q, m): -v for (q, m), v in fresh.items() if m == n})
                 dirty.discard(n)
         try:
-            new2, r3, _rep2 = BS.apply(new, r2, p, asks[p], base[0], base[1])
+            new2, r3, _rep2 = BS.apply(new, r2, p, asks[p])
             if new2 != new or r3 != r2:
                 bad("P2-not-idempotent", "a second apply with nothing in between changed the backlog or the record")
         except Exception as e:                                                  # noqa: BLE001
@@ -528,8 +546,7 @@ def property_violations(seed: int, steps: int) -> list[tuple[str, str, list[str]
             p = next((q for q in reversed(list(rec["asks"])) if str(n) in rec["asks"][q]), None)
             want = [v for v in BS.STATUSES if v != token(text, n)[0]][0]
             try:
-                new, _r, _rep = BS.apply(text, rec, p, asks[p] + f"\n- backlog #{n}: {want}; item 🟡\n", base[0],
-                                         base[1])
+                new, _r, _rep = BS.apply(text, rec, p, asks[p] + f"\n- backlog #{n}: {want}; item 🟡\n")
             except Exception as e:                                              # noqa: BLE001
                 bad("P1-apply-raises", f"probe {type(e).__name__}: {e}"[:160])
                 continue
@@ -731,8 +748,8 @@ def _self_test_body() -> int:
          [("", "word map"), ("", "backlog #1"), ("done", "backlog #2"), ("", "backlog #4"), ("done", "backlog #3"),
           ("🟡", "backlog #3 item"), ("", "backlog #7"), ("", "backlog #7 item"), ("", "backlog #6")])
 
-    # Phase 6: a row THIS ask's apply decided is drawn decided, reading its CURRENT line, with no control; so is a row
-    # another ask decided. Neither raises (R1-CX-M1 / R1-CL-M1 superseded by the jurisdiction rule).
+    # Phase 6 (plain B): a row THIS ask's apply decided is drawn "decided; reads X" from its CURRENT line, with no
+    # control and no ask named; so is a row another ask decided. Neither raises.
     def _applied():
         text1 = f"# q\n\n{BS.PROGRESS}\n- backlog #2: done\n"
         t2, rec2, _rep = BS.apply(backlog, json.loads(json.dumps(record)), ASK, text1)
@@ -743,8 +760,8 @@ def _self_test_body() -> int:
         other_frag = fragment(ASK, *gather(t2, stolen, ASK, text1, no_owner))
         other = card_of(other_frag, 2)
         return (sorted(e["num"] for e in entries), [r for r, _g in _grouped(entries)][-1],
-                f"Decided by <code>{ASK}</code>: the row reads <code>done</code>" in two, "data-decision" in two,
-                "Decided by <code>docs/asks/2026-01-09-other.md</code>: the row reads <code>done</code>" in other,
+                "Decided; reads <code>done</code>." in two and ASK not in two, "data-decision" in two,
+                "Decided; reads <code>done</code>." in other and "2026-01-09-other" not in other,
                 "1 already carry an answer" in frag, "0 already carry an answer" in other_frag)
     case("a row this ask's apply decided is drawn decided with no control; another ask's too, never refused",
          _applied, ([1, 2, 3, 4, 6, 7], CLOSED, True, False, True, True, True))
@@ -770,7 +787,7 @@ def _self_test_body() -> int:
         frag = fragment(ASK, entries, rows, answers)
         return ({e["num"]: e["st"]["state"] for e in entries},
                 "Its line changed since this ask was written" in card_of(frag, 1),
-                "Decided (the record names no ask): the row reads <code>OPEN</code>" in card_of(frag, 2),
+                "Decided; reads <code>OPEN</code>." in card_of(frag, 2),
                 "The row is no longer in <code>docs/backlog.md</code>" in card_of(frag, 4),
                 "This ask does not list it" in card_of(frag, 5) and "This ask does not list it" in card_of(frag, 9),
                 [l for l in _decisions(frag) if l != "word map"])
@@ -804,7 +821,8 @@ def _self_test_body() -> int:
     case("an Item Other is drawn on the Item card, and the status on its own", _item_other,
          (["done", "other: ask the filer"], True))
 
-    # R2-CX-M3: a decided row's card reads the row's CURRENT line; a later answer line is named as NOT written.
+    # R2-CX-M3, plain B: a decided row's card reads the row's CURRENT line and says NOTHING else — a later answer
+    # line, a hand edit and the deciding ask are not on it (one paragraph, no list, no cell, no control).
     def _applied_states():
         text1 = f"# q\n\n{BS.PROGRESS}\n- backlog #2: done\n"
         t2, rec2, _rep = BS.apply(backlog, json.loads(json.dumps(record)), ASK, text1)
@@ -812,10 +830,13 @@ def _self_test_body() -> int:
         out = []
         for t, ask_text in ((t2, text1 + "- backlog #2: parked\n"), (edited, text1), (t2, text1)):
             two = card_of(fragment(ASK, *gather(t, rec2, ASK, ask_text, no_owner)), 2)
-            out.append((re.findall(r"which is not written", two), re.findall(r"row reads <code>(\w+)</code>", two)))
+            body = two.split("</h4>", 1)[1]
+            out.append((re.findall(r"which is not written|parked|<ul|<div|<details|data-decision", body),
+                        re.findall(r'<p class="today">Decided; reads <code>(\w+)</code>\.</p>', body),
+                        body.count("<p")))
         return out
-    case("a decided row's card says what the row reads now, and names a later answer line as not written",
-         _applied_states, [(["which is not written"], ["done"]), (["which is not written"], ["open"]), ([], ["done"])])
+    case("a decided row's card shows \"decided; reads X\" from the row's current line and nothing else",
+         _applied_states, [([], ["done"], 1), ([], ["open"], 1), ([], ["done"], 1)])
 
     # R2-CX-M2: a closed ask with rows not decided says so first, with the recovery command.
     def _closed():
@@ -842,7 +863,7 @@ def _self_test_body() -> int:
                "asks": {ASK: dict(pins), B: {"1": pins["1"], "4": pins["4"]}}, "decided": {"1": B}}
         frag = fragment(ASK, *gather(backlog, rec, ASK, answered_text, no_owner))
         alarm = re.findall(r'<p class="alarm">(.*?)</p>', frag)
-        return (f"Decided by <code>{B}</code>" in card_of(frag, 1),
+        return ("Decided; reads <code>" in card_of(frag, 1) and B not in card_of(frag, 1),
                 f"Asked again in the later ask <code>{B}</code>" in card_of(frag, 4),
                 "backlog #6, backlog #7" in alarm[0] and "backlog #4" not in alarm[0])
     case("a row a follow-up ask took over is drawn as decided or asked there, never as left", _superseded,

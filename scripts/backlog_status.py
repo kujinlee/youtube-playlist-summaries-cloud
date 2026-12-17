@@ -20,6 +20,7 @@ import contextlib
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -336,9 +337,10 @@ def ask_text(entries: list[dict], counts: dict, commit: str) -> str:
             "    - backlog #N: item other <your own words>    (the Item's own Other: recorded, never applied)",
             "    - word map: <answer the listed rows|change the word map first>", "",
             "A row may get its value and its item in different visits. To change an answer before `--apply` has "
-            "written its row, append a new line: the LATER line wins. Once that apply has merged the row is decided "
-            "and this ask no longer writes it: change it by editing docs/backlog.md (before the merge, `--apply "
-            "--base <the PR's base>` decides it again from this ask as it reads then). A line that cannot be read is "
+            "written its row, append a new line: the LATER line wins. Once `--apply` has written the row it is decided "
+            "and this ask no longer writes it: change it by editing docs/backlog.md. To correct an answer before the "
+            "apply that wrote it has merged, restore `docs/backlog.md` and the record from the base, run `--apply` "
+            "again. A line that cannot be read is "
             "reported by `--apply` and on the page, never dropped: append a corrected one. `--apply` writes only the "
             "rows whose answer is complete and reports the rest as waiting. When every listed row is answered, or "
             "you say the rest stay as they are, append a line that is exactly `## Answer`: that line closes this "
@@ -776,6 +778,10 @@ def _now(line: str) -> tuple[str, str]:
                                                                 "none")
 
 
+# The one written recovery for a correction before the merge (plain B): said by the ask, the page, the gate and a
+# refused `--apply --base`, from this one string.
+RECOVERY_TEXT = "restore `docs/backlog.md` and the record from the base, run `--apply` again"
+
 STATES = ("unlisted", "gone", "decided", "superseded", "moved", "ready", "waiting")
 
 
@@ -846,12 +852,7 @@ def report_line(num: int, s: dict) -> str:
     if st == "gone":
         return f"backlog #{num}: not written, the row is not in the file"
     if st == "decided":
-        said = ""
-        if v is not None and v != s["reads"][0]:
-            said = (f"; the latest answer line says {v}, which is not written — a decided row is changed by editing "
-                    "docs/backlog.md (before the apply that decided it has merged: run --apply again with --base "
-                    "<the PR's base>)")
-        return f"backlog #{num}: decided (by {s['by'] or 'no ask on record'}), reads {s['reads'][0]}{said}"
+        return f"backlog #{num}: decided; reads {s['reads'][0]}"
     if st == "superseded":
         return f"backlog #{num}: not written, asked again in {s['by']}"
     if st == "moved":
@@ -923,39 +924,17 @@ def followup_errors(entries: list[dict], record: dict, read_ask) -> list[str]:
     return out
 
 
-def rederive(text: str, record: dict, ask_path: str, base_text: str, base_record: dict) -> tuple[str, dict]:
-    """PURE. Step 1 of `apply` when a base is given: every row THIS ask decided since the base goes back to its base
-    line and its base pin, so step 2 decides it again from the ask as it reads now. A row is the ask's until the
-    apply that decided it has merged; after that it is absent from the base's `pending` and is not touched."""
-    rec = copy.deepcopy(record)
-    lines = text.split("\n")
-    at = _row_index(lines)
-    base_lines = row_lines(base_text)
-    for key, pin in base_record["pending"].items():
-        if key in rec["pending"] or rec["decided"].get(key) != ask_path:
-            continue
-        del rec["decided"][key]
-        if int(key) in at and int(key) in base_lines:
-            lines[at[int(key)]] = base_lines[int(key)]
-            rec["pending"][key] = pin
-    rec["pending"] = {k: rec["pending"][k] for k in sorted(rec["pending"], key=int)}
-    return "\n".join(lines), rec
-
-
-def apply(text: str, record: dict, ask_path, ask_text: str, base_text: str | None = None,
-          base_record: dict | None = None):
+def apply(text: str, record: dict, ask_path, ask_text: str):
     """PURE. `(text, record, report)`: one REGISTERED ask's `ready` rows (`row_states`) written with
-    `migrate_line(..., answered=True)` and moved to `decided`; no row in any other state is written. With a base
-    (`--apply --base REF`), `rederive` first returns the rows this ask decided since the base, so a correction made
-    before the apply merges is decided again from the ask. A deleted pending row leaves `pending`. Every line
+    `migrate_line(..., answered=True)` and moved to `decided`; no row in any other state is written — PENDING rows
+    only (plain B, `docs/reviews/architecture-review-2026-12-17-backlog-status-answer-protocol.md` §"Stop condition
+    and pre-agreed retreat"): a correction before the merge is RECOVERY_TEXT. A deleted pending row leaves `pending`. Every line
     `read_answers` could not read is reported first, one `report_line` per row with something to say follows, and a
     closed ask with rows left is reported LOUDLY last (`closed_early_line`)."""
     path = norm_ask_path(ask_path)
     if path not in record["asks"]:
         raise ValueError(f"`{path}` is not a registered ask — an ask is registered by `--ask --write`, which "
                          "records its rows and pins")
-    if base_record is not None:
-        text, record = rederive(text, record, path, base_text, base_record)
     rec = copy.deepcopy(record)
     lines = text.split("\n")
     at = _row_index(lines)
@@ -1098,8 +1077,8 @@ def pending_errors(text: str, record, base_text=NO_BASE, base_record=None, read_
                 ok = False
         if not ok:
             out.append(f"backlog #{key} left `pending` but its line is not its answer applied to its pinned line — "
-                       f"to decide it again from the ask, run python3 scripts/backlog_status.py --apply --ask "
-                       f"{path or newest or '<its ask>'} --base <the PR's base>")
+                       f"{RECOVERY_TEXT} (python3 scripts/backlog_status.py --apply --ask "
+                       f"{path or newest or '<its ask>'})")
     bd, hd = base_record["decided"], record["decided"]
     if any(hd.get(k) != v for k, v in bd.items()) or sorted(set(hd) - set(bd), key=int) != departed:
         out.append("the record's decided rows are not the base's plus exactly the rows that left `pending` by an "
@@ -1279,26 +1258,15 @@ def followup_main(path: str, today: str | None = None) -> int:
     return ask_main(followup_path(taken, p, today or datetime.date.today().isoformat()))
 
 
-def apply_main(path: str, base: str | None = None) -> int:
-    """`--apply --ask PATH [--base REF]`: one ask's ready rows written. With `--base`, the rows this ask decided
-    since REF are first returned to REF's lines and pins (`rederive`), so a correction made before the apply
-    merges is decided again from the ask; a base that cannot be read, or holds no record, RAISES (CANNOT RUN)."""
+def apply_main(path: str) -> int:
+    """`--apply --ask PATH`: one ask's ready (pending) rows written."""
     b = _backlog()
     record = _head_record()
     if record is None:
         print(NO_RECORD)
         return 2
-    base_text = base_record = None
-    if base:
-        raw = git_show_record(base)
-        if raw is None:
-            raise ValueError(f"the base {base} holds no migration record: there is nothing to re-derive from")
-        base_record = json.loads(raw, object_pairs_hook=_no_repeat)
-        base_text = _git_show(base, "docs/backlog.md")
-        if base_text is None:
-            raise ValueError(f"the base {base}'s docs/backlog.md cannot be read")
     new, rec, report = apply(b.read_text(encoding="utf-8"), record, path,
-                             (ROOT / norm_ask_path(path)).read_text(encoding="utf-8"), base_text, base_record)
+                             (ROOT / norm_ask_path(path)).read_text(encoding="utf-8"))
     b.write_text(new, encoding="utf-8")
     _save_record(rec)
     print("\n".join(report))
@@ -1382,8 +1350,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ask", nargs="?", const=True, default=None,
                     help="with --write PATH: write an ask over the pending rows; with --apply: the ask's path")
     ap.add_argument("--apply", action="store_true",
-                    help="--apply --ask PATH [--base REF]: one ask's ready rows written; with --base, the rows it "
-                         "decided since REF are decided again from the ask")
+                    help="--apply --ask PATH: one ask's ready (pending) rows written")
     ap.add_argument("--followup", default=None,
                     help="--ask --followup PATH: a new ask over the rows a CLOSED ask left not decided")
     ap.add_argument("--base", default=None, help="the base ref (a PR's merge base)")
@@ -1413,8 +1380,11 @@ def _command(a, ap) -> int:
         return verify_main(a.base)
     if a.migrate:
         return migrate_main(a.write is True, a.base)
+    if a.apply and a.base:
+        print("REFUSED — --apply takes no --base: " + RECOVERY_TEXT)
+        return 2
     if a.apply and isinstance(a.ask, str):
-        return apply_main(a.ask, a.base)
+        return apply_main(a.ask)
     if a.ask is True and isinstance(a.write, str):
         return ask_main(a.write)
     if a.ask is True and isinstance(a.followup, str):
@@ -1503,7 +1473,7 @@ def _self_test_cases_s2(case) -> None:
 
     case("a row's answer may arrive in parts over several visits, merged per field", _parts,
          (["backlog #11: waiting, no item yet"], {}, ["backlog #11: done"], {"11": A},
-          ["backlog #11: decided (by docs/asks/a.md), reads done"], True, ({11: "🟠"}, {("item", 11): [(7, "🟡"), (8, "🟠")]}, ()),
+          ["backlog #11: decided; reads done"], True, ({11: "🟠"}, {("item", 11): [(7, "🟡"), (8, "🟠")]}, ()),
           {12: "ask me again later"},
           "change the word map first", [11], [({}, ["backlog #11: waiting, no value yet"])]))
 
@@ -1520,10 +1490,9 @@ def _self_test_cases_s2(case) -> None:
     case("answers are read where the ask store closes the ask, and a progress heading leaves it open", _one_boundary,
          ((True, {6: "open"}, {6}), (False, {}), (False, {8: "done"}, {8})))
 
-    # 3.2d (Phase 6): the ask's jurisdiction over a row ENDS when `apply` writes it. A later answer line is NOT
-    # written over a decided row (reported, with the edit to make); a hand edit after the apply is never overwritten;
-    # before the merge, `--apply --base` (`rederive`) decides the row again from the ask; once the base has it decided
-    # (merged), the base does not return it. An Other as the latest answer is reported as nothing written.
+    # 3.2d (Phase 6, plain B): the ask's jurisdiction over a row ENDS when `apply` writes it. A later answer line is
+    # NOT written over a decided row; a hand edit after the apply is never overwritten — `apply` decides PENDING rows
+    # only. The decided report says only what the row reads. An Other as the latest answer writes nothing.
     def _later_wins():
         plain, stacked = ln(14, "🟡 **T**", "BUILT d"), ln(11, "✅ **T**", "BUILT")
         p = {"14": pin(plain), "11": pin(stacked)}
@@ -1532,49 +1501,20 @@ def _self_test_cases_s2(case) -> None:
         t1, r1, _rep = apply(base_t, base_r, A, v1)
         v2 = v1 + "- backlog #14: open\n- backlog #11: item 🟠\n"
         t2, r2, rep2 = apply(t1, r1, A, v2)
-        t3 = t1.replace("| done BUILT d |", "| parked BUILT d |")
-        t4, _r4, _rep4 = apply(t3, r1, A, v2)
-        t5, r5, rep5 = apply(t1, r1, A, v2, base_t, base_r)
-        rows5 = row_lines(t5)
-        t6, r6, _rep6 = apply(t1, r1, A, v2, t1, r1)                        # the base already has it decided
-        return (t2 == t1, r2 == r1, rep2, t4 == t3, (status_of(rows5[14]), item_of(rows5[11]), r5["decided"], rep5),
-                (t6 == t1, r6 == r1),
+        t3 = t1.replace("| done BUILT d |", "| parked BUILT d |").replace("**T**", "**Manual edit**")
+        t4, r4, rep4 = apply(t3, r1, A, v2)
+        return (t2 == t1, r2 == r1, rep2, t4 == t3, r4 == r1, rep4,
                 apply(t1, r1, A, v1 + "- backlog #14: other ask me later\n")[2])
 
-    case("a decided row is not written by a later answer line, nor over an edit; --base re-derives it", _later_wins,
-         (True, True,
-          ["backlog #11: decided (by docs/asks/a.md), reads done",
-           "backlog #14: decided (by docs/asks/a.md), reads done; the latest answer line says open, which is not "
-           "written — a decided row is changed by editing docs/backlog.md (before the apply that decided it has "
-           "merged: run --apply again with --base <the PR's base>)"], True,
-          ("open BUILT d", "🟠 **T**", {"11": A, "14": A}, ["backlog #11: done", "backlog #14: open"]),
-          (True, True),
-          ["backlog #11: decided (by docs/asks/a.md), reads done", "backlog #14: decided (by docs/asks/a.md), "
-           "reads done"]))
+    case("a decided row is not written by a later answer line, nor over a hand edit of any cell", _later_wins,
+         (True, True, ["backlog #11: decided; reads done", "backlog #14: decided; reads done"], True, True,
+          ["backlog #11: decided; reads done", "backlog #14: decided; reads parked"],
+          ["backlog #11: decided; reads done", "backlog #14: decided; reads done"]))
 
-    # 3.2d2 (Phase 6): `rederive` returns ONLY the rows this ask decided since the base: another ask's decision, a
-    # row decided in the base, and a row the base does not hold are left as they are.
-    def _rederive():
-        a1, a2, a3 = ln(41, "🟡 **T**", "BUILT i"), ln(42, "🟡 **T**", "BUILT j"), ln(43, "🟡 **T**", "BUILT k")
-        p = {"41": pin(a1), "42": pin(a2), "43": pin(a3)}
-        base_t, base_r = tx(a1, a2, a3), rec(p, {A: dict(p), B: {"42": p["42"]}})
-        head_t = tx(migrate_line(a1, "done", True), migrate_line(a2, "open", True), a3)
-        head_r = rec({"43": p["43"]}, base_r["asks"], {"41": A, "42": B})
-        t, r = rederive(head_t, head_r, A, base_t, base_r)
-        # The other ask, over a different base (row 41 already decided there, 42 still pending): only 42 is B's.
-        b2_t, b2_r = tx(migrate_line(a1, "done", True), a2, a3), rec({"42": p["42"]}, base_r["asks"], {"41": A})
-        t2, r2 = rederive(t, r, B, b2_t, b2_r)
-        return (row_lines(t)[41] == a1, row_lines(t)[42] == row_lines(head_t)[42], r["pending"], r["decided"],
-                list(r["pending"]), (row_lines(t2)[42] == a2, row_lines(t2)[41] == a1, list(r2["pending"]),
-                                     r2["decided"]))
-
-    case("rederive returns only the rows this ask decided since the base", _rederive,
-         (True, True, {"41": pin(ln(41, "🟡 **T**", "BUILT i")), "43": pin(ln(43, "🟡 **T**", "BUILT k"))},
-          {"42": B}, ["41", "43"], (True, True, ["41", "42", "43"], {})))
-
-    # 3.2d3 (Phase 6, N3 + N4): the gate over a pre-merge correction. A later answer line after the apply leaves the
-    # row unlike its latest answer: the gate is RED and names the recovery (`--apply --base`), which makes it green.
-    # An answer its pinned line cannot take (an ✅ Item with no item given) is a red sentence, never a raise.
+    # 3.2d3 (Phase 6, N3 + N4; plain B): the gate over a pre-merge correction. A later answer line after the apply
+    # leaves the row unlike its latest answer: the gate is RED and names the written recovery (RECOVERY_TEXT), and
+    # following it — the base's backlog and record restored, `--apply` again — makes it green. An answer its pinned
+    # line cannot take (an ✅ Item with no item given) is a red sentence, never a raise.
     def _gate_correction():
         plain = ln(14, "🟡 **T**", "BUILT d")
         p = {"14": pin(plain)}
@@ -1583,7 +1523,7 @@ def _self_test_cases_s2(case) -> None:
         t1, r1, _rep = apply(base_t, base_r, A, v1)
         v2 = v1 + "- backlog #14: open\n"
         stale = pending_errors(t1, r1, base_t, base_r, read_ask=lambda _p: v2)
-        t2, r2, _rep2 = apply(t1, r1, A, v2, base_t, base_r)
+        t2, r2, _rep2 = apply(base_t, copy.deepcopy(base_r), A, v2)        # the recovery: restore, apply again
         fixed = pending_errors(t2, r2, base_t, base_r, read_ask=lambda _p: v2)
         stacked = ln(11, "✅ **T**", "BUILT")
         q = {"11": pin(stacked)}
@@ -1591,13 +1531,23 @@ def _self_test_cases_s2(case) -> None:
         head = tx(ln(11, "🟡 **T**", "done BUILT"))
         n3 = err(lambda: pending_errors(head, rec({}, {A: dict(q)}, {"11": A}), tx(stacked), rec(q, {A: dict(q)}),
                                         read_ask=lambda _p: no_item))
-        return (["--apply --ask docs/asks/a.md --base <the PR's base>" in x for x in stale], fixed,
-                n3 == "no error", "not its answer applied" in str(
+        return ([RECOVERY_TEXT in x and "--apply --ask docs/asks/a.md)" in x for x in stale], fixed,
+                status_of(row_lines(t2)[14]), n3 == "no error", "not its answer applied" in str(
                     pending_errors(head, rec({}, {A: dict(q)}, {"11": A}), tx(stacked), rec(q, {A: dict(q)}),
                                    read_ask=lambda _p: no_item)))
 
-    case("a pre-merge correction reds the gate with its recovery, which greens it; an untakeable answer never raises",
-         _gate_correction, ([True], [], True, True))
+    case("a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer "
+         "never raises", _gate_correction, ([True], [], "open BUILT d", True, True))
+
+    # Plain B: `--apply` takes no `--base`; it is REFUSED with the written recovery, rc 2, before anything is read.
+    def _apply_no_base():
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["--apply", "--ask", "docs/asks/a.md", "--base", "origin/master"])
+        return rc, buf.getvalue().strip()
+
+    case("--apply with --base is refused with the written recovery", _apply_no_base,
+         (2, "REFUSED — --apply takes no --base: " + RECOVERY_TEXT))
 
     # 3.2e (R2 fold, LOOSENING-CHECK 7936cb2e2728): an answer-shaped line inside a fence is not read — and is
     # REPORTED, by `read_answers` and first in `apply`'s report, never dropped in silence.
