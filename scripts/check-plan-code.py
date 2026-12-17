@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 687 cases
+    python3 scripts/check-plan-code.py --self-test          # 690 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -678,18 +678,22 @@ DATA_PATHS = {
     # locally (NOT audited) and its source names no `explainers` and walks no `docs` (`_walks_dir`), so it is not a
     # reader by its code. Standing pages (`work-lines-archive.html`, `dashboard-archive.html`, …) are NOT dated:
     # goal-tree and gen-backlog-page open them by name, and they keep the ordinary rules.
-    # The pin: the targets QUOTING the directory (`_quotes_dir`). A dated page a target NAMES (path or file name)
-    # also selects that target (`select_manifests`). ⚠ Same BOUND as above: a target that already quotes the
-    # directory starting to read the pages, or a new walker of `docs`, does not move the pin.
+    # The pin: the targets QUOTING the directory (`_quotes_dir`) or WALKING `docs` (`_walks_dir`; r1 CX-H2 + CL-L3,
+    # so a NEW walker of `docs` flips the declaration stale — six walkers joined the pin, 23 -> 29). A dated page a
+    # target NAMES (path or file name) also selects that target (`select_manifests`). ⚠ Same BOUND as above, for a
+    # target ALREADY in the pin: one that starts reading the pages (a walker widening its glob, a quoter starting
+    # to open, a helper it imports doing either) does not move the pin — backlog #979 (also for this key).
     "docs/explainers/": (
         frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
                    "scripts/gen-backlog-page.py", "scripts/goal-tree.py"}),
         frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
                    "scripts/check-claim-propagation.py", "scripts/check-compaction-boundary.py",
-                   "scripts/check-doc-citations.py", "scripts/check-explain-wave1.py",
-                   "scripts/check-explainer-inventory.py", "scripts/check-page-links.py", "scripts/check-page-types.py",
+                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-explain-wave1.py",
+                   "scripts/check-explainer-inventory.py", "scripts/check-goal-status.py", "scripts/check-merge-ready.py",
+                   "scripts/check-page-links.py", "scripts/check-page-types.py",
                    "scripts/check-publishability.py", "scripts/check-retired-references.py",
-                   "scripts/check-unlinked-keys.py", "scripts/explainer-serve.py", "scripts/fixture_git.py",
+                   "scripts/check-review-decision.py", "scripts/check-review-rounds.py",
+                   "scripts/check-roadmap-consistency.py", "scripts/check-unlinked-keys.py", "scripts/explainer-serve.py", "scripts/fixture_git.py",
                    "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
                    "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
                    "scripts/page_markup.py", "scripts/regen-pages.py"}),
@@ -893,9 +897,14 @@ def _data_key(path: str, data: dict) -> "str | None":
 def _data_literal_holders(path: str, readers: dict) -> frozenset:
     """PURE. backlog #978: the targets whose source holds `path`, or its file name, as a QUOTED literal —
     the staleness pin of a `DATA_PATHS` declaration (prose that only mentions the file is not counted).
-    backlog #980: for a DIRECTORY key, the targets QUOTING that directory (`_quotes_dir`)."""
+    backlog #980: for a DIRECTORY key, the targets QUOTING that directory (`_quotes_dir`) or WALKING its top-level
+    directory (`_walks_dir`, which counts a walk of any directory below it too) — r1 CX-H2 + CL-L3: a NEW walker of
+    `docs` (`(ROOT / 'docs').rglob('*.html')`) quotes no `explainers`, so without this it left the pin unmoved.
+    ⚠ BOUND, kept: a target ALREADY in the pin that starts reading the pages (a walker widening its glob, a quoter
+    starting to open) does not move it — the nightly FULL sweep catches it; the committed re-measure is backlog #979."""
     if path.endswith("/"):
-        return frozenset(t for t, s in readers.items() if _quotes_dir(s, path[:-1]))
+        top = path.split("/", 1)[0]
+        return frozenset(t for t, s in readers.items() if _quotes_dir(s, path[:-1]) or _walks_dir(s, top))
     base = path.rsplit("/", 1)[-1]
     keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
     return frozenset(t for t, s in readers.items() if any(k in s for k in keys))
@@ -936,9 +945,11 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         declared, pinned = data[key]
         gone = sorted(declared - readers.keys())
         live = _data_literal_holders(key, readers)
-        # backlog #980: a page under a DIRECTORY key also selects the targets that NAME it (path or file name).
-        named = frozenset() if key == path else frozenset(
-            t for t, s in readers.items() if any(n in s for n in _names_of(path)))
+        # backlog #980: a page under a DIRECTORY key also selects the targets that NAME it (path or file name) —
+        # r1 CL-L2: over `mods`, closed by `_importers`, as rule 7 does, so a target importing a helper that names
+        # the page is selected too.
+        pn = set() if key == path else {m for m, s in mods.items() if any(n in s for n in _names_of(path))}
+        named = frozenset(t for t in pn | _importers({m for m in pn if m.endswith(".py")}, mods) if t in readers)
         fresh[path] = (live == pinned and not gone, declared | named)
         if fresh[path][0] and key == path:
             notes.append(f"data: {path} is DATA — only the {len(declared)} target(s) whose self-test opens "
@@ -9698,9 +9709,11 @@ def _self_test_body() -> int:
     # Not a dated page directly under the declared directory: the ordinary rules, exactly as with no declaration.
     _END = ["docs/explainers/work-lines-archive.html", "docs/explainers/_explainer-style.css",
             "docs/explainers/sub/2026-12-17-topic-new.html", "docs/explainers/2026-12-17-topic-new.md",
-            "docs/explainers/2026-12-17.html", "docs/2026-12-17-topic-new.html", "docs/explainersx/2026-12-17-topic-a.html"]
+            "docs/explainers/2026-12-17.html", "docs/2026-12-17-topic-new.html", "docs/explainersx/2026-12-17-topic-a.html",
+            "docs/explainers/2026-12-17-topic-new.html.orig", "docs/explainers/2026-12-17-topic-new.html~"]
     case("⛔ #980: a path that is NOT a dated page directly under the declared directory keeps the old selection — "
-         "a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory",
+         "a standing page, a stylesheet, a subdirectory, a .md, a bare date, the parent, a look-alike directory, "
+         "a dated name with trailing garbage (r1 CL-L1: `DATED_PAGE` is a FULL match)",
          [_esel([p])[0] == _esel([p], data={})[0] for p in _END], [True] * len(_END))
     _EALL = frozenset(t for t in _ES if t != "scripts/check-plan-code.py")
     case("#980 control: undeclared, a new dated page selects EVERY target quoting `docs` or the directory (the "
@@ -9712,6 +9725,13 @@ def _self_test_body() -> int:
          "reader gone: the ordinary rules apply (every quoter of `docs`), the log saying it is stale",
          [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1])) for s in _estale],
          [(_EALL | {"scripts/check-t.py"}, True), (_EALL, True)])
+    # r1 CL-L2: a NON-target helper names an old page and a target imports it — the target is selected (rule 7's
+    # importer closure), and the helper itself, not a target, is not.
+    case("#980: an EDITED dated page named only by a helper selects the target that IMPORTS that helper",
+         select_manifests("pull_request", ["docs/explainers/2026-01-03-topic-h.html"], "w",
+                          dict(_ES, **{"scripts/check-e3.py": "import helper_x\n"}), _H, data=_ED,
+                          modules={"scripts/helper_x.py": "P = '2026-01-03-topic-h.html'\n"})[0],
+         _ER | {"scripts/check-e3.py"})
     case("#980: the log names the dated page, its directory key, and the readers' count",
          _esel([_EP + ".html"])[1][1:2], [f"data: {_EP}.html is a dated page under docs/explainers/, DATA — only the "
                                          f"1 target(s) whose self-test opens it, or that name it, are selected "
@@ -9721,6 +9741,16 @@ def _self_test_body() -> int:
                                                     "c": "'docs/explainers/2026-x.html'", "d": "# docs/explainers",
                                                     "e": "'docs'"}),
          frozenset({"a", "b", "c"}))
+    # r1 CX-H2 + CL-L3: a NEW walker of `docs` quotes no `explainers`, yet it is a holder — so the pin moves.
+    case("#980: a target WALKING `docs` is a holder of the directory key; one that only builds `ROOT / 'docs'` is not",
+         _data_literal_holders("docs/explainers/", {"w": "for p in (ROOT / 'docs').rglob('*.html'): pass\n",
+                                                    "n": "D = ROOT / 'docs'\n"}),
+         frozenset({"w"}))
+    case("⛔ #980: a NEW walker of `docs` makes the directory declaration STALE — the ordinary rules, the log says so",
+         [(s[0], any(l.startswith("stale: the DATA declaration of docs/explainers/ ") for l in s[1]))
+          for s in [_esel([_EP + ".html"], src=dict(_ES, **{
+              "scripts/check-w.py": "for p in (ROOT / 'docs').rglob('*.html'): pass\n"}))]],
+         [(_EALL | {"scripts/check-w.py"}, True)])
     # ── backlog #978 scope (owner 12-16 15:31): SHARED, DEPENDENCY and UNPLACEABLE are SAMPLED under a key ──────
     _SMS = {t: ("import fixture_lib\n" if i < 30 else s) for i, (t, s) in enumerate(sorted(_SMP.items()))}
     _SMS["scripts/fixture_lib.py"] = ""
