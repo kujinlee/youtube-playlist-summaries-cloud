@@ -2105,7 +2105,9 @@ EXPECTED_MUTATIONS = {
     # fetch_runs (5), fetch_jobs (8: filter=all, paginate, select, started steps, two gates per attempt either way,
     # ran, attempt), main (9: since, the read's condition, zone_of, FORCE, GITHUB_REF, jobs, rc, inverted, stale
     # limit), maxpar (4) — each killed by the case it names.
-    "scripts/sweep-gate.py": 63,
+    # ⟳ r3 fold (12-17, r3 Claude L1): 63 -> 67. A re-run's own GET in main (4: the attempt condition, the record
+    # added to the runs, a failed GET falling back to the clock, a record without created_at accepted).
+    "scripts/sweep-gate.py": 67,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which

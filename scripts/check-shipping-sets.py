@@ -3632,7 +3632,11 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-15 backlog #471 S2 Task 5 (status-s2-migrate): 440 + 2 = 442. Gained: `check-docs.py` ->
         # `backlog_status.py` (`is_pending`: the Item-cell ✅ refusal is for pending rows only) and `goal-tree.py` ->
         # `backlog_status.py` (the four values and the pending set its NEEDS YOU and fate readers read). Lost: 0.
-        pinned = (442, "45575087463d966a")
+        # ⟳ 2026-12-17 backlog #981 (nightly-dispatch, r3 fold): 442 + 2 = 444. Gained, diffed by hand against
+        # origin/master's 442: `check-selftest-counts.py` -> `sweep-gate.py` (its pinned count) and `sweep-gate.py` ->
+        # `fixture_git.py` (its suite's isolation). Lost: 0. session-state.py's `with_name("sweep-gate.py")` is a
+        # parse of the file, not a load, so it is no edge: sweep-gate.py ships in comprehensibility by declaration.
+        pinned = (444, "a090ec0dd5a9d1ed")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

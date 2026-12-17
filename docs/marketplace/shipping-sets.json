@@ -209,6 +209,7 @@
     "scripts/regen-pages.py",
     "scripts/session-state.py",
     "scripts/suite_stop.py",
+    "scripts/sweep-gate.py",
     "scripts/transcript_browser.py",
     "scripts/vendor/marked.min.js",
     "skills/explain-topic/SKILL.md",
@@ -391,9 +392,10 @@
     },
     "session-state": {
      "files": [
-      "scripts/session-state.py"
+      "scripts/session-state.py",
+      "scripts/sweep-gate.py"
      ],
-     "expected_count": 1
+     "expected_count": 2
     },
     "skill-dashboard": {
      "files": [

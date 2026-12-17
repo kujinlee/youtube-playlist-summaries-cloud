@@ -228,7 +228,8 @@
       "phase": "1",
       "package": "comprehensibility",
       "files": [
-        "scripts/session-state.py"
+        "scripts/session-state.py",
+        "scripts/sweep-gate.py"
       ]
     },
     {

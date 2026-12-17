@@ -2,7 +2,7 @@
 """Decide whether this CI run's FULL mutation sweep runs, and how many shards it runs at once (backlog #981).
 
     python3 scripts/sweep-gate.py              # in CI (`sweep-gate` job): writes `run=` and `maxpar=` to $GITHUB_OUTPUT
-    python3 scripts/sweep-gate.py --self-test  # 72 cases
+    python3 scripts/sweep-gate.py --self-test  # 76 cases
 
 WHY THIS EXISTS. MEASURED 2026-12-13..16: GitHub CREATED the run of ci.yml's `schedule` (cron '30 8 * * *') 10.5-21 h
 after its cron tick (runs 49181875353, 49471031141, 49713275399, 49879348669: 15.5, 20.9, 19.3, 10.5 h; earlier
@@ -48,6 +48,11 @@ THE TWO OUTPUTS (both written together, in ONE write, so the job never leaves on
           dispatch is missing or cancelled the backstop sweeps; when a backstop came first (a late dispatch), the
           dispatch stands down. Same-night identity replaces every age bound: a run of another night — however
           recent, however long its gate has waited, however it was re-run by hand — is never read.
+          THIS run's own night comes from ITS created_at, never from the clock (r3 Claude L1): a re-run
+          (GITHUB_RUN_ATTEMPT > 1) that the window does not list is read by one GET of the run itself, so a hand
+          re-run days later is still judged as the night it was created for. ⚠ BOUND: such a re-run sees only the
+          runs inside the window, so an EARLIER run of its old night is not read — on a sweep night it RUNS (one
+          sweep the human asked for); it never makes a current night sweep twice, because no current night reads it.
           ⛔ FAILS TOWARD MORE: when the runs or a run's jobs cannot be read (gh fails, a page is unparseable or
           shorter than its own total_count, a record is unreadable) or the zone cannot be read, it RUNS — a doubled
           sweep costs runner time; a skipped one leaves master unswept.
@@ -103,9 +108,14 @@ SWEEP_PARITY = 1
 #   78 = 73 + 5 h of margin. ALARM: STALE fires at (last marker + 78 h). The missed sweep's marker was due at the
 #   latest at (last marker + 56.5 h) on the dispatch path and (+ 73 h) on the backstop, so the alarm comes 21.5 h or
 #   5 h after it was due — within a day on both.
-#   ⚠ BOUND: the night the dispatch dies after a sweep and the backstop takes over, the start gap is 48 + 21 - 0.45 =
-#   68.6 h (a 01:57 PDT dispatch is 0.45 h after its tick) + 13 h = 81.6 h > 78 — one STALE line, which is the true
-#   news that the dispatch stopped.
+#   ⚠ BOUND — A DEAD DISPATCH IS NOT ANNOUNCED BY STALE (r3 Claude L2, correcting the r2 fold's claim that it was).
+#   The night the dispatch dies after a sweep and the backstop takes over, the marker gap is the start gap 48 + 21 -
+#   0.45 = 68.55 h (a 01:57 PDT dispatch is 0.45 h after its tick; 67.55 h in PST) + the backstop's 13 h - the
+#   dispatch sweep's 6.5 h = 75.05 h (74.05 h) < 78: no STALE line, and none after, since the backstop alone stays
+#   under 73 h. This is not a gap in sweeping — the backstop sweeps every sweep night — only in WHERE the sweep runs
+#   (the working day, DAY_MAXPAR). NOTHING in this repository alarms on it: it is seen only where the dispatch is
+#   started (the coordinator's session) or by hand with SWEEP_RUNS_HINT's listing in session-state.py. STALE fires on
+#   that night only if the backstop sweep runs past ~16 h (PDT) / ~17 h (PST) instead of the estimated 13.
 GREEN_STALE_HOURS = 78
 GATE_JOB = "sweep-gate"                            # ci.yml's gate job: `success` = it answered
 MATRIX_JOB = "mutation-sweep"                      # the matrix: `mutation-sweep (N)`, or one `mutation-sweep` if skipped
@@ -192,6 +202,8 @@ def decide(event: str, force: bool, ref: str, runs: "list | None", why: "str | N
     try:
         me_key = int(run_id)
         mine = [r for r in runs if int(r["id"]) == me_key]
+        # not listed: a first attempt the list has not caught up with, created moments ago, so `now` is its night;
+        # a re-run is listed by main() from its own GET (r3 Claude L1)
         me = (_parse_time(mine[0]["created_at"]) if mine else now, me_key)
         night = night_of(event, me[0], zone)
         rows = sorted((((_parse_time(r["created_at"]), int(r["id"])), r) for r in runs
@@ -295,6 +307,22 @@ def fetch_jobs(repo: str, run_id, run=subprocess.run) -> tuple["list | None", "s
     return found, None
 
 
+def fetch_run(repo: str, run_id, run=subprocess.run) -> tuple["dict | None", "str | None"]:
+    """The ONE run `run_id`, as fetch_runs projects it — so a re-run older than the window is named by its own
+    created_at (r3 Claude L1). (None, why) on a failed read or a record without a created_at."""
+    text, why = _gh(run, [f"repos/{repo}/actions/runs/{run_id}", "--jq",
+                          "{id, event, created_at, head_branch, status, conclusion}"])
+    if why:
+        return None, why
+    try:
+        rec = json.loads(text)
+        if not isinstance(rec, dict) or not isinstance(rec.get("created_at"), str):
+            raise ValueError("not one run record with a created_at")
+    except ValueError as exc:
+        return None, f"gh output unparseable ({exc})"
+    return rec, None
+
+
 def _load_zone():
     """IO. (ZONE's tzinfo, None) or (None, why)."""
     try:
@@ -317,6 +345,10 @@ def main(env=None, run=subprocess.run, now: "dt.datetime | None" = None, zone_of
     zone, zwhy = zone_of()
     if event in SWEEP_EVENTS and not (event == "workflow_dispatch" and force) and ref == MASTER_REF and zone:
         runs, why = fetch_runs(repo, fetch_since(now, zone), run) if repo else (None, "GITHUB_REPOSITORY is not set")
+        if (runs is not None and env.get("GITHUB_RUN_ATTEMPT", "1") not in ("", "1")
+                and not any(isinstance(x, dict) and str(x.get("id")) == run_id for x in runs)):
+            mine, mwhy = fetch_run(repo, run_id, run)     # a re-run the window does not list (r3 Claude L1)
+            runs, why = (None, f"this re-run's own record: {mwhy}") if mine is None else (runs + [mine], None)
     else:
         runs, why = [], None
     go, go_why = decide(event, force, ref, runs, why, run_id, now, lambda i: fetch_jobs(repo, i, run), zone)
@@ -736,10 +768,12 @@ def _self_test_body() -> int:
     with tempfile.TemporaryDirectory() as td:
         out = os.path.join(td, "out")
 
-        def go(event, pages, t=now, force="", ref="refs/heads/master", zone_of=lambda: (Z, None)):
+        def go(event, pages, t=now, force="", ref="refs/heads/master", zone_of=lambda: (Z, None), attempt=None):
             open(out, "w").close()
             env = {"GITHUB_EVENT_NAME": event, "GITHUB_RUN_ID": "999", "GITHUB_REPOSITORY": "o/r",
                    "GITHUB_OUTPUT": out, "FORCE": force, "GITHUB_REF": ref}
+            if attempt is not None:
+                env["GITHUB_RUN_ATTEMPT"] = attempt
             run_, calls_ = fake(pages)
             rc = main(env, run_, t, zone_of)
             return rc, open(out).read(), len(calls_), calls_
@@ -760,6 +794,32 @@ def _self_test_body() -> int:
              go("schedule", [], zone_of=lambda: (None, "x"))[:3], (0, "run=true\nmaxpar=6\n", 0))
         case("main: a gh failure still writes run=true (fails toward more)",
              go("schedule", [P(1, "", "HTTP 502")])[:3], (0, "run=true\nmaxpar=6\n", 1))
+        # r3 Claude L1: a hand re-run, days later, of a dispatch older than the window. Its OWN night is read, never
+        # the clock's: each pair below has the clock on the opposite parity, so the clock would give the other answer.
+        OLD_SWEEP = r(999, "workflow_dispatch", L(2026, 12, 18, 1, 57))    # night 12-17, a sweep night
+        OLD_SKIP = r(999, "workflow_dispatch", L(2026, 12, 17, 1, 57))     # night 12-16, not one
+        T_SKIP = dt.datetime(2026, 12, 22, 23, 0, tzinfo=U)                # 15:00 PST: night 12-22, not a sweep night
+        T_SWEEP = dt.datetime(2026, 12, 21, 23, 0, tzinfo=U)               # 15:00 PST: night 12-21, a sweep night
+        got = go("workflow_dispatch", [_pg(), _pg(), P(0, json.dumps(OLD_SWEEP))], T_SKIP, attempt="2")
+        case("⭐ main: a re-run (attempt 2) the window does not list is named by its OWN created_at — night 12-17, a "
+             "sweep night, RUNS on a non-sweep-night clock — read by ONE GET of the run itself",
+             (got[:3], got[3][2][2] if len(got[3]) > 2 else None),
+             ((0, "run=true\nmaxpar=6\n", 3), "repos/o/r/actions/runs/999"))
+        case("⭐ main: ...and a re-run of a NON-sweep night stands down on a sweep-night clock (r3: the clock made it a "
+             "second sweep of night 12-21)",
+             go("workflow_dispatch", [_pg(), _pg(), P(0, json.dumps(OLD_SKIP))], T_SWEEP, attempt="2")[:3],
+             (0, "run=false\nmaxpar=6\n", 3))
+        case("main: a re-run whose own GET fails or is unreadable RUNS (fails toward more)",
+             [go("workflow_dispatch", [_pg(), _pg(), P(1, "", "HTTP 502")], T_SKIP, attempt="2")[:3],
+              go("workflow_dispatch", [_pg(), _pg(), P(0, '{"id": 999}')], T_SKIP, attempt="2")[:3],
+              # fetch_run itself refuses the record (decide's own catch would also RUN, for a different reason)
+              [(safe(lambda t=t: fetch_run("o/r", 999, fake([P(0, t)])[0]))[1] or "")[:22]
+               for t in ('{"id": 999}', '{"id": 999, "created_at": null}', "[1]")]],
+             [(0, "run=true\nmaxpar=6\n", 3)] * 2 + [["gh output unparseable "] * 3])
+        case("main: a first attempt, or a re-run the window already lists, makes no extra GET",
+             [go("workflow_dispatch", [_pg(), _pg()], T_SKIP, attempt="1")[:3],
+              go("workflow_dispatch", [_pg(), _pg(OLD_SWEEP)], T_SKIP, attempt="2")[:3]],
+             [(0, "run=false\nmaxpar=6\n", 2), (0, "run=true\nmaxpar=6\n", 2)])
         case("main: no GITHUB_OUTPUT is CANNOT RUN (rc 2), never a silent default",
              main({"GITHUB_EVENT_NAME": "schedule"}, fake([])[0], now), 2)
     case("_load_zone reads the zone", str(_load_zone()[0]), ZONE)

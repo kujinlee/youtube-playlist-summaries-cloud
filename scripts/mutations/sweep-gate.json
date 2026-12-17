@@ -817,5 +817,59 @@
     "expect": [
       "⭐ main: the 01:57 dispatch of a sweep night (12-17) with nothing earlier writes run=true and maxpar=12"
     ]
+  },
+  {
+    "name": "backlog #981 r3 L1: a re-run makes no GET of its own record",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "not in (\"\", \"1\")",
+        "not in (\"\", \"1\", \"2\")"
+      ]
+    ],
+    "expect": [
+      "⭐ main: a re-run (attempt 2) the window does not list is named by its OWN created_at — night 12-17, a sweep night, RUNS on a non-sweep-night clock — read by ONE GET of the run itself",
+      "⭐ main: ...and a re-run of a NON-sweep night stands down on a sweep-night clock (r3: the clock made it a second sweep of night 12-21)"
+    ]
+  },
+  {
+    "name": "backlog #981 r3 L1: the re-run's own record is fetched but not added to the runs",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "else (runs + [mine], None)",
+        "else (runs, None)"
+      ]
+    ],
+    "expect": [
+      "⭐ main: a re-run (attempt 2) the window does not list is named by its OWN created_at — night 12-17, a sweep night, RUNS on a non-sweep-night clock — read by ONE GET of the run itself",
+      "⭐ main: ...and a re-run of a NON-sweep night stands down on a sweep-night clock (r3: the clock made it a second sweep of night 12-21)"
+    ]
+  },
+  {
+    "name": "backlog #981 r3 L1: a failed GET of the re-run's own record falls back to the clock",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "(None, f\"this re-run's own record: {mwhy}\")",
+        "(runs, None)"
+      ]
+    ],
+    "expect": [
+      "main: a re-run whose own GET fails or is unreadable RUNS (fails toward more)"
+    ]
+  },
+  {
+    "name": "backlog #981 r3 L1: a record without created_at is accepted",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "or not isinstance(rec.get(\"created_at\"), str)",
+        ""
+      ]
+    ],
+    "expect": [
+      "main: a re-run whose own GET fails or is unreadable RUNS (fails toward more)"
+    ]
   }
 ]
