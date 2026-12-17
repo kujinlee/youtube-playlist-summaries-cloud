@@ -871,5 +871,18 @@
     "expect": [
       "main: a re-run whose own GET fails or is unreadable RUNS (fails toward more)"
     ]
+  },
+  {
+    "name": "fetch_run GETs a constant run, not the one it is named",
+    "file": "scripts/sweep-gate.py",
+    "edits": [
+      [
+        "f\"repos/{repo}/actions/runs/{run_id}\", \"--jq\",",
+        "f\"repos/{repo}/actions/runs/999\", \"--jq\","
+      ]
+    ],
+    "expect": [
+      "fetch_run GETs the run it is NAMED, in the repository it is given (two ids, so neither is a constant)"
+    ]
   }
 ]

@@ -2,7 +2,7 @@
 """Decide whether this CI run's FULL mutation sweep runs, and how many shards it runs at once (backlog #981).
 
     python3 scripts/sweep-gate.py              # in CI (`sweep-gate` job): writes `run=` and `maxpar=` to $GITHUB_OUTPUT
-    python3 scripts/sweep-gate.py --self-test  # 76 cases
+    python3 scripts/sweep-gate.py --self-test  # 77 cases
 
 WHY THIS EXISTS. MEASURED 2026-12-13..16: GitHub CREATED the run of ci.yml's `schedule` (cron '30 8 * * *') 10.5-21 h
 after its cron tick (runs 49181875353, 49471031141, 49713275399, 49879348669: 15.5, 20.9, 19.3, 10.5 h; earlier
@@ -725,6 +725,12 @@ def _self_test_body() -> int:
     run, _ = fake([P(0, json.dumps({"t": 2, "a": [r(1, "schedule", now)]})), _pg()])
     case("⭐ a page SHORTER than its total_count is a reason, never a partial list",
          fetch_runs("o/r", now, run)[0], None)
+    got = []
+    for rid in (4242, 77):
+        run, calls = fake([P(0, json.dumps(r(rid, "workflow_dispatch", now)))])
+        got.append((fetch_run("acme/tools", rid, run)[0]["id"], calls[0][2]))
+    case("fetch_run GETs the run it is NAMED, in the repository it is given (two ids, so neither is a constant)",
+         got, [(4242, "repos/acme/tools/actions/runs/4242"), (77, "repos/acme/tools/actions/runs/77")])
     case("a gh failure is a reason naming it", fetch_runs("o/r", now, fake([P(1, "", "HTTP 502")])[0]),
          (None, "gh exited 1: HTTP 502"))
     case("unparseable output is a reason", (fetch_runs("o/r", now, fake([P(0, "<html>")])[0])[1] or "")[:22],
