@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1118 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-17T09:40:22Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e66d9ae48305ebda0351b72b65c8361df5f52f0b",
+  "intrusions": [],
+  "loosening_answers": {
+    "19bbb8ef25f6": "not a loosening",
+    "47fbc8ccc1c0": "not a loosening",
+    "9899289926f5": "not a loosening",
+    "ae8bc1d446c1": "not a loosening",
+    "cb74572e15e3": "not a loosening",
+    "cd6648200217": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/shard-plan/prompt-r1-review.txt",
+  "reason": "1118 chars",
+  "refused": false,
+  "review": "shard-plan-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-17T09:34:01Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/shard-plan"
+}
