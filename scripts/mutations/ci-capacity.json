@@ -5462,5 +5462,38 @@
     "expect": [
       "backlog #845 r1 (second command): a git read beside a proof starts nothing"
     ]
+  },
+  {
+    "name": "backlog #981: a CI workflow_dispatch run is not the nightly sweep",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r.event in (\"schedule\", \"workflow_dispatch\"):",
+        "r.event == \"schedule\":"
+      ]
+    ],
+    "expect": "⭐ row 12 (backlog #981): a CI workflow_dispatch run is the nightly sweep (light, 12 jobs); a schedule run still is; another workflow's dispatch is not"
+  },
+  {
+    "name": "backlog #981: ci.yml's max-parallel lines are not checked against the gate-reading line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if lines != [CI_MAXPAR_LINE]:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "⭐ row 10 (backlog #981): a ci.yml whose max-parallel does NOT read sweep-gate's output — the pre-#981 schedule literal, two lines, none — is CannotRun naming the lines"
+  },
+  {
+    "name": "backlog #981: a gate with no NIGHT_MAXPAR, or two, is read as its first",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(m) != 1:\n        raise CannotRun(f\"sweep-gate.py has",
+        "    if not m:\n        raise CannotRun(f\"sweep-gate.py has"
+      ]
+    ],
+    "expect": "row 10 (backlog #981): a gate with no NIGHT_MAXPAR, or two, is CannotRun"
   }
 ]

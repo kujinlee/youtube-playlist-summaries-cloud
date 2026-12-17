@@ -31,12 +31,14 @@ WHAT IT PRINTS, as one block of DATA, every PR keyed by its NUMBER and read from
   - a list as long as LIMIT says MAY BE TRUNCATED;
   - the calls collect() makes are COLLECT_BOUNDS, each worst case its timeout + DRAIN; a self-test case sums them
     against the SessionStart hook's limit READ from .claude/settings.json, leaving HOOK_MARGIN s; they get no stdin;
-  - ⟳ backlog #651: "no sweep-red issue" is not "the full sweep ran". The nightly scheduled run is the only regular
+  - ⟳ backlog #651: "no sweep-red issue" is not "the full sweep ran". The nightly run is the only regular
     FULL mutation sweep, and a run that is dropped or cancelled files nothing — so the block also prints the AGE of
     the last GREEN full sweep (`green_sweep_status`), STALE past FULL_SWEEP_STALE_HOURS, NO GREEN SWEEP when there
     is none, and CANNOT VERIFY when gh does not answer. ⟳ Phase 6 redesign: the age is read from ONE fact, the
-    `full-sweep-green` artifact the summary job uploads on a green scheduled sweep of master (`fetch_green_markers`,
-    one GET) — never from a run, a job or a shard;
+    `full-sweep-green` artifact the summary job uploads on a green nightly sweep of master (`fetch_green_markers`,
+    one GET) — never from a run, a job or a shard. ⟳ backlog #981: the nightly is STARTED as a `workflow_dispatch`
+    run, and the `schedule` run is its backstop; both publish the marker, and a backstop that stood down publishes
+    none, so the marker still means exactly "a green full sweep of master";
   - the ledger is read by ONE rule for the block and for every update — one `open(O_NOFOLLOW)`, one `fstat`, one
     read: a symlink, a non-regular file (a FIFO would block the read) or a file over MAX_LEDGER is NOT READ, and an
     update REFUSES it rather than rewrite what it could not read (backlog #369); it is split on b"\\n" only and written
@@ -63,7 +65,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 184 cases
+    python3 scripts/session-state.py --self-test  # 185 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -105,9 +107,13 @@ ISSUE_TIMEOUT = 15   # the `gh issue list` call for open `sweep-red` issues (PR 
 SWEEP_MARKER_TIMEOUT = 5   # the ONE `gh api` GET for the `full-sweep-green` markers (backlog #651 redesign)
 HOOK_MARGIN = 5
 # ⟳ backlog #651 (Phase 6 redesign, docs/reviews/coordinator/architecture-review-2026-11-15-sweep-liveness.md): the
-# summary job `mutation-sweep-complete` uploads an artifact of THIS name only on a GREEN scheduled sweep on master,
-# first attempt (.github/workflows/ci.yml). The block reads that one fact; it never reads a run, a job or a shard.
+# summary job `mutation-sweep-complete` uploads an artifact of THIS name only on a GREEN nightly sweep on master
+# (`schedule` or, since backlog #981, `workflow_dispatch`), first attempt (.github/workflows/ci.yml). The block reads
+# that one fact; it never reads a run, a job or a shard.
 MARKER_NAME = "full-sweep-green"
+# Where to look by hand when the marker is missing or old (backlog #981: the started nightly is `workflow_dispatch`).
+SWEEP_RUNS_HINT = ("`gh run list --workflow ci.yml --branch master --event workflow_dispatch` "
+                   "(the backstop: `--event schedule`)")
 MARKER_KEPT_DAYS = 7     # the upload's retention-days: no marker at all after 7 days without a green sweep
 MARKER_FIELDS = frozenset({"created_at", "head_branch", "head_sha", "run_id", "same_repo"})
 # gh projects each artifact to MARKER_FIELDS; `same_repo` is False for a fork's run (a fork's branch can be `master`).
@@ -1045,14 +1051,14 @@ def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
     if best is None:
         return "never", (f"⚠ NO GREEN SWEEP — no `{MARKER_NAME}` marker from master (markers are kept "
                          f"{MARKER_KEPT_DAYS} days). Master has NOT been swept in full and green: "
-                         "`gh run list --workflow ci.yml --event schedule`.")
+                         f"{SWEEP_RUNS_HINT}.")
     age_h = (now - best_t) / 3600
     what = (f"last GREEN full sweep {age_h:.0f} h ago (run {clean(best['run_id'], 20)}, "
             f"commit {clean(best['head_sha'], 40)[:8]})")
     if age_h > FULL_SWEEP_STALE_HOURS:
         return "stale", (f"⚠ STALE — {what}, over {FULL_SWEEP_STALE_HOURS} h. The nightly run is the only regular full "
                          "sweep (backlog #651), and a red one is its sweep-red issue: "
-                         "`gh run list --workflow ci.yml --event schedule`.")
+                         f"{SWEEP_RUNS_HINT}.")
     return "fresh", f"{what}."
 
 
@@ -1454,6 +1460,11 @@ def _self_test_body() -> int:
          (lambda r: (r[0], r[1].startswith("⚠ NO GREEN SWEEP"), "kept 7 days" in r[1], MARKER_KEPT_DAYS))(
              _gs([], "2026-11-15T20:21:00")),
          ("never", True, True, 7))
+    case("⭐ backlog #981: the NO GREEN SWEEP and STALE lines point at the STARTED nightly (`workflow_dispatch`) "
+         "first, and at the backstop (`schedule`) after it",
+         [(lambda t: "--event workflow_dispatch" in t and t.index("workflow_dispatch") < t.index("--event schedule"))(
+             _gs(m, at)[1]) for m, at in (([], "2026-11-15T20:21:00"), ([_m15], "2026-11-17T04:21:00"))],
+         [True, True])
     case("⭐ #651 redesign: of two markers the NEWER created_at wins, in either list order",
          (_gs([_m14, _m15], "2026-11-15T20:21:00"), _gs([_m15, _m14], "2026-11-15T20:21:00")),
          (("fresh", "last GREEN full sweep 5 h ago (run 43726583726, commit 65e6f562)."),) * 2)

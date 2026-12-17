@@ -41,6 +41,13 @@ on:
   # "nightly" can land in the working day and contend with pull-request CI (hence `max-parallel` below).
   schedule:
     - cron: '30 8 * * *'
+  # ⟳ backlog #981 (2026-12-16): THE NIGHTLY IS NOW STARTED, AND THE CRON ABOVE IS ITS BACKSTOP. MEASURED 12-15/16: GitHub
+  # CREATED the scheduled run 9-21 h after its cron tick (19:02 UTC on 12-16), so the full sweep held runners through
+  # the working day and pull-request CI took 3-6 h. The coordinator starts it at ~01:57 America/Los_Angeles with
+  # `gh workflow run CI --ref master`; a `workflow_dispatch` run on master IS the nightly full sweep (two seeds, the
+  # long limit, the marker, the alert) everywhere below. The `sweep-gate` job stands the cron's run down when a
+  # nightly was already created in the last 20 h, and caps a sweep that starts in the working day at 6 shards.
+  workflow_dispatch:
 
 # ⟳ backlog #811 S1b-2 (plan P9): every HEAVY run from THIS repository — a same-repository pull request's, or a
 # `batch/**` push's — shares ONE group, `ci-heavy`, so GitHub RUNS at most one of them and holds the next PENDING behind
@@ -491,6 +498,9 @@ jobs:
       # backlog #811 S1: a command that would start a second heavy CI run is refused (the CI capacity gate).
       - name: ci-capacity self-test
         run: python3 scripts/ci-capacity.py --self-test
+      # backlog #981: the nightly's gate (the `sweep-gate` job runs it only on the nightly events).
+      - name: sweep-gate self-test
+        run: python3 scripts/sweep-gate.py --self-test
       # backlog #457: a subagent's read of more than 300 lines of a file in one call is refused.
       - name: check-agent-large-read self-test
         run: python3 scripts/check-agent-large-read.py --self-test
@@ -1288,6 +1298,37 @@ jobs:
             --base "origin/$GITHUB_BASE_REF" --pr-body-file /tmp/review-pr-body.md
 
 
+  sweep-gate:
+    # ── backlog #981: THE NIGHTLY'S GATE. Runs on the two nightly events only (`schedule`, `workflow_dispatch`); on a
+    # pull request or a push it is SKIPPED, and the sweep's `if:` below does not wait on it there (`!cancelled()`). It
+    # writes `run` (false only for a cron backstop when a nightly was created in the last 20 h) and `maxpar` (6 in the
+    # America/Los_Angeles working day, else 12). The rule and its cases: `scripts/sweep-gate.py`. Read-only: the one
+    # permission it adds is `actions: read`, for the run list.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      maxpar: ${{ steps.gate.outputs.maxpar }}
+    steps:
+      # One file, not the tree: the gate needs nothing else.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/sweep-gate.py
+          sparse-checkout-cone-mode: false
+      # The same pin as every other job in this file (`check-python-pin.py`).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Decide whether this nightly sweeps, and how many shards at once
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/sweep-gate.py
+
   mutation-sweep:
     # ─────────────────────────────────────────────────────────────────────────────────────
     # THE MUTATION SWEEP, IN SHARDS — backlog #217.
@@ -1341,7 +1382,12 @@ jobs:
     # current.
     # ⟳ backlog #651 (owner 11-15, option A): NOT on a push to master — the nightly schedule is the full sweep.
     # A pull request, the schedule and a `batch/**` push still run it.
-    if: github.event_name != 'push' || github.ref != 'refs/heads/master'
+    # ⟳ backlog #981: and a `workflow_dispatch` run (the started nightly). On the two nightly events it runs only when
+    # `sweep-gate` said `run=true`: a stood-down backstop SKIPS it, and so does a gate that crashed (no output) —
+    # `mutation-sweep-complete` then reads `skipped` and goes red. `!cancelled()` because `needs: sweep-gate` would
+    # otherwise skip this job wherever the gate is skipped (every pull request and push).
+    needs: sweep-gate
+    if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/master') && ((github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') || needs.sweep-gate.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     # ⟳ 2026-11-06, backlog #506: the SCHEDULED sweep runs every suite under TWO hash seeds (see `--seeds`
     # below), so its shard does about twice the work — slowest shard ~1,184s at one seed (N=18), so ~2,400s
@@ -1398,7 +1444,8 @@ jobs:
     # ⟳ 2026-12-07, backlog #863 (PR #720): the schedule 130 -> 135. master fitted with 20 s to spare; this PR's 29
     # explainer-serve mutations (the self-test teardown) took `--fit` to 7,759 s against 7,680, and it named 132 min.
     # The limit moves rather than N, for the runner-wave reason above; 135 is the next round number.
-    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 135 || 70 }}
+    # ⟳ backlog #981: the long arm is the NIGHTLY's — `schedule` or `workflow_dispatch` — both run two seeds.
+    timeout-minutes: &sweep-limit ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 135 || 70 }}
     strategy:
       # ⛔ NOT fail-fast. A surviving mutation in shard 3 says nothing about shards 4-8, and
       # cancelling them turns one finding into an unknown — the reader needs every survivor
@@ -1423,7 +1470,11 @@ jobs:
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).
       # ⟳ 2026-12-09: the wave arithmetic above stops at 63; at 96 shards (the matrix note, ⟳ 12-13 issue #747) it is 96 / 12 = 8 waves
       # (exactly; 85 is the first count past 84 = 7 x 12). The cap and its 8 free slots for PR CI are unchanged.
-      max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}
+      # ⟳ backlog #981: the cap now comes from `sweep-gate` (`NIGHT_MAXPAR` 12, or `DAY_MAXPAR` 6 when the nightly starts
+      # in the America/Los_Angeles working day). The gate runs only on the two nightly events, and the sweep runs there
+      # only on its `run=true`, which is written in the same write as `maxpar`; everywhere else the output is empty and
+      # the cap is 256 (none). `needs` is in `strategy`'s documented context availability.
+      max-parallel: ${{ fromJSON(needs.sweep-gate.outputs.maxpar || '256') }}
       matrix:
         # ⛔ ONLY THE LENGTH OF THIS LIST MATTERS. The step below takes I from
         # `strategy.job-index` and N from `strategy.job-total`, so the shards are 1..job-total
@@ -1748,7 +1799,8 @@ jobs:
           SWEEP_TIMEOUT_MINUTES: *sweep-limit
         # ⟳ 2026-11-06, backlog #506 — THE CLASS CHECK. A mutant can be "killed" only when a hash order falls
         # the right way (measured: dropping `sorted()` in check-review-decision survived under 4 seeds of
-        # 0-599), and then it reds an unrelated PR's sweep about once in N runs. On the SCHEDULE only, every
+        # 0-599), and then it reds an unrelated PR's sweep about once in N runs. On the NIGHTLY only (`schedule`, and
+        # since backlog #981 its started twin `workflow_dispatch`), every
         # suite runs under two PYTHONHASHSEEDs: 0, and one that changes every run (1 + run_id mod 2**32-1,
         # never 0), so the daily sweep samples a new seed each day. A mutant killed under one and not the
         # other is NONDETERMINISTIC, the shard is red, and `sweep-red-alert` files it like any red sweep —
@@ -1758,7 +1810,7 @@ jobs:
         run: |
           set -u
           SEEDS=""
-          if [ "$EVENT" = "schedule" ]; then
+          if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
             SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"
           fi
           CHANGED="$RUNNER_TEMP/changed.txt"
@@ -1806,7 +1858,8 @@ jobs:
     # setting, which must land AFTER this file and never before it — a surviving mutation
     # reports red and does NOT block the merge button. Nothing in this file can do that for
     # you; say it in the pull request.
-    needs: mutation-sweep
+    # ⟳ backlog #981: `sweep-gate` too, for its `run` output below. Only `mutation-sweep`'s result is aggregated.
+    needs: [sweep-gate, mutation-sweep]
     # backlog #330: `issues: write` for the alert step below, and nothing else. `contents: read`
     # for the checkout that holds the alert's helper — read, never write.
     permissions:
@@ -1817,7 +1870,10 @@ jobs:
     # this job exists to avoid.
     # ⟳ backlog #651: ...except on a push to master, where `mutation-sweep` is skipped BY DESIGN (no sweep ran, so
     # there is nothing to aggregate or alert on). Without this clause it would read SWEEP=skipped and go red.
-    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/master')
+    # ⟳ backlog #981: ...and on a nightly event whose `sweep-gate` said `run=false` (a cron backstop that stood down):
+    # no sweep ran, so it neither aggregates, alerts nor publishes the full-sweep-green marker. `!= 'false'`, not
+    # `== 'true'`: a gate that CRASHED wrote nothing, so this job still runs, reads the skipped matrix and goes red.
+    if: ${{ always() && (github.event_name != 'push' || github.ref != 'refs/heads/master') && ((github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') || needs.sweep-gate.outputs.run != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1895,13 +1951,14 @@ jobs:
       # `scripts/session-state.py` (`fetch_green_markers`) reads it at every session start and prints its age. The
       # default `success()` holds: every step above passed, and the first one fails unless every shard was green. A
       # re-run (`run_attempt` > 1) writes none, so an old sweep never gets a new date.
-      - name: Publish the full-sweep-green marker (a green scheduled sweep of master, first attempt)
-        if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
+      # ⟳ backlog #981: a `workflow_dispatch` run on master is the nightly too, and publishes it the same way.
+      - name: Publish the full-sweep-green marker (a green nightly sweep of master, first attempt)
+        if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
         run: |
           mkdir -p "$RUNNER_TEMP/full-sweep-green"
           : > "$RUNNER_TEMP/full-sweep-green/green"
       - name: Upload the full-sweep-green marker
-        if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
+        if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
         uses: actions/upload-artifact@v4
         with:
           name: full-sweep-green

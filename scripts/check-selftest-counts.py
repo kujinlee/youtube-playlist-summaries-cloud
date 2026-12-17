@@ -142,6 +142,9 @@ SCRIPTS = ROOT / "scripts"
 # separately verified against the real suites and were all ACCURATE — including the two that print
 # no total at all, whose case lines were counted by hand (10 and 11).
 POPULATION: frozenset[str] = frozenset({
+    # 2026-12-16, backlog #981: the nightly's gate (run/maxpar for ci.yml's sweep), pinned in the branch that creates
+    # it. Its suite went 27 → 29 while it was written, each step forced by check-fixture-variation.
+    "sweep-gate.py",
     # 2026-12-15, backlog #471 S1: the status facet's vocabulary and one-time classifier, pinned in the branch
     # that creates it (a library, not a `check-*` guard).
     "backlog_status.py",

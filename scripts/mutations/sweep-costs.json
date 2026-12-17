@@ -86,7 +86,7 @@
   {
     "name": "backlog #588 r1: a SCHEDULE run whose verdict lists no seeds is read as one seed's",
     "file": "scripts/sweep-costs.py",
-    "edits": [["    if event == MULTI_SEED_EVENT:", "    if False:"]],
+    "edits": [["    if event in MULTI_SEED_EVENTS:", "    if False:"]],
     "expect": "⛔ r1: a SCHEDULE run whose verdict does NOT list its seeds is refused, and so is a log that does not say its event"
   },
   {
@@ -472,5 +472,23 @@
     "file": "scripts/sweep-costs.py",
     "edits": [["        if costs is None or why:", "        if costs is None:"]],
     "expect": "⛔ #795: --fit over a table UNDER THE COVERAGE FLOOR (the run still cuts by it) is CANNOT RUN (rc 2), as over one that does not load — never a fit priced by the defaults' guess"
+  },
+  {
+    "name": "backlog #981: a workflow_dispatch run is charged one seed, like a push",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["MULTI_SEED_EVENTS = (\"schedule\", \"workflow_dispatch\")", "MULTI_SEED_EVENTS = (\"schedule\",)"]],
+    "expect": "⭐ backlog #981: a workflow_dispatch run (the started nightly) whose verdict does NOT list its seeds is refused, like the schedule's"
+  },
+  {
+    "name": "backlog #981: the pre-#981 schedule-only SEEDS branch is still accepted",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["\\] \\|\\| \\[ \"\\$EVENT\" = \"workflow_dispatch\" \\]; then\\s*", "\\](?: \\|\\| \\[ \"\\$EVENT\" = \"workflow_dispatch\" \\])?; then\\s*"]],
+    "expect": "⭐ backlog #981: the pre-#981 limit (`schedule` only) and the pre-#981 SEEDS branch (`schedule` only) are REFUSED, each by its own words"
+  },
+  {
+    "name": "backlog #981: the pre-#981 schedule-only limit is still accepted",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["\\(github\\.event_name == 'schedule' \\|\\| \"", "\\(?github\\.event_name == 'schedule'(?: \\|\\| \""], ["'workflow_dispatch'\\) && ([0-9]{1,4}) \\|\\|", "'workflow_dispatch'\\))? && ([0-9]{1,4}) \\|\\|"]],
+    "expect": "⭐ backlog #981: the pre-#981 limit (`schedule` only) and the pre-#981 SEEDS branch (`schedule` only) are REFUSED, each by its own words"
   }
 ]

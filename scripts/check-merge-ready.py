@@ -345,8 +345,10 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     # ⟳ 2026-12-04, backlog #811 S1 (PR #698): the schedule 125 -> 130, the next round limit past the 126 `--fit` named.
     # ⟳ 2026-12-04, side job transcript-page (PR #699): every other event 65 -> 70, the next round limit past the 66 `--fit` named.
     # ⟳ 2026-12-07, backlog #863 (PR #720): the schedule 130 -> 135, the next round limit past the 132 `--fit` named.
-    ("ci.yml", "timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 135 || 70 }}"):
-        (1, "the sweep shard's timeout, longer on the two-seed scheduled sweep — gates no step"),
+    # ⟳ 2026-12-16, backlog #981: the long arm is the NIGHTLY's, `schedule` or `workflow_dispatch` (the started nightly).
+    ("ci.yml", "timeout-minutes: &sweep-limit ${{ (github.event_name == 'schedule' || github.event_name == "
+               "'workflow_dispatch') && 135 || 70 }}"):
+        (1, "the sweep shard's timeout, longer on the two-seed nightly sweep — gates no step"),
     # ⟳ 2026-11-25, dashboard-retire S2 Task 12: the ask store's PUSH-mode step (A1 + L1 on master and
     # batch/**). It never runs on a pull request, so it is no gate a READY verdict could miss; the PR's
     # own `ask store (pull request)` step, which this script replays, runs the same L1.
@@ -358,21 +360,28 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     # nightly schedule, and a harness change on a pull request runs a SAMPLE keyed by the head SHA.
     ("ci.yml", "group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"):
         (1, "a concurrency KEY, not a condition — the schedule and a master push queue apart; it gates nothing"),
-    ("ci.yml", "if: github.event_name != 'push' || github.ref != 'refs/heads/master'"):
-        (1, "the sweep matrix skips a MASTER push only — true on a pull request, the schedule and a batch push, so "
-            "it is not pull-request-only and this script has no step to invoke for it"),
-    ("ci.yml", "if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/master')"):
-        (1, "the sweep's aggregate job, skipped with the matrix on a master push — not pull-request-only"),
-    ("ci.yml", "max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}"):
-        (1, "the schedule's sweep runs 12 shards at a time to leave runners for PR CI — every other event is "
-            "uncapped (256 is the matrix maximum); it gates nothing"),
+    # ⟳ 2026-12-16, backlog #981: both `if:`s also skip a nightly (`schedule`/`workflow_dispatch`) whose `sweep-gate`
+    # stood it down, and the matrix's `max-parallel` moved to the gate's output (it no longer names the event).
+    ("ci.yml", "if: ${{ !cancelled() && (github.event_name != 'push' || github.ref != 'refs/heads/master') && "
+               "((github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') || "
+               "needs.sweep-gate.outputs.run == 'true') }}"):
+        (1, "the sweep matrix skips a MASTER push, and a nightly its gate stood down — true on every pull request, "
+            "so it is not pull-request-only and this script has no step to invoke for it"),
+    ("ci.yml", "if: ${{ always() && (github.event_name != 'push' || github.ref != 'refs/heads/master') && "
+               "((github.event_name != 'schedule' && github.event_name != 'workflow_dispatch') || "
+               "needs.sweep-gate.outputs.run != 'false') }}"):
+        (1, "the sweep's aggregate job, skipped with the matrix on a master push or a stood-down nightly — true on "
+            "every pull request, not pull-request-only"),
+    ("ci.yml", "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"):
+        (1, "the `sweep-gate` job (backlog #981) — the nightly events only, never a pull request"),
     ("ci.yml", "SAMPLE_KEY: ${{ github.event.pull_request.head.sha }}"):
         (1, "the head SHA handed to the sweep's sampler (empty off a pull request) — gates no step"),
     # ⟳ 2026-11-15, backlog #651 Phase 6 redesign: the full-sweep-green marker is written and uploaded ONLY by
     # a first-attempt scheduled run on master. Never true on a pull request, so it gates no merge.
-    ("ci.yml", "if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/master' && "
-               "github.run_attempt == 1 }}"):
-        (2, "the two steps that publish the full-sweep-green marker — schedule on master only, never a pull "
+    # ⟳ 2026-12-16, backlog #981: a `workflow_dispatch` run on master (the started nightly) publishes it too.
+    ("ci.yml", "if: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && "
+               "github.ref == 'refs/heads/master' && github.run_attempt == 1 }}"):
+        (2, "the two steps that publish the full-sweep-green marker — a nightly on master only, never a pull "
             "request"),
     # backlog #586 slice 1: the strace measurement runs on a pull request only when its own workflow or driver
     # changes. It is not a required check, and nothing it does gates a merge.

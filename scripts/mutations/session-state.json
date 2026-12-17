@@ -2341,5 +2341,16 @@
     "expect": [
       "also: a repeated --also is stored once, in first-written order"
     ]
+  },
+  {
+    "name": "backlog #981: the NO GREEN SWEEP and STALE lines point only at the backstop",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "SWEEP_RUNS_HINT = (\"`gh run list --workflow ci.yml --branch master --event workflow_dispatch` \"",
+        "SWEEP_RUNS_HINT = (\"`gh run list --workflow ci.yml --event schedule` \""
+      ]
+    ],
+    "expect": "⭐ backlog #981: the NO GREEN SWEEP and STALE lines point at the STARTED nightly (`workflow_dispatch`) first, and at the backstop (`schedule`) after it"
   }
 ]

@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 899 cases
+    python3 scripts/ci-capacity.py --self-test  # 901 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -849,11 +849,23 @@ def ci_heavy_jobs(ci_text: str) -> int:
     return 1 + len(_shards(ci_text, "mutation-sweep"))
 
 
-def ci_schedule_parallel(ci_text: str) -> int:
-    """The nightly sweep's `max-parallel` (the value chosen when the event is `schedule`)."""
-    m = re.findall(r"max-parallel:\s*\$\{\{\s*github\.event_name\s*==\s*'schedule'\s*&&\s*(\d+)", ci_text)
+# ⟳ backlog #981: the nightly's `max-parallel` is no longer a literal in ci.yml. The `sweep-gate` job decides it
+# (`scripts/sweep-gate.py`: NIGHT_MAXPAR outside the America/Los_Angeles working day, DAY_MAXPAR inside it), and the
+# matrix reads that output. The table's "the nightly sweep" row is the NIGHT value: the most it can hold.
+CI_MAXPAR_LINE = "max-parallel: ${{ fromJSON(needs.sweep-gate.outputs.maxpar || '256') }}"
+_NIGHT_MAXPAR = re.compile(r"^NIGHT_MAXPAR = (\d+)\b", re.M)
+
+
+def ci_schedule_parallel(ci_text: str, gate_text: str) -> int:
+    """The nightly sweep's largest `max-parallel`: ci.yml's matrix must read it from the gate's output (exactly one
+    `CI_MAXPAR_LINE`), and the gate's `NIGHT_MAXPAR = N` (exactly one) is the number. Anything else is CannotRun."""
+    lines = [ln.strip() for ln in ci_text.splitlines() if ln.strip().startswith("max-parallel:")]
+    if lines != [CI_MAXPAR_LINE]:
+        raise CannotRun(f"ci.yml's `max-parallel` lines are {lines[:3]}, not the one that reads sweep-gate's output "
+                        f"({CI_MAXPAR_LINE})")
+    m = _NIGHT_MAXPAR.findall(gate_text)
     if len(m) != 1:
-        raise CannotRun(f"ci.yml has {len(m)} schedule `max-parallel` values, not one")
+        raise CannotRun(f"sweep-gate.py has {len(m)} `NIGHT_MAXPAR = N` lines, not one")
     return int(m[0])
 
 
@@ -874,13 +886,13 @@ def strace_jobs(strace_text: str) -> int:
     return len(_shards(strace_text, "strace-measure"))
 
 
-def table_drift(table: dict, ci_text: str, strace_text: str) -> list:
+def table_drift(table: dict, ci_text: str, strace_text: str, gate_text: str) -> list:
     """Each count in the table that the workflow files no longer agree with, as `<key>: table N, workflow M`."""
     not_limited = {d.get("what"): d for d in table["not_limited"]}
     pairs = (
         ("heavy_jobs_per_heavy_run", table["heavy_jobs_per_heavy_run"]["value"], ci_heavy_jobs(ci_text)),
         ("the nightly sweep", not_limited.get("the nightly sweep", {}).get("jobs_at_once"),
-         ci_schedule_parallel(ci_text)),
+         ci_schedule_parallel(ci_text, gate_text)),
         ("a strace-measure run", not_limited.get("a strace-measure run", {}).get("jobs"), strace_jobs(strace_text)),
     )
     return [f"{key}: table {want}, workflow {got}" for key, want, got in pairs if want != got]
@@ -1039,7 +1051,8 @@ def group_of(ci_text: str, event: str, branch: str, fork: bool = False) -> str:
 # pull request from this repository AND from a fork (round 1 F1). A schedule runs on the default branch only.
 _GROUP_BRANCHES = ("feat", "master", "batch/x", "batch/y", "batch", "batchx/y", "feat/batch/x")
 _GROUP_GRID = (tuple(("pull_request", br, fork) for fork in (False, True) for br in _GROUP_BRANCHES)
-               + tuple(("push", br, False) for br in _GROUP_BRANCHES) + (("schedule", "master", False),))
+               + tuple(("push", br, False) for br in _GROUP_BRANCHES) + (("schedule", "master", False),
+                                                                          ("workflow_dispatch", "master", False)))
 
 
 def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
@@ -2523,7 +2536,8 @@ def _pr_creates(held: list) -> set:
 # A light run's row of the table's `not_limited`, by what the run is. Anything else light is printed as not in the
 # table. The `what` names are the table's own; `table_drift` already reads two of them by these names.
 def _light_kind(r: WorkflowRun) -> Optional[str]:
-    if r.workflow == HEAVY_WORKFLOW and r.event == "schedule":
+    # ⟳ backlog #981: the nightly is STARTED as a `workflow_dispatch` run of CI; the `schedule` run is its backstop.
+    if r.workflow == HEAVY_WORKFLOW and r.event in ("schedule", "workflow_dispatch"):
         return "the nightly sweep"
     if r.event == "push" and r.branch == "master":
         return "a push to master"
@@ -3917,8 +3931,9 @@ def _self_test_body(state, part=None) -> None:
     case("rows 9-13: load_table accepts the repository's table", table_err, None)
     ci_text = (WORKFLOWS / "ci.yml").read_text()
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
-    case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
-         table_drift(table, ci_text, strace_text), [])
+    gate_text = (WORKFLOWS.parent.parent / "scripts" / "sweep-gate.py").read_text()
+    case("rows 9-10: the table agrees with the repository's ci.yml, strace-measure.yml and sweep-gate.py",
+         table_drift(table, ci_text, strace_text, gate_text), [])
     case("row 9: verify + ci.yml's shard list is 97, read from the workflow", ci_heavy_jobs(ci_text), 97)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
@@ -3950,30 +3965,40 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 97)",
-         ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
+    # ⟳ backlog #981: re-checked for `sweep-gate`. Its `if:` is the two nightly events only, so a heavy run (a pull
+    # request, a `batch/**` push) SKIPS it and asks for no runner: the 97 stands.
+    case("row 9: ci.yml's jobs are exactly verify, sweep-gate, mutation-sweep, mutation-sweep-complete (a new job: "
+         "re-check the 97)",
+         ci_job_names(ci_text), ["verify", "sweep-gate", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
-         ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
+         ["extra", "verify", "sweep-gate", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
     stale["heavy_jobs_per_heavy_run"]["value"] = 98
     case("row 9: a table whose 97 became 98 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 98, workflow 97"])
+         table_drift(stale, ci_text, strace_text, gate_text), ["heavy_jobs_per_heavy_run: table 98, workflow 97"])
     case("row 9: a shard added to ci.yml's list is drift on the 97",
-         table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
+         table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text, gate_text),
          ["heavy_jobs_per_heavy_run: table 97, workflow 98"])
-    case("row 10: a changed schedule max-parallel is drift on the 12",
-         table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
+    case("⭐ row 10 (backlog #981): a changed NIGHT_MAXPAR in sweep-gate.py is drift on the 12",
+         table_drift(table, ci_text, strace_text, gate_text.replace("NIGHT_MAXPAR = 12", "NIGHT_MAXPAR = 13", 1)),
          ["the nightly sweep: table 12, workflow 13"])
     case("row 10: a shard added to strace-measure.yml is drift on the 6",
-         table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1)),
+         table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), gate_text),
          ["a strace-measure run: table 6, workflow 7"])
     case("row 10: the table's limit is 1", table["heavy_runs_in_flight"]["limit"], 1)
-    sched = "max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}"
-    err = scan_err(ci_schedule_parallel, sched + "\n" + sched.replace("12", "5") + "\n")
-    case("row 10: two schedule max-parallel values are CannotRun", "2 schedule `max-parallel`" in err, True)
-    err = scan_err(ci_schedule_parallel, "jobs:\n")
-    case("row 10: no schedule max-parallel value is CannotRun", "0 schedule `max-parallel`" in err, True)
+    _gate = "NIGHT_MAXPAR = 12\nDAY_MAXPAR = 6\n"
+    case("row 10 (backlog #981): the nightly's cap is read from the gate — 12, then 9 at a second input",
+         [ci_schedule_parallel(CI_MAXPAR_LINE + "\n", _gate),
+          ci_schedule_parallel("    " + CI_MAXPAR_LINE + "\n", "NIGHT_MAXPAR = 9\n")], [12, 9])
+    _sched = "max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}"
+    case("⭐ row 10 (backlog #981): a ci.yml whose max-parallel does NOT read sweep-gate's output — the pre-#981 "
+         "schedule literal, two lines, none — is CannotRun naming the lines",
+         ["not the one that reads sweep-gate" in scan_err(ci_schedule_parallel, t, _gate)
+          for t in (_sched + "\n", CI_MAXPAR_LINE + "\n" + CI_MAXPAR_LINE + "\n", "jobs:\n")], [True, True, True])
+    case("row 10 (backlog #981): a gate with no NIGHT_MAXPAR, or two, is CannotRun",
+         ["`NIGHT_MAXPAR = N` lines" in scan_err(ci_schedule_parallel, CI_MAXPAR_LINE, g)
+          for g in ("DAY_MAXPAR = 6\n", _gate + "NIGHT_MAXPAR = 5\n")], [True, True])
 
     # rows 11-12: the trigger scans (Phase 6 REDESIGN,
     # docs/reviews/architecture-review-2026-12-04-build-811-trigger-scan.md). A MISS is the unsafe direction and a false
@@ -4132,10 +4157,25 @@ def _self_test_body(state, part=None) -> None:
          dispatch_triggers('on:\n  "workflow\\x5fdispatch":\n  pull_request:\n'), ['unread: "workflow\\x5fdispatch":'])
     case("row 12: on: [push, workflow_dispatch] is reported",
          unread_only(dispatch_triggers("on: [push, workflow_dispatch]\n")), True)
-    case("row 12: the real ci.yml has no dispatch trigger", dispatch_triggers(ci_text), [])
-    case("row 12: the real ci.yml with a workflow_dispatch injected under on: reports it",
-         dispatch_triggers(re.sub(r"^on:\n", "on:\n  workflow_dispatch:\n", ci_text, count=1, flags=re.M)),
-         ["workflow_dispatch:"])
+    # ⟳ backlog #981 (2026-12-16): the tripwire FIRED as designed — ci.yml gained `workflow_dispatch:`, the
+    # coordinator's ~01:57 start of the nightly full sweep. That run is LIGHT (`is_heavy` is a pull request or a
+    # `batch/**` push only) and `_light_kind` names it "the nightly sweep", the row the schedule's run had. The
+    # tripwire now pins exactly ONE dispatch trigger: a second, or a read it cannot model, is still reported.
+    case("⭐ row 12 (backlog #981): the real ci.yml has exactly ONE dispatch trigger, the started nightly",
+         dispatch_triggers(ci_text), ["workflow_dispatch:"])
+    _no_wd = ci_text.replace("\n  workflow_dispatch:\n", "\n", 1)
+    case("row 12: the real ci.yml with its dispatch trigger removed, then injected under on:, reports it",
+         (dispatch_triggers(_no_wd),
+          dispatch_triggers(re.sub(r"^on:\n", "on:\n  workflow_dispatch:\n", _no_wd, count=1, flags=re.M))),
+         ([], ["workflow_dispatch:"]))
+    case("⭐ row 12 (backlog #981): a CI workflow_dispatch run is the nightly sweep (light, 12 jobs); a schedule run "
+         "still is; another workflow's dispatch is not",
+         [_light_kind(WorkflowRun(1, HEAVY_WORKFLOW, ev, "master", "a" * 40, "in_progress", "", 0.0))
+          for ev in ("workflow_dispatch", "schedule")]
+         + [_light_kind(WorkflowRun(1, "Schema gates", "workflow_dispatch", "master", "a" * 40, "in_progress", "",
+                                    0.0)),
+            is_heavy(WorkflowRun(1, HEAVY_WORKFLOW, "workflow_dispatch", "master", "a" * 40, "in_progress", "", 0.0))],
+         ["the nightly sweep", "the nightly sweep", None, False])
 
     # row 13: a bad table
     def load_err(doc, raw=None, path=None):
@@ -7967,9 +8007,10 @@ def _task12_cases(case) -> None:
          "their key",
          [attempt(group_of, ci_text, *run) for run in (("pull_request", "feat", False), ("pull_request", "feat", True),
                                                        ("push", "batch/x", False), ("push", "master", False),
-                                                       ("schedule", "master", False))],
+                                                       ("schedule", "master", False),
+                                                       ("workflow_dispatch", "master", False))],
          ["ci-heavy", "ci-CI-pull_request-refs/pull/1/merge", "ci-heavy", "ci-CI-push-refs/heads/master",
-          "ci-CI-schedule-refs/heads/master"])
+          "ci-CI-schedule-refs/heads/master", "ci-CI-workflow_dispatch-refs/heads/master"])
     case("T12 r1 F1: without the guard a fork PR maps to ci-heavy (what the guard prevents)",
          attempt(group_of, wf(unguarded), "pull_request", "feat", True), "ci-heavy")
     case("T12 r1 F1: without the guard, the drift check names the fork rows (heavy, but declared NOT in the group)",
