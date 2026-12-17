@@ -34,8 +34,32 @@ FAIL LOUD
 A missing transcript directory is CANNOT RUN, never an empty page. A failed refresh answers 500 and the bar of
 the page still served says, in red, that the refresh FAILED and that the page below is from an earlier build.
 
+TITLES (backlog #967)
+---------------------
+A section's title says what was done or decided, made by a model. ⛔ WHAT IS SENT: the message that opened the
+section and its reply texts, at most TITLE_INPUT_CAP (6,000) characters, to the model provider through the local
+`claude` command (`title_argv`: no tool, an empty strict MCP config, no slash command, no setting source, no
+saved session), which spends the user's own allowance. WHEN: only [Refresh] and `--title-rounds`, and only when
+the file `titles.on` (TITLES_SWITCH) is beside the page; without it titling is OFF and nothing is sent. A page load
+never calls the model and never writes the title cache.
+BOUNDS of one pass: TITLE_CALLS (60) calls, TITLE_WORKERS (6) at a time, TITLE_CALL_TIMEOUT (45 s) a call, no call
+started after TITLE_DEADLINE (90 s) or after TITLE_FAIL_STOP (5) failures (at most 10 failed); the parent ends
+the pass's child at TITLE_PASS_LIMIT (140 s) and holds it to TITLE_PASS_BOUND (152 s) in all.
+A pass is ONE child process (`--title-pass`) in its own process group, holding the cache's lock for its life, so
+ending the group ends every call it started; the server itself never calls the model.
+The cache is `titles.json` beside the page (ignored by git, written only by the pass child). Its key
+(`section_key`) hashes the prompt version, the model, the section's kind, its whole message and every reply text;
+an entry is kept while its `last` (UTC) is within MAX_DAYS + 1 days. A title is model output and is shown as
+escaped text, like transcript text.
+STATED BOUNDS, not defended: POSIX only (`fcntl`, `select`, `os.killpg`). An ended pass loses up to
+TITLE_SAVE_EVERY - 1 titles and the calls in flight. A SIGKILL of the SERVER (not of the pass) leaves a running pass
+to finish on its own, bounded by its own deadline and call timeouts, with no parent to end it at 140 s. A pass child
+that cannot be reaped after its kill is left, holds the lock, and the page says so. The user's own `~/.claude`
+hooks are not shown to be excluded from a call.
+
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
+    python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
     python3 scripts/transcript_browser.py --self-test  # 142 cases
 """
 from __future__ import annotations
