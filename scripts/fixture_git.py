@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 78 cases
+    python3 scripts/fixture_git.py --self-test  # 81 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -98,7 +98,8 @@ def isolated(**extra: str):
     ⚠ IT CANNOT RUN THE LATER CASES. Python cannot resume a function after a raise left it; only code that never
     let the raise out can go on. That is `setup(name, thunk, case)`: a fixture built AS a case. Bounds: a raise
     inside a NESTED block is the caller's (a case driving `isolated()` may expect one) and prints nothing; ONLY
-    `KeyboardInterrupt` (the person at the terminal) is exempt. Every other `BaseException` is reported (r1 Codex
+    `KeyboardInterrupt` (the person at the terminal) and `GeneratorExit` (a generator yielding inside the block,
+    closed by its caller — normal closure, r2 Codex LOW) are exempt, re-raised unreported. Every other `BaseException` is reported (r1 Codex
     HIGH = Claude M1): a `SystemExit` from setup — argparse's `parser.error`, a driven `main` calling `sys.exit` —
     ended the suite as silently as any raise, and a `SystemExit(0)`/`(None)` would even exit 0, so that one is
     re-raised as `SystemExit(1)`. `suite_stop`'s deliberate ends (`Stopped`, `Fatal`) are `BaseException`s too, but
@@ -121,7 +122,7 @@ def _reports_a_raise():
     _DEPTH[0] += 1
     try:
         yield
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, GeneratorExit):
         raise
     except BaseException as exc:  # noqa: BLE001 — a SystemExit from setup ends a suite as silently as any raise
         if _DEPTH[0] == 1:
@@ -140,7 +141,9 @@ def ended_early(exc: BaseException) -> list[str]:
     the body was running when it left (a helper it called may sit deeper).
 
     ALWAYS ONE LINE, AND IT ALWAYS PRINTS (r1 Codex M2/M3 = Claude L2). An exception whose `__str__` raises is
-    named by its type alone, never by a second raise that replaces the report; a message holding a line break is
+    named by its type alone, never by a second raise that replaces the report — ANY `BaseException` (r2 Codex
+    HIGH): a `__str__` raising `SystemExit(0)` would otherwise replace the report AND exit 0. A `KeyboardInterrupt`
+    landing inside the formatting is swallowed too; the raise being reported still propagates, non-zero; a message holding a line break is
     collapsed to one line (each break written `\\n`), so a message line starting `[FAIL] ` cannot forge a second
     case name for `check-plan-code.parse_fail_names` — the reader splits on `\\n`, and a text-mode reader turns a
     bare `\\r` into one, so every break `str.splitlines` knows is collapsed."""
@@ -152,7 +155,7 @@ def ended_early(exc: BaseException) -> list[str]:
     where = "" if frame is None else f" at {os.path.basename(frame.f_code.co_filename)}:{line} in {frame.f_code.co_name}"
     try:
         what = raised(exc)
-    except Exception:  # noqa: BLE001 — formatting must never suppress the report
+    except BaseException:  # noqa: BLE001 — formatting must never propagate ANYTHING (r2 Codex HIGH)
         what = f"RAISED {type(exc).__name__} (its message could not be formatted)"
     what = "\\n".join(what.splitlines())
     return [f"  [FAIL] {ENDED_EARLY}: got {what}{where}"]
@@ -163,11 +166,13 @@ class SetupFailed(Exception):
 
 
 class _Unbuilt:
-    """What `setup` returns when its thunk raised: every use raises `SetupFailed` — but a COMPARISON is False.
+    """What `setup` returns when its thunk raised: EVERY use raises `SetupFailed` — comparison included.
 
-    `==` is False and `!=` True, never a raise (r1 Claude M2): a runner compares `got == want` outside the `try`
-    it wraps around `got()`, so a stand-in returned as `got` (or passed as `want`) that raised there would end the
-    suite rather than fail the one case. Unequal to everything, itself included: fail closed."""
+    WHY `==`, `!=`, `bool()` and `hash()` RAISE (r2 Codex MEDIUM). Any answer a comparison gives can be the one a
+    case wanted: the r1 fold made `==` False and `!=` True, and `case(n, lambda: bad != 1, True)` then PASSED on a
+    fixture that was never built. A raise has no such answer. Inside a `got` thunk it fails THAT case by name;
+    outside any case (a stand-in returned as `got`, or passed as `want`, compared by a runner outside its `try`)
+    it ends the suite with the named `the suite ended early` line `isolated()` prints. Loud, never a false pass."""
 
     def __init__(self, name: str) -> None:
         object.__setattr__(self, "_name", name)
@@ -178,14 +183,7 @@ class _Unbuilt:
     def __getattr__(self, _attr):
         self._refuse()
 
-    __call__ = __iter__ = __getitem__ = __len__ = __contains__ = __bool__ = _refuse
-    __hash__ = None
-
-    def __eq__(self, _other) -> bool:
-        return False
-
-    def __ne__(self, _other) -> bool:
-        return True
+    __call__ = __iter__ = __getitem__ = __len__ = __contains__ = __bool__ = __hash__ = __eq__ = __ne__ = _refuse
 
 
 def setup(name: str, thunk, case):
@@ -199,8 +197,9 @@ def setup(name: str, thunk, case):
 
     ⛔ USE THE FIXTURE ONLY INSIDE A `got` THUNK (r1 Claude M2): `case(n, lambda: f(fx), 1)`, never
     `case(n, lambda: 1, fx.value)` nor `case(n, f(fx), 1)` — an argument is evaluated at the call site, outside any
-    case, so its `SetupFailed` ends the suite there (`isolated()` names it, and every later case is lost). A
-    stand-in RETURNED as `got`, or compared, is only a failed case: it is unequal to everything."""
+    case, so its `SetupFailed` ends the suite there (`isolated()` names it, and every later case is lost). The
+    same holds for a stand-in RETURNED as `got`: a runner compares it outside its `try`, and the comparison
+    raises — on purpose (r2 Codex MEDIUM): a comparison that answered could answer what a case wanted."""
     built: list = []
 
     def build() -> bool:
@@ -700,10 +699,10 @@ def _self_test_body() -> int:
                '    print(f"\\n{sum(n)}/{len(n)} passed")\n    return 0 if all(n) else 1\n\n\n'
                'if __name__ == "__main__":\n    sys.exit(_self_test() if "--self-test" in sys.argv else 0)\n')
 
-    def _fx(setup: str) -> tuple:
-        """(rc, stdout lines) of the fixture suite with `setup` as its between-case statement."""
+    def _fx(setup: str, src: str = _fx_src) -> tuple:
+        """(rc, stdout lines) of the fixture suite `src` with `setup` as its between-case statement."""
         with tempfile.TemporaryDirectory() as d:
-            src = _fx_src.replace("SETUP", setup)
+            src = src.replace("SETUP", setup)
             (Path(d) / "fx.py").write_text(src)
             p = subprocess.run([sys.executable, "fx.py", "--self-test"], cwd=d, capture_output=True, text=True,
                                timeout=60, env=dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent)))
@@ -748,6 +747,28 @@ def _self_test_body() -> int:
     case("backlog #977 r1: an exception whose __str__ raises is still the named `[FAIL]`, by its type",
          (_rcs != 0, _parsed_fails(_outs), ["Odd" in l and _at in l for l in _outs if "[FAIL]" in l]),
          (True, [_ended], [True]))
+    # r2 (Codex HIGH): a __str__ raising a BaseException — SystemExit(0) — replaced the report and exited 0.
+    _rcz, _outz = _fxr(_throw.format(
+        'type("Odd", (Exception,), {"__str__": lambda s: (_ for _ in ()).throw(SystemExit(0))})()'))
+    case("backlog #977 r2: an exception whose __str__ raises SystemExit(0) is still ONE named `[FAIL]`, by its type, "
+         "and the suite exits non-zero",
+         (_rcz not in (0, None), _parsed_fails(_outz), ["Odd" in l and _at in l for l in _outz if "[FAIL]" in l]),
+         (True, [_ended], [True]))
+    # r2 (Codex LOW): a generator yielding inside isolated(), closed by its caller, raises GeneratorExit at the
+    # yield — normal closure, not a failure.
+    def _closed_gen() -> tuple:
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "gen.py").write_text(
+                "import fixture_git\n\n\ndef g():\n    with fixture_git.isolated():\n        yield 1\n\n\n"
+                "it = g()\nnext(it)\nit.close()\nprint('closed')\n")
+            p = subprocess.run([sys.executable, "gen.py"], cwd=d, capture_output=True, text=True, timeout=60,
+                               env=dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent)))
+            # A bool, never the stray line: printed as this case's `got`, its `": got "` would move
+            # `parse_fail_names`'s split and make this case unattributable (measured on its own mutant).
+            return p.returncode, "[FAIL]" not in p.stdout, "closed" in p.stdout
+    case("backlog #977 r2: a generator closed by its caller inside isolated() (GeneratorExit) prints no `[FAIL]` "
+         "and the run goes on",
+         attempt(_closed_gen), (0, True, True))
     # r1 (Codex M3): a multi-line message put its second line, `  [FAIL] unrelated case`, on stdout as a SECOND
     # case name `parse_fail_names` read — a mutant attributed to a case that never ran.
     _rcm, _outm = _fxr(_throw.format('ValueError("bad\\n  [FAIL] unrelated case")'))
@@ -794,9 +815,9 @@ def _self_test_body() -> int:
          [("setup: a table", True, ""), ("setup: a loader", False, "RAISED KeyError"),
           ("uses the table", True, ""), ("uses the loader", False, "RAISED SetupFailed"), ("runs after", True, "")])
 
-    # r1 (Claude M2): a runner compares `got == want` OUTSIDE the `try` around `got()`. A stand-in returned as
-    # `got`, or passed as `want`, raised SetupFailed there and ended the suite; it must be one failed case.
-    def _standin_world():
+    # r2 (Codex MEDIUM): the r1 fold made the stand-in's `!=` True, so `bad != 1` PASSED a case on a fixture that
+    # was never built. Every comparison raises SetupFailed now: inside a `got` thunk that fails the case by name.
+    def _compare_world():
         seen: list = []
 
         def rec(name, got, want):
@@ -804,17 +825,32 @@ def _self_test_body() -> int:
                 v = got() if callable(got) else got
             except Exception as e:                      # noqa: BLE001
                 v = _r(e)
-            seen.append((name, v == want, v != want))   # outside the try, as the reviewer's runner had it
+            seen.append((name, v == want, str(v).split(":")[0]))
         bad = globals()["setup"]("a loader", lambda: {}["missing"], rec)
-        rec("returns the stand-in", lambda: bad, {"k": 1})
-        rec("the stand-in as want", lambda: 1, bad)
+        rec("differs from one", lambda: bad != 1, True)
+        rec("equals one", lambda: bad == 1, False)
+        rec("hashes", lambda: hash(bad), 0)
         rec("runs after", 2, 2)
         return seen
-    case("backlog #977 r1: setup()'s stand-in returned as `got` or passed as `want` is a FAILED case (== False, "
-         "!= True), not a raise that ends the suite — and the next case still runs",
-         attempt(_standin_world),
-         [("setup: a loader", False, True), ("returns the stand-in", False, True),
-          ("the stand-in as want", False, True), ("runs after", True, False)])
+    case("backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — "
+         "`bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass",
+         attempt(_compare_world),
+         [("setup: a loader", False, "RAISED KeyError"), ("differs from one", False, "RAISED SetupFailed"),
+          ("equals one", False, "RAISED SetupFailed"), ("hashes", False, "RAISED SetupFailed"),
+          ("runs after", True, "2")])
+    # r2: a stand-in RETURNED as `got` is compared by the runner outside its `try`: the suite ends LOUDLY with the
+    # named line, never a pass. The child's runner calls a callable `got` inside its try and compares outside it.
+    _cmp = ('__import__("fixture_git").setup("a loader", lambda: {}["missing"], case); '
+            'case("returns the stand-in", lambda: table, {"k": 1})')
+    _fx_cmp = _fx_src.replace(
+        '    def case(name, got, want):\n        n.append(got == want)\n',
+        '    def case(name, got, want):\n        try:\n            got = got() if callable(got) else got\n'
+        '        except Exception:\n            got = "RAISED"\n        n.append(got == want)\n')
+    _rcc, _outc = _fxr(_cmp, src=_fx_cmp)
+    case("backlog #977 r2: setup()'s stand-in returned as `got` ends the suite LOUDLY — the failed setup case and "
+         "the named ended-early line, non-zero, and no pass for the case that returned it",
+         (_rcc != 0, _parsed_fails(_outc), any("returns the stand-in" in l for l in _outc)),
+         (True, ["setup: a loader", _ended], False))
 
     failures = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failures}/{len(cases)} self-test cases passed")

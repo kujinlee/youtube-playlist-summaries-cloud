@@ -520,8 +520,8 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "    except KeyboardInterrupt:\n        raise\n",
-        ""
+        "(KeyboardInterrupt, GeneratorExit)",
+        "(GeneratorExit,)"
       ]
     ],
     "expect": [
@@ -559,7 +559,7 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "    try:\n        what = raised(exc)\n    except Exception:  # noqa: BLE001 — formatting must never suppress the report\n        what = f\"RAISED {type(exc).__name__} (its message could not be formatted)\"\n",
+        "    try:\n        what = raised(exc)\n    except BaseException:  # noqa: BLE001 — formatting must never propagate ANYTHING (r2 Codex HIGH)\n        what = f\"RAISED {type(exc).__name__} (its message could not be formatted)\"\n",
         "    what = raised(exc)\n"
       ]
     ],
@@ -581,29 +581,73 @@
     ]
   },
   {
-    "name": "backlog #977 r1: the stand-in raises SetupFailed when compared (the pre-r1 shape)",
+    "name": "backlog #977 r2: the format guard catches Exception only, so a __str__ raising SystemExit(0) replaces the report and exits 0",
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "    def __eq__(self, _other) -> bool:\n        return False\n",
-        "    def __eq__(self, _other) -> bool:\n        return self._refuse()\n"
+        "    except BaseException:  # noqa: BLE001 — formatting must never propagate ANYTHING (r2 Codex HIGH)\n",
+        "    except Exception:\n"
       ]
     ],
     "expect": [
-      "backlog #977 r1: setup()'s stand-in returned as `got` or passed as `want` is a FAILED case (== False, != True), not a raise that ends the suite — and the next case still runs"
+      "backlog #977 r2: an exception whose __str__ raises SystemExit(0) is still ONE named `[FAIL]`, by its type, and the suite exits non-zero"
     ]
   },
   {
-    "name": "backlog #977 r1: the stand-in's != is False",
+    "name": "backlog #977 r2: GeneratorExit is not exempt, so a generator closed by its caller prints an ended-early [FAIL]",
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "    def __ne__(self, _other) -> bool:\n        return True\n",
-        "    def __ne__(self, _other) -> bool:\n        return False\n"
+        "    except (KeyboardInterrupt, GeneratorExit):\n        raise\n",
+        "    except (KeyboardInterrupt,):\n        raise\n"
       ]
     ],
     "expect": [
-      "backlog #977 r1: setup()'s stand-in returned as `got` or passed as `want` is a FAILED case (== False, != True), not a raise that ends the suite — and the next case still runs"
+      "backlog #977 r2: a generator closed by its caller inside isolated() (GeneratorExit) prints no `[FAIL]` and the run goes on"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: the stand-in's == answers False (the r1 shape), so `bad == 1` want False passes",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "__contains__ = __bool__ = __hash__ = __eq__ = __ne__ = _refuse\n",
+        "__contains__ = __bool__ = __hash__ = __ne__ = _refuse\n    __eq__ = lambda self, _o: False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass",
+      "backlog #977 r2: setup()'s stand-in returned as `got` ends the suite LOUDLY — the failed setup case and the named ended-early line, non-zero, and no pass for the case that returned it"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: the stand-in's != answers True (the r1 shape), so `bad != 1` want True passes",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "__hash__ = __eq__ = __ne__ = _refuse\n",
+        "__hash__ = __eq__ = _refuse\n    __ne__ = lambda self, _o: True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: the stand-in is unhashable (TypeError), not SetupFailed",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "__bool__ = __hash__ = __eq__",
+        "__bool__ = __eq__"
+      ],
+      [
+        "__ne__ = _refuse\n",
+        "__ne__ = _refuse\n    __hash__ = None\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass"
     ]
   }
 ]
