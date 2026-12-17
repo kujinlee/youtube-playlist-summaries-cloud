@@ -590,11 +590,14 @@ def fit_verdicts(worst_s: float, shape: dict, headroom: int, ceiling_s: float) -
     return out
 
 
-def min_shards(cpc, muts: list, costs: dict, cap_s: float, start: int, stop: "int | None" = None) -> "int | None":
+def min_shards(cpc, muts: list, costs: dict, cap_s: float, start: int, stop: "int | None" = None,
+               est: "dict | None" = None) -> "int | None":
     """PURE (over `cpc`'s partition). The smallest N >= `start` whose worst shard estimate is at most `cap_s`
     seconds, or None when no N can (one item already costs more) — or, given `stop` (backlog #983), none up to
-    `stop` can. The cut is `cpc.sweep_partition`'s own."""
-    worst = lambda n: max(cpc.shard_estimate(p, costs) for p in cpc.sweep_partition(muts, n, costs)) / 1000
+    `stop` can. The cut is `cpc.sweep_partition`'s own, by `costs`, as a shard cuts; ⟳ #983 r1 (M2) each part is
+    PRICED by `est` when given (`plan_prices`: an unpriced target at the table's dearest row), else by `costs`."""
+    est = costs if est is None else est
+    worst = lambda n: max(cpc.shard_estimate(p, est) for p in cpc.sweep_partition(muts, n, costs)) / 1000
     if worst(len(muts)) > cap_s:
         return None
     if stop is None:   # some N <= len(muts) fits (checked above), so this search always ends in one
@@ -609,10 +612,47 @@ def min_shards(cpc, muts: list, costs: dict, cap_s: float, start: int, stop: "in
 # (`sweep_plan`, and `sweep_partition` through `min_shards`), and prints the matrix the sweep job is to use. A shard
 # cuts by `strategy.job-total`, which IS that matrix's length, so a shard needs no other change: it runs
 # `sweep_partition(pool, N)[I - 1]` over the pool it selects itself, as it does now, at the planned N.
+# ⟳ r1 fold (M3, the coordinator's ruling, reversible): the plan targets a WALL CLOCK, not the job's timeout. The
+# fewest N whose worst shard fits the timeout packed a small PR's shards up toward it (a backlog-only PR: 3 shards,
+# the worst priced 1,528 s, ~38 min wall, where today's 96 shards finish in about 5 waves of ~3-4 min). Measured
+# under the target: that PR plans 9 shards, the worst priced 541 s (~14 min), one wave of the 20 runner slots. TARGET_SHARD_MINUTES is the PREDICTED wall
+# of the worst shard: SETUP_S + seeds x worst x SLOWDOWN — the typical case, so WITHOUT the TAIL_RUNS hung-mutant
+# allowance, which stays in the hard ceiling (`budget_cap_s`, the job's timeout). The plan is the fewest N under
+# BOTH; no N up to today's that meets the target -> today's N, so a large PR runs exactly as it does now.
+# SOURCE of 15: the 11 most recent successful pull_request runs of ci.yml (12-14 .. 12-17, runs 49422686932 ..
+# 49970408395, read with `gh run view --json jobs`): the MEDIAN mutation-sweep shard ran 730-896 s wall, the median
+# of those medians 776 s (13 min), first step to last. Their WORST shard ran 2,743-3,703 s (median 3,082 s, 51 min),
+# but a target there is above the timeout's own wall without the tail (60 + 1,958 x 1.44 = 2,880 s, 48 min), so it
+# would plan exactly what the timeout plans and leave M3 standing. 15 min is the typical shard rounded up.
+TARGET_SHARD_MINUTES = 15
+
+
+def target_cap_s(minutes: float, seeds: int) -> float:
+    """PURE. The largest priced worst shard whose PREDICTED wall, SETUP_S + seeds x worst x SLOWDOWN, is at most
+    `minutes` — the typical case; the hung-mutant tail is the hard ceiling's (`budget_cap_s`), not the target's."""
+    return (minutes * 60 - SETUP_S) / (seeds * SLOWDOWN)
+
+
+def budget_cap_s(shape: dict, event: str, headroom: int, ceiling_s: float) -> float:
+    """PURE. The HARD ceiling on a planned shard: the budget of the EVENT's arm of the committed job (`ci_sweep_shape`:
+    the schedule's limit and seeds, or every other event's), less the harness's SWEEP_HEADROOM, solved for the worst
+    shard (`shard_cap_s`, so the tail is in it). ⟳ r1 fold (M1): its own function, so every term is pinned."""
+    arm = "schedule" if event == "schedule" else "other"
+    return shard_cap_s(shape["limit"][arm] * 60 - headroom, shape["seeds"][arm], ceiling_s)
+
+
+def plan_prices(costs: dict) -> dict:
+    """PURE. ⟳ r1 fold (M2): the table the PLAN prices a part by. A target with no row is priced at the table's
+    DEAREST row — the largest per-mutation price and the largest control + re-control, defaults included — never at
+    the defaults' p90, so a new, unpriced manifest drives N UP, not down. The shards still CUT by `costs`; only the
+    plan's estimate of each part changes."""
+    rows = list(costs["targets"].values())
+    return dict(costs, mutation=max([costs["mutation"]] + [r[2] for r in rows]),
+                fixed=max([costs["fixed"]] + [r[0] + r[1] for r in rows]))
 
 
 def plan_total(cpc, pool: list, costs: "dict | None", why: "str | None", select, full_n: int,
-               cap_s: float) -> "tuple[int, str]":
+               cap_s: float, target_s: "float | None" = None) -> "tuple[int, str]":
     """PURE (over `cpc`'s partition). `(N, why)`: how many shards the sweep job runs over `pool`.
       * `select` None — the WHOLE manifest (the schedule, a `batch/**` branch, an undetermined diff, a harness change
         with no key): TODAY'S N, `full_n`, whatever the cap. The partition is then the one each shard cut before, so
@@ -622,8 +662,15 @@ def plan_total(cpc, pool: list, costs: "dict | None", why: "str | None", select,
         (`mutate_delivered`), so the one shard is a no-op that reports;
       * a table that does not load, or is UNDER THE COVERAGE FLOOR (`why`): today's N — `--fit`'s rule, never a size
         priced by the defaults' guess;
-      * else the FEWEST N whose worst shard estimate is at most `cap_s` (`min_shards`), never more than `full_n`
-        (no N up to it fits -> `full_n`, which is what runs today)."""
+      * else the FEWEST N whose worst shard estimate is at most BOTH the hard ceiling `cap_s` (the job's budget,
+        `budget_cap_s`) and the wall-clock target `target_s` (`target_cap_s`; None: the ceiling alone), never more
+        than `full_n` (no N up to it fits -> `full_n`, which is what runs today).
+    ⟳ r1 fold (M2): each part is PRICED by `plan_prices` — a target the table has no row for at its DEAREST row.
+    ⚠ BOUND: a target with no row but under the coverage floor (fewer than 5% of the pool's entries) sizes the plan
+    at that price; a new suite slower per mutation than the dearest priced one is not covered, and an overrun then is
+    `check-plan-code.ci_deadline`'s budget stop at run time: a loud red, never a lost mutation.
+    ⟳ r1 fold (m2): the search starts at floor(the pool's estimate / the cap) — the shards' estimates sum to at least
+    the pool's, so no smaller N can fit; the answer is unchanged, the scan is shorter."""
     if select is None:
         return full_n, f"full: the whole manifest runs, so the matrix is today's {full_n} shard(s)"
     if not pool:
@@ -631,21 +678,25 @@ def plan_total(cpc, pool: list, costs: "dict | None", why: "str | None", select,
                    "passes its empty slice as declared = 0)")
     if costs is None or why:
         return full_n, f"unpriced: the cost table cannot size this pool ({why}) — today's {full_n} shard(s)"
-    n = min_shards(cpc, pool, costs, cap_s, 1, full_n) if cap_s > 0 else None
+    est = plan_prices(costs)
+    cap = cap_s if target_s is None else min(cap_s, target_s)
+    start = int(cpc.shard_estimate(pool, est) // (cap * 1000)) if cap > 0 else 1
+    n = min_shards(cpc, pool, costs, cap, start, full_n, est) if cap > 0 else None
+    caps = f"{cap:.0f} s cap ({'the job budget' if target_s is None else f'the wall-clock target; the job budget allows {cap_s:.0f} s'})"
     if n is None:
-        return full_n, (f"capped: no N up to {full_n} keeps {len(pool)} mutation(s) under the {cap_s:.0f} s cap — "
+        return full_n, (f"capped: no N up to {full_n} keeps {len(pool)} mutation(s) under the {caps} — "
                         f"today's {full_n} shard(s)")
-    worst = max(cpc.shard_estimate(p, costs) for p in cpc.sweep_partition(pool, n, costs)) / 1000
+    worst = max(cpc.shard_estimate(p, est) for p in cpc.sweep_partition(pool, n, costs)) / 1000
     return n, (f"planned: {len(pool)} mutation(s) in {n} shard(s), the worst priced at {worst:.0f} s against a "
-               f"{cap_s:.0f} s cap (today: {full_n})")
+               f"{caps} (today: {full_n})")
 
 
 def plan(root: pathlib.Path, event: str, changed: "str | None", sample_key: "str | None") -> int:
     """IO. `--plan`: print the sweep job's matrix, `{"shard": [1, ..., N]}`, ONE line on stdout, the reasons on
     stderr. rc 0 printed; 2 CANNOT RUN — no ci.yml, a sweep job shape `ci_sweep_shape` does not know, manifests that
     do not load, no positive SUITE_TIMEOUT_CEILING — and then NOTHING is printed on stdout, so the job that reads it
-    fails rather than run a guessed matrix. The cap is the budget of the EVENT's arm (`ci_sweep_shape`: the schedule's
-    limit and seeds, or every other event's) solved for the worst shard (`shard_cap_s`). Today's N is the committed
+    fails rather than run a guessed matrix. The hard ceiling is the budget of the EVENT's arm (`budget_cap_s`); the
+    target is TARGET_SHARD_MINUTES of predicted wall at that arm's seeds (`target_cap_s`). Today's N is the committed
     matrix's length, read by the same reader `--fit` uses."""
     try:
         text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
@@ -662,12 +713,12 @@ def plan(root: pathlib.Path, event: str, changed: "str | None", sample_key: "str
     except Refused as exc:
         print(f"CANNOT RUN — treat this as NOT RUN: {exc}", file=sys.stderr)
         return 2
-    arm = "schedule" if event == "schedule" else "other"
-    cap = shard_cap_s(shape["limit"][arm] * 60 - cpc.SWEEP_HEADROOM, shape["seeds"][arm], ceiling)
+    cap = budget_cap_s(shape, event, cpc.SWEEP_HEADROOM, ceiling)
+    target = target_cap_s(TARGET_SHARD_MINUTES, shape["seeds"]["schedule" if event == "schedule" else "other"])
     select, lines = cpc.sweep_selection(root, event, changed, sample_key)
     pool = cpc.sweep_pool(muts, select)
     costs, why = cpc.sweep_plan(root, muts, select, shape["shards"])
-    n, line = plan_total(cpc, pool, costs, why, select, shape["shards"], cap)
+    n, line = plan_total(cpc, pool, costs, why, select, shape["shards"], cap, target)
     print("SELECTION — " + lines[0], file=sys.stderr)
     print("PLAN — " + line, file=sys.stderr)
     print(json.dumps({"shard": list(range(1, n + 1))}))
@@ -1330,6 +1381,70 @@ def _self_test_body() -> int:
          "CANNOT RUN" in _p_none[2]), (2, "", True))
     case("⭐ #983: --plan on a pull request whose diff is EMPTY prints the one no-op shard, rc 0",
          (_p_empty[0], _p_empty[1]), (0, '{"shard": [1]}\n'))
+    # ── ⟳ #983 r1 fold ──────────────────────────────────────────────────────────────────────────────────────────────
+    # Codex Medium: --fit with --plan ran --fit alone, rc 0, and printed no matrix. Refused, both flags named.
+    with contextlib.redirect_stdout(io.StringIO()) as _o, contextlib.redirect_stderr(io.StringIO()) as _e:
+        _rc_fp = _val(lambda: main(["--fit", "--plan", "--event", "pull_request"]))
+    case("⛔ #983 r1 (Codex Medium): --fit with --plan is CANNOT RUN (rc 2), naming both, and prints nothing on stdout",
+         (_rc_fp, "--fit and --plan" in _e.getvalue(), _o.getvalue()), (2, True, ""))
+    # M1: the HARD ceiling, per arm. Literals worked by hand from need_s: other ((70 x 60 - 120 - 60) / 1 - 2 x 600) /
+    # 1.44 = 1958.33; schedule ((133 x 60 - 120 - 60) / 2 - 2 x 600) / 1.44 = 1875.00. A push is the other arm.
+    # A second shape, headroom and ceiling: push ((50 x 60 - 60 - 60) / 1 - 2 x 300) / 1.44 = 1583.33; schedule
+    # ((100 x 60 - 60 - 60) / 3 - 2 x 300) / 1.44 = 944.44.
+    _shp = {"shards": 96, "limit": {"schedule": 133, "other": 70}, "seeds": {"schedule": 2, "other": 1}}
+    _shp2 = {"shards": 24, "limit": {"schedule": 100, "other": 50}, "seeds": {"schedule": 3, "other": 1}}
+    case("⭐ #983 r1 (M1): budget_cap_s is the EVENT's arm, less the headroom, at that arm's seeds — a pull request "
+         "1958 s, the schedule 1875 s, a push 1958 s",
+         [_val(lambda: round(budget_cap_s(_shp, "pull_request", 120, 600), 2)),
+          _val(lambda: round(budget_cap_s(_shp, "schedule", 120, 600), 2)),
+          _val(lambda: round(budget_cap_s(_shp, "push", 120, 600), 2)),
+          _val(lambda: round(budget_cap_s(_shp2, "push", 60, 300), 2)),
+          _val(lambda: round(budget_cap_s(_shp2, "schedule", 60, 300), 2))],
+         [1958.33, 1875.0, 1958.33, 1583.33, 944.44])
+    # M3: the target is a wall clock, SETUP_S + seeds x worst x SLOWDOWN: (15 x 60 - 60) / 1.44 = 583.33 at one seed,
+    # 291.67 at two; (10 x 60 - 60) / 1.44 = 375.
+    case("⭐ #983 r1 (M3): target_cap_s is the priced worst shard whose predicted wall is the target — 15 min at 1 and "
+         "2 seeds, 10 min at 1", [round(target_cap_s(15, 1), 2), round(target_cap_s(15, 2), 2), round(target_cap_s(10, 1), 2)],
+         [583.33, 291.67, 375.0])
+    _ptx, _p5 = (lambda *a, target_s: plan_total(*a, target_s=target_s)), cpc.sweep_pool(_tw, _pick(5))   # through *a, as `_pt` calls it
+    # M1 + M3: the plan is under BOTH caps, whichever is lower — 5 targets want 3 shards at 250 s, 1 at 1,000 s.
+    case("⭐ #983 r1 (M1/M3): the plan is the fewest N under the LOWER of the job budget and the target — 3 when the "
+         "budget is 250 s and the target 1,000 s, and 3 when they swap",
+         [_val(lambda c, t, f: _ptx(cpc, _p5, _cw, cpc.cost_coverage(_cw, _p5), _pick(5), f, c, target_s=t)[0], c, t, f)
+          for c, t, f in ((250.0, 1000.0, 96), (1000.0, 250.0, 12))], [3, 3])
+    # M2: a NEW target with no row, under the coverage floor (1 and 2 of 51-52 entries), is priced at the table's
+    # DEAREST row (w19: 60 s a mutation, 40 + 40 s fixed), never the defaults' 10 / 20 s — the plan grows.
+    _tg = {f"scripts/w{i:02}.py": {"control": 10, "recontrol": 10, "mutation": 10} for i in range(19)}
+    _tg["scripts/w19.py"] = {"control": 40, "recontrol": 40, "mutation": 60}
+    _cd, _ = cpc.parse_sweep_costs(json.dumps({"schema": 1, "sources": ["x"], "defaults": {"mutation": 10, "fixed": 20},
+                                               "targets": _tg}))
+    case("⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one "
+         "dear row; the defaults 10 / 20 s where no row is dearer",
+         [_val(lambda: (lambda r: (r["mutation"], r["fixed"]))(plan_prices(_cd))),
+          _val(lambda: (lambda r: (r["mutation"], r["fixed"]))(plan_prices(_cw)))],
+         [(60000, 80000), (10000, 20000)])
+    _sel_new = _pick(5) | {"scripts/new.py"}
+    def _m2(k):
+        pool = cpc.sweep_pool(_tw, _sel_new) + [{"file": "scripts/new.py", "name": f"n{i}"} for i in range(k)]
+        return (cpc.cost_coverage(_cd, pool),
+                _ptx(cpc, pool, _cd, cpc.cost_coverage(_cd, pool), _sel_new, 24, 250.0, target_s=1000.0)[0])
+    case("⛔ #983 r1 (M2): a new unpriced target UNDER the coverage floor (1 and 2 entries of 51-52) plans MORE shards "
+         "than the defaults' price would — 5 and 6 at a 250 s cap, where the defaults plan 3",
+         [_val(_m2, k) for k in (1, 2)], [(None, 5), (None, 6)])   # the defaults' price: 3 and 3 (measured)
+    # M1 end to end over the REAL tree: a backlog-only pull request. The budget is read here by an INDEPENDENT pattern
+    # from the committed ci.yml (the other arm, one seed) and priced by need_s's own terms; the PLAN line names it,
+    # and the target's 583 s, and the planned N's worst shard is under both.
+    _lim = int(re.search(r"timeout-minutes: &sweep-limit .*?\|\| ([0-9]+) \}\}", _real_ci).group(1))
+    _bud = ((_lim * 60 - cpc.SWEEP_HEADROOM - SETUP_S) - TAIL_RUNS * cpc.SUITE_TIMEOUT_CEILING) / SLOWDOWN
+    with tempfile.TemporaryDirectory() as td:
+        (pathlib.Path(td) / "c.txt").write_bytes(b"docs/backlog.md\0")
+        _p_bl = _plan_at(HERE.parent, "pull_request", str(pathlib.Path(td) / "c.txt"))
+    _w = re.search(r"the worst priced at ([0-9]+) s against a ([0-9]+) s cap", _p_bl[2])
+    _n_bl = len(json.loads(_p_bl[1])["shard"]) if _p_bl[0] == 0 and _p_bl[1] else 0
+    case("⭐ #983 r1 (M1): --plan for a backlog-only pull request names the job budget of the OTHER arm (read "
+         "independently from ci.yml) and the 583 s target, plans 2..95 shards, and its worst is under both",
+         (_p_bl[0], f"the job budget allows {_bud:.0f} s" in _p_bl[2], bool(_w) and _w.group(2) == "583",
+          1 < _n_bl < _real_n, bool(_w) and int(_w.group(1)) <= 583 <= _bud), (0, True, True, True, True))
     print(f"{passed}/{passed + failed} passed")
     return 1 if failed else 0
 
@@ -1349,6 +1464,9 @@ def main(argv: "list | None" = None) -> int:
     a = ap.parse_args(argv)
     if a.self_test:
         return _self_test()
+    if a.fit and a.plan:   # ⟳ #983 r1 fold (Codex Medium): two modes, one output — never one silently dropped
+        print("CANNOT RUN — --fit and --plan are two modes; give one", file=sys.stderr)
+        return 2
     if a.fit:
         return fit(HERE.parent)
     if a.plan:   # backlog #983

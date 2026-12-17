@@ -494,7 +494,7 @@
   {
     "name": "backlog #983: the plan's search is not stopped at today's N",
     "file": "scripts/sweep-costs.py",
-    "edits": [["n = min_shards(cpc, pool, costs, cap_s, 1, full_n) if cap_s > 0 else None", "n = min_shards(cpc, pool, costs, cap_s, 1) if cap_s > 0 else None"]],
+    "edits": [["n = min_shards(cpc, pool, costs, cap, start, full_n, est) if cap > 0 else None", "n = min_shards(cpc, pool, costs, cap, start, None, est) if cap > 0 else None"]],
     "expect": "⭐ #983: a plan never EXCEEDS today's N — 5 targets at a 250 s cap want 3, and get 2 when the matrix is 2; one mutation over the cap (no N fits) gets today's N"
   },
   {
@@ -526,5 +526,83 @@
     "file": "scripts/sweep-costs.py",
     "edits": [["cpc.sweep_selection(root, event, changed, sample_key)", "cpc.sweep_selection(root, event, None, sample_key)"]],
     "expect": "⭐ #983: --plan on a pull request whose diff is EMPTY prints the one no-op shard, rc 0"
+  },
+  {
+    "name": "backlog #983 r1 (M1): the budget's arm is always every other event's",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    arm = \"schedule\" if event == \"schedule\"", "    arm = \"other\" if event == \"schedule\""]],
+    "expect": "⭐ #983 r1 (M1): budget_cap_s is the EVENT's arm, less the headroom, at that arm's seeds — a pull request 1958 s, the schedule 1875 s, a push 1958 s"
+  },
+  {
+    "name": "backlog #983 r1 (M1): the budget's arm is always the schedule's",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["else \"other\"\n    return shard_cap_s(", "else \"schedule\"\n    return shard_cap_s("]],
+    "expect": "⭐ #983 r1 (M1): budget_cap_s is the EVENT's arm, less the headroom, at that arm's seeds — a pull request 1958 s, the schedule 1875 s, a push 1958 s"
+  },
+  {
+    "name": "backlog #983 r1 (M1): the headroom is added to the budget, not taken from it",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["shard_cap_s(shape[\"limit\"][arm] * 60 - headroom,", "shard_cap_s(shape[\"limit\"][arm] * 60 + headroom,"]],
+    "expect": "⭐ #983 r1 (M1): budget_cap_s is the EVENT's arm, less the headroom, at that arm's seeds — a pull request 1958 s, the schedule 1875 s, a push 1958 s"
+  },
+  {
+    "name": "backlog #983 r1 (M1): the budget is solved at the schedule's seeds for every event",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["shape[\"seeds\"][arm], ceiling_s)", "shape[\"seeds\"][\"schedule\"], ceiling_s)"]],
+    "expect": "⭐ #983 r1 (M1): budget_cap_s is the EVENT's arm, less the headroom, at that arm's seeds — a pull request 1958 s, the schedule 1875 s, a push 1958 s"
+  },
+  {
+    "name": "backlog #983 r1 (M1): --plan prices every event at the schedule's budget",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["cap = budget_cap_s(shape, event, cpc.SWEEP_HEADROOM, ceiling)", "cap = budget_cap_s(shape, \"schedule\", cpc.SWEEP_HEADROOM, ceiling)"]],
+    "expect": "⭐ #983 r1 (M1): --plan for a backlog-only pull request names the job budget of the OTHER arm (read independently from ci.yml) and the 583 s target, plans 2..95 shards, and its worst is under both"
+  },
+  {
+    "name": "backlog #983 r1 (M1): --plan drops the headroom from the budget",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["event, cpc.SWEEP_HEADROOM, ceiling)", "event, 0, ceiling)"]],
+    "expect": "⭐ #983 r1 (M1): --plan for a backlog-only pull request names the job budget of the OTHER arm (read independently from ci.yml) and the 583 s target, plans 2..95 shards, and its worst is under both"
+  },
+  {
+    "name": "backlog #983 r1 (M3): --plan passes no target, so the budget alone sizes it",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["n, line = plan_total(cpc, pool, costs, why, select, shape[\"shards\"], cap, target)", "n, line = plan_total(cpc, pool, costs, why, select, shape[\"shards\"], cap)"]],
+    "expect": "⭐ #983 r1 (M1): --plan for a backlog-only pull request names the job budget of the OTHER arm (read independently from ci.yml) and the 583 s target, plans 2..95 shards, and its worst is under both"
+  },
+  {
+    "name": "backlog #983 r1 (M1/M3): the plan takes the HIGHER of the budget and the target",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["cap = cap_s if target_s is None else min(cap_s, target_s)", "cap = cap_s if target_s is None else max(cap_s, target_s)"]],
+    "expect": "⭐ #983 r1 (M1/M3): the plan is the fewest N under the LOWER of the job budget and the target — 3 when the budget is 250 s and the target 1,000 s, and 3 when they swap"
+  },
+  {
+    "name": "backlog #983 r1 (M3): the target ignores the seeds",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    return (minutes * 60 - SETUP_S) / (seeds * SLOWDOWN)", "    return (minutes * 60 - SETUP_S) / SLOWDOWN"]],
+    "expect": "⭐ #983 r1 (M3): target_cap_s is the priced worst shard whose predicted wall is the target — 15 min at 1 and 2 seeds, 10 min at 1"
+  },
+  {
+    "name": "backlog #983 r1 (M2): the plan prices an unpriced target at the defaults again",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    est = plan_prices(costs)\n", "    est = costs\n"]],
+    "expect": "⛔ #983 r1 (M2): a new unpriced target UNDER the coverage floor (1 and 2 entries of 51-52) plans MORE shards than the defaults' price would — 5 and 6 at a 250 s cap, where the defaults plan 3"
+  },
+  {
+    "name": "backlog #983 r1 (M2): the dearest per-mutation price is the default's",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["mutation=max([costs[\"mutation\"]] + [r[2] for r in rows])", "mutation=costs[\"mutation\"]"]],
+    "expect": "⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one dear row; the defaults 10 / 20 s where no row is dearer"
+  },
+  {
+    "name": "backlog #983 r1 (M2): the dearest fixed price is the default's",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["fixed=max([costs[\"fixed\"]] + [r[0] + r[1] for r in rows])", "fixed=costs[\"fixed\"]"]],
+    "expect": "⭐ #983 r1 (M2): plan_prices is the DEAREST row, per-mutation and fixed — 60 / 80 s over a table with one dear row; the defaults 10 / 20 s where no row is dearer"
+  },
+  {
+    "name": "backlog #983 r1 (Codex Medium): --fit with --plan runs --fit alone",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    if a.fit and a.plan:", "    if False:"]],
+    "expect": "⛔ #983 r1 (Codex Medium): --fit with --plan is CANNOT RUN (rc 2), naming both, and prints nothing on stdout"
   }
 ]
