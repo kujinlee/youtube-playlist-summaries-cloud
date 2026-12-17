@@ -169,8 +169,8 @@
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
       [
-        "        now = s[\"reads\"][0] if s[\"reads\"] else \"\"",
-        "        now = s[\"value\"] or (s[\"reads\"][0] if s[\"reads\"] else \"\")"
+        "STATE_TEXT[\"decided\"].format(now=_attr(s[\"reads\"][0]))",
+        "STATE_TEXT[\"decided\"].format(now=_attr(s[\"value\"] or s[\"reads\"][0]))"
       ]
     ],
     "expect": "a decided row's card shows \"decided; reads X\" from the row's current line and nothing else"
