@@ -52,6 +52,9 @@ longer prevent LOSS (a move loses nothing); they prevent DISRUPTING work that is
      all over 24 h old). ⚠ BOUND: a branch that only rebased its commits is KEPT though landed (`rebase
      (finish)` records no commit it made), and one that landed a commit and was then moved (reset,
      fast-forward) to a later commit of a merged PR reads as landed;
+     A DETACHED HEAD (backlog #982) has no branch and no PR: it is archived only when HEAD is in `origin/master` or
+     inside a merged PR's head, every commit its HEAD reflog records it making is on an origin branch, and HEAD last
+     moved 24 h ago or more (`evaluate_detached`; rules 3, 4 and 7 as for a branch);
   3. every merged PR on the branch merged at least `RECENT_S` (2 h) ago: a review or fold agent may
      still be working there right after the merge;
   4. no tracked change, and no commit of HEAD missing from `origin/<branch>` when that ref exists:
@@ -102,7 +105,8 @@ move not in the log; a report that does not name a move that happened.
 ⚠ BOUNDS. An archived worktree is still REGISTERED (r2 F8), so its branch stays checked out there: `git
 checkout <branch>` elsewhere and `git branch -d` refuse until it is moved back or removed. It also stays
 in `git worktree list`, so every reader of that list (`check-stalled-work.py`, `gen-work-lines.py` and
-its plans, `compaction-state`'s per-worktree `git status`) keeps paying for it, and the set only grows:
+its plans, `compaction-state`'s per-worktree `git status`) keeps paying for it, and the set only grows —
+except `goal-tree.py`, which skips `archive_dir` (backlog #982: 99 of them ate its measuring budget):
 `git worktree remove <archive path>` is the owner's cleanup, prompted by the over-`ARCHIVE_WARN` line.
 A process that has no cwd inside the worktree but holds a file open there (an editor), or addresses it
 by absolute path (an agent), is not seen (rule 5). `lsof -Fn` prints a path holding a newline or other
@@ -150,6 +154,7 @@ DEFAULT_DEADLINE_S = 120.0
 HOOK_MAX_LINES = 4
 REFUSED_FILE = "refused.json"
 REFUSED_TTL_S = 24 * 3600
+DETACHED_IDLE_S = 24 * 3600
 NO_PLACEHOLDER = "ARCHIVED-WITHOUT-PLACEHOLDER"
 GIT_ENV_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
 
@@ -258,6 +263,12 @@ def archive_target(archive: Path, name: str, now: datetime.datetime) -> "Path | 
         if not os.path.lexists(cand):
             return cand
     return None
+
+
+def archive_dir(main: Path) -> Path:
+    """The default archive of the repository whose MAIN checkout is `main`: `~/.worktree-archive/<its dir name>`. ONE
+    spelling: `goal-tree.py:list_checkouts` asks this, so a checkout moved here is never measured (backlog #982)."""
+    return Path.home() / ARCHIVE_HOME / main.name
 
 
 def dev_of(p: "str | Path") -> int:
@@ -424,10 +435,10 @@ def evaluate(b: Budget, wt: dict, idx: dict, cwd: str, cwds: list, now: datetime
     busy = sorted({shape(pid, "pid", 12) for pid, d in cwds if d == real or d.startswith(real + os.sep)})
     if busy:
         r.append(f"a running process has its cwd inside (pid {', '.join(busy[:3])})")
-    if wt["branch"] is None:
-        r.append("detached HEAD")
     if r:
         return row
+    if wt["branch"] is None:
+        return evaluate_detached(b, row, now, refused, landed, unfetched)
     br = wt["branch"]
     e = idx.get(br, {"open": False, "merged": {}})
     if e["open"]:
@@ -481,6 +492,67 @@ def evaluate(b: Budget, wt: dict, idx: dict, cwd: str, cwds: list, now: datetime
         live = [git(b, path, "merge-base", "--is-ancestor", "HEAD", oid)[0] for oid in sorted(heads)]
         if 0 not in live:
             r.append("its remote branch is gone and HEAD is not at or under a merged PR's head (a new commit?)")
+    return row
+
+
+def head_reflog(text: str) -> "tuple[int | None, set[str]]":
+    """PURE (backlog #982). `git log -g --date=unix --format=%H%x09%gd%x09%gs HEAD` of a worktree -> (when HEAD last
+    moved, as a Unix time, or None when no entry reads; the commits it records MAKING, by `made_here`'s rule)."""
+    rows = [(ln.split("\t") + ["", ""])[:3] for ln in text.splitlines() if ln.strip()]
+    stamp = rows[0][1].partition("@{")[2].removesuffix("}") if rows else ""
+    return (int(stamp) if stamp.isdigit() else None), made_here("\n".join(f"{o}\t{gs}" for o, _gd, gs in rows))
+
+
+def evaluate_detached(b: Budget, row: Row, now: datetime.datetime, refused: "dict | None",
+                      landed: "dict | None", unfetched: "dict | None") -> Row:
+    """Rule 2 for a DETACHED HEAD (backlog #982; before it, every one was KEPT for ever — 4 of the 12 live
+    worktrees on 2026-12-16: review and landing checkouts parked at `origin/master` after their branch was freed).
+    It has no branch, so no PR of its own: it is archived only when ALL of these hold, else KEPT, saying which:
+      D1. HEAD is in `origin/master`, or contained in a merged same-repo PR's head (`landed_in`, the batch clause's
+          map, with its 2 h hold for an UNFETCHED head merged under 2 h ago, and rule 3's hold for the PRs that
+          contain it) — nothing of HEAD's is unpublished work;
+      D2. every commit its HEAD reflog records it MAKING (`made_here`'s rule) is on a branch of origin
+          (`--remotes=origin`): a checkout that made a commit and then moved away (to `origin/master`) still holds
+          that commit only here. Measured 2026-12-16: one such checkout (land-1208b) had 1 of 25 such commits on no
+          origin branch, so it is KEPT;
+      D3. its HEAD last moved `DETACHED_IDLE_S` (24 h) or more before `now`: there is no merge time to wait on, so
+          this is the only sign that nobody is still reading or reviewing there (rule 5's `lsof` sees only a cwd);
+      then rule 4 (no tracked change) and rule 7, as for a branch. A reflog that does not read is KEPT."""
+    r, head, path = row.reasons, row.head, row.path
+    rc, out, _e = git(b, path, "log", "-g", "--date=unix", "--format=%H%x09%gd%x09%gs", "HEAD", "--")
+    when, made = head_reflog(out) if rc == 0 else (None, set())
+    if when is None:
+        r.append("detached HEAD whose reflog does not read")
+        return row
+    in_master = git(b, path, "merge-base", "--is-ancestor", head, "refs/remotes/origin/master")[0] == 0
+    batch = {} if in_master else (landed or {}).get(head, {})
+    if not in_master and not batch:
+        r.append("detached HEAD not in origin/master nor in a merged PR")
+    if batch:
+        oid, (_t, name) = max(batch.items(), key=lambda kv: kv[1][0])
+        row.via = f"detached, in {shape(name, 'ref name')} {oid[:12]}"
+        if any(now - t < datetime.timedelta(seconds=RECENT_S) for t, _n in batch.values()):
+            r.append("detached HEAD in a PR merged under 2 h ago (an agent may still be working there)")
+        late = [o for o, (t, _n) in (unfetched or {}).items() if now - t < datetime.timedelta(seconds=RECENT_S)]
+        if late:
+            r.append(f"detached HEAD, and a merged PR not fetched here ({late[0][:12]}) merged under 2 h ago")
+    if made:
+        rc, n, _e = git(b, path, "rev-list", "--count", *sorted(made), "--not", "--remotes=origin", "--")
+        if rc != 0 or n.strip() != "0":
+            r.append(f"detached HEAD whose reflog records {n.strip() if rc == 0 else 'unreadable'} commit(s) made "
+                     "here on no origin branch")
+    if now.timestamp() - when < DETACHED_IDLE_S:
+        r.append("detached HEAD that moved under 24 h ago (someone may still be reading there)")
+    if r:
+        return row
+    if refused_now((refused or {}).get(path), head, now):
+        r.append("git refused to move it before, at this HEAD (reported once; KEPT for 24 h or until its HEAD changes)")
+        return row
+    rc, out, _err = git(b, path, "status", "--porcelain=v1", "-z", "--untracked-files=no")
+    if rc != 0:
+        r.append(f"git status exited {rc}")
+    elif out.strip("\0"):
+        r.append("tracked changes (work in progress)")
     return row
 
 
@@ -693,7 +765,7 @@ def prune(start: str, prs: list[dict], b: Budget, *, cwd: str, dry_run: bool, ls
     main, trees = main_checkout(b, start)
     cwds = [(pid, os.path.realpath(d)) for pid, d in load_cwds(b, lsof)]
     root = main / ".claude" / "worktrees"
-    archive = archive or (Path.home() / ARCHIVE_HOME / main.name)
+    archive = archive or archive_dir(main)
     log = (log_dir or (main / LOG_SUBDIR)) / "log.tsv"
     now = now or datetime.datetime.now(datetime.timezone.utc)
     devf = devf or dev_of
@@ -906,6 +978,11 @@ def _self_test_body() -> int:
 
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     # pure
+    case("head_reflog (backlog #982): the NEWEST entry's time, and the commits it records MAKING, never a checkout",
+         head_reflog("a\tHEAD@{17}\tcheckout: moving from x to origin/master\nb\tHEAD@{16}\tcommit: x\n"
+                     "c\tHEAD@{15}\tcommit (merge): y\nd\tHEAD@{14}\treset: moving to d\n"), (17, {"b", "c"}))
+    case("head_reflog (backlog #982): no entry, or a time that does not read, is None (the row is KEPT)",
+         (head_reflog(""), head_reflog("a\tHEAD@{x}\tcheckout: y")[0]), ((None, set()), None))
     case("pr_index: a fork's MERGED PR is not a merge of this branch; an OPEN fork PR still keeps",
          pr_index([{"headRefName": "x", "state": "MERGED", "headRefOid": "a" * 40, "isCrossRepository": True,
                     "mergedAt": "2026-01-01T00:00:00Z"},
@@ -1086,6 +1163,7 @@ def _self_test_body() -> int:
         _refused_world(tmp / "w4", case, now)
         _r3_world(tmp / "w5", case, now)
         _batch_world(tmp / "w6", case, now)
+        _detached_world(tmp / "w7", case, now)
     try:
         ran_to_end("the git worlds ran to the end", _worlds)
     finally:
@@ -1475,6 +1553,67 @@ def _batch_world(tmp: Path, case, now) -> None:
          (rc, sorted(ln.split()[1] for ln in lines if ln.startswith("ARCHIVED")),
           [(root / n).is_file() for n in ("bgone", "bint", "bsame", "in", "sq", "two")], (root / "beyond").is_dir()),
          (0, ["bgone", "bint", "bsame", "in", "sq", "two"], [True] * 6, True))
+
+
+def _detached_world(tmp: Path, case, now) -> None:
+    """Backlog #982: a DETACHED worktree has no branch and no PR; before, every one was KEPT for ever. Run 25 h after
+    the checkouts were made (`later`), so D3's idle hold is met; adjacent negatives each break ONE of D1-D3 or rule 4."""
+    g = _g
+    mrepo, root, wt = _repo(tmp)
+    later = now + datetime.timedelta(hours=25)
+    pr_head = wt("pr")[1]                       # a branch whose PR merged 3 h before `later`
+    open_head = wt("op")[1]                     # a branch whose PR is still OPEN
+
+    def det(name, at="origin/master"):
+        p = root / name
+        g(mrepo, "worktree", "add", "-q", "--detach", str(p), at)
+        return p
+    det("dmaster")                              # D1 by origin/master, nothing made: archived
+    det("dpr", pr_head)                         # D1 by a merged PR's head (a review checkout): archived
+    det("dopen", open_head)                     # at an OPEN PR's head only: KEPT
+    for name, publish in (("dpushed", True), ("dunpushed", False)):
+        p = det(name)                           # made a commit, then moved back to origin/master
+        (p / f"{name}.txt").write_text("x\n"); g(p, "add", "."); g(p, "commit", "-q", "-m", name)
+        if publish:
+            g(p, "push", "-q", "origin", f"HEAD:refs/heads/kept-{name}")
+        g(p, "checkout", "-q", "--detach", "origin/master")
+    p = det("dahead")                           # made a commit and stayed there, unpublished
+    (p / "ahead.txt").write_text("x\n"); g(p, "add", "."); g(p, "commit", "-q", "-m", "ahead")
+    (det("ddirty") / "f.txt").write_text("a tracked edit\n")
+    g(mrepo, "fetch", "-q")
+    prs = [_merged("br-pr", pr_head, later - datetime.timedelta(hours=3)),
+           {"headRefName": "br-op", "state": "OPEN", "headRefOid": open_head, "isCrossRepository": False,
+            "mergedAt": None}]
+    bins = _bins(tmp, prs, "/nonexistent")
+    base = ["--repo", str(mrepo), "--archive-dir", str(tmp / "archive"), "--lsof", bins["lsof-good"],
+            "--gh", bins["gh-good"], "--log-dir", str(tmp / "logs")]
+
+    def dry(at):
+        rc_, lines_ = run(base + ["--dry-run"], now=at)
+        return rc_, {ln.split()[1]: ln for ln in lines_ if ln.split()[0] in ("KEPT", "WOULD-ARCHIVE")}
+    rc, by = dry(later)
+    case("982: detached at origin/master or at a merged PR's head, idle 24 h, nothing unpublished: WOULD-ARCHIVE",
+         (rc, sorted(n for n, ln in by.items() if n.startswith("d") and ln.startswith("WOULD-ARCHIVE"))),
+         (0, ["dmaster", "dpr", "dpushed"]))
+    case("982: a detached commit made here and PUBLISHED does not keep the checkout (identity)",
+         by.get("dpushed", "").split()[:1], ["WOULD-ARCHIVE"])
+    for n, why in (("dunpushed", "commit(s) made here on no origin branch"),
+                   ("dahead", "not in origin/master nor in a merged PR"),
+                   ("dopen", "not in origin/master nor in a merged PR"),
+                   ("ddirty", "tracked changes")):
+        case(f"982: KEPT {n} ({why})", (by.get(n, "").split()[:1], why in by.get(n, "")), (["KEPT"], True))
+    rc, by = dry(now)
+    case("982: the same checkouts, under 24 h after they last moved: every detached one is KEPT",
+         sorted(n for n, ln in by.items() if n.startswith("d") and ln.startswith("WOULD-ARCHIVE")), [])
+    case("982: ... saying so", "moved under 24 h ago" in by.get("dmaster", ""), True)
+    rc, by = dry(later - datetime.timedelta(hours=2))   # br-pr merged 1 h before this
+    case("982: detached at a merged PR's head, the PR merged under 2 h ago: KEPT (rule 3)",
+         (by.get("dpr", "").split()[:1], "merged under 2 h ago" in by.get("dpr", "")), (["KEPT"], True))
+    rc, lines = run(base, now=later)
+    case("982: the real run archives exactly those three detached checkouts, and leaves a placeholder at each",
+         (rc, sorted(ln.split()[1] for ln in lines if ln.startswith("ARCHIVED") and ln.split()[1].startswith("d")),
+          [(root / n).is_file() for n in ("dmaster", "dpr", "dpushed")], (root / "dunpushed").is_dir()),
+         (0, ["dmaster", "dpr", "dpushed"], [True] * 3, True))
 
 
 class _MadeHere(Budget):

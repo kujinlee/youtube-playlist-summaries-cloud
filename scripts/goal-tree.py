@@ -875,7 +875,7 @@ def parse_worktree_list(text: str) -> list:
     return [{"path": r["path"], "branch": r["branch"]} for r in _worktree_records(text) if not r["bare"]]
 
 
-def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadline=None) -> tuple:
+def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadline=None, archive=None) -> tuple:
     """backlog #815. (every checkout but the main one, None), or (None, why) — CANNOT RUN, never an empty list.
     Asked from the MAIN checkout, so a page built in a private clone (`regen-pages.py`) still lists the owner's
     worktrees. ⛔ The MAIN checkout is EXCLUDED: it holds the owner's own edits, which are not agent work — counted, it
@@ -883,8 +883,13 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
     never by position (r1 R1-CX-M2): a bare main record is excluded before the bare ones are dropped, so the first
     linked checkout is never lost; a listing that does not name the main checkout is CANNOT RUN. ⛔ r2 R2-CX-B1: the
     realpaths (`resolve`, injectable) run inside a deadline — `budget_s` seconds, or until `deadline`, the instant
-    `measure_worktrees` shares — and a listing they cannot finish in time is CANNOT RUN."""
+    `measure_worktrees` shares — and a listing they cannot finish in time is CANNOT RUN. ⛔ backlog #982: a checkout
+    inside the ARCHIVE (`archive`, default `prune-merged-worktrees.py:archive_dir`) is EXCLUDED too: the archiver moved
+    it there because its PR merged, and it stays registered, so on 2026-12-16 99 of them (about 100 MB each) were
+    walked first and every live checkout went NOT READ. A late write meant for it fails at its old path (the
+    archiver's placeholder), so no work happens there. BOUND: one moved elsewhere by hand is still listed."""
     resolve = resolve or os.path.realpath
+    archive = str(archive) if archive is not None else str(_sibling("prune-merged-worktrees").archive_dir(main))
     rc, out = run(["git", "worktree", "list", "--porcelain", "-z"], main, 30)
     if rc != 0:
         return None, f"git worktree list exited {rc}: {_SS.clean(out, 160)}"
@@ -897,7 +902,7 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
 
     def identify():
         try:
-            got["ids"] = resolve(str(main)), [resolve(r["path"]) for r in recs]
+            got["ids"] = resolve(str(main)), [resolve(r["path"]) for r in recs], resolve(archive).rstrip(os.sep)
         except Exception as exc:   # noqa: BLE001 - CANNOT RUN, named (this thread cannot raise to us)
             got["error"] = _SS.clean(f"{type(exc).__name__}: {exc}", 160)
     worker = threading.Thread(target=identify, name="list-checkouts", daemon=True)
@@ -908,11 +913,11 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
         return None, (f"the checkouts git listed could not be resolved ({err})" if err else
                       f"the checkouts git listed were not resolved within {budget_s:g} s (the measuring pass's time "
                       "budget, backlog #815)")
-    me, reals = ids
+    me, reals, arc = ids
     if me not in reals:
         return None, f"git worktree list did not name the main checkout {_SS.clean(str(main), 160)}"
     return [{"path": r["path"], "branch": r["branch"]} for r, real in zip(recs, reals)
-            if not r["bare"] and real != me], None
+            if not r["bare"] and real != me and not real.startswith(arc + os.sep)], None
 
 
 def _ledger_worktree(entry: dict, src: dict) -> dict:
@@ -6244,6 +6249,18 @@ def _cases_815(case) -> None:
               (list_checkouts(m, lambda c, d, t: (0, z("worktree /a\nHEAD 1\n")))[1] or "")[:45]),
              (([{"path": "/a", "branch": "a"}], None), ([{"path": "/active", "branch": "x"}], None),
               "git worktree list did not name the main check"))
+        # backlog #982: 99 archived worktrees, still registered, ate the measuring budget and left every live one
+        # NOT READ (2026-12-16). Identity: a sibling whose name only STARTS with the archive's is still listed.
+        arc = str(pathlib.Path(m).parent / "arc")
+        case("⭐ backlog #982: a checkout the archiver MOVED (inside its archive directory) is not listed, so it is "
+             "never measured; one beside it whose name only starts with the archive's is listed",
+             list_checkouts(m, lambda c, d, t: (0, z(f"worktree {m}\nHEAD 1\nbranch refs/heads/master\n\nworktree "
+                                                     f"{arc}/old\nHEAD 1\nbranch refs/heads/old\n\nworktree {arc}x/new\n"
+                                                     "HEAD 1\nbranch refs/heads/new\n")), archive=arc),
+             ([{"path": f"{arc}x/new", "branch": "new"}], None))
+        case("backlog #982: by default the archive is the archiver's own (`archive_dir`), never a second spelling",
+             _sibling("prune-merged-worktrees").archive_dir(pathlib.Path("/x/repo")),
+             pathlib.Path.home() / ".worktree-archive" / "repo")
         w_ahead, w_nogit = tree("ahead-wt", t0 + 120 * 60), root / "nogit-wt"
         w_nogit.mkdir()
         (w_nogit / "a.py").write_text("x\n")

@@ -121,8 +121,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "    if wt[\"branch\"] is None:\n        r.append(\"detached HEAD\")",
-        "    if False:\n        r.append(\"detached HEAD\")"
+        "    if wt[\"branch\"] is None:\n        return evaluate_detached(",
+        "    if False:\n        return evaluate_detached("
       ]
     ],
     "expect": [
@@ -160,8 +160,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "    if any(now - t < datetime.timedelta(seconds=RECENT_S)",
-        "    if False and any(now - t < datetime.timedelta(seconds=RECENT_S)"
+        "    if any(now - t < datetime.timedelta(seconds=RECENT_S) for t in heads.values()):",
+        "    if False and any(now - t < datetime.timedelta(seconds=RECENT_S) for t in heads.values()):"
       ]
     ],
     "expect": [
@@ -900,6 +900,97 @@
     ],
     "expect": [
       "952 r1 CL-L2: remote branch present, a commit pushed after the listing: KEPT"
+    ]
+  },
+  {
+    "name": "982: a detached HEAD in neither origin/master nor a merged PR is admitted (D1 dropped)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if not in_master and not batch:\n        r.append(",
+        "    if False:\n        r.append("
+      ]
+    ],
+    "expect": [
+      "982: KEPT dahead (not in origin/master nor in a merged PR)"
+    ]
+  },
+  {
+    "name": "982: a commit made here on no origin branch does not keep a detached checkout (D2 reads only rc)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if rc != 0 or n.strip() != \"0\":\n            r.append(f\"detached HEAD whose reflog",
+        "        if rc != 0:\n            r.append(f\"detached HEAD whose reflog"
+      ]
+    ],
+    "expect": [
+      "982: KEPT dunpushed (commit(s) made here on no origin branch)"
+    ]
+  },
+  {
+    "name": "982: D2 asks the local branches, not origin's, so a published commit keeps the checkout",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "*sorted(made), \"--not\", \"--remotes=origin\", \"--\")",
+        "*sorted(made), \"--not\", \"--branches\", \"--\")"
+      ]
+    ],
+    "expect": [
+      "982: a detached commit made here and PUBLISHED does not keep the checkout (identity)"
+    ]
+  },
+  {
+    "name": "982: a detached checkout that moved under 24 h ago is admitted (D3 dropped)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if now.timestamp() - when < DETACHED_IDLE_S:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "982: the same checkouts, under 24 h after they last moved: every detached one is KEPT"
+    ]
+  },
+  {
+    "name": "982: a detached HEAD in a PR merged under 2 h ago is admitted (rule 3 dropped for it)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if any(now - t < datetime.timedelta(seconds=RECENT_S) for t, _n in batch.values()):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "982: detached at a merged PR's head, the PR merged under 2 h ago: KEPT (rule 3)"
+    ]
+  },
+  {
+    "name": "982: a detached checkout with a tracked change is admitted (rule 4 dropped for it)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    elif out.strip(\"\\0\"):\n        r.append(\"tracked changes (work in progress)\")\n    return row\n",
+        "    elif False:\n        r.append(\"tracked changes (work in progress)\")\n    return row\n"
+      ]
+    ],
+    "expect": [
+      "982: KEPT ddirty (tracked changes)"
+    ]
+  },
+  {
+    "name": "982: head_reflog counts every entry as made here, a checkout too",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "made_here(\"\\n\".join(f\"{o}\\t{gs}\" for o, _gd, gs in rows))",
+        "{o for o, _gd, _gs in rows}"
+      ]
+    ],
+    "expect": [
+      "head_reflog (backlog #982): the NEWEST entry's time, and the commits it records MAKING, never a checkout"
     ]
   }
 ]
