@@ -410,5 +410,96 @@
       ]
     ],
     "expect": "runner_attributes_raise: True for a runner printing through raised, False for one interpolating the exception, False for one that lets the raise out"
+  },
+  {
+    "name": "backlog #977: a raise outside any case is not printed",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "            print(\"\\n\".join(ended_early(exc)), flush=True)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the line it came from, and the suite exits non-zero; the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977: a raise outside any case is swallowed, so the suite exits 0",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "        raise\n    finally:\n        _DEPTH[0] -= 1\n",
+        "    finally:\n        _DEPTH[0] -= 1\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the line it came from, and the suite exits non-zero; the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977: the raise is placed at the SHALLOWEST self-test frame, not the deepest",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "            frame, line = tb.tb_frame, tb.tb_lineno\n",
+        "            frame, line = (tb.tb_frame, tb.tb_lineno) if frame is None else (frame, line)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the line it came from, and the suite exits non-zero; the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977: a NESTED block reports a raise too",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "        if _DEPTH[0] == 1:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates"
+    ]
+  },
+  {
+    "name": "backlog #977: the depth is per module object, not per process",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "_DEPTH = sys.__dict__.setdefault(\"_fixture_git_isolated_depth\", [0])",
+        "_DEPTH = [0]"
+      ]
+    ],
+    "expect": [
+      "backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates"
+    ]
+  },
+  {
+    "name": "backlog #977: setup() runs its thunk outside the case",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    case(f\"setup: {name}\", build, True)\n",
+        "    build()\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: setup() builds a fixture as a case — a raise is a FAILED case named `setup: <name>`, its stand-in raises SetupFailed inside each case that uses it, and every later case still runs"
+    ]
+  },
+  {
+    "name": "backlog #977: setup()'s stand-in for a failed fixture is None, not one that raises SetupFailed",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    return built[0] if built else _Unbuilt(name)\n",
+        "    return built[0] if built else None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: setup() builds a fixture as a case — a raise is a FAILED case named `setup: <name>`, its stand-in raises SetupFailed inside each case that uses it, and every later case still runs"
+    ]
   }
 ]

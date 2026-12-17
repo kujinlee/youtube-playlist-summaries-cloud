@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 69 cases
+    python3 scripts/fixture_git.py --self-test  # 73 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -51,6 +51,7 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
+import sys
 import tempfile
 
 # The variables a fixture's git may see from the caller. Nothing named GIT_* is here, and nothing is
@@ -84,6 +85,99 @@ def _replace_environ(target: dict[str, str]) -> None:
 
 @contextlib.contextmanager
 def isolated(**extra: str):
+    """The environment of `_environment(**extra)`, and a raise out of the OUTERMOST block named on stdout.
+
+    ⭐ A RAISE OUTSIDE ANY CASE (backlog #977). Every dispatched `--self-test` entry is
+    `with fixture_git.isolated(): return <body>()`, so this block is the one place every suite passes through. A
+    raise that escapes the body came from code outside any case (setup between cases): it ended the suite there,
+    and before #977 its stdout said nothing — no `[FAIL]`, no summary — while the cases after it silently never
+    ran (PR #760: `backlog_status.py` case 3.22). Now the outermost block prints `ended_early(exc)` — one
+    `[FAIL] <ENDED_EARLY>` line `check-plan-code.parse_fail_names` reads — and RE-RAISES, so the rc stays non-zero (fail closed: swallowing would make
+    `return <body>()` return None, and `sys.exit(None)` is 0).
+
+    ⚠ IT CANNOT RUN THE LATER CASES. Python cannot resume a function after a raise left it; only code that never
+    let the raise out can go on. That is `setup(name, thunk, case)`: a fixture built AS a case. Bounds: a raise
+    inside a NESTED block is the caller's (a case driving `isolated()` may expect one) and prints nothing; a
+    `BaseException` that is not an `Exception` (`SystemExit`, `KeyboardInterrupt`, an early stop) is a deliberate
+    end and is not reported. A suite that prints fewer cases than its docstring declares is
+    `check-selftest-counts.py`'s to report; this block does not read the declaration, since the declaration's
+    reader would be a load outside the explain-wave-1 subset that ships this file (backlog #977)."""
+    with _environment(**extra) as inner, _reports_a_raise():
+        yield inner
+
+
+ENDED_EARLY = "the suite ended early: a raise outside any case"
+# ONE depth per PROCESS, not per module object: a script run as `__main__` and its own `import fixture_git` are two
+# module objects (fixture_git's own suite is exactly that), and a per-module count made a nested block outermost.
+_DEPTH = sys.__dict__.setdefault("_fixture_git_isolated_depth", [0])
+
+
+@contextlib.contextmanager
+def _reports_a_raise():
+    _DEPTH[0] += 1
+    try:
+        yield
+    except Exception as exc:
+        if _DEPTH[0] == 1:
+            print("\n".join(ended_early(exc)), flush=True)
+        raise
+    finally:
+        _DEPTH[0] -= 1
+
+
+def ended_early(exc: BaseException) -> list[str]:
+    """The lines naming a raise that ended a suite outside any case. PURE but for reading the traceback.
+
+    Where: the DEEPEST frame of a `_self_test*`/`self_test*` function the raise passed through — the statement
+    the body was running when it left (a helper it called may sit deeper)."""
+    tb, frame, line = exc.__traceback__, None, None
+    while tb is not None:
+        if tb.tb_frame.f_code.co_name.startswith(("_self_test", "self_test")):
+            frame, line = tb.tb_frame, tb.tb_lineno
+        tb = tb.tb_next
+    where = "" if frame is None else f" at {os.path.basename(frame.f_code.co_filename)}:{line} in {frame.f_code.co_name}"
+    return [f"  [FAIL] {ENDED_EARLY}: got {raised(exc)}{where}"]
+
+
+class SetupFailed(Exception):
+    """Raised by any use of a fixture whose `setup` raised — inside the case that uses it."""
+
+
+class _Unbuilt:
+    """What `setup` returns when its thunk raised: every use raises `SetupFailed`."""
+
+    def __init__(self, name: str) -> None:
+        object.__setattr__(self, "_name", name)
+
+    def _refuse(self, *_a, **_k):
+        raise SetupFailed(f"setup {object.__getattribute__(self, '_name')!r} raised, so this fixture was never built")
+
+    def __getattr__(self, _attr):
+        self._refuse()
+
+    __call__ = __iter__ = __getitem__ = __len__ = __contains__ = __bool__ = __eq__ = _refuse
+    __hash__ = None
+
+
+def setup(name: str, thunk, case):
+    """Build a fixture AS A CASE (backlog #977): `case(f"setup: {name}", <build>, True)`, then the value built.
+
+    A raise inside `thunk` is the suite runner's to catch, so it is reported as the FAILED case `setup: <name>`
+    and the suite goes on; the value returned is then a stand-in whose every use raises `SetupFailed` inside the
+    case that uses it, so each later case runs and the ones that need the fixture fail by name. `case` must call
+    a callable `got` inside its own `try` (a runner that does not lets the raise out, and `isolated()` names it).
+    Each call is one case, passing or failing, so a suite's declared count is the same either way."""
+    built: list = []
+
+    def build() -> bool:
+        built.append(thunk())
+        return True
+    case(f"setup: {name}", build, True)
+    return built[0] if built else _Unbuilt(name)
+
+
+@contextlib.contextmanager
+def _environment(**extra: str):
     """Replace `os.environ` with `env(**extra)` (plus `PROCESS_PASSED`) for the block; restore it exactly.
 
     `HOME` becomes a fresh EMPTY directory unless the caller passes one: a reader that builds its own
@@ -555,6 +649,87 @@ def _self_test_body() -> int:
                           _probe(_runner(lambda e: f"raised {type(e).__name__}: {e}")),
                           _probe(lambda n, t: t()))),
          (True, False, False))
+
+    # ── a raise OUTSIDE any case (backlog #977) ─────────────────────────────────────────────────────────────
+    # A fixture suite, run as a child the way every `--self-test` runs: setup code between case one and case two
+    # raises. Before #977 its stdout held `ok one` and nothing else: no `[FAIL]`, no summary, cases two and three
+    # never ran, and only the rc and a stderr traceback said anything (PR #760, case 3.22 never reported).
+    _fx_src = ('"""A fixture suite.\n\n    python3 fx.py --self-test  # 3 cases\n"""\nimport sys\n\n\n'
+               'def _self_test():\n    import fixture_git\n    with fixture_git.isolated():\n'
+               '        return _self_test_body()\n\n\n'
+               'def _self_test_body():\n    n = []\n\n'
+               '    def case(name, got, want):\n        n.append(got == want)\n'
+               '        print(("  ok     " if got == want else "  [FAIL] ") + name)\n\n'
+               '    case("one", 1, 1)\n'
+               '    table = SETUP\n'
+               '    case("two", 2, 2)\n    case("three", 3, 3)\n'
+               '    print(f"\\n{sum(n)}/{len(n)} passed")\n    return 0 if all(n) else 1\n\n\n'
+               'if __name__ == "__main__":\n    sys.exit(_self_test() if "--self-test" in sys.argv else 0)\n')
+
+    def _fx(setup: str) -> tuple:
+        """(rc, stdout lines) of the fixture suite with `setup` as its between-case statement."""
+        with tempfile.TemporaryDirectory() as d:
+            src = _fx_src.replace("SETUP", setup)
+            (Path(d) / "fx.py").write_text(src)
+            p = subprocess.run([sys.executable, "fx.py", "--self-test"], cwd=d, capture_output=True, text=True,
+                               timeout=60, env=dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent)))
+            return p.returncode, p.stdout.split("\n")
+    _ended = globals().get("ENDED_EARLY", "ENDED_EARLY missing")
+
+    def _fxr(*a, **k) -> tuple:
+        r = attempt(lambda: _fx(*a, **k))
+        return r if isinstance(r, tuple) else (None, [r])
+    _at = f"fx.py:{_fx_src.split(chr(10)).index('    table = SETUP') + 1} in _self_test_body"
+    _rc, _out = _fxr('{}["missing"]')
+    _fails = [l for l in _out if l.strip().startswith("[FAIL] ")]
+    case("⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the "
+         "line it came from, and the suite exits non-zero; the cases after it never ran",
+         (_rc != 0, [_parsed(l) for l in _fails], ["KeyError" in l and _at in l
+                                                   for l in _fails], any("two" in l for l in _out)),
+         (True, [_ended], [True], False))
+    _rc0, _out0 = _fxr("{}")
+    case("backlog #977: the control (the same suite, its setup building) reports no `[FAIL]`, runs all three cases "
+         "and exits 0",
+         (_rc0, [l for l in _out0 if "[FAIL]" in l], _out0[-2:]),
+         (0, [], ["3/3 passed", ""]))
+
+    # A raise inside a NESTED isolated() is the caller's: a case that drives isolated() and expects it to raise
+    # (this suite does, above) must not have a stray `[FAIL]` printed into its output. Only the outermost reports.
+    def _nested():
+        buf = _io.StringIO()
+        try:
+            with _cl.redirect_stdout(buf), isolated():
+                raise ValueError("inner")
+        except ValueError as e:
+            return buf.getvalue() == "", str(e)
+        return buf.getvalue() == "", "no raise"
+    # Compared as a bool, never as the text: a stray line holds `": got "`, and printed as this case's `got` it
+    # would move `parse_fail_names`'s split and make this case unattributable (measured on its own mutant).
+    case("backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates",
+         attempt(_nested), (True, "inner"))
+
+    # `setup(name, thunk, case)`: a fixture built AS a case, so a raise is a named failure and later cases run.
+    def _setup_world():
+        seen: list = []
+
+        def rec(name, got, want):
+            try:
+                v = got() if callable(got) else got
+            except Exception as e:                      # noqa: BLE001
+                v = _r(e)
+            seen.append((name, v == want, v if v != want else None))
+        _setup = globals()["setup"]
+        good = _setup("a table", lambda: {"k": 1}, rec)
+        bad = _setup("a loader", lambda: {}["missing"], rec)
+        rec("uses the table", lambda: good["k"], 1)
+        rec("uses the loader", lambda: bad.parse("x"), "anything")
+        rec("runs after", 2, 2)
+        return [(n, ok, (v or "").split(":")[0]) for n, ok, v in seen]
+    case("⭐ backlog #977: setup() builds a fixture as a case — a raise is a FAILED case named `setup: <name>`, its "
+         "stand-in raises SetupFailed inside each case that uses it, and every later case still runs",
+         attempt(_setup_world),
+         [("setup: a table", True, ""), ("setup: a loader", False, "RAISED KeyError"),
+          ("uses the table", True, ""), ("uses the loader", False, "RAISED SetupFailed"), ("runs after", True, "")])
 
     failures = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failures}/{len(cases)} self-test cases passed")
