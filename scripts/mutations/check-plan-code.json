@@ -4548,8 +4548,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "modules=module_sources(mroot), sample_key=a.sample_key)",
-        "modules=module_sources(mroot), sample_key=None)"
+        "select, lines = sweep_selection(mroot, a.event, a.changed, a.sample_key)",
+        "select, lines = sweep_selection(mroot, a.event, a.changed, None)"
       ]
     ],
     "expect": "⭐ #651: main() wires --sample-key to the selector — a harness diff is SAMPLED, rc=0"

@@ -994,6 +994,26 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
                                         for t in sorted(picked)]
 
 
+def sweep_selection(root: pathlib.Path, event: str, changed_path: "str | None",
+                    sample_key: "str | None") -> "tuple[frozenset | None, list[str]]":
+    """IO. The selection a sweep run over `root` makes from its event, its changed-file list (a NUL-delimited file,
+    None when none was given) and its sample key: `select_manifests` over the tree's sources and modules.
+    ⛔ backlog #983: ONE place the run's selection is assembled. `main --mutate` (each shard) and
+    `sweep-costs.py --plan` (the job that sizes the shard list) both call it, so the plan prices exactly the pool
+    every shard then partitions — a second assembly could size the matrix for one selection and run another."""
+    raw = None
+    if changed_path is not None:
+        try:
+            raw = pathlib.Path(changed_path).read_text(encoding="utf-8", errors="surrogateescape")
+        except OSError:
+            raw = None
+    changed, why = (changed_or_why(raw, changed_path) if changed_path is not None
+                    else (None, "no --changed list was given"))
+    sources, harness = sweep_sources(root)
+    return select_manifests(event, changed, why, sources, harness,
+                            modules=module_sources(root), sample_key=sample_key)
+
+
 def sample_manifests(key: str, targets, fraction: float = SAMPLE_FRACTION) -> frozenset:
     """PURE. backlog #651: a deterministic SAMPLE of `targets` — the ceil(`fraction` x n) whose
     sha256(key, NUL, target) rank lowest. The same key gives the same set (a re-run of one commit sweeps
@@ -10943,20 +10963,10 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
                 return 2
             print(_line)
         if a.event is not None:
-            raw = None
-            if a.changed is not None:
-                try:
-                    raw = pathlib.Path(a.changed).read_text(encoding="utf-8", errors="surrogateescape")
-                except OSError:
-                    raw = None
-            changed, why = (changed_or_why(raw, a.changed) if a.changed is not None
-                            else (None, "no --changed list was given"))
-            sources, harness = sweep_sources(mroot)
-            select, lines = select_manifests(a.event, changed, why, sources, harness,
-                                             modules=module_sources(mroot), sample_key=a.sample_key)
+            select, lines = sweep_selection(mroot, a.event, a.changed, a.sample_key)
             print("SELECTION — " + "\n".join(lines))
             if select is not None:
-                scope = (len(select), len(sources))
+                scope = (len(select), len(sweep_sources(mroot)[0]))
         if shard is not None:
             # backlog #588: say WHICH partition, on stdout beside the verdict; a fallback on stderr too.
             _muts, _problems = load_manifests(mroot)
