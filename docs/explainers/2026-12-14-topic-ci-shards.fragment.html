@@ -1,0 +1,338 @@
+<meta name="page-type" content="topic">
+<meta name="subject" content="concept">
+<title>CI mutation-sweep shards: how they work today, and what to improve</title>
+
+<style>
+:root{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+    /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+}
+/* The two explicit palettes the theme control needs. DERIVED from the bare `:root` and the
+   `prefers-color-scheme` block above by `scripts/`-side extraction, not retyped: a second copy of
+   a token list is a copy that drifts (this repository's most-measured defect, 17 instances).
+   Without these, `page_chrome.missing_palettes(fragment + theme_control())` returns
+   `['light','dark']` and `brief-compose.py:766` withholds BOTH controls — deliberately, because a
+   toggle over undeclared tokens is a button that changes an attribute nothing styles. */
+:root[data-theme="light"]{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+:root[data-theme="dark"]{--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-text-size-adjust:100%}
+.wrap{max-width:860px;margin:0 auto;padding:40px 22px 120px}
+h1{font-size:30px;line-height:1.2;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:21px;margin:46px 0 12px;padding-top:16px;border-top:1px solid var(--rule);
+  position:relative;letter-spacing:-.01em}
+h3{font-size:16.5px;margin:28px 0 8px;position:relative;color:var(--fg)}
+p{margin:12px 0}
+a{color:var(--link)}
+.reading{font-size:15px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-left:3px solid var(--accent);border-radius:4px;padding:12px 14px;margin:18px 0}
+.horizon{font-size:13px;color:var(--fg3);margin:0 0 18px}
+.lede{font-size:17.5px;line-height:1.55;color:var(--fg2)}
+.howto{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px 16px;
+  margin:22px 0;font-size:13.5px;color:var(--fg2)}
+.howto b{color:var(--fg)}
+.howto code{font-size:12.5px}
+.howto ol{margin:8px 0 0 18px;padding:0}
+.howto li{margin:4px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:14px 0}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--fg3);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+code{background:var(--code);padding:1.5px 5px;border-radius:3px;font-size:13.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:5px;padding:12px 14px;
+  overflow-x:auto;margin:14px 0;white-space:pre}
+pre code{background:none;padding:0;font-size:12.5px;line-height:1.5;white-space:pre}
+blockquote{margin:16px 0;padding:10px 16px;border-left:3px solid var(--accent2);
+  background:var(--panel);color:var(--fg2);font-size:15.5px}
+blockquote p{margin:4px 0}
+.k{border-radius:5px;padding:12px 15px;margin:16px 0;font-size:15px;border:1px solid}
+.k.red{background:var(--redbg);border-color:var(--red);color:var(--fg)}
+.k.green{background:var(--greenbg);border-color:var(--verified-br);color:var(--fg)}
+.k.warn{background:var(--amberbg);border-color:var(--amber);color:var(--fg)}
+.k b{color:var(--fg)}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:15px}
+.big td:first-child{font-weight:600}
+ul,ol{margin:12px 0 12px 22px;padding:0}
+li{margin:5px 0}
+.tag{display:inline-block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;
+  padding:2px 7px;border-radius:3px;border:1px solid var(--rule);color:var(--fg3);
+  background:var(--panel);vertical-align:middle;margin-left:6px}
+.tag.m{color:var(--verified);border-color:var(--verified-br)}
+.tag.i{color:var(--amber);border-color:var(--amber)}
+hr{border:0;border-top:1px solid var(--rule);margin:40px 0}
+.toc{font-size:14px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-radius:6px;padding:12px 16px;margin:22px 0}
+.toc ol{margin:6px 0 0 20px}
+.toc a{text-decoration:none}
+.toc a:hover{text-decoration:underline}
+.fig{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:16px;margin:18px 0}
+.fig figcaption{font-size:13px;color:var(--fg3);margin-top:10px}
+@media (max-width:560px){
+  .wrap{padding:26px 16px 110px} h1{font-size:25px} h2{font-size:19px} body{font-size:15.5px}
+}
+.fig svg{display:block;max-width:100%;height:auto}
+.bad{color:var(--red)} .warn{color:var(--amber)}
+.rev{border:1px solid var(--rule);border-radius:7px;background:var(--panel);padding:4px 18px 14px;margin:20px 0}
+.rev h3{margin-top:14px}
+.chip{display:inline-block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;
+  border-radius:10px;border:1px solid var(--amber);color:var(--amber);margin-left:8px;vertical-align:middle}
+.chip.set{border-color:var(--verified-br);color:var(--verified)}
+.chip.ret{border-color:var(--red);color:var(--red)}
+.rev dl{margin:8px 0;display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:15px}
+.rev dt{color:var(--fg3);font-weight:600}
+.rev dd{margin:0}
+.ans{margin-top:12px;border:1px dashed var(--rule);border-radius:5px;padding:9px 12px;
+  color:var(--fg3);font-size:14.5px;background:var(--bg)}
+.ans b{color:var(--fg2)}
+@media (max-width:560px){ .rev dl{grid-template-columns:1fr} }
+.d-box{fill:var(--panel);stroke:var(--rule);stroke-width:1.5}
+.d-acc{fill:var(--panel);stroke:var(--accent);stroke-width:2}
+.d-ok{fill:var(--greenbg);stroke:var(--verified-br);stroke-width:1.5}
+.d-idle{fill:var(--amberbg);stroke:var(--amber);stroke-width:1.5}
+.d-t{fill:var(--fg);font:13px -apple-system,Segoe UI,sans-serif}
+.d-s{fill:var(--fg3);font:11.5px -apple-system,Segoe UI,sans-serif}
+.d-l{stroke:var(--fg3);stroke-width:1.5;fill:none}
+</style>
+
+<div class="wrap ex-body">
+
+<h1>CI mutation-sweep shards: how they work today, and what to improve</h1>
+<p class="horizon">as of <code>origin/master</code> on 2026-12-14 10:15 PST, with PR #752's run 49348045335 in flight. Built from <code>.github/workflows/ci.yml</code>, <code>scripts/check-plan-code.py</code>, <code>docs/backlog.md</code>, and GitHub's own job timings (<code>gh run view</code>).</p>
+
+<div class="reading">
+<b>The question:</b> how the mutation sweep is split into CI shards today, what each kind of event runs, what that costs, and which enhancements are worth considering. <b>Your reading, checked:</b> 96 shards exist on every run; many finish in ~3 min with nothing to do; at most 20 jobs run at once. All three are right. Two corrections: the slots are <b>rolling, not waves</b>, and a second heavy PR run waits <b>on your machine</b> (the capacity rule), not in GitHub's queue.
+</div>
+
+<div class="howto">
+<b>This page is live and can answer back.</b> <span id="modechip">● live — Send works</span><br>
+Stable URL: <code>http://127.0.0.1:7391/latest</code> — it always points at the newest page. This page: <code>http://127.0.0.1:7391/2026-12-14-topic-ci-shards.html</code>
+<ol>
+<li><b>To ask:</b> hover a heading (or select any sentence) → <b>ask</b> → type → <b>Send</b>. Then say <i>“read my questions”</i> in the session; the answer is written into this page.</li>
+<li><b>If that URL does not load:</b> run <code>python3 scripts/explainer-serve.py</code> — safe to run twice.</li>
+<li>A <code>file://</code> copy still reads fine; it only loses <b>Send</b>.</li>
+</ol>
+</div>
+
+<div class="toc">
+<b>Where this goes</b>
+<ol>
+<li><a href="#what">What a shard is</a></li>
+<li><a href="#fixed">Why there are always 96</a></li>
+<li><a href="#events">What each event runs</a></li>
+<li><a href="#slots">The 20 slots: rolling, not waves</a></li>
+<li><a href="#capacity">One heavy run at a time — the local rule</a></li>
+<li><a href="#cost">What it costs: measured on this morning's run</a></li>
+<li><a href="#enh">Enhancements worth considering</a></li>
+<li><a href="#evidence">Measured vs inferred</a></li>
+</ol>
+</div>
+
+<h2 id="what">1. What a shard is</h2>
+<p>The <b>mutation sweep</b> (<code>check-plan-code.py --mutate .</code>) breaks each guard script on purpose — one small edit per <i>mutation</i> — and checks that the guard's own tests go red. Run whole, the sweep is hours of work, so CI splits it into <b>shards</b>: identical jobs, each told "you are shard <i>I</i> of <i>N</i>" (<code>--shard0 I/N</code>), each running only its slice of the work.</p>
+<p>Every shard pays the same setup before it measures anything: checkout, Node, Python, <code>npm ci</code>. That setup is not trimmable — one guard (<code>check-paid-caller-arrival</code>) needs TypeScript from <code>node_modules</code>, and without it the harness refuses the whole run (comment above <code>setup-node</code> in <code>ci.yml</code>).</p>
+
+<figure class="fig">
+<svg viewBox="0 0 760 250" role="img" aria-label="One event fans out to 96 fixed shards, each selects its slice, an aggregator checks all">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--fg3)"/></marker></defs>
+<rect class="d-acc" x="10" y="95" width="130" height="56" rx="6"/>
+<text class="d-t" x="75" y="118" text-anchor="middle">PR / schedule /</text>
+<text class="d-t" x="75" y="136" text-anchor="middle">batch push</text>
+<line class="d-l" x1="140" y1="123" x2="190" y2="40" marker-end="url(#a1)"/>
+<line class="d-l" x1="140" y1="123" x2="190" y2="100" marker-end="url(#a1)"/>
+<line class="d-l" x1="140" y1="123" x2="190" y2="160" marker-end="url(#a1)"/>
+<line class="d-l" x1="140" y1="123" x2="190" y2="215" marker-end="url(#a1)"/>
+<rect class="d-ok" x="195" y="20" width="210" height="40" rx="5"/><text class="d-t" x="205" y="45">shard 1/96 · slice = real work</text>
+<rect class="d-idle" x="195" y="80" width="210" height="40" rx="5"/><text class="d-t" x="205" y="105">shard 2/96 · slice = empty</text>
+<rect class="d-ok" x="195" y="140" width="210" height="40" rx="5"/><text class="d-t" x="205" y="165">shard 3/96 · slice = real work</text>
+<text class="d-s" x="300" y="196" text-anchor="middle">⋮</text>
+<rect class="d-idle" x="195" y="200" width="210" height="40" rx="5"/><text class="d-t" x="205" y="225">shard 96/96 · slice = empty</text>
+<text class="d-s" x="420" y="45">setup + mutate (minutes to ~30)</text>
+<text class="d-s" x="420" y="105">setup, then "nothing to do" (~3 min)</text>
+<line class="d-l" x1="610" y1="40" x2="640" y2="118" marker-end="url(#a1)"/>
+<line class="d-l" x1="610" y1="220" x2="640" y2="132" marker-end="url(#a1)"/>
+<rect class="d-acc" x="640" y="95" width="112" height="56" rx="6"/>
+<text class="d-t" x="696" y="118" text-anchor="middle">sweep-</text>
+<text class="d-t" x="696" y="136" text-anchor="middle">complete</text>
+</svg>
+<figcaption>The matrix is fixed at 96. <b>Selection happens inside each shard</b>, after setup — so a shard learns its slice is empty only after it has paid for checkout and <code>npm ci</code>. <code>mutation-sweep-complete</code> then checks every shard reported green.</figcaption>
+</figure>
+
+<h2 id="fixed">2. Why there are always 96</h2>
+<p>The list <code>shard: [1, 2, … 96]</code> is written into <code>ci.yml</code>. It is fixed for two reasons:</p>
+<ul>
+<li><b>Required checks must always report</b> (backlog #137). When a path filter skipped the job, a required check never appeared and the PR could never merge. A fixed matrix always runs, so the check always reports.</li>
+<li><b>The number is sized for the heaviest event</b>, the nightly full sweep. The comment beside the list prices it: 96 shards keeps ~7% headroom under the shard time limit on the schedule (backlog #754). Fewer shards would put the nightly over the limit.</li>
+</ul>
+<p>So 96 is right for the full sweep and too many for most PRs — which select only a few manifests — and that mismatch is the waste you noticed.</p>
+
+<h2 id="events">3. What each event runs</h2>
+<div class="scroll"><table>
+<tr><th>Event</th><th>What the 96 shards split between them</th><th>Parallel cap</th><th>Source</th></tr>
+<tr><td>Pull request, ordinary diff</td><td>only the manifests whose subject the diff changed</td><td>256 (i.e. the account's 20)</td><td>backlog #330</td></tr>
+<tr><td>Pull request that touches the harness</td><td>a deterministic ~20% sample, keyed by the head commit</td><td>256 (i.e. 20)</td><td>backlog #651</td></tr>
+<tr><td>Push to master</td><td><b>no sweep</b></td><td>—</td><td>backlog #651</td></tr>
+<tr><td>Schedule (cron <code>30 8 * * *</code>)</td><td><b>the full sweep</b>, every manifest</td><td><b>12</b></td><td><code>max-parallel</code> in <code>ci.yml</code></td></tr>
+<tr><td><code>batch/**</code> push</td><td>the full sweep</td><td>256 (i.e. 20)</td><td>backlog #330</td></tr>
+</table></div>
+<p>This is your "partial sweeps, heavy work deferred to the night" understanding, and it is correct: a PR pays only for what it touched, and the nightly run is the <b>only</b> regular full sweep. Within a shard the work is cut by price, not count — <code>sweep_shard</code> (backlog #588) balances seconds from <code>sweep-costs.json</code>, so one slow script does not land in one shard with ten others.</p>
+<div class="k warn"><b>The nightly was red two nights running — and the cause is already fixed.</b> Run 49045239166 (12-13): shard 71 was a timing flake in one test case (fixed by PR #750), shard 75 ran out of its time budget. Run 49181875353 (12-14): shards 1 and 76 ran out of their time budget, with 9 of 452 and 14 of 324 mutations unfinished. No mutation survived either night; both were <b>CANNOT RUN</b>, not a missed bug. The cause: three suites (<code>batch-ci.py</code>, <code>goal-tree.py</code>, <code>agent-watchdog.py</code>) had grown slower than <code>sweep-costs.json</code> said, so the cost cut packed too much into some shards. PR #751 (merged 12-14 00:26) re-priced them from that run and raised the matrix from 80 to 96 shards. Both reds were reported on issue #747, which PR #751 closed. <b>Tonight's nightly is the first one on the fix.</b> The last green full sweep is still run 48914765242 (12-12).</div>
+
+<h2 id="slots">4. The 20 slots: rolling, not waves</h2>
+<p>The account runs <b>20 jobs at once</b> (measured on run 41065653565: exactly 20, with nothing capping it — comment in <code>ci.yml</code>). Your model was "groups of 20 that each take the longest shard's time, so 96 shards = 5 groups ≈ 60 min". GitHub does not wait for a group: <b>the moment any job ends, the next queued one takes its slot.</b></p>
+
+<figure class="fig">
+<svg viewBox="0 0 760 230" role="img" aria-label="Wave model versus rolling slots">
+<text class="d-t" x="10" y="20">What you pictured — waves</text>
+<rect class="d-ok" x="10" y="30" width="300" height="20" rx="3"/><text class="d-s" x="16" y="44">wave 1: long shard (30 min)</text>
+<rect class="d-idle" x="10" y="54" width="40" height="20" rx="3"/><text class="d-s" x="56" y="68">short shards finish… then their slots sit idle</text>
+<rect class="d-ok" x="315" y="30" width="300" height="20" rx="3"/><text class="d-s" x="321" y="44">wave 2 starts only when wave 1 ends</text>
+<text class="d-t" x="10" y="115">What GitHub does — rolling slots</text>
+<rect class="d-ok" x="10" y="125" width="300" height="20" rx="3"/><text class="d-s" x="16" y="139">slot A: long shard</text>
+<rect class="d-idle" x="10" y="149" width="40" height="20" rx="3"/>
+<rect class="d-idle" x="52" y="149" width="40" height="20" rx="3"/>
+<rect class="d-ok" x="94" y="149" width="180" height="20" rx="3"/>
+<rect class="d-idle" x="276" y="149" width="40" height="20" rx="3"/>
+<text class="d-s" x="322" y="163">slot B: short, short, long, short — back to back</text>
+<rect class="d-idle" x="10" y="173" width="40" height="20" rx="3"/>
+<rect class="d-ok" x="52" y="173" width="240" height="20" rx="3"/>
+<text class="d-s" x="300" y="187">slot C: next shard starts the moment one ends</text>
+<text class="d-s" x="10" y="218">End-to-end time ≈ (total shard-minutes ÷ 20), but never shorter than the single longest shard.</text>
+</svg>
+<figcaption>Empty shards still cost slot-time — ~3 min each — but they do not hold a whole wave hostage.</figcaption>
+</figure>
+
+<p>And the sharing you remembered: there is no per-PR reservation inside GitHub. Every run's jobs join one queue for the account's 20 slots. What stops one PR starving the others is the <b>local</b> rule in the next section, plus the nightly's cap of 12, which leaves 8 slots for daytime work if it runs late.</p>
+
+<h2 id="capacity">5. One heavy run at a time — the local rule</h2>
+<p><code>scripts/ci-capacity.py</code> (behind the hook <code>.claude/hooks/ci-capacity.sh</code>, backlog #811) refuses a command that would start a <b>second</b> heavy CI run while one is in flight. So a second PR does not sit in GitHub's queue behind 96 shards — it is held back <b>on this machine</b> before it is pushed. When several PRs are ready together, <code>batch-ci.py</code> lands them on one <code>batch/**</code> branch: one CI run, one full sweep, instead of one run per PR.</p>
+<p>The bound: the rule is best-effort — it reads what <code>gh</code> reports, and <code>ALLOW_CI_OVER_CAPACITY=1</code> overrides it.</p>
+
+<h2 id="cost">6. What it costs: measured on this morning's run</h2>
+<p>PR #752's run 49348045335, read at 10:10 PST, 35 minutes after its shards began:</p>
+<div class="scroll"><table class="big">
+<tr><th>Count</th><th>What</th></tr>
+<tr><td class="num">35</td><td>shards finished green</td></tr>
+<tr><td class="num">20</td><td>running — exactly the account's limit</td></tr>
+<tr><td class="num">41</td><td>queued for a slot</td></tr>
+<tr><td class="num">19 of 35</td><td>finished in ≤ 4.5 min — empty or near-empty slices</td></tr>
+<tr><td class="num">65 of 383</td><td>shard-minutes spent by those 19 (~17%)</td></tr>
+<tr><td class="num">32 min</td><td>the longest finished shard so far</td></tr>
+</table></div>
+<p><b>Money is not the cost.</b> The repository is public, so Actions minutes are free. The cost is <b>slots and wall time</b>: each empty shard holds a slot ~3 min that a real shard, or another PR's job, could use. At ~17% of shard-minutes, removing empty shards would cut a PR run's end-to-end time by roughly that share when the queue is the bottleneck.</p>
+
+<h2 id="enh">7. Enhancements worth considering</h2>
+
+<h3>A — A planning job sizes the shard list</h3>
+<p>A small first job runs the same selection the shards run today (<code>select_manifests</code>), prices the result from <code>sweep-costs.json</code>, and emits a list of only as many shards as the work needs. The sweep job reads it with <code>matrix: ${{ fromJSON(needs.plan.outputs.shards) }}</code>. A docs-only PR gets 1 shard; the nightly still gets its 96.</p>
+<p><b>Why it does not reopen backlog #137:</b> the required check would be <code>mutation-sweep-complete</code>, the aggregator, which <b>always</b> runs — not the matrix jobs. The aggregator already exists and already checks every shard's record; it would also have to check that the count of records equals the count the plan emitted, or a lost shard reads as green.</p>
+
+<figure class="fig">
+<svg viewBox="0 0 760 170" role="img" aria-label="Planning job emits a sized matrix">
+<defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--fg3)"/></marker></defs>
+<rect class="d-acc" x="10" y="55" width="120" height="56" rx="6"/><text class="d-t" x="70" y="78" text-anchor="middle">event +</text><text class="d-t" x="70" y="96" text-anchor="middle">diff</text>
+<line class="d-l" x1="130" y1="83" x2="170" y2="83" marker-end="url(#a3)"/>
+<rect class="d-acc" x="172" y="45" width="170" height="76" rx="6"/><text class="d-t" x="257" y="70" text-anchor="middle">plan job (~1 min)</text><text class="d-s" x="257" y="90" text-anchor="middle">select + price</text><text class="d-s" x="257" y="106" text-anchor="middle">→ N shards, N ≥ 1</text>
+<line class="d-l" x1="342" y1="83" x2="382" y2="83" marker-end="url(#a3)"/>
+<rect class="d-ok" x="384" y="20" width="200" height="30" rx="5"/><text class="d-t" x="394" y="40">docs PR → 1 shard</text>
+<rect class="d-ok" x="384" y="68" width="200" height="30" rx="5"/><text class="d-t" x="394" y="88">script PR → 8 shards</text>
+<rect class="d-ok" x="384" y="116" width="200" height="30" rx="5"/><text class="d-t" x="394" y="136">nightly → 96 shards</text>
+<line class="d-l" x1="584" y1="83" x2="624" y2="83" marker-end="url(#a3)"/>
+<rect class="d-acc" x="626" y="55" width="126" height="56" rx="6"/><text class="d-t" x="689" y="78" text-anchor="middle">complete:</text><text class="d-s" x="689" y="96" text-anchor="middle">records = N?</text>
+</svg>
+<figcaption>The shard counts in the middle column are illustrations, not measurements.</figcaption>
+</figure>
+
+<h3>B — An empty shard exits before setup</h3>
+<p>Smaller change: keep 96, but let a shard learn its slice is empty <b>before</b> <code>npm ci</code>, and stop. It saves most of each empty shard's ~3 min, but every shard still occupies a slot briefly and still pays checkout. The selection needs Python and the repository, so not all of setup can be skipped.</p>
+
+<h3>C — File neither yet</h3>
+<p>Wait for tonight's nightly, the first on PR #751's fix, and decide after a green night. ⟳ <i>Corrected 12-14 11:20: this option first read "fix the red nightly first"; the red was already fixed by PR #751, which I had not checked.</i></p>
+
+<h3>Smaller ideas, not proposed</h3>
+<ul>
+<li>Cache <code>node_modules</code> instead of only npm's download cache — saves part of each shard's setup; small.</li>
+<li>Raise the nightly's cap above 12 — faster nights, but less room for daytime PRs if it runs late.</li>
+</ul>
+
+<p data-decision="A — a planning job sizes the shard list — owner, 12-16 22:09; building as option C after the nightly-timing change lands" data-decision-options="A — a planning job sizes the shard list|B — empty shards exit before setup|C — file neither yet; wait for a green nightly" data-decision-rec="A — a planning job sizes the shard list">Which enhancement should be filed first?</p>
+<p class="rec"><b>Recommended: A.</b> It removes the empty shards rather than shortening them, it is what the fixed matrix's own reason (#137) permits once the aggregator is the required check, and it is filing only — usage is in wind-down, so nothing gets built now. The red nightly (C) is tracked either way.</p>
+
+<h2 id="evidence">8. Measured vs inferred</h2>
+<div class="scroll"><table>
+<tr><th>Claim</th><th>Status</th><th>From</th></tr>
+<tr><td>96 fixed shards; cap 12 on schedule, 256 otherwise</td><td><span class="tag m">measured</span></td><td><code>ci.yml</code> <code>strategy</code> block</td></tr>
+<tr><td>Cron <code>30 8 * * *</code></td><td><span class="tag m">measured</span></td><td><code>ci.yml</code> line 43</td></tr>
+<tr><td>Account runs 20 jobs at once</td><td><span class="tag m">measured</span></td><td>run 41065653565 (comment in <code>ci.yml</code>); 20 in progress on run 49348045335 at 10:10</td></tr>
+<tr><td>35 / 20 / 41 shards; 19 ≤ 4.5 min; 65 of 383 min; longest 32 min</td><td><span class="tag m">measured</span></td><td><code>gh run view 49348045335</code> job timings, 10:10 PST</td></tr>
+<tr><td>Nightly red 12-13 and 12-14; last green 48914765242</td><td><span class="tag m">measured</span></td><td><code>gh run list --event schedule</code></td></tr>
+<tr><td>Rolling slots, not waves</td><td><span class="tag m">measured</span></td><td>run 41065653565: six queued shards started as others ended (comment in <code>ci.yml</code>)</td></tr>
+<tr><td>Actions minutes are free (public repo)</td><td><span class="tag i">inferred</span></td><td>GitHub's public-repo policy; not re-checked today</td></tr>
+<tr><td>A plan job costs ~1 min; ~17% faster PR runs</td><td><span class="tag i">inferred</span></td><td>estimates, not measured</td></tr>
+<tr><td>Why the two nightlies failed</td><td><span class="tag i">not determined</span></td><td>failing shard numbers only; logs not read</td></tr>
+<tr><td>Scheduled runs were created near 00:00 UTC, not 08:30 — GitHub delays scheduled runs under load</td><td><span class="tag m">measured, documented</span></td><td><code>createdAt</code> of the last six scheduled runs; the delay is described in <code>ci.yml</code> lines 39–41</td></tr>
+</table></div>
+
+</div>
