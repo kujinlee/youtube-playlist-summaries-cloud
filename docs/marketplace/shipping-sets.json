@@ -195,6 +195,7 @@
     "scripts/check-features.py",
     "scripts/check-goal-status.py",
     "scripts/check-page-links.py",
+    "scripts/check-reference-namespace.py",
     "scripts/check-regen-features-hook.py",
     "scripts/explainer-pages.json",
     "scripts/explainer-serve.py",
@@ -276,6 +277,12 @@
     "check-page-links": {
      "files": [
       "scripts/check-page-links.py"
+     ],
+     "expected_count": 1
+    },
+    "check-reference-namespace": {
+     "files": [
+      "scripts/check-reference-namespace.py"
      ],
      "expected_count": 1
     },
