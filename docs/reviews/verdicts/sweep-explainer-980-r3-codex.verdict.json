@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2421 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-17T10:31:01Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "de377b138909e9225c280005c50009f5ace66454",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/sx980/prompt-r3-codex.txt",
+  "reason": "2421 chars",
+  "refused": false,
+  "review": "sweep-explainer-980-r3-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-17T10:26:18Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-explainer-980"
+}
