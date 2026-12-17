@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI mutation sweep: why every PR still pays the full sweep, and what to change</title>
+<meta name="page-type" content="topic">
+<meta name="subject" content="concept">
+
+
+<style>
+:root{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+    /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+}
+/* The two explicit palettes the theme control needs. DERIVED from the bare `:root` and the
+   `prefers-color-scheme` block above by `scripts/`-side extraction, not retyped: a second copy of
+   a token list is a copy that drifts (this repository's most-measured defect, 17 instances).
+   Without these, `page_chrome.missing_palettes(fragment + theme_control())` returns
+   `['light','dark']` and `brief-compose.py:766` withholds BOTH controls — deliberately, because a
+   toggle over undeclared tokens is a button that changes an attribute nothing styles. */
+:root[data-theme="light"]{--em:#2d4a7c;
+  --bg:#fbfaf7; --panel:#ffffff; --fg:#1b1a18; --fg2:#3d3a35; --fg3:#6b6560;
+  --rule:#e2ddd4; --accent:#8a5a2b; --accent2:#cb9a68;
+  --link:#1f5d8c; --red:#9a2f2f; --redbg:#fbf0ee; --green:#2d6a3f; --greenbg:#eef6f0;
+  --verified:#2d6a3f; --verified-br:#bcd8c4; --code:#f5f2ec; --amber:#8a6a16; --amberbg:#fbf6e8;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#1b1a18; --ink-soft:#3d3a35; --ink-faint:#6b6560;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+:root[data-theme="dark"]{--em:#9db8e8;
+    --bg:#16151a; --panel:#1e1d23; --fg:#ece9e3; --fg2:#c6c1b8; --fg3:#918a80;
+    --rule:#33313a; --accent:#cb9a68; --accent2:#8a5a2b;
+    --link:#8cbde0; --red:#e08f8f; --redbg:#2a1d1d; --green:#8fcaa2; --greenbg:#1a2620;
+    --verified:#8fcaa2; --verified-br:#2f4a39; --code:#232128; --amber:#d9bb6a; --amberbg:#272218;
+  /* the 7 tokens brief-compose's OS-dark shim supplies. Declared as var() references so each
+     resolves to THIS palette's own role — a shared hex would collapse the roles and a second
+     literal would drift. Without these the toggle is HALF-LIVE: a media query has no
+     specificity, so in light mode the shim's DARK value survives (measured 1.03:1). */
+  /* EXCEPT these three, which are LITERALS that must equal --fg/--fg2/--fg3 above: as var(--fg…) they
+     met the shim's --fg:var(--ink, …) and formed a CYCLE, emptying every one of them (backlog #351). */
+  --ink:#ece9e3; --ink-soft:#c6c1b8; --ink-faint:#918a80;
+  --card:var(--panel); --structure:var(--rule);
+  --good:var(--green); --defect:var(--red);
+}
+
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-text-size-adjust:100%}
+.wrap{max-width:860px;margin:0 auto;padding:40px 22px 120px}
+h1{font-size:30px;line-height:1.2;margin:0 0 6px;letter-spacing:-.02em}
+h2{font-size:21px;margin:46px 0 12px;padding-top:16px;border-top:1px solid var(--rule);
+  position:relative;letter-spacing:-.01em}
+h3{font-size:16.5px;margin:28px 0 8px;position:relative;color:var(--fg)}
+p{margin:12px 0}
+a{color:var(--link)}
+.reading{font-size:15px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-left:3px solid var(--accent);border-radius:4px;padding:12px 14px;margin:18px 0}
+.horizon{font-size:13px;color:var(--fg3);margin:0 0 18px}
+.lede{font-size:17.5px;line-height:1.55;color:var(--fg2)}
+.howto{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:14px 16px;
+  margin:22px 0;font-size:13.5px;color:var(--fg2)}
+.howto b{color:var(--fg)}
+.howto code{font-size:12.5px}
+.howto ol{margin:8px 0 0 18px;padding:0}
+.howto li{margin:4px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:14px 0}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--fg3);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+code{background:var(--code);padding:1.5px 5px;border-radius:3px;font-size:13.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{background:var(--code);border:1px solid var(--rule);border-radius:5px;padding:12px 14px;
+  overflow-x:auto;margin:14px 0;white-space:pre}
+pre code{background:none;padding:0;font-size:12.5px;line-height:1.5;white-space:pre}
+blockquote{margin:16px 0;padding:10px 16px;border-left:3px solid var(--accent2);
+  background:var(--panel);color:var(--fg2);font-size:15.5px}
+blockquote p{margin:4px 0}
+.k{border-radius:5px;padding:12px 15px;margin:16px 0;font-size:15px;border:1px solid}
+.k.red{background:var(--redbg);border-color:var(--red);color:var(--fg)}
+.k.green{background:var(--greenbg);border-color:var(--verified-br);color:var(--fg)}
+.k.warn{background:var(--amberbg);border-color:var(--amber);color:var(--fg)}
+.k b{color:var(--fg)}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:15px}
+.big td:first-child{font-weight:600}
+ul,ol{margin:12px 0 12px 22px;padding:0}
+li{margin:5px 0}
+.tag{display:inline-block;font-size:11px;letter-spacing:.05em;text-transform:uppercase;
+  padding:2px 7px;border-radius:3px;border:1px solid var(--rule);color:var(--fg3);
+  background:var(--panel);vertical-align:middle;margin-left:6px}
+.tag.m{color:var(--verified);border-color:var(--verified-br)}
+.tag.i{color:var(--amber);border-color:var(--amber)}
+hr{border:0;border-top:1px solid var(--rule);margin:40px 0}
+.toc{font-size:14px;color:var(--fg2);background:var(--panel);border:1px solid var(--rule);
+  border-radius:6px;padding:12px 16px;margin:22px 0}
+.toc ol{margin:6px 0 0 20px}
+.toc a{text-decoration:none}
+.toc a:hover{text-decoration:underline}
+.fig{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:16px;margin:18px 0}
+.fig figcaption{font-size:13px;color:var(--fg3);margin-top:10px}
+@media (max-width:560px){
+  .wrap{padding:26px 16px 110px} h1{font-size:25px} h2{font-size:19px} body{font-size:15.5px}
+}
+.fig svg{display:block;max-width:100%;height:auto}
+.bad{color:var(--red)} .warn{color:var(--amber)}
+.rev{border:1px solid var(--rule);border-radius:7px;background:var(--panel);padding:4px 18px 14px;margin:20px 0}
+.rev h3{margin-top:14px}
+.chip{display:inline-block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;
+  border-radius:10px;border:1px solid var(--amber);color:var(--amber);margin-left:8px;vertical-align:middle}
+.chip.set{border-color:var(--verified-br);color:var(--verified)}
+.chip.ret{border-color:var(--red);color:var(--red)}
+.rev dl{margin:8px 0;display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:15px}
+.rev dt{color:var(--fg3);font-weight:600}
+.rev dd{margin:0}
+.ans{margin-top:12px;border:1px dashed var(--rule);border-radius:5px;padding:9px 12px;
+  color:var(--fg3);font-size:14.5px;background:var(--bg)}
+.ans b{color:var(--fg2)}
+@media (max-width:560px){ .rev dl{grid-template-columns:1fr} }
+.d-box{fill:var(--panel);stroke:var(--rule);stroke-width:1.5}
+.d-acc{fill:var(--panel);stroke:var(--accent);stroke-width:2}
+.d-ok{fill:var(--greenbg);stroke:var(--verified-br);stroke-width:1.5}
+.d-idle{fill:var(--amberbg);stroke:var(--amber);stroke-width:1.5}
+.d-t{fill:var(--fg);font:13px -apple-system,Segoe UI,sans-serif}
+.d-s{fill:var(--fg3);font:11.5px -apple-system,Segoe UI,sans-serif}
+.d-l{stroke:var(--fg3);stroke-width:1.5;fill:none}
+td.ok{color:var(--verified);font-weight:600}
+td.warn{color:var(--amber);font-weight:600}
+.rec{background:var(--greenbg);border:1px solid var(--verified-br);border-radius:6px;padding:10px 14px}
+
+  :root { --verified: var(--good, #2f7d63); --verified-br: var(--good, #2f7d63);
+          --fg3: var(--ink-faint, #7a8695); --fg2: var(--ink-soft, #4a5563);
+          --fg: var(--ink, #151b23); --bg2: var(--card, #fff); }
+  html { --rule: #d3d9e2; --bg: #ffffff; --good: #2f7d63; --defect: #a3323c;
+         --structure: #33607a; --structure-br: #33607a; --structure-bg: #eaf0f4;
+         /* The two tokens the text-style scheme SPENDS. On `html` for the same reason
+            `--rule` is: specificity 0,0,1 loses to a page's own `:root` (0,1,0), and SHIM
+            is concatenated AFTER the fragment, so anything declared at equal specificity
+            here would silently beat every page that styles itself. MEASURED 2026-10-06:
+            6 of the 21 recomposable pages declare no `--accent` and 8 declare no `--em`,
+            so without this the scheme resolves to nothing on a third of them and the
+            switcher becomes a control that changes an attribute nothing styles.
+            `--accent` DELIBERATELY FOLLOWS `--structure` rather than naming a colour:
+            `--structure` already has a light and a dark value, so accent parity is a
+            consequence rather than a second thing to keep in sync. `--em` has no existing
+            source and therefore needs an explicit pair -- see the dark block. */
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
+  /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
+     that placement is the whole point. Putting it in the OS-dark block made the compose
+     fail immediately and correctly: a media query contributes NO specificity, so a page
+     whose light palette does not declare `--em` would keep the DARK value when the reader
+     toggles to light — the HALF-LIVE toggle that measured 1.03:1 on 2026-09-08. Only 13 of
+     the 21 recomposable pages declare `--em` at all, so that was the common case, not the
+     corner. Keyed on `[data-theme]` the two halves beat the media block in both
+     directions and no page is required to declare anything. */
+  :root[data-theme="light"] { --em: #2d4a7c; }
+  :root[data-theme="dark"]  { --em: #9db8e8; }
+  /* Older names the CIRCULATING tray still reads. They are part of its de-facto contract, not any
+     one page's invention — every recent fragment has been re-declaring them privately to get past
+     assert_shimmed, which is the shim under-covering rather than the pages being wrong. Aliased to
+     the canonical name so there is still ONE source per concept. */
+  :root { --ink-3: var(--ink-faint, #7a8695); --line: var(--rule, #d3d9e2);
+          --structural: var(--structure, #33607a);
+          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  /* Dark defaults for a fragment that declares NO palette. On `html` (specificity 0,0,1) so any
+     fragment `:root` (0,1,0) still wins in both directions. A fragment that declares a LIGHT-only
+     palette in `:root` overrides this and stays light — it asked for that; the shim only supplies
+     what nobody supplied.
+     ⚠ THAT IS TRUE PER TOKEN AND A TRAP PER PALETTE (backlog #105). A media query adds ZERO
+     specificity, so each fragment token beats this rule unconditionally and each undeclared one
+     falls through to it. Declare SOME tokens under [data-theme="light"] and the toggle goes
+     half-live: declared tokens follow it, the rest stay pinned to the OS — measured 2026-09-08 at
+     1.03:1 body contrast, dark on dark. A palette is declared WHOLE or NOT AT ALL; none leaves the
+     page dark and readable. Enforcement is backlog #102's; compose already refuses the half-live
+     toggle (PR #283). */
+  @media (prefers-color-scheme: dark) {
+    html { --rule: #38353f; --bg: #16151a; --card: #1d1c22; --ink: #eceaf0;
+           --ink-soft: #c8c5cf; --ink-faint: #928e9c; --good: #6fcf9a; --defect: #f0937c;
+           --structure: #82b4ee; --structure-br: #2b4666; --structure-bg: #131f2e; }
+  }
+  /* PAINT THE PAGE. Nothing did, and `--bg` above was therefore decoration: a fragment that did
+     not set its own body background composed to the browser default white with black text, while
+     its cards were correctly dark. MEASURED 2026-08-24.
+     `:where()` contributes ZERO specificity, which is the whole reason this is safe to add — SHIM
+     is concatenated AFTER the fragment's CSS, so a normal `body{…}` rule here would override every
+     page that already paints itself. This one is always losable. */
+  :where(html, body) { background: var(--bg); color: var(--fg); }
+  /* GIVE HEADINGS A POSITIONING CONTEXT, or the heading ask-path silently dies.
+     The tray appends an ABSOLUTELY positioned `.askbtn` to every heading. With no positioned
+     ancestor it resolves against the initial containing block, so EVERY heading button lands on
+     the same point in the top-right corner, stacked, with only the last one clickable.
+     MEASURED 2026-08-27 across ~/explainers: 29 of the 33 pages carrying a tray had NO positioning
+     context on headings. On one page: 10 buttons, 4 distinct positions, all 7 h2s at top:14
+     left:1560 — 6 unreachable. The 3 that worked did so by accident, sitting inside an unrelated
+     `position:relative` list item.
+     ⚠ WHY IT SURVIVED EVERY "I drove both question paths" CHECK: those checks call
+     `heading.querySelector('.askbtn').click()`, which fires the handler no matter where the button
+     is painted or what is stacked on top of it. That tests the HANDLER, never the AFFORDANCE. The
+     check that finds it is a hit test — `document.elementFromPoint(centre)` must return the button
+     itself. The selection path was never affected: its floater is `position:fixed` with explicit
+     coordinates, which is why the channel looked alive throughout.
+     `:where()` keeps this at ZERO specificity, so any fragment that positions its own headings
+     still wins — the shim only supplies what nobody supplied. */
+  :where(h1, h2, h3, h4) { position: relative; }
+
+/* ---- Ask tray, extracted verbatim ---- */
+#modechip{font-size:.8em;padding:.1rem .45rem;border-radius:99px;
+            border:1px solid var(--rule,#8884);white-space:nowrap}
+#modechip{font-family:var(--mono);font-size:.7rem;padding:.1em .45em;border-radius:99px;border:1px solid var(--rule);color:var(--fg3)}
+.askbtn{position:absolute;font-family:var(--sans);font-size:.66rem;padding:.1rem .42rem;
+  border:1px solid var(--rule);border-radius:20px;background:var(--bg2);color:var(--fg3);cursor:pointer}
+.askbtn:hover{color:var(--structure);border-color:var(--structure)}
+#tray{position:fixed;left:0;right:0;bottom:0;background:var(--bg2);border-top:2px solid var(--structure);
+  padding:.85rem 1rem;transform:translateY(105%);transition:transform .16s;z-index:50;
+  font-family:var(--sans);box-shadow:0 -6px 24px rgba(0,0,0,.13)}
+#tray.on{transform:translateY(0)}
+#tray .in{max-width:53rem;margin:0 auto}
+#qt{font-size:.78rem;color:var(--fg3);margin-bottom:.4rem;line-height:1.4}
+#qbox{width:100%;font-family:var(--sans);font-size:.9rem;padding:.5rem .6rem;border-radius:6px;
+  border:1px solid var(--rule);background:var(--bg);color:var(--fg);resize:vertical;min-height:3.1rem}
+#sentnote{font-size:.78rem;color:var(--verified)}
+#sentnote.err{color:var(--defect)}
+#modechip{font-family:var(--sans);font-size:.68rem;padding:.1rem .45rem;border:1px solid var(--rule);
+  border-radius:20px;margin-left:.4rem;white-space:nowrap}
+/* ---- end Ask tray ---- */
+.chrome{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.82rem;color:var(--ink-soft,currentColor);padding-block:.45rem}.chrome-pinned{position:fixed;top:0;left:0;right:0;z-index:1;background:var(--bg,Canvas);padding-inline:1rem;border-top:1px solid var(--rule,transparent)}:root{scroll-padding-top:var(--chrome-h,0)}@media print{.chrome-pinned{position:static}.chrome-slot{min-height:0!important}}.chrome-btn{display:inline-flex;align-items:center;gap:.35rem;font:inherit;color:inherit;background:transparent;border:1px solid var(--rule,currentColor);border-radius:.4rem;padding:.2rem .55rem;cursor:pointer}.chrome-btn:hover{color:var(--ink,inherit)}.chrome-btn:focus-visible{outline:2px solid var(--structural,currentColor);outline-offset:2px}.chrome-when{margin-inline-start:auto}.chrome-say{min-height:1em}@media (prefers-reduced-motion:reduce){.chrome-btn{transition:none}}:root{--head:var(--accent);--prose:var(--fg2);--emph:var(--em)}:root[data-scheme="1"]{--head:var(--fg);--prose:var(--fg);--emph:var(--fg)}:root[data-scheme="2"]{--head:var(--accent);--prose:var(--fg2);--emph:var(--fg)}.ex-body{color:var(--prose)}.ex-body h1,.ex-body h2,.ex-body h3,.ex-body h4{color:var(--head)}.ex-body strong,.ex-body b{color:var(--emph)}.schemer{display:inline-flex;align-items:center;gap:.3em}.schemer .lbl{color:var(--ink-soft,inherit)}.schemer button{background:none;border:1px solid transparent;border-radius:1em;padding:0 .55em;cursor:pointer;color:inherit;font:inherit}.schemer button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+</style>
+</head>
+<body>
+
+<div class="ex-body">
+
+
+<h1>CI mutation sweep: why every PR still pays the full sweep, and what to change</h1>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-16 15:39 · b65564386 · uncommitted changes</time></span></div></div>
+<p class="horizon">as of <code>origin/master</code> <code>bd631232b</code>, 2026-12-16 15:40 PST, with PR #764's run 49930411067 in flight. Built from <code>scripts/check-plan-code.py</code>, <code>scripts/sweep-costs.json</code>, <code>.github/workflows/ci.yml</code> and the GitHub run list.</p>
+
+<div class="reading"><b>Reading chosen:</b> the owner asked, after PR #763's run took 3 h 23 min, why the sweep is still slow when three optimisations exist (diff-scoped partial sweep, a 20% sample, the nightly full sweep as a backstop), and which further optimisations are reasonable. This page answers that question. For how shards and runner slots work, see the 12-14 page <a href="2026-12-14-topic-ci-shards.html">CI mutation-sweep shards</a>.</div>
+
+<nav class="toc"><b>Contents</b><ol>
+<li><a href="#hole">The three optimisations exist, but almost nothing reaches them</a></li>
+<li><a href="#today">Measured: every PR today ran the full sweep</a></li>
+<li><a href="#night">The second cause: the "nightly" runs in the daytime</a></li>
+<li><a href="#cost">Where the sweep's time goes</a></li>
+<li><a href="#opts">The options, with saving, risk and cost</a></li>
+<li><a href="#rec">Recommendation</a></li>
+<li><a href="#evidence">Measured vs inferred</a></li>
+</ol></nav>
+
+<h2 id="hole">1. The three optimisations exist, but almost nothing reaches them</h2>
+<p>A pull request's sweep is chosen by <code>select_manifests</code> (<code>scripts/check-plan-code.py:810</code>). It walks the changed files. <b>Any one of four triggers returns FULL</b>, and the 20% sample is applied on only one of them:</p>
+
+<figure class="fig">
+<svg viewBox="0 0 760 330" role="img" aria-label="Selection flow: changed files pass through four full-sweep triggers before reaching the partial selection">
+  <rect class="d-acc" x="10" y="135" width="130" height="56" rx="6"/>
+  <text class="d-t" x="75" y="160" text-anchor="middle">PR changed files</text>
+  <text class="d-s" x="75" y="178" text-anchor="middle">select_manifests</text>
+  <path class="d-l" d="M140 163 H180"/>
+  <rect class="d-idle" x="180" y="10" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="31">Mentioned by more than half the scripts</text>
+  <text class="d-s" x="195" y="49">line 863 · docs/backlog.md: 64 of 116 → FULL</text>
+  <rect class="d-idle" x="180" y="72" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="93">Changes what npm installs</text>
+  <text class="d-s" x="195" y="111">line 842 → FULL</text>
+  <rect class="d-idle" x="180" y="134" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="155">Changed file matches no script</text>
+  <text class="d-s" x="195" y="173">line 878 → FULL</text>
+  <rect class="d-ok" x="180" y="196" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="217">The sweep harness itself</text>
+  <text class="d-s" x="195" y="235">line 835 → 20% SAMPLE (the only sampled path)</text>
+  <rect class="d-ok" x="180" y="258" width="300" height="50" rx="6"/>
+  <text class="d-t" x="195" y="279">Anything else</text>
+  <text class="d-s" x="195" y="297">diff-scoped: only the scripts the diff names</text>
+  <path class="d-l" d="M160 163 V35 H180 M160 97 H180 M160 159 H180 M160 163 V221 H180 M160 221 V283 H180"/>
+  <rect class="d-idle" x="540" y="60" width="200" height="70" rx="6"/>
+  <text class="d-t" x="640" y="88" text-anchor="middle">FULL: 96 shards</text>
+  <text class="d-s" x="640" y="108" text-anchor="middle">~1,826 job-minutes</text>
+  <rect class="d-ok" x="540" y="220" width="200" height="70" rx="6"/>
+  <text class="d-t" x="640" y="248" text-anchor="middle">PARTIAL</text>
+  <text class="d-s" x="640" y="268" text-anchor="middle">only what is selected</text>
+  <path class="d-l" d="M480 35 H510 V95 H540 M480 97 H540 M480 159 H510 V95"/>
+  <path class="d-l" d="M480 221 H510 V255 H540 M480 283 H510 V255"/>
+</svg>
+<figcaption>Amber = returns FULL even on a pull request. Green = the paths the three optimisations actually serve. PR #763's shard log: <code>SELECTION — full: docs/backlog.md is named by 64 of 116 targets — a shared module</code>.</figcaption>
+</figure>
+
+<p><b>The top trigger fires on almost every PR.</b> The house rule is that a PR ticks its own backlog row, so it edits <code>docs/backlog.md</code>: <b>27 of the last 30 master merges did</b>. And <code>docs/backlog.md</code> counts as a "shared module" because 64 scripts <em>mention</em> it, mostly by name in text, not because 64 scripts read it while they test. A rule written for widely imported code is firing on a data file.</p>
+
+<h2 id="today">2. Measured: every PR today ran the full sweep</h2>
+<p>Mutation-sweep job counts of today's pull-request CI runs (a full sweep is 96 shards, plus one aggregator):</p>
+<div class="scroll"><table class="num">
+<tr><th>Run</th><th>Branch</th><th>Sweep jobs</th><th>Start → end (UTC)</th><th>Wall</th><th>Nightly overlapping?</th></tr>
+<tr><td>49889963426</td><td>fix-970-step-states (PR #763)</td><td>97</td><td>19:53 → 23:16</td><td><b>3 h 23</b></td><td>yes: run 49879348669</td></tr>
+<tr><td>49848347647</td><td>titles-s2-page</td><td>97</td><td>16:37 → 18:22</td><td>1 h 45</td><td>no</td></tr>
+<tr><td>49820172865</td><td>titles-s2-page</td><td>97</td><td>14:29 → 16:21</td><td>1 h 52</td><td>no</td></tr>
+<tr><td>49799097891</td><td>status-s2-migrate</td><td>97</td><td>12:41 → 14:22</td><td>1 h 40</td><td>no</td></tr>
+<tr><td>49777363131</td><td>status-s2-migrate</td><td>97</td><td>10:40 → 12:36</td><td>1 h 56</td><td>no</td></tr>
+<tr><td>49727541424</td><td>status-s2-migrate</td><td>97</td><td>05:34 → 08:45</td><td><b>3 h 11</b></td><td>yes: run 49713275399</td></tr>
+<tr><td>49719859555</td><td>fix-966-standing-block</td><td>97</td><td>04:38 → 10:32</td><td><b>5 h 54</b></td><td>yes: run 49713275399</td></tr>
+<tr><td>49700885469</td><td>titles-s1-core</td><td>97</td><td>02:22 → 04:06</td><td>1 h 44</td><td>no</td></tr>
+<tr><td>49930411067</td><td>titles-s2-live (PR #764)</td><td>96</td><td>23:20 → running</td><td>—</td><td>yes</td></tr>
+</table></div>
+<p><b>9 of 9 runs with a job count went full.</b> (Three cancelled runs returned no count; one cancelled run had 0.) So nothing about the partial sweep or the sample helped today.</p>
+
+<h2 id="night">3. The second cause: the "nightly" runs in the daytime</h2>
+<p>The schedule is <code>cron: '30 8 * * *'</code> (<code>ci.yml:43</code>), 00:30 PST. GitHub starts scheduled runs late, and here very late:</p>
+<div class="scroll"><table class="num">
+<tr><th>Scheduled run</th><th>Started (UTC)</th><th>Late by</th><th>Ran</th></tr>
+<tr><td>49045239166</td><td>12-13 00:22</td><td>~16 h</td><td>5 h 53</td></tr>
+<tr><td>49181875353</td><td>12-13 23:57</td><td>~15 h</td><td>6 h 25</td></tr>
+<tr><td>49471031141</td><td>12-15 05:26</td><td>~21 h</td><td>4 h 54</td></tr>
+<tr><td>49713275399</td><td>12-16 03:50</td><td>~19 h</td><td>5 h 25</td></tr>
+<tr><td>49879348669</td><td>12-16 19:02 (11:02 PST)</td><td>~10.5 h</td><td>queued/running</td></tr>
+</table></div>
+<p>A full sweep holds up to <b>12 of the 20</b> runner slots (<code>max-parallel</code>, <code>ci.yml:1426</code>) for about 5–6 hours. A PR that runs alongside it gets about 8 slots. That matches §2: <b>with a nightly overlapping, 3 h 11 – 5 h 54; without, 1 h 40 – 1 h 56.</b></p>
+<p class="warn">⚠ Which hour counts as "late" depends on whether GitHub delayed the cron by ~a day or ran a different day's trigger. The delays above are measured from the nearest preceding 08:30 UTC, so they are an estimate.</p>
+
+<h2 id="cost">4. Where the sweep's time goes</h2>
+<p>From <code>scripts/sweep-costs.json</code> (prices include a ×1.44 safety margin, so the predicted total is about twice the 1,826 job-minutes measured on PR #763):</p>
+<div class="scroll"><table class="num big">
+<tr><th>Script</th><th>Mutants</th><th>Seconds per mutant</th><th>Predicted seconds</th></tr>
+<tr><td>check-plan-code.py</td><td>1,110</td><td>35</td><td>38,920</td></tr>
+<tr><td>ci-capacity.py</td><td>315</td><td>115</td><td>36,455</td></tr>
+<tr><td>goal-tree.py</td><td>1,660</td><td>12.9</td><td>21,444</td></tr>
+<tr><td>check-merge-ready.py</td><td>637</td><td>25.7</td><td>16,415</td></tr>
+<tr><td>explainer-serve.py</td><td>127</td><td>83</td><td>10,707</td></tr>
+<tr><td><i>the other 113</i></td><td></td><td></td><td>104,655</td></tr>
+<tr><td><b>all 118</b></td><td></td><td></td><td><b>228,596 (3,810 job-min)</b></td></tr>
+</table></div>
+<p><b>Five scripts are half the cost.</b> The reason a mutant is expensive: the harness re-runs the script's <em>whole</em> self-test for every mutant (<code>run_suite</code>, <code>check-plan-code.py:1602</code>), even though each mutant names the one case that should kill it. ci-capacity's 115 s per mutant is its whole suite, 315 times.</p>
+
+<h2 id="opts">5. The options, with saving, risk and cost</h2>
+<div class="scroll"><table>
+<tr><th></th><th>Change</th><th>Saves</th><th>Risk</th><th>Build cost</th><th>Status</th></tr>
+<tr><td><b>A</b></td><td>Treat <code>docs/backlog.md</code> as data: select only the scripts whose self-test opens the live file</td><td>A backlog tick no longer forces FULL. Affects ~90% of PRs</td><td>A self-test that does read the live backlog and is not declared: the nightly catches it</td><td>small</td><td>building now (owner chose 12-16)</td></tr>
+<tr><td><b>B</b></td><td>Sample instead of FULL on the other PR triggers (lines 842, 863, 878)</td><td>A widely imported module edit: ~20% of the sweep instead of 100%</td><td>The ~80% not sampled run only at night: a fault is found up to ~38 h later</td><td>small</td><td>building now, with A</td></tr>
+<tr><td><b>C</b></td><td>A planning job sizes the shard list (12-14 page, option A)</td><td>With A+B a PR may select 5 scripts but still start 96 shards, each paying ~3 min setup and a slot. C starts only what is needed</td><td>The aggregator must check that the record count equals the planned count</td><td>medium</td><td>proposed 12-14, not built</td></tr>
+<tr><td><b>D</b></td><td>Make the nightly run at night: trigger it from the local 01:57 daily wake (<code>workflow_dispatch</code>), or skip it when master has not changed since the last green full sweep</td><td>Removes the 12-slot competition from working hours: §3's 3–6 h runs become ~1 h 45 at today's selection</td><td>A local trigger depends on the Mac being awake; keep the cron as a fallback</td><td>small</td><td>new</td></tr>
+<tr><td><b>E</b></td><td>For a script the diff names, sweep only the mutants on or near the changed lines</td><td>PR #763 changed a few functions of goal-tree.py but swept all 1,660 mutants (21,444 s predicted)</td><td>A change can break a distant function's mutant: the nightly catches it</td><td>medium</td><td>new</td></tr>
+<tr><td><b>F</b></td><td>Run only the mutant's named case, not the whole self-test</td><td>Largest per-mutant saving (a suite of 300+ cases down to 1); unmeasured, possibly 10× or more on the top five</td><td>Changes what "killed" means: the harness today also checks incidental reds for flakiness. Needs every self-test (118) to accept a case filter</td><td>large</td><td>new</td></tr>
+</table></div>
+
+<h2 id="rec">6. Recommendation</h2>
+<p class="rec"><b>Recommended: A + B (in progress), then D, then C.</b> A and B change <em>what</em> a PR selects; D removes the daytime competition, which today is half of the wall clock on bad runs; C makes a small selection cheap to start. Together they should bring a typical PR from 1 h 45 – 5 h 54 to roughly 30–45 min (inferred, not measured). E and F are bigger: file them, and decide after measuring the result of A–D on a week of PRs.</p>
+<p>Ask in the tray below if you want a different order, or one of E/F now.</p>
+
+<h2 id="evidence">7. Measured vs inferred</h2>
+<div class="scroll"><table>
+<tr><th>Claim</th><th>Status</th><th>Source</th></tr>
+<tr><td>PR #763 selected FULL because of docs/backlog.md (64 of 116)</td><td class="ok">measured</td><td>shard 9 log, run 49889963426</td></tr>
+<tr><td>27 of the last 30 master merges touched docs/backlog.md</td><td class="ok">measured</td><td><code>git log origin/master --first-parent</code></td></tr>
+<tr><td>Only the harness path samples; 842/863/878 return FULL</td><td class="ok">measured</td><td><code>check-plan-code.py</code> source, lines quoted</td></tr>
+<tr><td>9 of 9 counted PR runs today went full; wall times</td><td class="ok">measured</td><td>GitHub run list + jobs API</td></tr>
+<tr><td>Scheduled run start times and durations</td><td class="ok">measured</td><td>GitHub run list, event=schedule</td></tr>
+<tr><td>Late-by hours of the schedule</td><td class="warn">estimate</td><td>distance from the nearest preceding 08:30 UTC</td></tr>
+<tr><td>The nightly's overlap causes the slow runs</td><td class="warn">inferred</td><td>a strong correlation (3 of 3 overlapping slow, 5 of 5 others ~1 h 45), not a controlled test</td></tr>
+<tr><td>Per-script costs</td><td class="ok">measured, with ×1.44 margin</td><td><code>scripts/sweep-costs.json</code></td></tr>
+<tr><td>Savings of C, E, F and the 30–45 min target</td><td class="warn">inferred</td><td>not built, not measured</td></tr>
+</table></div>
+</div>
+
+<script>/*yps-chrome-v1*/(function(){var K='yps-theme',A='data-theme',R=document.documentElement;function cur(){return R.getAttribute(A)||(window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');}try{var s=localStorage.getItem(K);if(s==='dark'||s==='light')R.setAttribute(A,s);}catch(e){}var b=document.getElementById('chrome-theme');if(b){b.setAttribute('aria-pressed',String(cur()==='dark'));b.addEventListener('click',function(){var n=cur()==='dark'?'light':'dark';R.setAttribute(A,n);b.setAttribute('aria-pressed',String(n==='dark'));try{localStorage.setItem(K,n);}catch(e){}});}var TK='explainer-scheme',TA='data-scheme',TD='3';var box=document.getElementById('schemer');if(box){function sset(s){if(s===TD){R.removeAttribute(TA);try{localStorage.removeItem(TK);}catch(e){}}else{R.setAttribute(TA,s);try{localStorage.setItem(TK,s);}catch(e){}}var bs=box.querySelectorAll('button[data-s]');for(var i=0;i<bs.length;i++){var on=bs[i].getAttribute('data-s')===s;bs[i].className=on?'on':'';bs[i].setAttribute('aria-pressed',String(on));}}box.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button[data-s]'):null;if(b)sset(b.getAttribute('data-s'));});var sv=null;try{sv=localStorage.getItem(TK);}catch(e){}sset(sv==='1'||sv==='2'?sv:TD);}var r=document.getElementById('chrome-refresh'),say=document.getElementById('chrome-refresh-say');function tell(m){if(say){say.textContent=m;say.setAttribute('data-refresh',m);}}if(r){r.addEventListener('click',function(){if(location.protocol==='file:'){tell('opened as a file \u2014 no server to rebuild it; run the generator');return;}r.disabled=true;tell('rebuilding\u2026');fetch('/regenerate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page:r.getAttribute('data-page')})}).then(function(x){if(!x.ok)return x.text().then(function(t){throw new Error(t);});return x.json();}).then(function(j){if(j&&j.warning){tell('rebuilt WITH A WARNING: '+j.warning);return;}location.reload();}).catch(function(e){r.disabled=false;tell('could not rebuild: '+e.message);});});}var bars=document.querySelectorAll('.chrome-slot .chrome');var slot=null,bar=null;for(var bi=0;bi<bars.length;bi++){if(bars[bi].querySelector('#chrome-theme,#schemer')){bar=bars[bi];slot=bar.closest('.chrome-slot');break;}}if(!bar&&bars.length){bar=bars[0];slot=bar.closest('.chrome-slot');}var sch=document.getElementById('schemer');if(bar&&sch&&!bar.contains(sch))bar.appendChild(sch);if(bar&&bar.querySelector('#chrome-theme,#schemer')){var tailPx=0;var ctls=bar.querySelectorAll('#chrome-theme,#schemer');var pin=function(on){if(bar.classList.contains('chrome-pinned')===on)return;bar.classList.toggle('chrome-pinned',on);if(!on)sync();};var io=null;var arm=function(){if(!window.IntersectionObserver)return;if(io)io.disconnect();io=new IntersectionObserver(function(es){pin(!es[0].isIntersecting);},{rootMargin:(-tailPx)+'px 0px 0px 0px'});io.observe(slot);};var sync=function(){if(bar.classList.contains('chrome-pinned'))return;var h=bar.getBoundingClientRect().height;slot.style.minHeight=h+'px';document.documentElement.style.setProperty('--chrome-h',h+'px');var sb=slot.getBoundingClientRect().bottom,m=Infinity;for(var i=0;i<ctls.length;i++){var b=ctls[i].getBoundingClientRect().bottom;if(b<m)m=b;}tailPx=(m===Infinity?0:Math.max(0,sb-m));arm();};sync();if(window.ResizeObserver){new ResizeObserver(sync).observe(bar);}else{window.addEventListener('resize',sync);}if(!window.IntersectionObserver){var fb=function(){var r=slot.getBoundingClientRect();pin(r.bottom-tailPx<=0||r.top>=(window.innerHeight||document.documentElement.clientHeight));};fb();window.addEventListener('scroll',fb);window.addEventListener('resize',fb);}}})();</script>
+<div id="tray"><div class="in">
+  <div id="qt"></div>
+  <textarea id="qbox" placeholder="Ask about this section — it goes straight to the session."></textarea>
+  <div class="trow">
+    <button id="sendbtn" type="button">Send</button>
+    <button id="closebtn" type="button">Close</button>
+    <span id="sentnote"></span>
+  </div>
+</div></div>
+<script>
+(function(){
+  "use strict";
+  var LIVE = location.protocol === 'http:' || location.protocol === 'https:';
+  var chip = document.getElementById('modechip');
+  if (chip) {
+    chip.textContent = LIVE ? '● live — Send works' : '○ local file — Send unavailable, copies instead';
+    chip.style.color = LIVE ? 'var(--verified)' : 'var(--fg3)';
+    chip.style.borderColor = LIVE ? 'var(--verified-br)' : 'var(--rule)';
+  }
+
+  var tray = document.getElementById('tray'),
+      qbox = document.getElementById('qbox'),
+      qt   = document.getElementById('qt'),
+      note = document.getElementById('sentnote'),
+      sendbtn = document.getElementById('sendbtn'),
+      closebtn = document.getElementById('closebtn');
+  var ctxSection = '', ctxQuote = '';
+
+  if (!LIVE) { sendbtn.textContent = 'Copy'; }
+
+  // The ask button is a CHILD of the heading, so textContent swallows its label — measured during
+  // verification: a question arrived tagged "…had never workedask". Read the heading without it.
+  function headingText(h){
+    var out = '';
+    Array.prototype.forEach.call(h.childNodes, function(n){
+      if (n.nodeType === 1 && n.classList && n.classList.contains('askbtn')) return;
+      out += n.textContent;
+    });
+    return out.trim();
+  }
+
+  function nearestHeading(node){
+    var el = node && node.nodeType === 3 ? node.parentNode : node;
+    while (el && el !== document.body){
+      var p = el.previousElementSibling;
+      while (p){
+        if (/^H[1-4]$/.test(p.tagName)) return headingText(p);
+        p = p.previousElementSibling;
+      }
+      el = el.parentNode;
+    }
+    return '';
+  }
+
+  function openTray(section, quote){
+    ctxSection = section || '(no section)';
+    ctxQuote = quote || '';
+    qt.innerHTML = '<b>' + escapeHtml(ctxSection) + '</b>' +
+      (ctxQuote ? ' — “' + escapeHtml(ctxQuote.slice(0,180)) + (ctxQuote.length>180?'…':'') + '”'
+                : ' — nothing highlighted');
+    note.textContent = ''; note.className = '';
+    tray.classList.add('on');
+    qbox.focus();
+  }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  // Hover-a-heading → ask button
+  Array.prototype.forEach.call(document.querySelectorAll('h2, h3'), function(h){
+    var b = document.createElement('button');
+    b.className = 'askbtn'; b.type = 'button'; b.textContent = 'ask';
+    b.style.right = '0'; b.style.top = '.85rem'; b.style.opacity = '0';
+    b.style.transition = 'opacity .12s';
+    h.appendChild(b);
+    h.addEventListener('mouseenter', function(){ b.style.opacity = '1'; });
+    h.addEventListener('mouseleave', function(){ b.style.opacity = '0'; });
+    b.addEventListener('focus', function(){ b.style.opacity = '1'; });
+    b.addEventListener('click', function(e){
+      e.preventDefault();
+      openTray(headingText(h), '');
+    });
+  });
+
+  // Selection → floating ask button
+  var floater = null;
+  document.addEventListener('mouseup', function(){
+    setTimeout(function(){
+      var sel = window.getSelection();
+      if (floater) { floater.remove(); floater = null; }
+      if (!sel || sel.isCollapsed) return;
+      var text = sel.toString().trim();
+      if (text.length < 3) return;
+      var r = sel.getRangeAt(0).getBoundingClientRect();
+      floater = document.createElement('button');
+      floater.className = 'askbtn'; floater.type = 'button'; floater.textContent = 'ask';
+      floater.style.position = 'fixed';
+      floater.style.left = Math.max(8, Math.min(window.innerWidth - 70, r.left)) + 'px';
+      floater.style.top  = Math.max(8, r.top - 30) + 'px';
+      var section = nearestHeading(sel.anchorNode);
+      floater.addEventListener('mousedown', function(e){ e.preventDefault(); });
+      floater.addEventListener('click', function(){
+        openTray(section, text);
+        if (floater) { floater.remove(); floater = null; }
+      });
+      document.body.appendChild(floater);
+    }, 10);
+  });
+
+  function compose(){
+    // The exact shape the session's monitor parses: section line, quote line, question line.
+    return '**' + ctxSection + '**\n' +
+           '   > ' + (ctxQuote ? ctxQuote.replace(/\s+/g,' ').slice(0,400) : '(nothing highlighted)') + '\n' +
+           '   Q: ' + qbox.value.trim();
+  }
+
+  function send(){
+    var q = qbox.value.trim();
+    if (!q) { note.className = 'err'; note.textContent = 'Type a question first.'; return; }
+    var body = compose();
+    if (!LIVE){
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(body).then(function(){
+          note.className = ''; note.textContent = 'Copied to clipboard — paste it into the session.';
+        }, function(){
+          note.className = 'err'; note.textContent = 'Could not copy. Select the text manually.';
+        });
+      } else {
+        note.className = 'err'; note.textContent = 'No clipboard here — copy your question manually.';
+      }
+      return;
+    }
+    sendbtn.disabled = true;
+    note.className = ''; note.textContent = 'Sending…';
+    fetch('/questions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ doc: location.pathname.replace(/^\//,'') || 'latest', text: body })
+    }).then(function(r){
+      sendbtn.disabled = false;
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      note.className = '';
+      note.textContent = '✓ Sent. The session is watching questions.md — if nothing comes back, say “read my questions”.';
+      qbox.value = '';
+    }).catch(function(e){
+      sendbtn.disabled = false;
+      note.className = 'err';
+      note.textContent = 'Send failed (' + e.message + '). Is the server still running? python3 scripts/explainer-serve.py';
+    });
+  }
+
+  sendbtn.addEventListener('click', send);
+  closebtn.addEventListener('click', function(){ tray.classList.remove('on'); });
+  qbox.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); send(); }
+    if (e.key === 'Escape') tray.classList.remove('on');
+  });
+})();
+</script>
+</body>
+</html>
