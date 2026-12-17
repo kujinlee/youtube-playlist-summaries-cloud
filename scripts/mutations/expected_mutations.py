@@ -3189,7 +3189,10 @@ EXPECTED_MUTATIONS = {
     # follow-up ask's name and its never-ask-twice guard (R2-CX-M2).
     # ⟳ 2026-12-17, S2a Phase 6 fold: 92 -> 98. 16 bound to deleted code (applied_state, reanswer_line, the re-apply
     # branch) out; 22 on row_states' branches, the ready rule, apply writing only ready rows, rederive and closed_early in.
-    "scripts/backlog_status.py": 98,
+    # ⟳ 2026-12-17, S2a plain-B retreat (Codex r4 HIGH): 98 -> 97. 4 bound to deleted code (rederive, the decided
+    # report's unwritten latest answer) out; 3 in — `--apply --base` refused, the decided report saying only what the
+    # row reads, the gate's red sentence carrying the written recovery.
+    "scripts/backlog_status.py": 97,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).
@@ -3198,5 +3201,7 @@ EXPECTED_MUTATIONS = {
     # row a follow-up ask decided or still lists.
     # ⟳ 2026-12-17, S2a Phase 6 fold: 26 -> 21. 12 bound to deleted code (the applied states, changed_note, gather's
     # raises) out; 7 on the closed-state card, the decided card reading the row, the answered count and the closed group.
-    "scripts/gen-status-ask-page.py": 21,
+    # ⟳ 2026-12-17, S2a plain-B retreat: 21 -> 20. 2 bound to deleted code (the decided card's unwritten latest answer,
+    # the off-record wording) out; 1 in — a decided card drawn as the full card instead of "decided; reads X" alone.
+    "scripts/gen-status-ask-page.py": 20,
 }

@@ -165,17 +165,6 @@
     "expect": "a row this ask's apply decided is drawn decided with no control; another ask's too, never refused"
   },
   {
-    "name": "P6: a closed card never says the unwritten latest answer",
-    "file": "scripts/gen-status-ask-page.py",
-    "edits": [
-      [
-        "        if s[\"state\"] == \"decided\" and s[\"value\"] is not None and s[\"value\"] != now:",
-        "        if False:"
-      ]
-    ],
-    "expect": "a decided row's card says what the row reads now, and names a later answer line as not written"
-  },
-  {
     "name": "P6: a decided card shows the answer, not what the row reads",
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
@@ -184,7 +173,7 @@
         "        now = s[\"value\"] or (s[\"reads\"][0] if s[\"reads\"] else \"\")"
       ]
     ],
-    "expect": "a decided row's card says what the row reads now, and names a later answer line as not written"
+    "expect": "a decided row's card shows \"decided; reads X\" from the row's current line and nothing else"
   },
   {
     "name": "P6: the answered count includes rows another ask decided",
@@ -220,14 +209,14 @@
     "expect": "a closed ask with rows left is flagged at the top with its follow-up command"
   },
   {
-    "name": "P6: a record with no ask is not told apart",
+    "name": "plain B: a decided card draws the full card",
     "file": "scripts/gen-status-ask-page.py",
     "edits": [
       [
-        "key = \"decided-off-record\" if s[\"state\"] == \"decided\" and not s[\"by\"] else s[\"state\"]",
-        "key = s[\"state\"]"
+        "    if s[\"state\"] == \"decided\":\n        # Plain B",
+        "    if False:\n        # Plain B"
       ]
     ],
-    "expect": "every row state is drawn, never refused: moved, decided off the record, gone, unlisted"
+    "expect": "a decided row's card shows \"decided; reads X\" from the row's current line and nothing else"
   }
 ]

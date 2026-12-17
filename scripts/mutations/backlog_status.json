@@ -866,7 +866,7 @@
     "        elif False:\n            s[\"state\"] = \"decided\""
    ]
   ],
-  "expect": "a decided row is not written by a later answer line, nor over an edit; --base re-derives it"
+  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
  },
  {
   "name": "P6: a row a later ask lists is answerable here",
@@ -954,7 +954,7 @@
     "        if s[\"state\"] == \"ready\" or (s[\"state\"] == \"decided\" and s[\"value\"] is not None):\n"
    ]
   ],
-  "expect": "a decided row is not written by a later answer line, nor over an edit; --base re-derives it"
+  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
  },
  {
   "name": "P6: apply writes with answered=False",
@@ -976,40 +976,7 @@
     "            rec[\"decided\"][str(num)] = path"
    ]
   ],
-  "expect": "a pre-merge correction reds the gate with its recovery, which greens it; an untakeable answer never raises"
- },
- {
-  "name": "P6: apply never re-derives from the base",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if base_record is not None:\n        text, record = rederive(",
-    "    if False:\n        text, record = rederive("
-   ]
-  ],
-  "expect": "a decided row is not written by a later answer line, nor over an edit; --base re-derives it"
- },
- {
-  "name": "P6: rederive returns rows another ask decided",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if key in rec[\"pending\"] or rec[\"decided\"].get(key) != ask_path:",
-    "        if key in rec[\"pending\"]:"
-   ]
-  ],
-  "expect": "rederive returns only the rows this ask decided since the base"
- },
- {
-  "name": "P6: rederive keeps the decided line",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            lines[at[int(key)]] = base_lines[int(key)]\n",
-    ""
-   ]
-  ],
-  "expect": "rederive returns only the rows this ask decided since the base"
+  "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
  },
  {
   "name": "P6: a deleted pending row stays pending",
@@ -1045,17 +1012,6 @@
   "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
  },
  {
-  "name": "P6: a decided row never names the unwritten latest answer",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if v is not None and v != s[\"reads\"][0]:",
-    "        if False:"
-   ]
-  ],
-  "expect": "a decided row is not written by a later answer line, nor over an edit; --base re-derives it"
- },
- {
   "name": "P6: the item reason is read as any reason",
   "file": "scripts/backlog_status.py",
   "edits": [
@@ -1064,7 +1020,7 @@
     "    return lambda num: num in rows and bool(reasons(rows[num], needs_owner))"
    ]
   ],
-  "expect": "a decided row is not written by a later answer line, nor over an edit; --base re-derives it"
+  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
  },
  {
   "name": "P6: an item where none is needed is not reported",
@@ -1076,5 +1032,38 @@
    ]
   ],
   "expect": "an item answer is required wherever a row's reasons include the item reason"
+ },
+ {
+  "name": "plain B: --apply accepts --base",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if a.apply and a.base:\n",
+    "    if False:\n"
+   ]
+  ],
+  "expect": "--apply with --base is refused with the written recovery"
+ },
+ {
+  "name": "plain B: a decided row's report names the ask that decided it",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        return f\"backlog #{num}: decided; reads {s['reads'][0]}\"",
+    "        return f\"backlog #{num}: decided (by {s['by']}); reads {s['reads'][0]}\""
+   ]
+  ],
+  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
+ },
+ {
+  "name": "plain B: the gate's red sentence drops the written recovery",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "                       f\"{RECOVERY_TEXT} (python3 scripts/backlog_status.py --apply --ask \"",
+    "                       f\"(python3 scripts/backlog_status.py --apply --ask \""
+   ]
+  ],
+  "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
  }
 ]
