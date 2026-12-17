@@ -1,4 +1,5 @@
-Reviewed head: 7f92f1af4 (r2 fold 48c7b102c + the round-3 decision-log row)
+Reviewed head: 7f92f1af4576278c4cb2a3adf89d17710747c47e
+(r2 fold 48c7b102c + the round-3 decision-log row)
 
 # Plan review r3 (Claude half) — backlog #969, `docs/superpowers/plans/2026-12-17-goal-tree-timeline.md`
 
