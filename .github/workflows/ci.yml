@@ -46,15 +46,16 @@ on:
   # the working day and pull-request CI took 3-6 h. The coordinator starts it at ~01:57 America/Los_Angeles with
   # `gh workflow run CI --ref master`; a `workflow_dispatch` run on master IS the nightly full sweep (two seeds, the
   # long limit, the marker, the alert) everywhere below. ⟳ OWNER 2026-12-16 22:01: EVERY OTHER NIGHT — the
-  # `sweep-gate` job stands a nightly down when a sweep of master STARTED (its gate said run and a shard ran) under
-  # 30 h ago — 30 h, not 48, because dispatches are 23-25 h apart: the next night skips, the one after runs. The cron
-  # backstop also stands down whenever a dispatch was created in those 30 h. An aborted attempt or a crashed gate
-  # suppresses nothing; a nightly on a ref other than master never sweeps (r1 fold). `force: true` always sweeps.
+  # `sweep-gate` job names each run's NIGHT (a date in America/Los_Angeles; a cron takes its 08:30 UTC tick's night)
+  # and sweeps only on nights of one date parity (r2 fold: CALENDAR PARITY, no age window). On a sweep night a nightly
+  # stands down only when an earlier run of the SAME night started a sweep (its gate succeeded and a shard ran a step)
+  # or is live and undecided; a cancelled or unanswered run suppresses nothing. A nightly on a ref other than master
+  # never sweeps (r1 fold). `force: true` always sweeps.
   # It also caps a sweep that starts in the working day at 6 shards.
   workflow_dispatch:
     inputs:
       force:
-        description: 'Sweep even if a sweep started under 30 h ago, or on a ref other than master (scripts/sweep-gate.py)'
+        description: 'Sweep even on a non-sweep night, after this night already swept, or on a ref other than master (scripts/sweep-gate.py)'
         type: boolean
         default: false
 
@@ -1310,8 +1311,8 @@ jobs:
   sweep-gate:
     # ── backlog #981: THE NIGHTLY'S GATE. Runs on the two nightly events only (`schedule`, `workflow_dispatch`); on a
     # pull request or a push it is SKIPPED, and the sweep's `if:` below does not wait on it there (`!cancelled()`). It
-    # writes `run` (false when a sweep of master started under 30 h ago or may be starting, or the ref is not master,
-    # unless `force: true` — every other night) and `maxpar` (6 in the America/Los_Angeles working day, else 12). The
+    # writes `run` (false on a non-sweep night, when an earlier run of the same night started a sweep or may be
+    # starting one, or when the ref is not master, unless `force: true` — every other night) and `maxpar` (6 in the America/Los_Angeles working day, else 12). The
     # rule and its cases: `scripts/sweep-gate.py`. Read-only: the one permission it adds is `actions: read`, for the
     # runs and their jobs.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -1324,14 +1325,11 @@ jobs:
       run: ${{ steps.gate.outputs.run }}
       maxpar: ${{ steps.gate.outputs.maxpar }}
     steps:
-      # Three files, not the tree: the gate, and this file read through `sweep-costs.ci_sweep_shape` for the nightly
-      # time limit that bounds "a sweep may be starting" (r1 Claude L3).
+      # One file, not the tree: the gate (r2 fold — same-night identity replaced the time bound it read from here).
       - uses: actions/checkout@v4
         with:
           sparse-checkout: |
             scripts/sweep-gate.py
-            scripts/sweep-costs.py
-            .github/workflows/ci.yml
           sparse-checkout-cone-mode: false
       # The same pin as every other job in this file (`check-python-pin.py`).
       - uses: actions/setup-python@v5

@@ -65,7 +65,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 185 cases
+    python3 scripts/session-state.py --self-test  # 188 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -128,18 +128,31 @@ MARKER_JQ = ("{t: .total_count, a: [.artifacts[] | {created_at, head_branch: .wo
 
 
 def read_stale_hours(path: Path) -> tuple[int | None, str | None]:
-    """(hours, None) from the top-level `GREEN_STALE_HOURS = <int>` of `path`, by parsing it; (None, why) otherwise."""
+    """(hours, None) from the ONE assignment to `GREEN_STALE_HOURS` in `path`, a positive int literal, by parsing it;
+    (None, why) otherwise. ⟳ r2 Codex M2: EVERY binding of the name anywhere in the file is collected — plain (also
+    inside a tuple target), annotated, augmented, walrus, at any depth — so a later reassignment (`= "72"`, `+= 6`)
+    is never hidden behind the literal the read would otherwise have taken."""
     import ast
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError, ValueError) as exc:
         return None, f"{path.name} could not be parsed ({exc.__class__.__name__})"
-    found = [n.value.value for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
-             and isinstance(n.targets[0], ast.Name) and n.targets[0].id == "GREEN_STALE_HOURS"
-             and isinstance(n.value, ast.Constant) and type(n.value.value) is int]
-    if len(found) != 1 or found[0] <= 0:
-        return None, f"{path.name} has no single positive `GREEN_STALE_HOURS = <int>` ({len(found)} found)"
-    return found[0], None
+    name = "GREEN_STALE_HOURS"
+
+    def names(t):
+        return [x for x in ast.walk(t) if isinstance(x, ast.Name) and x.id == name]
+    found = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign):
+            found += [n.value if isinstance(t, ast.Name) else None for t in n.targets for _ in names(t)]
+        elif isinstance(n, ast.AnnAssign) and names(n.target):
+            found.append(n.value)   # `X: int = 78` counts; a bare `X: int` (no value) is unreadable
+        elif isinstance(n, (ast.AugAssign, ast.NamedExpr)) and names(n.target):
+            found.append(None)      # `X += 6` or `(X := ...)` rebinds it to something no parse can read
+    ok = len(found) == 1 and isinstance(found[0], ast.Constant) and type(found[0].value) is int and found[0].value > 0
+    if not ok:
+        return None, f"{path.name} has no single positive `{name} = <int>` ({len(found)} assignment(s) found)"
+    return found[0].value, None
 
 
 FULL_SWEEP_STALE_HOURS, FULL_SWEEP_STALE_WHY = read_stale_hours(Path(__file__).with_name("sweep-gate.py"))
@@ -1471,17 +1484,30 @@ def _self_test_body() -> int:
 
     def _gs(markers, stamp):
         return green_sweep_status(markers, None, _at(stamp))
-    case("⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 73 h old "
+    case("⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 79 h old "
          "is STALE",
-         (_gs([_m15], "2026-11-16T14:21:00"), _gs([_m15], "2026-11-18T16:21:00")[0],
-          _gs([_m15], "2026-11-18T16:21:00")[1].split(". ")[0]),
+         (_gs([_m15], "2026-11-16T14:21:00"), _gs([_m15], "2026-11-18T22:21:00")[0],
+          _gs([_m15], "2026-11-18T22:21:00")[1].split(". ")[0]),
          (("fresh", "last GREEN full sweep 23 h ago (run 43726583726, commit 65e6f562)."), "stale",
-          "⚠ STALE — last GREEN full sweep 73 h ago (run 43726583726, commit 65e6f562), over 72 h"))
-    case("...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 72 h is fresh, a minute more is stale — and a "
-         "marker 64 h old (the worst healthy cron-only gap, backlog #981 r1) is FRESH",
-         (_gs([_m15], "2026-11-18T15:21:00")[0], _gs([_m15], "2026-11-18T15:22:00")[0], FULL_SWEEP_STALE_HOURS,
-          _gs([_m15], "2026-11-18T07:21:00")[0]),
-         ("fresh", "stale", 72, "fresh"))
+          "⚠ STALE — last GREEN full sweep 79 h ago (run 43726583726, commit 65e6f562), over 78 h"))
+    case("...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 78 h is fresh, a minute more is stale — and a "
+         "marker 73 h old (the worst healthy backstop-only marker gap, backlog #981 r2) is FRESH",
+         (_gs([_m15], "2026-11-18T21:21:00")[0], _gs([_m15], "2026-11-18T21:22:00")[0], FULL_SWEEP_STALE_HOURS,
+          _gs([_m15], "2026-11-18T16:21:00")[0]),
+         ("fresh", "stale", 78, "fresh"))
+    case("⭐ r2 Codex M2: EVERY binding of the name counts — a later non-int reassignment, an augmented one, a second "
+         "literal, a walrus, or a tuple target makes the read (None, why); an annotated `X: int = 78` alone reads 78",
+         (lambda d: [read_stale_hours(d / f)[0] for f in ("re.py", "aug.py", "two.py", "walrus.py", "tup.py",
+                                                          "ann.py", "bare.py")])(
+             (lambda d: [(d / f).write_text(t) for f, t in (
+                 ("re.py", "GREEN_STALE_HOURS = 78\nGREEN_STALE_HOURS = '72'\n"),
+                 ("aug.py", "GREEN_STALE_HOURS = 78\nGREEN_STALE_HOURS += 6\n"),
+                 ("two.py", "GREEN_STALE_HOURS = 78\nif 1:\n    GREEN_STALE_HOURS = 40\n"),
+                 ("walrus.py", "GREEN_STALE_HOURS = 78\nprint(GREEN_STALE_HOURS := 5)\n"),
+                 ("tup.py", "GREEN_STALE_HOURS = 78\nGREEN_STALE_HOURS, Y = 1, 2\n"),
+                 ("ann.py", "GREEN_STALE_HOURS: int = 78\n"),
+                 ("bare.py", "GREEN_STALE_HOURS: int\n"))] and d)(Path(tempfile.mkdtemp(prefix="ss-m2-")))),
+         [None, None, None, None, None, 78, None])
     case("⭐ r1 Claude L2: the limit is READ from sweep-gate.py, never run — a file that would crash on import still "
          "yields its constant; a file without one, or unparseable, or missing, is (None, why), never a crash",
          (lambda d: (read_stale_hours(d / "ok.py"), read_stale_hours(d / "none.py")[0],
@@ -1505,7 +1531,7 @@ def _self_test_body() -> int:
     case("⭐ backlog #981: the NO GREEN SWEEP and STALE lines point at the STARTED nightly (`workflow_dispatch`) "
          "first, and at the backstop (`schedule`) after it",
          [(lambda t: "--event workflow_dispatch" in t and t.index("workflow_dispatch") < t.index("--event schedule"))(
-             _gs(m, at)[1]) for m, at in (([], "2026-11-15T20:21:00"), ([_m15], "2026-11-18T16:21:00"))],
+             _gs(m, at)[1]) for m, at in (([], "2026-11-15T20:21:00"), ([_m15], "2026-11-18T22:21:00"))],
          [True, True])
     case("⭐ #651 redesign: of two markers the NEWER created_at wins, in either list order",
          (_gs([_m14, _m15], "2026-11-15T20:21:00"), _gs([_m15, _m14], "2026-11-15T20:21:00")),

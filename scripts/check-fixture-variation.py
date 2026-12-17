@@ -744,10 +744,14 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # ⟳ r1 fold (12-16): 17 -> 22, re-derived by `analyse()`, 0 findings. `fetch_sweep_job` became `fetch_jobs` (it reads
     # the gate and the matrix, r1 Codex H1) and `decide.sweep_of` became `decide.jobs_of`; new: decide's ref (r1 Claude
     # M3) and bound (L3), main's bound_of, and sweep_bound's ci_text and shape.
-    "sweep-gate.py": ("decide.bound", "decide.event", "decide.force", "decide.jobs_of", "decide.now", "decide.ref",
-                      "decide.run_id", "decide.runs", "decide.why", "fetch_jobs.repo", "fetch_jobs.run",
-                      "fetch_jobs.run_id", "fetch_runs.now", "fetch_runs.repo", "fetch_runs.run", "main.bound_of",
-                      "main.env", "main.now", "main.run", "maxpar.now", "sweep_bound.ci_text", "sweep_bound.shape"),
+    # ⟳ r2 fold (12-17, calendar parity): 22 -> 26, re-derived by `analyse()`, 0 findings. bound, bound_of and
+    # sweep_bound are GONE (same-night identity replaced the time bound); fetch_runs.now became fetch_runs.since; new:
+    # decide.zone, main.zone_of, fetch_since, night_of, is_sweep_night.
+    "sweep-gate.py": ("decide.event", "decide.force", "decide.jobs_of", "decide.now", "decide.ref", "decide.run_id",
+                      "decide.runs", "decide.why", "decide.zone", "fetch_jobs.repo", "fetch_jobs.run",
+                      "fetch_jobs.run_id", "fetch_runs.repo", "fetch_runs.run", "fetch_runs.since", "fetch_since.now",
+                      "fetch_since.zone", "is_sweep_night.night", "main.env", "main.now", "main.run", "main.zone_of",
+                      "maxpar.now", "night_of.created", "night_of.event", "night_of.zone"),
     # backlog #362 (2026-10-26; re-pinned at the r2 REDESIGN and again at the r3 SPLIT, which removed the branch reads).
     "session-state.py": (
         "check_summary.rollup",

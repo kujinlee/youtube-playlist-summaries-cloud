@@ -2029,7 +2029,7 @@ EXPECTED_MUTATIONS = {
     # check (`dt.date(2000, …)`), deleted — the year loop refuses an impossible month or day itself. New 6: the year
     # never rolling forward, a leap day sought only four years on, the day itself pushed to next year, a passed date
     # stored as this year's, and --add / --set-until ignoring the day they are given. The rest re-bound, same intent.
-    "scripts/session-state.py": 184,  # 181 -> 184 (backlog #981 r1 Claude L2: the limit is read by ast, a CANNOT RUN instead of a default, the limit passed in, the name read); 180 -> 181 (backlog #981: the sweep hint names the started nightly first); 179 -> 180 (goal node tree S3 r1 Claude F4: a repeated --also stored twice); 172 -> 179 (goal node tree S3 Task 15: G5 current-slug test, proposed accepted, --also checked, --also repeating --goal, also stored, a node-less tree, --also stray)
+    "scripts/session-state.py": 188,  # 184 -> 188 (backlog #981 r2 Codex M2: augmented/walrus, annotated, nested and tuple-target bindings of the limit each counted); 181 -> 184 (backlog #981 r1 Claude L2: the limit is read by ast, a CANNOT RUN instead of a default, the limit passed in, the name read); 180 -> 181 (backlog #981: the sweep hint names the started nightly first); 179 -> 180 (goal node tree S3 r1 Claude F4: a repeated --also stored twice); 172 -> 179 (goal node tree S3 Task 15: G5 current-slug test, proposed accepted, --also checked, --also repeating --goal, also stored, a node-less tree, --also stray)
     # ⟳ 2026-11-04, PR #496 r2 X1: the sweep-red alert, moved out of shell into a tested helper — an older green
     # closing, ancestry misread, the marker dropped, unreadable ancestry closing, a failed gh swallowed.
     # ⟳ 5 -> 6, PR #496 r3: auto-close REMOVED, and the two ancestry mutations with it — a green closes, comments on
@@ -2098,7 +2098,14 @@ EXPECTED_MUTATIONS = {
     # a started sweep vs one skipped shard (H1), a cancelled or running sweep, a crashed gate counted as a sweep or as
     # aborted (H1, two), a startup failure, the bound (L3), the matrix names (two), unreadable inputs fail toward MORE
     # (three); GREEN_STALE_HOURS; SWEEP_BOUND's arm; maxpar (4); fetch_runs (5); fetch_jobs (3); main (7).
-    "scripts/sweep-gate.py": 52,
+    # ⟳ r2 fold (12-17): 52 -> 63, the manifest REWRITTEN for the calendar-parity rule (the window, its edge, the
+    # bound and SWEEP_BOUND are gone with their code). night_of (5: offset, tick edge, tick vs creation, zone, wall
+    # clock), parity (3: value, modulus, ci.yml's tick), started evidence (3: steps, gate success, aggregate), classify
+    # (6: completed, live crashed/stood-down gate, latest gate, its attempt, undecided), decide (19), fetch_since (2),
+    # fetch_runs (5), fetch_jobs (8: filter=all, paginate, select, started steps, two gates per attempt either way,
+    # ran, attempt), main (9: since, the read's condition, zone_of, FORCE, GITHUB_REF, jobs, rc, inverted, stale
+    # limit), maxpar (4) — each killed by the case it names.
+    "scripts/sweep-gate.py": 63,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which

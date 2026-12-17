@@ -1563,7 +1563,7 @@
       ]
     ],
     "expect": [
-      "⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 73 h old is STALE"
+      "⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 79 h old is STALE"
     ]
   },
   {
@@ -1576,7 +1576,7 @@
       ]
     ],
     "expect": [
-      "...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 72 h is fresh, a minute more is stale — and a marker 64 h old (the worst healthy cron-only gap, backlog #981 r1) is FRESH"
+      "...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 78 h is fresh, a minute more is stale — and a marker 73 h old (the worst healthy backstop-only marker gap, backlog #981 r2) is FRESH"
     ]
   },
   {
@@ -2384,12 +2384,64 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "n.targets[0].id == \"GREEN_STALE_HOURS\"",
-        "n.targets[0].id == \"GREEN_STALE_HOUR\""
+        "    name = \"GREEN_STALE_HOURS\"\n",
+        "    name = \"GREEN_STALE_HOUR\"\n"
       ]
     ],
     "expect": [
       "⭐ r1 Claude L2: the limit is READ from sweep-gate.py, never run — a file that would crash on import still yields its constant; a file without one, or unparseable, or missing, is (None, why), never a crash"
+    ]
+  },
+  {
+    "name": "backlog #981: r2 Codex M2: an augmented assignment or a walrus is not counted, so `+= 6` hides behind the literal",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "        elif isinstance(n, (ast.AugAssign, ast.NamedExpr)) and names(n.target):",
+        "        elif False:"
+      ]
+    ],
+    "expect": [
+      "⭐ r2 Codex M2: EVERY binding of the name counts — a later non-int reassignment, an augmented one, a second literal, a walrus, or a tuple target makes the read (None, why); an annotated `X: int = 78` alone reads 78"
+    ]
+  },
+  {
+    "name": "backlog #981: r2 Codex M2: an annotated assignment is not read, so `X: int = 78` is unreadable",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "        elif isinstance(n, ast.AnnAssign) and names(n.target):",
+        "        elif False:"
+      ]
+    ],
+    "expect": [
+      "⭐ r2 Codex M2: EVERY binding of the name counts — a later non-int reassignment, an augmented one, a second literal, a walrus, or a tuple target makes the read (None, why); an annotated `X: int = 78` alone reads 78"
+    ]
+  },
+  {
+    "name": "backlog #981: r2 Codex M2: only top-level statements are read, so a reassignment inside a block is hidden",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    for n in ast.walk(tree):\n        if isinstance(n, ast.Assign):",
+        "    for n in tree.body:\n        if isinstance(n, ast.Assign):"
+      ]
+    ],
+    "expect": [
+      "⭐ r2 Codex M2: EVERY binding of the name counts — a later non-int reassignment, an augmented one, a second literal, a walrus, or a tuple target makes the read (None, why); an annotated `X: int = 78` alone reads 78"
+    ]
+  },
+  {
+    "name": "backlog #981: r2 Codex M2: a name inside a tuple target is not counted",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "for t in n.targets for _ in names(t)]",
+        "for t in n.targets for _ in ([t] if isinstance(t, ast.Name) and t.id == name else [])]"
+      ]
+    ],
+    "expect": [
+      "⭐ r2 Codex M2: EVERY binding of the name counts — a later non-int reassignment, an augmented one, a second literal, a walrus, or a tuple target makes the read (None, why); an annotated `X: int = 78` alone reads 78"
     ]
   }
 ]
