@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/sweep-explainer-980-r2-claude.md": "100644 24f69cdbb4dab0505c4a1fbe746e299028893471"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a84530e1020fe1c7d767651029b997f698d619e0",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7791 chars, names a84530e1020f",
+  "refused": false,
+  "review": "sweep-explainer-980-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-explainer-980",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
