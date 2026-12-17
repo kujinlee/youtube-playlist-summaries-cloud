@@ -1498,13 +1498,14 @@ def _self_test_cases_s2(case) -> None:
                             "- word map: change the word map first\n")
         return (rep1, r1["decided"], rep2, r2["decided"], rep3, t3 == t2,
                 (clash.items, clash.changes, clash.problems),
-                more.others, more.word_map, sorted(more.values))
+                more.others, more.word_map, sorted(more.values),
+                [(x[1]["decided"], x[2]) for x in [apply(tx(stacked), r, A, f"# q\n\n{PROGRESS}\n- backlog #11: item 🟡\n")]])
 
     case("a row's answer may arrive in parts over several visits, merged per field", _parts,
          (["backlog #11: waiting, no item yet"], {}, ["backlog #11: done"], {"11": A},
           ["backlog #11: decided (by docs/asks/a.md), reads done"], True, ({11: "🟠"}, {("item", 11): [(7, "🟡"), (8, "🟠")]}, ()),
           {12: "ask me again later"},
-          "change the word map first", [11]))
+          "change the word map first", [11], [({}, ["backlog #11: waiting, no value yet"])]))
 
     # 3.2c (R1-CL-m1): ONE closing rule — the ask store's `answer_line`, read through it, never a second copy.
     def _one_boundary():

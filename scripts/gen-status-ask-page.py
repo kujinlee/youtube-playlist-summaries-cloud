@@ -288,7 +288,7 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         *alarm,
         f'<p>Built from <code>{_attr(ask_rel)}</code> and the migration record. {len(entries)} rows are listed '
         f"({n_items} also need an Item severity); {answered} already carry an answer. Answer any subset, in any "
-        "visit: an unanswered row stays exactly as it is. Each answer is appended to the ask under "
+        "visit: a row with no answer stays exactly as it is. Each answer is appended to the ask under "
         "<code>## Answers so far</code>, which keeps it open; a row needing an Item severity is applied once both "
         "halves are in, and a ✎ Other… answer is recorded on its card but never applied. To change an answer "
         "before <code>--apply</code> has written its row, append it again: the later line wins. Once that apply "
@@ -740,13 +740,14 @@ def _self_test_body() -> int:
         frag = fragment(ASK, entries, rows, answers)
         two = card_of(frag, 2)
         stolen = {**rec2, "decided": {**rec2["decided"], "2": "docs/asks/2026-01-09-other.md"}}
-        other = card_of(fragment(ASK, *gather(t2, stolen, ASK, text1, no_owner)), 2)
+        other_frag = fragment(ASK, *gather(t2, stolen, ASK, text1, no_owner))
+        other = card_of(other_frag, 2)
         return (sorted(e["num"] for e in entries), [r for r, _g in _grouped(entries)][-1],
                 f"Decided by <code>{ASK}</code>: the row reads <code>done</code>" in two, "data-decision" in two,
                 "Decided by <code>docs/asks/2026-01-09-other.md</code>: the row reads <code>done</code>" in other,
-                "1 already carry an answer" in frag)
+                "1 already carry an answer" in frag, "0 already carry an answer" in other_frag)
     case("a row this ask's apply decided is drawn decided with no control; another ask's too, never refused",
-         _applied, ([1, 2, 3, 4, 6, 7], CLOSED, True, False, True, True))
+         _applied, ([1, 2, 3, 4, 6, 7], CLOSED, True, False, True, True, True))
 
     # R1-CX-M2 / R1-CL-m2: the word-map answer and a ✎ Other… answer reach the page from the ask.
     def _other_and_word_map():
@@ -816,7 +817,7 @@ def _self_test_body() -> int:
     case("a decided row's card says what the row reads now, and names a later answer line as not written",
          _applied_states, [(["which is not written"], ["done"]), (["which is not written"], ["open"]), ([], ["done"])])
 
-    # R2-CX-M2: a closed ask with rows unanswered says so first, with the recovery command.
+    # R2-CX-M2: a closed ask with rows not decided says so first, with the recovery command.
     def _closed():
         frag = fragment(ASK, *run(ask_text=answered_text))
         alarm = re.findall(r'<p class="alarm">(.*?)</p>', frag)
@@ -847,10 +848,10 @@ def _self_test_body() -> int:
     case("a row a follow-up ask took over is drawn as decided or asked there, never as left", _superseded,
          (True, True, True))
 
-    # Phase 6 property run, bounded: 60 seeded walks of 22 steps (seeds 0-59) violate no property (P1-P9 above).
+    # Phase 6 property run, bounded: 200 seeded walks of 22 steps (seeds 0-199) violate no property (P1-P9 above).
     # The wide runs (seeds 1000-1599 / 22 steps, 2000-2599 / 30) call `property_classes` from outside the suite.
     case("a bounded seeded property run over the answer protocol finds no violated class",
-         lambda: sorted(property_classes(0, 60, 22)), [])
+         lambda: sorted(property_classes(0, 200, 22)), [])
 
     case("the page path follows the ask's date and slug",
          lambda: page_paths("docs/asks/2026-12-17-backlog-status-facet.md"),
