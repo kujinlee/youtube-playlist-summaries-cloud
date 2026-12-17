@@ -59,7 +59,9 @@ longer prevent LOSS (a move loses nothing); they prevent DISRUPTING work that is
   3. every merged PR on the branch merged at least `RECENT_S` (2 h) ago: a review or fold agent may
      still be working there right after the merge;
   4. no tracked change, and no commit of HEAD missing from `origin/<branch>` when that ref exists:
-     someone is still working on it. Untracked and ignored files do NOT block. A remote branch that is
+     someone is still working on it. Untracked and ignored files do NOT block — EXCEPT a file under the
+     work-state directories a reader looks for (`gen-work-lines.WORK_STATE_DIRS`: an open plan, an SDD
+     ledger, a handoff), which KEEPS any checkout, branch or detached (`keep_work_state`, r3 CX-H2). A remote branch that is
      GONE is not a reason to keep (r2 F2): rule 2 already established that HEAD is a merged PR's head or
      an ancestor of it, so every commit of HEAD is on GitHub, and under squash merges (the house method)
      HEAD is never in `origin/master`. But then the LIVE `HEAD`, read after `git status`, must still be
@@ -108,7 +110,8 @@ checkout <branch>` elsewhere and `git branch -d` refuse until it is moved back o
 in `git worktree list`, so every reader of that list (`compaction-state`'s per-worktree `git status` among
 them) keeps paying for it, and the set only grows — except `goal-tree.py` (backlog #982: 99 of them ate its
 measuring budget), `gen-work-lines.py` and `check-stalled-work.py`, which skip only what `archived_moves`
-(this log) RECORDS moving (r1 CX-H3: never every path under an archive directory). ⚠ A move logged under another
+(this log) RECORDS moving (r1 CX-H3: never every path under an archive directory) — and the first two only at the
+HEAD the move recorded (`archived_at`, r3 CX-H1: a different worktree at a reused archive path is read). ⚠ A move logged under another
 `--log-dir` is not seen by them: it is read as before.
 `git worktree remove <archive path>` is the owner's cleanup, prompted by the over-`ARCHIVE_WARN` line.
 A process that has no cwd inside the worktree but holds a file open there (an editor), or addresses it
@@ -496,6 +499,7 @@ def evaluate(b: Budget, wt: dict, idx: dict, cwd: str, cwds: list, now: datetime
         live = [git(b, path, "merge-base", "--is-ancestor", "HEAD", oid)[0] for oid in sorted(heads)]
         if 0 not in live:
             r.append("its remote branch is gone and HEAD is not at or under a merged PR's head (a new commit?)")
+    keep_work_state(row)   # r3 CX-H2
     return row
 
 
@@ -593,19 +597,26 @@ def evaluate_detached(b: Budget, row: Row, now: datetime.datetime, refused: "dic
         r.append("tracked changes (work in progress)")
     elif out.strip("\0"):
         r.append("untracked files (a detached checkout has no PR that published them)")
+    keep_work_state(row)
+    return row
+
+
+def keep_work_state(row: Row) -> None:
+    """r2 CL2-H1 (detached), r3 CX-H2 (a BRANCH checkout too: a merged branch's PR publishes its commits, never an
+    ignored open plan, SDD ledger or handoff, and once the checkout is archived no reader looks there). Appends the
+    keep-reason when `row.path` holds a work-state file (`work_state_held`), or when the list cannot be loaded."""
     try:
-        held = work_state_held(path, work_state_dirs())
+        held = work_state_held(row.path, work_state_dirs())
     except Exception as exc:  # noqa: BLE001 - KEPT, named
         held = f"? (the work-state list could not be read: {type(exc).__name__})"
     if held:
-        r.append(f"work-state file {shape(held, 'path', 200)} (git-ignored, so held nowhere else; a reader looks "
-                 "for it here)")
-    return row
+        row.reasons.append(f"work-state file {shape(held, 'path', 200)} (git-ignored, so held nowhere else; a reader "
+                           "looks for it here)")
 
 
 def work_state_dirs() -> tuple:
     """`gen-work-lines.WORK_STATE_DIRS`, imported (backlog #982 r2 CL2-H1: ONE definition, owned by the reader that
-    looks for them). Raises if it cannot be loaded; `evaluate_detached` then KEEPS the checkout."""
+    looks for them). Raises if it cannot be loaded; `keep_work_state` then KEEPS the checkout."""
     spec = importlib.util.spec_from_file_location("_gen_work_lines_for_prune",
                                                   Path(__file__).resolve().parent / "gen-work-lines.py")
     mod = importlib.util.module_from_spec(spec)
@@ -770,7 +781,29 @@ def archived_moves(main: Path) -> dict:
     READER's cwd, which every reader would then skip; anything else is ignored, so it fails toward SHOWING.
     ⚠ BOUND: a move logged under another `--log-dir` is not seen, so that checkout is still read. ⚠ BOUND (r2
     CL2-L2): keyed by OLD path, so a reused old path (archived to D1, a new worktree made there, then archived to D2
-    or FAILED) drops D1 from the map: D1 is listed and measured again — a reader reads MORE, never hides."""
+    or FAILED) drops D1 from the map: D1 is listed and measured again — a reader reads MORE, never hides.
+    ⛔ r3 CX-H1: a reader that skips a REGISTERED checkout by its archive path asks `archived_at` instead, which
+    also names the HEAD the move recorded: a path alone does not say the checkout there now is the one moved."""
+    return {old: dest for old, (dest, _head) in _archived_records(main).items()}
+
+
+def archived_at(main: Path) -> dict:
+    """backlog #982 r3 CX-H1. archive path (as logged) -> the HEAD the move recorded, for every move `archived_moves`
+    counts (the same parse). A reader skips a registered checkout only when git registers it at that path AT that
+    HEAD: an archived checkout's directory may be removed and a different worktree registered at the same path later,
+    and the path alone would hide it. WHY HEAD, the identity: every log line already holds it (field 4, the HEAD
+    every rule was asked of and `archive_one` re-checked live just before the move), so the records written before
+    this fix carry it too and none is shown again; nothing changes it while the checkout sits archived (an archived
+    checkout is a merged one nobody works in) — and if someone DOES move HEAD there, the checkout is shown again,
+    which is the safe direction. The admin dir name under `.git/worktrees/` was rejected: `git worktree remove`
+    frees it and a new worktree with the same basename takes it back. ⚠ BOUND: a different worktree registered at
+    the very same archive path (a minute-stamped name) AT the very same commit is still skipped. A record whose HEAD
+    field is not a commit id never matches git's, so that checkout is shown."""
+    return {dest: head for dest, head in _archived_records(main).values()}
+
+
+def _archived_records(main: Path) -> dict:
+    """The ONE parse behind `archived_moves` and `archived_at`: old path -> (archive path, HEAD)."""
     out: dict = {}
     try:
         lines = (main / LOG_SUBDIR / "log.tsv").read_text(encoding="utf-8", errors="replace").splitlines()
@@ -782,7 +815,7 @@ def archived_moves(main: Path) -> dict:
             continue
         if f[4] in ARCHIVED_OUTCOMES:
             if len(f) == LOG_FIELDS and os.path.isabs(f[5]) and os.path.isabs(f[6]):
-                out[f[5]] = f[6]
+                out[f[5]] = (f[6], f[3])
         elif f[4].startswith("failed"):
             out.pop(f[5], None)     # un-records even from a short line: it shows MORE
     return out
@@ -1128,6 +1161,13 @@ def _self_test_body() -> int:
          "archived line with an empty or relative path, or short of LOG_FIELDS, is skipped",
          (archived_moves(am), archived_moves(am / "absent")),
          ({"/wt/done": "/arc/done", "/wt/noph": "/arc/noph", "/wt/peer": "/arc/peer"}, {}))
+    (am / LOG_SUBDIR / "log.tsv").write_text("t\ta\t-\taaa1\tarchived\t/wt/a\t/arc/a\t-\n"
+                                            "t\tb\tbr\tbbb2\tarchived, NO placeholder\t/wt/b\t/arc/b\t-\n"
+                                            "t\tc\t-\tccc3\tarchived\t/wt/c\t/arc/c\t-\n"
+                                            "t\tc\t-\tccc3\tfailed rc=1\t/wt/c\t/arc/c2\t-\n")
+    case("982 r3 CX-H1: archived_at names each counted move's ARCHIVE path with the HEAD its line recorded (the "
+         "identity a reader matches git's registration against); a move archived_moves does not count is absent",
+         (archived_at(am), archived_at(am / "absent")), ({"/arc/a": "aaa1", "/arc/b": "bbb2"}, {}))
     shutil.rmtree(am, ignore_errors=True)
     case("pr_index: a fork's MERGED PR is not a merge of this branch; an OPEN fork PR still keeps",
          pr_index([{"headRefName": "x", "state": "MERGED", "headRefOid": "a" * 40, "isCrossRepository": True,
@@ -1393,6 +1433,9 @@ def _world(tmp: Path, case, now) -> None:
     fork_merged: dict[str, str] = {}
 
     p, h = wt("ok"); merged["br-ok"] = h
+    p, h = wt("plan"); merged["br-plan"] = h      # r3 CX-H2: `ok`'s twin, plus an ignored open plan
+    (p / ".claude/plans").mkdir(parents=True)
+    (p / ".claude/plans/x.md").write_text("# an open plan, held only here\n")
     p, h = wt("hidden"); merged["br-hidden"] = h
     g(p, "update-index", "--skip-worktree", "f.txt")
     (p / "f.txt").write_text("SKIP-WORKTREE EDIT\n")
@@ -1522,7 +1565,8 @@ def _world(tmp: Path, case, now) -> None:
                    ("locked", "locked"),
                    ("cwd", "it is the current working directory"), ("fork", "no merged PR"),
                    ("detached", "detached HEAD"), ("busy", "a running process has its cwd inside (pid 4242)"),
-                   ("recent", "its PR merged under 2 h ago"), ("xdev", "is on a different filesystem")):
+                   ("recent", "its PR merged under 2 h ago"), ("xdev", "is on a different filesystem"),
+                   ("plan", "work-state file .claude/plans/x.md")):   # r3 CX-H2: a BRANCH checkout too
         case(f"KEPT {n}: {why}", (verdict.get(n), why in by.get(n, "")), ("KEPT", True))
         case(f"KEPT {n}: it is still in place", (root / n).is_dir(), True)
     case("a worktree outside .claude/worktrees/ is never considered", ("outside" in by, outside.is_dir()),

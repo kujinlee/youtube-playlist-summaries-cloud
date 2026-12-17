@@ -66,8 +66,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PLANS_REL = ".claude/plans"     # every checkout's plan directory, relative to the checkout (`plan_dirs`)
 # backlog #982 r2 CL2-H1: the git-IGNORED work-state a session leaves in a checkout and a reader looks for there —
 # the plans (`plan_dirs`, so the goal tree and check-banner-armed), the SDD ledger, the session handoff. ONE
-# definition: `prune-merged-worktrees.py` imports it and KEEPS a detached checkout holding any file under one of
-# these, since being ignored, the file is found nowhere else. (`.claude/executing-plan` names a plan in PLANS_REL.)
+# definition: `prune-merged-worktrees.py` imports it and KEEPS a checkout (detached, or since r3 CX-H2 on a
+# branch) holding any file under one of these, since being ignored, the file is found nowhere else.
+# (`.claude/executing-plan` names a plan in PLANS_REL.)
 WORK_STATE_DIRS = (PLANS_REL, ".superpowers", ".remember")
 PLAN_DIR = ROOT / PLANS_REL
 ARCHIVER = pathlib.Path(__file__).with_name("prune-merged-worktrees.py")   # `archived_dests` imports it
@@ -246,32 +247,39 @@ def plan_dirs(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, pathlib.Path
     except (OSError, subprocess.SubprocessError) as exc:
         return [own], [f"git could not list the worktrees ({type(exc).__name__}), so only this "
                        f"checkout's plans were read"]
-    trees = [pathlib.Path(line[len("worktree "):]) for line in r.stdout.splitlines()
-             if line.startswith("worktree ")]
+    trees, heads = [], []    # r3 CX-H1: each checkout's HEAD, which an archive record must match
+    for line in r.stdout.splitlines():
+        if line.startswith("worktree "):
+            trees.append(pathlib.Path(line[len("worktree "):]))
+            heads.append(None)
+        elif line.startswith("HEAD ") and heads:
+            heads[-1] = line[len("HEAD "):]
     if r.returncode != 0 or not trees:
         why = (r.stderr.strip().splitlines() or ["no worktree listed"])[0]
         return [own], [f"git could not list the worktrees ({why}), so only this checkout's plans "
                        f"were read"]
     out, notes = [], []
-    moved, why = archived_dests(trees[0])
+    moved, why = archived_dests(trees[0])      # archive path -> the HEAD the move recorded
     if why:
         notes.append(why)
-    for t in trees:
+    for t, head in zip(trees, heads):
         if not t.is_dir():
             continue            # gone, so it holds no plans — see the docstring for why no note
-        if os.path.realpath(t) in moved:
+        if head is not None and moved.get(os.path.realpath(t)) == head:
             continue            # backlog #982: the archiver moved it there after its PR merged (`archived_dests`)
         out.append((t, t / PLANS_REL))
     return out, notes
 
 
-def archived_dests(main: pathlib.Path) -> tuple[set, str]:
-    """backlog #982 r1. The archive paths of the checkouts `prune-merged-worktrees.py` RECORDS moving (its
-    `archived_moves`, imported — one rule, one place): `plan_dirs` skips them. They stay registered with git, so
+def archived_dests(main: pathlib.Path) -> tuple[dict, str]:
+    """backlog #982 r1. The archive paths of the checkouts `prune-merged-worktrees.py` RECORDS moving, each with the
+    HEAD the move recorded (its `archived_at`, imported — one rule, one place): `plan_dirs` skips a checkout only at
+    that path AND that HEAD (r3 CX-H1: a different worktree later registered at the path is read). They stay registered with git, so
     every reader walked ~100 merged checkouts. ⚠ BOUND: loading the archiver costs 57-66 ms on the first call and
     ~10 ms after (r2 Claude CL2-L3, measured 2026-12-16 against the main checkout: it imports check-stalled-work.py),
     paid by `check-banner-armed.py`'s Stop hook too; a plan left inside an ARCHIVED checkout is no longer read (0 of
-    99 held one on 2026-12-16; a DETACHED checkout holding one is never archived, r2 CL2-H1), and a move logged
+    99 held one on 2026-12-16; since r2 CL2-H1 / r3 CX-H2 a checkout holding one is never archived, detached or on a
+    branch, but one archived BEFORE r3 is not re-examined), and a move logged
     under another `--log-dir` is not seen. A record that cannot be read is a NOTE and nothing is skipped."""
     import importlib.util
     try:
@@ -284,9 +292,9 @@ def archived_dests(main: pathlib.Path) -> tuple[set, str]:
         except BaseException:
             sys.modules.pop(spec.name, None)
             raise
-        return {os.path.realpath(d) for d in mod.archived_moves(main).values()}, ""
+        return {os.path.realpath(d): h for d, h in mod.archived_at(main).items()}, ""
     except Exception as exc:  # noqa: BLE001 - a NOTE, named
-        return set(), (f"the archiver's record of moved checkouts could not be read ({type(exc).__name__}), so "
+        return {}, (f"the archiver's record of moved checkouts could not be read ({type(exc).__name__}), so "
                        "archived checkouts were read too")
 
 
@@ -627,8 +635,11 @@ def _self_test_body() -> int:
         _log982 = _main / ".claude" / "pruned-worktrees" / "log.tsv"
         _log982.parent.mkdir(parents=True, exist_ok=True)
         _got982 = []
-        for _dest in (str(_wt), str(_wt) + "-other"):
-            _log982.write_text("\t".join(["t", "n", "b", "h", "archived", "/old", _dest, "-"]) + "\n")
+        _head982 = _git(_wt, "rev-parse", "HEAD").stdout.strip()
+        # r3 CX-H1: the third record names _wt's path at ANOTHER HEAD — a different worktree registered at a
+        # recorded archive path is not the one moved, so it is read
+        for _dest, _h in ((str(_wt), _head982), (str(_wt) + "-other", _head982), (str(_wt), "f" * 40)):
+            _log982.write_text("\t".join(["t", "n", "b", _h, "archived", "/old", _dest, "-"]) + "\n")
             _d982, _n982 = plan_dirs(_main)
             _got982.append(([str(c) for c, _ in _d982], _n982))
         # r2 CL2-L1: an archiver that cannot be loaded is a NOTE and skips NOTHING — the log above still names _wt
@@ -642,8 +653,9 @@ def _self_test_body() -> int:
         finally:
             globals()["ARCHIVER"] = _real_archiver
         _log982.unlink()
-        case("⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is",
-             _got982, [([str(_main)], []), ([str(_main), str(_wt)], [])])
+        case("⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is; "
+             "r3 CX-H1: nor one at a recorded path but another HEAD",
+             _got982, [([str(_main)], []), ([str(_main), str(_wt)], []), ([str(_main), str(_wt)], [])])
         case("⭐ WT1c backlog #982 r2 CL2-L1: an archiver that cannot be loaded is a NOTE, and nothing is skipped",
              _gb if isinstance(_gb, str) else ([str(c) for c, _ in _gb[0]], _gb[1]),
              ([str(_main), str(_wt)], ["the archiver's record of moved checkouts could not be read (RuntimeError), "

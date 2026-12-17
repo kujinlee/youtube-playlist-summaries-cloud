@@ -160,8 +160,8 @@
     "file": "scripts/gen-work-lines.py",
     "edits": [
       [
-        "    for t in trees:\n",
-        "    for t in reversed(trees):\n"
+        "    for t, head in zip(trees, heads):\n",
+        "    for t, head in reversed(list(zip(trees, heads))):\n"
       ]
     ],
     "expect": [
@@ -332,7 +332,7 @@
     "file": "scripts/gen-work-lines.py",
     "edits": [
       [
-        "        if os.path.realpath(t) in moved:\n            continue",
+        "        if head is not None and moved.get(os.path.realpath(t)) == head:\n            continue",
         "        if False:\n            continue"
       ]
     ],
@@ -351,6 +351,19 @@
     ],
     "expect": [
       "⭐ WT1c backlog #982 r2 CL2-L1: an archiver that cannot be loaded is a NOTE, and nothing is skipped"
+    ]
+  },
+  {
+    "name": "backlog #982 r3 CX-H1: plan_dirs skips a checkout at a recorded archive path whatever its HEAD (a different worktree registered there is hidden)",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        if head is not None and moved.get(os.path.realpath(t)) == head:",
+        "        if os.path.realpath(t) in moved:"
+      ]
+    ],
+    "expect": [
+      "⭐ WT1b backlog #982 r1"
     ]
   }
 ]

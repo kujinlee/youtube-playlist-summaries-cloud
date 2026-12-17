@@ -7761,8 +7761,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not r[\"bare\"] and real != me and real not in moved], None",
-        "            if not r[\"bare\"] and real not in moved], None"
+        "            if not r[\"bare\"] and real != me and not (real in moved",
+        "            if not r[\"bare\"] and not (real in moved"
       ]
     ],
     "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
@@ -10637,7 +10637,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        " and real not in moved], None",
+        " and not (real in moved and r[\"head\"] == moved[real])], None",
         "], None"
       ]
     ],
@@ -10650,8 +10650,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "{resolve(a) for a in archived}",
-        "{resolve(r[\"path\"]) for r in recs if any(resolve(r[\"path\"]).startswith(os.path.dirname(resolve(a)) + os.sep) for a in archived)}"
+        "{resolve(a): h for a, h in archived.items()}",
+        "{resolve(r[\"path\"]): r[\"head\"] for r in recs if any(resolve(r[\"path\"]).startswith(os.path.dirname(resolve(a)) + os.sep) for a in archived)}"
       ]
     ],
     "expect": [
@@ -10669,6 +10669,19 @@
     ],
     "expect": [
       "⭐ backlog #982 r1 CL-L2: an archiver that cannot be imported is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "backlog #982 r3 CX-H1: list_checkouts skips a checkout at a recorded archive path whatever its HEAD (a different worktree registered there is hidden)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not (real in moved and r[\"head\"] == moved[real])]",
+        " and real not in moved]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #982 r3 CX-H1: a checkout registered at a recorded archive path"
     ]
   }
 ]

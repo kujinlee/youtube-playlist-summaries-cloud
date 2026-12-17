@@ -1085,12 +1085,12 @@
     ]
   },
   {
-    "name": "982 r2 CL2-H1: a detached checkout holding git-ignored work-state (an open plan) is admitted",
+    "name": "982 r2 CL2-H1: a checkout holding git-ignored work-state (an open plan) is admitted (keep_work_state, detached or branch)",
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "    if held:\n        r.append(f\"work-state file",
-        "    if False:\n        r.append(f\"work-state file"
+        "    if held:\n        row.reasons.append(f\"work-state file",
+        "    if False:\n        row.reasons.append(f\"work-state file"
       ]
     ],
     "expect": [
@@ -1121,6 +1121,32 @@
     ],
     "expect": [
       "982 r2 CL2-L1: a detached checkout whose git status exits non-zero is KEPT (beside the same one, read: none)"
+    ]
+  },
+  {
+    "name": "982 r3 CX-H2: a merged BRANCH checkout holding an ignored open plan is archived (the work-state keep not asked of a branch)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    keep_work_state(row)   # r3 CX-H2\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "KEPT plan: work-state file .claude/plans/x.md"
+    ]
+  },
+  {
+    "name": "982 r3 CX-H1: archived_at drops the HEAD a move recorded, so no reader can match a registration's identity",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "                out[f[5]] = (f[6], f[3])",
+        "                out[f[5]] = (f[6], \"\")"
+      ]
+    ],
+    "expect": [
+      "982 r3 CX-H1: archived_at names each counted move's ARCHIVE path"
     ]
   }
 ]
