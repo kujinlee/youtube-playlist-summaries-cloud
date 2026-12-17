@@ -739,9 +739,12 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                        "build_table.sources", "main.argv", "parse_log.text"),
     # backlog #981 (2026-12-16): the nightly's gate, pinned in the PR that creates it. DERIVED by running `analyse()`
     # on the delivered source: 12 keys, 0 findings (decide's run_id and now, and fetch_runs' repo and now, each get a
-    # second value in a case that names what it decides).
-    "sweep-gate.py": ("decide.event", "decide.now", "decide.run_id", "decide.runs", "decide.why", "fetch_runs.now",
-                      "fetch_runs.repo", "fetch_runs.run", "main.env", "main.now", "main.run", "maxpar.now"),
+    # second value in a case that names what it decides). 12 -> 17 with the every-other-night cadence (owner 12-16
+    # 22:01): decide's force and sweep_of, and fetch_sweep_job's repo, run_id and run, re-derived the same way.
+    "sweep-gate.py": ("decide.event", "decide.force", "decide.now", "decide.run_id", "decide.runs", "decide.sweep_of",
+                      "decide.why", "fetch_runs.now", "fetch_runs.repo", "fetch_runs.run", "fetch_sweep_job.repo",
+                      "fetch_sweep_job.run", "fetch_sweep_job.run_id", "main.env", "main.now", "main.run",
+                      "maxpar.now"),
     # backlog #362 (2026-10-26; re-pinned at the r2 REDESIGN and again at the r3 SPLIT, which removed the branch reads).
     "session-state.py": (
         "check_summary.rollup",

@@ -1563,20 +1563,20 @@
       ]
     ],
     "expect": [
-      "⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 37 h old is STALE"
+      "⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 61 h old is STALE"
     ]
   },
   {
-    "name": "backlog #651 redesign: the stale limit is 48 h, so one lost night is not flagged",
+    "name": "backlog #981: the stale limit is a literal 72 h, not sweep-gate's GREEN_STALE_HOURS, so a lost sweep goes unflagged a day longer",
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "FULL_SWEEP_STALE_HOURS = 36\n",
-        "FULL_SWEEP_STALE_HOURS = 48\n"
+        "FULL_SWEEP_STALE_HOURS = _sweep_gate().GREEN_STALE_HOURS\n",
+        "FULL_SWEEP_STALE_HOURS = 72\n"
       ]
     ],
     "expect": [
-      "...the limit is FULL_SWEEP_STALE_HOURS itself: exactly 36 h is fresh, a minute more is stale"
+      "...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 60 h is fresh, a minute more is stale — and a marker 48 h old (one skipped night, backlog #981) is FRESH"
     ]
   },
   {
@@ -1759,7 +1759,7 @@
       ]
     ],
     "expect": [
-      "⭐ #651 redesign: collect() — the hook's entry — prints the last GREEN sweep's AGE at the clock it is given (10 h, then 50 h and STALE), and CANNOT VERIFY when only the marker list fails"
+      "⭐ #651 redesign: collect() — the hook's entry — prints the last GREEN sweep's AGE at the clock it is given (10 h, then 70 h and STALE), and CANNOT VERIFY when only the marker list fails"
     ]
   },
   {
@@ -1772,7 +1772,7 @@
       ]
     ],
     "expect": [
-      "⭐ #651 redesign: collect() — the hook's entry — prints the last GREEN sweep's AGE at the clock it is given (10 h, then 50 h and STALE), and CANNOT VERIFY when only the marker list fails"
+      "⭐ #651 redesign: collect() — the hook's entry — prints the last GREEN sweep's AGE at the clock it is given (10 h, then 70 h and STALE), and CANNOT VERIFY when only the marker list fails"
     ]
   },
   {

@@ -120,10 +120,20 @@ MARKER_FIELDS = frozenset({"created_at", "head_branch", "head_sha", "run_id", "s
 MARKER_JQ = ("{t: .total_count, a: [.artifacts[] | {created_at, head_branch: .workflow_run.head_branch, "
              "head_sha: .workflow_run.head_sha, run_id: .workflow_run.id, same_repo: (.workflow_run.repository_id "
              "!= null and .workflow_run.head_repository_id == .workflow_run.repository_id)}]}")
-# A GREEN marker older than this is STALE. 36 h = the 24 h between crons, plus the spread MEASURED on the runs of
-# 11-08 to 11-14: created 7-10 h after their cron time and 85-225 min long, about 30 h between two healthy
-# completions at worst, plus margin.
-FULL_SWEEP_STALE_HOURS = 36
+# A GREEN marker older than this is STALE. ⟳ backlog #981 (owner 2026-12-16 22:01): the full sweep runs EVERY OTHER
+# NIGHT, so the limit is declared ONCE, beside that cadence, as `GREEN_STALE_HOURS` in sweep-gate.py (its reasoning
+# is there), and read here by path — a cadence change cannot leave this alarm on the old one.
+
+
+def _sweep_gate():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_sweep_gate_for_state", Path(__file__).with_name("sweep-gate.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+FULL_SWEEP_STALE_HOURS = _sweep_gate().GREEN_STALE_HOURS
 SWEEP_RED_SHOWN = 3  # open sweep-red issues named in the block; the rest is a count
 LIMIT = 100
 MAX_LEDGER = 64 * 1024
@@ -1056,8 +1066,8 @@ def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
     what = (f"last GREEN full sweep {age_h:.0f} h ago (run {clean(best['run_id'], 20)}, "
             f"commit {clean(best['head_sha'], 40)[:8]})")
     if age_h > FULL_SWEEP_STALE_HOURS:
-        return "stale", (f"⚠ STALE — {what}, over {FULL_SWEEP_STALE_HOURS} h. The nightly run is the only regular full "
-                         "sweep (backlog #651), and a red one is its sweep-red issue: "
+        return "stale", (f"⚠ STALE — {what}, over {FULL_SWEEP_STALE_HOURS} h. The every-other-night run is the only regular "
+                         "full sweep (backlog #651, #981), and a red one is its sweep-red issue: "
                          f"{SWEEP_RUNS_HINT}.")
     return "fresh", f"{what}."
 
@@ -1447,15 +1457,17 @@ def _self_test_body() -> int:
 
     def _gs(markers, stamp):
         return green_sweep_status(markers, None, _at(stamp))
-    case("⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 37 h old "
+    case("⭐ #651 redesign: a green marker 23 h old is FRESH, naming its age, run and commit; the SAME marker 61 h old "
          "is STALE",
-         (_gs([_m15], "2026-11-16T14:21:00"), _gs([_m15], "2026-11-17T04:21:00")[0],
-          _gs([_m15], "2026-11-17T04:21:00")[1].split(". ")[0]),
+         (_gs([_m15], "2026-11-16T14:21:00"), _gs([_m15], "2026-11-18T04:21:00")[0],
+          _gs([_m15], "2026-11-18T04:21:00")[1].split(". ")[0]),
          (("fresh", "last GREEN full sweep 23 h ago (run 43726583726, commit 65e6f562)."), "stale",
-          "⚠ STALE — last GREEN full sweep 37 h ago (run 43726583726, commit 65e6f562), over 36 h"))
-    case("...the limit is FULL_SWEEP_STALE_HOURS itself: exactly 36 h is fresh, a minute more is stale",
-         (_gs([_m15], "2026-11-17T03:21:00")[0], _gs([_m15], "2026-11-17T03:22:00")[0], FULL_SWEEP_STALE_HOURS),
-         ("fresh", "stale", 36))
+          "⚠ STALE — last GREEN full sweep 61 h ago (run 43726583726, commit 65e6f562), over 60 h"))
+    case("...the limit is sweep-gate's GREEN_STALE_HOURS: exactly 60 h is fresh, a minute more is stale — and a "
+         "marker 48 h old (one skipped night, backlog #981) is FRESH",
+         (_gs([_m15], "2026-11-18T03:21:00")[0], _gs([_m15], "2026-11-18T03:22:00")[0], FULL_SWEEP_STALE_HOURS,
+          _gs([_m15], "2026-11-17T15:21:00")[0]),
+         ("fresh", "stale", 60, "fresh"))
     case("⭐ #651 redesign: NO marker is NO GREEN SWEEP — never fresh — and the line says markers are kept 7 days",
          (lambda r: (r[0], r[1].startswith("⚠ NO GREEN SWEEP"), "kept 7 days" in r[1], MARKER_KEPT_DAYS))(
              _gs([], "2026-11-15T20:21:00")),
@@ -1463,7 +1475,7 @@ def _self_test_body() -> int:
     case("⭐ backlog #981: the NO GREEN SWEEP and STALE lines point at the STARTED nightly (`workflow_dispatch`) "
          "first, and at the backstop (`schedule`) after it",
          [(lambda t: "--event workflow_dispatch" in t and t.index("workflow_dispatch") < t.index("--event schedule"))(
-             _gs(m, at)[1]) for m, at in (([], "2026-11-15T20:21:00"), ([_m15], "2026-11-17T04:21:00"))],
+             _gs(m, at)[1]) for m, at in (([], "2026-11-15T20:21:00"), ([_m15], "2026-11-18T04:21:00"))],
          [True, True])
     case("⭐ #651 redesign: of two markers the NEWER created_at wins, in either list order",
          (_gs([_m14, _m15], "2026-11-15T20:21:00"), _gs([_m15, _m14], "2026-11-15T20:21:00")),
@@ -2035,10 +2047,10 @@ def _self_test_body() -> int:
               sum(t + DRAIN for _, t in COLLECT_BOUNDS) + HOOK_MARGIN <= (_hooks or [{}])[0].get("timeout", 0), HOOK_MARGIN),
              (True, 1, True, 5))
         case("⭐ #651 redesign: collect() — the hook's entry — prints the last GREEN sweep's AGE at the clock it is given "
-             "(10 h, then 50 h and STALE), and CANNOT VERIFY when only the marker list fails",
+             "(10 h, then 70 h and STALE), and CANNOT VERIFY when only the marker list fails",
              ("FULL SWEEP: last GREEN full sweep 10 h ago (run 43726583726, commit 65e6f562)." in out,
-              "FULL SWEEP: ⚠ STALE — last GREEN full sweep 50 h ago" in collect(root, run=fake, now="T",
-                                                                                clock=lambda: _at("2026-11-17T17:21:00")),
+              "FULL SWEEP: ⚠ STALE — last GREEN full sweep 70 h ago" in collect(root, run=fake, now="T",
+                                                                                clock=lambda: _at("2026-11-18T13:21:00")),
               "FULL SWEEP: CANNOT VERIFY — gh exited 1: HTTP 502" in collect(
                   root, run=lambda c, w, timeout=TIMEOUT: (1, "HTTP 502") if c[:2] == ["gh", "api"]
                   else fake(c, w, timeout), now="T")),

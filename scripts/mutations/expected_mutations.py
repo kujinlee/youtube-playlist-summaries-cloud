@@ -2082,13 +2082,16 @@ EXPECTED_MUTATIONS = {
     # runtime check (-3); the step-level timeout refusal re-bound to `fit` asking check-plan-code.sweep_limit_pin
     # (0), and a check-plan-code without that pin is CANNOT RUN (+1).
     "scripts/sweep-costs.py": 82,   # 79 -> 82 (backlog #981: a dispatch run charged two seeds; the pre-#981 schedule-only SEEDS branch and limit refused; the #588 r1 anchor re-bound to `MULTI_SEED_EVENTS`); 78 -> 79 (backlog #795: --fit refuses a table under the floor)
-    # backlog #981 (2026-12-16): the nightly sweep gate, pinned in the commit that creates it. decide: the window's
-    # far edge, the future-skew floor, this run skipped and compared as text, the event and branch filters, an
-    # unreadable fetch and record fail toward MORE, dispatch always sweeps (9); maxpar: both DAY_HOURS edges, the zone
-    # not a fixed offset, the caps not swapped (4); fetch: both events read, the hour of slack, a short page, a gh
-    # failure (4); main: no fetch on dispatch, no GITHUB_OUTPUT is rc 2, the decision written as decided (3). Not
-    # mutated: maxpar's zone-failure branch (no case reaches an unreadable zone database).
-    "scripts/sweep-gate.py": 20,
+    # backlog #981 (2026-12-16): the nightly sweep gate, pinned in the commit that creates it; 20 -> 38 when the owner's
+    # every-other-night cadence (12-16 22:01) replaced the 20 h window. decide: a non-nightly event, force honoured on a
+    # dispatch only, the 44 h edge and value, SWEPT's two members, a cancelled run, a sweep job missing or stood down, a
+    # run in flight, a run created after this one, this run found and skipped as text, the event and branch filters,
+    # unreadable runs, jobs and records fail toward MORE (20); session-state's GREEN_STALE_HOURS (1); maxpar: both DAY_HOURS edges, the zone, the caps (4); fetch: both events,
+    # the hour of slack, status + conclusion read, a short page, a gh failure (5); jobs: paginated, the aggregate job's
+    # name, two records refused (3); main: FORCE read, no fetch when forced, the jobs reader wired, no GITHUB_OUTPUT
+    # is rc 2, the decision written as decided (5). Not mutated: maxpar's zone-failure branch (no case reaches an
+    # unreadable zone database).
+    "scripts/sweep-gate.py": 38,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which
