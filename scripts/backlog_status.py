@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 86 cases
+    python3 scripts/backlog_status.py --self-test  # 91 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -515,6 +515,7 @@ class Answers(NamedTuple):
     changes: dict = {}                                # {(field, key): [(line, shown), …]} a field answered 2+ ways
     problems: tuple = ()                              # lines under the heading NOT read, one sentence each
     closed: bool = False                              # the ask carries the ask store's closing line
+    unread_last: dict = {}                            # {(field, num): sentence} a row's LAST line for a field unread
 
     def __getitem__(self, num):                       # noqa: D105 - `answers[num]` is the decision for one row
         if isinstance(num, int) and not isinstance(num, bool) and num in self.values:
@@ -532,14 +533,27 @@ def read_answers(ask_text: str) -> Answers:
     mind is a new line, and `changes` keeps every distinct answer a field was given, in order, so the page can say
     what it changed from. A malformed `- backlog` line, a value outside `STATUSES`, an item outside the four glyphs
     and `none`, and an answer-shaped line inside a fence are NOT read: each is one sentence in `problems`, which
-    `apply` reports and the page draws — never dropped in silence."""
+    `apply` reports and the page draws — never dropped in silence.
+
+    `unread_last` (backlog #994) holds, per row and field, the unreadable `- backlog #N:` line that is the LAST line
+    answering it — the fields the line names (`status`, `item`; a line too malformed to name one is `line`, cleared by
+    any later readable line for the row). A later readable line for the same row and field removes it. `apply` HOLDS
+    BACK such a row; this reader only records it."""
     start, lines, fenced = _answer_span(ask_text)
     latest: dict[tuple[str, object], str] = {}
     history: dict[tuple[str, object], list] = {}
     problems: list[str] = []
+    unread_last: dict[tuple[str, int], str] = {}
     fix = "it is not read; append a corrected line"
 
+    def unread(num: int, fields, sentence: str) -> None:
+        for f in fields:
+            unread_last[(f, num)] = sentence
+
     def put(field: str, key, shown: str, i: int) -> None:
+        if field in ("status", "item"):
+            unread_last.pop((field, key), None)
+            unread_last.pop(("line", key), None)
         latest[(field, key)] = shown
         h = history.setdefault((field, key), [])
         if not h or h[-1][1] != shown:
@@ -566,14 +580,20 @@ def read_answers(ask_text: str) -> Answers:
             problems.append(f"line {i + 1} is not `- backlog #N: <value>[; item <glyph>]`, `- backlog #N: item "
                             f"<glyph>`, `- backlog #N: other <words>` or `- backlog #N: item other <words>`; {fix}: "
                             f"{line!r}")
+            n = _ANSWERED.match(line)
+            if n:
+                unread(int(n.group(1)), ("line",), f"line {i + 1} cannot be parsed: {line!r}")
             continue
         num, value, item = int(m.group(1)), m.group("value"), m.group("item") or m.group("only")
+        named = [f for f, v in (("status", value), ("item", item)) if v is not None]
         if value is not None and value not in STATUSES:
             problems.append(f"line {i + 1}: `{value}` is not one of {', '.join(STATUSES)}; {fix}: {line!r}")
+            unread(num, named, f"line {i + 1}: `{value}` is not a status word: {line!r}")
             continue
         if item is not None and item not in ITEM_ANSWERS:
             problems.append(f"line {i + 1}: item `{item}` is not one of {' '.join(SEVERITY_GLYPHS)} none; {fix}: "
                             f"{line!r}")
+            unread(num, named, f"line {i + 1}: item `{item}` is not an Item glyph: {line!r}")
             continue
         status = value if value is not None else (OTHER + m.group("other") if m.group("other") else None)
         item = item if item is not None else (OTHER + m.group("iother") if m.group("iother") else None)
@@ -588,7 +608,7 @@ def read_answers(ask_text: str) -> Answers:
     return Answers(pick("status", False), pick("item", False), pick("status", True),
                    latest.get(("word map", 0)), pick("item", True),
                    {k: h for k, h in history.items() if len(h) > 1}, tuple(problems),
-                   _load("check-ask-store").answer_line(ask_text) is not None)
+                   _load("check-ask-store").answer_line(ask_text) is not None, unread_last)
 
 
 def complete(answers: Answers, num: int, needs_item: bool) -> bool:
@@ -954,13 +974,43 @@ def followup_errors(entries: list[dict], record: dict, read_ask) -> list[str]:
     return out
 
 
+HELD = "⛔ HELD BACK — "                               # the report line of a row `apply` held back (backlog #994)
+_HELD_ROW = re.compile("^" + re.escape(HELD) + r"backlog #(\d+):")
+
+
+def held_back(states: dict, answers: Answers) -> dict[int, list[str]]:
+    """PURE. `{num: [sentence, …]}`: the rows `apply` HOLDS BACK (backlog #994) — a row still in this ask's
+    jurisdiction (listed and pending: not `unlisted`, `gone` or `decided`) whose LAST line for its status or Item is
+    unreadable (`Answers.unread_last`), each such line named, in line order. A bad line for any other row holds
+    nothing: it is only reported."""
+    out: dict[int, list[str]] = {}
+    for (_f, num), sentence in answers.unread_last.items():
+        if num in states and states[num]["state"] not in ("unlisted", "gone", "decided"):
+            out.setdefault(num, [])
+            if sentence not in out[num]:
+                out[num].append(sentence)
+    return {n: sorted(v, key=lambda x: int(x.split()[1].rstrip(":"))) for n, v in sorted(out.items())}
+
+
+def held_rows(report: list[str]) -> list[int]:
+    """PURE. The rows an `apply` report says were held back, in order, each once — read from `HELD` lines only."""
+    return list(dict.fromkeys(int(m.group(1)) for m in map(_HELD_ROW.match, report) if m))
+
+
 def apply(text: str, record: dict, ask_path, ask_text: str):
     """PURE. `(text, record, report)`: one REGISTERED ask's `ready` rows (`row_states`) written with
     `migrate_line(..., answered=True)` and moved to `decided`; no row in any other state is written — PENDING rows
     only (plain B, `docs/reviews/architecture-review-2026-12-17-backlog-status-answer-protocol.md` §"Stop condition
     and pre-agreed retreat"): a correction before the merge is RECOVERY_TEXT. A deleted pending row leaves `pending`. Every line
     `read_answers` could not read is reported first, one `report_line` per row with something to say follows, and a
-    closed ask with rows left is reported LOUDLY last (`closed_early_line`)."""
+    closed ask with rows left is reported LOUDLY last (`closed_early_line`).
+
+    PER ROW, it HOLDS BACK (backlog #994) every row `held_back` names — a listed pending row whose LAST line for its
+    status or Item is unreadable: that row is NOT written and stays pending, one `HELD` line per unreadable line
+    says so and how to clear it (append one valid line for the row), and every other ready row is written as usual
+    (`apply_main` then exits 2). An unreadable line a later valid line supersedes is only reported. An answer that
+    leaves its Item half missing is NOT held: it is a partial answer, `waiting`, completed by a later visit (by
+    design, the branch's partial-answer behaviour)."""
     path = norm_ask_path(ask_path)
     if path not in record["asks"]:
         raise ValueError(f"`{path}` is not a registered ask — an ask is registered by `--ask --write`, which "
@@ -972,11 +1022,16 @@ def apply(text: str, record: dict, ask_path, ask_text: str):
     needs_owner = _load("goal-tree").legacy_needs_owner
     states, answers = row_states(text, record, path, ask_text, needs_item_fn(rows, needs_owner))
     report: list[str] = [f"⚠ NOT READ — {p}" for p in answers.problems]
+    held = held_back(states, answers)
     for key in list(rec["pending"]):
         if int(key) not in at:
             del rec["pending"][key]
             report.append(f"backlog #{key}: left the pending set, the row is not in the file")
     for num, s in states.items():
+        if num in held:
+            report.extend(f"{HELD}backlog #{num}: {why} — NOT applied; append one valid line for this row to clear it"
+                          for why in held[num])
+            continue
         if s["state"] == "ready":
             # An item where none is needed is REPORTED, never refused (an append could not remove it); `migrate_line`
             # uses it only where the Item cell leads with ✅ (the same call `pending_errors` checks).
@@ -1295,7 +1350,8 @@ def followup_main(path: str, today: str | None = None) -> int:
 
 
 def apply_main(path: str) -> int:
-    """`--apply --ask PATH`: one ask's ready (pending) rows written."""
+    """`--apply --ask PATH`: one ask's ready (pending) rows written. Rows `apply` held back (backlog #994) are named
+    and the call exits 2 AFTER writing the rest — "applied N row(s); held back M — NOT applied"."""
     b = _backlog()
     record = _head_record()
     if record is None:
@@ -1306,6 +1362,12 @@ def apply_main(path: str) -> int:
     b.write_text(new, encoding="utf-8")
     _save_record(rec)
     print("\n".join(report))
+    held = held_rows(report)
+    if held:
+        applied = len(set(rec["decided"]) - set(record["decided"]))
+        print(f"⛔ --apply applied {applied} row(s); held back {len(held)} — NOT applied (backlog #"
+              + ", backlog #".join(map(str, held)) + "): append one valid line for each to clear it")
+        return 2
     return 0
 
 
@@ -1488,6 +1550,91 @@ def _self_test_cases_s2(case) -> None:
          _refusals, [({7: "done"}, {("status", 7): [(3, "open"), (5, "done")]}, ()),
                      ({}, {}, 1, True, True), ({}, {}, 1, True, True), ({}, {}, 1, True, True),
                      ({}, {}, 1, True, True)])
+
+    # 3.2a (backlog #994): `--apply` HOLDS BACK, per row, a pending row this ask lists whose LAST line for its status
+    # or its Item is unreadable — that row is not written and stays pending, every other ready row IS written, and
+    # `main` exits 2 naming each held line. A later valid line for that row and field clears it (the ask only grows,
+    # so a hold must be clearable by one append). A bad line for a row that is gone, decided or unlisted never holds.
+    def _apply_cli(text, record, ask_text):
+        """`main(["--apply", "--ask", A])` over a temp repository: `(rc, backlog after, record after, stdout)`."""
+        global ROOT, RECORD_PATH
+        saved = ROOT, RECORD_PATH
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td).resolve()
+            (root / "docs/asks").mkdir(parents=True)
+            bl, rp = root / "docs/backlog.md", root / "record.json"
+            bl.write_text(text, encoding="utf-8")
+            (root / A).write_text(ask_text, encoding="utf-8")
+            rp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            out = io.StringIO()
+            ROOT, RECORD_PATH = root, rp
+            try:
+                with contextlib.redirect_stdout(out):
+                    rc = main(["--apply", "--ask", A])
+            finally:
+                ROOT, RECORD_PATH = saved
+            return rc, bl.read_text(encoding="utf-8"), json.loads(rp.read_text(encoding="utf-8")), out.getvalue()
+
+    r_plain, r_other, r_stacked = ln(14, "🟡 **T**", "BUILT d"), ln(15, "🟢 **U**", "OPEN u"), ln(11, "✅ **S**", "BUILT")
+    r_pins = {"14": pin(r_plain), "15": pin(r_other), "11": pin(r_stacked)}
+    r_text, r_rec = tx(r_plain, r_other, r_stacked), rec(dict(r_pins), {A: dict(r_pins)})
+    clear = "append one valid line for this row to clear it"
+
+    def _row(t, n):
+        return row_lines(t).get(n)
+
+    def _held_status():
+        held = (f"# q\n\n{PROGRESS}\n- backlog #14: done\n- backlog #14: closed\n- backlog #15: parked\n"
+                "- backlog #11: done; item 🟡\n- backlog #11:\n")
+        rc, t, r, out = _apply_cli(r_text, r_rec, held)
+        return (rc, _row(t, 14) == r_plain, _row(t, 11) == r_stacked, status_of(_row(t, 15)).split()[0],
+                sorted(r["pending"]), sorted(r["decided"]), "line 5" in out, "line 8" in out, out.count(clear),
+                "applied 1 row(s); held back 2 — NOT applied" in out)
+
+    case("apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row",
+         _held_status, (2, True, True, "parked", ["11", "14"], ["15"], True, True, 2, True))
+
+    def _held_item():
+        glyph = f"# q\n\n{PROGRESS}\n- backlog #11: done; item 🟡\n- backlog #11: item 🟣\n- backlog #14: done\n"
+        cross = f"# q\n\n{PROGRESS}\n- backlog #11: done; item 🟡\n- backlog #11: closed\n- backlog #11: item 🟠\n"
+        rc, t, r, out = _apply_cli(r_text, r_rec, glyph)
+        t2, r2, rep2 = apply(r_text, r_rec, A, cross)
+        return (rc, _row(t, 11) == r_stacked, sorted(r["decided"]), "line 5" in out and clear in out,
+                _row(t2, 11) == r_stacked, "11" in r2["pending"], sum("line 5" in x and clear in x for x in rep2))
+
+    case("apply holds back a row whose last Item line has an unknown glyph; an Item line does not clear a bad status",
+         _held_item, (2, True, ["14"], True, True, True, 1))
+
+    def _later_valid_clears():
+        fixed = (f"# q\n\n{PROGRESS}\n- backlog #14: closed\n- backlog #14: done\n- backlog #15:\n- backlog #15: parked\n"
+                 "- backlog #11: done; item x\n- backlog #11: done; item 🟡\n")
+        rc, t, r, out = _apply_cli(r_text, r_rec, fixed)
+        return (rc, sorted(r["decided"]), out.count("⚠ NOT READ"), clear in out,
+                [status_of(_row(t, n)).split()[0] for n in (14, 15, 11)])
+
+    case("an unreadable line followed by a valid line for the same row and field applies, and is still reported",
+         _later_valid_clears, (0, ["11", "14", "15"], 3, False, ["done", "parked", "done"]))
+
+    def _page_reports():
+        PG = _load("gen-status-ask-page")
+        body = f"# q\n\n{PROGRESS}\n- backlog #14: done\n- backlog #14: closed\n- backlog #15:\n"
+        got = read_answers(body)
+        entries, rows, answers = PG.gather(r_text, r_rec, A, body, lambda row: False)
+        frag = PG.fragment(A, entries, rows, answers)
+        return len(got.problems), "line 5" in frag and "line 6" in frag
+
+    case("the read side and the page REPORT an unreadable last line, and never raise", _page_reports, (2, True))
+
+    def _gone_never_holds():
+        t = tx(r_plain, r_other)                                       # row 11 deleted; 15 decided; 16 never listed
+        r = rec({"14": r_pins["14"], "11": r_pins["11"]}, {A: dict(r_pins)}, {"15": A})
+        body = (f"# q\n\n{PROGRESS}\n- backlog #14: done\n- backlog #11: closed\n- backlog #15: closed\n"
+                "- backlog #16: closed\n")
+        rc, t2, r2, out = _apply_cli(t, r, body)
+        return rc, status_of(_row(t2, 14)).split()[0], sorted(r2["decided"]), clear in out, out.count("⚠ NOT READ")
+
+    case("a bad last line for a row that is gone, decided or unlisted holds nothing back",
+         _gone_never_holds, (0, "done", ["14", "15"], False, 3))
 
     # 3.2b (S2a r1 fold, R1-CX-H1 / R1-CL-M2): answers APPENDED over three visits under the progress heading.
     def _parts():
@@ -2760,8 +2907,8 @@ def _self_test_body() -> int:
     _self_test_cases_s2(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 86:
-        print(f"  [DRIFT] the docstring declares 86 cases; the suite ran {ok + fail}")
+    if ok + fail != 91:
+        print(f"  [DRIFT] the docstring declares 91 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

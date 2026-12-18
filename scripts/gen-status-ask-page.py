@@ -504,6 +504,11 @@ def property_violations(seed: int, steps: int) -> list[tuple[str, str, list[str]
             bad("P1-apply-raises", f"{type(e).__name__}: {e}"[:160])
             return
         after = {n: BS.row_lines(new).get(n) for n in keep}
+        # P1 (backlog #994): a row `apply` HELD BACK is an allowed outcome, never a raise — and it must be held for
+        # real: its line byte-identical in the backlog text and the row still pending in the record.
+        for n in BS.held_rows(rep):
+            if before.get(n) != after.get(n) or str(n) not in r2["pending"]:
+                bad("P1-a-held-row-was-written", f"#{n}")
         for n in keep:
             if before[n] != after[n]:
                 if n in dirty:

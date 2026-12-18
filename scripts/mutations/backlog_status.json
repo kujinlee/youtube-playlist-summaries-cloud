@@ -1120,5 +1120,82 @@
    ]
   ],
   "expect": "a row a later registered ask lists: the gate names that ask, and following it greens with its answer"
+ },
+ {
+  "name": "backlog #994: apply writes a held row anyway",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        if num in held:\n",
+    "        if False and num in held:\n"
+   ]
+  ],
+  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+ },
+ {
+  "name": "backlog #994: --apply exits 0 after holding rows back",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    if held:\n        applied =",
+    "    if False:\n        applied ="
+   ]
+  ],
+  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+ },
+ {
+  "name": "backlog #994: a bad line for a gone, decided or unlisted row holds it back",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "states[num][\"state\"] not in (\"unlisted\", \"gone\", \"decided\")",
+    "states[num][\"state\"] not in (\"unlisted\",)"
+   ]
+  ],
+  "expect": "a bad last line for a row that is gone, decided or unlisted holds nothing back"
+ },
+ {
+  "name": "backlog #994: an unreadable status word does not mark the row's last line unread",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "unread(num, named, f\"line {i + 1}: `{value}`",
+    "unread(num, [], f\"line {i + 1}: `{value}`"
+   ]
+  ],
+  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+ },
+ {
+  "name": "backlog #994: an unknown Item glyph does not mark the row's last line unread",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "unread(num, named, f\"line {i + 1}: item",
+    "unread(num, [], f\"line {i + 1}: item"
+   ]
+  ],
+  "expect": "apply holds back a row whose last Item line has an unknown glyph; an Item line does not clear a bad status"
+ },
+ {
+  "name": "backlog #994: an unparseable answer line does not mark the row's last line unread",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "unread(int(n.group(1)), (\"line\",)",
+    "unread(int(n.group(1)), ()"
+   ]
+  ],
+  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+ },
+ {
+  "name": "backlog #994: a later valid line for the same field does not clear an unread last line",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "            unread_last.pop((field, key), None)\n",
+    "            pass\n"
+   ]
+  ],
+  "expect": "an unreadable line followed by a valid line for the same row and field applies, and is still reported"
  }
 ]
