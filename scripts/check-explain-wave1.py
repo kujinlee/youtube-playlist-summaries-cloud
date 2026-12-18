@@ -1718,13 +1718,14 @@ def _self_test_body() -> int:
     by_id = {t.id: t for t in TARGETS}
     case("closure-runner expects Task 3 Step 3's literal 20 minus hook-regen-features-page, plus suite-stop (backlog #862) "
          "and hook-regen-backlog-page (backlog #493), plus check-page-links (backlog #475 S2: gen-backlog-page case 3.7), "
-         "plus backlog-status (backlog #471 S2: gen-backlog-page imports it)",
+         "plus backlog-status (backlog #471 S2: gen-backlog-page imports it), plus check-reference-namespace "
+         "(backlog #471 S2a: backlog_status loads it)",
          lambda: by_id["closure-runner"].fetch.args[2].split(","),
          sorted(set("agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,"
                     "check-features,check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,"
                     "gen-goals-page,gen-work-lines,goal-tree,hook-regen-features-page,page-chrome,page-markup,"
                     "regen-pages,session-state".split(",")) - {"hook-regen-features-page"} | {"suite-stop", "hook-regen-backlog-page", "check-page-links",
-                                                                         "backlog-status"}))
+                                                                         "backlog-status", "check-reference-namespace"}))
 
     # --- the fetches, over a fixture source tree with the stand-in server ----------------------------------------
     work = Path(tempfile.mkdtemp(prefix="explain-wave1-")).resolve()
