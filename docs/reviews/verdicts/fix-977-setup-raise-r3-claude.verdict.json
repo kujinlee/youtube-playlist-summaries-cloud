@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-977-setup-raise-r3-claude.md": "100644 f78e701fe64bfe9c2ac72fcb8d34481a6ab59507"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "24258086c277454eaa0f351368476cb4f399c008",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8382 chars, names 24258086c277",
+  "refused": false,
+  "review": "fix-977-setup-raise-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-977-setup-raise",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
