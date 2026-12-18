@@ -199,8 +199,8 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}\n    try:\n        p = subprocess",
-        "for s in (signal.SIGINT, signal.SIGHUP)}\n    try:\n        p = subprocess"
+        "    held = _trap(forward)\n    try:\n        p = subprocess",
+        "    held = _trap(forward, (signal.SIGINT, signal.SIGHUP))\n    try:\n        p = subprocess"
       ]
     ],
     "expect": [
@@ -212,8 +212,8 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "    held = {s: signal.signal(s, forward) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}",
-        "    held = {s: signal.signal(s, forward) for s in (signal.SIGTERM, signal.SIGHUP)}"
+        "    held = _trap(forward)",
+        "    held = _trap(forward, (signal.SIGTERM, signal.SIGHUP))"
       ]
     ],
     "expect": [
@@ -339,6 +339,58 @@
     ],
     "expect": [
       "a SIGTERM during the command's creation is forwarded to it (rc 143)"
+    ]
+  },
+  {
+    "name": "the inspection drops --type container, so a kept db volume answers and a stopped stack reads as unknown",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "docker inspect --type container -f",
+        "docker inspect -f"
+      ]
+    ],
+    "expect": [
+      "the default inspection reads a stopped stack with its volume kept as DOWN"
+    ]
+  },
+  {
+    "name": "killpg's EPERM on a zombie group escapes the forward handler and loses the command's rc",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        except (ProcessLookupError, PermissionError):  #",
+        "        except ProcessLookupError:  #"
+      ]
+    ],
+    "expect": [
+      "killpg answering EPERM (a zombie group) does not lose the command's rc (5)"
+    ]
+  },
+  {
+    "name": "a handler is installed over an inherited SIG_IGN, so a hangup under nohup kills the run",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "for s in sigs if signal.getsignal(s) != signal.SIG_IGN}",
+        "for s in sigs}"
+      ]
+    ],
+    "expect": [
+      "under nohup a SIGHUP neither ends the wrapper nor kills the command"
+    ]
+  },
+  {
+    "name": "release ignores INT/TERM while still QUEUED for the lock, so a waiting wrapper cannot be ended",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    with Lock(base):\n        held = {s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}\n        try:",
+        "    held = {s: signal.signal(s, signal.SIG_IGN) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}\n    with Lock(base):\n        try:"
+      ]
+    ],
+    "expect": [
+      "a wrapper waiting for the lock in its release is still ended by SIGTERM"
     ]
   }
 ]

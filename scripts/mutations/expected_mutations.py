@@ -1780,7 +1780,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-17 r2 fold: +9 (the pre-start marker became start-time signal deferral, 1:1) — the pid fallback,
     # inspection error at release / before start, missing-container = down, fixed-TZ start time, TOML parse,
     # group forward, own session, signal held before Popen: 26.
-    "scripts/with-db.py": 26,
+    # ⟳ 2026-12-17 r3 fold: +4 — inspection by container type, EPERM from killpg, an inherited SIG_IGN kept,
+    # signals ignored only once release holds the lock: 30.
+    "scripts/with-db.py": 30,
     # ⟳ 2026-09-01, backlog #69 follow-on (task #203): the external count observer joins the
     # manifest. Its eight entries cover the printed-total parser (first-match vs last-match — the
     # defect it found in ITSELF), the `passed` requirement, the `N of M` arm, BOTH directions of
