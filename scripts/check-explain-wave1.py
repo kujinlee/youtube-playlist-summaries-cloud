@@ -582,7 +582,7 @@ TARGETS: list = [
     Target("closure-generator", functools.partial(closure_target, "gen-features-page", "--expect", _expect(
         "gen-features-page,agent-watchdog,ask-answerer,backlog-status,brief-compose,check-anchors,"
         "check-dashboard-entry,check-docs,check-features,check-goal-status,check-page-links,check-reference-namespace,"
-        "fixture-git,gen-backlog-page,gen-work-lines,goal-tree,page-chrome,page-markup,session-state,suite-stop")),
+        "fixture-git,gen-backlog-page,gen-status-ask-page,gen-work-lines,goal-tree,page-chrome,page-markup,session-state,suite-stop")),
         # ⟳ 2026-12-09 backlog #886: gen-features-page.py imports ask_answerer.py (the regenerated mark), 9 -> 10.
         # ⟳ 2026-12-13 backlog #475 S2: gen-backlog-page's case 3.7 loads check-page-links.py, 10 -> 11.
         # ⟳ 2026-12-15 backlog #471 S2 Task 3: gen-backlog-page imports backlog_status.py (the pending set), and
@@ -591,14 +591,16 @@ TARGETS: list = [
         # session-state, suite-stop — 11 -> 19 (MEASURED; the plan expected 12).
         # ⟳ 2026-12-17 backlog #471 S2a: backlog_status.py loads check-reference-namespace.py (the ask page qualifies
         # numbers), which moved from the governance exempt list to a component — 19 -> 20 (MEASURED in CI).
-        closure_rule("gen-features-page: 20 components, 13 h next-project", forbid="hook-regen-features-page")),
+        # ⟳ 2026-12-18 backlog #994: a backlog_status.py case loads gen-status-ask-page.py (the page reports an
+        # unreadable last line), now a declared component — 20 -> 21 (MEASURED in CI run 50297334387).
+        closure_rule("gen-features-page: 21 components, 13.25 h next-project", forbid="hook-regen-features-page")),
     # ⟳ Comprehensibility suite Task 8: brief-compose reads the page-type declaration through page_markup.
     Target("closure-brief-compose", functools.partial(closure_target, "brief-compose", "--expect", _expect(
         "brief-compose,page-chrome,page-markup,fixture-git")),
         closure_rule("brief-compose: 4 components, 1.75 h next-project")),
     Target("closure-runner", functools.partial(closure_target, "regen-pages", "--expect", _expect(
         "agent-watchdog,ask-answerer,backlog-status,brief-compose,check-anchors,check-dashboard-entry,check-docs,check-features,"
-        "check-goal-status,check-page-links,check-reference-namespace,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,gen-goals-page,"
+        "check-goal-status,check-page-links,check-reference-namespace,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,gen-goals-page,gen-status-ask-page,"
         "gen-work-lines,goal-tree,hook-regen-backlog-page,page-chrome,page-markup,regen-pages,session-state,"
         "suite-stop")),
         # ⟳ 2026-12-07 backlog #862: goal-tree.py imports suite_stop.py (the mutation early stop), 19 -> 20 components.
@@ -608,7 +610,8 @@ TARGETS: list = [
         # ⟳ 2026-12-13 backlog #475 S2: gen-backlog-page's case 3.7 loads check-page-links.py, 21 -> 22.
         # ⟳ 2026-12-15 backlog #471 S2: gen-backlog-page imports backlog_status.py (the pending set), 22 -> 23.
         # ⟳ 2026-12-17 backlog #471 S2a: backlog_status.py loads check-reference-namespace.py, 23 -> 24 (MEASURED in CI).
-        closure_rule("regen-pages: 24 components, 16 h next-project")),
+        # ⟳ 2026-12-18 backlog #994: a backlog_status.py case loads gen-status-ask-page.py, 24 -> 25 (MEASURED in CI).
+        closure_rule("regen-pages: 25 components, 16.25 h next-project")),
     Target("get-root", fetch_get_root, get_root_rule),
     Target("refresh-no-registration", functools.partial(fetch_refresh, name="no-reg", body={"page": "goals"}),
            no_registration_rule),
@@ -1719,13 +1722,14 @@ def _self_test_body() -> int:
     case("closure-runner expects Task 3 Step 3's literal 20 minus hook-regen-features-page, plus suite-stop (backlog #862) "
          "and hook-regen-backlog-page (backlog #493), plus check-page-links (backlog #475 S2: gen-backlog-page case 3.7), "
          "plus backlog-status (backlog #471 S2: gen-backlog-page imports it), plus check-reference-namespace "
-         "(backlog #471 S2a: backlog_status loads it)",
+         "(backlog #471 S2a: backlog_status loads it), plus gen-status-ask-page (backlog #994: a backlog_status case loads it)",
          lambda: by_id["closure-runner"].fetch.args[2].split(","),
          sorted(set("agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,"
                     "check-features,check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,"
                     "gen-goals-page,gen-work-lines,goal-tree,hook-regen-features-page,page-chrome,page-markup,"
                     "regen-pages,session-state".split(",")) - {"hook-regen-features-page"} | {"suite-stop", "hook-regen-backlog-page", "check-page-links",
-                                                                         "backlog-status", "check-reference-namespace"}))
+                                                                         "backlog-status", "check-reference-namespace",
+                                                                         "gen-status-ask-page"}))
 
     # --- the fetches, over a fixture source tree with the stand-in server ----------------------------------------
     work = Path(tempfile.mkdtemp(prefix="explain-wave1-")).resolve()
