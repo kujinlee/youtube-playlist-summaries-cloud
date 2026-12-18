@@ -3640,7 +3640,9 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-18 backlog #994 (per-row hold-back, status-s2a-ask): 447 + 1 = 448. Gained: `backlog_status.py` ->
         # `gen-status-ask-page.py` (a case asserts the page, like the read side, reports an unreadable last line and never raises; the page script is now declared
         # in comprehensibility, as a component and an installed file). Lost: 0.
-        pinned = (448, "192b97c8a27181e6")
+        # ⟳ 2026-12-17 docker-on-demand: 448 + 1 = 449. Gained: `with-db.py` -> `fixture_git.py` (its suite runs inside
+        # `fixture_git.isolated()`). Lost: 0.
+        pinned = (449, "0e1c9083f78d7ebf")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
