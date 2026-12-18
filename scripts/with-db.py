@@ -224,10 +224,23 @@ def ensure_up(repo: Path, base: Path, log) -> int:
     # between `start` and the marker (r2 R2-3); `start` itself still gets a terminal Ctrl-C.
     log("with-db: starting the local Supabase stack")
     deferred: list[int] = []
-    held = {s: signal.signal(s, lambda sig, _f: deferred.append(sig))
-            for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    starting: list[subprocess.Popen] = []
+
+    def _hold(sig, _f):
+        # TERM/HUP are ALSO passed to `start` (r4 R4-1): held alone, a stalled start kept the wrapper — and the lock
+        # every other user queues on — alive against any kill but SIGKILL. INT is not passed: a terminal Ctrl-C
+        # already reaches `start` in the same process group, and a second INT would read as a forced abort.
+        deferred.append(sig)
+        if sig != signal.SIGINT and starting and starting[0].poll() is None:
+            try:
+                starting[0].send_signal(sig)
+            except ProcessLookupError:
+                pass
+
+    held = {s: signal.signal(s, _hold) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
-        started = subprocess.run(supa + ["start"], cwd=repo).returncode == 0
+        starting.append(subprocess.Popen(supa + ["start"], cwd=repo))
+        started = starting[0].wait() == 0
         state, ident = stack_identity(repo)
         if state == "up":
             _write_marker(base, ident)
@@ -374,7 +387,8 @@ case "$1" in
          printf up > "$D/stack"; echo $(( $(cat $D/inst) + 1 )) > "$D/inst"
          if [ -e "$D/break_identity_on_start" ]; then touch "$D/identity_broken"; fi
          if [ -e "$D/start_sigint" ]; then kill -INT $PPID; sleep 1; fi
-         if [ -e "$D/start_sigterm" ]; then kill -TERM $PPID; sleep 1; fi;;
+         if [ -e "$D/start_sigterm" ]; then kill -TERM $PPID; sleep 1; fi
+         if [ -e "$D/start_stalls" ]; then exec sleep 30; fi;;
   stop) printf down > "$D/stack";;
   docker) if [ -e "$D/identity_broken" ] || [ "$(cat $D/docker)" != up ]; then
             echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
@@ -868,6 +882,22 @@ esac
         finally:
             fcntl.flock(holder, fcntl.LOCK_UN)
             holder.close()
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+        # 28. (r4 R4-1) a STALLED `supabase start` does not make the wrapper unkillable: SIGTERM is passed to the
+        #     start, the started instance is still marked, and the wrapper exits 143 through its release.
+        d, env = world(True, False, start_stalls=True)
+        p = subprocess.Popen([sys.executable, script, "--", "true"], env={**os.environ, **env})
+        try:
+            stalled = wait_for(lambda: stack(d) == "up" and "start" in (d / "calls").read_text().split("\n"))
+            time.sleep(0.3)
+            p.send_signal(signal.SIGTERM)
+            rc = waited(p)
+            case("SIGTERM during a STALLED supabase start ends it: exit 143, the stack it started is stopped",
+                 stalled and rc == 128 + signal.SIGTERM and stack(d) == "down")
+        finally:
             if p.poll() is None:
                 p.kill()
                 p.wait()

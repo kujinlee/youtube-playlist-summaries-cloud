@@ -392,5 +392,18 @@
     "expect": [
       "a wrapper waiting for the lock in its release is still ended by SIGTERM"
     ]
+  },
+  {
+    "name": "a held TERM/HUP is not passed to `supabase start`, so a stalled start keeps the wrapper and its lock alive",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        if sig != signal.SIGINT and starting and starting[0].poll() is None:",
+        "        if False and starting and starting[0].poll() is None:"
+      ]
+    ],
+    "expect": [
+      "SIGTERM during a STALLED supabase start ends it: exit 143, the stack it started is stopped"
+    ]
   }
 ]
