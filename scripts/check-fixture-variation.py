@@ -313,7 +313,8 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # 2026-12-17 (owner: Docker only when needed): with-db.py, pinned in the commit that creates it. DERIVED by
     # running `analyse()` on the delivered source: 5 keys, each EXEMPT below with its helper's reason.
-    "with-db.py": ("run.argv", "run.log", "run.repo", "stop_if_idle.log", "stop_if_idle.repo"),
+    # ⟳ 2026-12-17 r1 fold: +1, `state_dir.repo` (the shared-stack case calls it for three checkouts): 6.
+    "with-db.py": ("run.argv", "run.log", "run.repo", "state_dir.repo", "stop_if_idle.log", "stop_if_idle.repo"),
     # 2026-12-15, backlog #471 S1: the status facet's classifier, pinned in the commit that creates it. DERIVED by
     # running `analyse()` on the delivered source: 7 keys, none exempt (the first draft passed ONE value to four of
     # them; the suite now varies each). Task 2 (the owner list and the ask's text) adds 12, again none exempt: 19.
@@ -1580,10 +1581,11 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
     # 2026-12-17: with-db.py (Docker only when needed).
-    "with-db.py:run.argv": "run() has ONE call site in the suite, the `go` helper; its callers vary argv (a command that succeeds, one that exits 3, one that writes a file)",
+    "with-db.py:run.argv": "run() has ONE call site in the suite, the `go` helper; its callers vary argv (a command that writes a sentinel file, `sh -c 'exit 3'`, `true`, `touch <file>`, a command that kills itself with SIGTERM)",
     "with-db.py:run.log": "run() has ONE call site in the suite, the `go` helper, which collects messages into a fresh list per call; the cases read what each run logged",
-    "with-db.py:run.repo": "run() has ONE call site in the suite, the `go` helper; repo only sets the cwd of the stubbed supabase and names the state dir, which WITH_DB_STATE overrides per case",
-    "with-db.py:stop_if_idle.log": "stop_if_idle() has ONE call site in the suite; its log is discarded and the case asserts on the stub's recorded calls instead",
+    "with-db.py:run.repo": "run() has ONE call site in the suite, the `go` helper; most cases pass the default (its state dir overridden by WITH_DB_STATE), and the shared-stack case passes checkout A with WITH_DB_STATE unset, so the state dir is derived from repo's project_id",
+    "with-db.py:state_dir.repo": "state_dir() has ONE call site in the suite, a loop over three checkouts (A and B of one stack, C of another); the case asserts A and B get one dir and C another",
+    "with-db.py:stop_if_idle.log": "stop_if_idle() has ONE call site in the suite; its log is discarded and the case asserts on the stub's stack state instead",
     "with-db.py:stop_if_idle.repo": "stop_if_idle() has ONE call site in the suite; repo only sets the stub's cwd, and the state dir comes from WITH_DB_STATE",
     # 2026-12-15, backlog #967 S1 (transcript titles, plan Task 6 Step 4's list, the two S1 needs).
     "transcript_browser.py:needs_title.sec": "a one-line comprehension over the section's own items: case 1.5 passes four different sections through ONE call site, so the guard sees one argument name",

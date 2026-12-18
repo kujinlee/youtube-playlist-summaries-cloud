@@ -1,38 +1,223 @@
 [
   {
-    "name": "a hand-started stack is stopped too (the STARTED marker is ignored)",
+    "name": "a hand-started stack is stopped too (no STARTED marker is required)",
     "file": "scripts/with-db.py",
-    "edits": [["        if not (base / \"STARTED\").exists():\n            return", "        if False:\n            return"]],
-    "expect": ["a hand-started stack is used and NOT stopped"]
+    "edits": [
+      [
+        "            if m is None:\n                return  # started by hand (or already stopped): not ours to stop",
+        "            if m is None:\n                m = {\"pid\": os.getpid(), \"identity\": None}"
+      ]
+    ],
+    "expect": [
+      "a hand-started stack is used and NOT stopped"
+    ]
+  },
+  {
+    "name": "the marker's stack instance is not checked, so a stale marker stops a hand-started stack",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "            ours = (m.get(\"identity\") == now) if m.get(\"identity\") else (m.get(\"pid\") == os.getpid())",
+        "            ours = True"
+      ]
+    ],
+    "expect": [
+      "a stale marker for an OLDER stack instance does not stop the hand-started one (and is dropped)"
+    ]
   },
   {
     "name": "another live user is not counted, so the stack stops under it",
     "file": "scripts/with-db.py",
-    "edits": [["        if live_users(base):\n            log(", "        if False:\n            log("]],
-    "expect": ["a second live user keeps the stack up"]
+    "edits": [
+      [
+        "            if live_users(base):\n                log(",
+        "            if False:\n                log("
+      ]
+    ],
+    "expect": [
+      "a second live user keeps the stack up"
+    ]
   },
   {
     "name": "a dead pid counts as alive, so the stack never stops",
     "file": "scripts/with-db.py",
-    "edits": [["    except ProcessLookupError:\n        return False", "    except ProcessLookupError:\n        return True"]],
-    "expect": ["a dead user's pid file is pruned and the stack stops"]
+    "edits": [
+      [
+        "    except ProcessLookupError:\n        return False",
+        "    except ProcessLookupError:\n        return True"
+      ]
+    ],
+    "expect": [
+      "a dead user's pid file is pruned and the stack stops"
+    ]
+  },
+  {
+    "name": "a reused pid counts as alive (its start time is not compared)",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    return now == \"\" or now == started",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "a reused pid (start time differs) is pruned and the stack stops"
+    ]
+  },
+  {
+    "name": "the state dir is keyed on the checkout path, not the stack",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        return re.sub(r\"[^A-Za-z0-9._-]\", \"_\", pid)",
+        "        return hashlib.sha256(str(repo).encode()).hexdigest()[:12]"
+      ]
+    ],
+    "expect": [
+      "two checkouts of one stack share one user count: B's live user keeps A's stack up"
+    ]
   },
   {
     "name": "Docker never answering runs the command anyway",
     "file": "scripts/with-db.py",
-    "edits": [["                log(\"with-db: CANNOT RUN — Docker did not answer `docker info` in time. The command was NOT run.\")\n                return 2", "                break"]],
-    "expect": ["docker never up -> rc 2, CANNOT RUN, command NOT run"]
+    "edits": [
+      [
+        "                log(\"with-db: CANNOT RUN — Docker did not answer `docker info` in time. The command was NOT run.\")\n                return 2",
+        "                break"
+      ]
+    ],
+    "expect": [
+      "docker never up -> rc 2, CANNOT RUN, command NOT run"
+    ]
   },
   {
-    "name": "the command's exit code is swallowed",
+    "name": "supabase start failing runs the command anyway",
     "file": "scripts/with-db.py",
-    "edits": [["        return subprocess.run(argv, cwd=os.getcwd()).returncode", "        subprocess.run(argv, cwd=os.getcwd())\n        return 0"]],
-    "expect": ["a failing command's rc is returned and the stack still stops"]
+    "edits": [
+      [
+        "        log(\"with-db: CANNOT RUN — `supabase start` failed. The command was NOT run.\")\n        return 2",
+        "        log(\"with-db: CANNOT RUN — `supabase start` failed. The command was NOT run.\")"
+      ]
+    ],
+    "expect": [
+      "supabase start fails -> rc 2, CANNOT RUN, command NOT run, no marker left"
+    ]
+  },
+  {
+    "name": "a running db container with a failing status is started and marked as ours",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    if stack_identity(repo) is not None:\n        log(",
+        "    if False:\n        log("
+      ]
+    ],
+    "expect": [
+      "status fails but the db container runs -> not started, not marked, not stopped"
+    ]
+  },
+  {
+    "name": "no marker before start, so a stack half-started by an interrupted wrapper is left up",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    _write_marker(base, None)\n    log(\"with-db: starting",
+        "    log(\"with-db: starting"
+      ]
+    ],
+    "expect": [
+      "Ctrl-C during supabase start -> the half-started stack is stopped"
+    ]
   },
   {
     "name": "the wrapper never starts the stack",
     "file": "scripts/with-db.py",
-    "edits": [["    if not _ok(supa + [\"status\"], repo):", "    if False:"]],
-    "expect": ["docker down -> opened, stack started, command run, stack stopped"]
+    "edits": [
+      [
+        "    if _ok(supa + [\"status\"], repo):\n        return 0",
+        "    if True:\n        return 0"
+      ]
+    ],
+    "expect": [
+      "docker down -> opened, stack started, command run, stack stopped"
+    ]
+  },
+  {
+    "name": "the command is never run",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    p = subprocess.Popen(argv, cwd=os.getcwd())",
+        "    p = subprocess.Popen([\"true\"], cwd=os.getcwd())"
+      ]
+    ],
+    "expect": [
+      "docker down -> opened, stack started, command run, stack stopped"
+    ]
+  },
+  {
+    "name": "the command's exit code is swallowed",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "            return run_child(argv)",
+        "            run_child(argv)\n            return 0"
+      ]
+    ],
+    "expect": [
+      "a failing command's rc is returned and the stack still stops"
+    ]
+  },
+  {
+    "name": "a command killed by a signal returns the raw negative code",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    return 128 - rc if rc < 0 else rc",
+        "    return rc"
+      ]
+    ],
+    "expect": [
+      "a command killed by SIGTERM returns 143"
+    ]
+  },
+  {
+    "name": "SIGTERM before the command runs is swallowed instead of exiting through release",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    sys.exit(128 + sig)",
+        "    pass"
+      ]
+    ],
+    "expect": [
+      "SIGTERM during supabase start -> exit 143 through release, the stack is stopped"
+    ]
+  },
+  {
+    "name": "SIGTERM to the wrapper is not forwarded: the wrapper dies, the stack stays up",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "            signal.SIGTERM: signal.signal(signal.SIGTERM, forward),",
+        "            signal.SIGTERM: signal.signal(signal.SIGTERM, signal.SIG_DFL),"
+      ]
+    ],
+    "expect": [
+      "SIGTERM -> command stopped, stack released, rc 143"
+    ]
+  },
+  {
+    "name": "Ctrl-C interrupts the wrapper instead of letting the command finish",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    held = {signal.SIGINT: signal.signal(signal.SIGINT, signal.SIG_IGN),",
+        "    held = {signal.SIGINT: signal.signal(signal.SIGINT, signal.default_int_handler),"
+      ]
+    ],
+    "expect": [
+      "Ctrl-C -> the command cleans up, its own rc (7) returns, then the stack is released"
+    ]
   }
 ]
