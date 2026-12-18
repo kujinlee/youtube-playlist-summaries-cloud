@@ -759,7 +759,8 @@ DATA_PATHS = {
                    "scripts/prune-merged-worktrees.py", "scripts/push-command.py", "scripts/recall-llm.py",
                    "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
                    "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py",
-                   "scripts/sweep-red-alert.py", "scripts/transcript_browser.py"}),
+                   "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
+                   "scripts/with-db.py"}),
     ),
 }
 # backlog #980: the file name a DIRECTORY key of `DATA_PATHS` declares — a dated page or its `.fragment.html`.
@@ -7560,7 +7561,9 @@ def _self_test_body() -> int:
                                       "scripts/sweep-costs.py",
                                       "scripts/sweep-red-alert.py",
                                       # 2026-12-04, side job transcript-page: the /transcripts page, with its manifest.
-                                      "scripts/transcript_browser.py"])
+                                      "scripts/transcript_browser.py",
+                                      # 2026-12-17 docker-on-demand: the Docker-only-when-needed wrapper, with its manifest.
+                                      "scripts/with-db.py"])
     # A literal on purpose: its whole job is that the total cannot move without
     # someone deciding it should. 44 → 53 when the round-1-carried M5 finding added
     # 9 entries for `gen-dashboard.py` (the file had grown 32% with the manifest

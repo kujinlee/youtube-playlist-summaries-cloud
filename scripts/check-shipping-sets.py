@@ -3632,7 +3632,9 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-15 backlog #471 S2 Task 5 (status-s2-migrate): 440 + 2 = 442. Gained: `check-docs.py` ->
         # `backlog_status.py` (`is_pending`: the Item-cell ✅ refusal is for pending rows only) and `goal-tree.py` ->
         # `backlog_status.py` (the four values and the pending set its NEEDS YOU and fate readers read). Lost: 0.
-        pinned = (442, "45575087463d966a")
+        # ⟳ 2026-12-17 docker-on-demand: 442 + 1 = 443. Gained: `with-db.py` -> `fixture_git.py` (its suite runs inside
+        # `fixture_git.isolated()`). Lost: 0.
+        pinned = (443, "c8a7e705085e3bc2")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
