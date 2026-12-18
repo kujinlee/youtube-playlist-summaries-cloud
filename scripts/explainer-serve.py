@@ -2744,10 +2744,16 @@ def source_label(kind: str, master_sha: str | None, head_sha: str | None, *, sta
 
 
 def source_footer(label: str) -> str:
-    """The fixed footer every served HTML page carries (backlog #627's FAILS-IF: a page that names no source)."""
-    return ('<div id="ex-source" style="position:fixed;right:.5rem;bottom:.4rem;z-index:2147483647;'
-            'font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.15rem .5rem;border-radius:4px;'
-            'background:#1f2937;color:#f9fafb;opacity:.92">Source: ' + page_markup.escape(label) + "</div>")
+    """The fixed footer every served HTML page carries (backlog #627's FAILS-IF: a page that names no source).
+
+    It must never hide what it sits on (owner report 12-18: a long label covered the Ask tray's Send button):
+    the page is padded below by the bar's height, so its last line scrolls clear, and a click hides the bar."""
+    return ('<style>body{padding-bottom:4rem}</style>'
+            '<div id="ex-source" title="Click to hide" onclick="this.remove()" '
+            'style="position:fixed;right:.5rem;bottom:.4rem;z-index:2147483647;max-width:calc(100vw - 1rem);'
+            'cursor:pointer;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.15rem .5rem;'
+            'border-radius:4px;background:#1f2937;color:#f9fafb;opacity:.92">Source: '
+            + page_markup.escape(label) + " <span aria-hidden=\"true\">\u2715</span></div>")
 
 
 def local_bar(href: str) -> str:
@@ -4891,7 +4897,10 @@ def _serve_copy_cases(case) -> None:
         out = []
         for u in ("/2026-01-01-topic-a.html", "/2026-01-03-brief-unmerged.html", "/fixture-one"):
             sp = served_page(u, setup())
-            out.append(page_body(sp).decode().count('id="ex-source"') == 1 and sp.label.strip() != "")
+            body = page_body(sp).decode()
+            # 12-18: the bar may not cover the page — the body is padded below it, and a click removes it.
+            out.append(body.count('id="ex-source"') == 1 and sp.label.strip() != ""
+                       and "body{padding-bottom:" in body and 'onclick="this.remove()"' in body)
         sp = served_page("/x.css", setup())
         out.append("ex-source" in page_body(sp).decode())
         labels = [served_page(u, setup()).label for u in ("/2026-01-03-brief-unmerged.html", "/fixture-one")]
