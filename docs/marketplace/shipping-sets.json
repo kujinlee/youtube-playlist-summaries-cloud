@@ -143,9 +143,10 @@
       "scripts/mutations/suite_stop.json",
       "scripts/mutations/sweep-costs.json",
       "scripts/mutations/sweep-red-alert.json",
-      "scripts/mutations/transcript_browser.json"
+      "scripts/mutations/transcript_browser.json",
+      "scripts/mutations/with-db.json"
      ],
-     "expected_count": 119
+     "expected_count": 120
     },
     "mutation-sweep-job": {
      "files": [
