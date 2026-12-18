@@ -121,8 +121,8 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "    held = {s: signal.signal(s, lambda sig, _f: deferred.append(sig))\n            for s in",
-        "    held = {s: signal.getsignal(s)\n            for s in"
+        "    held = {s: signal.signal(s, _hold) for s in",
+        "    held = {s: signal.getsignal(s) for s in"
       ]
     ],
     "expect": [
