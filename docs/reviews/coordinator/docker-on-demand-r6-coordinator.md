@@ -22,7 +22,8 @@ findings: []
 
 Checks at the round-6 head, re-run by the coordinator:
 - self-test 33/33;
-- mutation slice over `scripts/with-db.py` (34 mutations): see the line below, written when the slice finished;
+- mutation slice over `scripts/with-db.py`: 34 mutations, 34 killed, 34 attributed to the case each names, 0 survivors
+  (a diagnostic slice, not the gate; CI runs the gate);
 - ratchet, fixture variation, docs, sweep growth and review rounds OK.
 
 The mutation run did not come from Codex.
