@@ -410,5 +410,244 @@
       ]
     ],
     "expect": "runner_attributes_raise: True for a runner printing through raised, False for one interpolating the exception, False for one that lets the raise out"
+  },
+  {
+    "name": "backlog #977: a raise outside any case is not printed",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "            print(\"\\n\".join(ended_early(exc)), flush=True)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the line it came from, and the suite exits non-zero; the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977: a raise outside any case is swallowed, so the suite exits 0",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "        raise\n    finally:\n        _DEPTH[0] -= 1\n",
+        "    finally:\n        _DEPTH[0] -= 1\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the line it came from, and the suite exits non-zero; the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977: the raise is placed at the SHALLOWEST self-test frame, not the deepest",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "            frame, line = tb.tb_frame, tb.tb_lineno\n",
+        "            frame, line = (tb.tb_frame, tb.tb_lineno) if frame is None else (frame, line)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the line it came from, and the suite exits non-zero; the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977: a NESTED block reports a raise too",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "        if _DEPTH[0] == 1:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates"
+    ]
+  },
+  {
+    "name": "backlog #977: the depth is per module object, not per process",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "_DEPTH = sys.__dict__.setdefault(\"_fixture_git_isolated_depth\", [0])",
+        "_DEPTH = [0]"
+      ]
+    ],
+    "expect": [
+      "backlog #977: a raise inside a NESTED isolated() prints nothing and still propagates"
+    ]
+  },
+  {
+    "name": "backlog #977: setup() runs its thunk outside the case",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    case(f\"setup: {name}\", build, True)\n",
+        "    build()\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: setup() builds a fixture as a case — a raise is a FAILED case named `setup: <name>`, its stand-in raises SetupFailed inside each case that uses it, and every later case still runs"
+    ]
+  },
+  {
+    "name": "backlog #977: setup()'s stand-in for a failed fixture is None, not one that raises SetupFailed",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    return built[0] if built else _Unbuilt(name)\n",
+        "    return built[0] if built else None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #977: setup() builds a fixture as a case — a raise is a FAILED case named `setup: <name>`, its stand-in raises SetupFailed inside each case that uses it, and every later case still runs"
+    ]
+  },
+  {
+    "name": "backlog #977 r1: the outer reporter catches Exception only, so a SystemExit from setup ends the suite silently",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    except BaseException as exc:  # noqa: BLE001 — a SystemExit from setup ends a suite as silently as any raise\n",
+        "    except Exception as exc:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r1: a SystemExit outside any case is the named `[FAIL]` too — sys.exit(0) exits NON-zero (1), sys.exit(2) keeps its 2 — and the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977 r1: KeyboardInterrupt is not exempt, so a Ctrl-C prints an ended-early [FAIL]",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "(KeyboardInterrupt, GeneratorExit)",
+        "(GeneratorExit,)"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r1: a KeyboardInterrupt outside any case is the person at the terminal — no `[FAIL]` line, and it still ends the run non-zero"
+    ]
+  },
+  {
+    "name": "backlog #977 r1: a SystemExit(0) from setup is re-raised as is, so the suite exits 0",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "                raise SystemExit(1) from exc\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r1: a SystemExit outside any case is the named `[FAIL]` too — sys.exit(0) exits NON-zero (1), sys.exit(2) keeps its 2 — and the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977 r1: only SystemExit(None) is turned non-zero, not SystemExit(0)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "(exc.code is None or exc.code == 0)",
+        "(exc.code is None)"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r1: a SystemExit outside any case is the named `[FAIL]` too — sys.exit(0) exits NON-zero (1), sys.exit(2) keeps its 2 — and the cases after it never ran"
+    ]
+  },
+  {
+    "name": "backlog #977 r1: formatting the exception is unguarded, so a raising __str__ replaces the report",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    try:\n        what = raised(exc)\n    except BaseException:  # noqa: BLE001 — formatting must never propagate ANYTHING (r2 Codex HIGH)\n        what = f\"RAISED {type(exc).__name__} (its message could not be formatted)\"\n",
+        "    what = raised(exc)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r1: an exception whose __str__ raises is still the named `[FAIL]`, by its type"
+    ]
+  },
+  {
+    "name": "backlog #977 r1: a multi-line message is printed as is, so its second line can forge a [FAIL] name",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    what = \"\\\\n\".join(what.splitlines())\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #977 r1: a multi-line message stays ONE `[FAIL]` line — the parsed fail names are exactly the ended-early name, and the location sits on that line"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: the format guard catches Exception only, so a __str__ raising SystemExit(0) replaces the report and exits 0",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    except BaseException:  # noqa: BLE001 — formatting must never propagate ANYTHING (r2 Codex HIGH)\n",
+        "    except Exception:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: an exception whose __str__ raises SystemExit(0) is still ONE named `[FAIL]`, by its type, and the suite exits non-zero"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: GeneratorExit is not exempt, so a generator closed by its caller prints an ended-early [FAIL]",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    except (KeyboardInterrupt, GeneratorExit):\n        raise\n",
+        "    except (KeyboardInterrupt,):\n        raise\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a generator closed by its caller inside isolated() (GeneratorExit) prints no `[FAIL]` and the run goes on"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: the stand-in's == answers False (the r1 shape), so `bad == 1` want False passes",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "__contains__ = __bool__ = __hash__ = __eq__ = __ne__ = _refuse\n",
+        "__contains__ = __bool__ = __hash__ = __ne__ = _refuse\n    __eq__ = lambda self, _o: False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass",
+      "backlog #977 r2: setup()'s stand-in returned as `got` ends the suite LOUDLY — the failed setup case and the named ended-early line, non-zero, and no pass for the case that returned it"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: the stand-in's != answers True (the r1 shape), so `bad != 1` want True passes",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "__hash__ = __eq__ = __ne__ = _refuse\n",
+        "__hash__ = __eq__ = _refuse\n    __ne__ = lambda self, _o: True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass"
+    ]
+  },
+  {
+    "name": "backlog #977 r2: the stand-in is unhashable (TypeError), not SetupFailed",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "__bool__ = __hash__ = __eq__",
+        "__bool__ = __eq__"
+      ],
+      [
+        "__ne__ = _refuse\n",
+        "__ne__ = _refuse\n    __hash__ = None\n"
+      ]
+    ],
+    "expect": [
+      "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass"
+    ]
   }
 ]

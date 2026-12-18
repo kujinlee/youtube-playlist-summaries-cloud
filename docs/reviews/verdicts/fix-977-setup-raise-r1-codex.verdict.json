@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2157 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-17T17:47:26Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "52e3ca5e45829c050405fb8fb01cdd062f30eec6",
+  "intrusions": [],
+  "loosening_answers": {
+    "4c98b3f0a14b": "not a loosening",
+    "62bc8c1c158e": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/fix-977/prompt-r1.txt",
+  "reason": "2157 chars",
+  "refused": false,
+  "review": "fix-977-setup-raise-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-17T17:46:27Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-977-setup-raise"
+}
