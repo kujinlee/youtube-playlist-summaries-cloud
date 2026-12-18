@@ -1576,18 +1576,18 @@ def _self_test_cases_s2(case) -> None:
     def _recovery_keeps_others():
         r14, r15, r16 = ln(14, "🟡 **T**", "BUILT d"), ln(15, "🟡 **T**", "BUILT e"), ln(16, "🟡 **T**", "BUILT f")
         p = {"14": pin(r14), "15": pin(r15)}
-        base_t, base_r = tx(r14, r15, r16), rec(p, {A: {"14": p["14"]}, B: {"15": p["15"]}})
+        two_t, two_r = tx(r14, r15, r16), rec(p, {A: {"14": p["14"]}, B: {"15": p["15"]}})
         va, vb = f"# q\n\n{PROGRESS}\n- backlog #14: done\n", f"# q\n\n{PROGRESS}\n- backlog #15: parked\n"
-        t1, r1, _ = apply(base_t, base_r, A, va)
+        t1, r1, _ = apply(two_t, two_r, A, va)
         t1, r1, _ = apply(t1, r1, B, vb)
-        t1 = t1.replace("| BUILT f |", "| done BUILT f |")                      # an unrelated hand edit
+        hand = t1.replace("| BUILT f |", "| done BUILT f |")                    # an unrelated hand edit
         bodies = {A: va + "- backlog #14: open\n", B: vb}
-        red = pending_errors(t1, r1, base_t, base_r, read_ask=bodies.get)
+        red = pending_errors(hand, r1, two_t, two_r, read_ask=bodies.get)
         named = [m.group(1) for e in red for m in [re.match(r"backlog #(\d+) left `pending`", e)] if m]
-        t2, r2, _ = apply(*recover(base_t, base_r, t1, r1, named), A, bodies[A])
+        t2, r2, _ = apply(*recover(two_t, two_r, hand, r1, named), A, bodies[A])
         rows = row_lines(t2)
         return (named, status_of(rows[14]), status_of(rows[15]), status_of(rows[16]), r2["decided"],
-                pending_errors(t2, r2, base_t, base_r, read_ask=bodies.get))
+                pending_errors(t2, r2, two_t, two_r, read_ask=bodies.get))
 
     case("the written recovery corrects only the named row: another ask's decision and an unrelated edit survive",
          _recovery_keeps_others, (["14"], "open BUILT d", "parked BUILT e", "done BUILT f", {"14": A, "15": B}, []))
@@ -1599,11 +1599,11 @@ def _self_test_cases_s2(case) -> None:
         p = {"14": pin(r14)}
         base_t, base_r = tx(r14), rec(p, {})
         va = f"# q\n\n{PROGRESS}\n- backlog #14: done\n"
-        t1, r1, _ = apply(base_t, register_ask(base_r, A, p), A, va)
+        t1, reg, _ = apply(base_t, register_ask(base_r, A, p), A, va)
         v2 = va + "- backlog #14: open\n"
-        red = pending_errors(t1, r1, base_t, base_r, read_ask=lambda _p: v2)
-        got = err(lambda: apply(*recover(base_t, base_r, t1, r1, ["14"]), A, v2))
-        t2, r2, _ = apply(*recover(base_t, base_r, t1, r1, ["14"]), A, v2) if got == "no error" else (t1, r1, [])
+        red = pending_errors(t1, reg, base_t, base_r, read_ask=lambda _p: v2)
+        got = err(lambda: apply(*recover(base_t, base_r, t1, reg, ["14"]), A, v2))
+        t2, r2, _ = apply(*recover(base_t, base_r, t1, reg, ["14"]), A, v2) if got == "no error" else (t1, reg, [])
         return (len(red), got, status_of(row_lines(t2)[14]),
                 pending_errors(t2, r2, base_t, base_r, read_ask=lambda _p: v2))
 
