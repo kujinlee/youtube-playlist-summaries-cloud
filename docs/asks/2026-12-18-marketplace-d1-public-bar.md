@@ -14,3 +14,10 @@ Per component, public-bar hours / next-project hours (ratio):
 **Decide:** which bar phase 1 ships to
 - B: drop to "my next project" first, and revisit the public bar once a real second project has used it [recommended: about a fifth of the cost, and a real second user tests the harness better than a guess at a stranger's needs]
 - A: keep D1, the public bar, for every phase-1 component
+
+## Answer
+B — my next project first (owner, chat, 2026-12-18 15:47: "I recommend the next project first. -> do this").
+This re-affirms the answer already recorded 2026-11-23 21:31 as Human step H4 of
+`docs/superpowers/plans/2026-11-11-marketplace-inventory.md` (the bar is "my next project", with the ≤1 h
+exceptions listed there). The ask was written in error: `check-inventory.py` keeps exiting 3 after H4 is answered,
+because it has no way to read the recorded answer — filed as its own backlog row.
