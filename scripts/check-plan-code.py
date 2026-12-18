@@ -647,7 +647,7 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # readers — r1 CM1), the `stale:` line rides on every return, FULL ones too (r1 XL1), and the real-tree
 # self-test case goes red until the declaration is re-measured.
 # ⚠ BOUND — the pin tracks QUOTED LITERALS, not READERS (r1 XM1 + CL1, FILED, not fixed). It cannot see:
-#   - a target that ALREADY quotes the name (14 of the 19 holders are not readers) STARTING to open it;
+#   - a target that ALREADY quotes the name (15 of the 20 holders are not readers) STARTING to open it;
 #   - a NEW target that walks `docs/`, or builds the path without a quoted literal (an f-string);
 #   (⟳ backlog #980 r3 R3-CX-H1: a module a target IMPORTS quoting it is no longer unseen — a target holds when any
 #   module of its import closure does, or that closure cannot be resolved (`_reaching`). Pin 19 -> 60; the 41 added
@@ -657,6 +657,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # What is lost: PR-time selection of that reader for a backlog-only PR, until someone re-measures. The real fix
 # is a committed re-measure (the file-open audit run on the nightly schedule, failing when the readers it
 # measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
+# ⟳ backlog #471 S2a (2026-12-17): gen-status-ask-page.py joins the pin as a HOLDER, not a reader — it quotes the
+# path, and an "open" audit hook on its self-test saw 0 opens of any backlog.md (control: check-features, 35).
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
@@ -681,7 +683,8 @@ DATA_PATHS = {
                    "scripts/check-transcript-references.py", "scripts/check-unlinked-keys.py",
                    "scripts/ci-capacity.py", "scripts/codex-review.py", "scripts/compaction-state.py",
                    "scripts/explainer-serve.py", "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py",
-                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py", "scripts/goal-tree.py",
+                   "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
+                   "scripts/gen-status-ask-page.py", "scripts/goal-tree.py",
                    "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
                    "scripts/page_markup.py", "scripts/prune-merged-worktrees.py", "scripts/record-review-verdict.py",
                    "scripts/regen-pages.py", "scripts/session-state.py"}),
@@ -753,13 +756,12 @@ DATA_PATHS = {
                    "scripts/codex-frontier-model.py", "scripts/codex-review.py", "scripts/compaction-state.py",
                    "scripts/explainer-serve.py", "scripts/fixture_git.py", "scripts/gates-for-pr.py",
                    "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
-                   "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
-                   "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py", "scripts/observer_log.py",
-                   "scripts/page_chrome.py", "scripts/page_markup.py", "scripts/peer-sites.py",
-                   "scripts/prune-merged-worktrees.py", "scripts/push-command.py", "scripts/recall-llm.py",
-                   "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
-                   "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py",
-                   "scripts/sweep-red-alert.py", "scripts/transcript_browser.py"}),
+                   "scripts/gen-status-ask-page.py", "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
+                   "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py",
+                   "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
+                   "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
+                   "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py",
+                   "scripts/transcript_browser.py"}),
     ),
 }
 # backlog #980: the file name a DIRECTORY key of `DATA_PATHS` declares — a dated page or its `.fragment.html`.
@@ -7523,6 +7525,8 @@ def _self_test_body() -> int:
                                       "scripts/gen-backlog-page.py",
                                       "scripts/gen-features-page.py",
                                       "scripts/gen-goals-page.py",
+                                      # backlog #471 S2a: the status ask's walkthrough page, with its manifest.
+                                      "scripts/gen-status-ask-page.py",
                                       "scripts/gen-work-lines.py",
                                       "scripts/goal-tree.py",
                                       # ⟳ 2026-11-15, marketplace-inventory Task 2: a library.

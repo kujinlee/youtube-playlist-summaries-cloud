@@ -3181,5 +3181,33 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-15, status-s2 r1 fold: 62 -> 66. four new — verify never comparing the pending set to the rows the
     # migration gives a reason, each direction of that comparison dropped, and a second rule (unmapped only) in place
     # of `reasons` (Codex High); each killed by case 3.32.
-    "scripts/backlog_status.py": 66,
+    # ⟳ 2026-12-17, S2a: 66 -> 67. the ask's quoted Status cell drawn bare instead of as inline code (a row's own
+    # bare `#22` then reads as a reference the ask makes); killed by the case that runs check-reference-namespace on it.
+    # ⟳ 2026-12-17, S2a r2 fold: 76 -> 92. sixteen new — the later answer line winning per field (R2-CX-H1), every
+    # line not read reported rather than dropped (malformed, indented, fenced, and apply's NOT READ lines), the Item's
+    # own Other, the re-apply of a changed answer never over a later edit, and the closed-early report plus the
+    # follow-up ask's name and its never-ask-twice guard (R2-CX-M2).
+    # ⟳ 2026-12-17, S2a Phase 6 fold: 92 -> 98. 16 bound to deleted code (applied_state, reanswer_line, the re-apply
+    # branch) out; 22 on row_states' branches, the ready rule, apply writing only ready rows, rederive and closed_early in.
+    # ⟳ 2026-12-17, S2a plain-B retreat (Codex r4 HIGH): 98 -> 97. 4 bound to deleted code (rederive, the decided
+    # report's unwritten latest answer) out; 3 in — `--apply --base` refused, the decided report saying only what the
+    # row reads, the gate's red sentence carrying the written recovery.
+    # ⟳ 2026-12-17, S2a r5 fold (C5-1 BLOCKER, C5-3): 97 -> 100. 3 in — `recover` restoring the whole file and record,
+    # `recover` putting back the base's asks, the decided-set sentence losing its deleted-row instruction.
+    # ⟳ 2026-12-17, S2a r6 fold (R6-1, R6-2 BLOCKERs): 100 -> 102. 2 in — the written recovery losing its clause that a
+    # hand edit on a named row must be copied and made again, the gate naming the old deciding ask over a later one.
+    # ⟳ 2026-12-18, backlog #994 per-row hold-back at --apply: 102 -> 109. 7 in — apply writing a held row, --apply
+    # exiting 0 after a hold, the hold's scope (gone/decided rows), the three unread recorders, the later-line clear.
+    "scripts/backlog_status.py": 109,
+    # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
+    # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
+    # the reason sentence refusal, the group order, the walks declaration).
+    # ⟳ 2026-12-17, S2a r2 fold: 19 -> 26. seven new — the changed-from note, the Item Other on its own card, the
+    # applied card reading the row's CURRENT line (R2-CX-M3), the closed-early banner, the lines-not-read box, and a
+    # row a follow-up ask decided or still lists.
+    # ⟳ 2026-12-17, S2a Phase 6 fold: 26 -> 21. 12 bound to deleted code (the applied states, changed_note, gather's
+    # raises) out; 7 on the closed-state card, the decided card reading the row, the answered count and the closed group.
+    # ⟳ 2026-12-17, S2a plain-B retreat: 21 -> 20. 2 bound to deleted code (the decided card's unwritten latest answer,
+    # the off-record wording) out; 1 in — a decided card drawn as the full card instead of "decided; reads X" alone.
+    "scripts/gen-status-ask-page.py": 20,
 }
