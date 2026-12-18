@@ -6,3 +6,6 @@ Why the change: asks can only be added to, never edited, so a whole-ask refusal 
 **Decide:** whether PR #769 may merge with apply holding back only the bad rows
 - Merge it: hold back only the bad rows, write the rest, exit with an error [recommended]
 - Do not merge: send it back so apply refuses the whole ask again, which also means redesigning the ask page so a mistake can be cleared
+
+## Answer
+The owner chose "Merge it: hold back only the bad rows, write the rest, exit with an error" (the recommended option), in the goal-tree page Ask tray, 2026-12-18 06:34 PST.
