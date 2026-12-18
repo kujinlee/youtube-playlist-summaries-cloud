@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 914 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-18T05:13:38Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "f9215af775d1a9a4d9c0324034701794f737d204",
+  "intrusions": [
+    "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/dod/r4.CMP/run.log: OVERWRITTEN during the run (writer unattributed)"
+  ],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/dod/prompt-r4.txt",
+  "reason": "914 chars",
+  "refused": false,
+  "review": "docker-on-demand-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-18T05:12:59Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/docker-on-demand"
+}
