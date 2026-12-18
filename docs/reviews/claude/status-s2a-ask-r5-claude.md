@@ -1,3 +1,5 @@
+Reviewed head: 4d74d373d7c95eb60a27e5cc775a871391678e79
+
 # Round 5 — `status-s2a-ask` (backlog #471 slice S2a) — Claude half
 
 Subject: the plain-B retreat (`cbacec197`, `2c83c1d2f`, `876ba716a`, `609f92341`, `d7e49b00f`, `6e9942194`,
@@ -113,6 +115,8 @@ VERDICT: NOT CONVERGED. One finding meets the BLOCKER bar (data loss through the
     repository's record and raises "not a registered ask" for `docs/asks/a.md`, giving `CANNOT RUN`, not the
     REFUSED line. So the kill depends on the real repository NOT registering `docs/asks/a.md`. That is an ambient
     precondition, but the case would still go red if it changed (the output would differ). No finding.
-  - `check-plan-code.py --mutate . --only scripts/gen-status-ask-page.py`: MUTATION_RESULT_PLACEHOLDER
+  - `check-plan-code.py --mutate . --only scripts/gen-status-ask-page.py`: NOT RUN by the reviewer (a placeholder was left; the coordinator re-ran the slice on the fold — see the r5 coordinator doc)
 - **`--apply --base` refusal:** it is checked before `--ask` is read, so `--apply --base X` with no `--ask` is also
   refused (rc 2). That is correct.
+
+VERDICT: NOT CONVERGED
