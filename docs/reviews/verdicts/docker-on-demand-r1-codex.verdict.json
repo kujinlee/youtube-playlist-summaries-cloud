@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3037 chars"
+  ],
+  "dirty": {
+    ".claude/hooks/_selftest-77648.marker": "100644 d64f137bcf1bdabfec59c5990f36f75103686f36",
+    ".claude/hooks/_selftest-77648.sh": "100755 9aa1799066a12b9db53f99a48488c4bff2b921c1"
+  },
+  "ended_at": "2026-12-18T03:31:27Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6fa350abde9dd9a49f5f0557aef6b2a5fc3567a9",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/dod/prompt-r1.txt",
+  "reason": "3037 chars",
+  "refused": false,
+  "review": "docker-on-demand-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-18T03:26:29Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/docker-on-demand"
+}
