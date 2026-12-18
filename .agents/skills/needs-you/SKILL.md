@@ -65,7 +65,9 @@ answer before the apply that wrote it has merged, follow the gate's red sentence
 `RECOVERY_TEXT`, performed by its `recover`): for each row the gate names, and only those rows, put back that row's
 line in `docs/backlog.md` and its `pending` entry in `scripts/backlog-status-migration.json` from the PR's merge base
 (`git merge-base HEAD origin/master`), delete its `decided` entry, leave `asks` and every other entry untouched, and run
-`--apply --ask <its ask>` again. Never restore either whole file: that loses every other decision and edit in the PR.
+`--apply --ask <its ask>` again. The restore replaces the row's WHOLE line: before it, copy any change to that line
+other than its answer (`git diff $(git merge-base HEAD origin/master) -- docs/backlog.md` shows it) and make each
+copied change again after the `--apply`. Never restore either whole file: that loses every other decision and edit in the PR.
 If `## Answer` went in with rows still not decided, do not edit it — `--apply` reports `CLOSED EARLY`, and
 `scripts/backlog_status.py --ask --followup <ask>` writes a new ask over the rows left.
 

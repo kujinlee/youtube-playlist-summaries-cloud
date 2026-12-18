@@ -3194,7 +3194,9 @@ EXPECTED_MUTATIONS = {
     # row reads, the gate's red sentence carrying the written recovery.
     # ⟳ 2026-12-17, S2a r5 fold (C5-1 BLOCKER, C5-3): 97 -> 100. 3 in — `recover` restoring the whole file and record,
     # `recover` putting back the base's asks, the decided-set sentence losing its deleted-row instruction.
-    "scripts/backlog_status.py": 100,
+    # ⟳ 2026-12-17, S2a r6 fold (R6-1, R6-2 BLOCKERs): 100 -> 102. 2 in — the written recovery losing its clause that a
+    # hand edit on a named row must be copied and made again, the gate naming the old deciding ask over a later one.
+    "scripts/backlog_status.py": 102,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).

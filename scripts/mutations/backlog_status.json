@@ -1060,8 +1060,8 @@
   "file": "scripts/backlog_status.py",
   "edits": [
    [
-    "                       f\"{RECOVERY_TEXT} (python3 scripts/backlog_status.py --apply --ask \"",
-    "                       f\"(python3 scripts/backlog_status.py --apply --ask \""
+    "                       f\"{later} — {RECOVERY_TEXT} (python3 scripts/backlog_status.py --apply --ask \"",
+    "                       f\"{later} — (python3 scripts/backlog_status.py --apply --ask \""
    ]
   ],
   "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
@@ -1098,5 +1098,27 @@
    ]
   ],
   "expect": "a row decided in this PR and then deleted: the gate says to drop its decided entry, which greens it"
+ },
+ {
+  "name": "S2a r6 (R6-1): the written recovery does not say a hand edit on the named row is lost",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    \"other entry untouched — the restore replaces the row's WHOLE line, so before it copy any change to that line \"\n    f\"other than its answer (`git diff {_MERGE_BASE} -- docs/backlog.md` shows it), and make each copied change again \"\n    \"after the `--apply`; then run",
+    "    \"other entry untouched; then run"
+   ]
+  ],
+  "expect": "a hand edit on a row the gate names is the only red: the sentence says to copy it and make it again"
+ },
+ {
+  "name": "S2a r6 (R6-2): the gate names the old deciding ask over a later registered ask that lists the row",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "                       f\"{newest or path or '<its ask>'})\")",
+    "                       f\"{path or newest or '<its ask>'})\")"
+   ]
+  ],
+  "expect": "a row a later registered ask lists: the gate names that ask, and following it greens with its answer"
  }
 ]
