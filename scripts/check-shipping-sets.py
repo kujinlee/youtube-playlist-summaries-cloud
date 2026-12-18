@@ -3648,7 +3648,7 @@ def _self_test_body() -> int:
         # `archived_moves`/`archived_at`, which the archiver imports — never the reverse), -> `check-handoff-path.py`
         # and -> `compaction-state.py` (its self-test asserts the work-state list against their paths), and
         # `check-stalled-work.py` -> `gen-work-lines.py` (`archived_moves`). Lost: 0.
-        pinned = (453, "0000000000000000")
+        pinned = (453, "49703a604a6c56fc")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
