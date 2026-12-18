@@ -1774,6 +1774,15 @@ EXPECTED_MUTATIONS = {
     # declaration parser (counting a MENTION as a declaration, which would let a page
     # "cover" a token by talking about it).
     "scripts/check-theme-token-coverage.py": 4,
+    # 2026-12-17 (owner: Docker only when needed): the with-db wrapper — marker, live-user count, dead pid, Docker refusal, rc, start.
+    # ⟳ 2026-12-17 r1 fold: +11 — marker instance, reused pid, stack-keyed state, start failure, running-container
+    # status, pre-start marker, command-ran, signal rc mapping, TERM exit, TERM forward, Ctrl-C wait: 17.
+    # ⟳ 2026-12-17 r2 fold: +9 (the pre-start marker became start-time signal deferral, 1:1) — the pid fallback,
+    # inspection error at release / before start, missing-container = down, fixed-TZ start time, TOML parse,
+    # group forward, own session, signal held before Popen: 26.
+    # ⟳ 2026-12-17 r3 fold: +4 — inspection by container type, EPERM from killpg, an inherited SIG_IGN kept,
+    # signals ignored only once release holds the lock: 30.
+    "scripts/with-db.py": 34,
     # ⟳ 2026-09-01, backlog #69 follow-on (task #203): the external count observer joins the
     # manifest. Its eight entries cover the printed-total parser (first-match vs last-match — the
     # defect it found in ITSELF), the `passed` requirement, the `N of M` arm, BOTH directions of
