@@ -124,6 +124,7 @@
       "scripts/mutations/gen-backlog-page.json",
       "scripts/mutations/gen-features-page.json",
       "scripts/mutations/gen-goals-page.json",
+      "scripts/mutations/gen-status-ask-page.json",
       "scripts/mutations/gen-work-lines.json",
       "scripts/mutations/goal-tree.json",
       "scripts/mutations/mkt_isolate.json",
@@ -146,7 +147,7 @@
       "scripts/mutations/transcript_browser.json",
       "scripts/mutations/with-db.json"
      ],
-     "expected_count": 120
+     "expected_count": 121
     },
     "mutation-sweep-job": {
      "files": [
@@ -195,6 +196,7 @@
     "scripts/check-features.py",
     "scripts/check-goal-status.py",
     "scripts/check-page-links.py",
+    "scripts/check-reference-namespace.py",
     "scripts/check-regen-features-hook.py",
     "scripts/explainer-pages.json",
     "scripts/explainer-serve.py",
@@ -202,6 +204,7 @@
     "scripts/gen-backlog-page.py",
     "scripts/gen-features-page.py",
     "scripts/gen-goals-page.py",
+    "scripts/gen-status-ask-page.py",
     "scripts/gen-work-lines.py",
     "scripts/goal-tree.py",
     "scripts/page_chrome.py",
@@ -279,6 +282,12 @@
      ],
      "expected_count": 1
     },
+    "check-reference-namespace": {
+     "files": [
+      "scripts/check-reference-namespace.py"
+     ],
+     "expected_count": 1
+    },
     "contract-corpus-search": {
      "files": [
       "skills/shared/corpus-search.md"
@@ -324,6 +333,12 @@
     "gen-goals-page": {
      "files": [
       "scripts/gen-goals-page.py"
+     ],
+     "expected_count": 1
+    },
+    "gen-status-ask-page": {
+     "files": [
+      "scripts/gen-status-ask-page.py"
      ],
      "expected_count": 1
     },

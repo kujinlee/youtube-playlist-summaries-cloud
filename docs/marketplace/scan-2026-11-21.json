@@ -3772,6 +3772,472 @@
       ],
       "status": "scanned"
     },
+    "check-reference-namespace": {
+      "findings": [
+        {
+          "detector": 2,
+          "file": "scripts/check-reference-namespace.py",
+          "id": "check-reference-namespace:2:1",
+          "kind": "install-root-unjudged",
+          "line": 306,
+          "target": null,
+          "text": "spec = _ilu.spec_from_file_location(\"_gen_backlog_page\", Path(__file__).with_name(\"gen-backlog-page.py\"))"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/check-reference-namespace.py",
+          "id": "check-reference-namespace:2:2",
+          "kind": "install-root",
+          "line": 468,
+          "target": ".",
+          "text": "def main(argv: list[str], root: Path = ROOT) -> int:"
+        },
+        {
+          "detector": 6,
+          "file": "scripts/check-reference-namespace.py",
+          "id": "check-reference-namespace:6:1",
+          "kind": "executable",
+          "line": 429,
+          "term": "git",
+          "text": "r = subprocess.run([\"git\", \"--literal-pathspecs\", \"-C\", str(root), *args],"
+        }
+      ],
+      "mentions": [
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 6,
+          "term": "docs/backlog.md",
+          "text": "Two sequences share one visual space here: GitHub pull-request numbers and `docs/backlog.md` row"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 12,
+          "term": "docs/process-checklists.md",
+          "text": "The rule itself is older \u2014 `docs/process-checklists.md` -> *Qualify every number in prose*, added"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 49,
+          "term": "docs/backlog.md",
+          "text": "* \u27f3 `docs/backlog.md` and `docs/roadmap-to-launch.md` are now IN SCOPE (2026-10-20). The"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 49,
+          "term": "docs/roadmap-to-launch.md",
+          "text": "* \u27f3 `docs/backlog.md` and `docs/roadmap-to-launch.md` are now IN SCOPE (2026-10-20). The"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 60,
+          "term": "docs/reviews/",
+          "text": "* `docs/reviews/**` -- frozen testimony, never edited."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 63,
+          "term": "docs/dashboard-entries.md",
+          "text": "* `docs/dashboard-entries.md` -- dated records of what was true on a day."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 64,
+          "term": "docs/adr/",
+          "text": "* `scripts/**`, `docs/memory/**`, `docs/superpowers/**`, `docs/explainers/**`, `docs/adr/**`,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 64,
+          "term": "docs/explainers/",
+          "text": "* `scripts/**`, `docs/memory/**`, `docs/superpowers/**`, `docs/explainers/**`, `docs/adr/**`,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 64,
+          "term": "docs/memory/",
+          "text": "* `scripts/**`, `docs/memory/**`, `docs/superpowers/**`, `docs/explainers/**`, `docs/adr/**`,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 64,
+          "term": "docs/superpowers/",
+          "text": "* `scripts/**`, `docs/memory/**`, `docs/superpowers/**`, `docs/explainers/**`, `docs/adr/**`,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 65,
+          "term": "docs/roadmap-to-launch.md",
+          "text": "`docs/roadmap-to-launch.md` -- measured above, or read by someone already in context."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 99,
+          "term": "docs/backlog.md",
+          "text": "status-s2 r1: the status-word exemption applies to `docs/backlog.md` ALONE (Codex Medium: a status-shaped"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 100,
+          "term": "docs/dev-process.md",
+          "text": "edit of a table in `docs/dev-process.md` was exempt), to a line of the page parser's own row shape. Bound:"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 132,
+          "term": "docs/CLAUDE.md",
+          "text": "\"docs/CLAUDE.md\", \"docs/dev-process.md\", \"docs/process-checklists.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 132,
+          "term": "docs/dev-process.md",
+          "text": "\"docs/CLAUDE.md\", \"docs/dev-process.md\", \"docs/process-checklists.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 132,
+          "term": "docs/process-checklists.md",
+          "text": "\"docs/CLAUDE.md\", \"docs/dev-process.md\", \"docs/process-checklists.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 133,
+          "term": "docs/plugins.md",
+          "text": "\"docs/plugins.md\", \"docs/portable-practices.md\", \"docs/process-rationale.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 133,
+          "term": "docs/portable-practices.md",
+          "text": "\"docs/plugins.md\", \"docs/portable-practices.md\", \"docs/process-rationale.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 133,
+          "term": "docs/process-rationale.md",
+          "text": "\"docs/plugins.md\", \"docs/portable-practices.md\", \"docs/process-rationale.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 136,
+          "term": "docs/backlog.md",
+          "text": "# This list used to exempt `docs/backlog.md` because it \"owns the namespace; its own rows cite"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 144,
+          "term": "docs/backlog.md",
+          "text": "\"docs/backlog.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 145,
+          "term": "docs/roadmap-to-launch.md",
+          "text": "\"docs/roadmap-to-launch.md\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 147,
+          "term": "docs/asks/",
+          "text": "\"docs/asks/\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 160,
+          "term": "docs/page/",
+          "text": "and a fragment after a path (`docs/page/#12`, `https://example.com/#12/#13`) is none, however long. Any"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "guard-name",
+          "line": 207,
+          "term": "check-unlinked-keys",
+          "text": "# QUALIFIER is asked. Named so a second reader of the rule (`check-unlinked-keys.py`, backlog #476) imports them"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 224,
+          "term": "docs/explainers/",
+          "text": "# `docs/explainers/**` is out of scope for the same reason. \u27f3 S6 r1 (Codex C4 / Claude F4): EXACT PATHS, never"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 358,
+          "term": "docs/backlog.md",
+          "text": "# migration rewrote `docs/backlog.md` and nothing else, so a status-shaped edit of a table elsewhere is prose."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 359,
+          "term": "docs/backlog.md",
+          "text": "STATUS_PATH = \"docs/backlog.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 485,
+          "term": "docs/backlog.md",
+          "text": "print(\"\\nTwo sequences share this space: PR numbers and `docs/backlog.md` row ids, and the\\n\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 487,
+          "term": "docs/process-checklists.md",
+          "text": "\"to whichever the reader guesses. Qualify it. See docs/process-checklists.md ->\\n\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "guard-name",
+          "line": 513,
+          "term": "check-selftest-counts",
+          "text": "# could not drift, which is worse than drifting: `check-selftest-counts` compares the"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 523,
+          "term": "docs/dev-process.md",
+          "text": "SPINE = \"docs/dev-process.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 552,
+          "term": "docs/page",
+          "text": "case(\"a URL fragment is not a reference\", _v(SPINE, \"see docs/page#3 below\"), [])"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 561,
+          "term": "docs/page/",
+          "text": "_keys(\"docs/page/#12 and github.com/o/r/issues/#3 and v1#2/#4 and ##4/#5\")),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 596,
+          "term": "docs/backlog.md",
+          "text": "# \u27f3 2026-10-20: THIS CASE IS INVERTED, NOT DELETED. It used to assert that `docs/backlog.md`"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 602,
+          "term": "docs/backlog.md",
+          "text": "case(\"\u2b50 a bare #N in docs/backlog.md is IN scope \u2014 PR numbers occupy the same integers\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 603,
+          "term": "docs/backlog.md",
+          "text": "len(_v(\"docs/backlog.md\", \"| 291 | see #290 |\")), 1)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 605,
+          "term": "docs/roadmap-to-launch.md",
+          "text": "len(_v(\"docs/roadmap-to-launch.md\", \"- [ ] blocked on #290\")), 1)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 608,
+          "term": "docs/asks/",
+          "text": "case(\"6.1 a bare #N added in an ask file under docs/asks/ is refused\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 609,
+          "term": "docs/asks/2026-11-25-a.md",
+          "text": "len(_v(\"docs/asks/2026-11-25-a.md\", \"+see #623\")), 1)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 611,
+          "term": "docs/asks/2026-11-25-a.md",
+          "text": "_v(\"docs/asks/2026-11-25-a.md\", \"+see backlog #623\"), [])"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 617,
+          "term": "docs/backlog.md",
+          "text": "_v(\"docs/backlog.md\", \"| 47 | ... deliverable #2 (the reusable harness) |\"), [])"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 619,
+          "term": "docs/reviews/claude/x-r1-claude.md",
+          "text": "_v(\"docs/reviews/claude/x-r1-claude.md\", \"see #291\"), [])"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 625,
+          "term": "docs/other.md",
+          "text": "_v(SPINE, \"see #291\", scope=(\"docs/other.md\",)), [])"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "guard-name",
+          "line": 656,
+          "term": "check-fixture-variation",
+          "text": "# \u26d4\u26d4 A SECOND ROOT, AND `check-fixture-variation` IS WHY \u2014 it refused this file until"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 683,
+          "term": "docs/backlog.md",
+          "text": "BL = \"docs/backlog.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 736,
+          "term": "docs/backlog.md",
+          "text": "# status-s2 r1 (Codex Medium, Claude L2): the exemption is for backlog ROWS of `docs/backlog.md` only."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 739,
+          "term": "docs/dev-process.md",
+          "text": "len(violations(\"docs/dev-process.md\", [T_NEW], exemption_budget([T_OLD], [T_NEW]))), 1)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 740,
+          "term": "docs/backlog.md",
+          "text": "case(\"status-s2 r1: ...and the same edit of a `docs/backlog.md` row is exempt\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 789,
+          "term": "docs/backlog.old.md",
+          "text": "x1 = _world(\"x1\", {\"docs/backlog.old.md\": f\"-- a/{BL}\\n{OLD}\\n\", BL: \"| 7 | unrelated |\\n\"},"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 790,
+          "term": "docs/backlog.old.md",
+          "text": "{\"docs/backlog.old.md\": None, BL: f\"| 7 | unrelated |\\n{NEW}\\n\"})"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 795,
+          "term": "docs/backlog.old.md",
+          "text": "x4 = _world(\"x4\", {\"docs/backlog.old.md\": f\"{FILLER}{OLD}\\n\"},"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 796,
+          "term": "docs/backlog.old.md",
+          "text": "{\"docs/backlog.old.md\": None, BL: f\"{FILLER}{NEW}\\n\"})"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-reference-namespace.py",
+          "kind": "doc-path",
+          "line": 806,
+          "term": "docs/other.md",
+          "text": "scan(*hdr, scope=(\"docs/other.md\",)), [])"
+        }
+      ],
+      "status": "scanned"
+    },
     "check-surface-recall": {
       "findings": [
         {
@@ -6569,6 +7035,283 @@
           "line": 1336,
           "term": "docs/anchors.md",
           "text": "print(\"CANNOT RUN \u2014 docs/anchors.md or scripts/gen-backlog-page.py is missing. \""
+        }
+      ],
+      "status": "scanned"
+    },
+    "gen-status-ask-page": {
+      "findings": [
+        {
+          "detector": 2,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:2:1",
+          "kind": "install-root-unjudged",
+          "line": 49,
+          "target": null,
+          "text": "sys.path.insert(0, str(SCRIPTS))"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:2:2",
+          "kind": "install-root",
+          "line": 345,
+          "target": ".",
+          "text": "def build(ask: str, root: pathlib.Path = ROOT) -> tuple[pathlib.Path, int]:"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:2:3",
+          "kind": "install-root",
+          "line": 902,
+          "target": ".agents/skills/explain-topic/seed-page.html",
+          "text": "compose(t / \"frag.html\", t / page_rel, t, source=str(ROOT / \".agents/skills/explain-topic/seed-page.html\"))"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:4:1",
+          "kind": "doc-path",
+          "line": 350,
+          "term": "docs/backlog.md",
+          "text": "entries, rows, answers = gather((root / \"docs/backlog.md\").read_text(encoding=\"utf-8\"), record, ask_rel,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:4:2",
+          "kind": "doc-path",
+          "line": 896,
+          "term": "docs/explainers",
+          "text": "(t / \"docs/explainers\").mkdir(parents=True)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:4:3",
+          "kind": "doc-path",
+          "line": 897,
+          "term": "docs/asks",
+          "text": "(t / \"docs/asks\").mkdir(parents=True)"
+        }
+      ],
+      "mentions": [
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 14,
+          "term": "docs/backlog.md",
+          "text": "`backlog_status.py --apply --ask` stays the only writer of `docs/backlog.md`."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 17,
+          "term": "docs/backlog.md",
+          "text": "(`scripts/backlog-status-migration.json`) and the working `docs/backlog.md`, all through `backlog_status`: the rows"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 23,
+          "term": "docs/explainers/",
+          "text": "OUTPUT. The fragment `docs/explainers/<ask date>-walkthrough-<ask slug>.fragment.html`, composed into the page beside"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 30,
+          "term": "docs/asks/",
+          "text": "python3 scripts/gen-status-ask-page.py --ask docs/asks/<date>-backlog-status-facet.md"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 83,
+          "term": "docs/asks/",
+          "text": "\"\"\"PURE. (fragment, page) paths under docs/explainers/ for an ask `docs/asks/<YYYY-MM-DD>-<slug>.md`.\"\"\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 83,
+          "term": "docs/explainers/",
+          "text": "\"\"\"PURE. (fragment, page) paths under docs/explainers/ for an ask `docs/asks/<YYYY-MM-DD>-<slug>.md`.\"\"\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 84,
+          "term": "docs/asks/",
+          "text": "m = re.fullmatch(r\"docs/asks/(\\d{4}-\\d{2}-\\d{2})-([a-z0-9-]+)\\.md\", ask_rel)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 86,
+          "term": "docs/asks/",
+          "text": "raise ValueError(f\"`{ask_rel}` is not docs/asks/<YYYY-MM-DD>-<slug>.md\")"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 87,
+          "term": "docs/explainers/",
+          "text": "stem = f\"docs/explainers/{m.group(1)}-walkthrough-{m.group(2)}\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 143,
+          "term": "docs/backlog.md",
+          "text": "\"gone\": \"The row is no longer in <code>docs/backlog.md</code>, so no answer here is written.\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 296,
+          "term": "docs/backlog.md",
+          "text": "\"<code>docs/backlog.md</code>. To correct an answer before the apply that wrote it has merged, \""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 376,
+          "term": "docs/asks/2026-01-02-backlog-status-facet.md",
+          "text": "P_ASK1 = \"docs/asks/2026-01-02-backlog-status-facet.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 377,
+          "term": "docs/asks/2026-01-03-backlog-status-facet-followup.md",
+          "text": "P_ASK2 = \"docs/asks/2026-01-03-backlog-status-facet-followup.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 688,
+          "term": "docs/asks/2026-01-02-backlog-status-facet.md",
+          "text": "ASK = \"docs/asks/2026-01-02-backlog-status-facet.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 717,
+          "term": "docs/asks/2026-02-03-other.md",
+          "text": "lambda: (lambda f: ('<meta name=\"walks\" content=\"docs/asks/2026-02-03-other.md\">' in f,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 719,
+          "term": "docs/asks/2026-02-03-other.md",
+          "text": "fragment(\"docs/asks/2026-02-03-other.md\", [], {}, BS.Answers({}, {}))),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 767,
+          "term": "docs/asks/2026-01-09-other.md",
+          "text": "stolen = {**rec2, \"decided\": {**rec2[\"decided\"], \"2\": \"docs/asks/2026-01-09-other.md\"}}"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 799,
+          "term": "docs/backlog.md",
+          "text": "\"The row is no longer in <code>docs/backlog.md</code>\" in card_of(frag, 4),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 807,
+          "term": "docs/asks/2026-01-03-other.md",
+          "text": "lambda: str(_try(lambda: run(ask=\"docs/asks/2026-01-03-other.md\"))),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 808,
+          "term": "docs/asks/2026-01-03-other.md",
+          "text": "\"`docs/asks/2026-01-03-other.md` is not a registered ask in the migration record\")"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 812,
+          "term": "docs/asks/2026-01-01-old.md",
+          "text": "rec = {**record, \"asks\": {\"docs/asks/2026-01-01-old.md\": older, ASK: dict(pins)}}"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 813,
+          "term": "docs/asks/2026-01-01-old.md",
+          "text": "entries, _r, _a = gather(backlog, rec, \"docs/asks/2026-01-01-old.md\", \"# q\\n\", no_owner)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 854,
+          "term": "docs/asks/2026-01-02-backlog-status-facet.md",
+          "text": "\"--ask --followup docs/asks/2026-01-02-backlog-status-facet.md\" in alarm[0],"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 869,
+          "term": "docs/asks/2026-01-05-backlog-status-facet-followup.md",
+          "text": "B = \"docs/asks/2026-01-05-backlog-status-facet-followup.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 888,
+          "term": "docs/asks/2026-12-17-backlog-status-facet.md",
+          "text": "lambda: page_paths(\"docs/asks/2026-12-17-backlog-status-facet.md\"),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 889,
+          "term": "docs/explainers/2026-12-17-walkthrough-backlog-status-facet.fragment.html",
+          "text": "(\"docs/explainers/2026-12-17-walkthrough-backlog-status-facet.fragment.html\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 890,
+          "term": "docs/explainers/2026-12-17-walkthrough-backlog-status-facet.html",
+          "text": "\"docs/explainers/2026-12-17-walkthrough-backlog-status-facet.html\"))"
         }
       ],
       "status": "scanned"

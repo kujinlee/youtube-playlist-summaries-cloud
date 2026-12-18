@@ -311,6 +311,25 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-12-17, backlog #471 S2a: the status-ask walkthrough generator, pinned in the commit that creates it. DERIVED by
+    # `analyse()`: 16 keys, compose's four exempt (a pass-through to brief-compose).
+    "gen-status-ask-page.py": (
+        "compose.frag_path",
+        "compose.page_path",
+        "compose.root",
+        "compose.source",
+        "fragment.answers",
+        "fragment.ask_rel",
+        "fragment.entries",
+        "fragment.rows",
+        "gather.ask_rel",
+        "gather.ask_text",
+        "gather.backlog_text",
+        "gather.needs_owner",
+        "gather.record",
+        "page_paths.ask_rel",
+        "reason_text.entry",
+        "reason_text.reason"),
     # 2026-12-17 (owner: Docker only when needed): with-db.py, pinned in the commit that creates it. DERIVED by
     # running `analyse()` on the delivered source: 5 keys, each EXEMPT below with its helper's reason.
     # ⟳ 2026-12-17 r1 fold: +1, `state_dir.repo` (the shared-stack case calls it for three checkouts): 6.
@@ -1582,6 +1601,11 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-12-17, backlog #471 S2a: the status-ask walkthrough generator.
+    "gen-status-ask-page.py:compose.frag_path": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",
+    "gen-status-ask-page.py:compose.page_path": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",
+    "gen-status-ask-page.py:compose.root": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",
+    "gen-status-ask-page.py:compose.source": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",
     # 2026-12-17: with-db.py (Docker only when needed).
     "with-db.py:run.argv": "run() has ONE call site in the suite, the `go` helper; its callers vary argv (a command that writes a sentinel file, `sh -c 'exit 3'`, `true`, `touch <file>`, a command that kills itself with SIGTERM)",
     "with-db.py:run.log": "run() has ONE call site in the suite, the `go` helper, which collects messages into a fresh list per call; the cases read what each run logged",

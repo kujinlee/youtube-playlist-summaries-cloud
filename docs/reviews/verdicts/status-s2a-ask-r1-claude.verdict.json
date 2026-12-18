@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/status-s2a-ask-r1-claude.md": "100644 b7248d9b7cf0082dcb74ecb85f25f47854188466",
+    "docs/reviews/codex/status-s2a-ask-r1-codex.md": "100644 5e9f6640e68c43841b489bd973101ee83dac022d",
+    "docs/reviews/verdicts/status-s2a-ask-r1-codex.verdict.json": "100644 ced742cb1d597b0dc808e117ae501bd475f4c4f3"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b0e0d9f2fb0970c32aa18336ed087fd1fb3a0cd6",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9019 chars, names b0e0d9f2fb09",
+  "refused": false,
+  "review": "status-s2a-ask-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/status-s2a-ask",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
