@@ -2762,15 +2762,24 @@ def footer_in_flow_and_last(doc: str) -> str:
     Otherwise the reason. Parses the markup (never searches for the footer's own tokens)."""
     import html.parser
 
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
     class P(html.parser.HTMLParser):
         def __init__(self) -> None:
             super().__init__(convert_charrefs=True)
             self.found, self.depth, self.after, self.script, self.bad = 0, 0, False, 0, []
+            self.open: list[str] = []  # r2 (Codex M): the elements still open where the footer starts
 
         def handle_starttag(self, tag, attrs):
             a = dict(attrs)
+            if tag not in VOID and not self.depth:
+                self.open.append(tag)
             if tag == "div" and a.get("id") == "ex-source":
+                self.open.pop()
                 self.found += 1
+                inside = [t for t in self.open if t not in ("html", "body")]
+                if inside:
+                    self.bad.append(f"the footer opens inside <{'> <'.join(inside)}>, not directly in <body>")
                 self.after, self.depth = False, 1
                 decls = dict(d.split(":", 1) for d in (a.get("style") or "").replace(" ", "").lower().split(";")
                              if ":" in d)
@@ -2785,6 +2794,8 @@ def footer_in_flow_and_last(doc: str) -> str:
                 self.bad.append(f"<{tag}> follows the footer")
 
         def handle_endtag(self, tag):
+            if not self.depth and tag in self.open:
+                del self.open[len(self.open) - 1 - self.open[::-1].index(tag):]
             if self.depth and tag == "div":
                 self.depth -= 1
                 self.after = self.depth == 0
@@ -4954,6 +4965,14 @@ def _serve_copy_cases(case) -> None:
                 labels[1].startswith("generated from origin/master"))
     case("⭐ #627 FAILS-IF: every served HTML page's footer names its source — master, unmerged, generated",
          lambda: world(lambda **w: _every_page_footed(**w)) == ([True, True, True, False], True, True))
+
+    def _footer_nested():
+        f = '<div id="ex-source">Source: x</div>'
+        return [footer_in_flow_and_last(f"<html><body>{pre}{f}</body></html>") == ""
+                for pre in ("<p>ok</p>", '<div style="position:fixed;bottom:0">tray', "<textarea>draft",
+                            "<main><p>a</p></main><br>")]
+    case("12-18 r2 (Codex M): the footer property refuses a footer opened INSIDE an unclosed element (a fixed div, "
+         "a textarea) — only <html>/<body> may enclose it", lambda: _footer_nested() == [True, False, False, True])
 
     def _preview(t, main, root, copy, sync, **_):
         sync()
