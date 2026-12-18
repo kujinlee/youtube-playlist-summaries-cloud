@@ -5,7 +5,7 @@
     "edits": [
       [
         "            if m is None:\n                return  # started by hand (or already stopped): not ours to stop",
-        "            if m is None:\n                m = {\"pid\": os.getpid(), \"identity\": None}"
+        "            if m is None:\n                m = {\"identity\": stack_identity(repo)[1]}"
       ]
     ],
     "expect": [
@@ -17,7 +17,7 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "            ours = (m.get(\"identity\") == now) if m.get(\"identity\") else (m.get(\"pid\") == os.getpid())",
+        "            ours = m.get(\"identity\") == now",
         "            ours = True"
       ]
     ],
@@ -108,8 +108,8 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "    if stack_identity(repo) is not None:\n        log(",
-        "    if False:\n        log("
+        "    if state == \"up\":\n        log(\"with-db: `supabase status` failed",
+        "    if False:\n        log(\"with-db: `supabase status` failed"
       ]
     ],
     "expect": [
@@ -117,12 +117,12 @@
     ]
   },
   {
-    "name": "no marker before start, so a stack half-started by an interrupted wrapper is left up",
+    "name": "interrupts are not deferred during start, so one landing before the marker leaves the started stack up",
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "    _write_marker(base, None)\n    log(\"with-db: starting",
-        "    log(\"with-db: starting"
+        "    held = {s: signal.signal(s, lambda sig, _f: deferred.append(sig))\n            for s in",
+        "    held = {s: signal.getsignal(s)\n            for s in"
       ]
     ],
     "expect": [
@@ -147,8 +147,8 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "    p = subprocess.Popen(argv, cwd=os.getcwd())",
-        "    p = subprocess.Popen([\"true\"], cwd=os.getcwd())"
+        "subprocess.Popen(argv, cwd=",
+        "subprocess.Popen([\"true\"], cwd="
       ]
     ],
     "expect": [
@@ -195,12 +195,12 @@
     ]
   },
   {
-    "name": "SIGTERM to the wrapper is not forwarded: the wrapper dies, the stack stays up",
+    "name": "SIGTERM to the wrapper is not forwarded: the wrapper exits, the command keeps running",
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "            signal.SIGTERM: signal.signal(signal.SIGTERM, forward),",
-        "            signal.SIGTERM: signal.signal(signal.SIGTERM, signal.SIG_DFL),"
+        "for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}\n    try:\n        p = subprocess",
+        "for s in (signal.SIGINT, signal.SIGHUP)}\n    try:\n        p = subprocess"
       ]
     ],
     "expect": [
@@ -212,12 +212,133 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "    held = {signal.SIGINT: signal.signal(signal.SIGINT, signal.SIG_IGN),",
-        "    held = {signal.SIGINT: signal.signal(signal.SIGINT, signal.default_int_handler),"
+        "    held = {s: signal.signal(s, forward) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}",
+        "    held = {s: signal.signal(s, forward) for s in (signal.SIGTERM, signal.SIGHUP)}"
       ]
     ],
     "expect": [
       "Ctrl-C -> the command cleans up, its own rc (7) returns, then the stack is released"
+    ]
+  },
+  {
+    "name": "the r1 pid fallback returns: a start whose instance was not read is marked and stopped on a pid match",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        if state == \"up\":\n            _write_marker(base, ident)",
+        "        if True:\n            _write_marker(base, ident or \"\")"
+      ],
+      [
+        "            ours = m.get(\"identity\") == now",
+        "            ours = m.get(\"identity\") in (now, \"\")"
+      ]
+    ],
+    "expect": [
+      "an unverified start is never stopped on a pid match (hand restart while the command runs)"
+    ]
+  },
+  {
+    "name": "an inspection error at release is read as down: the marker is dropped",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "            if state == \"unknown\":\n                log(\"with-db: could not inspect",
+        "            if False:\n                log(\"with-db: could not inspect"
+      ]
+    ],
+    "expect": [
+      "inspection fails at release -> stack left up, marker kept; a later --stop-if-idle stops it"
+    ]
+  },
+  {
+    "name": "an inspection error before start is read as down: the stack is started anyway",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    if state == \"unknown\":\n        log(\"with-db: CANNOT RUN — `supabase status` failed and Docker",
+        "    if False:\n        log(\"with-db: CANNOT RUN — `supabase status` failed and Docker"
+      ]
+    ],
+    "expect": [
+      "status fails and inspection fails -> rc 2, CANNOT RUN, not started, command NOT run"
+    ]
+  },
+  {
+    "name": "a missing db container is not recognised as down, so the wrapper never starts the stack",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    if r.returncode != 0 and re.search(r\"no such (object|container)\", r.stderr, re.I):\n        return \"down\", None",
+        "    if False:\n        return \"down\", None"
+      ]
+    ],
+    "expect": [
+      "docker down -> opened, stack started, command run, stack stopped"
+    ]
+  },
+  {
+    "name": "the pid start time is read in the caller's TZ and locale",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        ",\n                           env={**os.environ, \"TZ\": \"UTC\", \"LC_ALL\": \"C\"})",
+        ")"
+      ]
+    ],
+    "expect": [
+      "a live user registered under another TZ keeps the stack up"
+    ]
+  },
+  {
+    "name": "config.toml is read with a double-quote regex, not as TOML",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "            v = tomllib.load(f).get(\"project_id\")",
+        "            v = (re.search(r'^\\s*project_id\\s*=\\s*\"([^\"]+)\"', f.read().decode(), re.M) or [None, None])[1]"
+      ]
+    ],
+    "expect": [
+      "project_id parses TOML: double- and single-quoted ids, none when absent"
+    ]
+  },
+  {
+    "name": "a forwarded signal reaches only the immediate child, not its descendants",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "            os.killpg(p.pid, sig)",
+        "            p.send_signal(sig)"
+      ]
+    ],
+    "expect": [
+      "SIGTERM -> the command's descendants die too, the stack is released"
+    ]
+  },
+  {
+    "name": "the command shares the wrapper's process group, so the group forward reaches nothing",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        p = subprocess.Popen(argv, cwd=os.getcwd(), start_new_session=True)",
+        "        p = subprocess.Popen(argv, cwd=os.getcwd())"
+      ]
+    ],
+    "expect": [
+      "a SIGTERM during the command's creation is forwarded to it (rc 143)"
+    ]
+  },
+  {
+    "name": "a signal landing before the command exists is dropped",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        for s in pending:\n            forward(s, None)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "a SIGTERM during the command's creation is forwarded to it (rc 143)"
     ]
   }
 ]

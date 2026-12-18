@@ -16,20 +16,28 @@ RULES
   one set of `supabase_*_<project_id>` containers — counts its users in one place.
 - Docker down -> `open -a Docker`, then wait for `docker info` (bound: WITH_DB_DOCKER_WAIT, default 180 s).
   Docker never answering is CANNOT RUN (rc 2), and the command is NOT run.
-- The stack is started only if `supabase status` fails AND its database container is not running. The
-  STARTED marker records the INSTANCE this wrapper started (the db container's id + start time).
+- The stack is started only if `supabase status` fails AND `docker inspect` CONFIRMS its database container is
+  not running (an inspection error is CANNOT RUN: nothing started). The STARTED marker records the VERIFIED
+  INSTANCE this wrapper started (the db container's id + start time); it is written only once that instance
+  has been read, with INT/TERM/HUP deferred from `start` until then.
   ⛔ A stack someone started by hand is never stopped here: on exit the wrapper stops the stack only if the
-  instance running then is the one its marker names. A marker naming any other instance, or written by a
-  wrapper that died before it could read the instance, is dropped without a stop.
-- Users are counted by pid files (holding each process's start time, so a reused pid is not a user) under one
-  lock. On exit the wrapper drops its own pid, prunes the dead, and stops the stack (`supabase stop`, data
+  instance inspection returns NOW is the one its marker names. No verified instance, an inspection error, or
+  any other instance -> no stop. Two failure directions, deliberately unequal: STOPPING a stack the wrapper did
+  not provably start is made impossible; LEAVING one up when unsure is accepted (it costs memory only).
+- Users are counted by pid files (holding each process's start time, read with TZ=UTC LC_ALL=C so every
+  wrapper formats it alike; a reused pid is not a user) under one lock. On exit the wrapper drops its own pid, prunes the dead, and stops the stack (`supabase stop`, data
   kept) only when none is left AND the marker matches.
-- Signals: SIGTERM / SIGHUP are forwarded to the command; Ctrl-C reaches it from the terminal and the wrapper
-  waits for it to finish its own cleanup. Either way the wrapper then releases. The command's own exit code
-  is returned; a command killed by signal N returns 128+N.
+- Signals: the command runs in its own session; Ctrl-C / SIGTERM / SIGHUP reaching the wrapper are forwarded
+  to the command's whole process group, and the wrapper waits for the command to finish its own cleanup, then
+  releases. The command's own exit code is returned; a command killed by signal N returns 128+N.
 
-BOUND: a wrapper killed by SIGKILL (or whose command ignores the forwarded SIGTERM until a SIGKILL comes)
-never reaches its exit step, so the stack stays up until the next wrapper exit or `--stop-if-idle`. A process
+BOUND (each leaves the stack UP, never stops one wrongly): a wrapper killed by SIGKILL (or whose command
+ignores the forwarded SIGTERM until a SIGKILL comes) never reaches its exit step — killed mid-`start`, before
+its marker, the stack is left up for good, until stopped by hand; otherwise until the next wrapper exit or
+`--stop-if-idle`. A start whose instance could not be read, or an exit at which `docker inspect` errors, leaves
+the stack up (the second keeps its marker, so a later exit or `--stop-if-idle` retries). The command has no
+controlling terminal (its own session): a tool that opens /dev/tty to prompt cannot; the wrapped test runs do
+not. A descendant that survives the forwarded signal is not waited for. A process
 that uses the stack WITHOUT this wrapper (`npm run worker`, a hand `STORAGE_BACKEND=supabase npm run dev`) is
 not a counted user: a wrapper exiting meanwhile may stop the stack under it. This wrapper does not quit Docker
 itself; Resource Saver does that once no container runs.
@@ -47,6 +55,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -58,11 +67,11 @@ def _cmd(var: str, default: str) -> list[str]:
 
 def project_id(repo: Path) -> str | None:
     try:
-        text = (repo / "supabase" / "config.toml").read_text()
-    except OSError:
+        with open(repo / "supabase" / "config.toml", "rb") as f:
+            v = tomllib.load(f).get("project_id")
+    except (OSError, tomllib.TOMLDecodeError):
         return None
-    m = re.search(r'^\s*project_id\s*=\s*"([^"]+)"', text, re.M)
-    return m.group(1) if m else None
+    return v if isinstance(v, str) and v else None
 
 
 def stack_key(repo: Path) -> str:
@@ -111,23 +120,30 @@ def _ok(argv: list[str], cwd: Path) -> bool:
         return False
 
 
-def stack_identity(repo: Path) -> str | None:
-    """The running stack INSTANCE: the db container's id + start time, or None when it is not running."""
+def stack_identity(repo: Path) -> tuple[str, str | None]:
+    """The stack INSTANCE, as ("up", <db container id + start time>), ("down", None) when the db container is
+    CONFIRMED stopped or absent, or ("unknown", None) when Docker could not be asked (error, timeout)."""
     proj = project_id(repo) or ""
     default = f"docker inspect -f '{{{{.State.Running}}}} {{{{.Id}}}} {{{{.State.StartedAt}}}}' supabase_db_{proj}"
     try:
         r = subprocess.run(_cmd("WITH_DB_IDENTITY", default), cwd=repo, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
-        return None
+        return "unknown", None
     words = r.stdout.split()
-    if r.returncode != 0 or not words or words[0] != "true":
-        return None
-    return " ".join(words[1:]) or None
+    if r.returncode == 0 and words[:1] == ["true"] and len(words) > 1:
+        return "up", " ".join(words[1:])
+    if r.returncode == 0 and words[:1] == ["false"]:
+        return "down", None
+    if r.returncode != 0 and re.search(r"no such (object|container)", r.stderr, re.I):
+        return "down", None
+    return "unknown", None
 
 
 def _start_time(pid: int) -> str:
+    # One fixed TZ and locale: `lstart` is formatted in the CALLER's, and two wrappers may differ (r2 R2-2).
     try:
-        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
+                           env={**os.environ, "TZ": "UTC", "LC_ALL": "C"})
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return r.stdout.strip()
@@ -167,12 +183,12 @@ def _marker(base: Path) -> dict | None:
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
-        return {"pid": None, "identity": None}  # unreadable / old format: unverifiable, never a reason to stop
-    return m if isinstance(m, dict) else {"pid": None, "identity": None}
+        return {"identity": None}  # unreadable / old format: unverifiable, never a reason to stop
+    return m if isinstance(m, dict) else {"identity": None}
 
 
-def _write_marker(base: Path, identity: str | None) -> None:
-    (base / "STARTED").write_text(json.dumps({"pid": os.getpid(), "identity": identity}))
+def _write_marker(base: Path, identity: str) -> None:
+    (base / "STARTED").write_text(json.dumps({"identity": identity}))
 
 
 def ensure_up(repo: Path, base: Path, log) -> int:
@@ -189,21 +205,37 @@ def ensure_up(repo: Path, base: Path, log) -> int:
     supa = _cmd("WITH_DB_SUPABASE", "npx supabase")
     if _ok(supa + ["status"], repo):
         return 0
-    if stack_identity(repo) is not None:
+    state, _ = stack_identity(repo)
+    if state == "up":
         log("with-db: `supabase status` failed but the stack's database container is running — using it as it "
             "is, NOT marked as started here")
         return 0
-    # Genuinely down: no marker can name it. A marker is written BEFORE `start` (instance not yet known), so an
-    # interrupt mid-start still leaves this process owning what it started.
-    _write_marker(base, None)
+    if state == "unknown":
+        log("with-db: CANNOT RUN — `supabase status` failed and Docker could not say whether the stack's database "
+            "container runs. Nothing was started; the command was NOT run.")
+        return 2
+    # Confirmed down. INT/TERM/HUP are DEFERRED until the instance is read and marked, so an interrupt cannot land
+    # between `start` and the marker (r2 R2-3); `start` itself still gets a terminal Ctrl-C.
     log("with-db: starting the local Supabase stack")
-    if subprocess.run(supa + ["start"], cwd=repo).returncode != 0:
+    deferred: list[int] = []
+    held = {s: signal.signal(s, lambda sig, _f: deferred.append(sig))
+            for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        started = subprocess.run(supa + ["start"], cwd=repo).returncode == 0
+        state, ident = stack_identity(repo)
+        if state == "up":
+            _write_marker(base, ident)
+        elif started:
+            log("with-db: started the stack but could not read its instance — it will NOT be stopped "
+                "automatically (BOUND: it stays up, holding memory, until stopped by hand)")
+    finally:
+        for s, h in held.items():
+            signal.signal(s, h)
+        for s in deferred:
+            signal.raise_signal(s)
+    if not started:
         log("with-db: CANNOT RUN — `supabase start` failed. The command was NOT run.")
         return 2
-    ident = stack_identity(repo)
-    if ident is None:
-        log("with-db: started the stack but could not read its instance — it will NOT be stopped automatically")
-    _write_marker(base, ident)
     return 0
 
 
@@ -219,13 +251,19 @@ def release(repo: Path, base: Path, pid: int, log) -> None:
             m = _marker(base)
             if m is None:
                 return  # started by hand (or already stopped): not ours to stop
-            now = stack_identity(repo)
-            if now is None:
-                (base / "STARTED").unlink(missing_ok=True)  # the stack is down: nothing of ours is running
+            state, now = stack_identity(repo)
+            if state == "unknown":
+                log("with-db: could not inspect the stack — leaving it up and keeping the marker for a later exit or "
+                    "`--stop-if-idle` (BOUND: it holds memory until then)")
                 return
-            ours = (m.get("identity") == now) if m.get("identity") else (m.get("pid") == os.getpid())
+            if state == "down":
+                (base / "STARTED").unlink(missing_ok=True)  # confirmed down: nothing of ours is running
+                return
+            # ⛔ Only a VERIFIED instance, still the one running, authorises a stop; a null identity never matches.
+            ours = m.get("identity") == now
             if not ours:
-                log("with-db: the stack running now is not the instance this wrapper started — leaving it up")
+                log("with-db: the stack running now is not an instance this wrapper verified it started — leaving "
+                    "it up (BOUND: it holds memory until stopped by hand)")
                 (base / "STARTED").unlink(missing_ok=True)
                 return
             log("with-db: last user done — stopping the stack (data kept)")
@@ -241,20 +279,27 @@ def _exit_on(sig, _frame):
 
 
 def run_child(argv: list[str]) -> int:
-    p = subprocess.Popen(argv, cwd=os.getcwd())
+    # The command runs in its OWN session, so one killpg reaches its whole tree (r2 R2-5). INT/TERM/HUP sent to
+    # the wrapper are forwarded to that group; the handlers go in BEFORE Popen, and a signal that lands before the
+    # child exists is held and forwarded once it does. The wrapper then waits, so the command finishes its own
+    # cleanup and its own rc comes back.
+    p = None
+    pending: list[int] = []
 
     def forward(sig, _frame):
+        if p is None:
+            pending.append(sig)
+            return
         try:
-            p.send_signal(sig)
+            os.killpg(p.pid, sig)
         except ProcessLookupError:
             pass
 
-    # Ctrl-C reaches the command from the terminal (one foreground group): the wrapper ignores it and waits, so
-    # the command finishes its own cleanup. A TERM/HUP sent to the wrapper alone is passed on.
-    held = {signal.SIGINT: signal.signal(signal.SIGINT, signal.SIG_IGN),
-            signal.SIGTERM: signal.signal(signal.SIGTERM, forward),
-            signal.SIGHUP: signal.signal(signal.SIGHUP, forward)}
+    held = {s: signal.signal(s, forward) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
+        p = subprocess.Popen(argv, cwd=os.getcwd(), start_new_session=True)
+        for s in pending:
+            forward(s, None)
         rc = p.wait()
     finally:
         for s, h in held.items():
@@ -297,14 +342,11 @@ def self_test() -> int:
     root = Path(tempfile.mkdtemp(prefix="with-db-st-"))
     script = str(Path(__file__).resolve())
 
-    def ps_start(pid: int) -> str:
-        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True)
-        return r.stdout.strip()
-
     # ONE stub for every world (its first argument is the world's dir): a freshly written executable costs ~1.2 s
     # on its first exec on macOS, so a stub per case made the suite — and every mutation run — ~5x slower.
     # `identity` answers like `docker inspect -f '{{.State.Running}} …'` on the db container: "true <instance>"
-    # while the stack runs, rc 1 when it does not. Every `start` makes a NEW instance (supabase recreates it).
+    # while the stack runs, rc 1 + "No such object" when it does not, rc 1 + "Cannot connect" when Docker cannot
+    # be asked (`identity_broken`, or Docker down). Every `start` makes a NEW instance (supabase recreates it).
     fake = root / "fake.sh"
     fake.write_text("""#!/bin/bash
 D="$1"; shift
@@ -315,10 +357,14 @@ case "$1" in
   status) [ -e "$D/status_broken" ] && exit 1; [ "$(cat $D/stack)" = up ];;
   start) [ -e "$D/start_fails" ] && exit 1
          printf up > "$D/stack"; echo $(( $(cat $D/inst) + 1 )) > "$D/inst"
+         if [ -e "$D/break_identity_on_start" ]; then touch "$D/identity_broken"; fi
          if [ -e "$D/start_sigint" ]; then kill -INT $PPID; sleep 1; fi
          if [ -e "$D/start_sigterm" ]; then kill -TERM $PPID; sleep 1; fi;;
   stop) printf down > "$D/stack";;
-  identity) [ "$(cat $D/docker)" = up ] && [ "$(cat $D/stack)" = up ] && echo "true $(cat $D/inst)";;
+  identity) if [ -e "$D/identity_broken" ] || [ "$(cat $D/docker)" != up ]; then
+              echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
+            if [ "$(cat $D/stack)" = up ]; then echo "true $(cat $D/inst)"
+            else echo "Error: No such object: supabase_db_x" >&2; exit 1; fi;;
 esac
 """)
     fake.chmod(0o755)
@@ -375,6 +421,19 @@ esac
             time.sleep(0.05)
         return False
 
+    def waited(proc) -> int | None:
+        try:
+            return proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # a signal that was never forwarded: the case fails, the suite goes on
+            return None
+
+    def reap(pid_file: Path) -> None:
+        # A command a mutation left running would hold the suite's stdout open, and the harness would wait on it.
+        try:
+            os.kill(int(pid_file.read_text()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
+
     def pid_gone(pid: int) -> bool:
         try:
             os.kill(pid, 0)
@@ -412,7 +471,7 @@ esac
         try:
             st = Path(env["WITH_DB_STATE"]) / "users"
             st.mkdir(parents=True, exist_ok=True)
-            (st / str(other.pid)).write_text(ps_start(other.pid))
+            (st / str(other.pid)).write_text(_start_time(other.pid))
             rc, msgs = go(env, ["true"])
             case("a second live user keeps the stack up", rc == 0 and stack(d) == "up"
                  and any("another user" in m for m in msgs))
@@ -448,7 +507,7 @@ esac
         marker = d / "ran"
         rc, msgs = go(env, ["touch", str(marker)])
         case("docker never up -> rc 2, CANNOT RUN, command NOT run", rc == 2 and not marker.exists()
-             and any("CANNOT RUN" in m for m in msgs))
+             and any("CANNOT RUN — Docker did not answer" in m for m in msgs))
 
         # 7. (r1 F7) `supabase start` failing is CANNOT RUN, the command is not run, no marker is left
         d, env = world(True, False, start_fails=True)
@@ -475,7 +534,7 @@ esac
         os.environ.update(env)
         try:
             dirs = {name: state_dir(r) for name, r in repos.items()}
-            (dirs["B"] / "users" / str(other.pid)).write_text(ps_start(other.pid))
+            (dirs["B"] / "users" / str(other.pid)).write_text(_start_time(other.pid))
             rc, msgs = go(env, ["true"], repo=repos["A"])
             case("two checkouts of one stack share one user count: B's live user keeps A's stack up",
                  rc == 0 and stack(d) == "up" and any("another user" in m for m in msgs))
@@ -557,7 +616,7 @@ esac
         try:
             up = wait_for(lambda: cpid.exists() and cpid.read_text().strip() != "" and stack(d) == "up")
             p.send_signal(signal.SIGTERM)
-            rc = p.wait(timeout=20)
+            rc = waited(p)
             child = int(cpid.read_text()) if up else -1
             case("SIGTERM -> command stopped, stack released, rc 143",
                  up and rc == 143 and stack(d) == "down" and wait_for(lambda: pid_gone(child), 3))
@@ -565,6 +624,7 @@ esac
             if p.poll() is None:
                 p.kill()
                 p.wait()
+            reap(cpid)
 
         # 16. (r1 F4) Ctrl-C to the whole foreground group: the command gets it, cleans up and its OWN rc comes
         #     back; the wrapper waits for it, then releases.
@@ -577,13 +637,127 @@ esac
         try:
             up = wait_for(lambda: cpid.exists() and stack(d) == "up")
             os.killpg(p.pid, signal.SIGINT)
-            rc = p.wait(timeout=20)
+            rc = waited(p)
             case("Ctrl-C -> the command cleans up, its own rc (7) returns, then the stack is released",
                  up and rc == 7 and cleaned.exists() and stack(d) == "down")
         finally:
             if p.poll() is None:
                 p.kill()
                 p.wait()
+            reap(cpid)
+
+        # 17. (r2 R2-1) a start whose instance could not be read is never stopped on a pid match: the stack is
+        #     stopped + started by hand while the command runs (a NEW instance), and the wrapper leaves it up.
+        d, env = world(True, False, break_identity_on_start=True)
+        q = shlex.quote(str(d))
+        rc, msgs = go(env, ["sh", "-c", f"rm -f {q}/identity_broken; echo 9 > {q}/inst"])
+        calls = (d / "calls").read_text().split("\n")
+        case("an unverified start is never stopped on a pid match (hand restart while the command runs)",
+             rc == 0 and stack(d) == "up" and "stop" not in calls)
+
+        # 18. (r2 R2-4) inspection FAILING at release is not "the stack is down": no stop, the marker is kept,
+        #     and once inspection answers again --stop-if-idle stops the instance it names.
+        d, env = world(True, False)
+        stp = Path(env["WITH_DB_STATE"])
+        rc, msgs = go(env, ["touch", str(d / "identity_broken")])
+        kept = rc == 0 and stack(d) == "up" and (stp / "STARTED").exists() and any("could not inspect" in m for m in msgs)
+        (d / "identity_broken").unlink()
+        old_state = os.environ.get("WITH_DB_STATE")
+        os.environ.update(env)
+        try:
+            stop_if_idle(repo=root, log=lambda m: None)
+        finally:
+            for k in env:
+                os.environ.pop(k, None)
+            if old_state is not None:
+                os.environ["WITH_DB_STATE"] = old_state
+        case("inspection fails at release -> stack left up, marker kept; a later --stop-if-idle stops it",
+             kept and stack(d) == "down")
+
+        # 19. (r2 R2-4) inspection failing BEFORE a start: the wrapper cannot tell whether a stack runs, so it
+        #     starts nothing (it could otherwise mark a hand-started stack as its own) and runs nothing.
+        d, env = world(True, False, identity_broken=True)
+        marker = d / "ran"
+        rc, msgs = go(env, ["touch", str(marker)])
+        calls = (d / "calls").read_text().split("\n")
+        case("status fails and inspection fails -> rc 2, CANNOT RUN, not started, command NOT run",
+             rc == 2 and "start" not in calls and not marker.exists() and any("CANNOT RUN" in m for m in msgs))
+
+        # 20. (r2 R2-4) supabase/config.toml is read as TOML: a single-quoted project_id is the same id.
+        d, env = world(True, False)
+        ids = {}
+        for name, line in (("dq", 'project_id = "dq-stack"'), ("sq", "project_id = 'sq-stack'  # literal"),
+                           ("none", "[api]\nport = 1")):
+            r = d / name
+            (r / "supabase").mkdir(parents=True)
+            (r / "supabase" / "config.toml").write_text(f"# a comment\n{line}\n")
+            ids[name] = project_id(r)
+        ids["missing"] = project_id(d / "no-such-checkout")
+        case("project_id parses TOML: double- and single-quoted ids, none when absent",
+             ids == {"dq": "dq-stack", "sq": "sq-stack", "none": None, "missing": None})
+
+        # 21. (r2 R2-2) a live user registered by a wrapper in ANOTHER time zone is still alive: the start time is
+        #     compared in one fixed TZ and locale, whatever the calling wrapper's environment.
+        d, env = world(True, False)
+        other = subprocess.Popen(["sleep", "30"])
+        old_tz = os.environ.get("TZ")
+        try:
+            st = Path(env["WITH_DB_STATE"]) / "users"
+            st.mkdir(parents=True, exist_ok=True)
+            os.environ["TZ"] = "Asia/Tokyo"
+            (st / str(other.pid)).write_text(_start_time(other.pid))
+            os.environ["TZ"] = "America/Los_Angeles"
+            rc, msgs = go(env, ["true"])
+            case("a live user registered under another TZ keeps the stack up",
+                 rc == 0 and stack(d) == "up" and any("another user" in m for m in msgs))
+        finally:
+            if old_tz is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old_tz
+            other.kill()
+            other.wait()
+
+        # 22. (r2 R2-5) SIGTERM to the wrapper reaches the command's WHOLE tree: a backgrounded descendant of the
+        #     command dies too, not just the immediate child.
+        d, env = world(True, False)
+        gpid = d / "grandchild.pid"
+        p = subprocess.Popen([sys.executable, script, "--", "sh", "-c",
+                              f"sleep 30 & echo $! > {shlex.quote(str(gpid))}; wait"], env={**os.environ, **env})
+        try:
+            up = wait_for(lambda: gpid.exists() and gpid.read_text().strip() != "" and stack(d) == "up")
+            p.send_signal(signal.SIGTERM)
+            rc = waited(p)
+            grand = int(gpid.read_text()) if up else -1
+            case("SIGTERM -> the command's descendants die too, the stack is released",
+                 up and rc == 143 and wait_for(lambda: pid_gone(grand), 3) and stack(d) == "down")
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            reap(gpid)
+
+        # 23. (r2 R2-5) a SIGTERM arriving while the command is being created is not lost: it is forwarded once
+        #     the command exists (the handlers are in place before Popen).
+        real_popen = subprocess.Popen
+
+        def early(*a, **k):
+            signal.raise_signal(signal.SIGTERM)
+            return real_popen(*a, **k)
+
+        def unforwarded(_s, _f):
+            raise RuntimeError("SIGTERM reached the wrapper before its handlers")
+
+        prev = signal.signal(signal.SIGTERM, unforwarded)
+        subprocess.Popen = early
+        try:
+            rc = run_child(["sleep", "3"])
+        except RuntimeError:
+            rc = None
+        finally:
+            subprocess.Popen = real_popen
+            signal.signal(signal.SIGTERM, prev)
+        case("a SIGTERM during the command's creation is forwarded to it (rc 143)", rc == 128 + signal.SIGTERM)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

@@ -314,7 +314,9 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # 2026-12-17 (owner: Docker only when needed): with-db.py, pinned in the commit that creates it. DERIVED by
     # running `analyse()` on the delivered source: 5 keys, each EXEMPT below with its helper's reason.
     # ⟳ 2026-12-17 r1 fold: +1, `state_dir.repo` (the shared-stack case calls it for three checkouts): 6.
-    "with-db.py": ("run.argv", "run.log", "run.repo", "state_dir.repo", "stop_if_idle.log", "stop_if_idle.repo"),
+    # ⟳ 2026-12-17 r2 fold: +2, `project_id.repo` (four configs, varied) and `run_child.argv` (EXEMPT): 8.
+    "with-db.py": ("project_id.repo", "run.argv", "run.log", "run.repo", "run_child.argv", "state_dir.repo",
+                   "stop_if_idle.log", "stop_if_idle.repo"),
     # 2026-12-15, backlog #471 S1: the status facet's classifier, pinned in the commit that creates it. DERIVED by
     # running `analyse()` on the delivered source: 7 keys, none exempt (the first draft passed ONE value to four of
     # them; the suite now varies each). Task 2 (the owner list and the ask's text) adds 12, again none exempt: 19.
@@ -1586,6 +1588,7 @@ EXEMPT: dict[str, str] = {
     "with-db.py:run.repo": "run() has ONE call site in the suite, the `go` helper; most cases pass the default (its state dir overridden by WITH_DB_STATE), and the shared-stack case passes checkout A with WITH_DB_STATE unset, so the state dir is derived from repo's project_id",
     "with-db.py:state_dir.repo": "state_dir() has ONE call site in the suite, a loop over three checkouts (A and B of one stack, C of another); the case asserts A and B get one dir and C another",
     "with-db.py:stop_if_idle.log": "stop_if_idle() has ONE call site in the suite; its log is discarded and the case asserts on the stub's stack state instead",
+    "with-db.py:run_child.argv": "run_child() is called directly ONCE, by the case that lands a SIGTERM while the command is being created; one long-enough command (`sleep 3`) is right there, because the case asserts the signal reached it, not what it runs. Every other case reaches run_child through run(), whose argv the suite varies",
     "with-db.py:stop_if_idle.repo": "stop_if_idle() has ONE call site in the suite; repo only sets the stub's cwd, and the state dir comes from WITH_DB_STATE",
     # 2026-12-15, backlog #967 S1 (transcript titles, plan Task 6 Step 4's list, the two S1 needs).
     "transcript_browser.py:needs_title.sec": "a one-line comprehension over the section's own items: case 1.5 passes four different sections through ONE call site, so the guard sees one argument name",
