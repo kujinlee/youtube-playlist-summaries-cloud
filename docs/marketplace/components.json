@@ -748,6 +748,30 @@
         "docs/superpowers/plans/2026-09-25-development-velocity-RECONSTRUCTED-plan.md",
         "docs/velocity-evidence-2026-09-24.md"
       ]
+    },
+    {
+      "id": "check-reference-namespace",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "package": "comprehensibility",
+      "files": [
+        "scripts/check-reference-namespace.py"
+      ]
+    },
+    {
+      "id": "gen-status-ask-page",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "package": "comprehensibility",
+      "files": [
+        "scripts/gen-status-ask-page.py"
+      ]
     }
   ],
   "subsets": {
@@ -892,10 +916,6 @@
     },
     {
       "path": "scripts/check-plan-progress.py",
-      "reason": "governance: reached from a governance hook, an excluded skill, or the prose of a data document (docs/memory/, the velocity documents), never by an executable edge from a package entry-point"
-    },
-    {
-      "path": "scripts/check-reference-namespace.py",
       "reason": "governance: reached from a governance hook, an excluded skill, or the prose of a data document (docs/memory/, the velocity documents), never by an executable edge from a package entry-point"
     },
     {

@@ -1,0 +1,222 @@
+[
+  {
+    "name": "an unregistered ask is walked",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if ask_rel not in record[\"asks\"]:\n        raise ValueError(",
+        "    if False:\n        raise ValueError("
+      ]
+    ],
+    "expect": "an ask the record does not hold is refused"
+  },
+  {
+    "name": "an answer in the ask not drawn on its card",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    value, item = shown(answers, \"status\", n), shown(answers, \"item\", n)",
+        "    value, item = \"\", shown(answers, \"item\", n)"
+      ]
+    ],
+    "expect": "an answer line in the ask draws its card answered; an unanswered card stays open"
+  },
+  {
+    "name": "a reason with no sentence drawn blank",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if reason not in WHY:\n        raise ValueError(",
+        "    if False:\n        raise ValueError("
+      ]
+    ],
+    "expect": "a reason with no sentence is refused, never drawn blank"
+  },
+  {
+    "name": "cards not grouped in the rule's order",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    return [(r, sorted(groups[r], key=lambda e: e[\"num\"])) for r in order if r in groups]",
+        "    return [(r, sorted(groups[r], key=lambda e: e[\"num\"])) for r in sorted(groups)]"
+      ]
+    ],
+    "expect": "cards are grouped by first reason, in the rule's order"
+  },
+  {
+    "name": "the walks declaration dropped",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "        f'<meta name=\"walks\" content=\"{_attr(ask_rel)}\">',",
+        "        \"\","
+      ]
+    ],
+    "expect": "the fixture composes into a page"
+  },
+  {
+    "name": "R1-CL-M3: the Item card offers the status values",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "data-decision-options=\"{_attr(\"|\".join(BS.ITEM_ANSWERS))}\"",
+        "data-decision-options=\"{_attr(\"|\".join(BS.STATUSES))}\""
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: the Item text is not drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if body:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: every row reads open today",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "reads = \"closed\" if e[\"proposed\"] == \"done\" else \"open\"",
+        "reads = \"open\""
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "R1-CL-M3: the Item card names no recorded severity",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "{_attr(e[\"proposed_item\"] or \"none\")}",
+        "none"
+      ]
+    ],
+    "expect": "a card shows its status cell, Item text, today's reading, the Item options and the recorded severity"
+  },
+  {
+    "name": "S2a fold: the word-map answer is not drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "data-decision=\"{_attr(answers.word_map or \"\")}\"",
+        "data-decision=\"\""
+      ]
+    ],
+    "expect": "the word-map answer and an Other answer are drawn from the ask"
+  },
+  {
+    "name": "S2a fold: an Other answer is not drawn",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    return value[n] if n in value else (BS.OTHER + other[n] if n in other else \"\")",
+        "    return value[n] if n in value else \"\""
+      ]
+    ],
+    "expect": "the word-map answer and an Other answer are drawn from the ask"
+  },
+  {
+    "name": "S2a r2: an Item Other is drawn on no card",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "else (answers.items, answers.item_others))",
+        "else (answers.items, {}))"
+      ]
+    ],
+    "expect": "an Item Other is drawn on the Item card, and the status on its own"
+  },
+  {
+    "name": "S2a r2: a closed ask with rows left is not flagged on the page",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if left:\n        alarm.append",
+        "    if False:\n        alarm.append"
+      ]
+    ],
+    "expect": "a closed ask with rows left is flagged at the top with its follow-up command"
+  },
+  {
+    "name": "S2a r2: the page drops the lines it could not read",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if answers.problems:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "an unreadable or fenced answer line is listed on the page, not read"
+  },
+  {
+    "name": "P6: a decided row is drawn with controls",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "ANSWERABLE = (\"ready\", \"waiting\")",
+        "ANSWERABLE = (\"ready\", \"waiting\", \"decided\")"
+      ]
+    ],
+    "expect": "a row this ask's apply decided is drawn decided with no control; another ask's too, never refused"
+  },
+  {
+    "name": "P6: a decided card shows the answer, not what the row reads",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "STATE_TEXT[\"decided\"].format(now=_attr(s[\"reads\"][0]))",
+        "STATE_TEXT[\"decided\"].format(now=_attr(s[\"value\"] or s[\"reads\"][0]))"
+      ]
+    ],
+    "expect": "a decided row's card shows \"decided; reads X\" from the row's current line and nothing else"
+  },
+  {
+    "name": "P6: the answered count includes rows another ask decided",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "if s[\"state\"] == \"ready\" or (s[\"state\"] == \"decided\" and s[\"by\"] == ask_rel))",
+        "if s[\"state\"] in (\"ready\", \"decided\"))"
+      ]
+    ],
+    "expect": "a row this ask's apply decided is drawn decided with no control; another ask's too, never refused"
+  },
+  {
+    "name": "P6: the closed group is drawn first",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    order = list(BS.REASONS) + [\"\", CLOSED]",
+        "    order = [CLOSED] + list(BS.REASONS) + [\"\"]"
+      ]
+    ],
+    "expect": "a row this ask's apply decided is drawn decided with no control; another ask's too, never refused"
+  },
+  {
+    "name": "P6: a closed ask's rows are not named on the page",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if left:\n        alarm.append(",
+        "    if False:\n        alarm.append("
+      ]
+    ],
+    "expect": "a closed ask with rows left is flagged at the top with its follow-up command"
+  },
+  {
+    "name": "plain B: a decided card draws the full card",
+    "file": "scripts/gen-status-ask-page.py",
+    "edits": [
+      [
+        "    if s[\"state\"] == \"decided\":\n        # Plain B",
+        "    if False:\n        # Plain B"
+      ]
+    ],
+    "expect": "a decided row's card shows \"decided; reads X\" from the row's current line and nothing else"
+  }
+]

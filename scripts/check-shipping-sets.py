@@ -3632,7 +3632,17 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-15 backlog #471 S2 Task 5 (status-s2-migrate): 440 + 2 = 442. Gained: `check-docs.py` ->
         # `backlog_status.py` (`is_pending`: the Item-cell ✅ refusal is for pending rows only) and `goal-tree.py` ->
         # `backlog_status.py` (the four values and the pending set its NEEDS YOU and fate readers read). Lost: 0.
-        pinned = (442, "45575087463d966a")
+        # ⟳ 2026-12-17 backlog #471 S2a (status-s2a-ask): 442 + 5 = 447. Gained: `backlog_status.py` ->
+        # `check-reference-namespace.py` (case: a row's own bare #N quoted in the ask is not a reference the ask makes;
+        # the checker is now declared in comprehensibility, no longer excluded as governance), and
+        # `gen-status-ask-page.py` -> `backlog_status.py`, `brief-compose.py`, `fixture_git.py`, `page_markup.py` (the
+        # status ask's walkthrough page, composed like every explainer, its suite isolated by fixture_git). Lost: 0.
+        # ⟳ 2026-12-18 backlog #994 (per-row hold-back, status-s2a-ask): 447 + 1 = 448. Gained: `backlog_status.py` ->
+        # `gen-status-ask-page.py` (a case asserts the page, like the read side, reports an unreadable last line and never raises; the page script is now declared
+        # in comprehensibility, as a component and an installed file). Lost: 0.
+        # ⟳ 2026-12-17 docker-on-demand: 448 + 1 = 449. Gained: `with-db.py` -> `fixture_git.py` (its suite runs inside
+        # `fixture_git.isolated()`). Lost: 0.
+        pinned = (449, "0e1c9083f78d7ebf")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
