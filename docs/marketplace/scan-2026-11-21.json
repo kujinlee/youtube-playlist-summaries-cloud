@@ -7039,6 +7039,283 @@
       ],
       "status": "scanned"
     },
+    "gen-status-ask-page": {
+      "findings": [
+        {
+          "detector": 2,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:2:1",
+          "kind": "install-root-unjudged",
+          "line": 49,
+          "target": null,
+          "text": "sys.path.insert(0, str(SCRIPTS))"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:2:2",
+          "kind": "install-root",
+          "line": 345,
+          "target": ".",
+          "text": "def build(ask: str, root: pathlib.Path = ROOT) -> tuple[pathlib.Path, int]:"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:2:3",
+          "kind": "install-root",
+          "line": 902,
+          "target": ".agents/skills/explain-topic/seed-page.html",
+          "text": "compose(t / \"frag.html\", t / page_rel, t, source=str(ROOT / \".agents/skills/explain-topic/seed-page.html\"))"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:4:1",
+          "kind": "doc-path",
+          "line": 350,
+          "term": "docs/backlog.md",
+          "text": "entries, rows, answers = gather((root / \"docs/backlog.md\").read_text(encoding=\"utf-8\"), record, ask_rel,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:4:2",
+          "kind": "doc-path",
+          "line": 896,
+          "term": "docs/explainers",
+          "text": "(t / \"docs/explainers\").mkdir(parents=True)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "id": "gen-status-ask-page:4:3",
+          "kind": "doc-path",
+          "line": 897,
+          "term": "docs/asks",
+          "text": "(t / \"docs/asks\").mkdir(parents=True)"
+        }
+      ],
+      "mentions": [
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 14,
+          "term": "docs/backlog.md",
+          "text": "`backlog_status.py --apply --ask` stays the only writer of `docs/backlog.md`."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 17,
+          "term": "docs/backlog.md",
+          "text": "(`scripts/backlog-status-migration.json`) and the working `docs/backlog.md`, all through `backlog_status`: the rows"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 23,
+          "term": "docs/explainers/",
+          "text": "OUTPUT. The fragment `docs/explainers/<ask date>-walkthrough-<ask slug>.fragment.html`, composed into the page beside"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 30,
+          "term": "docs/asks/",
+          "text": "python3 scripts/gen-status-ask-page.py --ask docs/asks/<date>-backlog-status-facet.md"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 83,
+          "term": "docs/asks/",
+          "text": "\"\"\"PURE. (fragment, page) paths under docs/explainers/ for an ask `docs/asks/<YYYY-MM-DD>-<slug>.md`.\"\"\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 83,
+          "term": "docs/explainers/",
+          "text": "\"\"\"PURE. (fragment, page) paths under docs/explainers/ for an ask `docs/asks/<YYYY-MM-DD>-<slug>.md`.\"\"\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 84,
+          "term": "docs/asks/",
+          "text": "m = re.fullmatch(r\"docs/asks/(\\d{4}-\\d{2}-\\d{2})-([a-z0-9-]+)\\.md\", ask_rel)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 86,
+          "term": "docs/asks/",
+          "text": "raise ValueError(f\"`{ask_rel}` is not docs/asks/<YYYY-MM-DD>-<slug>.md\")"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 87,
+          "term": "docs/explainers/",
+          "text": "stem = f\"docs/explainers/{m.group(1)}-walkthrough-{m.group(2)}\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 143,
+          "term": "docs/backlog.md",
+          "text": "\"gone\": \"The row is no longer in <code>docs/backlog.md</code>, so no answer here is written.\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 296,
+          "term": "docs/backlog.md",
+          "text": "\"<code>docs/backlog.md</code>. To correct an answer before the apply that wrote it has merged, \""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 376,
+          "term": "docs/asks/2026-01-02-backlog-status-facet.md",
+          "text": "P_ASK1 = \"docs/asks/2026-01-02-backlog-status-facet.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 377,
+          "term": "docs/asks/2026-01-03-backlog-status-facet-followup.md",
+          "text": "P_ASK2 = \"docs/asks/2026-01-03-backlog-status-facet-followup.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 688,
+          "term": "docs/asks/2026-01-02-backlog-status-facet.md",
+          "text": "ASK = \"docs/asks/2026-01-02-backlog-status-facet.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 717,
+          "term": "docs/asks/2026-02-03-other.md",
+          "text": "lambda: (lambda f: ('<meta name=\"walks\" content=\"docs/asks/2026-02-03-other.md\">' in f,"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 719,
+          "term": "docs/asks/2026-02-03-other.md",
+          "text": "fragment(\"docs/asks/2026-02-03-other.md\", [], {}, BS.Answers({}, {}))),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 767,
+          "term": "docs/asks/2026-01-09-other.md",
+          "text": "stolen = {**rec2, \"decided\": {**rec2[\"decided\"], \"2\": \"docs/asks/2026-01-09-other.md\"}}"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 799,
+          "term": "docs/backlog.md",
+          "text": "\"The row is no longer in <code>docs/backlog.md</code>\" in card_of(frag, 4),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 807,
+          "term": "docs/asks/2026-01-03-other.md",
+          "text": "lambda: str(_try(lambda: run(ask=\"docs/asks/2026-01-03-other.md\"))),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 808,
+          "term": "docs/asks/2026-01-03-other.md",
+          "text": "\"`docs/asks/2026-01-03-other.md` is not a registered ask in the migration record\")"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 812,
+          "term": "docs/asks/2026-01-01-old.md",
+          "text": "rec = {**record, \"asks\": {\"docs/asks/2026-01-01-old.md\": older, ASK: dict(pins)}}"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 813,
+          "term": "docs/asks/2026-01-01-old.md",
+          "text": "entries, _r, _a = gather(backlog, rec, \"docs/asks/2026-01-01-old.md\", \"# q\\n\", no_owner)"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 854,
+          "term": "docs/asks/2026-01-02-backlog-status-facet.md",
+          "text": "\"--ask --followup docs/asks/2026-01-02-backlog-status-facet.md\" in alarm[0],"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 869,
+          "term": "docs/asks/2026-01-05-backlog-status-facet-followup.md",
+          "text": "B = \"docs/asks/2026-01-05-backlog-status-facet-followup.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 888,
+          "term": "docs/asks/2026-12-17-backlog-status-facet.md",
+          "text": "lambda: page_paths(\"docs/asks/2026-12-17-backlog-status-facet.md\"),"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 889,
+          "term": "docs/explainers/2026-12-17-walkthrough-backlog-status-facet.fragment.html",
+          "text": "(\"docs/explainers/2026-12-17-walkthrough-backlog-status-facet.fragment.html\","
+        },
+        {
+          "detector": 4,
+          "file": "scripts/gen-status-ask-page.py",
+          "kind": "doc-path",
+          "line": 890,
+          "term": "docs/explainers/2026-12-17-walkthrough-backlog-status-facet.html",
+          "text": "\"docs/explainers/2026-12-17-walkthrough-backlog-status-facet.html\"))"
+        }
+      ],
+      "status": "scanned"
+    },
     "gen-work-lines": {
       "findings": [
         {

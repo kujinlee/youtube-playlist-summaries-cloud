@@ -1825,6 +1825,47 @@
         "grade": "argued"
       },
       "notes": "Added with backlog #471 slice S2a (the status ask page), which loads it, so it moved from the governance exempt list to a component of the comprehensibility package. It checks that a number in prose names its namespace (backlog #N, PR #N). No experiment scenario has reached it, so C4 is unanswered and the grade is argued, as for backlog-status. C3 pass, argued: it reads files under the root given by its main's default (finding check-reference-namespace:2:2 is that default, not a fixed path) and writes nothing; :2:1 loads its sibling gen-backlog-page.py from its own directory (the shipping set carries it). C2 pass: no service; it runs git to list files (finding :6:1), a host tool a stranger has. Hours argued: nothing was run to price them."
+    },
+    {
+      "id": "gen-status-ask-page",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "verdict": "NEEDS-WORK",
+      "grade": "argued",
+      "scenario": null,
+      "rests_on": [
+        {
+          "kind": "spec",
+          "section": "4"
+        },
+        {
+          "kind": "spec",
+          "section": "4b"
+        }
+      ],
+      "harvest": "none",
+      "practice_entry": null,
+      "criteria": {
+        "C1": "pass",
+        "C2": "pass",
+        "C3": "pass",
+        "C4": "unanswered",
+        "C5": "pass"
+      },
+      "cost": {
+        "public_bar_hours": 0.5,
+        "next_project_hours": 0.25,
+        "grade": "argued"
+      },
+      "route": {
+        "kind": "portable-core",
+        "cost_hours": 2.0,
+        "grade": "argued"
+      },
+      "notes": "Added with backlog #471 slice S2a, fix for backlog #994: backlog_status.py's self-test now loads it (a case asserts the page, like the read side, reports an unreadable last answer line), so it became reachable from the comprehensibility package and is declared as a component. It builds the status ask's walkthrough page from docs/backlog.md and one ask file. No experiment scenario has reached it, so C4 is unanswered and the grade is argued, as for check-reference-namespace. C3 pass, argued: it reads docs/backlog.md and the ask under the root given by build's default (finding gen-status-ask-page:2:2 is that default, not a fixed path) and writes the page under that root; :2:1 puts its own directory on the import path for sibling scripts (the shipping set carries them); :2:3 is the explain-topic seed page, used only by its self-test. C2 pass: no service and no executable. Hours argued: nothing was run to price them."
     }
   ],
   "engine_comparison": {
