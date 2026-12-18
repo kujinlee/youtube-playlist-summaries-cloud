@@ -1,7 +1,10 @@
 # Round 3 — `docker-on-demand` — coordinator — NOT CONVERGED (Claude 1 BLOCKER, fold-caused); 5 fixed, 0 filed
 
 Half: [`claude/docker-on-demand-r3-claude.md`](../claude/docker-on-demand-r3-claude.md) (NOT CONVERGED, 1 BLOCKER, 4 LOW)
-at `d704fc36f`. REVIEW GAP: codex — alternation (round 3 runs ONE half).
+at `d704fc36f`.
+
+REVIEW GAP: codex — alternation (round 3 runs ONE half)
+
 Fold: `503cc7245`, plus `0a08702ba` (sweep-growth row). **The round-2 bet is LOST**: the BLOCKER (C3-1) and C3-3 were
 caused by the r2 fold.
 

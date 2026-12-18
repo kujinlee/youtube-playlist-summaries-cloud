@@ -1,7 +1,10 @@
 # Round 2 — `docker-on-demand` — coordinator — NOT CONVERGED (Codex 2 HIGH, all fold-caused); 5 fixed, 0 filed
 
 Half: [`codex/docker-on-demand-r2-codex.md`](../codex/docker-on-demand-r2-codex.md) (NOT CONVERGED, 2 HIGH, 3 MEDIUM) at
-`116e0c8d9`. REVIEW GAP: claude — alternation (round 2 runs ONE half).
+`116e0c8d9`.
+
+REVIEW GAP: claude — alternation (round 2 runs ONE half)
+
 Fold: `4c3b548a5`. **The round-1 bet is LOST**: every r2 finding was caused by the r1 fold — all five live in the
 ownership protocol that fold grew. This is ONE fold-caused round; a second consecutive one (r3) arms Phase 6 (thrashing).
 
