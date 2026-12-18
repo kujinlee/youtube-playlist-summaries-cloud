@@ -3637,7 +3637,10 @@ def _self_test_body() -> int:
         # the checker is now declared in comprehensibility, no longer excluded as governance), and
         # `gen-status-ask-page.py` -> `backlog_status.py`, `brief-compose.py`, `fixture_git.py`, `page_markup.py` (the
         # status ask's walkthrough page, composed like every explainer, its suite isolated by fixture_git). Lost: 0.
-        pinned = (447, "0a8dee373ad34bf7")
+        # ⟳ 2026-12-18 backlog #994 (per-row hold-back, status-s2a-ask): 447 + 1 = 448. Gained: `backlog_status.py` ->
+        # `gen-status-ask-page.py` (a case asserts the page, like the read side, reports an unreadable last line and never raises; the page script is now declared
+        # in comprehensibility, as a component and an installed file). Lost: 0.
+        pinned = (448, "192b97c8a27181e6")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

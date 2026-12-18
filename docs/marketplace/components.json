@@ -760,6 +760,18 @@
       "files": [
         "scripts/check-reference-namespace.py"
       ]
+    },
+    {
+      "id": "gen-status-ask-page",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "package": "comprehensibility",
+      "files": [
+        "scripts/gen-status-ask-page.py"
+      ]
     }
   ],
   "subsets": {
