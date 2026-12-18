@@ -226,20 +226,25 @@ def ensure_up(repo: Path, base: Path, log) -> int:
     deferred: list[int] = []
     starting: list[subprocess.Popen] = []
 
-    def _hold(sig, _f):
+    def _pass(sig):
         # TERM/HUP are ALSO passed to `start` (r4 R4-1): held alone, a stalled start kept the wrapper — and the lock
         # every other user queues on — alive against any kill but SIGKILL. INT is not passed: a terminal Ctrl-C
         # already reaches `start` in the same process group, and a second INT would read as a forced abort.
-        deferred.append(sig)
         if sig != signal.SIGINT and starting and starting[0].poll() is None:
             try:
                 starting[0].send_signal(sig)
             except ProcessLookupError:
                 pass
 
-    held = {s: signal.signal(s, _hold) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    def _hold(sig, _f):
+        deferred.append(sig)
+        _pass(sig)
+
+    held = _trap(_hold)  # an inherited ignore (nohup) stays ignored, so it is never passed to `start` (r5 R5-2)
     try:
         starting.append(subprocess.Popen(supa + ["start"], cwd=repo))
+        for s in deferred[:1]:  # one that landed before Popen returned had no `start` to reach (r5 R5-1)
+            _pass(s)
         started = starting[0].wait() == 0
         state, ident = stack_identity(repo)
         if state == "up":
@@ -388,7 +393,8 @@ case "$1" in
          if [ -e "$D/break_identity_on_start" ]; then touch "$D/identity_broken"; fi
          if [ -e "$D/start_sigint" ]; then kill -INT $PPID; sleep 1; fi
          if [ -e "$D/start_sigterm" ]; then kill -TERM $PPID; sleep 1; fi
-         if [ -e "$D/start_stalls" ]; then exec sleep 30; fi;;
+         if [ -e "$D/start_stalls" ]; then exec sleep 30; fi
+         if [ -e "$D/start_slow" ]; then sleep 1.5; fi;;
   stop) printf down > "$D/stack";;
   docker) if [ -e "$D/identity_broken" ] || [ "$(cat $D/docker)" != up ]; then
             echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
@@ -897,6 +903,46 @@ esac
             rc = waited(p)
             case("SIGTERM during a STALLED supabase start ends it: exit 143, the stack it started is stopped",
                  stalled and rc == 128 + signal.SIGTERM and stack(d) == "down")
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+        # 29. (r5 R5-1) a TERM landing after the hold is installed but BEFORE Popen returns is still passed to the
+        #     start once it exists: the stalled start ends, the wrapper exits 143 well inside the start's 30 s.
+        d, env = world(True, False, start_stalls=True)
+        real_popen = subprocess.Popen
+
+        def early_term(args, *a, **k):
+            proc = real_popen(args, *a, **k)
+            if "start" in args:
+                signal.raise_signal(signal.SIGTERM)  # handled while `starting` is still empty
+            return proc
+
+        subprocess.Popen = early_term
+        t0 = time.monotonic()
+        code = None
+        try:
+            go(env, ["true"])
+        except SystemExit as e:
+            code = e.code
+        finally:
+            subprocess.Popen = real_popen
+        case("a TERM landing before Popen returns still reaches the stalled start: exit 143, not a 30 s wait",
+             code == 128 + signal.SIGTERM and time.monotonic() - t0 < 10 and stack(d) == "down")
+
+        # 30. (r5 R5-2) under nohup a HUP during `supabase start` is not passed to it: the start completes, the
+        #     command runs, rc 0.
+        d, env = world(True, False, start_slow=True)
+        done = d / "done"
+        p = subprocess.Popen([sys.executable, script, "--", "sh", "-c", f"touch {shlex.quote(str(done))}"],
+                             env={**os.environ, **env}, preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        try:
+            starting_now = wait_for(lambda: "start" in (d / "calls").read_text().split("\n"))
+            p.send_signal(signal.SIGHUP)
+            rc = waited(p)
+            case("under nohup a HUP during supabase start neither kills the start nor ends the wrapper",
+                 starting_now and rc == 0 and done.exists())
         finally:
             if p.poll() is None:
                 p.kill()

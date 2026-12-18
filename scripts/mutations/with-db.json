@@ -121,8 +121,8 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "    held = {s: signal.signal(s, _hold) for s in",
-        "    held = {s: signal.getsignal(s) for s in"
+        "    held = _trap(_hold)  # an inherited",
+        "    held = {}  # an inherited"
       ]
     ],
     "expect": [
@@ -404,6 +404,32 @@
     ],
     "expect": [
       "SIGTERM during a STALLED supabase start ends it: exit 143, the stack it started is stopped"
+    ]
+  },
+  {
+    "name": "a TERM that lands before Popen returns is never passed to the start, so a stalled start still holds the lock",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        for s in deferred[:1]:",
+        "        for s in deferred[:0]:"
+      ]
+    ],
+    "expect": [
+      "a TERM landing before Popen returns still reaches the stalled start: exit 143, not a 30 s wait"
+    ]
+  },
+  {
+    "name": "the start hold overrides an inherited ignore, so under nohup a HUP kills `supabase start`",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "    held = _trap(_hold)  # an inherited ignore (nohup)",
+        "    held = {s: signal.signal(s, _hold) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}  # an inherited ignore (nohup)"
+      ]
+    ],
+    "expect": [
+      "under nohup a HUP during supabase start neither kills the start nor ends the wrapper"
     ]
   }
 ]
