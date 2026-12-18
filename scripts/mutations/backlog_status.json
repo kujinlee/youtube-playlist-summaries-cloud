@@ -1065,5 +1065,38 @@
    ]
   ],
   "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
+ },
+ {
+  "name": "S2a r5: the recovery restores the whole file and the whole record",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "        rec[\"pending\"][k] = base_record[\"pending\"][k]\n    return \"\\n\".join(lines), rec",
+    "        rec[\"pending\"][k] = base_record[\"pending\"][k]\n    return base_text, copy.deepcopy(base_record)"
+   ]
+  ],
+  "expect": "the written recovery corrects only the named row: another ask's decision and an unrelated edit survive"
+ },
+ {
+  "name": "S2a r5: the recovery puts back the base's asks map",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "    rec = copy.deepcopy(record)\n    for k in map(str, keys):",
+    "    rec = {**copy.deepcopy(record), \"asks\": copy.deepcopy(base_record[\"asks\"])}\n    for k in map(str, keys):"
+   ]
+  ],
+  "expect": "the written recovery works for an ask registered and applied in the same PR"
+ },
+ {
+  "name": "S2a r5 fold: the decided-set sentence says nothing about a decided row since deleted",
+  "file": "scripts/backlog_status.py",
+  "edits": [
+   [
+    "                   \"answer — \" + DELETED_DECIDED_TEXT)",
+    "                   \"answer\")"
+   ]
+  ],
+  "expect": "a row decided in this PR and then deleted: the gate says to drop its decided entry, which greens it"
  }
 ]

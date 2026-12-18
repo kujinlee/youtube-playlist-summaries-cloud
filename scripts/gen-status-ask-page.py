@@ -294,8 +294,8 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         "before <code>--apply</code> has written its row, append it again: the later line wins. Once that apply "
         "has written its row, the row is decided and this ask no longer writes it: change it by editing "
         "<code>docs/backlog.md</code>. To correct an answer before the apply that wrote it has merged, "
-        + BS.RECOVERY_TEXT.replace("`docs/backlog.md`", "<code>docs/backlog.md</code>").replace(
-            "`--apply`", "<code>--apply</code>") + ". The ask closes only when <code>## Answer</code> is appended, after the last "
+        + re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(BS.RECOVERY_TEXT, quote=False))
+        + ". The ask closes only when <code>## Answer</code> is appended, after the last "
         "row.</p>",
         '<div class="howto">Served at <code>http://127.0.0.1:7391/latest</code> (the newest page) or by this '
         "page's own file name. If that does not load, run <code>python3 scripts/explainer-serve.py</code> from the "
@@ -368,8 +368,11 @@ def build(ask: str, root: pathlib.Path = ROOT) -> tuple[pathlib.Path, int]:
 #   P4 one appended line (and an apply) does not put a pending row where the owner says
 #   P5 a report names a later answer that does not exist, calls a row "unanswered", or names an Other wrongly
 #   P6 the page does not say what a decided row READS      P8 an unlisted row's answer is not on the page
-#   P9 the gate raises, or is red after every ask is applied and the written recovery (`BS.RECOVERY_TEXT`: the
-#      departed rows' base lines and the base record restored, every ask applied again) does not green it
+#   P9 the gate raises, or is red after every ask is applied and following its red sentences literally does not
+#      green it: `BS.recover` (`BS.RECOVERY_TEXT` performed, the self-test's own function) over exactly the rows they
+#      name, then `--apply` of exactly the asks they name, then `BS.DELETED_DECIDED_TEXT` if the gate says it. It
+#      witnesses that the narrow recovery greens the gate; it does not witness that other rows survive (the
+#      self-test case "the written recovery corrects only the named row" does)
 P_ASK1 = "docs/asks/2026-01-02-backlog-status-facet.md"
 P_ASK2 = "docs/asks/2026-01-03-backlog-status-facet-followup.md"
 P_UNLISTED = 9
@@ -474,18 +477,18 @@ def property_violations(seed: int, steps: int) -> list[tuple[str, str, list[str]
         errs = [e for e in gate(t0, r0) if "left `pending`" in e]
         if not errs:
             return
-        # the written recovery: the departed rows' lines and the record restored from the base, every ask applied again
-        bl = BS.row_lines(base[0])
-        lines = text.split("\n")
-        at = BS._row_index(lines)
-        for k_ in set(base[1]["pending"]) - set(rec["pending"]):
-            if int(k_) in at and int(k_) in bl:
-                lines[at[int(k_)]] = bl[int(k_)]
-        t2, r2 = "\n".join(lines), copy.deepcopy(base[1])
-        r2["asks"] = copy.deepcopy(rec["asks"])
+        # the written recovery, followed as the red sentences say: `BS.recover` (the ONE function the self-test also
+        # calls) over exactly the rows they name, then `--apply` of exactly the asks they name — never every ask
+        named = [m.groups() for e in errs
+                 for m in [re.match(r"backlog #(\d+) left `pending`.*--apply --ask (\S+)\)$", e)] if m]
         try:
-            for p in asks:
+            t2, r2 = BS.recover(base[0], base[1], t0, r0, [k_ for k_, _p in named])
+            for p in dict.fromkeys(p_ for _k, p_ in named):
                 t2, r2, _ = do_apply(t2, r2, p)
+            if any(BS.DELETED_DECIDED_TEXT in e for e in gate(t2, r2)):        # its own sentence, followed too
+                on_file = BS.row_lines(t2)
+                for k_ in [k_ for k_ in r2["decided"] if int(k_) not in on_file and k_ not in base[1]["decided"]]:
+                    del r2["decided"][k_]
         except Exception as e:                                                  # noqa: BLE001
             bad("P9-the-recovery-raises", f"{type(e).__name__}: {e}"[:110])
             return

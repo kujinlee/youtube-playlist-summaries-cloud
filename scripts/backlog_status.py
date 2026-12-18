@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 74 cases
+    python3 scripts/backlog_status.py --self-test  # 77 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -339,8 +339,7 @@ def ask_text(entries: list[dict], counts: dict, commit: str) -> str:
             "A row may get its value and its item in different visits. To change an answer before `--apply` has "
             "written its row, append a new line: the LATER line wins. Once `--apply` has written the row it is decided "
             "and this ask no longer writes it: change it by editing docs/backlog.md. To correct an answer before the "
-            "apply that wrote it has merged, restore `docs/backlog.md` and the record from the base, run `--apply` "
-            "again. A line that cannot be read is "
+            f"apply that wrote it has merged, {RECOVERY_TEXT}. A line that cannot be read is "
             "reported by `--apply` and on the page, never dropped: append a corrected one. `--apply` writes only the "
             "rows whose answer is complete and reports the rest as waiting. When every listed row is answered, or "
             "you say the rest stay as they are, append a line that is exactly `## Answer`: that line closes this "
@@ -779,8 +778,37 @@ def _now(line: str) -> tuple[str, str]:
 
 
 # The one written recovery for a correction before the merge (plain B): said by the ask, the page, the gate and a
-# refused `--apply --base`, from this one string.
-RECOVERY_TEXT = "restore `docs/backlog.md` and the record from the base, run `--apply` again"
+# refused `--apply --base`, from this one string. It is NARROW (S2a r5, C5-1): only the rows the gate names go back,
+# so another ask's decision, an unrelated edit and the `asks` map (C5-3: an ask registered in this PR) all survive.
+# `recover` below performs it; the self-test and the page's property run (P9) call that one function.
+_MERGE_BASE = "$(git merge-base HEAD origin/master)"
+RECOVERY_TEXT = (
+    "for each row the gate names, and only those rows: replace that row's line in `docs/backlog.md` with its line "
+    f"in `git show {_MERGE_BASE}:docs/backlog.md` (the PR's merge base), and in "
+    "`scripts/backlog-status-migration.json` delete that row's `decided` entry and put back its `pending` entry, "
+    f"pin and all, from `git show {_MERGE_BASE}:scripts/backlog-status-migration.json`, leaving `asks` and every "
+    "other entry untouched; then run `python3 scripts/backlog_status.py --apply --ask <its ask>` again")
+DELETED_DECIDED_TEXT = ("a row decided in this PR and since deleted from `docs/backlog.md` needs no word: delete its "
+                        "`decided` entry in `scripts/backlog-status-migration.json` (as a deleted pending row leaves "
+                        "`pending`)")
+
+
+def recover(base_text: str, base_record: dict, text: str, record: dict, keys) -> tuple[str, dict]:
+    """PURE. RECOVERY_TEXT performed, the `--apply` step left to the caller: `(text, record)` with each row in `keys`
+    (row numbers, as strings or ints) given its line from `base_text` and moved from `decided` back to `pending` with
+    its pin from `base_record`. Every other line, every other record entry and `asks` are untouched. A key the base
+    does not hold as a pending row, or that is in neither text, RAISES: the gate never names such a row."""
+    lines = text.split("\n")
+    at = _row_index(lines)
+    base_rows = row_lines(base_text)
+    rec = copy.deepcopy(record)
+    for k in map(str, keys):
+        if k not in base_record["pending"] or int(k) not in base_rows or int(k) not in at:
+            raise ValueError(f"backlog #{k}: not a base pending row with a line in both files — not recoverable")
+        lines[at[int(k)]] = base_rows[int(k)]
+        rec["decided"].pop(k, None)
+        rec["pending"][k] = base_record["pending"][k]
+    return "\n".join(lines), rec
 
 STATES = ("unlisted", "gone", "decided", "superseded", "moved", "ready", "waiting")
 
@@ -1081,8 +1109,10 @@ def pending_errors(text: str, record, base_text=NO_BASE, base_record=None, read_
                        f"{path or newest or '<its ask>'})")
     bd, hd = base_record["decided"], record["decided"]
     if any(hd.get(k) != v for k, v in bd.items()) or sorted(set(hd) - set(bd), key=int) != departed:
+        # The same condition as before r5; its sentence now carries what to do for the one case the narrow recovery
+        # does not reach (S2a r5 fold: the whole-file restore had masked it): a row decided in this PR, then deleted.
         out.append("the record's decided rows are not the base's plus exactly the rows that left `pending` by an "
-                   "answer")
+                   "answer — " + DELETED_DECIDED_TEXT)
     return out
 
 
@@ -1513,8 +1543,8 @@ def _self_test_cases_s2(case) -> None:
 
     # 3.2d3 (Phase 6, N3 + N4; plain B): the gate over a pre-merge correction. A later answer line after the apply
     # leaves the row unlike its latest answer: the gate is RED and names the written recovery (RECOVERY_TEXT), and
-    # following it — the base's backlog and record restored, `--apply` again — makes it green. An answer its pinned
-    # line cannot take (an ✅ Item with no item given) is a red sentence, never a raise.
+    # following it — `recover` (the named row's base line and pending pin back), `--apply` again — makes it green. An
+    # answer its pinned line cannot take (an ✅ Item with no item given) is a red sentence, never a raise.
     def _gate_correction():
         plain = ln(14, "🟡 **T**", "BUILT d")
         p = {"14": pin(plain)}
@@ -1523,7 +1553,7 @@ def _self_test_cases_s2(case) -> None:
         t1, r1, _rep = apply(base_t, base_r, A, v1)
         v2 = v1 + "- backlog #14: open\n"
         stale = pending_errors(t1, r1, base_t, base_r, read_ask=lambda _p: v2)
-        t2, r2, _rep2 = apply(base_t, copy.deepcopy(base_r), A, v2)        # the recovery: restore, apply again
+        t2, r2, _rep2 = apply(*recover(base_t, base_r, t1, r1, ["14"]), A, v2)   # the recovery, then apply again
         fixed = pending_errors(t2, r2, base_t, base_r, read_ask=lambda _p: v2)
         stacked = ln(11, "✅ **T**", "BUILT")
         q = {"11": pin(stacked)}
@@ -1538,6 +1568,64 @@ def _self_test_cases_s2(case) -> None:
 
     case("a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer "
          "never raises", _gate_correction, ([True], [], "open BUILT d", True, True))
+
+    # S2a r5 (C5-1, BLOCKER): the written recovery is NARROW. Two asks applied in one PR and an unrelated row edited
+    # by hand; a correction appended to ask A reds the gate. Following the text — `recover` over exactly the rows the
+    # red sentences name, then `--apply --ask A` — corrects A's row and keeps B's decision AND the hand edit. A
+    # whole-file restore (the r4 text) loses both and leaves the gate green.
+    def _recovery_keeps_others():
+        r14, r15, r16 = ln(14, "🟡 **T**", "BUILT d"), ln(15, "🟡 **T**", "BUILT e"), ln(16, "🟡 **T**", "BUILT f")
+        p = {"14": pin(r14), "15": pin(r15)}
+        base_t, base_r = tx(r14, r15, r16), rec(p, {A: {"14": p["14"]}, B: {"15": p["15"]}})
+        va, vb = f"# q\n\n{PROGRESS}\n- backlog #14: done\n", f"# q\n\n{PROGRESS}\n- backlog #15: parked\n"
+        t1, r1, _ = apply(base_t, base_r, A, va)
+        t1, r1, _ = apply(t1, r1, B, vb)
+        t1 = t1.replace("| BUILT f |", "| done BUILT f |")                      # an unrelated hand edit
+        bodies = {A: va + "- backlog #14: open\n", B: vb}
+        red = pending_errors(t1, r1, base_t, base_r, read_ask=bodies.get)
+        named = [m.group(1) for e in red for m in [re.match(r"backlog #(\d+) left `pending`", e)] if m]
+        t2, r2, _ = apply(*recover(base_t, base_r, t1, r1, named), A, bodies[A])
+        rows = row_lines(t2)
+        return (named, status_of(rows[14]), status_of(rows[15]), status_of(rows[16]), r2["decided"],
+                pending_errors(t2, r2, base_t, base_r, read_ask=bodies.get))
+
+    case("the written recovery corrects only the named row: another ask's decision and an unrelated edit survive",
+         _recovery_keeps_others, (["14"], "open BUILT d", "parked BUILT e", "done BUILT f", {"14": A, "15": B}, []))
+
+    # S2a r5 (C5-3): an ask registered AND applied in the same PR (the gate allows appended asks). The recovery
+    # leaves `asks` alone, so `--apply` after it still finds the ask registered; restoring the base record would not.
+    def _recovery_same_pr_ask():
+        r14 = ln(14, "🟡 **T**", "BUILT d")
+        p = {"14": pin(r14)}
+        base_t, base_r = tx(r14), rec(p, {})
+        va = f"# q\n\n{PROGRESS}\n- backlog #14: done\n"
+        t1, r1, _ = apply(base_t, register_ask(base_r, A, p), A, va)
+        v2 = va + "- backlog #14: open\n"
+        red = pending_errors(t1, r1, base_t, base_r, read_ask=lambda _p: v2)
+        got = err(lambda: apply(*recover(base_t, base_r, t1, r1, ["14"]), A, v2))
+        t2, r2, _ = apply(*recover(base_t, base_r, t1, r1, ["14"]), A, v2) if got == "no error" else (t1, r1, [])
+        return (len(red), got, status_of(row_lines(t2)[14]),
+                pending_errors(t2, r2, base_t, base_r, read_ask=lambda _p: v2))
+
+    case("the written recovery works for an ask registered and applied in the same PR", _recovery_same_pr_ask,
+         (1, "no error", "open BUILT d", []))
+
+    # S2a r5 fold: a row decided in this PR and then deleted reds the gate's decided-set sentence, which the narrow
+    # recovery does not reach (it names no row). The sentence says what to do; doing it greens the gate.
+    def _deleted_decided():
+        r14, r15 = ln(14, "🟡 **T**", "BUILT d"), ln(15, "🟡 **T**", "BUILT e")
+        p = {"14": pin(r14), "15": pin(r15)}
+        base_t, base_r = tx(r14, r15), rec(p, {A: dict(p)})
+        va = f"# q\n\n{PROGRESS}\n- backlog #14: done\n"
+        t1, r1, _ = apply(base_t, base_r, A, va)
+        t1 = "\n".join(x for x in t1.split("\n") if not x.startswith("| 14 |"))
+        red = pending_errors(t1, r1, base_t, base_r, read_ask=lambda _p: va)
+        r2 = copy.deepcopy(r1)
+        del r2["decided"]["14"]
+        return ([DELETED_DECIDED_TEXT in x for x in red], pending_errors(t1, r2, base_t, base_r, read_ask=lambda _p: va))
+
+    case("a row decided in this PR and then deleted: the gate says to drop its decided entry, which greens it",
+         _deleted_decided, ([True], []))
 
     # Plain B: `--apply` takes no `--base`; it is REFUSED with the written recovery, rc 2, before anything is read.
     def _apply_no_base():
@@ -2619,8 +2707,8 @@ def _self_test_body() -> int:
     _self_test_cases_s2(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 74:
-        print(f"  [DRIFT] the docstring declares 74 cases; the suite ran {ok + fail}")
+    if ok + fail != 77:
+        print(f"  [DRIFT] the docstring declares 77 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

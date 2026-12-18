@@ -3192,7 +3192,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-17, S2a plain-B retreat (Codex r4 HIGH): 98 -> 97. 4 bound to deleted code (rederive, the decided
     # report's unwritten latest answer) out; 3 in — `--apply --base` refused, the decided report saying only what the
     # row reads, the gate's red sentence carrying the written recovery.
-    "scripts/backlog_status.py": 97,
+    # ⟳ 2026-12-17, S2a r5 fold (C5-1 BLOCKER, C5-3): 97 -> 100. 3 in — `recover` restoring the whole file and record,
+    # `recover` putting back the base's asks, the decided-set sentence losing its deleted-row instruction.
+    "scripts/backlog_status.py": 100,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).
