@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 79 cases
+    python3 scripts/backlog_status.py --self-test  # 86 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -1434,8 +1434,9 @@ def _self_test_cases_s2(case) -> None:
     No binding at entry (Decision 11): a case that needs pending rows binds its own pins."""
     import os
     import tempfile
-    GB = _load("gen-backlog-page")
-    GT = _load("goal-tree")
+    import fixture_git
+    GB = fixture_git.setup("S2: load gen-backlog-page", lambda: _load("gen-backlog-page"), case)
+    GT = fixture_git.setup("S2: load goal-tree", lambda: _load("goal-tree"), case)
     head = ["## Items", "", "| # | Item | Touches | Size | Bundle | Status |", "|---|---|---|---|---|---|"]
 
     def ln(n, item, status):
@@ -2260,7 +2261,9 @@ def _self_test_body() -> int:
     # An INDEPENDENT literal of the four values (this repository's rule for a case over a set: loop an
     # independent copy, never the code's own set). Case 1.2 skips this function's body for exactly that reason.
     four = ("open", "parked", "needs-you", "done")
-    GB = _load("gen-backlog-page")
+    # Every fixture below is built AS A CASE (`fixture_git.setup`, backlog #977): a raise in one is the FAILED case
+    # `setup: <name>`, and the cases after it still run — the ones that need it fail by name, inside themselves.
+    GB = fixture_git.setup("load gen-backlog-page", lambda: _load("gen-backlog-page"), case)
 
     def _rows(items, found=None) -> list[dict]:
         """Rows through today's `gen-backlog-page.parse` (in S1 it has no pending set), over a fixture text with
@@ -2355,7 +2358,7 @@ def _self_test_body() -> int:
          [("Items", "open"), ("Items", "done"), ("Items", "parked"), ("Items", None), ("Items", "parked"),
           ("Found during testing", "open")])
 
-    GT = _load("goal-tree")
+    GT = fixture_git.setup("load goal-tree", lambda: _load("goal-tree"), case)
 
     def _one(item: str, status: str, needs_owner=None) -> list[str]:
         return reasons(_rows([(7, item, status)])[0], needs_owner or GT.legacy_needs_owner)
@@ -2396,18 +2399,20 @@ def _self_test_body() -> int:
          [["item-tick-without-severity"], ["item-tick-without-severity"], [], []])
 
     # ── Task 2: the owner list and the ask's text ──────────────────────────────────────────────────────────────
-    AS = _load("check-ask-store")
-    clean_rows = _rows([(11, "🟡 **A**", "OPEN"), (12, "🟡 **B**", "DONE ✅"), (13, "🟡 **C**", "PARKED"),
-                        (14, "🟡 **D**", "open x")])
+    AS = fixture_git.setup("load check-ask-store", lambda: _load("check-ask-store"), case)
+    clean_rows = fixture_git.setup("the clean rows", lambda: _rows(
+        [(11, "🟡 **A**", "OPEN"), (12, "🟡 **B**", "DONE ✅"), (13, "🟡 **C**", "PARKED"), (14, "🟡 **D**", "open x")]),
+        case)
 
     case("a clean row is not on the list",
          lambda: (owner_list(clean_rows, GT.legacy_needs_owner), counts(clean_rows, GT.legacy_needs_owner)["clean"]),
          ([], {"open": 2, "parked": 1, "needs-you": 0, "done": 1}))
 
     # One row per reason: 1.10's, 1.11's, 1.12's, 1.13's and 1.15's, with a STUB predicate true for row 4 only.
-    reason_rows = _rows([(1, "🟡 **T**", "BUILT 12-01"), (2, "🟡 **T**", "OPEN ✅ landed"),
-                         (3, "🟡 **T**", "🟢 fixed on branch, ⏳ not merged"), (4, "🟡 **T**", "OPEN — NEEDS-OWNER pick A"),
-                         (5, "✅ (was 🟡, then 🔴) **T**", "✅ DONE")])
+    reason_rows = fixture_git.setup("the one-row-per-reason rows", lambda: _rows(
+        [(1, "🟡 **T**", "BUILT 12-01"), (2, "🟡 **T**", "OPEN ✅ landed"),
+         (3, "🟡 **T**", "🟢 fixed on branch, ⏳ not merged"), (4, "🟡 **T**", "OPEN — NEEDS-OWNER pick A"),
+         (5, "✅ (was 🟡, then 🔴) **T**", "✅ DONE")]), case)
     only_4 = lambda r: r["num"] == 4                                                  # noqa: E731
 
     case("each reason puts its row on the list",
@@ -2755,8 +2760,8 @@ def _self_test_body() -> int:
     _self_test_cases_s2(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 79:
-        print(f"  [DRIFT] the docstring declares 79 cases; the suite ran {ok + fail}")
+    if ok + fail != 86:
+        print(f"  [DRIFT] the docstring declares 86 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 
