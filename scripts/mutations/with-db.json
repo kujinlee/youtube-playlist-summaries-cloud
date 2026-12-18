@@ -411,12 +411,13 @@
     "file": "scripts/with-db.py",
     "edits": [
       [
-        "        for s in deferred[:1]:",
-        "        for s in deferred[:0]:"
+        "        for s in dict.fromkeys(deferred):",
+        "        for s in ():"
       ]
     ],
     "expect": [
-      "a TERM landing before Popen returns still reaches the stalled start: exit 143, not a 30 s wait"
+      "a TERM landing before Popen returns still reaches the stalled start: exit 143, not a 30 s wait",
+      "an INT then a TERM before Popen returns: the TERM still ends the stalled start, not a 30 s wait"
     ]
   },
   {
@@ -430,6 +431,19 @@
     ],
     "expect": [
       "under nohup a HUP during supabase start neither kills the start nor ends the wrapper"
+    ]
+  },
+  {
+    "name": "only the FIRST signal held before Popen returns is passed, so an INT then a TERM leaves the stalled start running",
+    "file": "scripts/with-db.py",
+    "edits": [
+      [
+        "        for s in dict.fromkeys(deferred):  # any",
+        "        for s in deferred[:1]:  # any"
+      ]
+    ],
+    "expect": [
+      "an INT then a TERM before Popen returns: the TERM still ends the stalled start, not a 30 s wait"
     ]
   }
 ]

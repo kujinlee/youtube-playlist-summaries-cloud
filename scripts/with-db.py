@@ -243,7 +243,7 @@ def ensure_up(repo: Path, base: Path, log) -> int:
     held = _trap(_hold)  # an inherited ignore (nohup) stays ignored, so it is never passed to `start` (r5 R5-2)
     try:
         starting.append(subprocess.Popen(supa + ["start"], cwd=repo))
-        for s in deferred[:1]:  # one that landed before Popen returned had no `start` to reach (r5 R5-1)
+        for s in dict.fromkeys(deferred):  # any that landed before Popen returned had no `start` to reach (r5 R5-1)
             _pass(s)
         started = starting[0].wait() == 0
         state, ident = stack_identity(repo)
@@ -930,6 +930,28 @@ esac
             subprocess.Popen = real_popen
         case("a TERM landing before Popen returns still reaches the stalled start: exit 143, not a 30 s wait",
              code == 128 + signal.SIGTERM and time.monotonic() - t0 < 10 and stack(d) == "down")
+
+        # 29b. an INT THEN a TERM before Popen returns: the TERM still reaches the start (not only the first held one).
+        d, env = world(True, False, start_stalls=True)
+
+        def int_then_term(args, *a, **k):
+            proc = real_popen(args, *a, **k)
+            if "start" in args:
+                signal.raise_signal(signal.SIGINT)
+                signal.raise_signal(signal.SIGTERM)
+            return proc
+
+        subprocess.Popen = int_then_term
+        t0 = time.monotonic()
+        ended = False
+        try:
+            go(env, ["true"])
+        except (SystemExit, KeyboardInterrupt):
+            ended = True
+        finally:
+            subprocess.Popen = real_popen
+        case("an INT then a TERM before Popen returns: the TERM still ends the stalled start, not a 30 s wait",
+             ended and time.monotonic() - t0 < 10 and stack(d) == "down")
 
         # 30. (r5 R5-2) under nohup a HUP during `supabase start` is not passed to it: the start completes, the
         #     command runs, rc 0.

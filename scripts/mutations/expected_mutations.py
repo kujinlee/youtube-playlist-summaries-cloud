@@ -1782,7 +1782,7 @@ EXPECTED_MUTATIONS = {
     # group forward, own session, signal held before Popen: 26.
     # ⟳ 2026-12-17 r3 fold: +4 — inspection by container type, EPERM from killpg, an inherited SIG_IGN kept,
     # signals ignored only once release holds the lock: 30.
-    "scripts/with-db.py": 33,
+    "scripts/with-db.py": 34,
     # ⟳ 2026-09-01, backlog #69 follow-on (task #203): the external count observer joins the
     # manifest. Its eight entries cover the printed-total parser (first-match vs last-match — the
     # defect it found in ITSELF), the `passed` requirement, the `N of M` arm, BOTH directions of
