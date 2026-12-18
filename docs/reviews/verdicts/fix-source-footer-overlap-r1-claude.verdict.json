@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-source-footer-overlap-r1-claude.md": "100644 d56c581daac615bcac5fce9088c29e1ff25d0ff8",
+    "docs/reviews/codex/fix-source-footer-overlap-r1-codex.md": "100644 751fae449d763f7fd9a9765033a3ac3c8d54174e",
+    "docs/reviews/verdicts/fix-source-footer-overlap-r1-codex.verdict.json": "100644 e53be146e256d16c96464181e6cf595b7a51c87c"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c22979780131f374b1f713b1044edd30f63756c9",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7910 chars, names c22979780131",
+  "refused": false,
+  "review": "fix-source-footer-overlap-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-source-footer-overlap",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
