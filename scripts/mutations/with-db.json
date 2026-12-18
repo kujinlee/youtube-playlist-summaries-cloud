@@ -1,0 +1,38 @@
+[
+  {
+    "name": "a hand-started stack is stopped too (the STARTED marker is ignored)",
+    "file": "scripts/with-db.py",
+    "edits": [["        if not (base / \"STARTED\").exists():\n            return", "        if False:\n            return"]],
+    "expect": ["a hand-started stack is used and NOT stopped"]
+  },
+  {
+    "name": "another live user is not counted, so the stack stops under it",
+    "file": "scripts/with-db.py",
+    "edits": [["        if live_users(base):\n            log(", "        if False:\n            log("]],
+    "expect": ["a second live user keeps the stack up"]
+  },
+  {
+    "name": "a dead pid counts as alive, so the stack never stops",
+    "file": "scripts/with-db.py",
+    "edits": [["    except ProcessLookupError:\n        return False", "    except ProcessLookupError:\n        return True"]],
+    "expect": ["a dead user's pid file is pruned and the stack stops"]
+  },
+  {
+    "name": "Docker never answering runs the command anyway",
+    "file": "scripts/with-db.py",
+    "edits": [["                log(\"with-db: CANNOT RUN — Docker did not answer `docker info` in time. The command was NOT run.\")\n                return 2", "                break"]],
+    "expect": ["docker never up -> rc 2, CANNOT RUN, command NOT run"]
+  },
+  {
+    "name": "the command's exit code is swallowed",
+    "file": "scripts/with-db.py",
+    "edits": [["        return subprocess.run(argv, cwd=os.getcwd()).returncode", "        subprocess.run(argv, cwd=os.getcwd())\n        return 0"]],
+    "expect": ["a failing command's rc is returned and the stack still stops"]
+  },
+  {
+    "name": "the wrapper never starts the stack",
+    "file": "scripts/with-db.py",
+    "edits": [["    if not _ok(supa + [\"status\"], repo):", "    if False:"]],
+    "expect": ["docker down -> opened, stack started, command run, stack stopped"]
+  }
+]
