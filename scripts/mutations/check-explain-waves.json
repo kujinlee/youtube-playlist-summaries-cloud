@@ -1250,5 +1250,93 @@
       ]
     ],
     "expect": "backlog #789 r1 CL1-L3: a stand-in whose CannotRun is no exception class (None, int), whose build_world is not callable, or whose ALWAYS is no list of lines, is rc 2 naming it — never a TypeError"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: wave_tree of a wave it does not hold is not refused",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if n not in WAVES:\n        raise NotRun(f\"no wave {n}",
+        "    if False:\n        raise NotRun(f\"no wave {n}"
+      ]
+    ],
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if argv[:1] in ([m] for m in MODES):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "wave 2 Task 5 behaviour 3: --run or --acceptance without --wave is rc 2 naming the flag, and runs nothing"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: a --wave that is no number is not refused",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if not re.fullmatch(r\"[0-9]+\", argv[1]):",
+        "        if False:"
+      ]
+    ],
+    "expect": "wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude I1: --wave takes any Unicode digit, as a str pattern's \\d does",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "re.fullmatch(r\"[0-9]+\", argv[1])",
+        "re.fullmatch(r\"\\d+\", argv[1])"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: main runs a wave it does not hold",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if n not in WAVES:\n            print(f\"CANNOT RUN: no wave {n}",
+        "        if False:\n            print(f\"CANNOT RUN: no wave {n}"
+      ]
+    ],
+    "expect": "wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves"
+  },
+  {
+    "name": "explain-w2-s1 r1 Codex M: --wave N --acceptance returns 0 without running the wave's acceptance",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        return accept_main(argv[3:], wave)",
+        "        return 0"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r1 Codex M: --wave 1 --acceptance runs wave 1's own acceptance once, with the --world and --port given, prints its lines and returns its rc — 0 when it passes, 1 when it does not"
+  },
+  {
+    "name": "explain-w2-s1 r1 Codex L / Claude L1: a commented-out run: line is read as a step",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        s = line.strip()\n",
+        "        s = line.strip().lstrip(\"# \")\n"
+      ]
+    ],
+    "expect": "wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require <wave 1's list>`; with that step disabled and the command left in a comment, the pin is red"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: the W-4 pin loses wave 1's last required id",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"subset-gate-fires,server-suite-wave1-only,page-root-per-project\")",
+        "\"subset-gate-fires,server-suite-wave1-only\")"
+      ]
+    ],
+    "expect": "wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require <wave 1's list>`; with that step disabled and the command left in a comment, the pin is red"
   }
 ]

@@ -118,6 +118,19 @@ CI_STEP = "python3 scripts/check-spend-log.py --self-test"
 WITHHELD = "(description withheld: --no-descriptions)"
 
 
+def step_runs(workflow: str) -> list:
+    """The command of every step's single-line `run:` in a workflow's text (`run: <cmd>` or `- run: <cmd>`). A
+    commented-out line is no step, so a command kept only in a comment is not here (explain-w2-s1 r1, the same rule
+    as `check-explain-waves.step_runs`; this file does not import that one, which would be a new load edge)."""
+    runs = []
+    for line in workflow.splitlines():
+        s = line.strip()
+        s = s[2:].lstrip() if s.startswith("- ") else s
+        if s.startswith("run: "):
+            runs.append(s[len("run: "):].strip())
+    return runs
+
+
 class CannotRun(Exception):
     """Nothing can be graded: rc 2."""
 
@@ -913,11 +926,15 @@ def _self_test_body() -> int:
     check_case("an End before its Start, or an unparsable time, is refused (rc 1) naming the line",
                safe(c12), (1, True, 1, True))
 
-    # 13 — W-2: the CI step that runs this suite is in the workflow text.
+    # 13 — W-2: a step of the workflow runs this suite; the same workflow with that step's `run:` made "true" and the
+    # command kept as a comment still holds the text, and is red (explain-w2-s1 r1: a substring match passed on it).
     def c13():
         wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        return CI_STEP in wf, CI_STEP in wf.replace(CI_STEP, "")
-    check_case("W-2: ci.yml runs `check-spend-log.py --self-test`", safe(c13), (True, False))
+        off = re.sub(rf"^( *)run: {re.escape(CI_STEP)}$", lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {CI_STEP}', wf,
+                     flags=re.M)
+        return CI_STEP in step_runs(wf), CI_STEP in off, CI_STEP in step_runs(off)
+    check_case("W-2: a step of ci.yml runs `check-spend-log.py --self-test`; with that step disabled and the command "
+               "left in a comment, the pin is red", safe(c13), (True, True, False))
 
     # 14 — the coordinator estimate: tool calls naming a needle, spans under 5 minutes apart, summed; a text
     # message naming it does not count; nothing attributed is None.

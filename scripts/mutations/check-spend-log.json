@@ -449,5 +449,16 @@
       ]
     ],
     "expect": "a year-1 typed time in the machine zone is refused naming Start and End, not in Python's words"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude L1 (class fix): a commented-out run: line is read as the W-2 step",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        s = line.strip()\n",
+        "        s = line.strip().lstrip(\"# \")\n"
+      ]
+    ],
+    "expect": "W-2: a step of ci.yml runs `check-spend-log.py --self-test`; with that step disabled and the command left in a comment, the pin is red"
   }
 ]

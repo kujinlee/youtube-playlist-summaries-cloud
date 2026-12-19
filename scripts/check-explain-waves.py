@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 181 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 183 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -729,11 +729,10 @@ def main(argv=None, root: Path = REPO, targets=None) -> int:
         print(f"CANNOT RUN: {argv[0]} needs --wave N first (the waves are {_known_waves()})", file=sys.stderr)
         return 2
     if argv[:1] == ["--wave"] and len(argv) >= 3 and argv[2] in MODES:
-        try:
-            n = int(argv[1])
-        except ValueError:
+        if not re.fullmatch(r"[0-9]+", argv[1]):     # ASCII digits only: int() would take '١', ' 1' and '0_1'
             print(f"CANNOT RUN: --wave {argv[1]!r} is not a number (the waves are {_known_waves()})", file=sys.stderr)
             return 2
+        n = int(argv[1])
         if n not in WAVES:
             print(f"CANNOT RUN: no wave {n} (the waves are {_known_waves()})", file=sys.stderr)
             return 2
@@ -1489,6 +1488,19 @@ if __name__ == "__main__":
     (pathlib.Path(__file__).resolve().parent.parent / "runner-started").write_text("started\\n")
 """
 
+def step_runs(workflow: str) -> list:
+    """The command of every step's single-line `run:` in a workflow's text (`run: <cmd>` or `- run: <cmd>`), in
+    order. A commented-out line is no step, so a command kept only in a comment is not here (r1 Codex L, Claude L1).
+    Not a YAML parser: a block scalar (`run: |`) yields `|`, and a trailing `# comment` stays part of the command."""
+    runs = []
+    for line in workflow.splitlines():
+        s = line.strip()
+        s = s[2:].lstrip() if s.startswith("- ") else s
+        if s.startswith("run: "):
+            runs.append(s[len("run: "):].strip())
+    return runs
+
+
 def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373)."""
     import fixture_git
@@ -2022,6 +2034,30 @@ def _self_test_body() -> int:
              [(2, "CANNOT RUN: no wave 9 (the waves are 1)", ""),
               (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1)", ""),
               (2, "CANNOT RUN: no wave 9 (the waves are 1)", "")])
+        case("wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic "
+             "digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run",
+             lambda: [main_io("--wave", w, "--run", "--require", "a")[:2] for w in ("01", "١", " 1", "0_1")],
+             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1)") for w in ("١", " 1", "0_1")])
+
+        def accept_io(rc):
+            """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
+            wave 1's acceptance replaced by a fake that records its arguments and returns `rc`; WAVES is restored."""
+            calls, real = [], WAVES[1]
+            world = Path(tempfile.mkdtemp(prefix="accept-", dir=work))
+
+            def fake(world_dir, port):
+                calls.append((world_dir == str(world), port))
+                return Accepted(rc, [f"fake acceptance: rc {rc}"], [])
+            WAVES[1] = Wave(real.subset, real.targets, real.tree, fake)
+            try:
+                got = main_io("--wave", "1", "--acceptance", "--world", str(world), "--port", "50123")
+            finally:
+                WAVES[1] = real
+            return got[0], got[2].splitlines(), calls
+        case("wave 2 Task 5 r1 Codex M: --wave 1 --acceptance runs wave 1's own acceptance once, with the --world and "
+             "--port given, prints its lines and returns its rc — 0 when it passes, 1 when it does not",
+             lambda: [accept_io(0), accept_io(1)],
+             [(0, ["fake acceptance: rc 0"], [(True, 50123)]), (1, ["fake acceptance: rc 1"], [(True, 50123)])])
         case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and wave_tree "
              "of a wave it does not hold is NOT RUN naming the known waves",
              lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
@@ -2043,20 +2079,28 @@ def _self_test_body() -> int:
                         ".github/workflows/ci.yml", "docs/roadmap-to-launch.md")))
             return sorted(str(p.relative_to(REPO)) for p in live
                           if old in p.read_text() or (p == here and old_tree in p.read_text()))
-        case("wave 2 Task 5 behaviour 5: no live file names the old instrument, and the old tree builder's name is gone",
+        case("wave 2 Task 5 behaviour 5: none of the twelve files the plan lists names the old instrument, and this "
+             "file no longer names the old tree builder",
              old_name_in, [])
-        # Pins W-3 and W-4 (wave-2 plan, *Wiring pins*): each step's command is in the workflow text, and the case
-        # reads it so: the same text with the command taken out is red. W-4's ids are wave 1's required list, typed.
-        w3 = "run: python3 scripts/check-explain-waves.py --self-test\n"
-        w4 = ("run: python3 scripts/check-explain-waves.py --wave 1 --run --require closure-brief-compose,"
+        # Pins W-3 and W-4 (wave-2 plan, *Wiring pins*): each command is the `run:` of a step of ci.yml, never only
+        # text in it. The negative is the same workflow with that step's `run:` made `"true"` and the command kept as
+        # a comment: the text still holds the command, and the pin is red. W-4's ids are wave 1's required list, typed.
+        w3 = "python3 scripts/check-explain-waves.py --self-test"
+        w4 = ("python3 scripts/check-explain-waves.py --wave 1 --run --require closure-brief-compose,"
               "refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,"
               "refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,"
               "closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,"
-              "subset-gate-fires,server-suite-wave1-only,page-root-per-project\n")
-        case("wave 2 Task 5 pins W-3 and W-4: ci.yml runs the self-test and `--wave 1 --run --require <wave 1's list>`",
-             lambda: (lambda wf: [(pin in wf, pin in wf.replace(pin, "")) for pin in (w3, w4)])(
-                 (REPO / ".github" / "workflows" / "ci.yml").read_text()),
-             [(True, False), (True, False)])
+              "subset-gate-fires,server-suite-wave1-only,page-root-per-project")
+
+        def commented(wf, cmd):
+            """`wf` with the step whose `run:` is `cmd` disabled: `run: "true"`, the command kept as a comment."""
+            return re.sub(rf"^( *)run: {re.escape(cmd)}$", lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', wf,
+                          flags=re.M)
+        case("wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require "
+             "<wave 1's list>`; with that step disabled and the command left in a comment, the pin is red",
+             lambda: (lambda wf: [(cmd in step_runs(wf), cmd in commented(wf, cmd), cmd in step_runs(commented(wf, cmd)))
+                                  for cmd in (w3, w4)])((REPO / ".github" / "workflows" / "ci.yml").read_text()),
+             [(True, True, False), (True, True, False)])
         saved = port_finder
 
         def no_port():
