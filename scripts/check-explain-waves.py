@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
+"""The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
+instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-wave1.py --self-test  # 176 cases
-    python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
-    python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
+    python3 scripts/check-explain-waves.py --self-test  # 185 cases, every wave's
+    python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
+    python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
 from __future__ import annotations
 
@@ -63,6 +64,16 @@ class Started:
     out: str
 
 
+@dataclass(frozen=True)
+class Wave:
+    """One wave of the explain plugin (wave-2 plan Task 5): the subset it ships, its targets, the builder of its tree
+    (`(src, dst, extra=(), drop=(), files=None) -> Path`) and its acceptance run (`(world_dir, port) -> Accepted`)."""
+    subset: str
+    targets: tuple
+    tree: Callable
+    accept: Callable
+
+
 class Ctx:
     """What a fetch reads: the source tree it builds from, a scratch directory, and a cache of built trees."""
     def __init__(self, src: Path, scratch: Path):
@@ -106,7 +117,7 @@ def _borrowed(mod):
     makes for the same borrow, so a rename upstream reads "re-point the borrow", never a bare AttributeError."""
     fn = getattr(mod, "count_drift", None)
     if not callable(fn):
-        raise ImportError("scripts/check-plan-code.py no longer defines count_drift — check-explain-wave1.py borrows "
+        raise ImportError("scripts/check-plan-code.py no longer defines count_drift — check-explain-waves.py borrows "
                           "it rather than copying the rule. Re-point the borrow, or the server suite's pin goes unchecked")
     return fn
 
@@ -172,15 +183,23 @@ def _copy(src: Path, dst: Path, rels, files) -> Path:
     return _commit(dst)
 
 
-def wave1_tree(src: Path, dst: Path, extra=(), drop=(), files=None) -> Path:
-    """A git repository holding the subset's files (read from the map), plus `extra`, minus `drop`, plus `files`."""
+def _known_waves() -> str:
+    return ", ".join(str(n) for n in sorted(WAVES))
+
+
+def wave_tree(n: int, src: Path, dst: Path, extra=(), drop=(), files=None) -> Path:
+    """Wave `n`'s tree: a git repository holding its subset's files (read from the map), plus `extra`, minus `drop`,
+    plus `files`. A wave this instrument does not know is NOT RUN, naming the known ones."""
+    if n not in WAVES:
+        raise NotRun(f"no wave {n} (the waves are {_known_waves()})")
+    subset = WAVES[n].subset
     css = _css()
     try:
         m = css.load_map(src / MAP, src)
-        if SUBSET not in m.subsets:
-            raise NotRun(f"the map {MAP} declares no subset {SUBSET!r}")
+        if subset not in m.subsets:
+            raise NotRun(f"the map {MAP} declares no subset {subset!r}")
         by_id = {c["id"]: c for c in m.components}
-        rels = set().union(*(css.component_files(m, by_id[cid], src) for cid in m.subsets[SUBSET]["components"]))
+        rels = set().union(*(css.component_files(m, by_id[cid], src) for cid in m.subsets[subset]["components"]))
     except (css.Refused, css.CannotRun) as e:     # backlog #789: BOTH become NotRun here, at the seam
         raise NotRun(f"the map {MAP} is refused or cannot be read: {e}") from e
     return _copy(src, dst, (rels | set(extra)) - set(drop), files)
@@ -404,7 +423,7 @@ def _started(s: Started) -> Started:
 
 
 def fetch_get_root(ctx):
-    tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t")
+    tree = wave_tree(1, ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t")
     (tree / "explainers").mkdir(exist_ok=True)      # the served root `_env` names; the seeded page must be listed
     (tree / "explainers" / SEED_PAGE).write_text("<!doctype html><title>seed</title><h1>seed</h1>\n")
     with served(tree) as s:
@@ -424,7 +443,7 @@ FIRST_FRAGMENT = '<meta name="page-type" content="topic"><meta name="subject" co
 def fetch_page_root(ctx):
     """Target 16: in a wave-1 tree whose HOME and `EXPLAINER_SERVE_ROOT=<tree>/docs/explainers` are both inside it,
     compose a two-line fragment with `--source` the seed page and no `--out`, then GET the page from the server."""
-    tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(prefix="root", dir=ctx.scratch)) / "t",
+    tree = wave_tree(1, ctx.src, Path(tempfile.mkdtemp(prefix="root", dir=ctx.scratch)) / "t",
                       files={"first-fragment.html": FIRST_FRAGMENT})
     _env(tree, root=PAGE_ROOT)  # the child's environment, built exactly as run_child builds it, BEFORE the look:
     root_before = (tree / PAGE_ROOT).exists()  # neither the tree nor the env may have made the root (S6 r1)
@@ -452,7 +471,7 @@ def _registered(runner=RUNNER.split("/")[1]) -> dict:
 def fetch_refresh(ctx, name, body, registered=False, tracked=False):
     dst = Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch)) / "t"
     tree = (tracked_tree(ctx.src, dst) if tracked
-            else wave1_tree(ctx.src, dst, files=_registered() if registered else None))
+            else wave_tree(1, ctx.src, dst, files=_registered() if registered else None))
     with served(tree) as s:
         status, text = request(_started(s).port, "POST", "/regenerate", body)
     return {"status": status, "text": text, "runner_started": (tree / "runner-started").exists()}
@@ -464,7 +483,7 @@ BAD_RUNNERS = ("brief-compose.py", "gone.py")
 def fetch_refuses_start(ctx):
     obs = []
     for v in BAD_RUNNERS:
-        tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t", files=_registered(v))
+        tree = wave_tree(1, ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t", files=_registered(v))
         with served(tree) as s:
             obs.append({"variant": v, "rc": s.rc, "out": s.out})
     return obs
@@ -474,7 +493,7 @@ def fetch_stop_under_bad(ctx, wait=5.0):
     """`wait`: the seconds a stopped server's port has to close. A case whose --stop refuses passes a shorter one."""
     obs = []
     for v in BAD_RUNNERS:
-        tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t", files=_registered())
+        tree = wave_tree(1, ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t", files=_registered())
         with served(tree) as s:
             status, text = request(_started(s).port, "POST", "/regenerate", {"page": "goals"})
             if not (status == 404 and _first(text).startswith("not installed:")):
@@ -497,7 +516,7 @@ def fetch_suite(ctx, name, argv, tracked=False, needs=None, drop=(), extra_files
             ctx.cache[key] = tracked_tree(ctx.src, Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch)) / "t", drop)
         tree = ctx.cache[key]
     else:
-        tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch)) / "t", files=extra_files)
+        tree = wave_tree(1, ctx.src, Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch)) / "t", files=extra_files)
     if needs and not (tree / needs).is_file():
         raise NotRun(f"{needs} is absent from the tree")
     rc, out = run_child(tree, argv, timeout=240)
@@ -698,14 +717,32 @@ def run(argv, root: Path, targets) -> int:
     return 2 if req_not_run else 1 if (req_not_met or unreq_met) else 0
 
 
+MODES = ("--run", "--acceptance")
+
+
 def main(argv=None, root: Path = REPO, targets=None) -> int:
+    """`--self-test`, or `--wave N` then a mode. `targets`, when given, stands in for the wave's own (the suite's)."""
     argv = sys.argv[1:] if argv is None else argv
     if argv == ["--self-test"]:
         return _self_test()
-    if argv[:1] == ["--run"]:
-        return run(argv[1:], root, TARGETS if targets is None else targets)
-    if argv[:1] == ["--acceptance"]:
-        return accept_main(argv[1:])
+    if argv[:1] in ([m] for m in MODES):
+        print(f"CANNOT RUN: {argv[0]} needs --wave N first (the waves are {_known_waves()})", file=sys.stderr)
+        return 2
+    if argv[:1] == ["--wave"] and len(argv) >= 3 and argv[2] in MODES:
+        if not re.fullmatch(r"[0-9]+", argv[1]):     # ASCII digits only: int() would take '١', ' 1' and '0_1'
+            print(f"CANNOT RUN: --wave {argv[1]!r} is not a number (the waves are {_known_waves()})", file=sys.stderr)
+            return 2
+        # Never int() an unbounded string: past 4,300 digits it raises (r2 Codex M). The digits, leading zeros
+        # stripped ('01' is wave 1, '00' is wave 0), are compared with the known waves as strings.
+        digits = argv[1].lstrip("0") or "0"
+        known = {str(k): k for k in WAVES}
+        if digits not in known:
+            print(f"CANNOT RUN: no wave {digits} (the waves are {_known_waves()})", file=sys.stderr)
+            return 2
+        wave = WAVES[known[digits]]
+        if argv[2] == "--run":
+            return run(argv[3:], root, wave.targets if targets is None else targets)
+        return accept_main(argv[3:], wave)
     print(__doc__.strip(), file=sys.stderr)
     return 2
 
@@ -754,7 +791,7 @@ ACCEPT_BOUNDS = (
 # Steps 3 and 4, run INSIDE the world as one `run_isolated` call. It holds no path: the port is argv[1] and the
 # repository is its cwd. The page root and the port reach the server through the env THIS process builds for its
 # children, because `boundary` refuses a world env holding either key (plan Task 11, the premises).
-DRIVE = r'''"""The acceptance run's driver (check-explain-wave1.py --acceptance, steps 3 and 4). Generated; do not edit."""
+DRIVE = r'''"""The acceptance run's driver (check-explain-waves.py --acceptance, steps 3 and 4). Generated; do not edit."""
 import json, os, subprocess, sys, tempfile, time, urllib.request
 PORT = sys.argv[1]
 ROOT = os.path.join(os.getcwd(), "docs", "explainers")
@@ -1257,7 +1294,7 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
             lines.extend(f"    unobservable ({label}): {u}" for u in rec.unobservable)
         lines.extend(ACCEPT_BOUNDS)
     except (NotRun, iso.CannotRun, OSError) as e:
-        # A precondition, never a bug: a refusal of ours (the map reader's CannotRun included — `wave1_tree` converts
+        # A precondition, never a bug: a refusal of ours (the map reader's CannotRun included — `wave_tree` converts
         # it to NotRun at the seam, backlog #789), of mkt_isolate, or an I/O fault in the world. The clause loads
         # nothing, so it cannot itself raise (Codex r2). Anything else still crashes (Codex H2).
         lines.append(f"CANNOT RUN: {type(e).__name__ + ': ' if isinstance(e, OSError) else ''}{e}")
@@ -1284,8 +1321,8 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
     return Accepted(rc, lines, records)
 
 
-def accept_main(argv) -> int:
-    """`--acceptance --world <dir> [--port <n>]`. Every refusal prints on stdout, where `acceptance` prints its own:
+def accept_main(argv, wave: Wave) -> int:
+    """`--wave N --acceptance --world <dir> [--port <n>]`, for `wave` (`WAVES[N]`). Every refusal prints on stdout, where `acceptance` prints its own:
     one channel holds both layers (backlog #789). The port's range is `mkt_isolate.port_reason`'s alone — one bound,
     one place; only the not-a-number refusal is here, which `port_reason` cannot see."""
     opts = dict(zip(argv[::2], argv[1::2]))
@@ -1299,10 +1336,19 @@ def accept_main(argv) -> int:
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
     with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
-        got = acceptance(lambda dst: wave1_tree(REPO, dst, files={FRAGMENT_FILE: FIRST_FRAGMENT}), opts["--world"],
-                         port)
+        got = wave.accept(opts["--world"], port)
     print("\n".join(got.lines))
     return got.rc
+
+
+def _accept_wave1(world_dir, port) -> Accepted:
+    """Wave 1's acceptance run: its tree, with the first page's fragment, staged in `world_dir`."""
+    return acceptance(lambda dst: wave_tree(1, REPO, dst, files={FRAGMENT_FILE: FIRST_FRAGMENT}), world_dir, port)
+
+
+WAVES: dict[int, Wave] = {
+    1: Wave(SUBSET, tuple(TARGETS), functools.partial(wave_tree, 1), _accept_wave1),
+}
 
 
 # ---------------------------------------------------------------------------------------------------------- self-test
@@ -1444,6 +1490,45 @@ REGEN_TIMEOUTS = {}
 if __name__ == "__main__":
     (pathlib.Path(__file__).resolve().parent.parent / "runner-started").write_text("started\\n")
 """
+
+PIN_FORM = ("the pin reads only a single-line, unquoted `run:` value with no trailing comment, in any job (not a "
+            "quoted value, not a `run: |` block, not `run: <cmd> # note`)")
+BLOCK_KEY = re.compile(r"[^\s#][^:#]*: *[|>][0-9+-]*(?: +#.*)?")
+
+
+def step_runs(workflow: str) -> list:
+    """The command of every step's single-line `run:` in a workflow's text (`run: <cmd>` or `- run: <cmd>`), in
+    order. A commented-out line is no step, so a command kept only in a comment is not here (r1 Codex L, Claude L1);
+    nor is a line inside a block scalar (any `key: |` or `key: >`, `run:` included), which is text (r2 Codex L).
+    A line reader, not a YAML parser, and it FAILS OPEN: it guards against
+    deleting or commenting out the step, not against a reshaped workflow. Measured false greens (Phase 6 review
+    2026-12-18, backlog #1005): the step in any job counts, not only `verify`; a matrix entry; a block scalar
+    whose indicator has trailing spaces or another form `BLOCK_KEY` misses; a `run:` line inside a multi-line
+    quoted or flow value; a step with `if: false`. The ONE form it reads is a single-line, unquoted `run:` value
+    with no trailing comment; a quoted value or a trailing `# comment` makes it red (a false red), and `pin_red`
+    says so."""
+    runs, block = [], None
+    for line in workflow.splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        if block is not None and (not line.strip() or indent > block):
+            continue                       # a line of a block scalar: text, never a step
+        block = None
+        s = line.strip()
+        s = s[2:].lstrip() if s.startswith("- ") else s
+        if BLOCK_KEY.fullmatch(s):
+            block = len(line) - len(s)     # the key's own column: deeper lines are the scalar's text
+            continue
+        if s.startswith("run: "):
+            runs.append(s[len("run: "):].strip())
+    return runs
+
+
+def pin_red(workflow: str, cmd: str):
+    """None when a step of `workflow` runs `cmd`; else the red message, which names the one form the pin reads."""
+    if cmd in step_runs(workflow):
+        return None
+    return f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`"
+
 
 def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373)."""
@@ -1765,17 +1850,17 @@ def _self_test_body() -> int:
     src, src_today = src_tree(), src_tree(today=True)
     ctx = lambda s: Ctx(s, Path(tempfile.mkdtemp(prefix="ctx-", dir=work)))  # noqa: E731
     try:
-        case("wave1_tree: the subset's files (read from the map), plus extra, minus drop, committed",
+        case("wave_tree: the subset's files (read from the map), plus extra, minus drop, committed",
              lambda: (lambda t: (sorted(str(p.relative_to(t)) for p in t.rglob("*") if p.is_file()
                                         and ".git" not in p.relative_to(t).parts),
                                  subprocess.run(["git", "-C", str(t), "log", "--oneline"], capture_output=True,
                                                 text=True).stdout.count("\n")))(
-                 wave1_tree(src, work / "w1", extra=("scripts/other.py",), drop=("scripts/brief-compose.py",),
+                 wave_tree(1, src, work / "w1", extra=("scripts/other.py",), drop=("scripts/brief-compose.py",),
                             files={"scripts/explainer-pages.json": "{}"})),
              (["scripts/explainer-pages.json", "scripts/explainer-serve.py", "scripts/other.py"], 1))
-        case("wave1_tree: a subset the map does not declare is NOT RUN",
+        case("wave_tree: a subset the map does not declare is NOT RUN",
              lambda: (lambda s: (s / MAP).write_text(json.dumps({**json.loads((s / MAP).read_text()), "subsets": {}}))
-                      and wave1_tree(s, work / "w1b"))(src_tree()), "RAISED NotRun: the map "
+                      and wave_tree(1, s, work / "w1b"))(src_tree()), "RAISED NotRun: the map "
              f"docs/marketplace/components.json declares no subset {SUBSET!r}")
         listing = lambda t: sorted(str(p.relative_to(t)) for p in t.rglob("*")  # noqa: E731
                                    if p.is_file() and ".git" not in p.relative_to(t).parts)
@@ -1797,7 +1882,7 @@ def _self_test_body() -> int:
              "RAISED NotRun: CANNOT RUN: 'nope' is no component of " + str(src / MAP))
         case("request + served: GET / on the stand-in answers 200, and the server is gone after the block",
              lambda: (lambda t: (lambda r: (r[0], r[1][1][:21], socket_answers(r[1][0])))(
-                 _serve_get(t)))(wave1_tree(src, work / "g")), (0, "<title>Explainers</ti", False))
+                 _serve_get(t)))(wave_tree(1, src, work / "g")), (0, "<title>Explainers</ti", False))
         case("request: no HTTP response is (None, why), never a raise, for a GET and a POST with a body; "
              "socket_answers on a closed port is False",
              lambda: (request(_closed_port(), "GET", "/")[0],
@@ -1939,7 +2024,7 @@ def _self_test_body() -> int:
             root = Path(shutil.copytree(src, Path(tempfile.mkdtemp(prefix="run-", dir=work)) / "src"))
             out = io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-                rc = main(["--run", *argv], root, targets)
+                rc = main(["--wave", "1", "--run", *argv], root, targets)
             return rc, out.getvalue().splitlines()
         case("--run --require a: every required target MET, no unrequired one MET: rc 0, one line each, the tally",
              lambda: run("--require", "a"),
@@ -1959,6 +2044,116 @@ def _self_test_body() -> int:
         case("a fetch that raises is NOT RUN, naming the exception, never MET",
              lambda: run("--require", "d", targets=[Target("d", lambda c: 1 / 0, lambda o: (True, "x"))]),
              (2, ["NOT RUN: d — the fetch raised ZeroDivisionError: division by zero", "0 met, 0 not met, 1 not run"]))
+
+        # --- the wave (explain wave 2 plan Task 5): `--wave N` is required, and only a known N is accepted ---------
+        def main_io(*argv):
+            """(rc, stderr) of `main(argv)` over the fake targets; a refusal runs no target and prints on stderr."""
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = main(list(argv), Path(tempfile.mkdtemp(prefix="wave-", dir=work)), fake)
+            return rc, err.getvalue().strip(), out.getvalue()
+        case("wave 2 Task 5 behaviour 3: --run or --acceptance without --wave is rc 2 naming the flag, and runs nothing",
+             lambda: [main_io(*a) for a in (["--run"], ["--run", "--require", "a"], ["--acceptance"])],
+             [(2, "CANNOT RUN: --run needs --wave N first (the waves are 1)", ""),
+              (2, "CANNOT RUN: --run needs --wave N first (the waves are 1)", ""),
+              (2, "CANNOT RUN: --acceptance needs --wave N first (the waves are 1)", "")])
+        case("wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves",
+             lambda: [main_io(*a) for a in (["--wave", "9", "--run"], ["--wave", "x", "--run"],
+                                            ["--wave", "9", "--acceptance", "--world", str(work / "never")])],
+             [(2, "CANNOT RUN: no wave 9 (the waves are 1)", ""),
+              (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1)", ""),
+              (2, "CANNOT RUN: no wave 9 (the waves are 1)", "")])
+        case("wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic "
+             "digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run",
+             lambda: [main_io("--wave", w, "--run", "--require", "a")[:2] for w in ("01", "١", " 1", "0_1")],
+             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1)") for w in ("١", " 1", "0_1")])
+        nines = "9" * 5000
+        case("wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and "
+             "--acceptance; '00' is no wave 0",
+             lambda: [main_io(*a)[:2] for a in (["--wave", nines, "--run"],
+                                                ["--wave", nines, "--acceptance", "--world", str(work / "never")],
+                                                ["--wave", "00", "--run"])],
+             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1)")] * 2
+             + [(2, "CANNOT RUN: no wave 0 (the waves are 1)")])
+
+        def accept_io(rc):
+            """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
+            wave 1's acceptance replaced by a fake that records its arguments and returns `rc`; WAVES is restored."""
+            calls, real = [], WAVES[1]
+            world = Path(tempfile.mkdtemp(prefix="accept-", dir=work))
+
+            def fake(world_dir, port):
+                calls.append((world_dir == str(world), port))
+                return Accepted(rc, [f"fake acceptance: rc {rc}"], [])
+            WAVES[1] = Wave(real.subset, real.targets, real.tree, fake)
+            try:
+                got = main_io("--wave", "1", "--acceptance", "--world", str(world), "--port", "50123")
+            finally:
+                WAVES[1] = real
+            return got[0], got[2].splitlines(), calls
+        case("wave 2 Task 5 r1 Codex M: --wave 1 --acceptance runs wave 1's own acceptance once, with the --world and "
+             "--port given, prints its lines and returns its rc — 0 when it passes, 1 when it does not",
+             lambda: [accept_io(0), accept_io(1)],
+             [(0, ["fake acceptance: rc 0"], [(True, 50123)]), (1, ["fake acceptance: rc 1"], [(True, 50123)])])
+        case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and wave_tree "
+             "of a wave it does not hold is NOT RUN naming the known waves",
+             lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
+                      len(WAVES[1].targets), str(_raises(lambda: wave_tree(9, src, work / "w9")))),
+             ([1], "explain-wave-1", True, 18, "no wave 9 (the waves are 1)"))
+
+        def old_name_in():
+            """Every live file that named the instrument before the rename, and the instrument and its manifest: the
+            files that still carry the old name or the old tree builder's name. The needles are built, so this
+            file's own text does not hold them."""
+            old, old_tree = "check-explain-" + "wave1", "wave1" + "_tree"
+            here = Path(__file__).resolve()
+            live = (here, here.parent / "mutations" / f"{here.stem}.json",
+                    *(REPO / p for p in (
+                        "scripts/check-shipping-sets.py", "scripts/check-plan-code.py",
+                        "scripts/check-selftest-counts.py", "scripts/check-fixture-variation.py",
+                        "scripts/check-regen-features-hook.py", "scripts/sweep-costs.json",
+                        "scripts/mutations/expected_mutations.py", "docs/marketplace/shipping-sets.json",
+                        ".github/workflows/ci.yml", "docs/roadmap-to-launch.md")))
+            return sorted(str(p.relative_to(REPO)) for p in live
+                          if old in p.read_text() or (p == here and old_tree in p.read_text()))
+        case("wave 2 Task 5 behaviour 5: none of the twelve files the plan lists names the old instrument, and this "
+             "file no longer names the old tree builder",
+             old_name_in, [])
+        # Pins W-3 and W-4 (wave-2 plan, *Wiring pins*): each command is the `run:` of a step of ci.yml, never only
+        # text in it. The negative is the same workflow with that step's `run:` made `"true"` and the command kept as
+        # a comment: the text still holds the command, and the pin is red. W-4's ids are wave 1's required list, typed.
+        w3 = "python3 scripts/check-explain-waves.py --self-test"
+        w4 = ("python3 scripts/check-explain-waves.py --wave 1 --run --require closure-brief-compose,"
+              "refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,"
+              "refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,"
+              "closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,"
+              "subset-gate-fires,server-suite-wave1-only,page-root-per-project")
+
+        def commented(wf, cmd):
+            """`wf` with the step whose `run:` is `cmd` disabled: `run: "true"`, the command kept as a comment."""
+            return re.sub(rf"^( *)run: {re.escape(cmd)}$", lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', wf,
+                          flags=re.M)
+        case("wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require "
+             "<wave 1's list>`; with that step disabled and the command left in a comment, the pin is red",
+             lambda: (lambda wf: [(pin_red(wf, cmd), cmd in commented(wf, cmd), pin_red(commented(wf, cmd), cmd) is None)
+                                  for cmd in (w3, w4)])((REPO / ".github" / "workflows" / "ci.yml").read_text()),
+             [(None, True, False), (None, True, False)])
+
+        def reformed(wf, cmd, form):
+            """`wf` with the step whose `run:` is `cmd` written in `form` (`{}` is the command), the same command run."""
+            return re.sub(rf"^( *)run: {re.escape(cmd)}$", lambda m: m[1] + form.format(cmd).replace("\n", "\n" + m[1]),
+                          wf, flags=re.M)
+        case("wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its "
+             "message names the supported form; `run:` text inside another step's block scalar never satisfies it",
+             lambda: (lambda wf: [(cmd in reformed(wf, cmd, "run: {} # CI pin"),
+                                   pin_red(reformed(wf, cmd, "run: {} # CI pin"), cmd)
+                                   == f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`",
+                                   pin_red(reformed(wf, cmd, 'run: "true"\nenv:\n  NOTE: |\n    run: {}'), cmd) is None,
+                                   pin_red(reformed(wf, cmd, "run: |\n  echo\n  run: {}"), cmd) is None)
+                                  for cmd in (w3, w4)])((REPO / ".github" / "workflows" / "ci.yml").read_text())
+                     + [[pin_red("  - run: echo a\n", c) for c in ("echo a", "echo b")]],
+             [(True, True, False, False), (True, True, False, False),
+              [None, f"no step runs `echo b`: {PIN_FORM} — write the step as `run: echo b`"]])
         saved = port_finder
 
         def no_port():
@@ -2236,7 +2431,7 @@ def _self_test_body() -> int:
              "traceback (S7 r1, Codex H2)",
              lambda: (lambda g: (g.rc, [l.split(":")[0] + (": git ls-files" if "git ls-files" in l else "")
                                         for l in g.lines if l.startswith("CANNOT RUN")]))(
-                 stub_run(tree=lambda dst: wave1_tree(nongit_src(), dst))[0]),
+                 stub_run(tree=lambda dst: wave_tree(1, nongit_src(), dst))[0]),
              (2, ["CANNOT RUN: git ls-files"]))
         case("an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)",
              lambda: (lambda g: (g.rc, [l for l in g.lines if l.startswith("CANNOT RUN")]))(
@@ -2542,7 +2737,7 @@ def _self_test_body() -> int:
              (0, ["    unobservable (step 1 scripts/page_chrome.py): earlier: pid 5",
                   "    unobservable (step 1 scripts/page_chrome.py): python: pid 6"]))
         case("accept_main: a missing --world, an odd argument and a --port that is no number are each rc 2",
-             lambda: [_quiet(accept_main, a) for a in ([], ["--world"], ["--world", str(work), "--port", "x"])],
+             lambda: [_quiet(accept_main, a, WAVES[1]) for a in ([], ["--world"], ["--world", str(work), "--port", "x"])],
              [2, 2, 2])
 
         def _refused_without_the_reader():
@@ -2575,11 +2770,11 @@ def _self_test_body() -> int:
 
         def seam_1():
             try:
-                wave1_tree(unreadable_map_src(), work / "seam-1")
+                wave_tree(1, unreadable_map_src(), work / "seam-1")
             except NotRun as e:
                 return "NotRun", "cannot read the map" in str(e)
             return "returned", None
-        case("backlog #789 case 1: wave1_tree converts the map reader's CannotRun to NotRun at the seam (an unreadable "
+        case("backlog #789 case 1: wave_tree converts the map reader's CannotRun to NotRun at the seam (an unreadable "
              "map) — no traceback", seam_1, ("NotRun", True))
 
         def bad_contract(dst):
@@ -2630,7 +2825,7 @@ def _self_test_body() -> int:
 
         def seam_5():
             for a in ("65536", "-1"):
-                o789_5[a] = _io(accept_main, ["--world", str(work / f"seam-port-{a}"), "--port", a])
+                o789_5[a] = _io(accept_main, ["--world", str(work / f"seam-port-{a}"), "--port", a], WAVES[1])
             return [(rc, [l for l in out.splitlines() if l.startswith("CANNOT RUN")], err)
                     for rc, out, err in o789_5.values()]
         case("backlog #789 case 5: --port 65536 and --port -1 are refused by mkt_isolate.preflight's reason, rc 2 — "
@@ -2656,14 +2851,14 @@ def _self_test_body() -> int:
                    "foreign_paths, CannotRun, WorldFault, ALWAYS"])])
         case("backlog #789 case 7: accept_main's refusals and acceptance's print on ONE channel, stdout — a --port "
              "that is no number, the usage, and port 7391",
-             lambda: [(lambda r: (r[0], r[2], bool(r[1].strip())))(_io(accept_main, a)) for a in (
+             lambda: [(lambda r: (r[0], r[2], bool(r[1].strip())))(_io(accept_main, a, WAVES[1])) for a in (
                  ["--world", str(work / "seam-7"), "--port", "x"], [],
                  ["--world", str(work / "seam-7"), "--port", str(LIVE_PORT)])],
              [(2, "", True)] * 3)
 
         def seam_8():
             met = lambda g: [l for l in g.lines if l.endswith("— MET")]  # noqa: E731
-            g1 = stub_run(tree=lambda dst: wave1_tree(unreadable_map_src(), dst))[0]
+            g1 = stub_run(tree=lambda dst: wave_tree(1, unreadable_map_src(), dst))[0]
             return {1: (g1.rc, met(g1)), 2: (g789_2.rc, verdicts(g789_2, 5)), 3: (g789_3.rc, verdicts(g789_3, 4)),
                     4: [(g.rc, verdicts(g, 3)) for g in g789_4],
                     5: [(rc, [l for l in out.splitlines() if l.endswith("— MET")]) for rc, out, _ in o789_5.values()],
@@ -2939,7 +3134,7 @@ def _self_test_body() -> int:
                  {"git", "node", "ps", "false"} <= names))(launched()), ([], True))
 
         # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
-        flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path
+        flip = str(Path(__file__).resolve())[::-1]   # reversed: no copied file holds the path
         suite = ("import os, sys\n{does}\nif {read}: open({flip!r}[::-1]).read()\nprint({said!r})\nsys.exit({rc})\n")
         composer = (
             "import os, sys\n"

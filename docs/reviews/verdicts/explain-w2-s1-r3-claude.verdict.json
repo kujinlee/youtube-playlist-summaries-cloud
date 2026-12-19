@@ -1,0 +1,38 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w2-s1-r3-claude.md": "100644 5ea62e31c39855f69db2a1cf544927bc8c8e0a94"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a6b28f494e951648f9f96618fdfc8aaf0bdcdce8",
+  "intrusions": [],
+  "loosening_answers": {
+    "14805eb4c43f": "not a loosening",
+    "50077267f7f5": "not a loosening",
+    "5d346eb71d2f": "not a loosening",
+    "77eaaeed4abb": "not a loosening",
+    "829908dca418": "not a loosening",
+    "8dfb5c9334cd": "not a loosening",
+    "9cc1c0cd5b65": "not a loosening",
+    "a218e3dce026": "not a loosening",
+    "abe8ba373a1a": "not a loosening",
+    "cb014445d04b": "not a loosening",
+    "d1f3da981e8a": "not a loosening",
+    "d5f7413a2b8f": "not a loosening",
+    "df3d20a48071": "not a loosening",
+    "e8f04c99dacb": "not a loosening",
+    "f7c12c05228e": "not a loosening",
+    "f98f9a708916": "not a loosening"
+  },
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8635 chars, names a6b28f494e95",
+  "refused": false,
+  "review": "explain-w2-s1-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-s1",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

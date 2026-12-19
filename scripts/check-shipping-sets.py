@@ -870,7 +870,7 @@ def exec_edges(root: Path, rel: str) -> set[str]:
 
 def exec_edges_text(root: Path, rel: str, text: str) -> set[str]:
     """`exec_edges` over `text`, the content of `rel` as its caller read it ONCE: a caller that also scans that text
-    (check-explain-wave1's acceptance, backlog #789 r1) derives both from one decoding, never two."""
+    (check-explain-waves's acceptance, backlog #789 r1) derives both from one decoding, never two."""
     outs: set[str] = set()
     if rel.endswith(".py"):
         outs |= python_loads(rel, text)[0]
@@ -3452,11 +3452,11 @@ def _self_test_body() -> int:
         # a second one; check-page-links ships in no package). Lost: 0.
         # ⟳ 2026-11-30 explain wave-1 plan Task 1 (backlog #762): 368 + 4 = 372 / 5cc6cc9b6333c021, diffed (sorted sets)
         # against the 368 pin: the 368 edges not touching the new script still hash to d0c8e0dcbcb86c9b. Gained:
-        # `check-explain-wave1.py` -> `brief-compose.py`, -> `check-shipping-sets.py` (the closure fetch, by load), ->
-        # `fixture_git.py` (its self-test's isolation), and `check-selftest-counts.py` -> `check-explain-wave1.py` (its
+        # `check-explain-waves.py` -> `brief-compose.py`, -> `check-shipping-sets.py` (the closure fetch, by load), ->
+        # `fixture_git.py` (its self-test's isolation), and `check-selftest-counts.py` -> `check-explain-waves.py` (its
         # pinned count). Lost: 0.
         # ⟳ 2026-11-30 Task 1 review r3 fold (Claude M1): 372 + 1 = 373 / d67e7aa947b5b0dd. The live 373 minus exactly
-        # the gained edge hash to 372 / 5cc6cc9b6333c021, the previous pin. Gained: `check-explain-wave1.py` ->
+        # the gained edge hash to 372 / 5cc6cc9b6333c021, the previous pin. Gained: `check-explain-waves.py` ->
         # `check-plan-code.py` (`_count_drift` borrows `count_drift`, by load — the r2 fold's server-suite pin). Lost: 0.
         # ⟳ 2026-11-30 explain wave-1 plan Task 3 (registration): 373 - 5 + 1 = 369 / 4a7406c0fa5d71d7, diffed (sorted
         # sets) against origin/master's `git archive`, which reproduces 373 / d67e7aa947b5b0dd. Lost: `explainer-serve.py`
@@ -3472,7 +3472,7 @@ def _self_test_body() -> int:
         # (its self-test's isolation), and `check-selftest-counts.py` -> `check-regen-features-hook.py` (its pinned count).
         # ⟳ 2026-12-01 explain wave-1 plan Task 11 (backlog #762): 371 + 1 = 372 / 93e3a14bc506f941, diffed (sorted
         # sets) against the branch's previous commit's `git archive` (562ec826), which reproduces 371 / 9a002bafc42842be.
-        # Gained: `check-explain-wave1.py` -> `mkt_isolate.py` (the acceptance run's world, preflight and isolated runs,
+        # Gained: `check-explain-waves.py` -> `mkt_isolate.py` (the acceptance run's world, preflight and isolated runs,
         # by load). Lost: 0.
         # ⟳ 2026-12-02 PR #678 (backlog #614): 372 + 1 = 373 / f3a447f013192ec9, diffed (sorted sets) against
         # origin/master's `git archive`, which reproduces 372 / 93e3a14bc506f941. Gained: `check-stalled-work.py` ->
@@ -3648,7 +3648,11 @@ def _self_test_body() -> int:
         # `archived_moves`/`archived_at`, which the archiver imports — never the reverse), -> `check-handoff-path.py`
         # and -> `compaction-state.py` (its self-test asserts the work-state list against their paths), and
         # `check-stalled-work.py` -> `gen-work-lines.py` (`archived_moves`). Lost: 0.
-        pinned = (453, "49703a604a6c56fc")
+        # ⟳ 2026-12-18 explain wave 2 Task 5 (explain-w2-s1): 449 + 0 = 449, a RENAME. 6 gained and 6 lost, paired one
+        # to one: each lost edge names the wave-1 instrument's old path and its gained twin names `check-explain-waves.py`
+        # (its five loads, and `check-selftest-counts.py`'s load of it). No edge changed its other end.
+        # merged 2026-12-19: 453 + 0 = 453 (the rename pairs one to one on top of master's four gains).
+        pinned = (453, "33960c8b6e25c9cc")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

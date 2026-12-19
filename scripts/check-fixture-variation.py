@@ -384,7 +384,7 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "check-regen-features-hook.py": (),
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): the wave-1 targets, pinned in the commit that creates it.
     # DERIVED by running `analyse()` on the delivered source: 50 keys; `main.*` and `served.tree` are EXEMPT below.
-    "check-explain-wave1.py": ("closure_fetch.comp", "closure_fetch.flag", "closure_fetch.src",
+    "check-explain-waves.py": ("closure_fetch.comp", "closure_fetch.flag", "closure_fetch.src",
                                "closure_fetch.value", "closure_rule.forbid", "closure_rule.summary",
                                "fetch_get_root.ctx", "fetch_refresh.body", "fetch_refresh.ctx", "fetch_refresh.name",
                                "fetch_refresh.registered", "fetch_refresh.tracked", "fetch_refuses_start.ctx",
@@ -396,8 +396,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                                "request.method", "request.path", "request.port", "rule.obs", "run.argv",
                                "run.root", "run.targets", "served.tree", "socket_answers.port", "stop_rule.obs",
                                "tracked_tree.drop", "tracked_tree.dst", "tracked_tree.src", "wave1_suite_rule.obs",
-                               "wave1_tree.drop", "wave1_tree.dst", "wave1_tree.extra", "wave1_tree.files",
-                               "wave1_tree.src"),
+                               "wave_tree.drop", "wave_tree.dst", "wave_tree.extra", "wave_tree.files",
+                               "wave_tree.src"),
     # backlog #625 (2026-11-13): the Ask answerer, pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source: 85 keys; two are EXEMPT as table loops, every other one is varied.
     "ask_answerer.py": ("answer_block.body_html", "answer_block.passed_on", "answer_block.qid",
@@ -1645,12 +1645,11 @@ EXEMPT: dict[str, str] = {
     "check-plan-code.py:control_parts.trees": "trees is read only when seeds are given (it is forwarded to seed_apply/seed_revert's callers); its ONE suite call site is #481 case 3, an UNSEEDED control asserting no stop is passed, where trees is unread; seeded controls are driven end to end through run_mutations, whose own trees argument the seeded cases vary",
     "check-regen-features-hook.py:main.argv": "main() has ONE call site in the suite, case 1's drive of the whole suite; its only other argv is a usage error (rc 2) that reads no world. A second suite-driving call site would not recurse (only a run over the real hook nests, `if hook == _HOOK`), but it could only pass `--self-test` again: the argv decides nothing but whether the suite runs at all",
     "check-regen-features-hook.py:main.hook": "main() has ONE call site, which hands it a constructed path that does not exist; the real hook is the default every run of the suite uses, and passing it from a case would drive the suite inside itself without end",
-    # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-wave1.py and check-shipping-sets.py's closure.
-    "check-explain-wave1.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (no flag, --require a, a,b, a,c, all, --only, an unknown id) and `run.argv` is examined and varied",
-    "check-explain-wave1.py:main.root": "main() has ONE call site, the `run` helper, which hands it a fresh copy of the fixture source tree each call; what main decides on is the targets' observations, varied through `run.targets`, and root only reaches the fetches, whose own cases vary the tree (src, src_today, registered, tracked)",
-    "check-explain-wave1.py:main.targets": "main() has ONE call site, the `run` helper, which forwards targets unchanged; `run.targets` is examined and varied (the fake MET / NOT MET / NOT RUN three, and the raising fetch)",
-    "check-explain-wave1.py:served.root": "served() has ONE direct suite call site, `_serve_get`, which serves the default root; the root a project uses (docs/explainers) is passed only by fetch_page_root, which target 16 runs end to end on the real tree under CI's --require, and `_env.root`, which builds it, is examined and varied (a root alone, a port alone, neither)",
-    "check-explain-wave1.py:served.tree": "served() has ONE direct suite call site, `_serve_get`; every fetch case starts it over a different tree (wave1_tree of src or src_today, registered or not, tracked_tree), and those fetches' own keys are examined and varied",
+    # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-waves.py and check-shipping-sets.py's closure.
+    # ⟳ 2026-12-18 explain wave 2 plan Task 5: the three `main.*` exemptions retired — main() gained a second suite
+    # call site (the `--wave` refusal cases), so its parameters are varied by the cases themselves.
+    "check-explain-waves.py:served.root": "served() has ONE direct suite call site, `_serve_get`, which serves the default root; the root a project uses (docs/explainers) is passed only by fetch_page_root, which target 16 runs end to end on the real tree under CI's --require, and `_env.root`, which builds it, is examined and varied (a root alone, a port alone, neither)",
+    "check-explain-waves.py:served.tree": "served() has ONE direct suite call site, `_serve_get`; every fetch case starts it over a different tree (wave_tree of src or src_today, registered or not, tracked_tree), and those fetches' own keys are examined and varied",
     "check-shipping-sets.py:component_closure.m": "the closure cases share ONE fixture world and its map, whose edges are what each case reads; the start component is what the closure decides on and is varied (skill, run, opt), and the `--component-closure` CLI cases reach it through main over their own maps",
     "check-shipping-sets.py:component_closure.root": "the closure cases share ONE fixture world `cw`; root only locates the files whose loads are read, and the start component, the varied input, decides the result; a second identical world would vary the path and nothing the closure decides on",
     # backlog #631 (2026-11-27): explainer-serve.py — the server binds LOOPBACK only, and after_fork is driven through

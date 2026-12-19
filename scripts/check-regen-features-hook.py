@@ -100,7 +100,7 @@ def _self_test_body(hook: pathlib.Path = _HOOK) -> int:
         if got != want:
             failures += 1
             # ⛔ THE CANONICAL FORM, at column 0: `check-plan-code.parse_fail_names` reads a red case from a line
-            # STARTING `[FAIL] `, and `check-explain-wave1.hook_suite_rule` counts those lines beside the tally. No line
+            # STARTING `[FAIL] `, and `check-explain-waves.hook_suite_rule` counts those lines beside the tally. No line
             # of THIS suite reads them back: case 1's control compares `hook_cases` values (Phase 6, 2026-12-01).
             print(f"[FAIL] {name}: got {got!r} want {want!r}")
         else:

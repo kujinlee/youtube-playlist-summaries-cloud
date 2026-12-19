@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 40 cases
+    python3 scripts/check-spend-log.py --self-test  # 41 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -116,6 +116,45 @@ VERDICT_TIME = "%Y-%m-%dT%H:%M:%SZ"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 CI_STEP = "python3 scripts/check-spend-log.py --self-test"
 WITHHELD = "(description withheld: --no-descriptions)"
+
+
+PIN_FORM = ("the pin reads only a single-line, unquoted `run:` value with no trailing comment, in any job (not a "
+            "quoted value, not a `run: |` block, not `run: <cmd> # note`)")
+BLOCK_KEY = re.compile(r"[^\s#][^:#]*: *[|>][0-9+-]*(?: +#.*)?")
+
+
+def step_runs(workflow: str) -> list:
+    """The command of every step's single-line `run:` in a workflow's text (`run: <cmd>` or `- run: <cmd>`). A
+    commented-out line is no step, so a command kept only in a comment is not here (explain-w2-s1 r1, the same rule
+    as `check-explain-waves.step_runs`; this file does not import that one, which would be a new load edge); nor is
+    a line inside a block scalar (any `key: |` or `key: >`), which is text (r2 Codex L). A line reader, not a YAML parser, and it FAILS OPEN: it guards against
+    deleting or commenting out the step, not against a reshaped workflow. Measured false greens (Phase 6 review
+    2026-12-18, backlog #1005): the step in any job counts, not only `verify`; a matrix entry; a block scalar
+    whose indicator has trailing spaces or another form `BLOCK_KEY` misses; a `run:` line inside a multi-line
+    quoted or flow value; a step with `if: false`. The ONE form it reads is a single-line, unquoted `run:` value
+    with no trailing comment; a quoted value or a trailing `# comment` makes it red (a false red), and `pin_red`
+    says so."""
+    runs, block = [], None
+    for line in workflow.splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        if block is not None and (not line.strip() or indent > block):
+            continue                       # a line of a block scalar: text, never a step
+        block = None
+        s = line.strip()
+        s = s[2:].lstrip() if s.startswith("- ") else s
+        if BLOCK_KEY.fullmatch(s):
+            block = len(line) - len(s)     # the key's own column: deeper lines are the scalar's text
+            continue
+        if s.startswith("run: "):
+            runs.append(s[len("run: "):].strip())
+    return runs
+
+
+def pin_red(workflow: str, cmd: str):
+    """None when a step of `workflow` runs `cmd`; else the red message, which names the one form the pin reads."""
+    if cmd in step_runs(workflow):
+        return None
+    return f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`"
 
 
 class CannotRun(Exception):
@@ -913,11 +952,34 @@ def _self_test_body() -> int:
     check_case("an End before its Start, or an unparsable time, is refused (rc 1) naming the line",
                safe(c12), (1, True, 1, True))
 
-    # 13 — W-2: the CI step that runs this suite is in the workflow text.
+    # 13 — W-2: a step of the workflow runs this suite; the same workflow with that step's `run:` made "true" and the
+    # command kept as a comment still holds the text, and is red (explain-w2-s1 r1: a substring match passed on it).
     def c13():
         wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        return CI_STEP in wf, CI_STEP in wf.replace(CI_STEP, "")
-    check_case("W-2: ci.yml runs `check-spend-log.py --self-test`", safe(c13), (True, False))
+        off = re.sub(rf"^( *)run: {re.escape(CI_STEP)}$", lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {CI_STEP}', wf,
+                     flags=re.M)
+        return pin_red(wf, CI_STEP), CI_STEP in off, pin_red(off, CI_STEP) is None
+    check_case("W-2: a step of ci.yml runs `check-spend-log.py --self-test`; with that step disabled and the command "
+               "left in a comment, the pin is red", safe(c13), (None, True, False))
+
+    # 13b — W-2 reads one form (r2 Codex L): the step written `run: <cmd> # note` still runs the command, yet the pin
+    # is red, and its message names the supported form; `run:` text inside another step's block scalar never counts.
+    def c13b():
+        wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+        def reformed(form):
+            return re.sub(rf"^( *)run: {re.escape(CI_STEP)}$",
+                          lambda m: m[1] + form.format(CI_STEP).replace("\n", "\n" + m[1]), wf, flags=re.M)
+        noted = reformed("run: {} # CI pin")
+        return (CI_STEP in noted,
+                pin_red(noted, CI_STEP) == f"no step runs `{CI_STEP}`: {PIN_FORM} — write the step as `run: {CI_STEP}`",
+                pin_red(reformed('run: "true"\nenv:\n  NOTE: |\n    run: {}'), CI_STEP) is None,
+                pin_red(reformed("run: |\n  echo\n  run: {}"), CI_STEP) is None,
+                [pin_red("  - run: echo a\n", c) for c in ("echo a", "echo b")]
+                == [None, f"no step runs `echo b`: {PIN_FORM} — write the step as `run: echo b`"])
+    check_case("W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message "
+               "names the supported form; `run:` text inside a block scalar never satisfies it",
+               safe(c13b), (True, True, False, False, True))
 
     # 14 — the coordinator estimate: tool calls naming a needle, spans under 5 minutes apart, summed; a text
     # message naming it does not count; nothing attributed is None.

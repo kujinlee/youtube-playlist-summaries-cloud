@@ -6,6 +6,7 @@ command and pasted, never typed.
 | | |
 |---|---|
 | Command | `python3 scripts/check-explain-wave1.py --acceptance --world "$(mktemp -d)"` |
+| Today | the command above is history, as it ran; the instrument is now `python3 scripts/check-explain-waves.py --wave 1 --acceptance --world "$(mktemp -d)"` (renamed by wave-2 plan Task 5) |
 | Ran against | commit `096eb8ef71d8b15f4218a933eb4b84367880bf9b` (branch `explain-w1-s7-acceptance`, a clean tree at that commit) |
 | Started | 12-01 22:05 (local clock, from `date`) |
 | Ended | 12-01 22:08 (local clock, from `date`) |
