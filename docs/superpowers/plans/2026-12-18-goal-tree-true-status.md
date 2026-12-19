@@ -4,9 +4,11 @@
 > **Goal:** Shows every thread of work under the owner request it serves, what waits on the owner, and which plans are not ticked closed.
 
 **Status:** 🟠 current — DRAFT plan, written 2026-12-18 at `dcf4623bf` from backlog #996 and backlog #1000 (the
-rows are the spec; the owner's request of 2026-12-18). DRAFT pending dual review: Phase 2, dual adversarial review
-to convergence or the round cap (`docs/review-method.md` §0 Q4c) before any task is dispatched. Nothing is built.
-Backlog #997, backlog #998 and backlog #999 are named at the end as later slices and are NOT planned here.
+rows are the spec; the owner's request of 2026-12-18). Round 1 of the dual review (both halves NOT CONVERGED: 2
+BLOCKERs, one found by both, and 9 Highs between them) is FOLDED here, at `10e895fc3`; the rulings are
+`docs/reviews/coordinator/plan-996-1000-r1-coordinator.md`. Round 2 is owed to Codex (alternation) before any task
+is dispatched. Nothing is built. Backlog #997, backlog #998 and backlog #999 are named at the end as later slices
+and are NOT planned here.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan
 > task-by-task, a NEW subagent per task. Steps use checkbox (`- [ ]`) syntax for tracking.
@@ -16,11 +18,12 @@ checked against git or GitHub on this build, hand-written and marked NOT VERIFIE
 the reason.
 
 **Architecture:** A ledger entry gains one declared field, `done_when`: the PRs and backlog rows whose landing
-means the work is finished. The writer (`scripts/session-state.py`) parses and stores it; the reader
-(`scripts/goal-tree.py`) evaluates it on every build against sources it already reads, in ONE pure function
-called at ONE seam in `derive`. A met entry stops counting as in flight and is shown as `DONE?` with its
-evidence. Slice S2 then marks every remaining hand-written status claim, audits every source's unread path, and
-makes a command-line run say how far its checkout is behind `origin/master`.
+means the work is finished. The writer (`scripts/session-state.py`) parses and stores it in the stored form
+`after` already has. The reader (`scripts/goal-tree.py`) evaluates it on every build through the reader `after`
+already uses (`_declared_blockers` → `_blocker`), in ONE pure function called ONCE per entry at ONE seam in
+`derive`. A met entry stops counting as in flight everywhere the tree counts flying work, and is shown as `DONE?`
+with its evidence. Slice S2 then marks every remaining hand-written status claim, audits every source's unread
+path, and makes a command-line run say how far its checkout is behind `origin/master`.
 
 **Tech Stack:** Python 3 standard library; the two scripts' own `--self-test` harnesses; mutation manifests under
 `scripts/mutations/`.
@@ -33,6 +36,22 @@ this plan quotes each row's *Fails if* line below so it can be read without them
   shown as `⏳ in flight`.
 - Backlog #1000, *Fails if*: any rendered line from a hand-written source lacks the NOT VERIFIED mark.
 
+## What the owner sees on the day S1 merges — said plainly (r1 R1-CL-4, Codex 2)
+
+The owner asked whether Refresh gives "true current status from now on". The honest answer has three parts.
+
+1. **Every entry already in the ledger reads NOT VERIFIED on day one.** None has a `done_when`, and P1 forbids
+   inferring one from its prose. Nothing about such an entry is checked until it is re-declared or closed. The
+   page says so on every such line; it never says `⏳ in flight` bare.
+2. **Task 9 (the coordinator, after S1 merges) re-declares every live entry**, with refs where the entry has a
+   checkable finish line and `none` where it does not. After it, an entry with refs is checked on every build; an
+   entry declared `none` still reads NOT VERIFIED, because nothing can check it. ⚑ This is an owner-visible fork:
+   the alternative is to leave the old entries NOT VERIFIED until each is closed. Recommended: re-declare.
+3. **Of the nine entries closed on 2026-12-18, six have a checkable finish line and three do not** (P1's
+   measurement). Replayed with honest declarations, six read `DONE?` and three read NOT VERIFIED. None reads
+   `⏳ in flight`, so backlog #996's *Fails if* line holds literally for all nine — but only six are verified
+   done. Task 5 tests exactly that split; it does not give the three refs they never had.
+
 ---
 
 ## Global Constraints
@@ -44,10 +63,13 @@ this plan quotes each row's *Fails if* line below so it can be read without them
 - **The repository is public.** No text of `.claude/inflight.jsonl` goes into a fixture, a case name, a commit or
   a document. Fixtures use the ids `replay-1` … `replay-9`, invented wording, and public PR and backlog numbers.
 - **One rule, one place.** The ref grammar is `goal-tree.py`'s `REFS_RE` and `REF_RE`, reached through
-  `session-state.py`'s existing `parse_after`. A PR's state is `_pr_state`. A closed row is `closed_rows` and
-  `row_fates`. No task writes a second copy of any of them.
-- **A snapshot key is set only when non-empty**, as the existing keys are, so a tree with no `done_when` entry
-  keeps its fingerprint and no page is rebuilt by this change alone.
+  `session-state.py`'s existing `parse_after`. A ref's state — a PR's and a backlog row's — is `_blocker`, read
+  through `declared_prerequisites` and `_declared_blockers` exactly as `after` is (backlog #650); `_blocker`
+  itself reads `_pr_state`, `closed_rows`, `row_fates` and `branch_rows`. No task writes a second copy of any of
+  them, and no task edits `_blocker` (its outputs are in every logged snapshot's `blockers`).
+- **A snapshot key is set only when non-empty, and holds no time-relative text.** An age ("3 days ago") is
+  computed at RENDER time from the item's existing `since` key; it is never stored, so two builds of the same
+  sources at two clock times fingerprint alike. A tree with no declared `done_when` keeps its fingerprint.
 - **The SessionStart block of `session-state.py` does not change.** It is a bounded hook with no backlog read
   (*Bounds*).
 - Every new self-test case is watched RED before the code that greens it. Every new branch gets a manifest entry
@@ -58,10 +80,12 @@ this plan quotes each row's *Fails if* line below so it can be read without them
 
 Most likely to bite a person first. Each has a case in the task named.
 
-1. **An entry declared done-when a PR that is CLOSED WITHOUT MERGING.** It can never be met. Expected: the line
-   says so and names `--set-done-when`, and it does NOT read `DONE?` or plain `⏳`. Task 2 row 7, Task 3 row 5.
+1. **An entry declared done-when a PR that is CLOSED WITHOUT MERGING, or a row that was superseded or
+   withdrawn.** It can never be met. Expected: the line says so and names `--set-done-when`, and it does NOT read
+   `DONE?` or plain `⏳`. Task 2 rows 4 and 7, Task 3 row 5.
 2. **`gh` or `git` is down on this build.** Expected: `done-when NOT READ (<why>)` on the entry, which stays in
-   its in-flight place. An outage must not turn nine lines to `DONE?`, nor hide them. Task 2 rows 8–9.
+   its in-flight place. An outage must not turn nine lines to `DONE?`, nor hide them. A PR that IS on master's
+   merged log reads met with only `gh` down — the log is git, not GitHub. Task 2 rows 8, 8b, 9.
 3. **A done-when whose refs are met while the work is not finished** (the PR merged, a follow-up remains). The
    mark is `DONE?` with a question mark and the closing command; the entry is NOT removed. Expected: the owner
    reads evidence, never a verdict. Task 3 row 3, *Bounds*.
@@ -78,18 +102,20 @@ Each is a fork the rows leave open. ⚑ marks one the owner should look at.
 
 | # | DECIDED BY THE PLANNER — owner may revisit | Why |
 |---|---|---|
-| P1 ⚑ | **A done-when is DECLARED when the entry is written. It is never inferred from an old entry's text.** So "replay with no ledger edits" means: the nine entries, written again with the done-when their own `on_done` prose stated, are shown done with no `--done` call. An entry already in the ledger with no declaration is NOT shown done; it reads NOT VERIFIED (P9) | MEASURED 2026-12-18 on the 18 entries of the ledger as it stood at 06:51 that day, of which 13 had shipped, read with `closed_rows`, `row_fates` and `SUBJECT_PR_RE` against `dcf4623bf`: of the nine closed later that day, 4 name refs in `thread` that all landed, 2 name refs only in prose, 3 name no checkable ref; and of the entries rightly left open, at least 3 name refs that ALL landed. Inference would miss five and falsely close three |
-| P2 | The field is `done_when`, a list of `[kind, n]` pairs, written by `--done-when 'PR #N, backlog #M'` or `--done-when none`. `--add` REFUSES without it, as it refuses without `--after`. `--set-done-when ID REFS` changes it and keeps `at` | a PR number is often unknown when work starts; the `--after` shape is the house pattern (backlog #650) |
+| P1 ⚑ | **A done-when is DECLARED when the entry is written. It is never inferred from an old entry's text.** An entry already in the ledger with no declaration is NOT shown done; it reads NOT VERIFIED (P9) until Task 9 re-declares it. The replay (Task 5) declares each of the nine as honestly as its record allows: six with refs, three `none` | MEASURED 2026-12-18 on the 18 entries of the ledger as it stood at 06:51 that day, of which 13 had shipped, read with `closed_rows`, `row_fates` and `SUBJECT_PR_RE` against `dcf4623bf`: of the nine closed later that day, 4 name refs in `thread` that all landed, 2 name refs only in prose, 3 name no checkable ref; and of the entries rightly left open, at least 3 name refs that ALL landed. Inference would miss five and falsely close three |
+| P2 | The field is `done_when`, stored as `after` is stored: a list of `kind #n` strings (`["PR #7", "backlog #9"]`). Written by `--done-when 'PR #N, backlog #M'` or `--done-when none` (stored `[]`). `--add` REFUSES without it, as it refuses without `--after`. `--set-done-when ID REFS` changes it and keeps `at`. A ref given twice is refused, by the duplicate check `after` uses. The entry's OWN thread refs are allowed — unlike `after`, the thread's own PR is the usual finish line | a PR number is often unknown when work starts; the `--after` shape is the house pattern (backlog #650); one stored form lets one reader read both |
 | P3 ⚑ | The row's third form, "a plan task landed", is NOT built here. `--done-when` naming a plan task is refused with a message naming backlog #999 | it needs the commit-subject matcher backlog #999 builds, and a matcher needs its own adjacent-negative corpus; two matchers for one concern would drift |
 | P4 | Every ref must be met (AND). There is no OR | one entry, one finish line; work with two finish lines is two entries |
-| P5 | `PR #N` is met when `_pr_state` says `merged`. `backlog #N` is met when the row is in `closed_rows`, or `row_fates` gives it a fate (the evidence then says `superseded` or `withdrawn`, never `done`) | both are already derived on every build |
+| P5 ⚑ | A ref's state is `_blocker`'s, mapped: `done` → met; `open` → open; `unread` → NOT READ; `abandoned` → can never be met. So a PR closed without merging AND a backlog row with a fate (superseded, withdrawn) both read "can never be met · re-declare", consistent with how `after` already shows them (r1 R1-CL-10 restated the round-0 rule, which called a fated row met) | one reader for one concern; a superseded row's work moved elsewhere, so the honest instruction is to point the entry at where it went |
 | P6 ⚑ | A met entry is NOT removed from the ledger. It stops counting as in flight, and prints `DONE? (<evidence>) · recorded <age> ago · close: session-state.py --done <id>` | an escalation has no closer but its owner; the refs can land while a follow-up remains (Review Focus 3). Auto-closing is the alternative, and it is irreversible in effect: the entry's text would leave the page |
-| P7 | An owner-kind entry (`owner-wait`, `owner-instruction`) whose done-when is met STAYS under NEEDS YOU, with the `DONE?` note appended | only the owner's reply closes an escalation |
+| P7 | An entry that `session-state.py`'s `waits_on_owner` predicate (the `WAITS-ON-OWNER:` prefix) places under NEEDS YOU STAYS there when its done-when is met, carrying its `dw` (r1 R1-CL-3: the round-0 rule named a `kind` field, which is not the NEEDS YOU predicate) | only the owner's reply closes an escalation |
 | P8 | The verdict is computed in `goal-tree.py` only. `session-state.py` stores the field and prints it; it does not evaluate it | it has no backlog or `gh` read inside its time bound |
 | P9 | S1 ships the NOT VERIFIED mark for LEDGER lines (an entry with no `done_when` key, or with `none`). S2 extends the mark to the other hand-written sources | backlog #996's *Fails if* forbids `⏳ in flight` for any replayed entry, and S1 must stand alone if S2 slips |
 | P10 | The mark attaches to a STATUS CLAIM (a statement that work is in flight, waiting, next or done), not to a label (a thread's title, a goal's name, an ask's question) | "nothing checks it" is a statement about a claim; a title claims nothing |
 | P11 ⚑ | The existing tag `(declared)` on a hand-written wait word becomes `(declared · NOT VERIFIED)`. Nothing else about wait lines changes | backlog #1000's *Fails if* names the mark literally; a second word for the same fact would need its own legend |
 | P12 | The behind-master line is `⚠ main checkout N merges behind origin/master` (or `this checkout (<dir name>)` off the main checkout), counted with `git rev-list --count --first-parent HEAD..origin/master` after `collect`'s one fetch. It prints in `--print` output and is NOT put on the served page | the page is built from a fresh clone of `origin/master`, where the count is always 0. The structural alternative, reading tracked files from `origin/master` in a command-line run too, is not chosen: a branch that ticks its own row must still read ticked there |
+| P13 | NOT VERIFIED on a ledger line is DERIVED AT RENDER TIME from the absence of `dw` on a ledger item; no `nv` key is stored, and no `done_q` key on a thread (r1 R1-CL-9, Codex 4) | an added key for every undeclared entry would change the fingerprint of every real tree on the day S1 merges |
+| P14 | A met, unparked entry hung under no thread leaves `placed` and `inflight_loose` for a new snapshot key, `looks_done`, set only when non-empty. A met entry a thread names stays in that thread's `entries` with its `dw`; a met parked entry stays in `parked_loose` with its `dw` | every reader that counts flying work (agenda Now and Owed, owed-idle, `bucket`, the timeline) then cannot see a met entry as flying, by structure rather than by a filter each must remember (r1 R1-CL-5, Codex 5) |
 
 ---
 
@@ -97,12 +123,13 @@ Each is a fork the rows leave open. ⚑ marks one the owner should look at.
 
 | File | Slice | Change |
 |---|---|---|
-| `scripts/session-state.py` | S1 | `parse_done_when`, `ledger_set_done_when`, `--done-when` on `--add` (required), `--set-done-when`; the docstring's usage and case count |
-| `scripts/goal-tree.py` | S1, S2 | S1: `eval_done_when`, `done_note`, the `derive` seam, the `DONE?` and ledger NOT VERIFIED rendering in text and HTML. S2: `PROVENANCE`, the marks on the other hand-written claims, the unread audit, `behind_master` |
+| `scripts/session-state.py` | S1 | `parse_done_when`, `_ref_strings` (the duplicate check `_after_list` now calls), `ledger_set_done_when`, `--done-when` on `--add` (required), `--set-done-when`; the docstring's usage and case count |
+| `scripts/goal-tree.py` | S1, S2 | S1: `eval_done_when`, `done_when_verdicts`, `done_note`, `age_text`, the `derive` seam, `looks_done`, the NEEDS YOU post-pass, the `DONE?` and ledger NOT VERIFIED rendering in text and HTML. S2: `PROVENANCE`, the marks on the other hand-written claims, the unread audit, `behind_master` |
 | `scripts/mutations/session-state.json` | S1 | entries for Task 1 |
 | `scripts/mutations/goal-tree.json` | S1, S2 | entries for Tasks 2–8 |
-| `.claude/commands/goal-tree.md`, `docs/process-checklists.md` | S1 | the `--add` example gains `--done-when`; one sentence on `DONE?` |
-| `scripts/mutations/expected_mutations.py`, `scripts/sweep-growth.jsonl`, `docs/backlog.md` | S1, S2 | **[COORDINATOR]** pins, the growth line, status ticks |
+| `scripts/mutations/expected_mutations.py` | S1, S2 | each task bumps ITS OWN script's pin, in the same commit as its manifest entries, BEFORE its mutation run (r1 Codex 7: `pin_drift` refuses a drifted pin in every shard) |
+| `.claude/commands/goal-tree.md`, `docs/process-checklists.md`, `CONTEXT.md`, `docs/goal-threads.md`, `docs/dashboard-entries.md`, `docs/memory/` | S1 | every living `--add` example gains `--done-when` (Task 1 Step 6 finds them); one sentence on `DONE?` |
+| `scripts/sweep-growth.jsonl`, `docs/backlog.md` | S1, S2 | **[COORDINATOR]** at each slice's pull request: the growth line, the status ticks |
 
 ## Interfaces (fixed here; every task uses these names)
 
@@ -113,92 +140,98 @@ In `scripts/session-state.py`:
 - `parse_done_when(text: str, gt=None) -> list[tuple[str, int]]` — `none` gives `[]`; otherwise exactly
   `parse_after`'s grammar, by CALLING `parse_after`, with the error text re-worded to name `--done-when`. A string
   naming a plan task (it contains `Task` followed by a number) raises `ValueError` naming backlog #999 (P3).
-- `ledger_add(..., done_when: list | None = None)` — stores `"done_when": [[kind, n], ...]`. `[]` is stored as
-  `[]` (the writer said `none`); the key is absent only on an entry written before this plan.
+- `_ref_strings(pairs, flag: str) -> list[str]` — the duplicate refusal and the `kind #n` string form, moved out
+  of `_after_list`, which calls it and keeps its own-thread refusal. `parse_done_when`'s caller stores
+  `_ref_strings(pairs, "--done-when")`.
+- `ledger_add(..., done_when: list | None = None)` — stores `"done_when": ["PR #7", "backlog #9"]`. `[]` is stored
+  as `[]` (the writer said `none`); the key is absent only on an entry written before this plan.
 - `ledger_set_done_when(path: Path, id_: str, done_when: list) -> bool` — the shape of `ledger_set_after`.
 
 In `scripts/goal-tree.py`:
 
 - `DW_MET, DW_OPEN, DW_UNREAD, DW_DEAD, DW_NONE = "met", "open", "unread", "dead", "none"`
 - `eval_done_when(entry: dict, src: dict) -> tuple[str, str]` — PURE. `(verdict, evidence)`. `DW_NONE` when the
-  entry has no `done_when` key or an empty one. The reference version is below.
-- `done_note(entry: dict, verdict: str, evidence: str, now: str) -> str` — PURE. The one sentence every renderer
-  prints for an entry, by verdict (Task 3's table).
+  entry has no `done_when` key or an empty one. Reads the refs ONLY through `_declared_blockers([{"after":
+  entry["done_when"]}], src)`, so a damaged value (not a list, an element not exactly one ref) is an `unread`
+  blocker and the verdict `DW_UNREAD` — never a crash (r1 R1-CL-7). The reference version is below.
+- `done_when_verdicts(ledger: list, src: dict) -> dict[str, tuple[str, str]]` — PURE. Entry id → verdict, for
+  every entry whose verdict is not `DW_NONE`. Ids are unique: `ledger_add` replaces an entry of the same id.
+- `done_note(item: dict, now: str) -> str` — PURE. The one sentence every renderer prints for a ledger item,
+  from its `dw` (absent → NOT VERIFIED), its `id` and its `since` (Task 3's table).
+- `age_text(since, now) -> str` — PURE. `under a day` / `N days` from the existing `idle_days(since, now)`;
+  `age NOT READ` when `idle_days` gives `None`. Never `0 min`.
 - `NOT_VERIFIED = "NOT VERIFIED"` and `not_verified(age: str) -> str`, returning
-  `NOT VERIFIED — hand-written <age> ago, nothing checks it`.
-- Snapshot: each ledger item already in `placed`, `inflight_loose`, `parked_loose` gains `"dw": [verdict,
-  evidence]` when its verdict is not `DW_NONE`, and `"nv": true` when it is. A thread gains `"done_q": [...]`,
-  the notes of met entries naming it, only when non-empty.
-- S2: `PROVENANCE: dict[str, str]` (line kind → `derived` | `hand` | `label`), `behind_master(root, run) ->
-  tuple[int | None, str | None]`, `src["behind"]`, `errors["behind"]`.
+  `NOT VERIFIED — hand-written <age> ago, nothing checks it` (or `NOT VERIFIED — hand-written, age NOT READ,
+  nothing checks it`).
+- Snapshot (P13, P14): `"dw": [verdict, evidence]` on a ledger item whose verdict is not `DW_NONE` — on
+  `t["entries"]` items, `placed`, `inflight_loose`, `parked_loose`, `looks_done` and NEEDS YOU `needs` items whose
+  source is `ledger` (and their `also` sub-items). `looks_done`: a list of `{id, what, dw, since?, goal?}`. The
+  evidence holds no time-relative text.
+- S2: `PROVENANCE: dict[str, str]` (line kind → `derived` | `hand` | `label`), `UNREAD_AUDIT`, `behind_master(root,
+  run) -> tuple[int | None, str | None]`, `src["behind"]`, `src["behind_error"]`.
 
-The reference evaluator. The two blocks below were extracted from this file and run together on 2026-12-18.
-They ran against the STUB `pr_state` of the second block, not the real `_pr_state`, and printed the eight
-lines shown after them. ⚠ NOT VERIFIED here: that `src["fates"]` is a dict keyed by row number whose value is
-the fate word. Task 2 Step 1 reads `row_fates` and adapts the two `fates` lines if it is not.
+The reference evaluator. The two blocks below were extracted from this file and run together on 2026-12-18 16:20
+from the worktree root at `10e895fc3`, against the REAL `goal-tree.py` module (its `_declared_blockers`,
+`_blocker`, `_pr_state` and `merge_when`), and printed the twelve lines shown after them. The constructed `src`
+uses the real shapes: `fates` holds every Items row, `None` for a live one (r1 R1-CL-1, Codex 1).
 
 ```python
+import importlib.util
+spec = importlib.util.spec_from_file_location("gt", "scripts/goal-tree.py")
+gt = importlib.util.module_from_spec(spec); spec.loader.exec_module(gt)
+
 DW_MET, DW_OPEN, DW_UNREAD, DW_DEAD, DW_NONE = "met", "open", "unread", "dead", "none"
+_DW_OF = {"done": DW_MET, "open": DW_OPEN, "unread": DW_UNREAD, "abandoned": DW_DEAD}
 
 
-def eval_done_when(entry, src, pr_state):
-    """PURE. (verdict, evidence). In goal-tree.py `pr_state` is `_pr_state` itself, not a parameter."""
-    refs = [(k, int(n)) for k, n in entry.get("done_when") or []]
-    if not refs:
+def eval_done_when(entry, src):
+    """PURE. (verdict, evidence). The refs are read by `_declared_blockers`, the one reader `after` uses."""
+    if not entry.get("done_when"):
         return DW_NONE, ""
-    met, waiting, unread, dead = [], [], [], []
-    for kind, n in refs:
-        if kind == "PR":
-            state, detail = pr_state(n, src)
-            {"merged": met, "open": waiting, "cannot": unread, "closed": dead,
-             "notfound": unread}[state].append(f"PR #{n} {detail}" if state == "merged" else detail)
-        elif src.get("closed_rows") is None or src.get("fates") is None:
-            unread.append(f"backlog #{n}: {src.get('fates_error') or 'docs/backlog.md was not read'}")
-        elif n in src["fates"]:
-            met.append(f"backlog #{n} {src['fates'][n]}")
-        elif n in src["closed_rows"]:
-            met.append(f"backlog #{n} done")
-        elif n not in src.get("all_rows", ()):
-            dead.append(f"backlog #{n} is not a row of docs/backlog.md")
-        else:
-            waiting.append(f"backlog #{n} is open")
-    for verdict, bucket in ((DW_UNREAD, unread), (DW_DEAD, dead), (DW_OPEN, waiting)):
-        if bucket:
-            return verdict, "; ".join(bucket)
-    return DW_MET, "; ".join(met)
+    by = {v: [] for v in _DW_OF.values()}
+    for b in gt._declared_blockers([{"after": entry["done_when"]}], src):
+        ref, state = b["ref"], b["state"]
+        text = {"done": f"{ref} done {gt.merge_when(b.get('when')) if b.get('when') else ''}".rstrip(),
+                "open": f"{ref} open", "unread": f"{ref} state not read",
+                "abandoned": f"{ref} abandoned ({b.get('why')})"}[state]
+        by[_DW_OF[state]].append(text)
+    for verdict in (DW_UNREAD, DW_DEAD, DW_OPEN):
+        if by[verdict]:
+            return verdict, "; ".join(by[verdict])
+    return DW_MET, "; ".join(by[DW_MET])
 ```
 
 ```python
-def pr_state(n, src):
-    return src["prs"][n]
-
-
-SRC = {"prs": {1: ("merged", "merged 12-18 · abc"), 2: ("open", "PR #2 open"), 3: ("closed", "PR #3 closed"),
-               4: ("cannot", "CANNOT RUN — gh down")},
-       "closed_rows": {10}, "fates": {11: "superseded"}, "all_rows": {10, 11, 12}, "fates_error": None}
-for dw in ([["PR", 1], ["backlog", 10]], [["PR", 1], ["PR", 2]], [["PR", 3]], [["PR", 4], ["PR", 1]],
-           [["backlog", 11]], []):
-    print(eval_done_when({"done_when": dw}, SRC, pr_state))
-print(eval_done_when({"done_when": [["backlog", 10]]}, dict(SRC, closed_rows=None), pr_state))
-print(eval_done_when({"done_when": [["backlog", 99]]}, SRC, pr_state))
+SRC = {"merged_by_pr": {1: "abc1234"}, "errors": {}, "open": {2: {}}, "all": {3: "CLOSED"}, "all_merge_sha": {},
+       "all_closed_at": {}, "merged_at": {"abc1234": "2026-12-18 14:02"}, "all_merged_at": {},
+       "fates": {10: None, 11: ("superseded", "superseded"), 12: None}, "closed_rows": {10},
+       "branch_rows": {}, "merged_rows": []}
+for dw in (["PR #1", "backlog #10"], ["PR #1", "PR #2"], ["PR #3"], ["PR #4", "PR #1"], ["backlog #11"],
+           ["backlog #12"], ["backlog #99"], [["PR", 7]], "PR #7", []):
+    print(eval_done_when({"done_when": dw}, SRC))
+print(eval_done_when({"done_when": ["backlog #10"]}, dict(SRC, closed_rows=None, fates=None)))
+print(eval_done_when({}, SRC))
 ```
 
 ```text
-('met', 'PR #1 merged 12-18 · abc; backlog #10 done')
+('met', 'PR #1 done 12-18 14:02; backlog #10 done')
 ('open', 'PR #2 open')
-('dead', 'PR #3 closed')
-('unread', 'CANNOT RUN — gh down')
-('met', 'backlog #11 superseded')
+('dead', 'PR #3 abandoned (closed unmerged)')
+('unread', 'PR #4 state not read')
+('dead', 'backlog #11 abandoned (superseded)')
+('open', 'backlog #12 open')
+('unread', 'backlog #99 state not read')
+('unread', "['PR', 7] state not read")
+('unread', 'PR #7 state not read')
 ('none', '')
-('unread', 'backlog #10: docs/backlog.md was not read')
-('dead', 'backlog #99 is not a row of docs/backlog.md')
+('unread', 'backlog #10 state not read')
+('none', '')
 ```
 
 The ORDER of the last loop is a decision: unread beats dead beats open beats met. One unread ref makes the whole
-entry `unread`, because a build that could not read cannot say `DONE?`.
-
-⚠ `src["all_rows"]` (the set of every row number in the backlog's Items table) does not exist at `dcf4623bf`.
-Task 2 adds it in `collect`, beside `closed_rows`, from the same parse.
+entry `unread`, because a build that could not read cannot say `DONE?`. Line 6 is the case round 0's copy got
+wrong: an OPEN row (`fates` value `None`) reads open. Line 7: a row number that is not in the Items table reads
+`state not read`, as `after` shows it — `_blocker` is not changed to say why (*Bounds*).
 
 ## The standard per-task footer
 
@@ -206,6 +239,8 @@ Every task ends with these, in this order.
 
 - [ ] Run `--self-test` of every script the task touched. Read each rc as its own command, never after a pipe.
       Expected: rc 0, and the count the script's docstring states (update the docstring's count in the same task).
+- [ ] Bump the touched script's pin in `scripts/mutations/expected_mutations.py` to the new manifest count, in the
+      SAME commit as the manifest entries and BEFORE the mutation run (r1 Codex 7: `pin_drift` refuses drift).
 - [ ] Run each new manifest entry: `python3 scripts/check-plan-code.py --mutate . --only <script>`. Expected:
       every new entry goes red through the case it names. If the local run is refused for length, STOP and
       report; do not pass `--allow-long-local`.
@@ -216,19 +251,22 @@ Every task ends with these, in this order.
 
 # Slice S1 — a ledger entry's finish line is checked on every build (backlog #996)
 
-## Task 1: `--done-when` on the writer
+### Task 1: `--done-when` on the writer
 
-**Files:** Modify `scripts/session-state.py`, `scripts/mutations/session-state.json`.
+**Files:** Modify `scripts/session-state.py`, `scripts/mutations/session-state.json`,
+`scripts/mutations/expected_mutations.py`, and the living docs Step 6 finds.
 
-**Interfaces:** Consumes `parse_after`, `ledger_set_after`, `ADD_NEEDS_AFTER` (existing). Produces
-`DONE_WHEN_NONE`, `ADD_NEEDS_DONE_WHEN`, `parse_done_when`, `ledger_add(done_when=)`, `ledger_set_done_when`.
+**Interfaces:**
+- Consumes: `parse_after`, `_after_list`, `ledger_set_after`, `ADD_NEEDS_AFTER` (existing).
+- Produces: `DONE_WHEN_NONE`, `ADD_NEEDS_DONE_WHEN`, `parse_done_when`, `_ref_strings`, `ledger_set_done_when`,
+  `ledger_add` (its new `done_when` keyword).
 
 **FAILS IF:** `--add` without `--done-when` writes an entry; or `--done-when 'when the PR merges'` is stored.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | The flag is required | `--add` with every other flag and no `--done-when` | exit 2, `ADD_NEEDS_DONE_WHEN` on stderr, the ledger's bytes unchanged |
-| 2 | Refs are stored as pairs | `--done-when 'PR #7, backlog #9'`, then `'backlog #3'` in the same case | `[["PR", 7], ["backlog", 9]]`, then `[["backlog", 3]]` |
+| 2 | Refs are stored as strings, `after`'s form | `--done-when 'PR #7, backlog #9'`, then `'backlog #3'` in the same case | `["PR #7", "backlog #9"]`, then `["backlog #3"]` |
 | 3 | `none` is stored as an empty list, and the key is present | `--done-when none` | `"done_when": []` |
 | 4 | Prose is refused | `'when PR 7 merges'`, `'#7'`, `'PR #7,backlog #9'` | exit 2 each, nothing written |
 | 5 | A plan task is refused by name | `'plan x Task 3'` | exit 2, the text contains `backlog #999` |
@@ -236,10 +274,14 @@ Every task ends with these, in this order.
 | 7 | The setter on an unknown id | `--set-done-when nope 'PR #8'` | exit 1 |
 | 8 | Refusal comes before the lock | row 1's world with the lock file made unwritable | still exit 2 with row 1's text, not a lock error |
 | 9 | An entry written before this plan still parses | a fixture line with no `done_when` key | `_parse` returns it; `render` prints it unchanged |
+| 10 | A ref given twice is refused | `'PR #7, PR #7'` | exit 2, nothing written |
+| 11 | The entry's own thread ref is ALLOWED | `--thread '- PR #7 …' --done-when 'PR #7'` | written, `["PR #7"]`; the same ref as `--after` is still refused (the existing case, unchanged) |
 
-- [ ] **Step 1:** Add rows 1–9 as cases beside the backlog #650 `--set-after` cases.
-- [ ] **Step 2:** Run the self-test. Expected: rc 1, nine cases red on a missing name or flag.
-- [ ] **Step 3:** Implement the five names. `parse_done_when` calls `parse_after`; it does not copy the regex.
+- [ ] **Step 1:** Add rows 1–11 as cases beside the backlog #650 `--set-after` cases.
+- [ ] **Step 2:** Run the self-test. Expected: rc 1, the new cases red on a missing name or flag (row 11's
+      second half is green already).
+- [ ] **Step 3:** Implement. `parse_done_when` calls `parse_after`; it does not copy the regex. Move the duplicate
+      check of `_after_list` into `_ref_strings`; `_after_list` calls it, and its existing cases stay green.
 - [ ] **Step 4:** Run the self-test. Expected: rc 0.
 - [ ] **Step 5:** Manifest entries:
 
@@ -250,191 +292,259 @@ Every task ends with these, in this order.
 | the plan-task test is removed | row 5 |
 | `ledger_set_done_when` rewrites `at` | row 6 |
 | `ledger_add` drops the key when the list is empty | row 3 |
+| `_ref_strings`'s duplicate test is removed | row 10 |
 
 - [ ] **Step 6:** Update every existing `--add` call in the script's own cases, and the usage text in the
-      docstring, `.claude/commands/goal-tree.md` and `docs/process-checklists.md`. Find them with
-      `grep -rn -- '--add' scripts .claude/commands .claude/hooks docs/*.md`; every caller that is not a test
-      gets an explicit `--done-when`.
+      docstring. Find every living caller and example with
+      `grep -rn -- '--add' scripts .claude/commands .claude/hooks docs CONTEXT.md` (r1 R1-CL-13: recursive, and
+      `CONTEXT.md` and `docs/memory/` included). Skip, and name in the report, the hits under `docs/reviews/`,
+      `docs/superpowers/`, `docs/marketplace/` and generated `docs/explainers/*.html` (records, not instructions).
+      Every other hit that shows a `session-state.py --add` command gets an explicit `--done-when`.
 - [ ] The standard per-task footer.
 
-## Task 2: The evaluator
+### Task 2: The evaluator
 
-**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`.
+**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`.
 
-**Interfaces:** Consumes `_pr_state`, `closed_rows`, `row_fates`, `src` (existing). Produces the five `DW_*`
-names, `eval_done_when(entry, src)`, `src["all_rows"]`.
+**Interfaces:**
+- Consumes: `_declared_blockers`, `declared_prerequisites`, `_blocker`, `merge_when` (existing).
+- Produces: `DW_MET`, `DW_OPEN`, `DW_UNREAD`, `DW_DEAD`, `DW_NONE`, `eval_done_when`.
 
-**FAILS IF:** a build with `gh` unread returns `met` for any entry; or a ref to a PR number reads met because a
-backlog row of the same number is closed.
+**FAILS IF:** a build with BOTH the merged log and `gh` unread returns `met` for any PR ref; or a ref to a PR
+number reads met because a backlog row of the same number is closed; or an OPEN backlog row reads met. (r1
+R1-CL-11, Codex 3: with only `gh` unread, a PR on master's merged log reads met — correctly, row 8b.)
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | No declaration | no key; then `[]` | `DW_NONE` both |
-| 2 | All refs landed | a merged PR and a closed row | `DW_MET`; the evidence names both, and the PR's merge time and sha |
+| 2 | All refs landed | a merged PR and a closed row | `DW_MET`; the evidence names both, and the PR's merge time |
 | 3 | One ref still open | a merged PR and an open PR | `DW_OPEN`; the evidence names only the open one |
-| 4 | A fated row is met, and says its fate | a row `row_fates` calls superseded | `DW_MET`; the evidence says `superseded`, never `done` |
+| 4 | A fated row can never be met | a row `row_fates` gives `("superseded", …)`; then one `("withdrawn", …)` | `DW_DEAD` both; the evidence names the fate word, never `done` |
 | 5 | Kind is part of identity | `PR #40` declared; backlog row 40 closed, PR 40 open. Then the reverse | `DW_OPEN` both ways |
 | 6 | Driven at two inputs in one case | the same entry against a source where its PR is open, then merged | `DW_OPEN`, then `DW_MET` |
 | 7 | A PR closed without merging | `_pr_state` gives `closed` | `DW_DEAD` |
-| 8 | `gh` and the merged log unread | `errors["merged"]` set | `DW_UNREAD`; the evidence carries the reason |
-| 9 | The backlog unread | `closed_rows` is `None`; a PR ref beside it is merged | `DW_UNREAD` |
-| 10 | A row number that is not in Items | `backlog #99999` | `DW_DEAD` |
+| 8 | `gh` and the merged log both unread | `errors["merged"]` and `errors["gh"]` set, `merged_by_pr` `None` | `DW_UNREAD` |
+| 8b | Only `gh` unread, the PR on the merged log | `errors["gh"]` set, PR in `merged_by_pr` | `DW_MET`; a PR NOT on the log reads `DW_UNREAD` in the same case |
+| 9 | The backlog unread | `closed_rows` and `fates` `None`; a PR ref beside it is merged | `DW_UNREAD` |
+| 10 | A row number that is not in Items | `backlog #99999` against a read backlog | `DW_UNREAD` (`state not read`, as `after` shows it), never `DW_MET` |
 | 11 | A PR past `gh`'s list limit | `_pr_state` gives `notfound` | `DW_UNREAD`, never `DW_DEAD` |
 | 12 | Unread beats dead beats open | one ref of each | `DW_UNREAD` |
+| 13 | An OPEN row | a row in `fates` with value `None`, not in `closed_rows` | `DW_OPEN` |
+| 14 | A row on an open branch | a row in `branch_rows` | `DW_OPEN` |
+| 15 | A damaged value never crashes | `"PR #7"` (a string, not a list); then `[["PR", 7]]`; then `[7]` | `DW_UNREAD` each, the evidence naming the cleaned value |
 
-- [ ] **Step 1:** Add rows 1–12 as cases. Each builds its own `src` with the existing fixture builder.
+- [ ] **Step 1:** Add rows 1–15 as cases. Each builds its own `src` with the existing fixture builder, in the
+      REAL shapes: `fates` holds every Items row (`None` for a live one), as `row_fates` returns it.
 - [ ] **Step 2:** Run the self-test. Expected: rc 1 on a missing name.
-- [ ] **Step 3:** Implement from the reference above, with `_pr_state` called directly. Add `src["all_rows"]`
-      in `collect` from the parse that already yields `closed_rows`; it is `None` exactly when `closed_rows` is.
+- [ ] **Step 3:** Implement from the reference above. `gt.` prefixes drop; nothing else changes. `_blocker` is not
+      edited.
 - [ ] **Step 4:** Run the self-test. Expected: rc 0.
 - [ ] **Step 5:** Manifest entries:
 
 | Edit | Case that must go red |
 |---|---|
-| a `cannot` PR state is appended to `waiting` | row 8 |
-| the `closed_rows is None` test is removed | row 9 |
-| `notfound` goes to `dead` | row 11 |
-| the kind test is dropped (every ref is read as a PR, then as a row) | row 5 |
+| `unread` maps to `DW_OPEN` | row 8 |
 | the final loop tries `DW_OPEN` first | row 12 |
-| a fated row's evidence says `done` | row 4 |
+| `abandoned` maps to `DW_MET` | row 4 |
 | the loop returns at the first met ref | row 3 |
+| `eval_done_when` reads `n in src["fates"]` as met, bypassing `_blocker` (round 0's copy) | row 13 |
+| the `_declared_blockers` call is replaced by a bare `[(k, int(n)) for k, n in …]` unpacking | row 15 |
 
 - [ ] The standard per-task footer.
 
-## Task 3: The seam in `derive`, and the one sentence
+### Task 3: The seam in `derive`, and the one sentence
 
-**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`.
+**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`.
 
-**Interfaces:** Consumes `eval_done_when`, `ledger_threads`, `derive_thread`, `is_parked`, `needs_from_ledger`.
-Produces `done_note`, `not_verified`, the snapshot keys `dw`, `nv`, `done_q`.
+**Interfaces:**
+- Consumes: `eval_done_when`, `derive`, `derive_thread`, `is_parked`, `idle_days`, `consolidate` (existing or Task 2).
+- Produces: `done_when_verdicts`, `done_note`, `age_text`, `not_verified`, `NOT_VERIFIED`, the snapshot keys `dw`
+  and `looks_done`.
 
-**The seam.** `derive` calls `eval_done_when` ONCE per ledger entry, after `ledger_threads` has hung the entries,
-and keeps the verdict beside the entry. Everything downstream reads that verdict. `derive_thread`'s list of
-flying entries excludes an entry whose verdict is `DW_MET`: the thread's state is then whatever its PR and row
-say, and the note goes to `done_q`. No renderer calls `eval_done_when`.
+**The seam.** At the top of `derive`, after `resolve_ledger`, ONE call:
+`src = dict(src, dw=done_when_verdicts(src["ledger"], src))`. Everything downstream reads `src["dw"]` (an absent
+key reads as `{}`, so a caller that builds its own `src` — the existing cases — sees today's behaviour). No
+renderer calls `eval_done_when`. ONE predicate, `flying(e, src)` = `not is_parked(e)` and the entry's verdict is
+not `DW_MET`, replaces `not is_parked(e)` in `derive_thread`'s `flying_here` (the ✅-Status override) and its
+`flying` list (the ` · in flight: ` clause and `inflight`). Then:
 
-`done_note` by verdict (`<age>` is from the entry's `at`, by the helper the ledger lines already use):
+- a thread's `entries` items gain `dw`;
+- an unnamed, unparked, met entry goes to `looks_done` — never to `placed` or `inflight_loose`;
+- an unnamed, unparked, unmet entry goes where it goes today, with `dw` when declared;
+- a parked entry goes where it goes today, with `dw` when declared;
+- a post-pass over `needs` attaches `dw` to every item whose `source` is `ledger`, matched by `ref` (the entry
+  id), including the items inside an `also` list (`consolidate` may have merged a ledger item into a backlog
+  row's). No text is appended, so `identity` and `answered_waits` read what they read today (r1 R1-CL-3, Codex 5).
 
-| Verdict | Sentence |
+The sentence `done_note` prints, by verdict. `<age>` is `age_text(item["since"], now)`, computed at render time;
+the snapshot never stores it (r1 R1-CL-2: the round-0 text named "the helper the ledger lines already use", and
+there is none — `idle_days` is the existing helper, and `_age_hours` takes full stamps only).
+
+| Verdict (`dw[0]`) | Sentence |
 |---|---|
 | `DW_MET` | `DONE? (<evidence>) · recorded <age> ago · close: session-state.py --done <id>` |
 | `DW_OPEN` | `⏳ in flight · checked: <evidence>` |
 | `DW_UNREAD` | `⏳ in flight · done-when NOT READ (<evidence>)` |
 | `DW_DEAD` | `⚠ done-when can never be met (<evidence>) · re-declare: session-state.py --set-done-when <id> …` |
-| `DW_NONE` | `NOT VERIFIED — hand-written <age> ago, nothing checks it` |
+| no `dw` | `NOT VERIFIED — hand-written <age> ago, nothing checks it` |
 
-**FAILS IF:** a met entry still turns its thread's `next` into `inflight`; or a met owner-kind entry leaves
-NEEDS YOU.
+**FAILS IF:** a met entry still turns its thread's state to `inflight`, still appears in the agenda's Now or Owed,
+the owed-idle lines, `inflight_loose` or `placed`; or a met entry under NEEDS YOU leaves it.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | A met entry stops flying | a thread whose only ledger entry is met, its PR merged | the thread's state is `merged`, no ` · in flight: ` clause, `done_q` holds one note |
-| 2 | The same entry, not met | row 1's world with the PR open | the clause is present, `done_q` absent. Rows 1 and 2 are ONE case |
-| 3 | The entry is kept | row 1's world | the entry is still in `placed` under its goal, with `dw` |
-| 4 | An owner-kind entry stays | `kind="owner-wait"`, met | still in `needs`; its text ends with the `DW_MET` sentence |
-| 5 | A dead done-when is a problem line | a PR closed unmerged | the `DW_DEAD` sentence on the entry, and one line in `ledger_problems` |
-| 6 | An entry with no key | an old-shape entry | `nv` is true; `dw` absent; state and place unchanged from today |
-| 7 | A parked, met entry | `is_parked` true and met | shown with the `DW_MET` sentence in the parked group; not counted as flying |
-| 8 | No declared entry anywhere | today's fixture tree | the snapshot has no `dw`, `done_q` key at all; its fingerprint equals the one recorded before this task |
-| 9 | Loose entries too | an entry under no goal, met | in `inflight_loose` with `dw` |
+| 1 | A met entry stops flying on its thread | a thread whose only ledger entry is met, its PR merged | the thread's state is `merged`, no ` · in flight: ` clause, `inflight` false; the entry is in `t["entries"]` with `dw[0] == "met"` |
+| 2 | The same entry, not met | row 1's world with the PR open | the clause is present, `dw[0] == "open"`. Rows 1 and 2 are ONE case |
+| 3 | A met unnamed entry is kept, as looks-done | an entry under a declared goal, no thread, met | absent from `placed` and `inflight_loose`; in `looks_done` with `dw` and `goal` |
+| 4 | A NEEDS YOU entry stays | a `WAITS-ON-OWNER:` entry, met | still in `needs`, with `dw`; its `text` and `identity` byte-identical to an undeclared twin's |
+| 4b | …also when consolidated | row 4's entry merged by `consolidate` into a backlog row item | the `also` sub-item carries `dw` |
+| 5 | A dead done-when is a problem line | a PR closed unmerged | `dw[0] == "dead"` on the entry, and one line in `ledger_problems` naming its id |
+| 6 | An entry with no key | an old-shape entry | no `dw`; state and place unchanged from today; `done_note` gives the NOT VERIFIED sentence |
+| 6b | A met entry is never NOT VERIFIED | row 3's entry | `done_note` holds `DONE?` and does not hold `NOT VERIFIED` (r1 Codex 8) |
+| 7 | A parked, met entry | `is_parked` true and met | in `parked_loose` with `dw`; not counted as flying; not in `looks_done` |
+| 8 | No declared entry anywhere | today's fixture tree | the snapshot has no `dw` and no `looks_done` key; its fingerprint equals the literal recorded before this task |
+| 8b | No age in the snapshot | one tree with declared entries of every verdict, derived at two `now`s a day apart | equal fingerprints |
+| 9 | Every flying reader agrees | one tree with a met unnamed entry and a met thread-named entry | `agenda_digest`'s Now and Owed hold neither id; `owed_idle_lines` holds neither; `bucket` of the thread is not the in-flight bucket; `changes()` from the unmet tree to the met one prints `looks done (done-when met): <id>` and no `no longer in flight` line for it |
+| 10 | Age that cannot be read | an item with no `since` | `age NOT READ` in the sentence; never `0` |
 
 - [ ] **Step 1:** Record the fingerprint of the existing fixture tree for row 8 BEFORE any edit, by running
-      the existing fingerprint function on it, and paste the value into the case as a literal.
-- [ ] **Step 2:** Add rows 1–9. Run. Expected: rc 1.
-- [ ] **Step 3:** Implement the seam, `done_note`, `not_verified`.
+      the existing `fingerprint` function on it, and paste the value into the case as a literal.
+- [ ] **Step 2:** Add the rows. Run. Expected: rc 1.
+- [ ] **Step 3:** Implement the seam, `done_when_verdicts`, `flying`, `looks_done`, the needs post-pass,
+      `done_note`, `age_text`, `not_verified`, and `changes()`'s `looks done` line.
 - [ ] **Step 4:** Run. Expected: rc 0.
 - [ ] **Step 5:** Manifest entries:
 
 | Edit | Case that must go red |
 |---|---|
-| `derive_thread` keeps a met entry among the flying ones | rows 1–2 |
-| a met entry is dropped from `placed` | row 3 |
-| `needs_from_ledger`'s input is filtered to un-met entries | row 4 |
+| `derive_thread`'s `flying` list keeps a met entry | rows 1–2 |
+| `flying_here` keeps a met entry (the ✅ override) | row 1, a thread whose Status cell is ✅ |
+| a met unnamed entry stays in `inflight_loose` | row 9 |
+| a met unnamed entry is dropped instead of going to `looks_done` | row 3 |
+| the needs post-pass is removed | row 4 |
+| the post-pass skips `also` sub-items | row 4b |
 | `dw` is set for `DW_NONE` too | row 8 |
-| the call site passes an empty `src` (sever: the evaluator answers `DW_UNREAD` for all) | row 1 |
-| `nv` is set from `dw` being absent OR met | row 6 |
+| the age is stored in the snapshot evidence | row 8b |
+| `done_note` returns the NOT VERIFIED sentence for a met item | row 6b |
+| the seam passes a `src` with `errors["merged"]` set and `merged_by_pr` `None` (the sever: every PR ref reads unread, which is what `_pr_state` returns today for such a `src`; r1 R1-CL-12 — an empty `src` raises `KeyError`) | row 1 |
 
 - [ ] The standard per-task footer.
 
-## Task 4: Text and page print the sentence, everywhere a ledger entry shows
+### Task 4: Text and page print the sentence, everywhere a ledger entry shows
 
-**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`.
+**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`.
 
-**Interfaces:** Consumes `done_note`, the keys `dw`, `nv`, `done_q`. Produces no new name.
+**Interfaces:**
+- Consumes: `done_note`, `age_text` (Task 3), and the snapshot keys `dw` and `looks_done`.
+- Produces: no new name.
 
-A ledger entry is printed at these sites. This list is an INDEPENDENT LITERAL in the case, not read from the code:
+A ledger entry is printed at these sites. This list is an INDEPENDENT LITERAL in the case, not read from the code
+(r1 R1-CL-6, Codex 9: round 0 missed the thread's `entries`, the owed-idle lines and the timeline):
 
-| Site | Function |
-|---|---|
-| a thread's in-flight clause, and its new `done_q` | `derive_thread` detail → `tree_blocks`, the page's thread row |
-| under its goal | `placed`, in `tree_blocks` and the page |
-| `IN FLIGHT, UNDER NO GOAL` | `tree_lines`, the page |
-| the parked group | `parked_loose` |
-| the agenda's Now, Owed and Running items | `agenda_digest`, `agenda_html` |
-| NEEDS YOU, for owner-kind entries | `needs_html`, `render_text` |
+| Site | Snapshot key read | Function |
+|---|---|---|
+| a thread's in-flight clause and its DONE? clause | `t["entries"]` | `tree_blocks`, `tree_lines`, the page's thread row |
+| under its goal | `placed` | `tree_blocks`, the page |
+| `IN FLIGHT, UNDER NO GOAL` | `inflight_loose` | `tree_lines`, the page |
+| LOOKS DONE (new) | `looks_done` | `tree_lines`, the page |
+| the parked group | `parked_loose` | `tree_lines`, the page |
+| the agenda's Now, Owed and Running items | `t["entries"]`, `placed`, `inflight_loose` | `agenda_digest`, `agenda_html` |
+| NEEDS YOU | `needs` | `needs_html`, `render_text` |
+| the owed-idle lines (id only) | the agenda items | `owed_idle_lines` |
+| the timeline (id only) | `inflight_loose`, `looks_done` | `changes` |
 
-**FAILS IF:** any site prints a ledger entry without one of the five sentences; or the page's legend does not
-define `DONE?` and NOT VERIFIED.
+The last two print an id and a change or idle reason, not a status claim of the entry's work. Their assertion is
+structural (Task 3 row 9: a met entry is not among them as flying), not the sentence.
+
+**FAILS IF:** any of the first seven sites prints a ledger entry without one of the five sentences; or the page's
+legend does not define `DONE?` and NOT VERIFIED.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | Every site, every verdict | one snapshot holding an entry of each of the five verdicts at each of the six sites | for each (site, verdict) the rendered text holds that verdict's sentence beside that entry's id; the same for the HTML |
-| 2 | The bare glyph is gone | row 1's snapshot | no ledger entry's line holds `⏳` without `checked:` or `NOT READ` after it |
-| 3 | The identity case | the six-site literal against a scan of every place `inflight_loose`, `placed`, `parked_loose` and `needs` are read in a renderer | a renderer that reads one and is in no row of the literal fails the case by name |
-| 4 | The HTML parses | row 1's page | Python's `html.parser` reads it with every tag closed; the sentence is escaped (an evidence string holding `<` is the fixture) |
+| 1 | Every site, every VALID verdict | per site, the scenarios that can occur there (met only at the thread's DONE? clause, LOOKS DONE, parked and NEEDS YOU; every unmet verdict and no-`dw` at the flying sites) — a table of (site, verdict) pairs in the case | for each pair, the rendered text holds that verdict's sentence beside that entry's id; the same for the HTML |
+| 2 | The bare glyph is gone | row 1's snapshots | no ledger entry's line holds `⏳` without `checked:` or `NOT READ` after it |
+| 3 | The identity case | the literal's key column against a scan of every renderer function that subscripts or `.get`s `inflight_loose`, `placed`, `parked_loose`, `looks_done`, `needs` or `entries` | a function that reads one and is in no row of the literal fails the case by name. Bound: a renderer that reads only an item ALREADY transformed by `agenda_digest` is not seen by the scan; row 1 covers the agenda's rendered output instead |
+| 4 | The HTML is well formed | row 1's pages | an explicit tag stack over `html.parser` events: every start tag but the void ones is closed, in order (r1 Codex 8: the parser alone accepts unclosed tags); the evidence is escaped (an evidence string holding `<` is the fixture) |
 | 5 | The legend | the page and `--print` | one line each defining `DONE?` and `NOT VERIFIED` |
-| 6 | `DONE?` entries are counted in the header | 2 met entries | the agenda recap says `2 look done — close or re-declare them`; with 0 the clause is absent |
+| 6 | `DONE?` entries are counted in the header | 2 met entries, one in `looks_done`, one thread-named | the agenda recap says `2 look done — close or re-declare them`; with 0 the clause is absent |
+| 7 | An old logged snapshot | a snapshot written before S1 (no `dw` anywhere) rendered by the new code | every ledger line reads NOT VERIFIED (r1 R1-CL-14) |
 
-- [ ] **Step 1:** Add rows 1–6. Run. Expected: rc 1.
+- [ ] **Step 1:** Add rows 1–7. Run. Expected: rc 1.
 - [ ] **Step 2:** Implement. Each site calls `done_note`; none builds the sentence itself.
 - [ ] **Step 3:** Run. Expected: rc 0.
-- [ ] **Step 4:** Manifest: for EACH of the six sites, one entry that makes that site print the entry's text
-      without `done_note` → row 1; one that drops `html.escape` on the evidence → row 4; one that removes the
-      legend line → row 5.
+- [ ] **Step 4:** Manifest: for EACH of the first seven sites, one entry that makes that site print the entry's
+      text without `done_note` → row 1; one that drops `html.escape` on the evidence → row 4; one that leaves a
+      tag of the LOOKS DONE block unclosed → row 4; one that removes the legend line → row 5.
 - [ ] The standard per-task footer.
 
-## Task 5: The replay — backlog #996's acceptance
+### Task 5: The replay — backlog #996's acceptance
 
-**Files:** Modify `scripts/goal-tree.py` (one case and its fixture), `scripts/mutations/goal-tree.json`.
+**Files:** Modify `scripts/goal-tree.py` (one case and its fixture), `scripts/mutations/goal-tree.json`,
+`scripts/mutations/expected_mutations.py`.
 
-**Interfaces:** Consumes everything above. Produces the case `backlog #996 replay`.
+**Interfaces:**
+- Consumes: `done_note`, `eval_done_when`, `done_when_verdicts` (Tasks 2–3).
+- Produces: the case `backlog #996 replay`.
 
 The fixture is nine entries, `replay-1` … `replay-9`, with invented `what` text, and a constructed `src`. Their
-`done_when` shapes are the shapes the nine real entries' finish lines took, re-expressed as refs (P1):
+`done_when` mirrors P1's MEASURED split of the nine real entries, declared as honestly as each record allows (r1
+R1-CL-4, Codex 2):
 
-| Entries | `done_when` shape | Source state in the fixture |
-|---|---|---|
-| `replay-1` … `replay-4` | one PR | merged |
-| `replay-5`, `replay-6` | one PR and one backlog row | merged; closed |
-| `replay-7` | one backlog row | closed |
-| `replay-8` | one backlog row | fated, superseded |
-| `replay-9` | two PRs | both merged |
+| Entries | The real entry's record | `done_when` | Source state | Hung |
+|---|---|---|---|---|
+| `replay-1` … `replay-3` | refs in `thread`, all landed | one PR (replay-3: one PR and one row) | merged; closed | on a thread each |
+| `replay-4` | refs in `thread`, all landed | one PR | merged | under a declared goal, no thread |
+| `replay-5`, `replay-6` | refs only in prose, landed | the prose's refs, declared (replay-6: two PRs) | merged | under no goal |
+| `replay-7` … `replay-9` | no checkable ref | `none` | — | under no goal |
 
 **FAILS IF** (the row's own line): any of the nine renders `⏳ in flight`.
 
 | # | Behavior | Expected |
 |---|---|---|
-| 1 | The acceptance | all nine render the `DW_MET` sentence in text and in HTML; none holds `⏳`; `--done` was never called and the fixture ledger's bytes are unchanged after the build |
-| 2 | The adjacent negative | the same nine against a `src` where each entry's LAST ref is one step short (PR open; row open) | all nine render `⏳ in flight · checked:` and none renders `DONE?` |
-| 3 | The undeclared control | the nine with the `done_when` key removed | all nine render NOT VERIFIED; none `DONE?`, none bare `⏳` |
+| 1 | The acceptance | replay-1 … replay-6 render the `DW_MET` sentence in text and in HTML; replay-7 … replay-9 render NOT VERIFIED; none of the nine holds `⏳`; `--done` was never called and the fixture ledger's bytes are unchanged after the build |
+| 2 | The adjacent negative | the same nine against a `src` where each declared entry's LAST ref is one step short (PR open; row open) | replay-1 … replay-6 render `⏳ in flight · checked:` and none renders `DONE?` |
+| 3 | The undeclared control — what the owner sees on day one | the nine with the `done_when` key removed | all nine render NOT VERIFIED; none `DONE?`, none bare `⏳` |
 
 - [ ] **Step 1:** Add the fixture and rows 1–3. Run. Expected: rc 0 already if Tasks 1–4 are right; then prove
-      the case can fail: apply Task 3's first manifest edit by hand, watch row 1 go red, revert.
+      the case can fail: apply Task 3's first manifest edit by hand (`flying` keeps a met entry), watch row 1 go
+      red through replay-1 … replay-3 (thread-hung), revert.
 - [ ] **Step 2:** Manifest: `eval_done_when` returns `DW_MET` whenever any ref is met → row 2.
 - [ ] **Step 3 (NOT a gate; a recorded observation):** in the MAIN checkout, run `python3 scripts/goal-tree.py
       --snapshot --print` and paste into the task report, with the commit it ran at, the count of ledger lines
       by sentence. Do not paste entry text.
 - [ ] The standard per-task footer.
 
+### Task 9: Re-declare the live entries — [COORDINATOR], after S1 merges
+
+Numbered 9 so S2's numbers do not move; it runs between S1's merge and S2's first task.
+
+**Files:** none tracked. It writes `.claude/inflight.jsonl` in the main checkout through `session-state.py`.
+
+**Interfaces:**
+- Consumes: `ledger_set_done_when` (Task 1), through `session-state.py --set-done-when`.
+- Produces: no name.
+
+⚑ The owner-visible fork (see *What the owner sees*): recommended, re-declare. If the owner declines, this task
+is skipped and the Bounds' "not migrated" line stands as the answer.
+
+- [ ] **Step 1:** For each live entry, read its record and declare refs only where a PR or backlog row IS its
+      finish line; otherwise `none`. Never infer from a ref merely mentioned (P1's measurement: three entries
+      left open had refs that all landed).
+- [ ] **Step 2:** Run `python3 scripts/goal-tree.py --snapshot --print` and record, by sentence only, the count
+      of ledger lines (`DONE?`, checked, NOT READ, can never be met, NOT VERIFIED). No entry text.
+- [ ] **Step 3:** Each entry that reads `DONE?` is shown to the owner as a close candidate; none is closed here.
+
 ---
 
 # Slice S2 — every other line says where its status came from (backlog #1000)
 
-## Task 6: The provenance table and the mark on hand-written claims
+### Task 6: The provenance table and the mark on hand-written claims
 
-**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`.
+**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`.
 
-**Interfaces:** Consumes `not_verified`. Produces `PROVENANCE`.
+**Interfaces:**
+- Consumes: `not_verified`, `age_text` (Task 3).
+- Produces: `PROVENANCE`.
 
 `PROVENANCE` names every KIND of line the tree prints and its class. The starting table, which the executor
 checks against the renderers in Step 1 and extends:
@@ -442,7 +552,7 @@ checks against the renderers in Step 1 and extends:
 | Line kind | Class | What it prints |
 |---|---|---|
 | a thread's state from a PR or a row | `derived` | unchanged |
-| a ledger entry | by its verdict (S1) | S1's sentence |
+| a ledger entry | by its `dw` (S1) | S1's sentence |
 | a wait word, from the threads file or the ledger's `waits` | `hand` | `(declared · NOT VERIFIED)` (P11) |
 | an agenda step with no status source (`FREE`) | `hand` | the step, then `NOT VERIFIED — ticked by hand <age> ago` when ticked; `NOT VERIFIED — hand-written <age> ago, nothing checks it` when not |
 | the agenda's focus line and its recap | `hand` | the mark, with the age of the agenda record |
@@ -460,63 +570,74 @@ checks against the renderers in Step 1 and extends:
 | 4 | A `FREE` step, ticked and unticked | one agenda, two steps | the two wordings above |
 | 5 | Age comes from the record | the same agenda recorded at two times, one case | two different ages |
 | 6 | An age that cannot be read | a record with no time | `NOT VERIFIED — hand-written, age NOT READ, nothing checks it`; never `0 min ago` |
+| 7 | An old logged snapshot's `(declared)` | a snapshot logged before S2, whose stored detail ends `(declared)` | rendered as `(declared · NOT VERIFIED)` when the renderer builds the tag; where the old text is stored whole in the detail, it renders as stored — the bound below |
 
 - [ ] **Step 1: The census.** List every string a renderer takes from a hand-written source: read `tree_blocks`,
       `tree_lines`, `render_text`, `agenda_digest`, `agenda_html`, `needs_html`, `render_page`. Any kind missing
       from the table above is added to `PROVENANCE` AND to the case's literal, and named in the task report. If a
       kind fits no class, STOP and report: that is a decision.
-- [ ] **Step 2:** Add rows 1–6. Run. Expected: rc 1.
+- [ ] **Step 2:** Add rows 1–7. Run. Expected: rc 1.
 - [ ] **Step 3:** Implement. **Step 4:** Run. Expected: rc 0.
 - [ ] **Step 5:** Manifest: one entry per `hand` kind that removes its mark → row 1; one that adds the mark to
       a derived thread line → row 2; one that prints `0 min ago` for an unread age → row 6.
 - [ ] **Step 6:** The existing cases that assert `(declared)` at the end of a detail are updated to the new
-      tag in the same commit; count them before and after and report both numbers.
+      tag in the same commit; count them before and after and report both numbers. Record in the report whether
+      the tag is built at render time or stored in `detail` (row 7's bound, r1 R1-CL-14).
 - [ ] The standard per-task footer.
 
-## Task 7: An unread source is said, in every section it feeds
+### Task 7: An unread source is said, in every section it feeds
 
-**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`.
+**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`.
 
-**Interfaces:** Consumes `src["errors"]`, `not_read_line`. Produces `UNREAD_AUDIT: dict[str, tuple[str, ...]]`
-(error key → the sections that must say it).
+**Interfaces:**
+- Consumes: `not_read_line`, `collect`, `NEEDS_SOURCES`, `ANSWERED_KEY` (existing).
+- Produces: `UNREAD_AUDIT`.
 
-The audit table (an independent literal in the case; the executor confirms each key's name in `collect`):
+The audit table, rewritten from `collect` at `10e895fc3` (r1 R1-CL-8, Codex 6). Two kinds of unread mark exist,
+and the case's literal holds both, in two columns:
 
-| Source (`errors` key) | Sections that must print `NOT READ` or `CANNOT RUN` with the reason |
-|---|---|
-| the merged log (`merged`) | every thread line whose state needs it; the header |
-| `gh` (`gh`) | the same; open-PR lines |
-| the ledger (`ledger`) | the in-flight groups; the agenda's Now; NEEDS YOU |
-| the backlog (`fates_error`, `closed_rows is None`) | every row-keyed thread; every `backlog` done-when |
-| the asks (`asks`) | NEEDS YOU |
-| the agenda log | the agenda block |
-| the threads file, the features tree | the tree itself (today: exit 1 or 2; unchanged) |
-| the plan documents (`documents`) | the plans block |
-| the checkouts (`checkouts_error`) | Running now |
-| the behind count (`behind`, Task 8) | the header |
+| Unread mark | Kind | Sections that must print `NOT READ` or `CANNOT RUN` with the reason |
+|---|---|---|
+| `errors["merged"]` (the fetch or `git log origin/master`) | errors key | every thread line whose state needs it; the header |
+| `errors["gh"]` | errors key | the same; open-PR lines |
+| `errors["ledger"]` | errors key | the in-flight groups; the agenda's Now; NEEDS YOU |
+| `errors["backlog"]` (set through `collect`'s loop variable `key`) | errors key | NEEDS YOU |
+| `errors["asks"]` | errors key | NEEDS YOU |
+| `errors["documents"]` | errors key | NEEDS YOU (`NEEDS_SOURCES`; round 0 mapped it to the plans block, wrongly) |
+| `errors[ANSWERED_KEY]` (`"answered asks"`) | errors key | NEEDS YOU's answered mark (`needs_mark_not_read`) |
+| `errors["plans"]` | errors key | the plans block |
+| `src["fates_error"]` (then `closed_rows` is `None` too) | src key | every row-keyed thread; every `backlog` done-when |
+| `src["branch_rows_error"]` | src key | every row-keyed thread |
+| `src["checkouts_error"]` | src key | Running now |
+
+The agenda log is read outside `collect`; it is a separate literal row checked by its own case (row 5). The
+behind-master count is NOT here: Task 8 owns it, and it prints in `--print` only (P12).
 
 **FAILS IF:** with any one source unread, a section it feeds is empty, absent, or reads `none` / `nothing needs
 you`.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | Each source alone | for each key of the literal, a `src` with only that source unread | each listed section, in text and HTML, holds `NOT READ` or `CANNOT RUN` and that source's reason |
+| 1 | Each source alone | for each row of the literal, a `src` with only that mark set | each listed section, in text and HTML, holds `NOT READ` or `CANNOT RUN` and that source's reason |
 | 2 | Never an all-clear | the ledger and the asks unread | NEEDS YOU does not hold `nothing needs you` |
-| 3 | The identity case | the literal's keys against every `errors[...]` assignment found by scanning `collect`'s source text | equal as sets; a new source with no audit row fails by name |
+| 3 | The identity case | the literal's errors-key column against an AST walk of `collect`: every `errors[<key>] = …` assignment, a constant key taken as is, a module `Name` resolved by `getattr` on the module (`ANSWERED_KEY`), the loop variable `key` resolved from its literal tuple; and the src-key column against every `src["<x>_error"] = …` assignment | equal as sets, each column; any OTHER key shape FAILS the case by name rather than being skipped |
 | 4 | The read control | nothing unread | no section holds `NOT READ` |
+| 5 | The agenda log unread | the agenda reader returns its unread reason | the agenda block holds `NOT READ` and the reason |
 
-- [ ] **Step 1:** Add rows 1–4. Run. Record which (source, section) pairs are ALREADY green: those are today's
+- [ ] **Step 1:** Add rows 1–5. Run. Record which (source, section) pairs are ALREADY green: those are today's
       correct paths and get no code change. Report the count of red pairs.
 - [ ] **Step 2:** Fix each red pair at its renderer. **Step 3:** Run. Expected: rc 0.
 - [ ] **Step 4:** Manifest: one entry per pair that was red in Step 1, restoring the silent path → row 1; one
       that makes NEEDS YOU print the all-clear when `errors["ledger"]` is set → row 2.
 - [ ] The standard per-task footer.
 
-## Task 8: A command-line run says how far behind master it reads
+### Task 8: A command-line run says how far behind master it reads
 
-**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`.
+**Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`.
 
-**Interfaces:** Consumes `collect`'s fetch and its injectable `run`. Produces `behind_master`, `src["behind"]`.
+**Interfaces:**
+- Consumes: `collect` and its injectable `run` (existing).
+- Produces: `behind_master`, `src["behind"]`, `src["behind_error"]`.
 
 **FAILS IF:** `--print` from a checkout 3 first-parent commits behind `origin/master` prints no line saying 3.
 
@@ -549,7 +670,9 @@ document guards `ci.yml` lists; `python3 scripts/check-docs.py`. In CI: the pull
 
 Each slice's FAILS-IF, run as evidence against the built tree and recorded with its commit:
 
-- S1: Task 5 row 1 green, and red under Task 3's first manifest edit.
+- S1: Task 5 row 1 green, and red under Task 3's first manifest edit. The pull request body states the split
+  plainly: of the nine, six verified done and three NOT VERIFIED; and every entry already in the ledger reads NOT
+  VERIFIED until Task 9.
 - S2: Task 6 row 1, Task 7 row 1 and Task 8 row 1 green, each red under its manifest.
 
 ## Bounds this plan does not close
@@ -559,9 +682,15 @@ Each slice's FAILS-IF, run as evidence against the built tree and recorded with 
   whole defence (P6).
 - **`--done-when none` is legal**, so a writer can still record work nothing checks. It reads NOT VERIFIED on
   every build, which is the owner's rule; nothing forces a checkable finish line.
-- **Entries already in the ledger are not migrated.** They read NOT VERIFIED until re-declared with
-  `--set-done-when` or closed. The promise "the nine show done with no ledger edits" holds for entries written
-  with a done-when, not for text written before one existed (P1).
+- **Entries already in the ledger are not migrated by code.** They read NOT VERIFIED until Task 9 re-declares
+  them, or they are closed. "From now on" holds for an entry from the moment it carries refs, not before.
+- **Three of the nine replayed entries are NOT VERIFIED, not done.** They had no checkable finish line; backlog
+  #996's *Fails if* (no `⏳ in flight`) holds for them only because NOT VERIFIED replaces the bare glyph.
+- **A row number that is not in the Items table reads `state not read`**, with no further reason, as `after`
+  already shows it. `_blocker` is not changed (its output is in every logged snapshot); the writer cannot catch
+  the typo either (P8: no backlog read).
+- **An old logged snapshot** renders every ledger line NOT VERIFIED (no `dw` was stored then). A `(declared)` tag
+  stored whole in an old `detail` renders as stored (Task 6 row 7).
 - **A plan task is not a done-when** until backlog #999.
 - **The SessionStart block still lists a met entry as in flight.** It cannot read the backlog or `gh` inside its
   bound. The goal tree is the checked view.
@@ -569,7 +698,9 @@ Each slice's FAILS-IF, run as evidence against the built tree and recorded with 
 - **NOT VERIFIED says nobody checks a claim, not that it is false.** A marked line is as likely true as before.
 - Task 6's census is done by reading. A hand-written string that reaches the page by a path the census missed is
   unmarked, and Task 6 row 3 does not see it: it compares two lists, not the renderers.
-- Task 7 row 3 scans `collect` only. A source read elsewhere is outside it.
+- Task 4 row 3 scans for the six snapshot keys; a renderer of items `agenda_digest` already transformed is not
+  seen by it, only by row 1's rendered output.
+- Task 7 row 3 walks `collect` only. A source read elsewhere (the agenda log) is a literal row, not scanned.
 
 ## Later slices — named, not planned
 
