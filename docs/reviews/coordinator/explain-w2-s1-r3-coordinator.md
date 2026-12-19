@@ -10,11 +10,11 @@ subject: explain-w2-s1
 halves:
   claude: ran
 findings:
-  - {id: CL1, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: deferred}
-  - {id: CL2, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: deferred}
-  - {id: CL3, severity: Low, aim: instrument, fix_induced: false, component: ci-pin, disposition: deferred}
-  - {id: CI1, severity: Info, aim: deliverable, fix_induced: false, component: wave-arg, disposition: deferred}
-  - {id: CI2, severity: Info, aim: deliverable, fix_induced: false, component: wave-arg, disposition: deferred}
+  - {id: CL1, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: fixed}
+  - {id: CL2, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: fixed}
+  - {id: CL3, severity: Low, aim: instrument, fix_induced: false, component: ci-pin, disposition: fixed}
+  - {id: CI1, severity: Info, aim: deliverable, fix_induced: false, component: wave-arg, disposition: filed}
+  - {id: CI2, severity: Info, aim: deliverable, fix_induced: false, component: wave-arg, disposition: filed}
 ```
 
 ## Ruling: thrashing, so this round is not folded
@@ -38,3 +38,13 @@ question *can a redesign remove it?*; it is not adopted here.
 `--wave` (`wave-arg`) held on every edge in r3. The ranker's tie (ci-pin = wave-arg at 2 appearances) is therefore
 broken by evidence, not by first place: wave-arg is examined only to confirm it is a prose floor. CI1 and CI2 are
 Info: the generated DRIVE docstring omits `--wave N`, and an over-long `--wave` value is echoed whole.
+
+## Phase 6
+
+The architecture review, [`architecture-review-2026-12-18-explain-w2-s1-ci-pin.md`](../architecture-review-2026-12-18-explain-w2-s1-ci-pin.md),
+found the thrashing to be a seventh hand-written workflow reader and chose redesign B. The pin now asks the one
+existing reader, scoped to the `verify` job, and refuses what it cannot read. Commit `be8474aa4` makes that change.
+It deletes both copies of `step_runs` and gives `pin_red` a call to `gates-for-pr.job_step_runs`, which is red
+CANNOT READ on any shape the reader refuses. That commit fixes CL1, CL2 and CL3: the trailing-space header, the
+block-scalar skip whose mutants survived, and the `- |`, `run: &a |`, `run: !!str |` and quoted-key forms. The
+review ruled `wave-arg` a prose floor, so CI1 and CI2 are filed as backlog #996.
