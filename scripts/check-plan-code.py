@@ -669,7 +669,7 @@ DATA_PATHS = {
                    "scripts/brief-compose.py", "scripts/check-anchors.py", "scripts/check-backlog-closure.py",
                    "scripts/check-banner-armed.py", "scripts/check-ci-watched.py", "scripts/check-closing-table.py",
                    "scripts/check-decision-scheme.py", "scripts/check-doc-citations.py", "scripts/check-docs.py",
-                   "scripts/check-explain-wave1.py", "scripts/check-explainer-inventory.py",
+                   "scripts/check-explain-waves.py", "scripts/check-explainer-inventory.py",
                    "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
                    "scripts/check-fixture-variation.py", "scripts/check-goal-status.py",
                    "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
@@ -726,7 +726,7 @@ DATA_PATHS = {
                    "scripts/check-ci-watched.py", "scripts/check-claim-propagation.py",
                    "scripts/check-closing-table.py", "scripts/check-compaction-boundary.py",
                    "scripts/check-decision-scheme.py", "scripts/check-diff-coverage.py",
-                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-explain-wave1.py",
+                   "scripts/check-doc-citations.py", "scripts/check-docs.py", "scripts/check-explain-waves.py",
                    "scripts/check-explainer-delivery.py", "scripts/check-explainer-inventory.py",
                    "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
                    "scripts/check-fixture-variation.py", "scripts/check-function-revokes.py",
@@ -7426,7 +7426,7 @@ def _self_test_body() -> int:
                                       "scripts/check-doc-citations.py",
                                       "scripts/check-docs.py",
                                       # backlog #762: the explain-plugin wave-1 instruments, with its manifest.
-                                      "scripts/check-explain-wave1.py",
+                                      "scripts/check-explain-waves.py",
                                       # ⟳ 2026-09-06: the FIRST payment against the R4 manifest
                                       # debt (MANIFEST_BASELINE 21 -> 20). This list is a LIVE
                                       # inventory, so it grows with each guard paid off — unlike

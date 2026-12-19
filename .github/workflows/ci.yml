@@ -1020,17 +1020,18 @@ jobs:
       # step is the suite only; the checker itself runs on the owner's machine, where the transcripts are.
       - name: check-spend-log self-test
         run: python3 scripts/check-spend-log.py --self-test
-      # Explain-plugin wave 1 (backlog #762, plan Task 1): every measured target is a named, re-runnable case. The
-      # ratchet: a target that is MET but not in --require exits 1, so --require grows as each slice lands.
-      - name: check-explain-wave1 self-test
-        run: python3 scripts/check-explain-wave1.py --self-test
+      # Explain-plugin waves (backlog #762, wave-1 plan Task 1): every measured target is a named, re-runnable case. The
+      # ratchet: a target that is MET but not in --require exits 1, so --require grows as each slice lands. One
+      # instrument, parameterised by --wave (wave-2 plan Task 5, pins W-3 and W-4).
+      - name: check-explain-waves self-test
+        run: python3 scripts/check-explain-waves.py --self-test
       - name: explain wave-1 targets hold (the ratchet)
         # backlog #360 step cap: max 112 s over 20 verify runs 2026-12-02..03. The INNER bound owns this step:
-        # check-explain-wave1 gives each child 240 s (fetch_suite) and prints each result as it ends. The cap is 240 s +
+        # check-explain-waves gives each child 240 s (fetch_suite) and prints each result as it ends. The cap is 240 s +
         # the normal run (112 s) = 352 s -> 6 min, so ONE hang that starts early is named; a second hang, or a late one,
         # can still be cut off by the cap, and then only this step is named.
         timeout-minutes: 6
-        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires,server-suite-wave1-only,page-root-per-project
+        run: python3 scripts/check-explain-waves.py --wave 1 --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires,server-suite-wave1-only,page-root-per-project
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
