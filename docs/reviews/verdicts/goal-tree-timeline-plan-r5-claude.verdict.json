@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/goal-tree-timeline-plan-r5-claude.md": "100644 b6ee56bee69561fb1cccd3fb3360fae0d8c9d615"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c3d3c2b72d88d1a7bd5aa025628454354687211c",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/plan-969/prompt-recheck-r4.txt",
+  "reason": "claude half filed: 7550 chars, names c3d3c2b72d88",
+  "refused": false,
+  "review": "goal-tree-timeline-plan-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-969-timeline",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
