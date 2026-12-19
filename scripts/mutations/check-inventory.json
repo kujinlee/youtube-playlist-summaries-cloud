@@ -4,8 +4,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "return _fires([r for r in rows if r[\"phase\"] == \"1\"])",
-    "return _fires([r for r in rows if r[\"phase\"] in (\"1\", \"1-if-feasible\")])"
+    "return [r for r in rows if r[\"phase\"] == \"1\"]",
+    "return [r for r in rows if r[\"phase\"] in (\"1\", \"1-if-feasible\")]"
    ]
   ],
   "expect": "stray 1-if-feasible rows are never counted"
@@ -26,8 +26,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    ">= 3 * r[\"cost\"][\"next_project_hours\"]]",
-    "> 3 * r[\"cost\"][\"next_project_hours\"]]"
+    ">= 3 * r[\"cost\"][\"next_project_hours\"]\n",
+    "> 3 * r[\"cost\"][\"next_project_hours\"]\n"
    ]
   ],
   "expect": "two of three phase-1 rows at exactly 3x fire"
@@ -1596,5 +1596,137 @@
    ]
   ],
   "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+ },
+ {
+  "name": "backlog #1001: a recorded H4 answer is ignored",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        if answer is not None:\n            moved = _answer_moved(answer, rows)",
+    "        if False:\n            moved = _answer_moved(answer, rows)"
+   ]
+  ],
+  "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
+ },
+ {
+  "name": "backlog #1001: an answer holds whatever has moved",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            if not moved:\n",
+    "            if True:\n"
+   ]
+  ],
+  "expect": "a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row"
+ },
+ {
+  "name": "backlog #1001: the answer is not bound to the phase-1 population",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "for key, label in ((\"phase1\", \"phase-1 rows\"), (\"over_3x\", \"rows at >= 3x\")):",
+    "for key, label in ((\"over_3x\", \"rows at >= 3x\"),):"
+   ]
+  ],
+  "expect": "an answer over a different phase-1 POPULATION re-fires: rc 3"
+ },
+ {
+  "name": "backlog #1001: the answer is not bound to the 3x set",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(\"over_3x\", \"rows at >= 3x\")):",
+    "(\"phase1\", \"rows at >= 3x\")):"
+   ]
+  ],
+  "expect": "a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row"
+ },
+ {
+  "name": "backlog #1001: an id that left the answered set is not seen",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(\"no longer\", then - now[key])",
+    "(\"no longer\", set())"
+   ]
+  ],
+  "expect": "an answer over 3 of 3 at 3x, now 2 of 3 (still fired), re-fires: rc 3, naming the row that fell"
+ },
+ {
+  "name": "backlog #1001: an id that joined the answered set is not seen",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "((\"now also\", now[key] - then),",
+    "((\"now also\", set()),"
+   ]
+  ],
+  "expect": "a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row"
+ },
+ {
+  "name": "backlog #1001: an absent record file is not an [answer] error",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            if text is None:\n                errs.append",
+    "            if text is None and False:\n                errs.append"
+   ]
+  ],
+  "expect": "an answer whose record file is absent exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "backlog #1001: a record that does not mention the date passes",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "elif answer.get(\"date\") not in text:",
+    "elif False:"
+   ]
+  ],
+  "expect": "an answer whose record file does not mention its date exits 1 with an [answer] error"
+ },
+ {
+  "name": "backlog #1001: a non-calendar date is accepted",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        datetime.date.fromisoformat(v)\n",
+    "        pass\n"
+   ]
+  ],
+  "expect": "an answer with a date that is not a calendar date (2026-13-01) exits 2, CANNOT RUN"
+ },
+ {
+  "name": "backlog #1001: a recorded_in path may climb out with ..",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "and \"..\" not in v.split(\"/\"))",
+    "and True)"
+   ]
+  ],
+  "expect": "an answer with a recorded_in path that climbs out of the tree (`../x.md`) exits 2, CANNOT RUN"
+ },
+ {
+  "name": "backlog #1001: checkpoint_answer is not in the inventory's declared shape",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "                           checkpoint_answer=_ANSWER, rows=_list_of(_ANY)),",
+    "                           rows=_list_of(_ANY)),"
+   ]
+  ],
+  "expect": "an answer with no checkpoint_answer key at all exits 2, CANNOT RUN"
+ },
+ {
+  "name": "backlog #1001: an answered firing still exits 3",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(Human step H4, recorded in \"\n                      f\"{', '.join(answer['recorded_in'])})\", file=status)\n                return 0",
+    "(Human step H4, recorded in \"\n                      f\"{', '.join(answer['recorded_in'])})\", file=status)\n                return 3"
+   ]
+  ],
+  "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
  }
 ]

@@ -4,7 +4,7 @@
     python3 scripts/check-inventory.py              # the live inventory under this repository
     python3 scripts/check-inventory.py --render     # the same checks; on rc 0 or 3, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 312 cases
+    python3 scripts/check-inventory.py --self-test  # 336 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -12,8 +12,16 @@ It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.js
 
 Exit codes RANK, and the order is the rule (plan Task 19): an input unreadable or absent → 2 (CANNOT RUN: treat
 as NOT RUN); else any row or inventory error → 1, and the checkpoint is NOT computed (a fire over rows with errors
-is not evidence); else `checkpoint_fires` raising (no phase-1 rows) → 2; else the checkpoint fired → 3 (stop: Human
-step H4); else 0. So rc 1 outranks rc 3.
+is not evidence); else `checkpoint_fires` raising (no phase-1 rows) → 2; else the checkpoint fired with NO answer
+that still holds → 3 (stop: Human step H4); else 0. So rc 1 outranks rc 3.
+
+The owner's H4 answer is READ (backlog #1001; before it the guard exited 3 forever after H4 was answered, and a
+duplicate ask followed). `inventory.json`'s `checkpoint_answer` is null (unanswered) or {step: "H4", bar, date,
+recorded_in, fired_over}. A fired checkpoint whose answer holds prints `answered <date>: <bar>` and exits 0. The
+answer HOLDS while `fired_over` equals the checkpoint now: its verdict is a function of exactly two id sets, the
+phase-1 population and the rows in it at >= 3x, and `fired_over` records both. So re-pricing a row on its own side of
+the line keeps the answer, and a row crossing the line, or joining or leaving phase 1, re-fires (rc 3, naming what
+moved). Bound, stated: an hours change that crosses no line is never re-asked.
 
 Inputs are read by one bounded reader and one walker (Phase 6 review, 2026-11-22, backlog #699). `_read_json`
 returns a value that is UTF-8, free of NaN/Infinity and repeated keys, and at most MAX_DEPTH deep; FILE_SHAPES
@@ -71,6 +79,8 @@ and at the inventory level (`inventory_errors`):
   [phase1-package]   no phase-1 package named (no component of phase "1" in the map)
   [package-shipping] a phase-1 package with no entry in shipping-sets.json
   [scan]             the inventory names a scan other than the latest one
+  [answer]           (backlog #1001) a `checkpoint_answer.recorded_in` file that does not exist, or does not mention
+                     the answer's date
 
 The guard checks that a ground RESOLVES, not that it bears on the verdict; that stays the reviewer's judgement.
 
@@ -78,13 +88,14 @@ Guard classification (check-guard-coverage's vocabulary): SHAPE — every rule a
 referentially sound against files read at one moment; none asks who got there first.
 
 Callers: two steps of .github/workflows/ci.yml. `check-inventory self-test` runs `--self-test`; `check-inventory
-(live)` (plan Task 20) runs the live check and passes rc 3, the D1 checkpoint (an owner's stop, printed as a
-::warning:: annotation), failing the job only on rc 1 or rc 2.
+(live)` (plan Task 20) runs the live check and passes rc 3, the D1 checkpoint fired and UNANSWERED (an owner's
+stop, printed as a ::warning:: annotation), failing the job only on rc 1 or rc 2. An answered firing is rc 0.
 """
 from __future__ import annotations
 
 import contextlib
 import copy
+import datetime
 import io
 import json
 import math
@@ -124,12 +135,18 @@ class Context:
     """What a row is checked against besides the four positional inputs: the component map, the package channels,
     each package's shipping set, the practice headings, and the inventory's recall answers."""
 
-    def __init__(self, components, channels, shipping, practice_headings, recall):
+    def __init__(self, components, channels, shipping, practice_headings, recall, answer_records=None):
         self.components = components            # id -> component dict (components.json)
         self.channels = channels                # package -> channel
         self.shipping = shipping                # package -> set of component ids (shipping-sets.json)
         self.practice_headings = practice_headings
         self.recall = recall                    # inventory.json `recall`
+        self.answer_records = answer_records or {}   # recorded_in path -> its text, or None when absent (#1001)
+
+
+def _over_3x(r):
+    """One row's side of the D1 line: public_bar >= 3 x next_project."""
+    return r["cost"]["public_bar_hours"] >= 3 * r["cost"]["next_project_hours"]
 
 
 def _fires(pop):
@@ -140,16 +157,37 @@ def _fires(pop):
         if not r["cost"]["next_project_hours"] > 0:
             raise ValueError(f"CANNOT RUN: {r.get('id', '?')} has next_project_hours <= 0 "
                              "(a row error; row_errors must have refused it first)")
-    over = [r for r in pop
-            if r["cost"]["public_bar_hours"] >= 3 * r["cost"]["next_project_hours"]]
+    over = [r for r in pop if _over_3x(r)]
     return 2 * len(over) > len(pop)
+
+
+def _phase1(rows):
+    """The checkpoint's population: phase "1" rows, and nothing else."""
+    return [r for r in rows if r["phase"] == "1"]
 
 
 def checkpoint_fires(rows):
     """D1 checkpoint (spec §2c) over the phase-1 population: phase "1" rows, and nothing else.
     Task 18 resolves recall to "1" or "later" (D11's "only if"); a row still carrying the map's
     "1-if-feasible" label is a row error refused before this runs (rc 1 outranks), and is not counted."""
-    return _fires([r for r in rows if r["phase"] == "1"])
+    return _fires(_phase1(rows))
+
+
+def _answer_moved(answer, rows):
+    """How the checkpoint's inputs have moved since the H4 answer was given (backlog #1001), as readable clauses;
+    empty when they have not. The checkpoint's verdict is a function of exactly two id sets: the phase-1 population
+    and, within it, the rows on the 3x side of the line. The answer records both (`fired_over`), and is held to
+    exactly them: a row re-priced on its own side of the line moves neither, so it keeps the answer; a row that
+    crosses the line, or joins or leaves phase 1, moves one, so the checkpoint asks again."""
+    pop = _phase1(rows)
+    now = {"phase1": {r["id"] for r in pop}, "over_3x": {r["id"] for r in pop if _over_3x(r)}}
+    moved = []
+    for key, label in (("phase1", "phase-1 rows"), ("over_3x", "rows at >= 3x")):
+        then = set(answer["fired_over"][key])
+        for verb, ids in (("now also", now[key] - then), ("no longer", then - now[key])):
+            if ids:
+                moved.append(f"{label} {verb}: {', '.join(sorted(ids))}")
+    return moved
 
 
 def _num(v):
@@ -413,6 +451,15 @@ def inventory_errors(inventory, ctx, latest_scan=None):
     for pkg in phase1:
         if pkg not in ctx.shipping:
             errs.append(f"inventory: [package-shipping] phase-1 package {_show(pkg)} has no entry in shipping-sets.json")
+    answer = inventory.get("checkpoint_answer")
+    if isinstance(answer, dict):
+        for path in answer.get("recorded_in") or []:
+            text = ctx.answer_records.get(path)
+            if text is None:
+                errs.append(f"inventory: [answer] the H4 answer is recorded in {_show(path)}, which does not exist")
+            elif answer.get("date") not in text:
+                errs.append(f"inventory: [answer] {_show(path)} does not mention the H4 answer's date "
+                            f"{_show(answer.get('date'))}")
     if latest_scan is not None and inventory.get("scan") != latest_scan:
         errs.append(f"inventory: [scan] the inventory names scan {_show(inventory.get('scan'))}; the latest is "
                     f"{_show(latest_scan)}")
@@ -543,6 +590,33 @@ _ID = _is("a non-empty string", _is_id)
 _BOOL = _is("true or false", lambda v: isinstance(v, bool))
 _INT = _is("an integer", lambda v: isinstance(v, int) and not isinstance(v, bool))
 
+
+def _is_date(v):
+    if not (isinstance(v, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v)):
+        return False
+    try:
+        datetime.date.fromisoformat(v)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_relpath(v):
+    """A repository-relative path: ASCII name segments, never absolute, never `..` (it is opened under --root)."""
+    return (isinstance(v, str) and bool(re.fullmatch(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*", v))
+            and ".." not in v.split("/"))
+
+
+_DATE = _is("a calendar date YYYY-MM-DD", _is_date)
+_RELPATH = _is("a repository-relative path", _is_relpath)
+CHECKPOINT_STEPS = ("H4",)                                  # plan Human step H4: the owner's answer to the D1 stop
+CHECKPOINT_BARS = ("the public bar", "my next project")     # plan Task 21's card: A keeps D1, B drops the bar
+# backlog #1001: the owner's answer to a fired D1 checkpoint, or null (unanswered). `fired_over` is the checkpoint
+# it answered — the two id sets its verdict is a function of (see `_answer_moved`).
+_ANSWER = _null_or(_obj(step=_one_of(*CHECKPOINT_STEPS), bar=_one_of(*CHECKPOINT_BARS), date=_DATE,
+                        recorded_in=_list_of(_RELPATH, 1),
+                        fired_over=_obj(phase1=_list_of(_ID), over_3x=_list_of(_ID))))
+
 # Every field of an input FILE that a rule reads, and nothing a rule does not read. A field a rule compares with a
 # literal, where a miss would be SILENT, is `_one_of` its vocabulary: a typo is unreadable, never "the other value".
 FILE_SHAPES = {
@@ -555,7 +629,8 @@ FILE_SHAPES = {
     "experiment-tier-a.json": _obj(components=_map_of(_obj(
         exercised=_BOOL, operation_ok=_BOOL, scenario=_null_or(_STR),
         pass_conditions=_exactly(**dict.fromkeys(PASS_CONDITIONS, _one_of(*PASS_VALUES)))))),
-    "inventory.json": _obj(scan=_STR, recall=_obj(a=_one_of(*RECALL_A), b=_one_of(*RECALL_B)), rows=_list_of(_ANY)),
+    "inventory.json": _obj(scan=_STR, recall=_obj(a=_one_of(*RECALL_A), b=_one_of(*RECALL_B)),
+                           checkpoint_answer=_ANSWER, rows=_list_of(_ANY)),
 }
 
 
@@ -639,10 +714,14 @@ def load(root):
         raise CannotRun(f"{PRACTICES} has no `## ` heading")
     if "## " not in spec_text:
         raise CannotRun(f"{SPEC} has no `## ` heading")
+    records = {}
+    for path in (inventory["checkpoint_answer"] or {}).get("recorded_in", []):
+        f = root / path
+        records[path] = _read_text(f) if f.is_file() else None     # absent: an [answer] error, not CANNOT RUN
     ctx = Context(components={c.get("id"): c for c in cmap["components"]},
                   channels={k: v["channel"] for k, v in cmap["packages"].items()},
                   shipping={k: set(v["components"]) for k, v in sets["packages"].items()},
-                  practice_headings=headings, recall=inventory.get("recall"))
+                  practice_headings=headings, recall=inventory.get("recall"), answer_records=records)
     return inventory, ctx, scan["components"], side["components"], spec_text, f"{MKT}/{scans[-1].name}"
 
 
@@ -707,8 +786,19 @@ def _main(argv=None):
     if render_md:
         print(render(rows), end="")
     if fired:
-        print(f"CHECKPOINT: the D1 checkpoint FIRED over {sum(r['phase'] == '1' for r in rows)} phase-1 rows "
-              "(public bar >= 3x next project for more than half). Stop: Human step H4.", file=status)
+        head = (f"CHECKPOINT: the D1 checkpoint FIRED over {len(_phase1(rows))} phase-1 rows "
+                "(public bar >= 3x next project for more than half)")
+        answer = inventory["checkpoint_answer"]
+        if answer is not None:
+            moved = _answer_moved(answer, rows)
+            if not moved:
+                print(f"OK: {len(rows)} rows, 0 errors; the D1 checkpoint fired over {len(_phase1(rows))} phase-1 "
+                      f"rows and is answered {answer['date']}: {answer['bar']} (Human step H4, recorded in "
+                      f"{', '.join(answer['recorded_in'])})", file=status)
+                return 0
+            print(f"{head}. The H4 answer of {answer['date']} ({answer['bar']}) was given over a different "
+                  f"checkpoint: {'; '.join(moved)}.", file=status)
+        print(f"{head}. Stop: Human step H4.", file=status)
         return 3
     print(f"OK: {len(rows)} rows, 0 errors; the D1 checkpoint did not fire", file=status)
     return 0
@@ -1283,12 +1373,15 @@ def _self_test_body():
     cli_components = [components[k] for k in ("ep", "ep2", "lib")]
 
     def tree(name, rows, *, drop=None, scans=("scan-2026-01-01.json",), inv_scan="docs/marketplace/scan-2026-01-01.json",
-             scan_doc=None):
+             scan_doc=None, answer=None):
         root = Path(tempfile.mkdtemp(prefix=f"inv-{name}-"))
         mkt = root / MKT
         mkt.mkdir(parents=True)
+        inv = {"scan": inv_scan, "recall": {"a": False, "b": "unanswered"}, "checkpoint_answer": answer, "rows": rows}
+        if answer is _DROP:
+            del inv["checkpoint_answer"]
         files = {
-            "inventory.json": {"scan": inv_scan, "recall": {"a": False, "b": "unanswered"}, "rows": rows},
+            "inventory.json": inv,
             "components.json": {"packages": {"comp": {"channel": "plugin"}}, "components": cli_components},
             "shipping-sets.json": {"packages": {"comp": {"components": {k: {} for k in ("ep", "ep2", "lib")}}}},
             "experiment-tier-a.json": {"components": sidecar},
@@ -1344,6 +1437,75 @@ def _self_test_body():
     case("--render prints no table over rows with errors",
          lambda: (lambda r: (r[0], r[2]))(run(tree("rendererr", costed((1.0, 1.0, 1.0))[:2]), "--render")), (1, ""))
     case("an unknown argument exits 2", lambda: run(tree("usage", []), "--live")[0], 2)
+
+    # ── backlog #1001: a recorded H4 answer is READ, and bound to the population it answered ─────────────────────
+    # The fired world: costed((9, 9, 1)) puts ep and ep2 at 9x and lib at 1x, so 2 of 3 phase-1 rows fire.
+    rec_path = "docs/h4-record.md"
+
+    def answer(phase1=("ep", "ep2", "lib"), over=("ep", "ep2"), **over_fields):
+        a = {"step": "H4", "bar": "my next project", "date": "2026-11-23", "recorded_in": [rec_path],
+             "fired_over": {"phase1": list(phase1), "over_3x": list(over)}}
+        a.update(over_fields)
+        return a
+
+    def answered(name, rows, ans, record="| **H4** | ANSWERED 2026-11-23: the bar is my next project |\n", *extra):
+        root = tree(name, rows, answer=ans)
+        if record is not None:
+            (root / rec_path).write_text(record)
+        r = run(root, *extra)
+        return r[0], r[1], r[2]
+
+    fired = costed((9.0, 9.0, 1.0))
+    case("a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`",
+         lambda: (lambda r: (r[0], "answered 2026-11-23: my next project" in r[1], "Stop: Human step H4" in r[1]))(
+             answered("ans-same", fired, answer())), (0, True, False))
+    case("...the same fired tree with checkpoint_answer null (UNANSWERED) still exits 3 with the stop",
+         lambda: (lambda r: (r[0], "Stop: Human step H4" in r[1], "answered " in r[1]))(
+             answered("ans-null", fired, None)), (3, True, False))
+    case("an answer of `the public bar` over the same population exits 0 and prints it",
+         lambda: (lambda r: (r[0], "answered 2026-11-23: the public bar" in r[1]))(
+             answered("ans-public", fired, answer(bar="the public bar"))), (0, True))
+    case("a row re-priced on the SAME side of the 3x line keeps the answer (12x for 9x)",
+         lambda: answered("ans-repriced", costed((12.0, 9.0, 1.0)), answer())[0], 0)
+    case("a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row",
+         lambda: (lambda r: (r[0], "Stop: Human step H4" in r[1], "lib" in r[1].split("different")[-1]))(
+             answered("ans-crossed", costed((9.0, 9.0, 9.0)), answer())), (3, True, True))
+    case("a row that fell BELOW the line after the answer re-fires too (still 2 of 3 at 3x, but a different two)",
+         lambda: answered("ans-fell", costed((9.0, 1.0, 9.0)), answer())[0], 3)
+    case("an answer over a different phase-1 POPULATION re-fires: rc 3",
+         lambda: answered("ans-pop", fired, answer(phase1=("ep", "ep2")))[0], 3)
+    case("an answer over a phase-1 row that has since LEFT phase 1 re-fires: rc 3, naming it",
+         lambda: (lambda r: (r[0], "no longer: dat" in r[1]))(
+             answered("ans-left", fired, answer(phase1=("dat", "ep", "ep2", "lib")))), (3, True))
+    case("an answer over 3 of 3 at 3x, now 2 of 3 (still fired), re-fires: rc 3, naming the row that fell",
+         lambda: (lambda r: (r[0], "rows at >= 3x no longer: lib" in r[1]))(
+             answered("ans-shrunk", fired, answer(over=("ep", "ep2", "lib")))), (3, True))
+    case("an answered inventory BELOW the threshold exits 0 and says the checkpoint did not fire",
+         lambda: (lambda r: (r[0], "did not fire" in r[1]))(answered("ans-below", costed((1.0, 1.0, 9.0)), answer())),
+         (0, True))
+    case("--render over an answered firing prints the table and exits 0",
+         lambda: (lambda r: (r[0], r[2].splitlines()[0].startswith("| Component")))(
+             answered("ans-render", fired, answer(), "| **H4** | ANSWERED 2026-11-23 |\n", "--render")), (0, True))
+    case("an answer whose record file is absent exits 1 with an [answer] error, the checkpoint NOT computed",
+         lambda: (lambda r: (r[0], "inventory: [answer]" in r[1], "CHECKPOINT" in r[1]))(
+             answered("ans-norec", fired, answer(), None)), (1, True, False))
+    case("an answer whose record file does not mention its date exits 1 with an [answer] error",
+         lambda: (lambda r: (r[0], "inventory: [answer]" in r[1]))(
+             answered("ans-nodate", fired, answer(), "| **H4** | ANSWERED 2026-11-24 |\n")), (1, True))
+    for label, ans in (
+            ("no checkpoint_answer key at all", _DROP),
+            ("a bar outside the vocabulary (`public`)", answer(bar="public")),
+            ("a step other than H4", answer(step="H5")),
+            ("a date that is not a calendar date (2026-13-01)", answer(date="2026-13-01")),
+            ("a date in another form (23 Nov 2026)", answer(date="23 Nov 2026")),
+            ("a recorded_in path that climbs out of the tree (`../x.md`)", answer(recorded_in=["../x.md"])),
+            ("an absolute recorded_in path", answer(recorded_in=["/etc/passwd"])),
+            ("an empty recorded_in", answer(recorded_in=[])),
+            ("no fired_over", {k: v for k, v in answer().items() if k != "fired_over"}),
+            ("a fired_over.over_3x that is not a list", answer(fired_over={"phase1": ["ep"], "over_3x": "ep"})),
+            ("a checkpoint_answer that is a string", "B")):
+        case(f"an answer with {label} exits 2, CANNOT RUN",
+             lambda a=ans: (lambda r: (r[0], "CANNOT RUN: " in r[1]))(answered("ans-shape", fired, a)), (2, True))
 
     # r1 fold: a non-object row, and the rows beside it (CLAUDE C3)
     case("a non-object row exits 1 with a [shape] line, and the other rows are still checked",
@@ -1704,7 +1866,11 @@ def _self_test_body():
     # the fuzz (thin): every node of every CLI fixture input replaced by each of 12 values, deleted, and (in a list)
     # duplicated, through the REAL reader and a strict UTF-8 stream. No exception escapes `main`; no INTERNAL ERROR.
     def fuzz():
-        root = tree("fuzz", costed((1.0, 1.0, 1.0)))
+        # backlog #1001: the fuzz world FIRES and carries an H4 answer over itself, so the answer's every node is
+        # fuzzed too and an edit that leaves it valid reaches `_answer_moved`.
+        root = tree("fuzz", costed((9.0, 9.0, 1.0)), answer=answer())
+        (root / rec_path).write_text("ANSWERED 2026-11-23\n")
+        base_rc, base_out, _ = run(root)        # the unedited world: answered, so rc 0 and `answered` printed
         names = ("inventory.json", "components.json", "shipping-sets.json", "experiment-tier-a.json", SC)
         docs = {n: json.loads((root / MKT / n).read_text()) for n in names}
         current = {}
@@ -1770,9 +1936,9 @@ def _self_test_body():
                             bad.append(f"{n}:{p}{tag} NET")
         finally:
             g["_read_json"] = real
-        return runs >= 2000, bad[:3]
+        return runs >= 2000, bad[:3], base_rc, "answered 2026-11-23" in base_out
     case("the fuzz: over 2000 edits of the fixture inputs, no exception escapes main and none reaches the net",
-         fuzz, (True, []))
+         fuzz, (True, [], 0, True))
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
