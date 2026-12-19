@@ -451,26 +451,26 @@
     "expect": "a year-1 typed time in the machine zone is refused naming Start and End, not in Python's words"
   },
   {
-    "name": "explain-w2-s1 r1 Claude L1 (class fix): a commented-out run: line is read as the W-2 step",
+    "name": "explain-w2-s1 Phase 6: W-2's pin_red returns green on a workflow the reader refuses",
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "        s = line.strip()\n",
-        "        s = line.strip().lstrip(\"# \")\n"
+        "        return f\"CANNOT READ the workflow, so no step is known to run `{cmd}`: {e}\"",
+        "        return None"
       ]
     ],
-    "expect": "W-2: a step of ci.yml runs `check-spend-log.py --self-test`; with that step disabled and the command left in a comment, the pin is red"
+    "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it; only the `verify` job counts, and a shape the reader refuses is red CANNOT READ"
   },
   {
-    "name": "explain-w2-s1 r2 Codex L (class fix): a line inside a block scalar is read as the W-2 step",
+    "name": "explain-w2-s1 Phase 6: W-2's pin_red ignores the job (a step of any job satisfies it)",
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "        if block is not None and (not line.strip() or indent > block):\n            continue                       # a line of a block scalar",
-        "        if False:\n            continue                       # a line of a block scalar"
+        "        runs = g.job_step_runs(workflow, \"verify\")",
+        "        runs = [r for j in g._pin().job_blocks(workflow) for r in g.job_step_runs(workflow, j)]"
       ]
     ],
-    "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it"
+    "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it; only the `verify` job counts, and a shape the reader refuses is red CANNOT READ"
   },
   {
     "name": "explain-w2-s1 r2 Codex L (class fix): W-2's red message does not name the supported form",
@@ -481,6 +481,6 @@
         "    return f\"no step runs `{cmd}`: — write the step"
       ]
     ],
-    "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it"
+    "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it; only the `verify` job counts, and a shape the reader refuses is red CANNOT READ"
   }
 ]

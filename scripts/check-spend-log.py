@@ -87,6 +87,7 @@ import argparse
 import contextlib
 import dataclasses
 import datetime as dt
+import importlib.util
 import io
 import json
 import os
@@ -118,37 +119,42 @@ CI_STEP = "python3 scripts/check-spend-log.py --self-test"
 WITHHELD = "(description withheld: --no-descriptions)"
 
 
-PIN_FORM = ("the pin reads only a single-line, unquoted `run:` value with no trailing comment (not a quoted value, "
-            "not a `run: |` block, not `run: <cmd> # note`)")
-BLOCK_KEY = re.compile(r"[^\s#][^:#]*: *[|>][0-9+-]*(?: +#.*)?")
+PIN_FORM = ("the pin reads the `verify` job only, through `gates-for-pr.job_step_runs`, and finds a step only by a "
+            "single-line, unquoted `run:` value with no trailing comment (not a quoted value, not a `run: |` block, "
+            "not `run: <cmd> # note`)")
+
+_GATES = None
 
 
-def step_runs(workflow: str) -> list:
-    """The command of every step's single-line `run:` in a workflow's text (`run: <cmd>` or `- run: <cmd>`). A
-    commented-out line is no step, so a command kept only in a comment is not here (explain-w2-s1 r1, the same rule
-    as `check-explain-waves.step_runs`; this file does not import that one, which would be a new load edge); nor is
-    a line inside a block scalar (any `key: |` or `key: >`), which is text (r2 Codex L). Not a YAML parser, and it
-    fails CLOSED: the ONE supported form is a single-line, unquoted `run:` value with no trailing comment. A quoted
-    value or a trailing `# comment` makes W-2 red (a false red, never a false green), and `pin_red` says so."""
-    runs, block = [], None
-    for line in workflow.splitlines():
-        indent = len(line) - len(line.lstrip(" "))
-        if block is not None and (not line.strip() or indent > block):
-            continue                       # a line of a block scalar: text, never a step
-        block = None
-        s = line.strip()
-        s = s[2:].lstrip() if s.startswith("- ") else s
-        if BLOCK_KEY.fullmatch(s):
-            block = len(line) - len(s)     # the key's own column: deeper lines are the scalar's text
-            continue
-        if s.startswith("run: "):
-            runs.append(s[len("run: "):].strip())
-    return runs
+def _gates():
+    """`gates-for-pr.py`, loaded once: the workflow reader (`job_step_runs`, over `check-python-pin.py`'s job and
+    step reader and its refusals) is its, never copied here (Phase 6, architecture review 2026-12-18)."""
+    global _GATES
+    if _GATES is None:
+        spec = importlib.util.spec_from_file_location("_cipin_g4pr", ROOT / "scripts" / "gates-for-pr.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod        # its NamedTuples resolve their module through sys.modules
+        spec.loader.exec_module(mod)
+        _GATES = mod
+    return _GATES
 
 
 def pin_red(workflow: str, cmd: str):
-    """None when a step of `workflow` runs `cmd`; else the red message, which names the one form the pin reads."""
-    if cmd in step_runs(workflow):
+    """None when a step of the `verify` job of `workflow` runs `cmd`; else the red message. W-2 pins its own CI step.
+
+    The workflow is read by the ONE reader, `gates-for-pr.job_step_runs`; this file holds no workflow reader
+    (Phase 6, `docs/reviews/architecture-review-2026-12-18-explain-w2-s1-ci-pin.md`). The claim, and its bounds:
+    only a step of the `verify` job counts (a step in another job, or under `strategy.matrix`, is red); a shape the
+    reader refuses (a block scalar it cannot place, a value that spans lines, an unreadable job key, a second YAML
+    document, no `verify` job) is red `CANNOT READ`, never a guess; a quoted value or a trailing `# comment` is red
+    (a false red, never a false green), and the message names the form the pin reads. NOT detected: a step that is
+    present and does not run (`if: false`, `continue-on-error: true`)."""
+    g = _gates()
+    try:
+        runs = g.job_step_runs(workflow, "verify")
+    except g.UnreadableWorkflow as e:
+        return f"CANNOT READ the workflow, so no step is known to run `{cmd}`: {e}"
+    if cmd in runs:
         return None
     return f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`"
 
@@ -960,6 +966,8 @@ def _self_test_body() -> int:
 
     # 13b — W-2 reads one form (r2 Codex L): the step written `run: <cmd> # note` still runs the command, yet the pin
     # is red, and its message names the supported form; `run:` text inside another step's block scalar never counts.
+    # Phase 6 (2026-12-18): the pin reads the `verify` job only, so the step moved to another job is red; a shape the
+    # one reader refuses (a quoted value spanning lines) is red CANNOT READ, never green.
     def c13b():
         wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
@@ -967,15 +975,21 @@ def _self_test_body() -> int:
             return re.sub(rf"^( *)run: {re.escape(CI_STEP)}$",
                           lambda m: m[1] + form.format(CI_STEP).replace("\n", "\n" + m[1]), wf, flags=re.M)
         noted = reformed("run: {} # CI pin")
+        moved = reformed('run: "true"') + f"  elsewhere:\n    runs-on: ubuntu-latest\n    steps:\n      - run: {CI_STEP}\n"
+        spans = reformed('run: "true"\nenv:\n  NOTE: "a\n    run: {}\n    b"')
+        verify = "jobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo a\n"
         return (CI_STEP in noted,
                 pin_red(noted, CI_STEP) == f"no step runs `{CI_STEP}`: {PIN_FORM} — write the step as `run: {CI_STEP}`",
                 pin_red(reformed('run: "true"\nenv:\n  NOTE: |\n    run: {}'), CI_STEP) is None,
                 pin_red(reformed("run: |\n  echo\n  run: {}"), CI_STEP) is None,
-                [pin_red("  - run: echo a\n", c) for c in ("echo a", "echo b")]
-                == [None, f"no step runs `echo b`: {PIN_FORM} — write the step as `run: echo b`"])
+                [pin_red(verify, c) for c in ("echo a", "echo b")]
+                == [None, f"no step runs `echo b`: {PIN_FORM} — write the step as `run: echo b`"],
+                pin_red(moved, CI_STEP) is None,
+                (pin_red(spans, CI_STEP) or "")[:11])
     check_case("W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message "
-               "names the supported form; `run:` text inside a block scalar never satisfies it",
-               safe(c13b), (True, True, False, False, True))
+               "names the supported form; `run:` text inside a block scalar never satisfies it; only the `verify` "
+               "job counts, and a shape the reader refuses is red CANNOT READ",
+               safe(c13b), (True, True, False, False, True, False, "CANNOT READ"))
 
     # 14 — the coordinator estimate: tool calls naming a needle, spans under 5 minutes apart, summed; a text
     # message naming it does not count; nothing attributed is None.

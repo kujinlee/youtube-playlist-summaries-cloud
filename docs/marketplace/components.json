@@ -996,7 +996,7 @@
     },
     {
       "path": "scripts/gates-for-pr.py",
-      "reason": "governance: loaded only by check-plan-code.py's self-test (backlog #790: the cases that read the anchors step in this repository's ci.yml), never by the component's own run"
+      "reason": "governance: loaded by check-plan-code.py's self-test (backlog #790: the cases that read the anchors step in this repository's ci.yml) and by the CI-step pins of check-spend-log.py and check-explain-waves.py (neither a candidate; explain-w2-s1 Phase 6), never by the component's own run"
     },
     {
       "path": "scripts/check-python-pin.py",

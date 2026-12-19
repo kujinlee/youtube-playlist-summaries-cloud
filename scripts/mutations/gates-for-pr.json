@@ -134,5 +134,104 @@
     "expect": [
       "a SCOPED_LOCALLY name that no longer matches a step REFUSES the set"
     ]
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: job_step_runs reads past a block scalar the reader cannot place",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if bad:\n        raise UnreadableWorkflow(f\"a line opens a block scalar",
+        "    if False:\n        raise UnreadableWorkflow(f\"a line opens a block scalar"
+      ]
+    ],
+    "expect": "job_step_runs REFUSES a block scalar it cannot place: `- |` (CL3), a bare `|` on the next line, a `---`"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: job_step_runs reads past a job key the reader cannot read",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if pin.unreadable_jobs(workflow):\n        raise",
+        "    if False:\n        raise"
+      ]
+    ],
+    "expect": "job_step_runs REFUSES a job key it cannot read, and a workflow with no such job"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: job_step_runs returns no steps for an absent job instead of refusing",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        raise UnreadableWorkflow(f\"the workflow has no `{job}` job\")",
+        "        return []"
+      ]
+    ],
+    "expect": "job_step_runs REFUSES a job key it cannot read, and a workflow with no such job"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: job_step_runs reads past a value that spans lines (the open-value refusal dropped)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if spans:\n        raise UnreadableWorkflow",
+        "    if False:\n        raise UnreadableWorkflow"
+      ]
+    ],
+    "expect": "job_step_runs REFUSES each of the seven values that open a quoted scalar or a flow collection and span lines"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: open_value never sees an unclosed double quote",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        return not re.fullmatch(r'\"(?:[^\"\\\\]|\\\\.)*\"\\s*(#.*)?', v)",
+        "        return False"
+      ]
+    ],
+    "expect": "job_step_runs REFUSES each of the seven values that open a quoted scalar or a flow collection and span lines"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: open_value never sees an unclosed single quote",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        return not re.fullmatch(r\"'(?:[^']|'')*'\\s*(#.*)?\", v)",
+        "        return False"
+      ]
+    ],
+    "expect": "job_step_runs REFUSES each of the seven values that open a quoted scalar or a flow collection and span lines"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: open_value never sees an unclosed flow collection",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        return bare.count(\"{\") != bare.count(\"}\") or bare.count(\"[\") != bare.count(\"]\")",
+        "        return False"
+      ]
+    ],
+    "expect": "job_step_runs REFUSES each of the seven values that open a quoted scalar or a flow collection and span lines"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: job_step_runs reads every job's steps, not the named job's",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for step in pin._steps(blocks[job])]",
+        "for step in pin._steps(workflow)]"
+      ]
+    ],
+    "expect": "job_step_runs reads ONE job: a step of another job, or a `- run:` under strategy.matrix.include, is not one"
+  },
+  {
+    "name": "explain-w2-s1 Phase 6: job_step_runs keeps a block-scalar header, an anchor or a tag as a command",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    return [r for r in runs if r is not None and r[:1] not in (\"|\", \">\", \"&\", \"!\")]",
+        "    return [r for r in runs if r is not None]"
+      ]
+    ],
+    "expect": "job_step_runs: neither a commented-out run: nor a block scalar's text is a step, nor is a value with an anchor or a tag"
   }
 ]
