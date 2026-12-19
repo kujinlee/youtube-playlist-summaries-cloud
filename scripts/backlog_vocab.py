@@ -21,6 +21,9 @@ import sys
 
 # ONE module object (Decision 9 of the backlog #471 plan): run as `__main__`, this module is ALSO `backlog_vocab`, so
 # the `import backlog_vocab` inside `backlog_status` and the generator returns this object and its `PENDING`.
+# BOUND (r1 CX-H1): a SECOND module object made from this file by path (`spec_from_file_location` under another name)
+# has its own pending set, which a binding of this one does not reach. Nothing does that outside goal-tree's mutation,
+# which does it on purpose to prove its case sees the difference.
 sys.modules.setdefault("backlog_vocab", sys.modules[__name__])
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

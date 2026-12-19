@@ -3224,7 +3224,9 @@ EXPECTED_MUTATIONS = {
     # path from the current directory, the canonical-path check, no record -> {}); 5 in — `PENDING` taken by value,
     # case 1.2 skipping the old owner, `_apply_cli` rebinding only its own root, the `__setattr__` refusal dropped,
     # `classify` reading a from-imported `STATUSES`; 4 re-bound to `_V.<NAME>`, same intent.
-    "scripts/backlog_status.py": 107,
+    # ⟳ 2026-12-19, explain wave 2 Task 5b r1 fold: 107 -> 108. 1 in — the `__delattr__` refusal dropped (CX-M1 /
+    # CL-L1), killed by hand by its named case on a copy.
+    "scripts/backlog_status.py": 108,
     # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
     # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
     "scripts/backlog_vocab.py": 8,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 99 cases
+    python3 scripts/backlog_status.py --self-test  # 100 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -39,7 +39,9 @@ SCRIPTS = pathlib.Path(__file__).resolve().parent
 # That file states the four values and owns the pending set; this one states neither. The five names that are ever
 # rebound (`PENDING`, `STATUSES`, `CLOSED`, `ROOT`, `RECORD_PATH`) are NOT bound here: this module reads each as
 # `_V.<NAME>` at call time, `backlog_status.<NAME>` is forwarded to the owner by `__getattr__` (end of this file), and
-# an assignment through this module is refused (`_Forwarding`). The names nothing rebinds are taken by import.
+# an assignment through this module is refused (`_Forwarding`). The names nothing rebinds are taken by import: a
+# rebinding of one of THOSE on `backlog_vocab` would not reach `backlog_status.<name>` (r1 CX-H2, the bound) — nothing
+# in `scripts/` rebinds one; a name that comes to be rebound is moved into `REBOUND` first.
 import backlog_vocab as _V  # noqa: E402
 from backlog_vocab import EVERY_ROW, NEEDS_YOU, _no_repeat, bound_pending, is_pending, load_record, norm_ask_path, \
     row_pin  # noqa: E402,F401  (re-exported: `backlog_status.<name>` keeps answering)
@@ -59,13 +61,22 @@ def __getattr__(name: str):
 
 class _Forwarding(type(sys)):
     """This module's class (contract (c)): an assignment through it to a name `backlog_vocab` owns is REFUSED, since
-    a module attribute set here would shadow the owner from then on. Rebind the owner, `backlog_vocab.<NAME>`."""
+    a module attribute set here would shadow the owner from then on. Rebind the owner, `backlog_vocab.<NAME>`.
+    A `del` through it is refused too (r1 CX-M1 / CL-L1): it would leave a from-imported name answering nothing.
+
+    BOUND: a write straight into the module's dictionary — `vars(backlog_status)[NAME] = v`, `__dict__[...]` — goes
+    round both methods, and Python offers no hook to refuse it; it shadows the owner. Nothing in `scripts/` does so."""
 
     def __setattr__(self, name: str, value) -> None:
         if name in VOCAB_NAMES:
             raise AttributeError(f"`{name}` belongs to backlog_vocab: assign backlog_vocab.{name}, never "
                                  f"backlog_status.{name}")
         super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in VOCAB_NAMES:
+            raise AttributeError(f"`{name}` belongs to backlog_vocab.{name}: never delete backlog_status.{name}")
+        super().__delattr__(name)
 
 
 # On the object the `sys.modules` alias above serves, so it holds when this file runs as `__main__` too.
@@ -2408,6 +2419,33 @@ def _self_test_cases_vocab(case) -> None:
     case("an assignment through the old name is refused, naming the owner, and shadows nothing", _write_refused,
          [(True, True, True, False)] * 6)
 
+    # 4b (r1 CX-M1 / CL-L1) — a `del` through the old name is refused too: before the fold `del backlog_status.row_pin`
+    # succeeded and the name stopped answering (the module `__getattr__` forwards only the five rebound names).
+    # The twelve names are an INDEPENDENT literal here, never `VOCAB_NAMES`, so a name dropped from the guard's own
+    # set is red. A `del` that does succeed is undone at the end, so later cases see the module whole.
+    twelve = ("STATUSES", "NEEDS_YOU", "CLOSED", "EVERY_ROW", "row_pin", "ROOT", "RECORD_PATH", "norm_ask_path",
+              "load_record", "PENDING", "is_pending", "bound_pending")
+
+    def _del_refused():
+        out, kept = [], {n: vars(me)[n] for n in twelve if n in vars(me)}
+        try:
+            for n in twelve:
+                owner = getattr(V, n)
+                try:
+                    delattr(me, n)
+                    msg = "no error"
+                except AttributeError as e:
+                    msg = str(e)
+                out.append((f"backlog_vocab.{n}" in msg, getattr(V, n) is owner, getattr(me, n, None) is owner))
+        finally:
+            for n, v in kept.items():
+                if n not in vars(me):
+                    vars(me)[n] = v
+        return out
+
+    case("a del through the old name is refused, naming the owner, and every name still answers", _del_refused,
+         [(True, True, True)] * 12)
+
     # 6 — RECORD_PATH has one binding, and it is beside the script, from another directory.
     def _one_record_path():
         probe = ("import sys; sys.path.insert(0, sys.argv[1]); import backlog_status as s, backlog_vocab as v; "
@@ -3004,8 +3042,8 @@ def _self_test_body() -> int:
     _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 99:
-        print(f"  [DRIFT] the docstring declares 99 cases; the suite ran {ok + fail}")
+    if ok + fail != 100:
+        print(f"  [DRIFT] the docstring declares 100 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 
