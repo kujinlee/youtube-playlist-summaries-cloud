@@ -1,0 +1,16 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+- **HIGH — [scripts/prune-merged-worktrees.py:539](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/prune-batch-landed/scripts/prune-merged-worktrees.py:539): An incomplete reflog is treated as proof that no unpublished work exists.** A detached checkout can make a unique commit, reset to `origin/master`, and retain the reset entry after the commit entry expires or is deleted. The nonempty reflog passes the readability check, `made` is empty, and the checkout is eligible for archive. A detached rebase also produces `rebase` entries that `made_here` excludes; resetting afterward can hide those unique commits in the same way. Keep detached checkouts unless complete history and publication can be established by stronger evidence; do not treat an empty set of recognized commits as proof of safety. Add expired-entry and detached-rebase/reset cases.
+
+- **HIGH — [scripts/prune-merged-worktrees.py:551](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/prune-batch-landed/scripts/prune-merged-worktrees.py:551): Untracked work does not prevent a newly eligible detached checkout from being archived.** For example, an idle detached checkout at `origin/master` can contain an untracked notes or source file found nowhere else and still pass this check. The move preserves the file initially, but removes it from the live path and puts it among archives the owner is prompted to remove. Include untracked files in the safety check and keep a checkout when they exist; consider ignored files explicitly as well.
+
+- **HIGH — [scripts/goal-tree.py:920](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/prune-batch-landed/scripts/goal-tree.py:920): Directory location alone hides live worktrees.** A user can create or move an active registered checkout under the default archive directory, or a path resolving there through a symlink. Goal-tree silently omits it even if it has active work or untracked asks. Exclude only worktrees positively identified as archived, such as by a verified archiver record, and continue reporting other registered checkouts.
+
+- **MEDIUM — [scripts/prune-merged-worktrees.py:1609](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/prune-batch-landed/scripts/prune-merged-worktrees.py:1609): The recent-merge fixture does not isolate the archive decision.** It evaluates at `now + 23 h`, so the 24-hour idle guard also keeps `dpr`. Removing the two-hour guard changes the asserted reason, but the checkout remains kept; the case therefore does not demonstrate that the guard prevents an archive. Make the checkout older than 24 hours while setting the PR merge less than two hours before evaluation, and assert the verdict.
+
+Both requested self-tests passed: prune 155/155 and goal-tree 854/854. The archiver self-test itself uses temporary repositories and exercises real moves inside its fixtures.
+
+## Loosening answers
+LOOSENING-CHECK 544e24c359b0: finding: registered live worktrees under the resolved archive directory are omitted from the checkout list
+
+VERDICT: NOT CONVERGED

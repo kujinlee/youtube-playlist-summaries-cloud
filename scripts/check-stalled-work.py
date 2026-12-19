@@ -152,7 +152,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 346 cases
+    python3 scripts/check-stalled-work.py --self-test  # 349 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -1411,12 +1411,34 @@ def builder_facts(main: Path, b: Budget, now: float) -> tuple[list[dict], list[s
         entries, problems, _raw = ss.read_ledger(ledger)
     except Exception as exc:  # noqa: BLE001 - NOT READ, named
         return [], [f"builder-unread:the in-flight ledger: {type(exc).__name__}: {exc}"]
+    present, moved_notes = archived_aware(main, worktree_present)
     facts, notes = stranded_facts(
-        entries, now, wd.QUIET_MIN * 60, str(main), worktree_present,
+        entries, now, wd.QUIET_MIN * 60, str(main), present,
         lambda wt: wd.git_dirty(wt, max(0.01, min(wd.GIT_STATUS_TIMEOUT_S, b.left()))),
         lambda wt: own_newest_ns(wt, b.end), deadline=b.end)
     return facts, (ledger_problem_notes(problems, ss.PROBLEMS_SHOWN, ss.LEDGER_REL)
-                   + builder_problem_notes(notes, ss.PROBLEMS_SHOWN))
+                   + builder_problem_notes(notes, ss.PROBLEMS_SHOWN) + moved_notes)
+
+
+def archived_aware(main: Path, present):
+    """backlog #982 r1. The archiver (`prune-merged-worktrees.py`) moves a merged checkout away and leaves a
+    placeholder FILE at its old path, so a ledger entry still naming it made `worktree_present` raise
+    NotADirectoryError: a NOT READ note on every prompt for work that is done. A checkout is GONE here only when the
+    archiver's own record (`gen-work-lines.archived_moves`, the archive log's one reader) names its old path AND that path is no directory now — the one
+    rule, imported, never a second copy. Anything else asks `present` as before. A record that cannot be read is a
+    `builder-unread:` note and no checkout is skipped. BOUND: a move logged under another `--log-dir` is not seen."""
+    try:
+        old = {os.path.realpath(k) for k in _sibling("gen-work-lines").archived_moves(main)}
+    except Exception as exc:  # noqa: BLE001 - NOT READ, named
+        return present, [f"builder-unread:the archiver's record of moved checkouts: {type(exc).__name__}: {exc} — "
+                         "a moved checkout may show as NOT READ"]
+
+    def aware(wt: str) -> bool:
+        real = os.path.realpath(wt)
+        if real in old and not os.path.isdir(real):
+            return False
+        return present(wt)
+    return aware, []
 
 
 def ledger_problem_notes(problems: list[str], shown: int, where: str) -> list[str]:
@@ -3815,6 +3837,54 @@ def _self_test_body() -> int:
                        sum(BUILDER_UNREAD in ln for ln in RL849[1])), (1, True, 1))
     finally:
         shutil.rmtree(t849, ignore_errors=True)
+
+    # backlog #982 r1: a ledger entry naming a checkout the archiver MOVED (a placeholder FILE at its old path) is GONE,
+    # not a NOT READ note; an UNRECORDED path under a file still raises (identity); a recorded one that is a directory
+    # again is asked as before (adjacent negative); an archiver that cannot be read is a note and skips nothing.
+    t982 = Path(tempfile.mkdtemp(prefix="csw-982-")).resolve()
+    try:
+        (t982 / ".claude" / "pruned-worktrees").mkdir(parents=True)
+        for n in ("moved", "stray"):
+            (t982 / n).write_text("placeholder\n")
+        (t982 / "back").mkdir()
+        (t982 / ".claude" / "pruned-worktrees" / "log.tsv").write_text("".join(
+            "\t".join(["t", n, n, "h", "archived", str(t982 / n), f"/arc/{n}", "-"]) + "\n" for n in ("moved", "back")))
+        aware982, notes982 = archived_aware(t982, worktree_present)
+
+        def ask982(n):
+            try:
+                return aware982(str(t982 / n))
+            except NotADirectoryError:
+                return "NotADirectoryError"
+        check("⭐ backlog #982 r1: a checkout the archiver RECORDS moving (a placeholder file now) is gone, never a "
+              "NotADirectoryError note; an unrecorded file still raises; a recorded one that is a directory again is "
+              "present", lambda: ([ask982(n) for n in ("moved", "stray", "back")], notes982),
+              ([False, "NotADirectoryError", True], []))
+        # r4 CL-B1: both inputs varied at the call. ANOTHER main (no archiver log) records nothing, so `moved` is
+        # asked of `present` like any other; and a different `present` is what an unrecorded path's answer comes from.
+        (t982 / "other-main").mkdir()
+        aware_o, notes_o = archived_aware(t982 / "other-main", lambda wt: "asked " + Path(wt).name)
+        check("backlog #982 r4 CL-B1: the record is read from `main` (another main's log names nothing) and every "
+              "path it does not name is answered by `present`",
+              lambda: ([aware_o(str(t982 / n)) for n in ("moved", "back")], notes_o), (["asked moved", "asked back"], []))
+        real_sib = _sibling
+
+        def broken(name):
+            if name == "gen-work-lines":
+                raise SyntaxError("planted")
+            return real_sib(name)
+        globals()["_sibling"] = broken
+        try:
+            aware_b, notes_b = archived_aware(t982, worktree_present)
+        except Exception as exc:   # noqa: BLE001 - the escape IS this case's failure, named, not a crashed suite
+            aware_b, notes_b = None, [f"RAISED {exc!r}"]
+        finally:
+            globals()["_sibling"] = real_sib
+        check("backlog #982 r1: an archiver that cannot be read is a builder-unread note, and skips nothing",
+              lambda: (aware_b is worktree_present, [x[:52] for x in notes_b]),
+              (True, ["builder-unread:the archiver's record of moved checko"]))
+    finally:
+        shutil.rmtree(t982, ignore_errors=True)
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")
