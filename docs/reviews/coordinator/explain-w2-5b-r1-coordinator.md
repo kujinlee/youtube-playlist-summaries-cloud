@@ -18,7 +18,7 @@ findings:
   - {id: CX-H1, severity: Low, aim: deliverable, fix_induced: false, component: vocab-move, disposition: declined}
   - {id: CX-H2, severity: Low, aim: deliverable, fix_induced: false, component: vocab-move, disposition: declined}
   - {id: CX-M1, severity: Medium, aim: deliverable, fix_induced: false, component: vocab-move, disposition: fixed}
-  - {id: CX-M2, severity: Medium, aim: deliverable, fix_induced: false, component: inventory, disposition: filed}
+  - {id: CX-M2, severity: Medium, aim: deliverable, fix_induced: false, component: inventory, disposition: fixed}
   - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: commit-prose, disposition: declined}
   - {id: CL-L3, severity: Low, aim: instrument, fix_induced: false, component: mutation-manifest, disposition: declined}
 ```
@@ -54,3 +54,8 @@ CL-L1 is CX-M1 and CL-L4 is CX-M2 (the same defect, found by both halves); each 
 **ACCRETE.** One missing refusal with its case and mutation, and two bounds stated. None of these findings came from
 an earlier fold. This subject's decision-log row, with the bet for round 2, was appended to
 `docs/reviews/decision-scheme/decision-log.jsonl` before round 2.
+
+## ⟳ 2026-12-19 15:35 — CX-M2 = CL-L4 FIXED
+The owner answered the ask (selection card, 15:30: still my next project first). The answer is appended to
+`docs/asks/2026-12-19-d1-answer-over-backlog-vocab.md` and `fired_over` in `docs/marketplace/inventory.json` names
+the 34 phase-1 rows (commit 6b44d3897); `check-inventory.py` rc 0. The disposition above moved `filed` → `fixed`.
