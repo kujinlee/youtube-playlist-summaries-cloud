@@ -1,0 +1,27 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2947 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-19T01:07:37Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ef8302dafacdd9e11f7646c21d012558194716c4",
+  "intrusions": [],
+  "loosening_answers": {
+    "5ba8700dd942": "finding",
+    "79f3d07ccb34": "finding",
+    "a79b4ad3948e": "finding",
+    "aa963dc80c1d": "finding",
+    "f32729b3f2b6": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-fix-1001-r2.txt",
+  "reason": "2947 chars",
+  "refused": false,
+  "review": "fix-1001-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-19T01:06:25Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1001-inventory-answer"
+}

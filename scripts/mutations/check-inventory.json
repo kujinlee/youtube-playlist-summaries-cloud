@@ -4,8 +4,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "return _fires([r for r in rows if r[\"phase\"] == \"1\"])",
-    "return _fires([r for r in rows if r[\"phase\"] in (\"1\", \"1-if-feasible\")])"
+    "return [r for r in rows if r[\"phase\"] == \"1\"]",
+    "return [r for r in rows if r[\"phase\"] in (\"1\", \"1-if-feasible\")]"
    ]
   ],
   "expect": "stray 1-if-feasible rows are never counted"
@@ -26,8 +26,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    ">= 3 * r[\"cost\"][\"next_project_hours\"]]",
-    "> 3 * r[\"cost\"][\"next_project_hours\"]]"
+    ">= 3 * r[\"cost\"][\"next_project_hours\"]\n",
+    "> 3 * r[\"cost\"][\"next_project_hours\"]\n"
    ]
   ],
   "expect": "two of three phase-1 rows at exactly 3x fire"
@@ -327,7 +327,7 @@
     "if any(line.startswith(f\"| **{d}** |\") for line in spec_lines)"
    ]
   ],
-  "expect": "a decision only in §2c is an error"
+  "expect": "a decision only in \u00a72c is an error"
  },
  {
   "name": "a heading prefix resolves",
@@ -653,7 +653,7 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "_cell(f\"{r.get('verdict')} · {r.get('grade')}\"),",
+    "_cell(f\"{r.get('verdict')} \u00b7 {r.get('grade')}\"),",
     "_cell(r.get('verdict')), _cell(r.get('grade')),"
    ]
   ],
@@ -675,8 +675,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "_in(GRADES), f\"one of {', '.join(GRADES)} (§4b",
-    "lambda v: isinstance(v, str), f\"one of {', '.join(GRADES)} (§4b"
+    "_in(GRADES), f\"one of {', '.join(GRADES)} (\u00a74b",
+    "lambda v: isinstance(v, str), f\"one of {', '.join(GRADES)} (\u00a74b"
    ]
   ],
   "expect": "a grade outside the vocabulary is an error"
@@ -1596,5 +1596,343 @@
    ]
   ],
   "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+ },
+ {
+  "name": "backlog #1001: a recorded H4 answer is ignored",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        if answer is not None:\n            moved = _answer_moved(answer, rows)",
+    "        if False:\n            moved = _answer_moved(answer, rows)"
+   ]
+  ],
+  "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
+ },
+ {
+  "name": "backlog #1001: an answer holds whatever has moved",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            if not moved:\n",
+    "            if True:\n"
+   ]
+  ],
+  "expect": "a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row"
+ },
+ {
+  "name": "backlog #1001: the answer is not bound to the phase-1 population",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "for key, label in ((\"phase1\", \"phase-1 rows\"), (\"over_3x\", \"rows at >= 3x\")):",
+    "for key, label in ((\"over_3x\", \"rows at >= 3x\"),):"
+   ]
+  ],
+  "expect": "an answer over a different phase-1 POPULATION re-fires: rc 3"
+ },
+ {
+  "name": "backlog #1001: the answer is not bound to the 3x set",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(\"over_3x\", \"rows at >= 3x\")):",
+    "(\"phase1\", \"rows at >= 3x\")):"
+   ]
+  ],
+  "expect": "a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row"
+ },
+ {
+  "name": "backlog #1001: an id that left the answered set is not seen",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(\"no longer\", then - now[key])",
+    "(\"no longer\", set())"
+   ]
+  ],
+  "expect": "an answer over 3 of 3 at 3x, now 2 of 3 (still fired), re-fires: rc 3, naming the row that fell"
+ },
+ {
+  "name": "backlog #1001: an id that joined the answered set is not seen",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "((\"now also\", now[key] - then),",
+    "((\"now also\", set()),"
+   ]
+  ],
+  "expect": "a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row"
+ },
+ {
+  "name": "backlog #1001: an absent record file is not an [answer] error",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            if text is None:\n                errs.append",
+    "            if text is None and False:\n                errs.append"
+   ]
+  ],
+  "expect": "an answer whose record file is absent exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "backlog #1001: a record with no line stating the answer passes",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "elif stated != {(answer.get(\"date\"), answer.get(\"bar\"))}:",
+    "elif False:"
+   ]
+  ],
+  "expect": "an answer whose record file does not mention its date exits 1 with an [answer] error"
+ },
+ {
+  "name": "backlog #1001: a non-calendar date is accepted",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        datetime.date.fromisoformat(v)\n",
+    "        pass\n"
+   ]
+  ],
+  "expect": "an answer with a date that is not a calendar date (2026-13-01) exits 2, CANNOT RUN"
+ },
+ {
+  "name": "backlog #1001: a recorded_in path may climb out with ..",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "and \"..\" not in v.split(\"/\"))",
+    "and True)"
+   ]
+  ],
+  "expect": "an answer with a recorded_in path with a `..` segment that resolves inside the tree exits 2, CANNOT RUN"
+ },
+ {
+  "name": "backlog #1001: checkpoint_answer is not in the inventory's declared shape",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "                           checkpoint_answer=_ANSWER, rows=_list_of(_ANY)),",
+    "                           rows=_list_of(_ANY)),"
+   ]
+  ],
+  "expect": "an answer with no checkpoint_answer key at all exits 2, CANNOT RUN"
+ },
+ {
+  "name": "backlog #1001: an answered firing still exits 3",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(Human step H4, recorded in \"\n                      f\"{', '.join(answer['recorded_in'])})\", file=status)\n                return 0",
+    "(Human step H4, recorded in \"\n                      f\"{', '.join(answer['recorded_in'])})\", file=status)\n                return 3"
+   ]
+  ],
+  "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
+ },
+ {
+  "name": "fix-1001 r2: the record line is certified by substring co-occurrence (the r1 matcher)",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        m = _RECORD_LINE.fullmatch(line.strip())\n        if m is not None and m.group(1) == step:",
+    "        m = re.search(r'(H[0-9]+)\\b.*?([0-9]{4}-[0-9]{2}-[0-9]{2}).*?\"(.*?)\"', line)\n        if m is not None and m.group(1) == step:"
+   ]
+  ],
+  "expect": "an answer with a record CODEX r2 High: a line that names the bar to REJECT it exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r2: the grammar is searched for, not matched against the whole line",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "_RECORD_LINE.fullmatch(",
+    "_RECORD_LINE.search("
+   ]
+  ],
+  "expect": "an answer with a record whose grammar line carries trailing words exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r2: the record line's date is not compared",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "stated != {(answer.get(\"date\"), answer.get(\"bar\"))}:",
+    "{b for _, b in stated} != {answer.get(\"bar\")}:"
+   ]
+  ],
+  "expect": "an answer with a record whose line names another date (wrong date) exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r2: the record line's bar is not compared",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "elif stated != {(answer.get(\"date\"), answer.get(\"bar\"))",
+    "elif {d for d, _ in stated} != {(answer.get(\"date\"))"
+   ]
+  ],
+  "expect": "an answer with a record whose line names the other bar (wrong bar) exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r2: the record line's step is not compared",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "if m is not None and m.group(1) == step:",
+    "if m is not None:"
+   ]
+  ],
+  "expect": "an answer with a record whose line names another step (H5) exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r2: the grammar refuses the leading list marker",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "_RECORD_LINE = re.compile(r'(?:- )?(H",
+    "_RECORD_LINE = re.compile(r'(H"
+   ]
+  ],
+  "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
+ },
+ {
+  "name": "fix-1001 r2: the record line is not stripped",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "_RECORD_LINE.fullmatch(line.strip())",
+    "_RECORD_LINE.fullmatch(line)"
+   ]
+  ],
+  "expect": "a record holding the grammar line indented, with trailing spaces certifies the answer: rc 0"
+ },
+ {
+  "name": "fix-1001 r2: the record is read as one line, not line by line",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "for line in text.split(\"\\n\"):",
+    "for line in [text]:"
+   ]
+  ],
+  "expect": "a record holding the plan's shape: its H4 table row, then the grammar line certifies the answer: rc 0"
+ },
+ {
+  "name": "fix-1001 r1: the answer is held to every row, not the phase-1 population",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    pop = _phase1(rows)\n",
+    "    pop = rows\n"
+   ]
+  ],
+  "expect": "an answered firing beside a phase-`later` row at 9x holds: rc 0 (the later row is in neither set)"
+ },
+ {
+  "name": "fix-1001 r1: a fired_over whose over_3x is outside its phase1 is accepted",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        if not o3 <= p1:\n",
+    "        if False:\n"
+   ]
+  ],
+  "expect": "an answer with a fired_over whose over_3x is not inside its phase1 exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: a fired_over of exactly half is accepted as fired",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "if not 2 * len(o3) > len(p1):",
+    "if not 2 * len(o3) >= len(p1):"
+   ]
+  ],
+  "expect": "an answer with a fired_over that did not fire (2 of 4 at 3x: not MORE than half) exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: a record may resolve outside the tree",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "                f.relative_to(top)\n",
+    "                pass\n"
+   ]
+  ],
+  "expect": "an answer with a recorded_in symlink that resolves OUTSIDE the tree exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: a record may be one of the guard's own inputs",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            if f in inputs:\n",
+    "            if False:\n"
+   ]
+  ],
+  "expect": "an answer with a recorded_in that is the inventory itself exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: the practices doc is not counted as an input",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "root / SPEC, root / PRACTICES)}",
+    "root / SPEC)}"
+   ]
+  ],
+  "expect": "an answer with a recorded_in that is another input (the practices doc) exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r3: only the first record line for the step counts",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            found.add(m.groups()[1:])\n",
+    "            found.add(m.groups()[1:])\n            break\n"
+   ]
+  ],
+  "expect": "a record holding a newer, different answer appended below the old one (inventory unchanged) exits 1 naming 2 different answers, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r3: a record stating two different answers is not reported as such",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            if len(stated) > 1:\n",
+    "            if False:\n"
+   ]
+  ],
+  "expect": "a record holding one line per bar on the same date, the inventory flipped to `the public bar` exits 1 naming 2 different answers, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r3: the same record line twice counts as two answers",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    found = set()\n",
+    "    found = []\n"
+   ],
+   [
+    "            found.add(m.groups()[1:])",
+    "            found.append(m.groups()[1:])"
+   ],
+   [
+    "            elif stated != {(",
+    "            elif set(stated) != {("
+   ]
+  ],
+  "expect": "a record holding the SAME grammar line twice (one answer, stated twice) certifies the answer: rc 0"
+ },
+ {
+  "name": "fix-1001 r3: the record is split by splitlines(), on invisible separators too",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    " in text.split(\"\\n\")",
+    " in text.splitlines()"
+   ]
+  ],
+  "expect": "an answer with a record whose rejection text and record line are joined by '\\x0b' exits 1"
  }
 ]

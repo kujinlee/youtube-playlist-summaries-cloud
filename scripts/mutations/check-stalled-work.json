@@ -2596,13 +2596,14 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "+ builder_problem_notes(notes, ss.PROBLEMS_SHOWN))",
-        "+ notes)"
+        "+ builder_problem_notes(notes, ss.PROBLEMS_SHOWN) + moved_notes)",
+        "+ notes + moved_notes)"
       ]
     ],
     "expect": [
       "⭐ #849 r3 R3-CX-L1: 1,000 builders whose worktree cannot be read are ONE note, in the hook and the CLI, and it carries the count"
-    ]
+    ],
+    "why_retargeted": "backlog #982 r1: the builder pass appends the archiver-record note after it; same intent"
   },
   {
     "name": "#811 T12 row 5: the cancelled-run test drops \"is the open pull request's head\"",
@@ -3111,6 +3112,45 @@
     ],
     "expect": [
       "#841: past the deadline the call never waits on the PIPES again (an escaped grandchild may hold them), only, bounded, on the killed child"
+    ]
+  },
+  {
+    "name": "backlog #982 r1: a checkout the archiver moved is still asked (NotADirectoryError note)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if real in old and not os.path.isdir(real):\n            return False",
+        "        if False:\n            return False"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #982 r1: a checkout the archiver RECORDS moving (a placeholder file now) is gone, never a NotADirectoryError note; an unrecorded file still raises; a recorded one that is a directory again is present"
+    ]
+  },
+  {
+    "name": "backlog #982 r1: a recorded path that is a directory again is called gone",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if real in old and not os.path.isdir(real):\n",
+        "        if real in old:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #982 r1: a checkout the archiver RECORDS moving (a placeholder file now) is gone, never a NotADirectoryError note; an unrecorded file still raises; a recorded one that is a directory again is present"
+    ]
+  },
+  {
+    "name": "backlog #982 r1: an unreadable archiver record raises out of the builder pass",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        old = {os.path.realpath(k) for k in _sibling(\"gen-work-lines\").archived_moves(main)}\n    except Exception as exc:",
+        "        old = {os.path.realpath(k) for k in _sibling(\"gen-work-lines\").archived_moves(main)}\n    except ZeroDivisionError as exc:"
+      ]
+    ],
+    "expect": [
+      "backlog #982 r1: an archiver that cannot be read is a builder-unread note, and skips nothing"
     ]
   }
 ]
