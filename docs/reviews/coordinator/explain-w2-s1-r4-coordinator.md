@@ -27,7 +27,7 @@ any job; file CL1–CL3 as one backlog row. No reader logic is added.
 | Id | Finding | Ruling |
 |---|---|---|
 | XB2 | `env: {A: [ # ] }` followed by `run: <cmd>` and then `]}`. `open_value` counts the bracket inside the `# ` comment as closing the flow collection, so the `run:` line inside it reads as a step: both pins green, no refusal. **Fold-caused** (`be8474aa4`'s `open_value`) | **(a) FIRED → retreat C.** Removing B removes `open_value`, so the defect leaves with it (`fixed` by the retreat commit) |
-| XB1 | `if: false` on the spend-log step: both pins green. **Pre-existing**: the line reader at `a6b28f494` answered the same way, and B's docstring stated it as a bound | **Filed** in the retreat's backlog row, with CL1–CL3. The question being answered is "is it run", which `if:` changes, so this bound is wider than a reader bug |
+| XB1 | `if: false` on the spend-log step: both pins green. **Pre-existing**: the line reader at `a6b28f494` answered the same way, and B's docstring stated it as a bound | **Filed** as backlog #1005, with CL1–CL3. The question being answered is "is it run", which `if:` changes, so this bound is wider than a reader bug |
 
 ## Dissent, recorded so that this is not an override without a reason
 

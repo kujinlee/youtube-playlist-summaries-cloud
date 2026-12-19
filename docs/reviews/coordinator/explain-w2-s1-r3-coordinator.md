@@ -10,9 +10,9 @@ subject: explain-w2-s1
 halves:
   claude: ran
 findings:
-  - {id: CL1, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: fixed}
-  - {id: CL2, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: fixed}
-  - {id: CL3, severity: Low, aim: instrument, fix_induced: false, component: ci-pin, disposition: fixed}
+  - {id: CL1, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: filed}
+  - {id: CL2, severity: Low, aim: instrument, fix_induced: true, component: ci-pin, disposition: filed}
+  - {id: CL3, severity: Low, aim: instrument, fix_induced: false, component: ci-pin, disposition: filed}
   - {id: CI1, severity: Info, aim: deliverable, fix_induced: false, component: wave-arg, disposition: filed}
   - {id: CI2, severity: Info, aim: deliverable, fix_induced: false, component: wave-arg, disposition: filed}
 ```
@@ -48,3 +48,7 @@ It deletes both copies of `step_runs` and gives `pin_red` a call to `gates-for-p
 CANNOT READ on any shape the reader refuses. That commit fixes CL1, CL2 and CL3: the trailing-space header, the
 block-scalar skip whose mutants survived, and the `- |`, `run: &a |`, `run: !!str |` and quoted-key forms. The
 review ruled `wave-arg` a prose floor, so CI1 and CI2 are filed as backlog #1004.
+
+**Superseded by round 4 (2026-12-18).** Round 4's stop condition (a) fired, and the branch took retreat C, which
+reverts `be8474aa4`. CL1, CL2 and CL3 are therefore no longer fixed: they are FILED as backlog #1005, as the retreat
+prescribes. See [`explain-w2-s1-r4-coordinator.md`](explain-w2-s1-r4-coordinator.md).

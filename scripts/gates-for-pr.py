@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 47 cases
+    python3 scripts/gates-for-pr.py --self-test  # 37 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -115,60 +115,6 @@ def step_keys(step) -> dict[str, str]:
         if m and m.group(1) not in keys:
             keys[m.group(1)] = m.group(2)
     return keys
-
-
-class UnreadableWorkflow(Exception):
-    """The workflow holds a shape the line reader refuses to guess at. Its message names the shape."""
-
-
-# The VALUE of a structural line: after any `- ` dashes, an optional key (plain, or quoted and allowed to hold a
-# colon) and its `: `, or a bare `- `, and any anchors or tags. Read by `open_value` only.
-_VALUE = re.compile(r"""^\s*(?:-\s+)*(?:(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s:'"\[{][^:]*?)\s*:\s+|-\s+)?"""
-                    r"""(?:[&!]\S+\s+)*(.*)$""")
-
-
-def open_value(line: str) -> bool:
-    """PURE. True when the line's value opens a quoted scalar or a flow collection (`{`, `[`) and does not close it
-    on that line. Such a value spans lines without a block indicator, so the lines it spans look like structure to
-    any line scan: a `run:` line inside it would read as a step (Phase 6, 2026-12-18: seven forms, every one a false
-    green without this). Line-local and crude on purpose: a miscount refuses, and a refusal is loud."""
-    v = _VALUE.match(line).group(1).strip()
-    if v[:1] == '"':
-        return not re.fullmatch(r'"(?:[^"\\]|\\.)*"\s*(#.*)?', v)
-    if v[:1] == "'":
-        return not re.fullmatch(r"'(?:[^']|'')*'\s*(#.*)?", v)
-    if v[:1] in ("{", "["):
-        bare = re.sub(r'"(?:[^"\\]|\\.)*"|\'(?:[^\']|\'\')*\'', "", v)
-        return bare.count("{") != bare.count("}") or bare.count("[") != bare.count("]")
-    return False
-
-
-def job_step_runs(workflow: str, job: str = CI_JOB) -> list[str]:
-    """PURE. The single-line `run:` value of every step of `job`, in order, read by the ONE workflow reader
-    (`check-python-pin.py`: `job_blocks`, `_steps`, and its refusals) — never a second reader.
-
-    Raises UnreadableWorkflow, never guesses, when: a line opens a block scalar the reader cannot place
-    (`unreadable_scalar_openers`, which includes a second YAML document); a job key cannot be read
-    (`unreadable_jobs`); a structural line's value opens a quoted scalar or a flow collection that does not close
-    on that line (`open_value`); or `job` is absent. A value that opens a block scalar (`|`, `>`) or carries an
-    anchor or tag (`&`, `!`) is not a single-line command and is dropped. A quoted value keeps its quotes and a
-    trailing `# comment` stays in the value: such a step is not found (a false red, never a false green).
-    A step that is present and does not run (`if: false`, `continue-on-error`) is NOT detected."""
-    pin = _pin()
-    bad = pin.unreadable_scalar_openers(workflow)
-    if bad:
-        raise UnreadableWorkflow(f"a line opens a block scalar in a shape the reader cannot place: {bad[0].strip()!r}")
-    if pin.unreadable_jobs(workflow):
-        raise UnreadableWorkflow("a job key under `jobs:` that the reader cannot read")
-    spans = [ln for ln in pin._structural(workflow.split("\n")) if ln.strip() and open_value(ln)]
-    if spans:
-        raise UnreadableWorkflow(f"a value opens a quoted scalar or a flow collection that does not close on its "
-                                 f"line: {spans[0].strip()!r}")
-    blocks = pin.job_blocks(workflow)
-    if job not in blocks:
-        raise UnreadableWorkflow(f"the workflow has no `{job}` job")
-    runs = [step_keys(step).get("run") for step in pin._steps(blocks[job])]
-    return [r for r in runs if r is not None and r[:1] not in ("|", ">", "&", "!")]
 
 
 def ci_gates(workflow: str, base: str) -> tuple[list[Gate], list[tuple[str, str]], str | None]:
@@ -440,72 +386,6 @@ def _self_test_body(nested: bool) -> int:
     case("the live ci.yml yields the namespace and fixture-variation gates, and prints its mutation-sweep job",
          ({"scripts/check-reference-namespace.py", "scripts/check-fixture-variation.py"} <= {g.script for g in live[0]},
           "ci.yml job mutation-sweep" in dict(live[1])), (True, True))
-    # ── job_step_runs: the `run:` of each step of ONE job, through the one reader, refusing what it cannot place ──
-    # (Phase 6, architecture review 2026-12-18, explain-w2-s1 `ci-pin`: every input below is a workflow in which
-    # `verify` does NOT run X, and the old hand-written pin read X as a step in each of the first eight.)
-    x = "X --self-test"
-
-    def jsr(body: str, tail: str = "", head: str = WF_HEAD, job: str = CI_JOB, raw: bool = False):
-        """`job_step_runs` over `head` + the step lines `body` (each indented six, or only the first when `raw`)."""
-        steps = ("      " + body + "\n" if raw
-                 else "".join(f"      {ln}\n" if ln else "\n" for ln in body.split("\n")))
-        try:
-            return job_step_runs(head + steps + tail, job)
-        except UnreadableWorkflow as e:
-            return f"REFUSED: {e}"
-    case("job_step_runs reads each step's single-line run:, the dash form and the keyed form, in order",
-         [jsr(f"- run: {x}\n- name: b\n  run: Y --two"), jsr(f"- name: a\n  run: Y\n- run: {x} --other")],
-         [[x, "Y --two"], ["Y", f"{x} --other"]])
-    case("job_step_runs: neither a commented-out run: nor a block scalar's text is a step, nor is a value with an "
-         "anchor or a tag",
-         [jsr(f"- run: \"true\"\n  # run: {x}"), jsr(f"- run: |\n    echo\n    run: {x}"),
-          jsr(f"- run: \"true\"\n  env:\n    NOTE: |\n      run: {x}"), jsr(f"- run: &a {x}"), jsr(f"- run: !!str {x}")],
-         [['"true"'], [], ['"true"'], [], []])
-    case("job_step_runs CL1: a block-scalar header with trailing spaces keeps its text out of the steps",
-         jsr(f"- run: |  \n    run: {x}\n- run: Y"), ["Y"])
-    case("job_step_runs CL3: `run: &a |`, `run: !!str |` and a quoted key holding a colon keep their text out",
-         [jsr(f"- run: &a |\n    run: {x}"), jsr(f"- run: !!str |\n    run: {x}"),
-          jsr(f"- run: \"true\"\n  env:\n    \"A:B\": |\n      run: {x}")],
-         [[], [], ['"true"']])
-    two_jobs = WF_HEAD + "      - run: Y\n" + f"  other:\n    runs-on: x\n    steps:\n      - run: {x}\n"
-    case("job_step_runs reads ONE job: a step of another job, or a `- run:` under strategy.matrix.include, is not one; "
-         "naming the other job reads that job's step instead",
-         [jsr("- run: Y", f"  other:\n    runs-on: x\n    steps:\n      - run: {x}\n"),
-          jsr("- run: Y", head=WF_HEAD.replace("    steps:\n", f"    strategy:\n      matrix:\n        include:\n"
-                                                                  f"          - run: {x}\n    steps:\n")),
-          job_step_runs(two_jobs, "other"), job_step_runs(two_jobs)],
-         [["Y"], ["Y"], [x], ["Y"]])
-    case("job_step_runs REFUSES a block scalar it cannot place: `- |` (CL3), a bare `|` on the next line, a `---`",
-         [jsr(f"- uses: a/b@v1\n  with:\n    args:\n      - |\n        run: {x}"),
-          jsr(f"- name: a\n  run:\n    |\n    run: {x}"), jsr("- run: Y", f"---\njobs:\n  verify:\n")],
-         ["REFUSED: a line opens a block scalar in a shape the reader cannot place: '- |'",
-          "REFUSED: a line opens a block scalar in a shape the reader cannot place: '|'",
-          "REFUSED: a line opens a block scalar in a shape the reader cannot place: '---'"])
-    case("job_step_runs REFUSES a job key it cannot read, and a workflow with no such job",
-         [jsr("- run: Y", "  \"other-job\":\n    steps:\n      - run: Z\n"),
-          jsr("- run: Y", head=WF_HEAD.replace("verify:", "build:")), jsr("- run: Y", job="deploy")],
-         ["REFUSED: a job key under `jobs:` that the reader cannot read",
-          "REFUSED: the workflow has no `verify` job", "REFUSED: the workflow has no `deploy` job"])
-    k = "        "                                                # the step's key column
-    spans = [f'- name: a\n{k}env:\n{k}  NOTE: "a\n{k}run: {x}\n{k}b"',
-             f"- name: a\n{k}env:\n{k}  NOTE: 'a\n{k}run: {x}\n{k}b'",
-             f'- name: "a\n{k}run: {x}\n{k}b"',
-             f'- name: &n "a\n{k}run: {x}\n{k}b"',
-             f'- uses: a/b@v1\n{k}with:\n{k}  args:\n{k}    - "a\n{k}run: {x}\n{k}b"',
-             f"- name: a\n{k}env: {{A: b,\n{k}run: {x}\n{k}}}",
-             f"- name: a\n{k}with:\n{k}  args: [a,\n{k}run: {x}\n{k}]"]
-    case("job_step_runs REFUSES each of the seven values that open a quoted scalar or a flow collection and span lines",
-         [jsr(b, raw=True) for b in spans],
-         [f"REFUSED: a value opens a quoted scalar or a flow collection that does not close on its line: {s}"
-          for s in ("'NOTE: \"a'", "\"NOTE: 'a\"", "'- name: \"a'", "'- name: &n \"a'", "'- \"a'", "'env: {A: b,'",
-                    "'args: [a,'")])
-    case("...and not a value that opens and closes on its line: one-line quotes and flow nodes, then the real step",
-         jsr(f'- name: "a: b"\n  env: {{A: "x}}"}}\n  with: [a, \'b]\']\n  run: {x}'), [x])
-    case("open_value: a quote inside a plain value, or a comment after a closed quote, opens nothing; an unclosed "
-         "quote or bracket opens; a bracket in a comment after a flow node miscounts and REFUSES (the safe direction)",
-         [open_value('run: echo "a'), open_value("if: github.ref == 'x'"), open_value('name: "a" # n'),
-          open_value("args: [a] # ["), open_value('k: "a\\"'), open_value("k: 'it''s"), open_value("k: {a: [b}")],
-         [False, False, False, True, True, True, True])
     # ── which mutation slices run ──
     mf = {"scripts/mutations/a.json": {"scripts/a.py"}, "scripts/mutations/b.json": {"scripts/b.py", "scripts/c.py"}}
     case("a moved script with a manifest gets its slice", mutation_targets({"scripts/a.py"}, mf), ["scripts/a.py"])
