@@ -787,6 +787,21 @@
         "page-markup",
         "fixture-git"
       ]
+    },
+    "explain-wave-2": {
+      "package": "comprehensibility",
+      "components": [
+        "skill-explain-topic",
+        "contract-explainer-delivery",
+        "explainer-serve",
+        "ask-answerer",
+        "brief-compose",
+        "page-chrome",
+        "page-markup",
+        "fixture-git",
+        "gen-backlog-page",
+        "check-docs"
+      ]
     }
   },
   "exclusions": [

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fail if a plan task Consumes a symbol that only a LATER task Produces.
 
-Reads a plan's `### Task N:` blocks and their `- Consumes:` / `- Produces:` bullets and answers one
+Reads a plan's `### Task N:` blocks (and lettered ones, `### Task 5b:`) and their `- Consumes:` / `- Produces:` bullets and answers one
 question: **is anything used before it exists?** That is the question three reviewers got wrong on
 the slice A plan — the coordinator found `T3 -> T4`, one reviewer found `T10 -> T4`, and the
 Post-Plan Gate found `T8 -> T11` and `T7 -> T8`. A convention catches what you read; a script
@@ -23,7 +23,13 @@ WHAT IT CANNOT SEE — stated, not assumed:
 
 Usage:
     python3 scripts/check-plan-task-order.py [PLAN.md ...]     # default: the slice A plan
-    python3 scripts/check-plan-task-order.py --self-test       # 21 cases
+    python3 scripts/check-plan-task-order.py --self-test       # 23 cases
+
+LETTERED TASKS (2026-12-19). A plan amended in place inserts `### Task 5b:` between Task 5 and Task 6.
+The heading pattern once read digits only, so a lettered heading matched nothing: its body folded
+into the task above it, and only that task's first Interfaces block was parsed — a lettered task's
+Consumes was never checked, and the run still printed a pass (review explain-wave2-plan-amend1 r1,
+both halves). A task is now keyed `(number, letter)`, so 5 < 5b < 5c < 6.
 """
 from __future__ import annotations
 
@@ -78,13 +84,27 @@ def identifiers_in(line: str) -> set[str]:
     return found
 
 
-def parse_plan(text: str) -> tuple[dict[int, set[str]], dict[int, set[str]]]:
-    """-> (produces, consumes), each {task number: {symbol}}."""
-    blocks = re.split(r"^### Task (\d+):", text, flags=re.M)[1:]
-    tasks = [(int(blocks[i]), blocks[i + 1]) for i in range(0, len(blocks), 2)]
+# A task heading: a number and an optional lower-case letter (`### Task 5b:`), which orders after its number.
+_TASK_HEAD = re.compile(r"^### Task (\d+)([a-z]?):", re.M)
 
-    produces: dict[int, set[str]] = {}
-    consumes: dict[int, set[str]] = {}
+
+def task_key(number: str | int, letter: str = "") -> tuple[int, str]:
+    """`(5, "")` < `(5, "b")` < `(5, "c")` < `(6, "")`: a lettered task runs after its number, before the next."""
+    return int(number), letter
+
+
+def task_label(key) -> str:
+    """`(5, "b")` -> `5b`; a bare int (the self-test's hand-built dicts) prints as itself."""
+    return f"{key[0]}{key[1]}" if isinstance(key, tuple) else str(key)
+
+
+def parse_plan(text: str) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[int, str], set[str]]]:
+    """-> (produces, consumes), each {task key: {symbol}}; the key is `task_key`'s."""
+    blocks = _TASK_HEAD.split(text)[1:]
+    tasks = [(task_key(blocks[i], blocks[i + 1]), blocks[i + 2]) for i in range(0, len(blocks), 3)]
+
+    produces: dict[tuple[int, str], set[str]] = {}
+    consumes: dict[tuple[int, str], set[str]] = {}
 
     for num, body in tasks:
         if "**Interfaces:**" not in body:
@@ -141,7 +161,8 @@ def forward_refs(produces, consumes, preexisting: set[str]) -> list[str]:
             owners = [t for t, p in produces.items() if sym in p]
             if owners and all(t > num for t in owners):
                 problems.append(
-                    f"FORWARD REFERENCE: Task {num} consumes `{sym}`, produced only by Task {min(owners)}"
+                    f"FORWARD REFERENCE: Task {task_label(num)} consumes `{sym}`, produced only by "
+                    f"Task {task_label(min(owners))}"
                 )
     return problems
 
@@ -250,18 +271,18 @@ Some prose mentioning `Omega` that is not an interface at all.
     # The plan's own draft dropped every sub-bullet after the first: `produces_open` was recomputed
     # per line, so only the line immediately following `- Produces:` was captured.
     case("all Produces sub-bullets captured, not just the first",
-         produces.get(1) == {"alpha", "Beta", "Gamma"})
-    case("Consumes sub-bullets captured", consumes.get(2) == {"alpha", "zeta"})
+         produces.get(task_key(1)) == {"alpha", "Beta", "Gamma"})
+    case("Consumes sub-bullets captured", consumes.get(task_key(2)) == {"alpha", "zeta"})
     case("a non-Produces top-level bullet is not a Produces",
-         "Epsilon" not in produces.get(2, set()))
-    case("un-indented prose ends the block", "Omega" not in produces.get(2, set())
-         and "Omega" not in consumes.get(2, set()))
+         "Epsilon" not in produces.get(task_key(2), set()))
+    case("un-indented prose ends the block", "Omega" not in produces.get(task_key(2), set())
+         and "Omega" not in consumes.get(task_key(2), set()))
     # ⟳ 2026-09-07 — MEASURED: the case above passes with the prose branch DELETED. In Task 2 the
     # `- **Unchanged, deliberately:**` bullet already reset the mode one line earlier, so `omega`
     # was never reachable and the branch it is named for was never exercised. Task 1 now puts
     # prose directly after a LIVE `- Produces:`, which is the only shape that tests it.
     case("un-indented prose ends a LIVE Produces block",
-         "OmegaProse" not in produces.get(1, set()))
+         "OmegaProse" not in produces.get(task_key(1), set()))
 
     refs = forward_refs(produces, consumes, preexisting=set())
     case("forward reference detected",
@@ -276,6 +297,50 @@ Some prose mentioning `Omega` that is not an interface at all.
          forward_refs({1: {"X"}, 3: {"X"}}, {2: {"X"}}, preexisting=set()) == [])
     case("a task consuming what it also produces is not a forward reference",
          forward_refs({2: {"Y"}}, {2: {"Y"}}, preexisting=set()) == [])
+
+    # -- lettered tasks (2026-12-19, review explain-wave2-plan-amend1 r1) ------------------------
+    # Under the digits-only heading `### Task 5b:` matched nothing, so 5b's Interfaces folded into
+    # Task 5's body behind Task 5's own block and were never read: this forward reference was silent.
+    lettered = """
+### Task 5: A
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces:
+  - `function fiveThing(): void`
+
+### Task 5b: B
+
+**Interfaces:**
+- Consumes:
+  - `sixThing(): void` from Task 6.
+- Produces:
+  - `function fiveBThing(): void`
+
+### Task 5c: C
+
+**Interfaces:**
+- Consumes:
+  - `fiveBThing(): void` from Task 5b.
+- Produces:
+  - `function fiveCThing(): void`
+
+### Task 6: D
+
+**Interfaces:**
+- Consumes:
+  - `fiveCThing(): void` from Task 5c.
+- Produces:
+  - `function sixThing(): void`
+"""
+    lp, lc = parse_plan(lettered)
+    case("a lettered task is its own task: Task 5b consuming what only Task 6 produces is refused",
+         forward_refs(lp, lc, preexisting=set())
+         == ["FORWARD REFERENCE: Task 5b consumes `sixThing`, produced only by Task 6"])
+    case("lettered tasks order 5 < 5b < 5c < 6",
+         sorted([task_key(6), task_key(5, "c"), task_key(5), task_key(5, "b")])
+         == [task_key(5), task_key(5, "b"), task_key(5, "c"), task_key(6)]
+         and sorted(lp) == [task_key(5), task_key(5, "b"), task_key(5, "c"), task_key(6)])
 
     # -- fail-closed ---------------------------------------------------------------------------
     empty_p, empty_c = parse_plan("### Task 1: A\n\nNo interfaces block here.\n")

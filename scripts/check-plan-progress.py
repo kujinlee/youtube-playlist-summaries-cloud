@@ -38,7 +38,7 @@ docstring, not the code, was the thing that needed fixing.
 Usage (the hook calls form 1; a human can call form 2 to see where things stand):
     python3 scripts/check-plan-progress.py --decide [--stop-hook-active]
     python3 scripts/check-plan-progress.py --status
-    python3 scripts/check-plan-progress.py --self-test  # 62 cases
+    python3 scripts/check-plan-progress.py --self-test  # 63 cases
 Exit codes for --decide:
     0 = allow the stop, silently (message, if any, on stdout)
     2 = block it (message on stderr)
@@ -109,7 +109,9 @@ ALLOW, BLOCK = 0, 2
 WARN = 3
 
 _STEP_RE = re.compile(r"^- \[( |x)\] ", re.M)
-_TASK_RE = re.compile(r"^### (Task \d+:.*)$", re.M)
+# A lettered heading (`### Task 5b:`, a task inserted by an amendment) is a task of its own; the digits-only form
+# reported 5b's unticked step as Task 5's (review explain-wave2-plan-amend1 r1, Claude F6).
+_TASK_RE = re.compile(r"^### (Task \d+[a-z]?:.*)$", re.M)
 
 
 def parse_sentinel(text: str) -> dict[str, str]:
@@ -151,7 +153,7 @@ def count_steps(plan_text: str) -> tuple[int, int]:
 
 
 def next_pending_task(plan_text: str) -> str:
-    """The `### Task N:` heading that owns the first unticked step, for a useful message."""
+    """The `### Task N:` (or `### Task Nb:`) heading that owns the first unticked step, for a useful message."""
     current = "(before the first task heading)"
     for line in plan_text.splitlines():
         m = _TASK_RE.match(line)
@@ -808,6 +810,9 @@ def _self_test_body() -> int:
          count_steps("- [ ] stray\n")[1] == 1)
     case("next_pending_task before any heading is labelled, not crashed",
          next_pending_task("- [ ] orphan\n").startswith("(before"))
+    case("next_pending_task names a lettered task as its own (Task 5b, not Task 5)",
+         next_pending_task("### Task 5: A\n\n- [x] s\n\n### Task 5b: B\n\n- [ ] s\n\n### Task 6: C\n\n- [ ] s\n")
+         == "Task 5b: B")
     case("parse_sentinel keeps unknown keys",
          parse_sentinel("plan: x\nfoo: bar\n") == {"plan": "x", "foo": "bar"})
 

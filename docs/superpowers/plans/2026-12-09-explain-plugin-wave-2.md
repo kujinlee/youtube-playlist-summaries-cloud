@@ -9,15 +9,83 @@ re-confirmed 2026-12-09 10:43 PST with §8's answers Q1-A, Q2-A, Q3-A, Q4-A, Q5 
 Q10-C, Q11-A). Phase 2: dual adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c)
 before any task is dispatched. Nothing is built.
 
+> **⟳ AMENDED 2026-12-19 — Tasks 5b and 5c are new, Tasks 6 and 7 are re-measured. Round 1 reviewed (both
+> halves) and folded 2026-12-19 (`docs/reviews/coordinator/explain-wave2-plan-amend1-r1-coordinator.md`); round 2
+> (Codex) and round 3 (Claude) reviewed and folded the same day (`…-r2-coordinator.md`, `…-r3-coordinator.md`).**
+>
+> **What changed.** A new slice S1b (Tasks 5b, 5c) lands before S2. Task 5b moves the status vocabulary out of
+> `scripts/backlog_status.py` into a new module, `scripts/backlog_vocab.py` (component `backlog-vocab`), which
+> `gen-backlog-page.py` and `check-docs.py` import instead. Task 5c moves the link-rule half of the generator's
+> self-test case 3.7 into `check-page-links.py`'s own suite. Task 6's subset is eleven components, not ten.
+> Task 7's *Measured before* carries today's figures. *Prices*, the slice map, the file map, the wiring pins,
+> the Post-Plan Gate, *Choices the spec left open* and *Self-review notes* follow.
+>
+> **Why.** This plan was measured on 2026-12-09 at `0196e969`. Since then the generator and `check-docs.py`
+> each gained `import backlog_status` (the status facet, backlog #471), and the generator's case 3.7 loads
+> `scripts/check-page-links.py` by path. Task 6 as written expects one gap; there are three, and cut E closes
+> only one of them.
+>
+> **MEASURED 2026-12-19 at `d7f7e3f05`** (worktree of branch `explain-w2-t6`, the ten-component subset declared
+> in its working tree; each line is what the command printed):
+> - `check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json
+>   --subset explain-wave-2`: `3 gaps`, rc 1 — `scripts/backlog_status.py`, `scripts/check-features.py`,
+>   `scripts/check-page-links.py`.
+> - `check-shipping-sets.py --component-closure docs/marketplace/components.json gen-backlog-page --subset
+>   explain-wave-2`: `gen-backlog-page: 21 components, 13.25 h next-project, 61.5 h public`, with 14 `outside:`
+>   lines. `check-docs` and `backlog-status` print the same tally.
+> - The one-owner walker: `backlog_status.value_statement_files` over `scripts/` with nothing skipped names only
+>   `backlog_status.py`; `value_statements` over that file's text with the `STATUSES` line replaced by an import
+>   returns `[]`. So an import is not a second statement, and after the move the old file states nothing.
+> - No entry of `scripts/mutations/gen-backlog-page.json` names case 3.7 in its `expect`.
+>
+> **SIMULATED, not built** (full copies of `d7f7e3f05` under the session scratchpad, text edits only, each
+> re-read by the same two commands; no suite was run in any copy, and the simulated `backlog_vocab.py` was a
+> copy beside an unchanged `backlog_status.py`, which gives the same edges as a move and proves nothing else):
+>
+> | Copy | Subset closure | `gen-backlog-page` component closure |
+> |---|---|---|
+> | cut E alone (Task 7 as written) | `2 gaps`: `backlog_status.py`, `check-page-links.py` | `21 components, 13.25 h next-project, 61.5 h public` |
+> | Task 5b | `2 gaps`: `check-features.py`, `check-page-links.py` | `11 components, 6.75 h next-project, 29.25 h public` |
+> | Tasks 5b + 5c | `1 gaps`: `check-features.py` | `10 components, 6.5 h next-project, 29 h public` |
+> | Tasks 5b + 5c + 7 | `0 gaps`, rc 0 | `8 components, 5.5 h next-project, 23 h public` |
+>
+> The hours in the last three rows assume `backlog-vocab`'s inventory row at an argued 0.25 h / 0.25 h (the
+> simulation copied `page-chrome`'s row). The wave-1 tallies moved in the same copies: `gen-features-page`
+> 21 → 12 → 11 → 11 components and `regen-pages` 25 → 26 → 25 → 25, so wave 1's `closure-generator` and
+> `closure-runner` expectations move with Tasks 5b and 5c (each task re-measures them).
+>
+> **REPORTED by the coordinator, not re-run for this amendment:** the generator dies in the wave-2 world with
+> `ModuleNotFoundError: backlog_status`; growing the subset instead costs 8.0 h next-project / 38.75 h public
+> for the 14 added components.
+>
+> **Who decided, and from what.** The coordinator, 2026-12-19, arguing from the owner's answer Q1-A (cut, do
+> not grow). It is not a new owner answer. Rejected: growing the subset by the 14 components (by the
+> coordinator's figure about five times the spec's argued price); deleting the import and restating the four values in the generator (a second
+> statement of a one-owner rule, which `backlog_status.py`'s case 1.2 refuses); wrapping either load in
+> `try`/`except` (spec §5: no load is optional).
+>
+> **⚠ What the owner should look at.** The spec argues 2.5 h for TWO new components and a subset of ten. This
+> amendment makes it THREE new components, argued 2.75 h (2.0 + 0.5 + 0.25), a subset of eleven. The spec's
+> text is not edited. Spec §8 rejected Q1-C partly because it added a library "with no argued figure"; this
+> library has one, and it is a quarter hour — but it is the same shape of move, taken because the spec's own
+> closure for Q1-A no longer exists on master. If that is a change of the spec's price rather than a plan
+> detail, the amendment stops here and the spec is re-confirmed first.
+>
+> **Review owed.** Phase 2 review of this amendment (ids `explain-wave2-plan-amend1-r<N>-claude`,
+> `-codex`, `-coordinator`) before Task 5b is dispatched.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
 > task, per fold and per review round. Steps use checkbox (`- [ ]`) syntax. Read the spec section each task
 > names before writing anything; this plan argues from the spec and does not restate it.
 
-**Goal:** In a repository holding only the wave-1 set plus `gen-backlog-page` and `check-docs`, a person writes a
+**Goal:** In a repository holding only the wave-1 set plus `gen-backlog-page`, `check-docs` and `backlog-vocab` (the
+status vocabulary both import; amendment 2026-12-19), a person writes a
 backlog from a shipped template, runs one command, and gets the backlog page with a working Ask tray, served by
 the wave-1 server, with nothing on the page describing this repository (spec §2).
 
-**Architecture:** The generator stops naming the features checker (cut E), reads its project content from a
+**Architecture:** The status vocabulary moves to a module that loads nothing outside the subset, and the
+link-rule half of one generator case moves to the suite that owns those rules (Tasks 5b, 5c; amendment
+2026-12-19). The generator stops naming the features checker (cut E), reads its project content from a
 per-project data file instead of five literals (cut F) while the three scripts that read those literals move to
 the same file in the same slice (cut F′), writes under the one page-root rule `brief-compose.py` already owns
 (cut G), refuses a missing backlog by name and seeds the tray on a first page (cut H), and its repository-bound
@@ -44,7 +112,7 @@ what was not measured.
 - **Out of scope (spec §3):** the features page and `check-features` as a shipped tool; the edit hook as a
   shipped component; the public bar; any change to the backlog grammar; any model call.
 - **Order.** Tasks 1–4 (prerequisites) merge before Task 5 is dispatched. No Codex run of Tasks 5–16 is
-  dispatched before Task 3 has merged (spec §7 FAILS IF). Slices then land in order S1 … S8, one pull request per
+  dispatched before Task 3 has merged (spec §7 FAILS IF). Slices then land in order S1, S1b, S2 … S8, one pull request per
   slice, each branched from a fresh `origin/master`, opened as a DRAFT at slice start once
   `python3 scripts/ci-capacity.py --status` shows no heavy run in flight.
 - **An edge is gone only when the name is gone from the file's text** (spec §5, "no load is optional"). A
@@ -103,6 +171,7 @@ fails when the step's command string is absent from the workflow text.
 | W-5 | `python3 scripts/check-explain-waves.py --wave 2 --run --require …`, grown slice by slice | Tasks 6–15 |
 | W-6 | `python3 scripts/check-regen-backlog-hook.py --self-test` | Task 14 |
 | W-7 | `python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-2` | Task 7 |
+| W-8 | `python3 scripts/backlog_vocab.py --self-test` (amendment 2026-12-19) | Task 5b |
 
 ### The standard per-task footer
 
@@ -125,8 +194,8 @@ Every task ends with these, in this order. "Footer" in a task's steps means all 
 
 | Task | Qualifies for the behaviours review? | Why |
 |---|---|---|
-| 2, 4, 8, 9, 12, 15 | yes | more than 8 behaviours, or several error paths |
-| 1, 3, 5, 6, 7, 10, 11, 13, 14, 16 | no | 8 or fewer behaviours, one error path |
+| 2, 4, 5b, 8, 9, 12, 15 | yes | more than 8 behaviours, or several error paths |
+| 1, 3, 5, 5c, 6, 7, 10, 11, 13, 14, 16 | no | 8 or fewer behaviours, one error path |
 
 ---
 
@@ -160,6 +229,7 @@ Inputs the spec implies and does not name. Each is pinned by a case in the task 
 | P-c | `explain-w2-pt` | 3 | Start/End in the Codex verdict (spec §7 P-T) | no |
 | P-d | `explain-w2-spend-checker` | 4 | the spend-log checker, the wave-1 dry run, backlog #788's wording | no |
 | S1 | `explain-w2-s1-rename` | 5 | the instrument renamed and parameterised by wave | no |
+| S1b | `explain-w2-s1b-vocab` | 5b, 5c | the status vocabulary in its own module; case 3.7's link-rule half in the checker's suite (amendment 2026-12-19) | no |
 | S2 | `explain-w2-s2-targets` | 6, 7 | the wave-2 targets (red ones not required), cut E, the subset and W-7 | no |
 | S3 | `explain-w2-s3-data` | 8, 9, 10 | the data file, the three readers moved, the literals gone | no |
 | S4 | `explain-w2-s4-root` | 11 | cut G | no |
@@ -186,15 +256,21 @@ times; that is expected and is not a defect of Task 4.
 | `scripts/codex-review.py` (+ manifest) | `started_at`, `ended_at` | 3 |
 | `docs/marketplace/spend-log.md` | the two wave-2 sections and their run table; then the run lines | this plan's PR (present on its branch); the run lines on branch `explain-w2-spend-log`, landed before 16; 16's own runs in 16 |
 | `scripts/check-spend-log.py` (+ manifest), `docs/backlog.md` | new checker; backlog #788 reworded | 4 |
-| `scripts/check-explain-waves.py` (renamed from `check-explain-wave1.py`; manifest renamed too) | `--wave`; a wave-1 closure target's expectation, only if a measured set moves | 5, 6, 15; 7, 9 (only if a measured set moves) |
-| `scripts/gen-backlog-page.py` (+ manifest) | cuts E, F, G, H, I | 7, 8, 10, 11, 12, 13 |
+| `scripts/check-explain-waves.py` (renamed from `check-explain-wave1.py`; manifest renamed too) | `--wave`; a wave-1 closure target's expectation, only if a measured set moves | 5, 6, 15; 5b, 5c, 7, 9 (only if a measured set moves) |
+| `scripts/backlog_vocab.py` (+ new manifest `scripts/mutations/backlog_vocab.json`) | new: the status vocabulary and the pending set, MOVED from `backlog_status.py` | 5b |
+| `scripts/backlog_status.py` (+ manifest) | the vocabulary leaves; every moved name re-exported; case 1.2 skips the new owner | 5b |
+| `scripts/check-docs.py`, `scripts/goal-tree.py` (+ manifests) | import the vocabulary module; `goal-tree.py`'s one shared-object case follows | 5b |
+| `scripts/check-page-links.py` (+ manifest) | gains the link-rule half of the generator's case 3.7 | 5c |
+| `scripts/check-shipping-sets.py` | its self-test's pinned edge count, re-measured | 5b, 5c, 7 |
+| `docs/marketplace/inventory.json` | new row `backlog-vocab` | 5b |
+| `scripts/gen-backlog-page.py` (+ manifest) | the vocabulary import; case 3.7 split; cuts E, F, G, H, I | 5b, 5c, 7, 8, 10, 11, 12, 13 |
 | `docs/backlog-page.json` | new: this repository's page content | 8 |
 | `scripts/check-anchors.py`, `scripts/gen-goals-page.py`, `scripts/check-group-claims.py` (+ manifests) | read the data file | 9 |
 | `.claude/hooks/regen-backlog-page.sh` | page path follows the rule; message names the data file | 10, 11 |
 | `scripts/backlog-template.md` | new: the shipped template | 12 |
 | `scripts/check-regen-backlog-hook.py` (+ manifest) | new: the five hook cases | 14 |
 | `scripts/explain-tray-drive.mjs` | new: the jsdom driver (instrument, not shipped) | 15 |
-| `docs/marketplace/components.json`, `docs/marketplace/shipping-sets.json` | subset `explain-wave-2`; new files declared | 6, 12, 14 |
+| `docs/marketplace/components.json`, `docs/marketplace/shipping-sets.json` | component `backlog-vocab`; subset `explain-wave-2`; new files declared | 5b, 6, 12, 14 |
 | `docs/marketplace/wave-2-acceptance.md` | new: the record | 16 |
 | `docs/roadmap-to-launch.md`, `docs/backlog.md` | ticks | each slice |
 
@@ -218,6 +294,8 @@ Unit: the inventory's — hours of agent-run duration, review to the round cap i
 | 3 | 1.0 | prerequisite, logged apart | none | "S" (spec §7 P-T) |
 | 4 | 2.5 | prerequisite, logged apart | none | not priced |
 | 5 | 1.5 | component work | none | not priced |
+| 5b | 3.0 | cuts E–I | none | not priced (amendment 2026-12-19; ⟳ 2.5 → 3.0 at the r1 fold) |
+| 5c | 1.0 | cuts E–I | none | not priced (amendment 2026-12-19) |
 | 6 | 2.0 | component work | none | not priced |
 | 7 | 1.0 | cuts E–I | none | not priced |
 | 8 | 1.5 | cuts E–I | none | not priced |
@@ -230,12 +308,24 @@ Unit: the inventory's — hours of agent-run duration, review to the round cap i
 | 15 | 2.5 | component work | none | not priced |
 | 16 | 0.5 | component work | none | not priced |
 
-- **Cuts E–I row:** Tasks 7–14 = 1.0 + 1.5 + 2.0 + 1.5 + 1.0 + 2.0 + 2.0 + 1.0 = **12.0 h argued**.
+- **Cuts E–I row:** Tasks 5b, 5c and 7–14 = 3.0 + 1.0 + 1.0 + 1.5 + 2.0 + 1.5 + 1.0 + 2.0 + 2.0 + 1.0 =
+  **16.0 h argued** (12.0 h before the amendment of 2026-12-19). Tasks 5b and 5c are cuts of the same
+  closure, so their runs are logged under the row `cuts E–I`; the spend log's sentence naming that row's
+  tasks ("Tasks 7–14") is widened by the coordinator on branch `explain-w2-spend-log`, not by a slice.
+  **Why 3.0 h for a move of about 75 lines:** five of the moved names are rebound at run time (*Task 5b →
+  The five names that are rebound*), which means 46 read sites in `backlog_status.py` rewritten to the owner, a
+  refusing module class and three suite cases edited; four manifests and six registration sites change, and two
+  wave-1 closure expectations are re-measured. (2.5 h before the r1 fold, which priced three rebound names and
+  one binding kept for `ROOT`.)
 - **Component work row:** Tasks 5, 6, 15, 16 = 1.5 + 2.0 + 2.5 + 0.5 = **6.5 h argued**.
 - **Prerequisites, apart:** Tasks 1–4 = **6.0 h argued**.
 - **Beside them, for the whole wave:** the steering page argues 3.0 h for three components; the spec argues
   2.5 h for two (`gen-backlog-page` 2.0 + `check-docs` 0.5, `docs/marketplace/inventory.json`, graded `argued`).
   Both omit the work spec §4 found, which is why this plan's figure is larger.
+  ⟳ 2026-12-19: with `backlog-vocab` (argued 0.25 h next-project, 0.25 h public, the figure the three
+  libraries `page-chrome`, `page-markup` and `fixture-git` carry) the wave ships THREE new components for an
+  argued 2.75 h. The spec's sentence still says two and 2.5 h; it is not edited by this plan (the note at the
+  top puts the difference to the owner). `backlog-status`'s own row (0.25 h / 0.5 h) is not re-argued.
 - **What the prices lean on:** wave 1's log holds 68 run lines summing to 1,450 minutes, and its ten task groups
   span 12 to 362 minutes with a median of 158 (derived from the run table under `## Wave 1 (explain plugin)` in
   `docs/marketplace/spend-log.md`; those minutes are graded `reconstructed` there, so this is a guide, not a
@@ -442,19 +532,214 @@ past lines, merged plans and specs.
 
 ---
 
+## Slice S1b — the two edges master added (amendment 2026-12-19)
+
+Both tasks remove an edge from the generator's closure without adding one that leaves the subset. Neither changes
+what the page shows, what a status cell may hold, or what any other caller of `backlog_status` imports.
+
+### Task 5b: The status vocabulary gets a module of its own
+
+**Files:** Create `scripts/backlog_vocab.py`, `scripts/mutations/backlog_vocab.json`. Modify
+`scripts/backlog_status.py`, `scripts/gen-backlog-page.py`, `scripts/check-docs.py`, `scripts/goal-tree.py` (one
+case) and their four manifests; `scripts/check-shipping-sets.py` (the pinned edge count);
+`scripts/check-explain-waves.py` (+ manifest) only where behaviour 13 finds a set that moved;
+`docs/marketplace/components.json`, `docs/marketplace/shipping-sets.json`, `docs/marketplace/inventory.json`;
+`.github/workflows/ci.yml` (W-8); and the registration sites of *File map*, plus the three that list
+`backlog_status.py` by name today: `scripts/check-selftest-counts.py`, `scripts/check-fixture-variation.py`,
+`scripts/check-plan-code.py`.
+
+**Interfaces:**
+- Consumes: in `scripts/backlog_status.py` (all exist) — `STATUSES`, `NEEDS_YOU`, `CLOSED`, `EVERY_ROW`,
+  `row_pin`, `RECORD_PATH`, `norm_ask_path`, `load_record`, `PENDING`, `is_pending`, `bound_pending`, and the
+  walker `value_statements` / `value_statement_files(directory, suite_names, skip)` behind case 1.2.
+- Produces: `scripts/backlog_vocab.py`, the ONE file that states the four values, owning `STATUSES: tuple[str,
+  ...]`, `NEEDS_YOU`, `CLOSED: frozenset[str]`, `EVERY_ROW`, `row_pin(line: str) -> str`, `ROOT`, `RECORD_PATH`,
+  `norm_ask_path(p) -> str`, `load_record(path) -> dict`, `PENDING`, `is_pending(num: int, line: str) -> bool`,
+  `bound_pending(pins)` (a context manager), and the private helpers those need. Its only sibling load is
+  `fixture_git`, for its suite. `backlog_status.<name>` keeps answering for every one of those names.
+  Component `backlog-vocab` (`roles: ["library"]`, package `comprehensibility`, phase `"1"`, files
+  `["scripts/backlog_vocab.py"]`); `gen-backlog-page.py` and `check-docs.py` hold `import backlog_vocab as _BS`
+  and no `backlog_status` substring.
+
+**The move is a MOVE.** Each moved definition exists once, in the new file. `backlog_status.py` gets the names
+back by import and states nothing: an import is not a statement to the walker (measured, note at the top). The
+walker and case 1.2 stay in `backlog_status.py`, because a manifest's mutations are run against that script's
+own suite; case 1.2's `skip` becomes the new file's name, so `backlog_status.py` is walked like any other
+script from then on.
+
+**What does NOT move:** `scripts/backlog-status-migration.json` is this repository's record and is declared in
+no file list of `backlog-vocab`. In a tree without it, `PENDING` is `EVERY_ROW` (today's rule, kept).
+
+**The five names that are rebound** (⟳ r1 fold; measured 2026-12-19 at `657cc7475` by searching `scripts/` for
+every `<alias>.<NAME> =` and every `global <NAME>` naming a moved name): `PENDING` (`bound_pending`, and assigned
+directly by the generator at `gen-backlog-page.py:4854`), `STATUSES` (the generator, `:3067` and `:4808`), `CLOSED`
+(the generator, `:4702`), and `ROOT` and `RECORD_PATH` (the suite helper `_apply_cli`, `backlog_status.py:1560`,
+for a temporary repository). Every one of those writers rebinds the OWNER after this task: the generator's `_BS`
+then names `backlog_vocab`, and `_apply_cli` assigns `_V.ROOT` and `_V.RECORD_PATH`. A name taken by `from
+backlog_vocab import PENDING` is a snapshot made at import and never sees a rebinding, so the contract is:
+
+- **(a) One binding, the owner's.** `backlog_status.py` binds none of the five — no from-import, no assignment, no
+  `global` naming one. Its own code reads each as `_V.<NAME>` at call time, `_V` being `backlog_vocab` imported as a
+  module. That is 46 read sites outside the moved text (a tokenizer count at `657cc7475`: `ROOT` 17, `RECORD_PATH`
+  11, `STATUSES` 16, `CLOSED` 2, `PENDING` 0), listed by line in the first step. `ROOT` included: there is no
+  second root "kept for its own work" (r1, Claude F4, option b).
+- **(b) Reads through the old name are forwarded.** `backlog_status.<NAME>` for the five is served by a
+  module-level `__getattr__` from the owner, at call time.
+- **(c) Writes through the old name are REFUSED, never forwarded and never shadowed** (r1, Codex HIGH). A module
+  `__getattr__` forwards reads only: `backlog_status.PENDING = x` would create an attribute of the old module that
+  shadows the owner from then on. So the old module's class is set to a `types.ModuleType` subclass whose
+  `__setattr__` raises `AttributeError` naming `backlog_vocab.<NAME>` for every name of *Produces*
+  (`sys.modules[__name__].__class__ = …`, on the object the `sys.modules` alias serves, so it holds when the file
+  runs as `__main__`). No file assigns through the old name today (the search above), so the refusal breaks no
+  importer.
+- **(d) The other names of *Produces*** (`NEEDS_YOU`, `EVERY_ROW`, the functions) are rebound by no file today and
+  may be taken by from-import; behaviour 3's identity holds for them because nothing rebinds them. A name that
+  starts being rebound joins the five.
+- **(e) The `__main__` alias.** `backlog_vocab.py` carries the same `sys.modules.setdefault("backlog_vocab",
+  sys.modules[__name__])` that `backlog_status.py:35` carries (Decision 9), so run as `__main__` (its own
+  `--self-test`, W-8) it is the one object that `import backlog_status` reaches (r1, Claude F2: without it a
+  binding entered there was not visible through `backlog_status.PENDING`, measured in the reviewer's copy).
+
+**Cases of `backlog_status.py`'s suite this task EDITS** (r1, Claude F1: in the reviewer's copy, built to this
+design, these three went red beside case 1.2 and the expected `goal-tree.py` case). Each is kept green by giving
+it the new world, never by loosening what it asserts:
+- **3.22** ("the CLI and the page parser share one module object", `probe_identity`): its second probe asks
+  `GB._BS is me`, which is false by design once the generator imports the vocabulary. It becomes two lines: the
+  generator's `_BS` is `sys.modules["backlog_vocab"]`, and that is the object this module reads as `_V`.
+- **3.24** ("the record is found from the script", `_found_from_script`): it copies ONLY `backlog_status.py` into
+  each temp `scripts/`, so the import fails. It copies `backlog_vocab.py` beside it; the probe and the expected
+  tuple are unchanged.
+- **3.30** (`--check` over a temp tree of five copied scripts): the child crashes for the same reason. The copied
+  set gains `backlog_vocab.py`.
+
+**Enumerated Behaviors**
+
+| # | Behavior | Trigger | Expected |
+|---|---|---|---|
+| 1 | one owner | `value_statement_files` over `scripts/`, nothing skipped | exactly `backlog_vocab.py` |
+| 2 | the old owner is now walked | a copy of `scripts/` with the four values stated again in `backlog_status.py` | case 1.2 names `backlog_status.py` |
+| 3 | every moved name is re-exported, not copied | each constant and function name of *Produces*, read from both modules, at rest and — for the five rebound names — inside a rebinding of the owner's | `backlog_status.<name> is backlog_vocab.<name>` for every one, both times; and none of the five is a key of `vars(backlog_status)` |
+| 3b | a rebinding of the owner reaches the old module's own code | `backlog_vocab.STATUSES` rebound to a tuple with a fifth word `zz-test` and `backlog_vocab.CLOSED` to `{"done", "parked"}`, then `backlog_status.classify("zz-test x")` and `backlog_status.reasons` over a parked row carrying ✅ | `"zz-test"`; no `contradicted-by-tick` — each read the rebound value, not an import-time snapshot (r1, Claude F3) |
+| 4 | `PENDING` is live under the old name | inside `backlog_vocab.bound_pending({7: pin})`, then after it | `backlog_status.PENDING` is the bound mapping inside and the earlier value after |
+| 4b | an assignment through the old name is refused, not shadowed | `backlog_status.PENDING = {}`, and the same for `STATUSES`, `CLOSED`, `ROOT`, `RECORD_PATH` and one function name | each raises `AttributeError` whose text names `backlog_vocab.<NAME>`; afterwards the owner's value is unchanged and `backlog_status.<NAME> is backlog_vocab.<NAME>` still holds (r1, Codex HIGH) |
+| 5 | binding through the old name reaches the new readers | `backlog_status.bound_pending(...)` around the generator's `parse` and around `goal-tree.py`'s reader | both read the bound set (replaces `goal-tree.py`'s case "share one backlog_status") |
+| 6 | `RECORD_PATH` has one binding | a child started in another directory printing both modules' `RECORD_PATH` | equal, and beside the script (case 3.24, edited as listed above, passes with its probe unchanged) |
+| 7 | the temporary repository is one world (regression) | `_apply_cli` over a temp repository: write a record, read it back, normalise an absolute ask path inside it | the record read is the one written; the path comes back relative to the temp root |
+| 8 | the two shipped readers do not name the old module | the text of `gen-backlog-page.py` and of `check-docs.py` | no `backlog_status` substring in either |
+| 9 | no record | a directory holding `backlog_vocab.py`, `fixture_git.py` and no record file | the import does not raise; `PENDING is EVERY_ROW` |
+| 9b | one object when the vocabulary runs as `__main__` | a child running `backlog_vocab.py` as `__main__` that enters `bound_pending({7: pin})`, imports `backlog_status` and prints whether `backlog_status.PENDING` is the bound mapping | `True` (r1, Claude F2) |
+| 10 | the vocabulary answers for itself | `python3 backlog_vocab.py --self-test` in that directory | rc 0, or rc 4 naming each case NOT RUN |
+| 11 | no case is lost | the four suites' counts | generator and `check-docs.py` each up by one, behaviour 8's text case (284 to 285, 21 to 22, read from each count line at `d7f7e3f05`): it is the only case on which *the reader imports the old module again* can die, since every read through the old name is forwarded (r3, Claude M1); `backlog_status.py`'s falls only by cases moved to `backlog_vocab.py`, each named with its destination, and rises only by this task's new cases; cases 3.22, 3.24, 3.30 are named as EDITED with what changed |
+| 12 | the other importers are untouched | `gen-status-ask-page.py --self-test`, `goal-tree.py --self-test` | exit 0, with no text edit beyond `goal-tree.py`'s one case |
+| 13 | closures | the subset closure; `--component-closure` for `gen-backlog-page`; wave 1's `closure-generator`, `closure-runner` | re-measured; where a set moved, its `--expect` list, its `closure_rule` summary line and the `self_test` case pinning it are updated to what the command prints (as Task 7 behaviour 6) |
+| 14 | the map and the inventory accept the component | `check-shipping-sets.py --map docs/marketplace/components.json`; `check-inventory.py` | `0 gaps`; no finding naming `backlog-vocab` |
+
+**Mutations** (each named in the manifest of the file it edits, with the case that turns red):
+- `backlog_status.json`: *the old module takes `PENDING` by value* (a plain `from backlog_vocab import PENDING`)
+  → behaviour 4. *Case 1.2 still skips the old owner* (`skip` left as `backlog_status.py`) → behaviour 2.
+  *`_apply_cli` rebinds only its own root* → behaviour 7. *The `__setattr__` refusal is dropped* (an assignment
+  shadows) → behaviour 4b. *`classify` reads a from-imported `STATUSES`* → behaviour 3b.
+- `backlog_vocab.json`: every entry of `backlog_status.json` whose edit text now resolves in the new file moves
+  here with its case. Four were found by name on 2026-12-19 — *the vocabulary gains a fifth value*,
+  *`norm_ask_path` returns its input*, *`load_record` skips the canonical-path check*, *with no record PENDING
+  is {} instead of EVERY_ROW*; `check-plan-code.py --anchors` is the authority on the full list. New: *the
+  `sys.modules` alias is dropped* → behaviour 9b.
+- `gen-backlog-page.json`, `check-docs.json`: *the reader imports the old module again* → behaviour 8. The eleven
+  existing entries of those two manifests that mention `_BS` are re-resolved, not rewritten (the alias is kept).
+- `goal-tree.json`: *goal-tree loads `backlog_status` by path, a second module object* is retargeted to behaviour 5.
+
+- [ ] Before any edit, paste four lists into the PR: every `_BS.<name>` the two readers use; every manifest
+      entry anchored in the text that moves; every case of `backlog_status.py`'s suite that exercises only moved
+      code; every read of the five rebound names in `backlog_status.py` outside the moved text, by line (46 at
+      `657cc7475`; a different count is reported, not absorbed).
+- [ ] Write cases 2, 3, 3b, 4, 4b, 5, 8, 9, 9b, 10; see each fail. Cases 1, 6, 7 are regressions, proven by the
+      mutations.
+- [ ] Move the definitions; re-export; make the five rebound names one binding (contract (a)–(e) above); switch
+      the two imports; reword the generator's page text that names `scripts/backlog_status.py`
+      (`gen-backlog-page.py:2672`) and `check-docs.py`'s docstring that names `backlog_status.PENDING`
+      (`check-docs.py:506`, `backlog_marker_errors`; r1, Claude F5); change `goal-tree.py`'s case; edit cases
+      3.22, 3.24, 3.30 as listed above.
+- [ ] Register the new script; add the component, its `shipping-sets.json` entry (`installed_files` and
+      `components`, `expected_count` 1) and its inventory row — modelled on `page-chrome`'s, `cost` argued
+      0.25 h next-project / 0.25 h public, a note saying it was split from `backlog-status` by this task. Append
+      `backlog-vocab` to subset `explain-wave-2` if the subset is already declared on master. Add W-8 and its pin.
+- [ ] Re-measure behaviour 13; update the edge-count pin of `check-shipping-sets.py`. Run the suites of every
+      file touched, `python3 scripts/check-plan-code.py --anchors`, `python3 scripts/check-selftest-counts.py
+      --changed`.
+- [ ] Commit. **Footer.**
+
+**FAILS IF** a second file under `scripts/` states the four values; a name of *Produces* is defined in both
+modules; `backlog_status.py` binds any of the five rebound names (by import, assignment or `global`);
+`backlog_status.<name>` can differ from `backlog_vocab.<name>` at any moment, for any name of *Produces*; an
+assignment through `backlog_status.<name>` succeeds, or leaves an attribute of the old module behind; a binding
+entered in `backlog_vocab.py` run as `__main__` is not visible through `backlog_status`; a case of
+`backlog_status.py`'s suite other than 1.2, 3.22, 3.24, 3.30 and the moved ones needs an edit; either shipped
+reader's text holds `backlog_status`; `backlog_vocab.py` loads a sibling other than `fixture_git`; or any other
+importer of `backlog_status` needs an edit to keep passing.
+
+### Task 5c: Case 3.7's link-rule half moves to the checker that owns the rules
+
+**Files:** Modify `scripts/gen-backlog-page.py`, `scripts/check-page-links.py` and their manifests;
+`scripts/check-shipping-sets.py` (the pinned edge count); `scripts/check-explain-waves.py` (+ manifest) only
+where behaviour 5 finds a set that moved.
+
+**Interfaces:**
+- Consumes: the generator's case 3.7 and the functions it calls — `parse`, `attach_explainers`, `build`
+  (`gen-backlog-page.py`), `link_html` (`page_markup.py`), and `unlinked_keys`, `nested_anchors`, `duplicate_ids`
+  (`check-page-links.py`). All exist.
+- Produces: the generator's case renamed `3.7: the final link pass leaves the explained element byte-equal`,
+  asserting that half only; a new case in `check-page-links.py`'s suite, `the backlog page with one explained row
+  passes the three link rules`, which loads `scripts/gen-backlog-page.py` by path, builds a page from fixture
+  rows written new, links it and asserts the three rules return `[]`. No `check-page-links` substring is left in
+  the generator's text (three mentions today: the load, the case name, one docstring).
+
+**Why a split and not a deletion.** Case 3.7 asserts two things. The byte-equal half needs only `page_markup`,
+which ships; it stays. The rules half needs the checker, which does not ship; it moves to the checker's side, so
+the edge runs from the file that stays here to the file that ships (wave 1's Q1-A1 direction). A `try`/`except`
+around the load would leave the name in the text and the gap open.
+
+| # | Behavior | Trigger | Expected |
+|---|---|---|---|
+| 1 | the name is gone | the generator's text | no `check-page-links` substring |
+| 2 | the generator's half holds | case 3.7, renamed | the explained element is byte-equal across the link pass; the case fails when the link pass rewrites inside it |
+| 3 | the checker's half holds | the new case | the three rules report nothing for the built page, and the case fails when the built page carries an unlinked key |
+| 4 | no assertion is lost | the two suites' counts | generator up by one, 285 to 286 (285 after Task 5b's behaviour 8 case; 284 at `d7f7e3f05`, by its count line): case 3.7, renamed, keeps its place and behaviour 1 is the one new case (r1, Codex M3); `check-page-links.py` up by one (108 to 109) |
+| 5 | closures | as Task 5b behaviour 13 | re-measured and updated; the subset closure's only gap is `scripts/check-features.py` (simulated 2026-12-19) |
+
+- [ ] Write case 1 (its own text built so the case does not contain the name) and the new checker case; see case
+      1 fail and the checker case fail on a page with a planted unlinked key.
+- [ ] Split the case; reword the docstring mention. Mutations: *the generator loads the checker again*
+      (`gen-backlog-page.json`) → case 1; *the new case builds no explained row* (`check-page-links.json`) → the
+      new case's own guard that exactly one explained element was built.
+- [ ] Name the move in the PR (spec done item 8): case, assertion, destination suite. Re-measure behaviour 5;
+      update the edge-count pin.
+- [ ] Commit. **Footer.**
+
+**FAILS IF** the generator's text holds `check-page-links`, the generator's suite count falls, or the three
+link rules are asserted over the backlog page by no suite.
+
+---
+
 ## Slice S2 — the wave-2 targets, and cut E
 
 ### Task 6: The twelve wave-2 targets, red where the spec says red
 
 **Files:** Modify `scripts/check-explain-waves.py`, its manifest, `docs/marketplace/components.json` (subset
-`explain-wave-2` = wave 1's eight components + `gen-backlog-page` + `check-docs`), `.github/workflows/ci.yml`
+`explain-wave-2` = wave 1's eight components + `gen-backlog-page` + `check-docs` + `backlog-vocab`; ⟳ eleven
+since the amendment of 2026-12-19), `.github/workflows/ci.yml`
 (W-5 with the five regression guards only).
 
 **The subset is declared HERE, not in Task 7** (round 1, Codex H1 = Claude M3). Without it,
 `check-shipping-sets.py --closure … --subset explain-wave-2` prints `CANNOT RUN: 'explain-wave-2' is no subset …`,
 rc 2 (run 2026-12-09 at `ac25f527`), so `w2-closure` could only be NOT RUN at this task's head. Declared here
-with all ten components, it reads NOT MET for its named reason: `1 gaps`, the gap `scripts/check-features.py`
-(measured with the subset declared in a copy of the map, *Task 7 → Measured before*). The map's shape check
+with all eleven components, after Tasks 5b and 5c, it reads NOT MET for its named reason: `1 gaps`, the gap
+`scripts/check-features.py` (SIMULATED 2026-12-19, *Task 7 → Measured before*; measured at `d7f7e3f05` with ten
+components and before those two tasks, it is `3 gaps`). ⟳ The ten-component declaration is committed on branch
+`explain-w2-t6` with the amendment; `backlog-vocab` cannot be listed before `scripts/backlog_vocab.py` exists
+(`check-shipping-sets.py` refuses a component whose file does not exist), so it joins when Task 5b's file is on
+the branch. **Task 6 is not run before Tasks 5b and 5c have merged:** without Task 5b the generator cannot be
+imported in the wave-2 world (reported by the coordinator, note at the top), so the targets that run it could
+not reach the behaviour they judge. The map's shape check
 (`check-shipping-sets.py --map`) does not judge a subset's closure, so a subset with a gap passes it; W-7, which
 does, is added by Task 7 once the gap is closed.
 
@@ -462,7 +747,9 @@ does, is added by Task 7 once the gap is closed.
 - Consumes: `Wave`, `WAVES`, `wave_tree`, `Target`, `NotRun`, `run_child`, `closure_target` (Task 5 and existing).
 - Produces: the `explain-wave-2` entry of `subsets` in `docs/marketplace/components.json`; `WAVES[2]` with subset
   name `explain-wave-2` and targets `w2-closure`, `w2-closure-generator`
-  (the component view, `--component-closure … gen-backlog-page --expect …`), `w2-no-backlog-refusal`,
+  (the component view, `--component-closure … gen-backlog-page --expect …`; ⟳ the `--expect` set is
+  `gen-backlog-page,ask-answerer,backlog-vocab,brief-compose,check-docs,fixture-git,page-chrome,page-markup`,
+  the eight components the simulation of 2026-12-19 printed after Tasks 5b, 5c and 7), `w2-no-backlog-refusal`,
   `w2-page-under-project-root`, `w2-no-foreign-content`, `w2-tray-on-first-page`, `w2-suites-fresh`,
   `w2-home-page-unchanged`, `w2-epic-still-refused`, `w2-g3-still-reads`, `w2-goals-still-reads`,
   `w2-group-claims-still-reads`; `BASE_COMMIT = "1b995b75"`; `page_facts(html: str) -> PageFacts` with fields
@@ -473,7 +760,7 @@ task writes the rule and its self-test cases over stand-in inputs, and each late
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | the six red-before targets and `w2-closure-generator` are red today | `--wave 2 --run` at this task's head, the subset declared | each NOT MET for its named reason (`w2-closure`: the gap `scripts/check-features.py`), none CANNOT RUN |
+| 1 | the six red-before targets and `w2-closure-generator` are red today | `--wave 2 --run` at this task's head, the subset declared | each NOT MET for its named reason (`w2-closure`: `1 gaps`, `scripts/check-features.py`; `w2-closure-generator`: `check-features` and `check-anchors` reached outside the `--expect` set — both simulated 2026-12-19, confirmed by this task's run), none CANNOT RUN |
 | 2 | five regression guards are green today | same | MET |
 | 3 | `w2-home-page-unchanged` needs history | a tree with no `1b995b75` | `NotRun` naming the commit, never MET |
 | 4 | `page_facts` reads all three sets | two pages differing in one summary, one member, one edge | three differences reported |
@@ -500,11 +787,18 @@ that moved (round 3, Claude L2).
   `None` it judges only `part of: backlog` parents. `main` passes `None`. `scripts/check-features.py` →
   `kind_problems` keeps passing its slug set, so the refusal stays on the side that owns the names.
 
-**Measured before:** the subset declared in a copy of the map prints `1 gaps`, the gap being
-`scripts/check-features.py`; with the one `check-features.py` string removed from the generator,
-`--component-closure … gen-backlog-page` prints `6 components, 4.25 h next-project, 18.75 h public` (today:
-`8 components, 5.25 h next-project, 24.75 h public`). The other ten mentions of `check-features` in the
-generator are prose; this task rewords them so the name is gone from the file's text.
+**Measured before** (⟳ re-taken 2026-12-19 at `d7f7e3f05`, the ten-component subset declared in the working
+tree): the subset closure prints `3 gaps` — `scripts/backlog_status.py`, `scripts/check-features.py`,
+`scripts/check-page-links.py` — and `--component-closure … gen-backlog-page --subset explain-wave-2` prints
+`gen-backlog-page: 21 components, 13.25 h next-project, 61.5 h public`. The figures this paragraph carried from
+2026-12-09 (`1 gaps`; `8 components, 5.25 h next-project, 24.75 h public` before the cut and `6 components,
+4.25 h next-project, 18.75 h public` after) were taken at `0196e969` and no longer hold.
+**Simulated, not built** (the table in the note at the top): this cut alone leaves `2 gaps` and the closure at
+21 components; after Tasks 5b and 5c the starting point is `1 gaps` and `10 components, 6.5 h next-project,
+29 h public`, and this cut then gives `0 gaps` and `8 components, 5.5 h next-project, 23 h public` (hours with
+`backlog-vocab` at its argued 0.25 h / 0.25 h). Every other mention of `check-features` in the generator is
+prose (11 lines of the generator hold the name at `d7f7e3f05`, by `grep -c`; ten mentions beside the load on
+2026-12-09); this task rewords them so the name is gone from the file's text.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
@@ -512,7 +806,7 @@ generator are prose; this task rewords them so the name is gone from the file's 
 | 2 | unknown `epic:` on the page | a fixture row with `epic: nope`, no features tree | rc 0; the slug drawn as plain marked text |
 | 3 | unknown `epic:` here | the same row through `check-features.py` | refused (`w2-epic-still-refused`) |
 | 4 | backlog parents still judged | a row naming itself, a row naming a missing row | both refused by the generator |
-| 5 | closure | W-7's command | `0 gaps`, rc 0 |
+| 5 | closure | W-7's command, the eleven-component subset, Tasks 5b and 5c merged | `0 gaps`, rc 0 |
 | 6 | wave-1 component targets | `closure-generator`, `closure-runner` | re-measured; where a set moved, its `--expect` list, its whole `closure_rule` summary line (count and hours) and the `self_test` case pinning the list are updated to what the command prints (as Task 9's re-measure step) |
 
 - [ ] Write cases 1, 2, 4; see 1 and 2 fail. Implement. Move the assertions of the cases that call `node_slugs` to
@@ -922,13 +1216,23 @@ The checklist's steps (`docs/process-checklists.md` → *Post-Plan Gate Checklis
 Reviewers are asked to REFUTE these claims, not to confirm them:
 
 1. Every spec done item (1–9) and every named case of spec §5 has an owning task.
-2. No task consumes a name a later task produces (`python3 scripts/check-plan-task-order.py <this file>`).
+2. No task consumes a name a later task produces (`python3 scripts/check-plan-task-order.py <this file>`; ⟳ since
+   the amendment's r1 fold it parses lettered tasks as their own, ordered 5 < 5b < 5c < 6 — before it, 5b's and
+   5c's Interfaces were folded into Task 5 and never read).
 3. The three readers are the only readers of the literals, and each can refuse a file lacking its key without
    importing the generator.
 4. Cut E leaves `check-features.py`'s refusal intact here.
 5. Every commit of slice S3 is green: the data file is pinned equal to the literals before any reader moves.
 6. The prices sum as stated, and no task is unpriced.
 7. Nothing in this plan requires a Codex run of Tasks 5–16 before Task 3 merges.
+8. ⟳ 2026-12-19: after Task 5b exactly one file under `scripts/` states the four status values, and no moved
+   name is defined twice.
+9. ⟳ 2026-12-19: no reader of `backlog_status.PENDING`, `backlog_status.RECORD_PATH` or `norm_ask_path` can see
+   a value the owner module does not hold, under `bound_pending` or under `_apply_cli`. ⟳ r1 fold: the same for
+   all five rebound names, and an assignment through the old name is refused rather than shadowing the owner.
+10. ⟳ 2026-12-19: Task 5c loses neither half of case 3.7, and adds no edge that leaves the wave-2 subset.
+11. ⟳ 2026-12-19: Tasks 5b and 5c change nothing the spec decided — or the amendment note's question to the
+    owner is answered first.
 
 ## Choices the spec left open
 
@@ -975,10 +1279,23 @@ Each is this plan's choice and can be overturned in Phase 2 review.
     years fit every Start in the day after now; none fits a `02-29` with no leap year near). The refusal names the
     fix, the full date (`date '+%Y-%m-%d %H:%M'`), and the fix has to be typeable. *Structural.*
 
+17. **The vocabulary's module is `scripts/backlog_vocab.py`, component `backlog-vocab`** (amendment 2026-12-19;
+    Task 5b). *Structural:* it is the one file that states the four values. *The name is transitional.*
+18. **`backlog_vocab.py` has its own `--self-test` and so loads `fixture_git`** (a member of the subset), rather
+    than being tested only through `backlog_status.py`'s suite. A manifest's mutations run against the mutated
+    script's own suite, and spec done item 6 asks every shipped suite to answer for itself. *Structural.*
+19. **Case 3.7 is split, not moved whole** (Task 5c): the half that needs only shipped code stays in the
+    generator's suite, so its count does not fall. *Structural.*
+20. **Tasks 5b and 5c are logged under the pricing row `cuts E–I`**, although neither is a lettered cut of the
+    spec. *Transitional:* the spend log's row names are the plan's.
+21. **What a second project's status cell must hold is NOT decided here.** With no migration record `PENDING` is
+    `EVERY_ROW`, so every row is read by the rule that preceded the four words. Whether the shipped template's
+    rows (Task 12) read correctly under it was not measured; Task 12 reads it first and stops if they do not.
+
 ## Self-review notes
 
-**Spec coverage.** Done 1 → Task 7 (W-7). Done 2 → Tasks 11, 12, 15. Done 3 → Tasks 12, 15. Done 4 → Task 10.
-Done 5 → Task 12. Done 6 → Tasks 13, 14. Done 7 → Task 15. Done 8 → Tasks 7, 10, 13, 14 (count and named
+**Spec coverage.** Done 1 → Tasks 5b, 5c, 7 (W-7). Done 2 → Tasks 11, 12, 15. Done 3 → Tasks 12, 15. Done 4 → Task 10.
+Done 5 → Task 12. Done 6 → Tasks 13, 14. Done 7 → Task 15. Done 8 → Tasks 5b, 5c, 7, 10, 13, 14 (count and named
 moves), Task 10 (`w2-home-page-unchanged`). Done 9 → Tasks 4, 16. Cuts E → 7; F → 8, 10; F′ → 9; G → 11; H → 12;
 I → 13, 14. §6 → Tasks 6, 15, 16. §7 P-T → Task 3; items 1–5 → Task 4; item 6 → Tasks 4, 16; item 7 → *Prices*;
 item 8 → Task 16. §8 Q8-A → Task 5; Q9-C → Tasks 1, 2; Q10-C → Tasks 3, 4; Q11-A → Task 16.
@@ -988,6 +1305,28 @@ item 8 → Task 16. §8 Q8-A → Task 5; Q9-C → Tasks 1, 2; Q10-C → Tasks 3,
 `gen-goals-page.py` 94); the component closures before and after a simulated cut E; the subset closure with the
 subset declared in a copy (`1 gaps`); the staged-tree suite run (`234/253`) and its 19 case names; the wave-1
 spend-log sums. A simulation is not a build.
+
+**What was run for the amendment (2026-12-19, `d7f7e3f05`).** The subset closure and the component closures of
+`gen-backlog-page`, `check-docs` and `backlog-status` in the worktree; the one-owner walker over `scripts/`, and
+over `backlog_status.py`'s text with the `STATUSES` line replaced by an import; a search of
+`gen-backlog-page.json` for entries naming case 3.7 (none) and of the four manifests for entries touching the
+moved names; and the four simulated copies in the note at the top, each read by the same two commands plus
+`--map`. Suite counts quoted in Tasks 5b and 5c (`gen-backlog-page.py` 284, `check-page-links.py` 108,
+`backlog_status.py` 91, `check-docs.py` 21) were read from each suite's count line, not by running it.
+
+**Not measured for the amendment.** Any suite, in the worktree or in a copy. Whether a module-level
+`__getattr__` satisfies behaviours 4–6 of Task 5b. Whether `_apply_cli`'s temporary repository still reads its
+own record once `ROOT` and `RECORD_PATH` have one owner. How many of `backlog_status.py`'s 91 cases exercise
+only moved code. Whether `check-page-links.py`'s suite can load the generator inside `fixture_git.isolated()`.
+What `check-inventory.py` asks of a new row. The whole-package closure (`--closure` without `--subset`) printed
+CANNOT RUN in every copy, `node_modules` being absent there, so it was NOT RUN. The 3.0 h (2.5 h before the r1
+fold) and 1.0 h are argued.
+
+**What the r1 fold ran (2026-12-19, `657cc7475`).** A search of `scripts/` for every assignment through a module
+alias and every `global` naming a moved name (the five, and their writers); a tokenizer count of the five's
+reads in `backlog_status.py` outside the moved text (46); the text of cases 3.22, 3.24, 3.30 and of
+`check-docs.py:506`. The r1 Claude half's simulated copy ran the suites (its table); the fold did not build the
+design, so behaviours 3b, 4b and 9b are NOT MEASURED against an implementation.
 
 **Not measured.** The duration of `--anchors` (Task 1). The cause of the 4 `main RUN` failures and the `layout`
 failure (Task 13 reads it first). Whether the tray handler runs in jsdom under Node 22 after `npm ci` (Task 15

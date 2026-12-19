@@ -419,5 +419,18 @@
     "expect": [
       "⛔ ...and that failed clear is NOT swallowed: it still raises out of the hook, as it did before the work-lines record existed"
     ]
+  },
+  {
+    "name": "the task heading reads digits only again, so a lettered task's unticked step is reported as the task above it",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "_TASK_RE = re.compile(r\"^### (Task \\d+[a-z]?:.*)$\", re.M)",
+        "_TASK_RE = re.compile(r\"^### (Task \\d+:.*)$\", re.M)"
+      ]
+    ],
+    "expect": [
+      "next_pending_task names a lettered task as its own (Task 5b, not Task 5)"
+    ]
   }
 ]
