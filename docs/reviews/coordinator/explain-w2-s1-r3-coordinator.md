@@ -47,4 +47,4 @@ existing reader, scoped to the `verify` job, and refuses what it cannot read. Co
 It deletes both copies of `step_runs` and gives `pin_red` a call to `gates-for-pr.job_step_runs`, which is red
 CANNOT READ on any shape the reader refuses. That commit fixes CL1, CL2 and CL3: the trailing-space header, the
 block-scalar skip whose mutants survived, and the `- |`, `run: &a |`, `run: !!str |` and quoted-key forms. The
-review ruled `wave-arg` a prose floor, so CI1 and CI2 are filed as backlog #996.
+review ruled `wave-arg` a prose floor, so CI1 and CI2 are filed as backlog #1004.
