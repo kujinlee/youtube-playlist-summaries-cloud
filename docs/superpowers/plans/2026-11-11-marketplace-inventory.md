@@ -1154,6 +1154,10 @@ from `--render`'s output (the page is derived, never hand-edited), or the invent
 | **H5** | ✅ **DONE 2026-11-13 03:48 — the copyright holder is `Kujin Lee`** (walkthrough decision 7). The MIT `LICENSE` that H6 adds reads `Copyright (c) <year> Kujin Lee`. | the NEXT milestone | nothing in this plan blocks |
 | **H6** | **Create the published marketplace repository, add its `LICENSE`, any listing, the first tag and `CHANGELOG`** (spec §10, D9). | the NEXT milestone | out of scope here |
 
+H4's answer in the one record-line form `scripts/check-inventory.py` reads (backlog #1001; nothing else on the line):
+
+- H4 answered 2026-11-23: "my next project"
+
 ## Before every push (all slices)
 
 Run in the slice's worktree; read each `rc` on its own line (`cmd; rc=$?; echo "rc=$rc"`), never after a pipe. The
