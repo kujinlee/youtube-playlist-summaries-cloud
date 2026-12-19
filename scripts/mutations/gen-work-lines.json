@@ -160,8 +160,8 @@
     "file": "scripts/gen-work-lines.py",
     "edits": [
       [
-        "    for t in trees:\n",
-        "    for t in reversed(trees):\n"
+        "    for t, head in zip(trees, heads):\n",
+        "    for t, head in reversed(list(zip(trees, heads))):\n"
       ]
     ],
     "expect": [
@@ -326,5 +326,113 @@
     "expect": [
       "⛔ the retired page-writing main exits 2, names the goal tree and the archive, and writes nothing"
     ]
+  },
+  {
+    "name": "backlog #982 r1: plan_dirs reads a checkout the archiver recorded moving",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        if head is not None and moved.get(os.path.realpath(t)) == head:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": [
+      "⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is; r3 CX-H1: nor one at a recorded path but another HEAD"
+    ]
+  },
+  {
+    "name": "backlog #982 r2 CL2-L1: archived_dests lets an archive record that cannot be read raise",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "    except Exception as exc:  # noqa: BLE001 - a NOTE, named",
+        "    except ZeroDivisionError as exc:  # noqa: BLE001 - a NOTE, named"
+      ]
+    ],
+    "expect": [
+      "⭐ WT1c backlog #982 r2 CL2-L1: an archive record that cannot be read is a NOTE, and nothing is skipped"
+    ]
+  },
+  {
+    "name": "backlog #982 r3 CX-H1: plan_dirs skips a checkout at a recorded archive path whatever its HEAD (a different worktree registered there is hidden)",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        if head is not None and moved.get(os.path.realpath(t)) == head:",
+        "        if os.path.realpath(t) in moved:"
+      ]
+    ],
+    "expect": [
+      "⭐ WT1b backlog #982 r1: a checkout the archiver RECORDS moving is not read; one it does not name is; r3 CX-H1: nor one at a recorded path but another HEAD"
+    ]
+  },
+  {
+    "name": "982 r4 CL-H1: the handoff entry widens to all of .remember/, so a hook-written compaction capture keeps a checkout",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "WORK_STATE_PATHS = (PLANS_REL + \"/\", \".superpowers/sdd/\", \".remember/remember.md\")",
+        "WORK_STATE_PATHS = (PLANS_REL + \"/\", \".superpowers/sdd/\", \".remember/\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #982 r4 CL-H1: the handoff entry IS the path the SessionStart reader consumes, and no entry covers a hook-written compaction capture (86 of 103 archived checkouts held one)"
+    ]
+  },
+  {
+    "name": "backlog #982 r1 CX-H3: an 'archiving' line alone (no move done) counts as archived",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        if len(f) < 6 or f[4] == \"archiving\":\n            continue\n        if f[4] in ARCHIVED_OUTCOMES:",
+        "        if len(f) < 6:\n            continue\n        if f[4] in ARCHIVED_OUTCOMES or f[4] == \"archiving\":"
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an archived line with an empty or relative path, or short of ARCHIVE_LOG_FIELDS, is skipped"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "backlog #982 r1 CX-H3: a later FAILED line does not un-record a move",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "        elif f[4].startswith(\"failed\"):\n            out.pop(f[5], None)     # un-records even from a short line: it shows MORE\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an archived line with an empty or relative path, or short of ARCHIVE_LOG_FIELDS, is skipped"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "982 r2 CL2-M1: archived_moves counts an archived line whose archive path is empty or relative, or short",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "            if len(f) == ARCHIVE_LOG_FIELDS and os.path.isabs(f[5]) and os.path.isabs(f[6]):",
+        "            if len(f) >= 7:"
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-H3: archived_moves records DONE moves only — never an 'archiving' line alone, never one a later FAILED line undid; a BY-PEER line changes nothing; a short line is skipped; no log is none; r2 CL2-M1: an archived line with an empty or relative path, or short of ARCHIVE_LOG_FIELDS, is skipped"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "982 r3 CX-H1: archived_at drops the HEAD a move recorded, so no reader can match a registration's identity",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "                out[f[5]] = (f[6], f[3])",
+        "                out[f[5]] = (f[6], \"\")"
+      ]
+    ],
+    "expect": [
+      "982 r3 CX-H1: archived_at names each counted move's ARCHIVE path with the HEAD its line recorded (the identity a reader matches git's registration against); a move archived_moves does not count is absent"
+    ],
+    "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
   }
 ]

@@ -121,8 +121,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "    if wt[\"branch\"] is None:\n        r.append(\"detached HEAD\")",
-        "    if False:\n        r.append(\"detached HEAD\")"
+        "    if wt[\"branch\"] is None:\n        return evaluate_detached(",
+        "    if False:\n        return evaluate_detached("
       ]
     ],
     "expect": [
@@ -160,8 +160,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "    if any(now - t < datetime.timedelta(seconds=RECENT_S)",
-        "    if False and any(now - t < datetime.timedelta(seconds=RECENT_S)"
+        "    if any(now - t < datetime.timedelta(seconds=RECENT_S) for t in heads.values()):",
+        "    if False and any(now - t < datetime.timedelta(seconds=RECENT_S) for t in heads.values()):"
       ]
     ],
     "expect": [
@@ -362,7 +362,7 @@
       ]
     ],
     "expect": [
-      "a prunable worktree is not evaluated further: ONE reason, though it is also detached (r2 F5)"
+      "a prunable worktree is not evaluated further: ONE reason, though it is also locked and the cwd (r2 F5)"
     ]
   },
   {
@@ -401,7 +401,7 @@
       ]
     ],
     "expect": [
-      "an inherited GIT_DIR is dropped: the dry run still sees the same seven (r2 F5)"
+      "an inherited GIT_DIR is dropped: the dry run still sees the same eight (r2 F5)"
     ]
   },
   {
@@ -900,6 +900,201 @@
     ],
     "expect": [
       "952 r1 CL-L2: remote branch present, a commit pushed after the listing: KEPT"
+    ]
+  },
+  {
+    "name": "982: a detached HEAD in neither origin/master nor a merged PR is admitted (D1 dropped)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if not in_master and not batch:\n        r.append(",
+        "    if False:\n        r.append("
+      ]
+    ],
+    "expect": [
+      "982: KEPT dahead (not in origin/master nor in a merged PR)"
+    ]
+  },
+  {
+    "name": "982: a commit HEAD recorded on no origin branch does not keep a detached checkout (D2 reads only rc)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if rc != 0 or n.strip() != \"0\":\n        r.append(f\"detached HEAD whose reflog records",
+        "    if rc != 0:\n        r.append(f\"detached HEAD whose reflog records"
+      ]
+    ],
+    "expect": [
+      "982: KEPT dunpushed (records 1 commit(s) on no origin branch)"
+    ]
+  },
+  {
+    "name": "982: D2 asks the local branches, not origin's, so a published commit keeps the checkout",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "+ \"--not\\n--remotes=origin\\n\"",
+        "+ \"--not\\n--branches\\n\""
+      ]
+    ],
+    "expect": [
+      "982: a detached commit made here and PUBLISHED does not keep the checkout (identity)"
+    ]
+  },
+  {
+    "name": "982: a detached checkout that moved under 24 h ago is admitted (D3 dropped)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if now.timestamp() - when < DETACHED_IDLE_S:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "982: the same checkouts, under 24 h after they last moved: every detached one is KEPT"
+    ]
+  },
+  {
+    "name": "982: a detached HEAD in a PR merged under 2 h ago is admitted (rule 3 dropped for it)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if any(now - t < datetime.timedelta(seconds=RECENT_S) for t, _n in batch.values()):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "982 r1 CX-M1: idle 25 h, at a merged PR's head merged 1 h ago: KEPT"
+    ]
+  },
+  {
+    "name": "982: a detached checkout with a tracked change is admitted (rule 4 dropped for it)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    elif any(e and not e.startswith(\"?? \") for e in out.split(\"\\0\")):\n        r.append(\"tracked changes",
+        "    elif False:\n        r.append(\"tracked changes"
+      ]
+    ],
+    "expect": [
+      "982: KEPT ddirty (tracked changes)"
+    ]
+  },
+  {
+    "name": "982 r1 CL-H1: a reflog whose oldest entry is not the creation reads as complete",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if set(entries[0][0]) != {\"0\"}:\n        why =",
+        "    if False:\n        why ="
+      ]
+    ],
+    "expect": [
+      "head_reflog (982 r1): an oldest entry that is not the creation (expired, or cut) is NOT PROVABLY COMPLETE"
+    ]
+  },
+  {
+    "name": "982 r1 CL-H1: a gap between two remaining reflog entries reads as complete",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    elif any(cur[0] != prev[1] for prev, cur in zip(entries, entries[1:])):",
+        "    elif False:"
+      ]
+    ],
+    "expect": [
+      "head_reflog (982 r1): a gap between two entries that remain is NOT PROVABLY COMPLETE"
+    ]
+  },
+  {
+    "name": "982 r1 CL-H1: a reflog that is not provably complete does not keep a detached checkout",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if gap:\n        r.append(f\"detached HEAD whose reflog is not provably complete",
+        "    if False:\n        r.append(f\"detached HEAD whose reflog is not provably complete"
+      ]
+    ],
+    "expect": [
+      "982: KEPT dexpired (not provably complete: its oldest entry is not the worktree's creation)"
+    ]
+  },
+  {
+    "name": "982 r1 CX-H1: D2 asks only the commits HEAD moved TO via a commit-like subject (the old allow-list back)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    oids = {o for e in entries for o in e[:2] if set(o) != {\"0\"}}",
+        "    oids = {e[1] for e in entries[-1:]}"
+      ]
+    ],
+    "expect": [
+      "982: KEPT drevert (records 1 commit(s) on no origin branch)"
+    ]
+  },
+  {
+    "name": "982 r1: D2 ignores a merged PR's head, so a checkout at a PR whose branch origin deleted is kept",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "\n                       + \"\".join(o + \"\\n\" for o in sorted(published or ())))",
+        ")"
+      ]
+    ],
+    "expect": [
+      "982: detached at origin/master or at a merged PR's head, idle 24 h, nothing unpublished: WOULD-ARCHIVE"
+    ]
+  },
+  {
+    "name": "982 r1 CX-H2: a detached checkout holding an untracked file is admitted",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    elif out.strip(\"\\0\"):\n        r.append(\"untracked files",
+        "    elif False:\n        r.append(\"untracked files"
+      ]
+    ],
+    "expect": [
+      "982: KEPT duntracked (untracked files)"
+    ]
+  },
+  {
+    "name": "982 r2 CL2-H1: a checkout holding git-ignored work-state (an open plan) is admitted (keep_work_state, detached or branch)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if held:\n        row.reasons.append(f\"work-state file",
+        "    if False:\n        row.reasons.append(f\"work-state file"
+      ]
+    ],
+    "expect": [
+      "982: KEPT dplan (work-state file .claude/plans/2026-12-16-open.md)"
+    ]
+  },
+  {
+    "name": "982 r2 CL2-L1: a detached checkout whose git status fails reads as clean",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "\"--untracked-files=normal\")\n    if rc != 0:",
+        "\"--untracked-files=normal\")\n    if False:"
+      ]
+    ],
+    "expect": [
+      "982 r2 CL2-L1: a detached checkout whose git status exits non-zero is KEPT (beside the same one, read: none)"
+    ]
+  },
+  {
+    "name": "982 r3 CX-H2: a merged BRANCH checkout holding an ignored open plan is archived (the work-state keep not asked of a branch)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    keep_work_state(row)   # r3 CX-H2\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "KEPT plan: work-state file .claude/plans/x.md"
     ]
   }
 ]

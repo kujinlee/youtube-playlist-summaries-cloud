@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1786 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-17T07:39:13Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a454bfd0a634f9116bfccbf01c5e73e91b029ea4",
+  "intrusions": [],
+  "loosening_answers": {
+    "544e24c359b0": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/pbl-review/prompt-r3.txt",
+  "reason": "1786 chars",
+  "refused": false,
+  "review": "prune-batch-landed-r3-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-17T07:37:20Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/prune-batch-landed"
+}
