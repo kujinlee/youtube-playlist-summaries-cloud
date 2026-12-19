@@ -4,7 +4,7 @@
     python3 scripts/check-inventory.py              # the live inventory under this repository
     python3 scripts/check-inventory.py --render     # the same checks; on rc 0 or 3, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 361 cases
+    python3 scripts/check-inventory.py --self-test  # 370 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -25,8 +25,8 @@ phase-1 population and the rows in it at >= 3x, and `fired_over` records both. S
 the line keeps the answer, and a row crossing the line, or joining or leaving phase 1, re-fires (rc 3, naming what
 moved). Bound, stated: an hours change that crosses no line is never re-asked.
 
-What certifies the answer (fix-1001 r1, r2): each `recorded_in` file must hold ONE line in the record-line grammar,
-matched against the WHOLE line after stripping surrounding whitespace:
+What certifies the answer (fix-1001 r1, r2, r3): each `recorded_in` file must hold a line in the record-line
+grammar, matched against the WHOLE line after stripping surrounding whitespace:
 
     H4 answered <YYYY-MM-DD>: "<bar>"          (an optional leading `- ` list marker is allowed)
 
@@ -35,6 +35,10 @@ the line makes it not a record line, so a record whose line was removed, whose b
 the bar only to reject it, is rc 1 even when the date and the bar survive elsewhere in the file. (r1 matched the
 three parts as substrings of one line; r2 replaced that with this grammar, because co-occurrence certified
 `the owner rejected "my next project"`, `2026-11-230` and `H4_foo`.) The rc 1 message prints the exact line to add.
+EVERY record line for the step must state this answer (r3 M1): a record holding two DIFFERENT H4 answers (a re-answer
+appended below the old one, or one line per bar) is rc 1 naming how many it holds, whichever the inventory names;
+the same line twice is one answer. Lines are split on "\n" only (r3 L1). ⚠ BOUND, stated (r3 L2): the record is read
+as TEXT, not rendered Markdown, so a record line inside an HTML comment or a code fence still counts.
 A `recorded_in` path is resolved and must stay under the resolved root (a symlink out is rc 2),
 and may not be one of this guard's own inputs (rc 2: `inventory.json` contains its own date, so it would certify
 itself). `fired_over` must describe a checkpoint that FIRED (`over_3x` within `phase1`, and more than half of it);
@@ -100,7 +104,8 @@ and at the inventory level (`inventory_errors`):
   [package-shipping] a phase-1 package with no entry in shipping-sets.json
   [scan]             the inventory names a scan other than the latest one
   [answer]           (backlog #1001) a `checkpoint_answer.recorded_in` file that does not exist, or has no line in
-                     the record-line grammar stating this answer (`- H4 answered <date>: "<bar>"`; fix-1001 r2)
+                     the record-line grammar stating this answer (`- H4 answered <date>: "<bar>"`; fix-1001 r2), or
+                     whose lines for the step state more than one answer (fix-1001 r3)
 
 The guard checks that a ground RESOLVES, not that it bears on the verdict; that stays the reviewer's judgement.
 
@@ -220,16 +225,20 @@ def _record_line(answer):
     return f'- {answer.get("step")} answered {answer.get("date")}: "{answer.get("bar")}"'
 
 
-def _answer_line(answer, text):
-    """True when ONE line of a record IS this answer in the record-line grammar (`_RECORD_LINE`, matched against the
-    WHOLE stripped line) and its step, date and bar EQUAL the answer's (fix-1001 r2). Co-occurrence is not enough:
-    a line that names the bar in order to reject it, a longer date (`2026-11-230`), or `H4_foo` certified nothing
-    under r1's substring tests (CODEX r2 High, Medium, Low)."""
-    step, date, bar = answer.get("step"), answer.get("date"), answer.get("bar")
-    if not all(isinstance(v, str) and v for v in (step, date, bar)):
-        return False
-    return any(m is not None and m.groups() == (step, date, bar)
-               for m in (_RECORD_LINE.fullmatch(line.strip()) for line in text.splitlines()))
+def _record_answers(step, text):
+    """The DISTINCT answers, as (date, bar) pairs, that a record states for `step`: every line that IS a record line
+    in the grammar (`_RECORD_LINE`, matched against the WHOLE stripped line) and names this step (fix-1001 r2).
+    Co-occurrence is not enough: a line that names the bar in order to reject it, a longer date (`2026-11-230`), or
+    `H4_foo` states nothing (CODEX r2 High, Medium, Low). EVERY such line counts, not the first (fix-1001 r3 M1): a
+    record that states two answers certifies neither. The text is split on "\n" ONLY (a trailing "\r" goes with
+    the strip), never `splitlines()`, which also splits on \x0b, \x1c and U+2028, so rejection text could sit on
+    the same VISIBLE line as a record line (fix-1001 r3 L1)."""
+    found = set()
+    for line in text.split("\n"):
+        m = _RECORD_LINE.fullmatch(line.strip())
+        if m is not None and m.group(1) == step:
+            found.add(m.groups()[1:])
+    return found
 
 
 def _num(v):
@@ -499,7 +508,13 @@ def inventory_errors(inventory, ctx, latest_scan=None):
             text = ctx.answer_records.get(path)
             if text is None:
                 errs.append(f"inventory: [answer] the H4 answer is recorded in {_show(path)}, which does not exist")
-            elif not _answer_line(answer, text):
+                continue
+            stated = _record_answers(answer.get("step"), text)
+            if len(stated) > 1:
+                errs.append(f"inventory: [answer] {_show(path)} states {len(stated)} different answers for "
+                            f"{_show(answer.get('step'))}; remove or correct the stale one, keeping only this exact "
+                            f"line: {_record_line(answer)}")
+            elif stated != {(answer.get("date"), answer.get("bar"))}:
                 errs.append(f"inventory: [answer] {_show(path)} has no line stating the answer; add this exact "
                             f"line (the whole line; the leading `- ` is optional): {_record_line(answer)}")
     if latest_scan is not None and inventory.get("scan") != latest_scan:
@@ -1593,7 +1608,28 @@ def _self_test_body():
     case("...and the [answer] error prints the exact line to add",
          lambda: 'add this exact line' in answered("ans-msg", fired, answer(), plan_row)[1]
          and '- H4 answered 2026-11-23: "my next project"' in answered("ans-msg", fired, answer(), plan_row)[1], True)
+    # fix-1001 r3 (CLAUDE M1): EVERY record line for the step counts; two different answers certify neither.
+    for label, rec, ans in (
+            ("a newer, different answer appended below the old one (inventory unchanged)",
+             good_record + '- H4 answered 2026-12-20: "the public bar"\n', answer()),
+            ("one line per bar on the same date, the inventory naming `my next project`",
+             good_record + public_record, answer()),
+            ("one line per bar on the same date, the inventory flipped to `the public bar`",
+             good_record + public_record, answer(bar="the public bar"))):
+        case(f"a record holding {label} exits 1 naming 2 different answers, the checkpoint NOT computed",
+             lambda rec=rec, ans=ans: (lambda r: (r[0], "states 2 different answers for 'H4'" in r[1],
+                                                  "remove or correct the stale one" in r[1], "CHECKPOINT" in r[1]))(
+                 answered("ans-two", fired, ans, rec)), (1, True, True, False))
+    # fix-1001 r3 (CLAUDE L1): rejection text and a record line on one VISIBLE line, joined by a separator that
+    # splitlines() would split on, certify nothing (the record is split on "\n" only).
+    for sep in ("\x0b", "\x1c", "\u2028", "\r"):
+        case(f"an answer with a record whose rejection text and record line are joined by {sep!r} exits 1",
+             lambda sep=sep: (lambda r: (r[0], "inventory: [answer]" in r[1]))(
+                 answered("ans-sep", fired, answer(),
+                          "The owner REJECTED this, see below:" + sep + good_record)), (1, True))
     for label, rec in (
+            ("the SAME grammar line twice (one answer, stated twice)", good_record + good_record),
+            ("the grammar line with a CRLF ending", good_record.replace("\n", "\r\n")),
             ("the grammar line WITHOUT the list marker", 'H4 answered 2026-11-23: "my next project"\n'),
             ("the grammar line indented, with trailing spaces", '   - H4 answered 2026-11-23: "my next project"  \n'),
             ("the plan's shape: its H4 table row, then the grammar line", plan_row + "\n" + good_record)):
