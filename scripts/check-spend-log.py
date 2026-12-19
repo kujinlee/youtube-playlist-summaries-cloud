@@ -970,10 +970,12 @@ def _self_test_body() -> int:
         return (CI_STEP in noted,
                 pin_red(noted, CI_STEP) == f"no step runs `{CI_STEP}`: {PIN_FORM} — write the step as `run: {CI_STEP}`",
                 pin_red(reformed('run: "true"\nenv:\n  NOTE: |\n    run: {}'), CI_STEP) is None,
-                pin_red(reformed("run: |\n  echo\n  run: {}"), CI_STEP) is None)
+                pin_red(reformed("run: |\n  echo\n  run: {}"), CI_STEP) is None,
+                [pin_red("  - run: echo a\n", c) for c in ("echo a", "echo b")]
+                == [None, f"no step runs `echo b`: {PIN_FORM} — write the step as `run: echo b`"])
     check_case("W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message "
                "names the supported form; `run:` text inside a block scalar never satisfies it",
-               safe(c13b), (True, True, False, False))
+               safe(c13b), (True, True, False, False, True))
 
     # 14 — the coordinator estimate: tool calls naming a needle, spans under 5 minutes apart, summed; a text
     # message naming it does not count; nothing attributed is None.

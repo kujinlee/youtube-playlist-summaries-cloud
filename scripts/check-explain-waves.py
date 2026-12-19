@@ -2146,8 +2146,10 @@ def _self_test_body() -> int:
                                    == f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`",
                                    pin_red(reformed(wf, cmd, 'run: "true"\nenv:\n  NOTE: |\n    run: {}'), cmd) is None,
                                    pin_red(reformed(wf, cmd, "run: |\n  echo\n  run: {}"), cmd) is None)
-                                  for cmd in (w3, w4)])((REPO / ".github" / "workflows" / "ci.yml").read_text()),
-             [(True, True, False, False), (True, True, False, False)])
+                                  for cmd in (w3, w4)])((REPO / ".github" / "workflows" / "ci.yml").read_text())
+                     + [[pin_red("  - run: echo a\n", c) for c in ("echo a", "echo b")]],
+             [(True, True, False, False), (True, True, False, False),
+              [None, f"no step runs `echo b`: {PIN_FORM} — write the step as `run: echo b`"]])
         saved = port_finder
 
         def no_port():
