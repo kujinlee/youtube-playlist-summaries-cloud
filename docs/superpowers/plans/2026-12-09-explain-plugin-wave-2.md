@@ -11,7 +11,7 @@ before any task is dispatched. Nothing is built.
 
 > **⟳ AMENDED 2026-12-19 — Tasks 5b and 5c are new, Tasks 6 and 7 are re-measured. Round 1 reviewed (both
 > halves) and folded 2026-12-19 (`docs/reviews/coordinator/explain-wave2-plan-amend1-r1-coordinator.md`); round 2
-> owed.**
+> (Codex) and round 3 (Claude) reviewed and folded the same day (`…-r2-coordinator.md`, `…-r3-coordinator.md`).**
 >
 > **What changed.** A new slice S1b (Tasks 5b, 5c) lands before S2. Task 5b moves the status vocabulary out of
 > `scripts/backlog_status.py` into a new module, `scripts/backlog_vocab.py` (component `backlog-vocab`), which
@@ -629,7 +629,7 @@ it the new world, never by loosening what it asserts:
 | 9 | no record | a directory holding `backlog_vocab.py`, `fixture_git.py` and no record file | the import does not raise; `PENDING is EVERY_ROW` |
 | 9b | one object when the vocabulary runs as `__main__` | a child running `backlog_vocab.py` as `__main__` that enters `bound_pending({7: pin})`, imports `backlog_status` and prints whether `backlog_status.PENDING` is the bound mapping | `True` (r1, Claude F2) |
 | 10 | the vocabulary answers for itself | `python3 backlog_vocab.py --self-test` in that directory | rc 0, or rc 4 naming each case NOT RUN |
-| 11 | no case is lost | the four suites' counts | generator and `check-docs.py` unchanged; `backlog_status.py`'s falls only by cases moved to `backlog_vocab.py`, each named with its destination, and rises only by this task's new cases; cases 3.22, 3.24, 3.30 are named as EDITED with what changed |
+| 11 | no case is lost | the four suites' counts | generator and `check-docs.py` each up by one, behaviour 8's text case (284 to 285, 21 to 22, read from each count line at `d7f7e3f05`): it is the only case on which *the reader imports the old module again* can die, since every read through the old name is forwarded (r3, Claude M1); `backlog_status.py`'s falls only by cases moved to `backlog_vocab.py`, each named with its destination, and rises only by this task's new cases; cases 3.22, 3.24, 3.30 are named as EDITED with what changed |
 | 12 | the other importers are untouched | `gen-status-ask-page.py --self-test`, `goal-tree.py --self-test` | exit 0, with no text edit beyond `goal-tree.py`'s one case |
 | 13 | closures | the subset closure; `--component-closure` for `gen-backlog-page`; wave 1's `closure-generator`, `closure-runner` | re-measured; where a set moved, its `--expect` list, its `closure_rule` summary line and the `self_test` case pinning it are updated to what the command prints (as Task 7 behaviour 6) |
 | 14 | the map and the inventory accept the component | `check-shipping-sets.py --map docs/marketplace/components.json`; `check-inventory.py` | `0 gaps`; no finding naming `backlog-vocab` |
@@ -703,7 +703,7 @@ around the load would leave the name in the text and the gap open.
 | 1 | the name is gone | the generator's text | no `check-page-links` substring |
 | 2 | the generator's half holds | case 3.7, renamed | the explained element is byte-equal across the link pass; the case fails when the link pass rewrites inside it |
 | 3 | the checker's half holds | the new case | the three rules report nothing for the built page, and the case fails when the built page carries an unlinked key |
-| 4 | no assertion is lost | the two suites' counts | generator up by one, 284 to 285 (284 at `d7f7e3f05`, by its count line): case 3.7, renamed, keeps its place and behaviour 1 is the one new case (r1, Codex M3); `check-page-links.py` up by one (108 to 109) |
+| 4 | no assertion is lost | the two suites' counts | generator up by one, 285 to 286 (285 after Task 5b's behaviour 8 case; 284 at `d7f7e3f05`, by its count line): case 3.7, renamed, keeps its place and behaviour 1 is the one new case (r1, Codex M3); `check-page-links.py` up by one (108 to 109) |
 | 5 | closures | as Task 5b behaviour 13 | re-measured and updated; the subset closure's only gap is `scripts/check-features.py` (simulated 2026-12-19) |
 
 - [ ] Write case 1 (its own text built so the case does not contain the name) and the new checker case; see case

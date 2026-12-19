@@ -1586,12 +1586,12 @@ EXPECTED_MUTATIONS = {
     #   * `all(t > num for t in owners)` was unfalsifiable: every fixture symbol had exactly ONE
     #     producer, and with one owner `all`/`any` agree and `>`/`>=` agree.
     # ⟳ 2026-12-19, review explain-wave2-plan-amend1 r1: 9 -> 10 — a lettered heading (`### Task 5b:`)
-    # is a task of its own; the digits-only heading folded it into the task above, unchecked. 10 -> 11 —
-    # a bare file name (`page_markup.py`) names no symbol: parsing lettered tasks surfaced that false
-    # forward reference in the subject-backlinks plan.
-    # ⟳ 11 -> 12 (review explain-wave2-plan-amend1 r2, Codex MEDIUM) — the skip is taken only for a name the
-    # repository tracks as a file; skipping every file-shaped span hid a dotted symbol's forward reference.
-    "scripts/check-plan-task-order.py": 12,
+    # is a task of its own; the digits-only heading folded it into the task above, unchecked.
+    # ⟳ 12 -> 10 (review explain-wave2-plan-amend1 r3, redesign retreat after thrashing): the bare-file-name
+    # skip (r1) and its tracked-file narrowing (r2) are REMOVED with their two entries — each round's fix to
+    # that skip drew the next round's finding (r2 Codex MEDIUM, r3 Claude LOW), and it served one false
+    # positive in a done plan that CI does not read.
+    "scripts/check-plan-task-order.py": 10,
     # ⟳ 2026-09-08, the plan-mode retirement. A NEW file, 8 entries. It fences the tag grammar
     # this very script used to parse, and it exists because retiring plan mode removed the only
     # reader those tags ever had — so `no plan embeds code` went from enforced to merely true.
