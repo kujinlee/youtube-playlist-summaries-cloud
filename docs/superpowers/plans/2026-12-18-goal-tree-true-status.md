@@ -8,8 +8,14 @@ rows are the spec; the owner's request of 2026-12-18). Round 1 of the dual revie
 BLOCKERs, one found by both, and 9 Highs between them) is FOLDED here, at `10e895fc3`; the rulings are
 `docs/reviews/coordinator/plan-996-1000-r1-coordinator.md`. Round 2 (Codex alone, alternation: NOT CONVERGED, 2
 High and 4 Medium) is FOLDED here, at `206662d1d`; the rulings are
-`docs/reviews/coordinator/plan-996-1000-r2-coordinator.md`. Round 3 is owed to the Claude half (alternation) before
-any task is dispatched. Nothing is built. Backlog #997, backlog #998 and backlog #999 are named at the end as later slices
+`docs/reviews/coordinator/plan-996-1000-r2-coordinator.md`. Round 3 (the Claude half alone: NOT CONVERGED, 2 High,
+1 Medium, 1 Low, 2 Info) found a second consecutive finding caused by the previous fold in one component, the seam
+in `derive`. That is thrashing, so a Phase 6 architecture review ran:
+`docs/reviews/architecture-review-2026-12-18-goal-tree-derive-seam.md`. Its redesign (the ledger is partitioned ONCE,
+at the end of `collect`) and round 3's rulings (`docs/reviews/coordinator/plan-996-1000-r3-coordinator.md`) are
+FOLDED here. Round 4 is owed to Codex (alternation) and is the 4th bug hunt: under the round cap its findings are
+FILED unless one is a BLOCKER, and the review's pre-committed RETREAT is read against it (*The retreat*, under Task
+3). Nothing is built. Backlog #997, backlog #998 and backlog #999 are named at the end as later slices
 and are NOT planned here.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan
@@ -22,9 +28,11 @@ the reason.
 **Architecture:** A ledger entry gains one declared field, `done_when`: the PRs and backlog rows whose landing
 means the work is finished. The writer (`scripts/session-state.py`) parses and stores it in the stored form
 `after` already has. The reader (`scripts/goal-tree.py`) evaluates it on every build through the reader `after`
-already uses (`_declared_blockers` → `_blocker`), in ONE pure function called ONCE per entry at ONE seam in
-`derive`. A met entry stops counting as in flight everywhere the tree counts flying work, and is shown as `DONE?`
-with its evidence. Slice S2 then marks every remaining hand-written status claim, audits every source's unread
+already uses (`_declared_blockers` → `_blocker`), in ONE pure function. WHERE a met entry is read is decided
+ONCE, at ONE seam: the last statement of `collect` moves every met, unparked entry out of `src["ledger"]` into
+`src["ledger_done"]`. Every reader of `src["ledger"]` — in `derive`, `derive_thread` and `derive_agenda` alike —
+then cannot see a met entry as flying work, with no edit to it; a met entry is shown as `DONE?` with its evidence,
+from the second list. Slice S2 then marks every remaining hand-written status claim, audits every source's unread
 path, and makes a command-line run say how far its checkout is behind `origin/master`.
 
 **Tech Stack:** Python 3 standard library; the two scripts' own `--self-test` harnesses; mutation manifests under
@@ -123,7 +131,7 @@ Each is a fork the rows leave open. ⚑ marks one the owner should look at.
 | P11 ⚑ | The existing tag `(declared)` on a hand-written wait word becomes `(declared · NOT VERIFIED)`. Nothing else about wait lines changes | backlog #1000's *Fails if* names the mark literally; a second word for the same fact would need its own legend |
 | P12 | The behind-master line is `⚠ main checkout N merges behind origin/master` (or `this checkout (<dir name>)` off the main checkout), counted with `git rev-list --count --first-parent HEAD..origin/master` after `collect`'s one fetch. It prints in `--print` output and is NOT put on the served page | the page is built from a fresh clone of `origin/master`, where the count is always 0. The structural alternative, reading tracked files from `origin/master` in a command-line run too, is not chosen: a branch that ticks its own row must still read ticked there |
 | P13 | NOT VERIFIED on a ledger line is DERIVED AT RENDER TIME from the absence of `dw` on a ledger item; no `nv` key is stored, and no `done_q` key on a thread (r1 R1-CL-9, Codex 4) | an added key for every undeclared entry would change the fingerprint of every real tree on the day S1 merges |
-| P14 | A met, unparked entry leaves every list that is read as flying work, for a `looks_done` list set only when non-empty: hung under no thread, it leaves `placed` and `inflight_loose` for the snapshot's top-level `looks_done`; named by a thread, it leaves that thread's `entries` (and the thread's `blockers`, `waits` and worktree reads) for the thread's own `looks_done` (r2 Codex 1). A met PARKED entry stays exactly where it goes today, with its `dw`: under a declared goal that is `placed` with `parked: true`; otherwise `parked_loose`; on a thread, that thread's `entries` (r2 Codex 6) | every reader that counts flying work (agenda Now and Owed with their waits, owed reasons and worktrees, owed-idle, `bucket`, the timeline) then cannot see a met entry as flying, by structure rather than by a filter each must remember (r1 R1-CL-5, Codex 5). Round 1 moved only the top-level entries; a met entry left in a live thread's `entries` still fed `agenda_digest`'s `_join_waits`, `_owed_keys`, `_builds` and `_carried` (goal-tree.py:3602–3613), which r2 Codex 1 found |
+| P14 | A met, unparked entry is moved out of `src["ledger"]` into `src["ledger_done"]`, ONCE, by `settle_ledger` as the last statement of `collect` (Phase 6, 2026-12-18). The snapshot shows it in a `looks_done` list set only when non-empty: named by a thread, that thread's `looks_done`; otherwise the top-level `looks_done`. A met PARKED entry stays in `src["ledger"]` and goes exactly where it goes today, with its `dw`: under a declared goal that is `placed` with `parked: true`; otherwise `parked_loose`; on a thread, that thread's `entries` (r2 Codex 6) | THE DEFAULT IS THE SAFE ONE. A reader of `src["ledger"]` that nobody taught cannot show a met entry as flying; a reader that needs every entry asks for it by name (`ledger_entries`), and forgetting that loses a met entry from a list, which under-claims and never over-claims. Rounds 1 and 2 instead moved the entry inside `derive`, one consumer at a time, and each fold missed one: r2 Codex 1 (a live thread's `entries`), r3 F1 (the `looks_done` item's worktree), r3 F2 (`derive_agenda`, which is handed the same `src` outside `derive` and so never saw the verdicts at all) |
 
 ---
 
@@ -132,7 +140,7 @@ Each is a fork the rows leave open. ⚑ marks one the owner should look at.
 | File | Slice | Change |
 |---|---|---|
 | `scripts/session-state.py` | S1 | `parse_done_when`, `_ref_strings` (the duplicate check `_after_list` now calls), `ledger_set_done_when`, `--done-when` on `--add` (required), `--set-done-when`; the docstring's usage and case count |
-| `scripts/goal-tree.py` | S1, S2 | S1: `eval_done_when`, `done_when_verdicts`, `done_note`, `age_text`, `_ledger_since`, the `derive` seam, `looks_done` (top level and per thread), the NEEDS YOU post-pass, the `DONE?` and ledger NOT VERIFIED rendering in text and HTML. S2: `PROVENANCE`, the marks on the other hand-written claims, the unread audit, `behind_master` |
+| `scripts/goal-tree.py` | S1, S2 | S1: `eval_done_when`, `settle_ledger` (the seam, called by `collect`), `ledger_entries`, `mark_needs`, `_entry_ref`, `_ledger_dw`, `_done_item`, `done_note`, `age_text`, `_ledger_since`, `looks_done` (top level and per thread), the `DONE?` and ledger NOT VERIFIED rendering in text and HTML. S2: `PROVENANCE`, the marks on the other hand-written claims, the unread audit, `behind_master`, `behind_line` |
 | `scripts/mutations/session-state.json` | S1 | entries for Task 1 |
 | `scripts/mutations/goal-tree.json` | S1, S2 | entries for Tasks 2–8 |
 | `scripts/mutations/expected_mutations.py` | S1, S2 | each task bumps ITS OWN script's pin, in the same commit as its manifest entries, BEFORE its mutation run (r1 Codex 7: `pin_drift` refuses a drifted pin in every shard) |
@@ -163,8 +171,30 @@ In `scripts/goal-tree.py`:
   included (`null`, `false`, `0`, `""`, `{}`), goes to the reader (r2 Codex 3). Reads the refs ONLY through `_declared_blockers([{"after":
   entry["done_when"]}], src)`, so a damaged value (not a list, an element not exactly one ref) is an `unread`
   blocker and the verdict `DW_UNREAD` — never a crash (r1 R1-CL-7). The reference version is below.
-- `done_when_verdicts(ledger: list, src: dict) -> dict[str, tuple[str, str]]` — PURE. Entry id → verdict, for
-  every entry whose verdict is not `DW_NONE`. Ids are unique: `ledger_add` replaces an entry of the same id.
+- `ledger_entries(src: dict) -> list` — PURE. EVERY entry: `src["ledger"]`, then `src.get("ledger_done") or []`.
+  The only way a reader sees a met entry; a reader that subscripts `src["ledger"]` sees live entries only.
+- `settle_ledger(src: dict) -> dict` — PURE, IDEMPOTENT. A copy of `src` in which `ledger` holds every entry of
+  `ledger_entries(src)` that is NOT (met and unparked), `ledger_done` holds the rest (the key only when non-empty),
+  both in their original order, and `needs` is `mark_needs(...)`. It re-partitions over `ledger_entries(src)`, so
+  a second call changes nothing and an entry whose ref is no longer met returns to `ledger`. Called in ONE place:
+  `return settle_ledger(src)`, the last statement of `collect` — after `fates`, `closed_rows` and `branch_rows` are
+  read, which the verdict needs, and after `measure_worktrees` and `needs_from_ledger` have read the whole ledger.
+  The reference version is below.
+- `_entry_ref(entry: dict) -> str` — `_SS.clean(entry.get("id", ""), 60)`: the id as every snapshot item carries
+  it. `needs_from_ledger` (which builds a NEEDS YOU item's `ref` with this expression today), `_checkout_facts`'
+  `declared` ids, `_done_item` and `mark_needs` all call it, so the id a reader matches by is the id that was
+  written (r3 L1: round 2's post-pass matched the RAW id against the cleaned `ref`).
+- `mark_needs(needs: list, entries: list, src: dict) -> list` — PURE. A copy of `needs` in which every item whose
+  `source` is `ledger`, and every such item inside an `also` list, gains `since` (`_ledger_since`) and `dw`
+  (`_ledger_dw`) from the entry whose `_entry_ref` equals its `ref`. Two entries with one `_entry_ref` and
+  different verdicts give NO `dw` (the line reads NOT VERIFIED, which under-claims). No text is touched, so
+  `identity` and `answered_waits` read what they read today.
+- `_ledger_dw(entry: dict, src: dict) -> dict` — `{"dw": [verdict, evidence]}`, or `{}` for `DW_NONE`. It CALLS
+  `eval_done_when`; no verdict is cached in `src`, so no reader can hold a `src` that lacks one (r3 F2). Every
+  builder of a ledger item merges it in: `t["entries"]`, `placed`, `inflight_loose`, both `parked_loose` appends,
+  `_done_item`, `mark_needs`.
+- `_done_item(entry: dict, src: dict) -> dict` — the ONE builder of a `looks_done` item, at both levels:
+  `{"id": _entry_ref(entry), "what": …} | _ledger_dw(entry, src) | _ledger_since(entry)`.
 - `done_note(item: dict, now: str) -> str` — PURE. The one sentence every renderer prints for a ledger item,
   from its `dw` (absent → NOT VERIFIED), its `id` and `item.get("since")` — never `item["since"]`, which raises on
   an item without one (Task 3's table; r2 Codex 5).
@@ -176,15 +206,22 @@ In `scripts/goal-tree.py`:
 - `_ledger_since(entry: dict) -> dict` — `{"since": <its at, cleaned to 20>}` when `at` is a non-empty string, else
   `{}`. The rule `_ledger_owed` (goal-tree.py:779–780) applies today, MOVED here; `_ledger_owed` calls it, so there
   is one copy. Every ledger item that does not go through `_ledger_owed` — `parked_loose` (both of its appends,
-  goal-tree.py:1535 and :1541) and the NEEDS YOU post-pass — gets its `since` from it (r2 Codex 5).
+  goal-tree.py:1535 and :1541), `_done_item` and `mark_needs` — gets its `since` from it (r2 Codex 5).
 - Snapshot (P13, P14): `"dw": [verdict, evidence]` on a ledger item whose verdict is not `DW_NONE` — on
   `t["entries"]` and `t["looks_done"]` items, `placed`, `inflight_loose`, `parked_loose`, the top-level
   `looks_done` and NEEDS YOU `needs` items whose source is `ledger` (and their `also` sub-items). `looks_done` (top
-  level, and per thread): a list of `{id, what, dw, since?, goal?}`, set only when non-empty. `since` is on every
-  ledger item whose entry has an `at` (Global Constraints' one exception). The evidence holds no time-relative
-  text.
+  level, and per thread): a list of `_done_item`s — `{id, what, dw, since?}`, plus `goal` at the top level when the
+  entry names a declared goal — set only when non-empty. It carries NO `worktree`: a met entry's active checkout is
+  shown where every running checkout is shown, in Running now, by `checkouts_active` (r3 F1; Task 3 row 14).
+  `since` is on every ledger item whose entry has an `at` (Global Constraints' one exception). The evidence holds
+  no time-relative text.
 - S2: `PROVENANCE: dict[str, str]` (line kind → `derived` | `hand` | `label`), `UNREAD_AUDIT`, `behind_master(root,
-  run) -> tuple[int | None, str | None]`, `src["behind"]`, `src["behind_error"]`.
+  run) -> tuple[int | None, str | None]`, `src["behind"]`, `src["behind_error"]`, `src["behind_label"]` (`main
+  checkout`, or `this checkout (<dir name>)`), and `behind_line(src: dict | None) -> str | None` — PURE, the ONE
+  place the behind-master sentence is built. It reads those three `src` keys and nothing else; `None` only when
+  the count was read and is 0; with no `src` at all (a `--print` with no `--snapshot` reads no source) it returns
+  the NOT READ sentence. `main` prints it under `a.print_`, immediately before `render_text`. It is NOT a snapshot
+  key and no renderer of a snapshot can reach it (r3 F3).
 
 The reference evaluator. The two blocks below were extracted from this file and run together on 2026-12-18 16:54
 from the worktree root at `206662d1d`, against the REAL `goal-tree.py` module (its `_declared_blockers`,
@@ -258,6 +295,90 @@ wrong: an OPEN row (`fates` value `None`) reads open. Line 7: a row number that 
 value that is not `[]` is damaged, not undeclared, so it reads `unread` (r2 Codex 3; round 0 and round 1 both
 returned `none` for it). The dead evidence is `_blocker`'s own `why` (`closed unmerged`, `superseded`), with no
 word of permanence added (r2 Codex 4).
+
+The reference seam (Phase 6). The block below was extracted from this file and run AFTER the two above, on
+2026-12-18 17:18 from the worktree root at `f37b00c0f`, against the REAL, UNEDITED `goal-tree.py` — its `derive`,
+`derive_thread`, `derive_agenda`, `agenda_digest` and `_checkout_facts` — and printed the seven lines shown after
+it. It is the measurement the redesign rests on: with the ledger settled, three readers that nobody edited give
+the SAME answer as a world from which the met entries were deleted.
+
+```python
+def ledger_entries(src):
+    """PURE. EVERY entry — the live ones, then the ones that look done."""
+    return list(src["ledger"]) + list(src.get("ledger_done") or [])
+
+
+def settle_ledger(src):
+    """PURE, IDEMPOTENT. The ONE place a verdict decides where an entry is read. (`mark_needs` is left out here.)"""
+    live, done = [], []
+    for e in ledger_entries(src):
+        met = isinstance(e, dict) and eval_done_when(e, src)[0] == DW_MET and not gt.is_parked(e)
+        (done if met else live).append(e)
+    out = {k: v for k, v in src.items() if k != "ledger_done"}
+    return dict(out, ledger=live, **({"ledger_done": done} if done else {}))
+
+
+import json
+THREAD = "fix · PR #21 · the open work"
+A = {"id": "A", "what": "first half", "goal": "g", "thread": THREAD, "at": "12-17 06:00", "done_when": ["PR #20"],
+     "waits": "the owner's call", "after": ["backlog #12"], "until": "2026-12-25", "worktree": "/w/a"}
+B = {"id": "B", "what": "second half", "goal": "g", "thread": THREAD, "at": "12-18 06:00", "done_when": ["PR #21"]}
+M = {"id": "M", "what": "under a goal, no thread", "goal": "g", "at": "12-16 06:00", "done_when": ["backlog #10"]}
+P = {"id": "P", "what": "PARKED by the owner: later", "goal": "g", "at": "12-16 06:00", "done_when": ["backlog #10"]}
+
+
+def world(ledger):
+    return {"merged_by_pr": {20: "aaaa111"}, "merged_rows": [("aaaa111", 20, "x (backlog #10) (#20)")],
+            "merged_at": {"aaaa111": "2026-12-18 09:00"}, "all_merged_at": {}, "all_closed_at": {},
+            "open": {21: {"number": 21, "title": "aside", "isDraft": False, "statusCheckRollup": []}},
+            "all": {20: "MERGED", 21: "OPEN"}, "all_merge_sha": {}, "ledger": ledger, "ledger_problems": [],
+            "head": "aaaa111", "repo": "o/r", "errors": {}, "fates_error": None,
+            "fates": {n: None for n in range(1, 100)}, "closed_rows": {10},
+            "worktrees": {"/w/a": {"changed": "2026-12-18 10:00:00", "real": "/w/a"}},
+            "checkouts": [{"path": "/w/a", "branch": "a-branch"}]}
+
+
+NOW = "2026-12-18 10:03"
+goals = gt.parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- ' + THREAD + '\n')
+agenda = {"id": 1, "at": "2026-12-18 08:00", "window": "w", "change_if": None,
+          "steps": [{"text": "PR #21 · land it", "refs": [["PR", 21]]}]}
+same = lambda a, b: json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
+T = settle_ledger(world([A, B, M, P]))      # A and M are met; P is met and PARKED; B is open
+TWIN = world([B, P])                        # the same world with the two met, unparked entries deleted
+RAW = world([A, B, M, P])                   # the control: never settled
+print([e["id"] for e in T["ledger"]], [e["id"] for e in T["ledger_done"]])
+print("settle twice:", same(settle_ledger(T), T))
+print("derive:", same(gt.derive(goals, T, NOW), gt.derive(goals, TWIN, NOW)))
+step = lambda src: gt.derive_agenda(agenda, src, [], NOW)["steps"][0]["detail"]
+print("derive_agenda:", step(T) == step(TWIN), "|", step(T))
+print("control, not settled:", step(RAW) == step(TWIN), "|", step(RAW))
+def digest(src):
+    ag = gt.derive_agenda(agenda, src, [], NOW)
+    return gt.agenda_digest(dict(gt.derive(goals, src, NOW), agenda=ag), ag, NOW)
+
+
+print("agenda_digest:", same(digest(T), digest(TWIN)))
+print([c.get("declared") for c in gt.derive(goals, T, NOW)["checkouts_active"]],
+      [c.get("declared") for c in gt._checkout_facts(dict(T, ledger=ledger_entries(T)), NOW)["checkouts_active"]])
+```
+
+```text
+['B', 'P'] ['A', 'M']
+settle twice: True
+derive: True
+derive_agenda: True | PR #21 open · NO CHECKS · in flight: second half
+control, not settled: False | PR #21 open · NO CHECKS · in flight: first half; second half · waits on the owner's call, until 12-25 (ledger entry A)
+agenda_digest: True
+[None] [['A']]
+```
+
+Line by line. 1: A and M are met and leave `ledger`; P is met and PARKED and stays; B is open and stays. 2: a
+second call changes nothing. 3, 4, 6: `derive`, `derive_agenda` and `agenda_digest`, none of them edited, cannot
+tell the settled world from its twin. Line 4 is r3 F2 closed without touching `derive_agenda`; line 5 is the
+CONTROL — the same world never settled, where the agenda step still reads A as in flight and still carries A's
+wait. 7: the one defect this design introduces if nothing else is done — with A out of `ledger`, `_checkout_facts`
+no longer knows A declares the building checkout (`None`: the line would say UNDECLARED); read through
+`ledger_entries` it does (`['A']`). Task 3 row 14 pins that fix.
 
 ## The standard per-task footer
 
@@ -380,44 +501,59 @@ R1-CL-11, Codex 3: with only `gh` unread, a PR on master's merged log reads met 
 
 - [ ] The standard per-task footer.
 
-### Task 3: The seam in `derive`, and the one sentence
+### Task 3: The seam at the end of `collect`, and the one sentence
 
 **Files:** Modify `scripts/goal-tree.py`, `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`.
 
 **Interfaces:**
-- Consumes: `eval_done_when`, `derive`, `derive_thread`, `is_parked`, `idle_days`, `consolidate`, `_ledger_owed`
-  (existing or Task 2).
-- Produces: `done_when_verdicts`, `done_note`, `age_text`, `not_verified`, `NOT_VERIFIED`, `_ledger_since`, the
-  snapshot keys `dw` and `looks_done` (top level and per thread).
+- Consumes: `eval_done_when`, `collect`, `derive`, `derive_thread`, `_checkout_facts`, `ledger_threads`,
+  `needs_from_ledger`, `agenda_digest`, `is_parked`, `idle_days`, `consolidate`, `_ledger_owed` (existing or Task 2).
+- Produces: `settle_ledger`, `ledger_entries`, `mark_needs`, `_entry_ref`, `_ledger_dw`, `_done_item`, `done_note`,
+  `age_text`, `not_verified`, `NOT_VERIFIED`, `_ledger_since`, the `src` key `ledger_done`, the snapshot keys `dw`
+  and `looks_done` (top level and per thread).
 
-**The seam.** At the top of `derive`, after `resolve_ledger`, ONE call:
-`src = dict(src, dw=done_when_verdicts(src["ledger"], src))`. Everything downstream reads `src["dw"]` (an absent
-key reads as `{}`, so a caller that builds its own `src` — the existing cases — sees today's behaviour). No
-renderer calls `eval_done_when`. ONE predicate, `flying(e, src)` = `not is_parked(e)` and the entry's verdict is
-not `DW_MET`, replaces `not is_parked(e)` in `derive_thread`'s `flying_here` (the ✅-Status override) and its
-`flying` list (the ` · in flight: ` clause and `inflight`). Then:
+**The seam.** The last statement of `collect` becomes `return settle_ledger(src)`. That is the ONLY call. `main`
+gets every `src` from `collect` (its two calls, one before `record_agenda` and one before `derive`), so `derive`,
+`derive_agenda` and `record_agenda` are all handed a settled `src`. No function downstream partitions, filters or
+caches a verdict; there is no `src["dw"]` and no `flying` predicate.
 
-- in `derive_thread`, the naming entries split in two BEFORE anything is built from them (r2 Codex 1): a met,
-  unparked entry goes to the thread's `looks_done` (with `dw`, `what`, `since`); every other naming entry goes to
-  `entries` exactly as today, gaining `dw` when declared. `entries` (goal-tree.py:1376), the thread's `blockers`
-  (:1381, `_declared_blockers` over the naming entries) and the `parked` and `flying` lists are all built from the
-  SECOND group only. So `agenda_digest`'s reads of a live thread — `_join_waits` over the entries' waits (:3602),
-  `_owed_keys` (:3611: `since`, `until`, waits, and `t["blockers"]`), `_builds` (:3612) and `_carried` (:3613) —
-  never see a met entry, by structure. A met PARKED naming entry stays in `entries`, as today (P14);
-- an unnamed, unparked, met entry goes to the top-level `looks_done` — never to `placed` or `inflight_loose`;
-- an unnamed, unparked, unmet entry goes where it goes today, with `dw` when declared;
-- a parked entry goes where it goes today — `placed` with `parked: true` under a declared goal (goal-tree.py:1516–
-  1522 does not filter parked entries), else `parked_loose` — with `dw` when declared and `since` from
-  `_ledger_since` (r2 Codex 5, Codex 6);
-- `agenda_digest` adds the worktrees of both `looks_done` lists to `listed` (`_carried`), so a met entry's checkout
-  is not reported as "listed nowhere on this page": it is listed, under LOOKS DONE;
+**Who reads the ledger — the whole list.** Every production read of `src["ledger"]` in `goal-tree.py` at
+`f37b00c0f`, from `grep -n 'src\["ledger"\]'`. This table is the INDEPENDENT LITERAL of row 12.
+
+| Reader | What it does with the entries | After this task it reads | Edit |
+|---|---|---|---|
+| `derive_thread`: `flying_here` (the ✅-Status override) | is live work naming this leaf? | `src["ledger"]` | none |
+| `derive_thread`: `naming` → `entries`, `blockers`, `parked`, `flying` | the thread's in-flight clause, waits, owed reasons, worktrees | `src["ledger"]` | none to the read; the `entries` builder merges `_ledger_dw` |
+| `derive`: `unnamed` → `placed`, `inflight_loose`, `parked_loose` | work under a goal, under no goal, parked | `src["ledger"]` | none to the read; each builder merges `_ledger_dw`, and `parked_loose` merges `_ledger_since` |
+| `derive`: the second `parked_loose` loop (a parked entry whose threads all landed) | parked work | `src["ledger"]` | the builder, as above |
+| `derive_agenda` → `derive_thread(…, by_row=True)`, from `main` and from `record_agenda` | an agenda step's state and detail | `src["ledger"]` | NONE (r3 F2) |
+| `derive`: `resolve_ledger` | a goal written before a rename | BOTH lists | resolves `ledger_done` too |
+| `derive`: `ledger_threads` | which threads the ledger hangs | `ledger_entries(src)` | a met entry's declared thread still hangs (row 16) |
+| `derive`: the `ref_problems` loop | a goal that disagrees with the refs | `ledger_entries(src)` | a problem with a declaration is a problem whatever the verdict |
+| `_checkout_facts`: `decl` | which entries declare each checkout | `ledger_entries(src)` | row 14 |
+| `collect`: `measure_worktrees`, `needs_from_ledger` | measure every declared worktree; build NEEDS YOU | the whole ledger, BEFORE the seam | none: they run before `settle_ledger` |
+
+Five readers need no edit to stop seeing a met entry; four ask for every entry by name. A reader added later
+that subscripts `src["ledger"]` gets the safe answer without knowing this plan exists.
+
+Then, reading `src.get("ledger_done")`:
+
+- `derive_thread` sets `t["looks_done"]` to `[_done_item(e, src) …]` for the done entries that name the thread, by
+  the predicate `naming` uses (`_ledger_refs(e) & _thread_refs(t)`), sorted by id; the key only when non-empty;
+- `derive` sets the top-level `looks_done` from the done entries that `unnamed`'s own predicate would have kept
+  (no thread ref matches, and not `waits_on_owner`), each with `goal` when it names a declared goal. A done entry
+  goes exactly where its live twin would have gone, in a parallel list;
+- a done entry that `waits_on_owner` and names no thread is in NEITHER `looks_done`: it is in NEEDS YOU, with its
+  `dw` (P7). One that waits on the owner AND names a thread is in that thread's `looks_done` and in NEEDS YOU,
+  as its unmet twin is in that thread's `entries` and in NEEDS YOU today (r3 L2: stated, not changed);
+- a `DW_DEAD` entry is live; `derive` adds one line naming its id to `ledger_problems`;
 - `changes()` reads both `looks_done` lists, so an id moving there prints `looks done (done-when met): <id>`, not
-  `no longer in flight` (goal-tree.py:1675);
-- a post-pass over `needs` attaches `dw` to every item whose `source` is `ledger`, matched by `ref` (the entry
-  id), including the items inside an `also` list (`consolidate` may have merged a ledger item into a backlog
-  row's), and `since` from `_ledger_since` to every such item, declared or not: `needs_from_ledger` (:2255) and
-  `consolidate`'s `also` copy (:2326) carry no `since` today (r2 Codex 5). No text is appended, so `identity` and
-  `answered_waits` read what they read today (r1 R1-CL-3, Codex 5).
+  `no longer in flight`;
+- `agenda_digest`'s stray-checkout note says the truth for a checkout whose declaring entry looks done. Today's
+  note is `its ledger entry <ids> is listed nowhere on this page (…)`; for the ids found in either `looks_done`
+  list it reads `its ledger entry <ids> looks done (done-when met) — this checkout is still active`. The line
+  stays in Running now. `listed` is NOT widened and `looks_done` carries no worktree (r3 F1): a checkout that is
+  still building under a `DONE?` entry is exactly what the owner must see before closing it (Review Focus 3).
 
 The sentence `done_note` prints, by verdict. `<age>` is `age_text(item.get("since"), now)`, computed at render time;
 the snapshot never stores it (r1 R1-CL-2: the round-0 text named "the helper the ledger lines already use", and
@@ -432,53 +568,92 @@ there is none — `idle_days` is the existing helper, and `_age_hours` takes ful
 | no `dw` | `NOT VERIFIED — hand-written <age> ago, nothing checks it` |
 
 **FAILS IF:** a met entry still turns its thread's state to `inflight`, still appears in the agenda's Now or Owed,
-the owed-idle lines, `inflight_loose` or `placed` (unparked), or still supplies a live thread's wait, owed reason,
-blocker or running worktree; or a met entry under NEEDS YOU leaves it; or a ledger item whose entry has an `at`
-renders `age NOT READ`.
+an agenda STEP's detail, the owed-idle lines, `inflight_loose` or `placed` (unparked), or still supplies a live
+thread's wait, owed reason, blocker or running worktree; or a met entry under NEEDS YOU leaves it; or a building
+checkout a met entry declares is hidden, or called UNDECLARED, or called `listed nowhere`; or a ledger item whose
+entry has an `at` renders `age NOT READ`.
+
+Every case below that holds a declared entry builds its `src` and passes it through `settle_ledger`, as `collect`
+does. Rows 11 and 13 are the two that do not trust that sentence.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | A met entry stops flying on its thread | a thread whose only ledger entry is met, its PR merged | the thread's state is `merged`, no ` · in flight: ` clause, `inflight` false; the entry is in `t["looks_done"]` with `dw[0] == "met"`, and `t` has no `entries` key |
 | 2 | The same entry, not met | row 1's world with the PR open | the clause is present, `dw[0] == "open"`. Rows 1 and 2 are ONE case |
-| 3 | A met unnamed entry is kept, as looks-done | an entry under a declared goal, no thread, met | absent from `placed` and `inflight_loose`; in `looks_done` with `dw` and `goal` |
-| 4 | A NEEDS YOU entry stays | a `WAITS-ON-OWNER:` entry, met | still in `needs`, with `dw`; its `text` and `identity` byte-identical to an undeclared twin's |
+| 3 | A met unnamed entry is kept, as looks-done | an entry under a declared goal, no thread, met; beside it one whose `goal` was written before a rename | absent from `placed` and `inflight_loose`; both in `looks_done` with `dw`, and `goal` holding the CURRENT node |
+| 4 | A NEEDS YOU entry stays | a `WAITS-ON-OWNER:` entry naming no thread, met | still in `needs`, with `dw`; its `text` and `identity` byte-identical to an undeclared twin's; in neither `looks_done` |
 | 4b | …also when consolidated | row 4's entry merged by `consolidate` into a backlog row item | the `also` sub-item carries `dw` |
-| 5 | A dead done-when is a problem line | a PR closed unmerged | `dw[0] == "dead"` on the entry, and one line in `ledger_problems` naming its id |
+| 4c | The id is matched as it was written | row 4's entry with an id `clean` changes (a doubled space; then 70 characters) — two ids, one case; then two entries whose ids clean to ONE ref, one met and one open | the item carries `dw` for each of the first two; the collided item carries NO `dw` (r3 L1) |
+| 5 | A dead done-when is a problem line | a PR closed unmerged | `dw[0] == "dead"` on the entry, which is still in `entries`, and one line in `ledger_problems` naming its id |
 | 6 | An entry with no key | an old-shape entry | no `dw`; state and place unchanged from today; `done_note` gives the NOT VERIFIED sentence |
 | 6b | A met entry is never NOT VERIFIED | row 3's entry | `done_note` holds `DONE?` and does not hold `NOT VERIFIED` (r1 Codex 8) |
-| 7 | A parked, met entry stays where it goes today | `is_parked` true and met: one under a declared goal, one under no goal, one a thread names — one case | the first in `placed` with `parked: true`, the second in `parked_loose`, the third in that thread's `entries`; each with `dw` and `since`; none in either `looks_done`; none counted as flying (the agenda skips a parked `placed` item, goal-tree.py:3582) (r2 Codex 6) |
-| 8 | No declared entry anywhere | today's fixture tree | the snapshot has no `dw` and no `looks_done` key at any level; with the `since` key removed from parked and NEEDS YOU ledger items (the one stated exception), its fingerprint equals the literal recorded before this task; and it differs from that literal ONLY by those keys |
+| 7 | A parked, met entry stays where it goes today | `is_parked` true and met: one under a declared goal, one under no goal, one a thread names — one case | all three still in `src["ledger"]` after `settle_ledger`; the first in `placed` with `parked: true`, the second in `parked_loose`, the third in that thread's `entries`; each with `dw` and `since`; none in either `looks_done`; none counted as flying (the agenda skips a parked `placed` item) (r2 Codex 6) |
+| 8 | No declared entry anywhere | today's fixture tree, settled | `settle_ledger` returns a `src` with no `ledger_done` key and an equal `ledger`; the snapshot has no `dw` and no `looks_done` key at any level; with the `since` key removed from parked and NEEDS YOU ledger items (the one stated exception), its fingerprint equals the literal recorded before this task; and it differs from that literal ONLY by those keys |
 | 8b | No age in the snapshot | one tree with declared entries of every verdict, derived at two `now`s a day apart | equal fingerprints |
-| 9b | A MIXED thread: one met entry, one open | a thread with an open PR named by two entries: A met (its own `done_when` PR merged), with a declared wait, an `until`, an `after` ref and a building worktree; B open, with none of those | the thread is still in the agenda's Now; its item's `waits`, `since`, `until`, `blockers` hold only B's; it is not `running` by A's worktree; `t["looks_done"]` holds A, `t["entries"]` holds only B (r2 Codex 1) |
 | 9 | Every flying reader agrees | one tree with a met unnamed entry and a met thread-named entry | `agenda_digest`'s Now and Owed hold neither id; `owed_idle_lines` holds neither; `bucket` of the thread is not the in-flight bucket; `changes()` from the unmet tree to the met one prints `looks done (done-when met): <id>` and no `no longer in flight` line for it |
+| 9b | A MIXED thread: one met entry, one open | a thread with an open PR named by two entries: A met (its own `done_when` PR merged), with a declared wait, an `until`, an `after` ref and a building worktree; B open, with none of those | the thread is still in the agenda's Now; its item's `waits`, `since`, `until`, `blockers` hold only B's; it is not `running` by A's worktree; `t["looks_done"]` holds A, `t["entries"]` holds only B (r2 Codex 1) |
 | 10 | Age that cannot be read | an item with no `since` | `age NOT READ` in the sentence; never `0`; no `KeyError` |
-| 10b | Age is carried to every ledger item | one entry with `at` and one without, at each of: a parked item in `placed`, `parked_loose` (both appends: unnamed, and on a landed thread), a NEEDS YOU item, a NEEDS YOU `also` sub-item | the first's `done_note` holds its age in days; the second's holds `age NOT READ` (r2 Codex 5) |
+| 10b | Age is carried to every ledger item | one entry with `at` and one without, at each of: a parked item in `placed`, `parked_loose` (both appends: unnamed, and on a landed thread), a NEEDS YOU item, a NEEDS YOU `also` sub-item, an item of each `looks_done` | the first's `done_note` holds its age in days; the second's holds `age NOT READ` (r2 Codex 5) |
+| 11 | THE TWIN — the class, not a consumer | the reference block's world: met A (a wait, an `until`, an `after`, a building worktree) and open B on one thread, met M under a goal, met parked P; and its twin with A and M deleted from the ledger. The key set removed before comparing is a LITERAL in the case: `looks_done` (both levels) and each checkout's `declared` | `derive` of the two is equal after that removal; `derive_agenda` of the two is equal with NOTHING removed, for an agenda whose step names the thread's PR and one whose step names a row; `agenda_digest` is equal but for the one Running-now line of row 14; and the CONTROL in the same case — the world never settled — is NOT equal to the twin in `derive_agenda` (the reference block's line 5) |
+| 12 | The identity case: who may read the ledger | the table above as a literal of (function, `ledger` or `all`), against an AST walk of the module outside `self_test`: every function that subscripts or `.get`s `"ledger"` on a name `src`, and every function that calls `ledger_entries` or reads `"ledger_done"` | equal as sets, per column. A function that reads one and is in no row FAILS the case by name; so does one the literal names that no longer reads it |
+| 13 | End to end, through `main` (r3 F2) | a fixture repository and an injected `run`, as the existing `main`-driven cases build them: a ledger entry A, met, with a declared wait, naming backlog row R; an agenda whose step declares `status: backlog #R`; `main(["--snapshot", "--print"])`, then `main(["--record-agenda", …])` and the recorded states | the printed agenda step holds neither A's `what` nor A's wait; A's line holds `DONE?`; the recorded step state equals the one recorded for the twin ledger without A. This is the only case that does NOT call `settle_ledger` itself |
+| 14 | A building checkout of a met entry (r3 F1) | row 11's world: A declares the worktree, the checkout is building at the reader's clock | `checkouts_active` holds it with `declared == ["A"]`; `agenda_digest` shows ONE Running-now line for it, labelled `declared by A`, its note holding `looks done (done-when met)` and not `listed nowhere`, never `UNDECLARED`; the thread's own item is not `running` by it. Then the same checkout quiet: no line |
+| 15 | The seam is idempotent, and a verdict can go back | `settle_ledger` twice on row 11's world; then the settled `src` with A's PR no longer merged, settled again — one case, two inputs | the second result equals the first; then A is back in `ledger`, in file order, and `ledger_done` holds only M |
+| 16 | A met entry's own thread still hangs | an entry whose `thread` is declared only in the ledger (no line in `docs/goal-threads.md`), met | the goal still holds that thread, with the `declared in the ledger` clause and `t["looks_done"]` holding the entry; a second entry claiming the same ref is still refused in favour of the id that sorts first, met or not |
 
 - [ ] **Step 1:** Record the fingerprint of the existing fixture tree for row 8 BEFORE any edit, by running
       the existing `fingerprint` function on it, and paste the value into the case as a literal.
 - [ ] **Step 2:** Add the rows. Run. Expected: rc 1.
-- [ ] **Step 3:** Implement the seam, `done_when_verdicts`, `flying`, `looks_done`, the needs post-pass,
-      `done_note`, `age_text`, `not_verified`, and `changes()`'s `looks done` line.
+- [ ] **Step 3:** Implement, in this order, running the self-test after each: (a) `_entry_ref` and `_ledger_since`,
+      pure moves — the suite stays green and row 8's fingerprint literal still matches; (b) `ledger_entries`,
+      `settle_ledger` without `mark_needs`, and the `return settle_ledger(src)` in `collect`, from the reference
+      block (`gt.` prefixes drop) — rows 1, 9, 9b, 11, 13 and 15 turn green on the placement alone; (c) the four
+      `all` readers of the table; (d) `_ledger_dw`, `_done_item`, both `looks_done` lists, `mark_needs`; (e)
+      `done_note`, `age_text`, `not_verified`, the stray note, `changes()`'s `looks done` line.
 - [ ] **Step 4:** Run. Expected: rc 0.
 - [ ] **Step 5:** Manifest entries:
 
 | Edit | Case that must go red |
 |---|---|
-| `derive_thread`'s `flying` list keeps a met entry | rows 1–2 |
-| `derive_thread` builds `entries` and `blockers` from every naming entry (round 1's fold) | row 9b |
-| `agenda_digest` does not add the `looks_done` worktrees to `listed` | row 9 |
+| `settle_ledger` keeps a met, unparked entry in `ledger` | rows 1–2, and row 11 |
+| `collect` returns `src` without calling `settle_ledger` | row 13 |
+| `settle_ledger` moves a met PARKED entry to `ledger_done` | row 7 |
+| `settle_ledger` partitions `src["ledger"]` alone, dropping an earlier `ledger_done` | row 15 |
+| `settle_ledger` evaluates against a `src` with `errors["merged"]` set and `merged_by_pr` `None` (the sever: every PR ref reads unread, which is what `_pr_state` returns today for such a `src`; r1 R1-CL-12 — an empty `src` raises `KeyError`) | row 1 |
+| `_checkout_facts` reads `src["ledger"]`, not `ledger_entries(src)` | row 14 |
+| the stray note says `listed nowhere` for a looks-done entry | row 14 |
+| `ledger_threads` is given `src["ledger"]` only | row 16 |
+| `derive` does not resolve `ledger_done` through `resolve_ledger` | row 3 |
+| `derive_thread` does not set `looks_done` | row 1 |
+| a met unnamed entry is dropped instead of going to the top-level `looks_done` | row 3 |
+| the top-level `looks_done` keeps a `waits_on_owner` entry | row 4 |
+| `settle_ledger` does not call `mark_needs` | row 4 |
+| `mark_needs` skips `also` sub-items | row 4b |
+| `mark_needs` matches the raw id, not `_entry_ref` | row 4c |
+| `mark_needs` attaches `since` only where it attaches `dw` | row 10b |
 | `parked_loose`'s items drop `_ledger_since` | row 10b |
-| the needs post-pass attaches `since` only where it attaches `dw` | row 10b |
 | a parked, met, goal-declared entry is moved to `parked_loose` | row 7 |
-| `flying_here` keeps a met entry (the ✅ override) | row 1, a thread whose Status cell is ✅ |
-| a met unnamed entry stays in `inflight_loose` | row 9 |
-| a met unnamed entry is dropped instead of going to `looks_done` | row 3 |
-| the needs post-pass is removed | row 4 |
-| the post-pass skips `also` sub-items | row 4b |
-| `dw` is set for `DW_NONE` too | row 8 |
+| `_ledger_dw` sets `dw` for `DW_NONE` too | row 8 |
 | the age is stored in the snapshot evidence | row 8b |
 | `done_note` returns the NOT VERIFIED sentence for a met item | row 6b |
-| the seam passes a `src` with `errors["merged"]` set and `merged_by_pr` `None` (the sever: every PR ref reads unread, which is what `_pr_state` returns today for such a `src`; r1 R1-CL-12 — an empty `src` raises `KeyError`) | row 1 |
+
+**The retreat — written before round 4 reads this.** The redesign is a bet that the class is gone. It has FAILED
+if round 4 (or any later reading of this plan, or Task 3's build) shows ONE of:
+
+1. a reader of `src["ledger"]`, or of a snapshot key built from it, that still shows a met, unparked entry as work
+   in flight, waiting, owed or running — in any section, the agenda steps included;
+2. a met entry that this design LOSES from somewhere it must be — no `DONE?` line, no NEEDS YOU item, a building
+   checkout hidden or called UNDECLARED — at a site the reader table above does not already name;
+3. row 11 cannot be written as stated: the twin comparison needs a key removed that is not in its literal, or a
+   reader needs its own filter to pass it.
+
+Then no fourth patch is written. The fallback is fixed now: S1 ships WITHOUT placement. `settle_ledger`, the
+`ledger_done` key and both `looks_done` lists are deleted from this plan; a met entry stays exactly where it is
+today and its line reads `⏳ in flight · DONE? (<evidence>) …` — the verdict as an ANNOTATION beside the in-flight
+claim, every other sentence of the table unchanged. Tasks 1, 2, 4 (the sentence at every site), 9 and the whole of
+S2 (backlog #1000's NOT VERIFIED and NOT READ marks) ship as written. Backlog #996's reclassification — a met
+entry leaving the in-flight counts — is deferred to its own plan and its own backlog row, and the pull request
+says in plain words that the row's *Fails if* line is NOT met by what merged.
 
 - [ ] The standard per-task footer.
 
@@ -504,9 +679,11 @@ A ledger entry is printed at these sites. This list is an INDEPENDENT LITERAL in
 | NEEDS YOU | `needs` | `needs_html`, `render_text` |
 | the owed-idle lines (id only) | the agenda items | `owed_idle_lines` |
 | the timeline (id only) | `inflight_loose`, both `looks_done` lists | `changes` |
+| a Running-now checkout line (id only) | `checkouts_active`, both `looks_done` lists | `agenda_digest` |
 
-The last two print an id and a change or idle reason, not a status claim of the entry's work. Their assertion is
-structural (Task 3 row 9: a met entry is not among them as flying), not the sentence.
+The last three print an id and a change, an idle reason or a checkout's state, not a status claim of the entry's
+work. Their assertion is structural (Task 3 rows 9 and 14: a met entry is not among them as flying, and its
+building checkout is named as looking done), not the sentence.
 
 **FAILS IF:** any of the first seven sites prints a ledger entry without one of the five sentences; or the page's
 legend does not define `DONE?` and NOT VERIFIED.
@@ -535,7 +712,8 @@ legend does not define `DONE?` and NOT VERIFIED.
 `scripts/mutations/expected_mutations.py`.
 
 **Interfaces:**
-- Consumes: `done_note`, `eval_done_when`, `done_when_verdicts` (Tasks 2–3).
+- Consumes: `done_note`, `eval_done_when`, `settle_ledger` (Tasks 2–3). The fixture's `src` is passed through
+  `settle_ledger` before `derive`, as `collect` passes every real one.
 - Produces: the case `backlog #996 replay`.
 
 The fixture is nine entries, `replay-1` … `replay-9`, with invented `what` text, and a constructed `src`. Their
@@ -558,7 +736,7 @@ R1-CL-4, Codex 2):
 | 3 | The undeclared control — what the owner sees on day one | the nine with the `done_when` key removed | all nine render NOT VERIFIED; none `DONE?`, none bare `⏳` |
 
 - [ ] **Step 1:** Add the fixture and rows 1–3. Run. Expected: rc 0 already if Tasks 1–4 are right; then prove
-      the case can fail: apply Task 3's first manifest edit by hand (`flying` keeps a met entry), watch row 1 go
+      the case can fail: apply Task 3's first manifest edit by hand (`settle_ledger` keeps a met entry in `ledger`), watch row 1 go
       red through replay-1 … replay-3 (thread-hung), revert.
 - [ ] **Step 2:** Manifest: `eval_done_when` returns `DW_MET` whenever any ref is met → row 2.
 - [ ] **Step 3 (NOT a gate; a recorded observation):** in the MAIN checkout, run `python3 scripts/goal-tree.py
@@ -664,7 +842,10 @@ and the case's literal holds both, in two columns:
 
 `Scope` is `both` (text and HTML) or `print` (the `--print` text only; the HTML must NOT carry it). Task 7 ships
 no `print` row. Task 8 ADDS one, `src["behind_error"]`, scope `print`, section "the behind-master line", in the
-same commit that adds the assignment to `collect` — so row 3 stays green across Task 8 (r2 Codex 2: without it,
+same commit that adds the assignment to `collect`. A `print` row's seam is NAMED in the literal: `behind_line`, a
+function of `src` that `main` prints beside `render_text`. It is not a renderer of the snapshot, because the
+snapshot must not hold the count (P12: the page is built from the same snapshot, and so is the fingerprint) — r3
+F3: round 2 said "in `--print` text" and named no function that could put it there — so row 3 stays green across Task 8 (r2 Codex 2: without it,
 the src-key column no longer equals `collect`'s assignments the moment Task 8 lands). The agenda log is read
 outside `collect`; it is a separate literal row checked by its own case (row 5).
 
@@ -673,7 +854,7 @@ you`.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | Each source alone | for each row of the literal, a `src` with only that mark set | each listed section holds `NOT READ` or `CANNOT RUN` and that source's reason — in text and HTML for a `both` row; in `--print` text for a `print` row, and absent from the HTML |
+| 1 | Each source alone | for each row of the literal, a `src` with only that mark set | each listed section holds `NOT READ` or `CANNOT RUN` and that source's reason — in text and HTML for a `both` row; for a `print` row, in what `main(["--snapshot", "--print"])` prints and in the return of the seam the literal names (`behind_line(src)`), and absent from the HTML and from the snapshot |
 | 2 | Never an all-clear | the ledger and the asks unread | NEEDS YOU does not hold `nothing needs you` |
 | 3 | The identity case | the literal's errors-key column against an AST walk of `collect`: every `errors[<key>] = …` assignment, a constant key taken as is, a module `Name` resolved by `getattr` on the module (`ANSWERED_KEY`), the loop variable `key` resolved from its literal tuple; and the src-key column against every `src["<x>_error"] = …` assignment, a target inside a tuple included (`src["fates"], src["fates_error"] = …`, goal-tree.py:2705 and :2717) | equal as sets, each column; any OTHER key shape FAILS the case by name rather than being skipped |
 | 4 | The read control | nothing unread | no section holds `NOT READ` |
@@ -692,28 +873,36 @@ you`.
 
 **Interfaces:**
 - Consumes: `collect` and its injectable `run` (existing); `UNREAD_AUDIT` (Task 7).
-- Produces: `behind_master`, `src["behind"]`, `src["behind_error"]`, and the `UNREAD_AUDIT` row for
-  `src["behind_error"]` (scope `print`; r2 Codex 2).
+- Produces: `behind_master`, `behind_line`, `src["behind"]`, `src["behind_error"]`, `src["behind_label"]`, and
+  the `UNREAD_AUDIT` row for `src["behind_error"]` (scope `print`, seam `behind_line`; r2 Codex 2, r3 F3).
+
+**Where the line is built (r3 F3).** `collect` sets the three `src` keys. `derive` does NOT copy them: no snapshot
+key holds the count, so neither the page nor the fingerprint can carry it. `behind_line(src)` builds the sentence;
+`main` prints its return, when not `None`, immediately before `print(render_text(…))` under `a.print_`. `main` has
+a `src` only when `--snapshot` or `--record-agenda` collected one in this call; a bare `--print` reads no source, passes `None`,
+and prints the NOT READ sentence of row 8 — it never stays silent about a distance it did not measure.
 
 **FAILS IF:** `--print` from a checkout 3 first-parent commits behind `origin/master` prints no line saying 3.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | Behind is said, with the number | a constructed repository, built with `fixture_git.isolated()`, 3 commits behind; then 1 | `⚠ main checkout 3 merges behind origin/master — …`, then `1 merge` |
+| 1 | Behind is said, with the number | a constructed repository, built with `fixture_git.isolated()`, 3 commits behind; then 1; `main(["--snapshot", "--print"])` run in it, its standard output captured | the output holds `⚠ main checkout 3 merges behind origin/master — …` before the tree's first line, then `1 merge`; `behind_line` of the same `src` returns the same sentence |
 | 2 | Level is silent | 0 behind | no such line |
 | 3 | The count could not be taken | `run` returns a non-zero rc; then non-numeric output | `main checkout: distance from origin/master NOT READ (<why>)`; never silent, never `0` |
 | 4 | The fetch failed | `errors["merged"]` set by the fetch | row 3's line, naming the fetch |
 | 5 | Off the main checkout | the script's root is a linked worktree | `this checkout (<dir name>)` in place of `main checkout` |
 | 6 | What the line tells the reader to do | row 1 | it names both remedies: the page's Refresh, and `git merge --ff-only origin/master` |
-| 7 | The page does not carry it | `--page` inside the regeneration clone | absent from the HTML (P12) |
+| 7 | The page and the snapshot do not carry it | two `src`s equal but for `behind` (0, then 3); `--page` inside the regeneration clone | `derive` of the two is equal, so the fingerprints are; the sentence is absent from `render_page`'s HTML and from `render_text`'s return (P12) |
+| 8 | A run that read no source says so | `main(["--print"])` with a logged snapshot and no `--snapshot`; then `behind_line(None)` | `distance from origin/master NOT READ (this run read no source — add --snapshot)`; never silent, never a number |
 
-- [ ] **Step 1:** Add rows 1–7. Run. Expected: rc 1. **Step 2:** Implement; the `git` call uses `collect`'s
+- [ ] **Step 1:** Add rows 1–8. Run. Expected: rc 1. **Step 2:** Implement; the `git` call uses `collect`'s
       existing deadline. In the same commit, add `src["behind_error"]` to `UNREAD_AUDIT`'s src-key column, scope
       `print`. **Step 3:** Run. Expected: rc 0, Task 7's rows 1 and 3 included — row 3 is the one that would go red
       on a `behind_error` the literal lacks.
 - [ ] **Step 4:** Manifest: the count is taken before the fetch → row 1 (the fixture's remote-tracking ref is
       stale until fetched); a failed count is read as 0 → row 3; `--first-parent` is dropped → a row 1 variant
-      whose remote has a two-parent merge.
+      whose remote has a two-parent merge; `main` does not print `behind_line`'s return → row 1; `derive` copies
+      `src["behind"]` into the snapshot → row 7; `behind_line(None)` returns `None` → row 8.
 - [ ] The standard per-task footer.
 
 ---
@@ -755,6 +944,17 @@ Each slice's FAILS-IF, run as evidence against the built tree and recorded with 
   existing `no change a reader would see` line once. Task 3 row 8 pins that this is the ONLY difference.
 - **`DW_DEAD` is a current state, not a permanent one.** A reopened PR or a revised fate is read again on the next
   build; the line says `as of this build` and never `never` (r2 Codex 4).
+- **The seam is `collect`'s, so a `src` built by hand is not settled.** Production has two calls of `collect`,
+  both in `main`, and no other source of a `src`; a self-test case that builds one and skips `settle_ledger` shows
+  a met entry as live, as today. Task 3 row 13 is the one case that proves the real path calls it.
+- **Task 3 row 12 scans for a subscript or `.get` of `"ledger"` on a name `src`.** A function handed the list
+  itself (`ledger_threads`, `needs_from_ledger`, `measure_worktrees`) is named by its CALLER's row, not scanned.
+- **A reader that needs EVERY entry and subscripts `src["ledger"]` loses the met ones in silence.** That is the
+  failure direction this design chose: it under-claims. Four such readers are known and tabled; a fifth, added
+  later, is caught only if it is a function row 12's literal does not list.
+- **LOOKS DONE shows no build state.** A checkout still building under a met entry is shown in Running now, with
+  the entry's id and the words `looks done`; the `DONE?` line itself does not say a checkout is active.
+- **A `--print` with no `--snapshot` cannot say how far behind it is**; it says NOT READ (Task 8 row 8).
 - **The SessionStart block still lists a met entry as in flight.** It cannot read the backlog or `gh` inside its
   bound. The goal tree is the checked view.
 - **A command-line run still READS a stale checkout**; Task 8 says so, it does not fix it.
