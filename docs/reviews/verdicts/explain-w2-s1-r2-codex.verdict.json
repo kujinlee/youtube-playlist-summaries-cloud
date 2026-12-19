@@ -1,0 +1,38 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3378 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-19T02:08:41Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c858b23ba5c3332f97c3ede10d6ccea9c7603244",
+  "intrusions": [],
+  "loosening_answers": {
+    "14805eb4c43f": "finding",
+    "50077267f7f5": "finding",
+    "5d346eb71d2f": "finding",
+    "77eaaeed4abb": "finding",
+    "829908dca418": "finding",
+    "8dfb5c9334cd": "finding",
+    "9cc1c0cd5b65": "finding",
+    "a218e3dce026": "finding",
+    "abe8ba373a1a": "finding",
+    "cb014445d04b": "finding",
+    "d1f3da981e8a": "finding",
+    "d5f7413a2b8f": "finding",
+    "df3d20a48071": "finding",
+    "e8f04c99dacb": "finding",
+    "f7c12c05228e": "finding",
+    "f98f9a708916": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-explain-w2-s1-r2.txt",
+  "reason": "3378 chars",
+  "refused": false,
+  "review": "explain-w2-s1-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-19T02:07:34Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-s1"
+}

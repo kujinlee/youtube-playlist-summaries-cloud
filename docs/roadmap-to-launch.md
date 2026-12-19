@@ -2461,7 +2461,7 @@ retraction is kept beside the reasoning it replaces.
 - [x] **The D1 checkpoint (marketplace plan Task 21, human step H4) is ANSWERED — owner 2026-11-23 21:31.** The bar is "my next project", except that a component within 1 h of its public bar pays the public bar; the seven-wave queue is the phase-1 order (waves 1–4 first, 13.25 h argued, re-priced after waves 1–2); soft-edge cuts A–D are wave-1 work before anything is published; the goal tree ships as-is with its conventions documented. Recorded in the plan's H4 row. **Next:** explain-plugin wave 1, after node-tree S5 (owner 11-28). Nothing is published (H6 stays human).
 - [x] **Explain-plugin wave 1** (DONE when S7 merges: S1–S6 merged, S7 is this box's own pull request; acceptance rc 0 recorded in `docs/marketplace/wave-1-acceptance.md`) (spec `docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md`, plan
       `docs/superpowers/plans/2026-11-29-explain-plugin-wave-1.md`). Each target is a named case of
-      `scripts/check-explain-wave1.py`; a slice is done when its targets join CI's `--require`. One box per slice:
+      `scripts/check-explain-waves.py --wave 1` (one instrument for every wave since wave-2 plan Task 5); a slice is done when its targets join CI's `--require`. One box per slice:
   - [x] **S1** `explain-w1-s1-instruments` (Task 1) — the `explain-wave-1` subset, `--component-closure`, and the
         15 targets as cases (2 required; backlog #762 closed). Ticked in the slice's own pull request.
   - [x] **S2** `explain-w1-s2-serve-copy` (Task 2) — the serve copy's code lives in the server. PR #666, `a9e772ee`.

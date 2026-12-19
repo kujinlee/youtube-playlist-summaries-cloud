@@ -170,7 +170,7 @@ POPULATION: frozenset[str] = frozenset({
     # ⟳ 2026-11-16, marketplace-inventory plan Task 5: pinned in the commit that creates it (the component map check).
     "check-shipping-sets.py",
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): pinned in the commit that creates it (the wave-1 targets).
-    "check-explain-wave1.py",
+    "check-explain-waves.py",
     # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): pinned in the commit that creates it (the regen hook's cases).
     "check-regen-features-hook.py",
     # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): pinned in the commit that creates it (the spend-log checker).
@@ -768,7 +768,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "brief-compose.py": _BINARY,
     "check-arch-findings.py": _EXCLUDES,
     "check-docs.py": _EXCLUDES,
-    "check-explain-wave1.py": f"{_NOT_ARGV} — a program allow-list entry",
+    "check-explain-waves.py": f"{_NOT_ARGV} — a program allow-list entry",
     "check-page-links.py": _BINARY,
     "check-page-types.py": f"{_NOT_ARGV} — a goal-tree node key (64/64 with no `node_modules`, 2026-12-10)",
     "check-publishability.py": f"{_NOT_ARGV} — a program-name list",

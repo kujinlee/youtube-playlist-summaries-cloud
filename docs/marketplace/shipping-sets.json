@@ -52,7 +52,7 @@
       "scripts/mutations/check-diff-coverage.json",
       "scripts/mutations/check-doc-citations.json",
       "scripts/mutations/check-docs.json",
-      "scripts/mutations/check-explain-wave1.json",
+      "scripts/mutations/check-explain-waves.json",
       "scripts/mutations/check-explainer-delivery.json",
       "scripts/mutations/check-explainer-inventory.json",
       "scripts/mutations/check-features.json",

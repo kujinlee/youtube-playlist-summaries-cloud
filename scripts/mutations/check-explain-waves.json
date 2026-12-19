@@ -1,7 +1,7 @@
 [
   {
     "name": "the ratchet dropped: an unrequired target that is MET passes",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                    unreq_met = True\n",
@@ -12,7 +12,7 @@
   },
   {
     "name": "a required target that is NOT RUN is read as MET",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                req_not_run |= t.id in require\n",
@@ -23,7 +23,7 @@
   },
   {
     "name": "the generator-absent rule accepts a 400",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "obs[\"status\"] == 404 and _first(obs[\"text\"]) == NOT_INSTALLED",
@@ -34,7 +34,7 @@
   },
   {
     "name": "the generator-absent rule reads 'contains' for 'first line equals'",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "_first(obs[\"text\"]) == NOT_INSTALLED",
@@ -45,7 +45,7 @@
   },
   {
     "name": "r1 Codex C1: the wave-1 suite rule reads rc 0 without the suite's tally",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    return (obs[\"rc\"] == 0 and not bad and every and drift is None,",
@@ -56,7 +56,7 @@
   },
   {
     "name": "r1 Codex C2: get-root reads the heading without the page list",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "\"<h1>Explainers</h1>\" in obs[\"text\"] and listed,",
@@ -67,7 +67,7 @@
   },
   {
     "name": "r1 Codex C2: get-root's fetch seeds no page",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    (tree / \"explainers\" / SEED_PAGE).write_text(\"<!doctype html><title>seed</title><h1>seed</h1>\\n\")\n",
@@ -78,7 +78,7 @@
   },
   {
     "name": "r1 M1: target 10's fetch never makes the registration bad",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            (tree / REGISTRATION).write_text(json.dumps({\"runner\": v}) + \"\\n\")\n",
@@ -89,7 +89,7 @@
   },
   {
     "name": "r1 M2: target 7's fetch never sees the runner start",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "\"runner_started\": (tree / \"runner-started\").exists()",
@@ -100,7 +100,7 @@
   },
   {
     "name": "r1 N2: free_port hands out the live server's port",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if port != LIVE_PORT:\n",
@@ -111,7 +111,7 @@
   },
   {
     "name": "r2 Codex: a SKIP line in the suite's output is not refused",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "(\"not run\", \"skip\", ",
@@ -122,7 +122,7 @@
   },
   {
     "name": "r2 Codex: the tally is not compared with the pinned count",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "and not bad and every and drift is None,",
@@ -133,7 +133,7 @@
   },
   {
     "name": "r2 Codex: a 0/0 tally reads as every case run, and the pin is not compared",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "int(m.group(1)) == int(m.group(2)) > 0",
@@ -148,7 +148,7 @@
   },
   {
     "name": "r2 Codex: the fetch never reads the script's declaration",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "\"doc\": _declared_doc(tree / argv[0])",
@@ -159,7 +159,7 @@
   },
   {
     "name": "r3 N1: a [FAIL] line in the suite's output is not refused",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "\"skip\", \"[fail]\", \"traceback\")",
@@ -170,7 +170,7 @@
   },
   {
     "name": "r3 N1: a traceback in the suite's output is not refused",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "\"[fail]\", \"traceback\")",
@@ -181,7 +181,7 @@
   },
   {
     "name": "r3 N2: the suite refusals are matched case-sensitively",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "SUITE_REFUSED = (\"not run\", \"skip\", \"[fail]\", \"traceback\")",
@@ -196,7 +196,7 @@
   },
   {
     "name": "r3 N3: the count_drift borrow is taken without its missing-name check",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if not callable(fn):\n        raise ImportError(",
@@ -207,7 +207,7 @@
   },
   {
     "name": "Task 5 r3 L1 (Phase 6 2026-12-01): hook_suite_rule drops the tally clause — four [FAIL] lines above 2/4 read MET",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    return (obs[\"rc\"] == 1 and n == 4 and _tail(obs[\"out\"]) == \"0/4 self-test cases passed\",\n",
@@ -218,7 +218,7 @@
   },
   {
     "name": "explain wave 1 Task 6: subset-gate-fires accepts any rc 1, a refusal included (backlog #762)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    return obs[\"rc\"] == 1 and _gap_lines(lines) == [SUBSET_GAP] and lines[-1:] == [\"1 gaps\"], _subset_said(obs)",
@@ -229,7 +229,7 @@
   },
   {
     "name": "explain wave 1 Task 6 r1 (Codex H1): subset-gate-closed reads the last line only, so a gap line beside `0 gaps` passes (backlog #762)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    return obs[\"rc\"] == 0 and lines[-1:] == [\"0 gaps\"] and not _gap_lines(lines), _subset_said(obs)",
@@ -240,7 +240,7 @@
   },
   {
     "name": "target 16 accepts a page under <HOME>/explainers (explain wave 1 Task 10)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    ok = (obs[\"rc\"] == 0 and len(pages) == 1 and qbox and not obs[\"home_explainers\"]\n",
@@ -251,7 +251,7 @@
   },
   {
     "name": "target 16 accepts a contract that names the bootstrap (explain wave 1 Task 10)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "          and BOOTSTRAP not in obs[\"edges\"] and not obs[\"names_bootstrap\"] and not obs[\"root_before\"])\n",
@@ -262,7 +262,7 @@
   },
   {
     "name": "_env drops a root given without a port (explain wave 1 Task 10)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if port is not None or root is not None:\n",
@@ -273,7 +273,7 @@
   },
   {
     "name": "target 16's fetch never reads the contract for a mention of the bootstrap (explain wave 1 Task 10)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            \"names_bootstrap\": Path(BOOTSTRAP).name in contract}",
@@ -284,7 +284,7 @@
   },
   {
     "name": "target 16 accepts a page root that existed before the compose (S6 r1)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         " and not obs[\"root_before\"])\n",
@@ -295,7 +295,7 @@
   },
   {
     "name": "_env pre-creates a root given without a port again (S6 r1)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        env.update(EXPLAINER_SERVE_ROOT=str(tree / (root or \"explainers\")))\n",
@@ -309,7 +309,7 @@
   },
   {
     "name": "acceptance step 2 accepts rc 0",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "step(2, f\"{s} --self-test\", r.rc, 4, r.rc == 4 and not missing and not extra,\n",
@@ -320,7 +320,7 @@
   },
   {
     "name": "acceptance step 4 does not read the body",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if not get.get(\"qbox\"):\n",
@@ -334,7 +334,7 @@
   },
   {
     "name": "acceptance step 7's path check dropped",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "for p in iso.foreign_paths(rec.opened, base_prefix, world.root) if p not in EXEMPT]",
@@ -348,7 +348,7 @@
   },
   {
     "name": "acceptance CANNOT RUN returns 0",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        return Accepted(2, lines, records)\n",
@@ -359,7 +359,7 @@
   },
   {
     "name": "acceptance calls build_world per step",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            rec = iso.run_isolated(world, argv, repo, t)\n",
@@ -370,7 +370,7 @@
   },
   {
     "name": "acceptance's outside survivor check dropped: drive.py's own word is believed",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if _pid_alive(pid) or socket_answers(port):",
@@ -384,7 +384,7 @@
   },
   {
     "name": "acceptance step 7 exempts everything under base_prefix instead of calling foreign_paths",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "iso.foreign_paths(rec.opened, base_prefix, world.root)",
@@ -395,7 +395,7 @@
   },
   {
     "name": "acceptance EXEMPT widened to /etc",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "if p not in EXEMPT]",
@@ -406,7 +406,7 @@
   },
   {
     "name": "acceptance does not print the unobservable entries",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            lines.extend(f\"    unobservable ({label}): {u}\" for u in rec.unobservable)\n",
@@ -417,7 +417,7 @@
   },
   {
     "name": "acceptance puts EXPLAINER_SERVE_ROOT into world.env",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        reasons = iso.preflight(world, port)\n",
@@ -431,7 +431,7 @@
   },
   {
     "name": "acceptance's --world guard dropped: a world is built inside the repository or in a non-empty directory",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if wd == REPO or REPO in wd.parents:\n",
@@ -449,7 +449,7 @@
   },
   {
     "name": "acceptance step 4's port half dropped: a dead pid with its port still answering reads MET (S7 r1, Claude M1)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "or socket_answers(port):       # from OUTSIDE",
@@ -460,7 +460,7 @@
   },
   {
     "name": "acceptance step 5 reads MET when the contract names no command (S7 r1, Claude L3)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "             bool(named) and not missing,\n",
@@ -471,7 +471,7 @@
   },
   {
     "name": "acceptance takes base_prefix from a probe that exited nonzero (S7 r1, Claude L4)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if base.rc or not base_prefix:\n",
@@ -481,8 +481,8 @@
     "expect": "the base-prefix probe printing a path but exiting 1 is rc 2, CANNOT RUN — never a base_prefix (S7 r1, Claude L4)"
   },
   {
-    "name": "acceptance lets the map reader's CannotRun escape as a traceback (S7 r1, Codex H2; the conversion moved to wave1_tree's seam, backlog #789)",
-    "file": "scripts/check-explain-wave1.py",
+    "name": "acceptance lets the map reader's CannotRun escape as a traceback (S7 r1, Codex H2; the conversion moved to wave_tree's seam, backlog #789)",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    except (css.Refused, css.CannotRun) as e:",
@@ -490,13 +490,13 @@
       ]
     ],
     "expect": [
-      "backlog #789 case 1: wave1_tree converts the map reader's CannotRun to NotRun at the seam (an unreadable map) — no traceback",
+      "backlog #789 case 1: wave_tree converts the map reader's CannotRun to NotRun at the seam (an unreadable map) — no traceback",
       "acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no traceback (S7 r1, Codex H2)"
     ]
   },
   {
     "name": "acceptance lets an OSError in the world escape as a traceback (S7 r1, Codex H2, Claude L5)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "iso.CannotRun, OSError) as e:",
@@ -507,7 +507,7 @@
   },
   {
     "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = _raised(e)",
@@ -518,7 +518,7 @@
   },
   {
     "name": "backlog #789 case 2: a non-UTF-8 contract byte escapes the contract read as a traceback",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "except (OSError, UnicodeDecodeError) as e:",
@@ -529,7 +529,7 @@
   },
   {
     "name": "backlog #789 case 3: the pid --status printed is used unvalidated",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        pid = said_pid if _usable_pid(said_pid) else None\n",
@@ -540,7 +540,7 @@
   },
   {
     "name": "backlog #789 case 3: a usable pid has no upper bound, so 2**70 reaches os.kill",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "not isinstance(pid, bool) and 1 < pid <= PID_MAX\n",
@@ -551,7 +551,7 @@
   },
   {
     "name": "backlog #789 case 4: drive.py's pages are used without checking they are a list of names",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        elif kind is list and not all(isinstance(x, str) for x in v):\n",
@@ -562,7 +562,7 @@
   },
   {
     "name": "backlog #789 case 4: a drive record's step is used as a key without checking it is a name",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "if isinstance(d, dict) and isinstance(d.get(\"step\"), str):",
@@ -573,7 +573,7 @@
   },
   {
     "name": "backlog #789 case 6: the stand-in iso's names are not checked before the clause that reads iso.CannotRun",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    missing = [n for n in ISO_NAMES if not hasattr(iso, n)]\n",
@@ -584,7 +584,7 @@
   },
   {
     "name": "backlog #789 case 7: accept_main's not-a-number refusal goes back to stderr, a second channel",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        print(f\"CANNOT RUN: --port {opts['--port']!r} is not a number\")\n",
@@ -595,7 +595,7 @@
   },
   {
     "name": "backlog #789 r1: a drive field's type is tested with isinstance, so rc false reads as rc 0",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if type(v) is not kind:\n",
@@ -606,7 +606,7 @@
   },
   {
     "name": "backlog #789 r1: the compose record's tail is not among the fields validated",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "\"pages\": list, \"tail\": str}",
@@ -617,7 +617,7 @@
   },
   {
     "name": "backlog #789 r1: a null drive field is called malformed",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if v is None:\n            continue\n        if type(v)",
@@ -628,7 +628,7 @@
   },
   {
     "name": "backlog #789 r1: a tail holding a lone surrogate reaches print",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "any(\"\\ud800\" <= c <= \"\\udfff\" for c in v)",
@@ -639,7 +639,7 @@
   },
   {
     "name": "backlog #789 r1: a malformed compose field leaves step 3 to the other fields",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "page_ok and not comp_bad,",
@@ -650,7 +650,7 @@
   },
   {
     "name": "backlog #789 r1: a malformed start, get or stop field is not read by step 4",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        detail = start_bad + get_bad + status_bad + stop_bad\n",
@@ -664,7 +664,7 @@
   },
   {
     "name": "backlog #789 r1: an absolute page is accepted",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "return not os.path.isabs(name) and Path(p)",
@@ -675,7 +675,7 @@
   },
   {
     "name": "backlog #789 r1: a page that climbs out of the page root is accepted",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "Path(p).is_relative_to(os.path.realpath(root)) and os.path.isfile(p)",
@@ -686,7 +686,7 @@
   },
   {
     "name": "backlog #789 r1: a page holding a NUL escapes as a traceback",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    except ValueError:\n        return False\n\n\ndef _subject_bytes(",
@@ -697,7 +697,7 @@
   },
   {
     "name": "backlog #789 r1: a deep-nested line of drive.py's output escapes as a RecursionError",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "suppress(ValueError, RecursionError):      # r1 CL1-M4\n",
@@ -708,7 +708,7 @@
   },
   {
     "name": "backlog #789 r1: the contract is read a second time, in the locale's encoding",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "css.exec_edges_text(repo, CONTRACT, text)",
@@ -719,7 +719,7 @@
   },
   {
     "name": "backlog #789 r1: the contract is read in the locale's encoding",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "_subject_bytes(repo / CONTRACT).decode(\"utf-8\")",
@@ -730,7 +730,7 @@
   },
   {
     "name": "backlog #789 r1: the port is not bounded before the world is built",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        why = iso.port_reason(port) ",
@@ -741,7 +741,7 @@
   },
   {
     "name": "backlog #789 r1: a CannotRun that is no exception class is accepted",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    wrong = [f\"{n} is not an exception class\" for n in classes\n             if not (isinstance(getattr(iso, n), type) and issubclass(getattr(iso, n), BaseException))]\n",
@@ -752,7 +752,7 @@
   },
   {
     "name": "backlog #789 r1: a stand-in name that is not callable is accepted",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "not callable(getattr(iso, n))]",
@@ -763,7 +763,7 @@
   },
   {
     "name": "backlog #789 r1: an ALWAYS that is no list of lines is accepted",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if not (isinstance(always, (list, tuple)) and all(isinstance(line, str) for line in always)):\n",
@@ -774,7 +774,7 @@
   },
   {
     "name": "backlog #789 r1: the teardown also signals the pid --status named",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            said, signalled, unasked = _stop_ours(port, world.root, os.fstat(root_fd), lsof)\n",
@@ -788,7 +788,7 @@
   },
   {
     "name": "backlog #789 r1: the teardown waits on a pid the driver reported",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if root_fd is not None:         # whatever",
@@ -799,7 +799,7 @@
   },
   {
     "name": "backlog #789 r1: the teardown never looks for a listener",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            for sig in (signal.SIGTERM, signal.SIGKILL):\n",
@@ -814,7 +814,7 @@
   },
   {
     "name": "backlog #789 r1: a named pid left alive is not said to be left unsignalled",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            if _pid_alive(pid) and pid not in signalled:",
@@ -828,7 +828,7 @@
   },
   {
     "name": "backlog #789 r1: a listener's working directory is not asked for ownership",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                if not cwd[1]:",
@@ -842,7 +842,7 @@
   },
   {
     "name": "backlog #789 r1: inside the world is a compare of path spellings",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                if not cwd[1]:\n                    said.append(",
@@ -853,7 +853,7 @@
   },
   {
     "name": "backlog #789 r1: the port is not asked again before a signal",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                cwd = _cwd(pid, root_id, lsof) if pid in _listening(port, lsof) else None",
@@ -864,7 +864,7 @@
   },
   {
     "name": "backlog #789 r1: the working directory is asked before SIGTERM only",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "this run's any more\n                    break\n                if not cwd[1]:",
@@ -875,7 +875,7 @@
   },
   {
     "name": "backlog #789 r1: a server that ignores SIGTERM is never sent SIGKILL",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                while _pid_alive(pid) and time.monotonic() < deadline:\n                    time.sleep(0.05)\n            if pid in signalled:",
@@ -886,7 +886,7 @@
   },
   {
     "name": "backlog #789 r1: a failed lsof reads as nothing selected",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if r.stderr.strip() or r.returncode != (0 if r.stdout.strip() else 1):",
@@ -897,7 +897,7 @@
   },
   {
     "name": "backlog #789 r1: an lsof that complains on stderr reads as nothing selected",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if r.stderr.strip() or r.returncode",
@@ -908,7 +908,7 @@
   },
   {
     "name": "backlog #789 r1: an lsof that hangs escapes as a traceback",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    except (OSError, subprocess.SubprocessError) as e:\n        raise Unasked(",
@@ -919,7 +919,7 @@
   },
   {
     "name": "backlog #789 r1: lsof naming nobody while the port answers reads as nothing there",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if not words and socket_answers(port):",
@@ -930,7 +930,7 @@
   },
   {
     "name": "backlog #789 r1: a live process with no working directory reported reads as gone",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if not name and not _pid_alive(pid):",
@@ -941,7 +941,7 @@
   },
   {
     "name": "backlog #789 r1: a working directory lsof could not read escapes as a traceback",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    except (Unasked, OSError) as e:",
@@ -952,7 +952,7 @@
   },
   {
     "name": "backlog #789 r1: an lsof line that is no pid escapes as a traceback",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    if not all(w.isascii() and w.isdigit() and len(w) <= 10 and _usable_pid(int(w)) for w in words):",
@@ -963,7 +963,7 @@
   },
   {
     "name": "backlog #789 r1: a teardown that could not ask leaves the run's rc alone",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    rc = 2 if unasked else 1 if not_met else 0",
@@ -977,7 +977,7 @@
   },
   {
     "name": "backlog #789 r1: a server stopped at teardown leaves every step MET",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                not_met.append(4)\n",
@@ -988,7 +988,7 @@
   },
   {
     "name": "backlog #789 r2: the teardown takes the world's identity from its path",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "_stop_ours(port, world.root, os.fstat(root_fd), lsof)",
@@ -1002,7 +1002,7 @@
   },
   {
     "name": "backlog #789 r2: the directory under lsof's name is taken for the process's own",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if (here.st_dev, here.st_ino) != asked:",
@@ -1013,7 +1013,7 @@
   },
   {
     "name": "backlog #789 r2: a device number that is no number escapes as a traceback",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    except ValueError as e:\n        raise Unasked(f\"lsof gave no",
@@ -1024,7 +1024,7 @@
   },
   {
     "name": "backlog #789 r2: 5000 digits from lsof reach int()",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         " and len(w) <= 10 and ",
@@ -1035,7 +1035,7 @@
   },
   {
     "name": "backlog #789 r2: a zombie is alive",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "not state.startswith(\"Z\") if state",
@@ -1049,7 +1049,7 @@
   },
   {
     "name": "backlog #789 r2: a process ps cannot be asked about is dead",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "    except (OSError, subprocess.SubprocessError):\n        return True\n",
@@ -1060,7 +1060,7 @@
   },
   {
     "name": "backlog #789 r2: a ps that failed with a message is read as no such process",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "else not (r.returncode == 1 and not r.stderr.strip())",
@@ -1071,7 +1071,7 @@
   },
   {
     "name": "backlog #789 r2: a busy port is refused only after the world is built",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if socket_answers(port):        #",
@@ -1082,7 +1082,7 @@
   },
   {
     "name": "backlog #789 r2: the world lacks true, false and pgrep",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "\"mktemp\", \"true\", \"false\", \"pgrep\")",
@@ -1093,7 +1093,7 @@
   },
   {
     "name": "backlog #789 r2: a line is printed as the subject wrote it",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "[_printable(line) for line in self.lines]",
@@ -1104,7 +1104,7 @@
   },
   {
     "name": "backlog #789 r2: a WorldFault at a subject's step is CANNOT RUN",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "            except iso.WorldFault as e:",
@@ -1118,7 +1118,7 @@
   },
   {
     "name": "backlog #789 r2: a step with no record is no leak of step 7",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "leaks = [f\"{label}: no record: {e}\" for label, e in lost]",
@@ -1132,7 +1132,7 @@
   },
   {
     "name": "backlog #789 r2: a WorldFault at the base-prefix probe is read as the subject's",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        base = run(\"base_prefix\", [\"python3\", \"-c\", \"import sys;print(sys.base_prefix)\"], 120)",
@@ -1143,7 +1143,7 @@
   },
   {
     "name": "backlog #789 r2: the driver is written into the world after the suites ran",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        r, no_rec = subject(\"steps 3-4 drive.py\", [\"python3\", \"-c\", drive, str(port)])",
@@ -1154,7 +1154,7 @@
   },
   {
     "name": "backlog #789 r2: a directory put in the place of the world or the repository is judged as it",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         " if not _same_dir(p, known)]",
@@ -1165,7 +1165,7 @@
   },
   {
     "name": "backlog #789 r2: a file of the subject's is opened waiting for a FIFO's writer",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "os.O_RDONLY | os.O_NONBLOCK), \"rb\")",
@@ -1176,7 +1176,7 @@
   },
   {
     "name": "backlog #789 r2: a FIFO in the contract's place reads as an empty file",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):",
@@ -1187,7 +1187,7 @@
   },
   {
     "name": "backlog #789 r2: a directory step 7 cannot read is skipped",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "os.walk(repo, onerror=unread.append)",
@@ -1198,7 +1198,7 @@
   },
   {
     "name": "backlog #789 r2: a file step 7 cannot read is skipped",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                e.filename = f\n                unread.append(e)\n",
@@ -1209,7 +1209,7 @@
   },
   {
     "name": "backlog #789 r2: a FIFO or a link is read as a copied file",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "                if not stat.S_ISREG(os.lstat(f).st_mode):",
@@ -1220,7 +1220,7 @@
   },
   {
     "name": "backlog #789 r2: a page that is no file is accepted",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         " and os.path.isfile(p)\n",
@@ -1231,7 +1231,7 @@
   },
   {
     "name": "backlog #789 r2: a malformed status field is not read by step 4",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "start_bad + get_bad + status_bad + stop_bad",
@@ -1242,7 +1242,7 @@
   },
   {
     "name": "backlog #789 r2: a WorldFault that is no exception class is accepted",
-    "file": "scripts/check-explain-wave1.py",
+    "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "iso.ALWAYS, (\"CannotRun\", \"WorldFault\")",
@@ -1250,5 +1250,148 @@
       ]
     ],
     "expect": "backlog #789 r1 CL1-L3: a stand-in whose CannotRun is no exception class (None, int), whose build_world is not callable, or whose ALWAYS is no list of lines, is rc 2 naming it — never a TypeError"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: wave_tree of a wave it does not hold is not refused",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if n not in WAVES:\n        raise NotRun(f\"no wave {n}",
+        "    if False:\n        raise NotRun(f\"no wave {n}"
+      ]
+    ],
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if argv[:1] in ([m] for m in MODES):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "wave 2 Task 5 behaviour 3: --run or --acceptance without --wave is rc 2 naming the flag, and runs nothing"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: a --wave that is no number is not refused",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if not re.fullmatch(r\"[0-9]+\", argv[1]):",
+        "        if False:"
+      ]
+    ],
+    "expect": "wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude I1: --wave takes any Unicode digit, as a str pattern's \\d does",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "re.fullmatch(r\"[0-9]+\", argv[1])",
+        "re.fullmatch(r\"\\d+\", argv[1])"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: main runs a wave it does not hold",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if digits not in known:\n            print(f\"CANNOT RUN: no wave {digits}",
+        "        if False:\n            print(f\"CANNOT RUN: no wave {digits}"
+      ]
+    ],
+    "expect": "wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves"
+  },
+  {
+    "name": "explain-w2-s1 r1 Codex M: --wave N --acceptance returns 0 without running the wave's acceptance",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        return accept_main(argv[3:], wave)",
+        "        return 0"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r1 Codex M: --wave 1 --acceptance runs wave 1's own acceptance once, with the --world and --port given, prints its lines and returns its rc — 0 when it passes, 1 when it does not"
+  },
+  {
+    "name": "explain-w2-s1 r1 Codex L / Claude L1: a commented-out run: line is read as a step",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        s = line.strip()\n",
+        "        s = line.strip().lstrip(\"# \")\n"
+      ]
+    ],
+    "expect": "wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require <wave 1's list>`; with that step disabled and the command left in a comment, the pin is red"
+  },
+  {
+    "name": "explain-w2-s1 r1 Claude M1: the W-4 pin loses wave 1's last required id",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"subset-gate-fires,server-suite-wave1-only,page-root-per-project\")",
+        "\"subset-gate-fires,server-suite-wave1-only\")"
+      ]
+    ],
+    "expect": "wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require <wave 1's list>`; with that step disabled and the command left in a comment, the pin is red"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex M: --wave is converted by an unbounded int() again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "argv[1].lstrip(\"0\") or \"0\"",
+        "str(int(argv[1]))"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and --acceptance; '00' is no wave 0"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex M: an all-zeros --wave is not read as 0",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " or \"0\"\n        known = ",
+        "\n        known = "
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and --acceptance; '00' is no wave 0"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex M: --wave's leading zeros are not stripped ('01' is no wave)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "digits = argv[1].lstrip(\"0\")",
+        "digits = argv[1]"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex L: a line inside a block scalar is read as a step",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if block is not None and (not line.strip() or indent > block):\n            continue                       # a line of a block scalar",
+        "        if False:\n            continue                       # a line of a block scalar"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside another step's block scalar never satisfies it"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex L: the pin's red message does not name the supported form",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return f\"no step runs `{cmd}`: {PIN_FORM} — write the step",
+        "    return f\"no step runs `{cmd}`: — write the step"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside another step's block scalar never satisfies it"
   }
 ]
