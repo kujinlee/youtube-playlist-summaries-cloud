@@ -713,7 +713,7 @@ around the load would leave the name in the text and the gap open.
       new case's own guard that exactly one explained element was built.
 - [ ] Name the move in the PR (spec done item 8): case, assertion, destination suite. Re-measure behaviour 5;
       update the edge-count pin.
-- [ ] Commit. **Footer.**
+- [x] Commit. **Footer.**
 
 **FAILS IF** the generator's text holds `check-page-links`, the generator's suite count falls, or the three
 link rules are asserted over the backlog page by no suite.
