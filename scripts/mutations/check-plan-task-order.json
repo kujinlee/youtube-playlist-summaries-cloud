@@ -115,5 +115,31 @@
     "expect": [
       "un-indented prose ends a LIVE Produces block"
     ]
+  },
+  {
+    "name": "the task heading reads digits only again, so a lettered task (`### Task 5b:`) folds into the task above it and its Consumes is never checked",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "_TASK_HEAD = re.compile(r\"^### Task (\\d+)([a-z]?):\", re.M)",
+        "_TASK_HEAD = re.compile(r\"^### Task (\\d+)():\", re.M)"
+      ]
+    ],
+    "expect": [
+      "a lettered task is its own task: Task 5b consuming what only Task 6 produces is refused"
+    ]
+  },
+  {
+    "name": "the bare-file-name guard is dropped, so `page_markup.py` reads as the symbol `page_markup` and a lettered task that calls the module is accused of producing it",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "        if _FILE_NAME.fullmatch(span):\n            continue\n",
+        "        if False:\n            continue\n"
+      ]
+    ],
+    "expect": [
+      "a bare file name with an underscore names no symbol, and a call on that module still does"
+    ]
   }
 ]
