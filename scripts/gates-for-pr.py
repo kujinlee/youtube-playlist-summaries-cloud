@@ -467,11 +467,14 @@ def _self_test_body(nested: bool) -> int:
          [jsr(f"- run: &a |\n    run: {x}"), jsr(f"- run: !!str |\n    run: {x}"),
           jsr(f"- run: \"true\"\n  env:\n    \"A:B\": |\n      run: {x}")],
          [[], [], ['"true"']])
-    case("job_step_runs reads ONE job: a step of another job, or a `- run:` under strategy.matrix.include, is not one",
+    two_jobs = WF_HEAD + "      - run: Y\n" + f"  other:\n    runs-on: x\n    steps:\n      - run: {x}\n"
+    case("job_step_runs reads ONE job: a step of another job, or a `- run:` under strategy.matrix.include, is not one; "
+         "naming the other job reads that job's step instead",
          [jsr("- run: Y", f"  other:\n    runs-on: x\n    steps:\n      - run: {x}\n"),
           jsr("- run: Y", head=WF_HEAD.replace("    steps:\n", f"    strategy:\n      matrix:\n        include:\n"
-                                                                  f"          - run: {x}\n    steps:\n"))],
-         [["Y"], ["Y"]])
+                                                                  f"          - run: {x}\n    steps:\n")),
+          job_step_runs(two_jobs, "other"), job_step_runs(two_jobs)],
+         [["Y"], ["Y"], [x], ["Y"]])
     case("job_step_runs REFUSES a block scalar it cannot place: `- |` (CL3), a bare `|` on the next line, a `---`",
          [jsr(f"- uses: a/b@v1\n  with:\n    args:\n      - |\n        run: {x}"),
           jsr(f"- name: a\n  run:\n    |\n    run: {x}"), jsr("- run: Y", f"---\njobs:\n  verify:\n")],
@@ -500,8 +503,8 @@ def _self_test_body(nested: bool) -> int:
          jsr(f'- name: "a: b"\n  env: {{A: "x}}"}}\n  with: [a, \'b]\']\n  run: {x}'), [x])
     case("open_value: a quote inside a plain value, or a comment after a closed quote, opens nothing; an unclosed "
          "quote or bracket opens; a bracket in a comment after a flow node miscounts and REFUSES (the safe direction)",
-         [open_value(s) for s in ('run: echo "a', "if: github.ref == 'x'", 'name: "a" # n', "args: [a] # [",
-                                   'k: "a\\"', "k: 'it''s", "k: {a: [b}")],
+         [open_value('run: echo "a'), open_value("if: github.ref == 'x'"), open_value('name: "a" # n'),
+          open_value("args: [a] # ["), open_value('k: "a\\"'), open_value("k: 'it''s"), open_value("k: {a: [b}")],
          [False, False, False, True, True, True, True])
     # ── which mutation slices run ──
     mf = {"scripts/mutations/a.json": {"scripts/a.py"}, "scripts/mutations/b.json": {"scripts/b.py", "scripts/c.py"}}

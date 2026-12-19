@@ -221,7 +221,7 @@
         "for step in pin._steps(workflow)]"
       ]
     ],
-    "expect": "job_step_runs reads ONE job: a step of another job, or a `- run:` under strategy.matrix.include, is not one"
+    "expect": "job_step_runs reads ONE job: a step of another job, or a `- run:` under strategy.matrix.include, is not one; naming the other job reads that job's step instead"
   },
   {
     "name": "explain-w2-s1 Phase 6: job_step_runs keeps a block-scalar header, an anchor or a tag as a command",

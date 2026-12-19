@@ -3645,7 +3645,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-18 explain wave 2 Task 5 (explain-w2-s1): 449 + 0 = 449, a RENAME. 6 gained and 6 lost, paired one
         # to one: each lost edge names the wave-1 instrument's old path and its gained twin names `check-explain-waves.py`
         # (its five loads, and `check-selftest-counts.py`'s load of it). No edge changed its other end.
-        pinned = (449, "04630bc04ad1eb16")
+        # ⟳ 2026-12-18 explain-w2-s1 Phase 6 fold: 449 + 2 = 451. Gained: `check-explain-waves.py` and `check-spend-log.py`
+        # -> `gates-for-pr.py` (each CI-step pin asks `job_step_runs`, the one shared workflow reader; neither loader is a
+        # candidate, so no shipped subset moves). Lost: 0.
+        pinned = (451, "5203c3445284935c")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
