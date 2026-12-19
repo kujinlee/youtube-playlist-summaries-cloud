@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4042 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-19T00:42:50Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "206662d1d39d6f05ce3f1a76f20181fc4e21fce1",
+  "intrusions": [
+    "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/cx-996/log: OVERWRITTEN during the run (writer unattributed)"
+  ],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/prompt-plan-996-1000-r2.txt",
+  "reason": "4042 chars",
+  "refused": false,
+  "review": "plan-996-1000-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-19T00:41:43Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-996-1000"
+}

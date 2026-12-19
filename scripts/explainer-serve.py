@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 571 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 572 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -2744,10 +2744,74 @@ def source_label(kind: str, master_sha: str | None, head_sha: str | None, *, sta
 
 
 def source_footer(label: str) -> str:
-    """The fixed footer every served HTML page carries (backlog #627's FAILS-IF: a page that names no source)."""
-    return ('<div id="ex-source" style="position:fixed;right:.5rem;bottom:.4rem;z-index:2147483647;'
+    """The source footer every served HTML page carries (backlog #627's FAILS-IF: a page that names no source).
+
+    An ordinary IN-FLOW block, emitted LAST in the page body (owner report 12-18: as a `position:fixed` bar, a long
+    label sat on top of the Ask tray's Send and Close buttons). In flow it cannot cover any fixed control — a fixed
+    tray paints over it instead — and the page's own bottom padding applies to it like any other last line."""
+    return ('<div id="ex-source" style="display:block;width:fit-content;max-width:100%;box-sizing:border-box;'
+            'margin:2rem auto .5rem;overflow-wrap:anywhere;'
             'font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;padding:.15rem .5rem;border-radius:4px;'
             'background:#1f2937;color:#f9fafb;opacity:.92">Source: ' + page_markup.escape(label) + "</div>")
+
+
+def footer_in_flow_and_last(doc: str) -> str:
+    """The self-test's PROPERTY check on a served document (12-18, r1 F6): "" when it holds exactly one
+    `#ex-source` whose own style takes it out of flow in no way (no `position:` fixed, sticky or absolute) and
+    after which nothing but scripts and whitespace follows — so it is the page's last line, not a bar over it.
+    Otherwise the reason. Parses the markup (never searches for the footer's own tokens)."""
+    import html.parser
+
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+    class P(html.parser.HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.found, self.depth, self.after, self.script, self.bad = 0, 0, False, 0, []
+            self.open: list[str] = []  # r2 (Codex M): the elements still open where the footer starts
+
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag not in VOID and not self.depth:
+                self.open.append(tag)
+            if tag == "div" and a.get("id") == "ex-source":
+                self.open.pop()
+                self.found += 1
+                inside = [t for t in self.open if t not in ("html", "body")]
+                if inside:
+                    self.bad.append(f"the footer opens inside <{'> <'.join(inside)}>, not directly in <body>")
+                self.after, self.depth = False, 1
+                decls = dict(d.split(":", 1) for d in (a.get("style") or "").replace(" ", "").lower().split(";")
+                             if ":" in d)
+                if decls.get("position", "static") in ("fixed", "sticky", "absolute"):
+                    self.bad.append(f"the footer is position:{decls['position']}")
+                return
+            if self.depth:
+                self.depth += tag == "div"
+            elif tag == "script":
+                self.script += 1
+            elif self.after:
+                self.bad.append(f"<{tag}> follows the footer")
+
+        def handle_endtag(self, tag):
+            if not self.depth and tag in self.open:
+                del self.open[len(self.open) - 1 - self.open[::-1].index(tag):]
+            if self.depth and tag == "div":
+                self.depth -= 1
+                self.after = self.depth == 0
+            elif tag == "script" and self.script:
+                self.script -= 1
+
+        def handle_data(self, data):
+            if self.after and not self.depth and not self.script and data.strip():
+                self.bad.append(f"text {data.strip()[:40]!r} follows the footer")
+
+    p = P()
+    p.feed(doc)
+    p.close()
+    if p.found != 1:
+        return f"{p.found} footers, not one"
+    return "; ".join(p.bad)
 
 
 def local_bar(href: str) -> str:
@@ -3439,7 +3503,8 @@ def serve_state() -> tuple[SourceSetup, CopyFetcher | None]:
 
 def page_body(served: Served) -> bytes:
     """The bytes sent for a served page: the decision's bytes, then — for HTML — the yellow bar when master's page
-    hides local edits, the source footer, and the live-reload client. All APPENDED, so a page lacking `</body>`
+    hides local edits, the Ask panel, the source footer, and the live-reload client. All APPENDED (a parser puts
+    content after `</body>` at the body's end), so the footer is the page's last line and a page lacking `</body>`
     gets them. The bar's link is built from the page's own path, never the raw request (r1 Claude F6)."""
     body = served.body
     if pathlib.PurePosixPath(served.rel).suffix.lower() != ".html":
@@ -3447,8 +3512,8 @@ def page_body(served: Served) -> bytes:
     extra = ""
     if served.bar:
         extra += local_bar("/" + urllib.parse.quote(served.rel) + "?" + LOCAL_QUERY)
-    extra += source_footer(served.label)
     extra += ask_panel(served.rel, body)
+    extra += source_footer(served.label)  # LAST, so it is the page's last line (12-18: never over a fixed control)
     return body + extra.encode() + RELOAD_JS.encode()
 
 
@@ -4891,7 +4956,8 @@ def _serve_copy_cases(case) -> None:
         out = []
         for u in ("/2026-01-01-topic-a.html", "/2026-01-03-brief-unmerged.html", "/fixture-one"):
             sp = served_page(u, setup())
-            out.append(page_body(sp).decode().count('id="ex-source"') == 1 and sp.label.strip() != "")
+            # 12-18 (r1 F6): the PROPERTY — one footer, in flow (never fixed/sticky), the page's last line.
+            out.append(footer_in_flow_and_last(page_body(sp).decode()) == "" and sp.label.strip() != "")
         sp = served_page("/x.css", setup())
         out.append("ex-source" in page_body(sp).decode())
         labels = [served_page(u, setup()).label for u in ("/2026-01-03-brief-unmerged.html", "/fixture-one")]
@@ -4899,6 +4965,14 @@ def _serve_copy_cases(case) -> None:
                 labels[1].startswith("generated from origin/master"))
     case("⭐ #627 FAILS-IF: every served HTML page's footer names its source — master, unmerged, generated",
          lambda: world(lambda **w: _every_page_footed(**w)) == ([True, True, True, False], True, True))
+
+    def _footer_nested():
+        f = '<div id="ex-source">Source: x</div>'
+        return [footer_in_flow_and_last(f"<html><body>{pre}{f}</body></html>") == ""
+                for pre in ("<p>ok</p>", '<div style="position:fixed;bottom:0">tray', "<textarea>draft",
+                            "<main><p>a</p></main><br>")]
+    case("12-18 r2 (Codex M): the footer property refuses a footer opened INSIDE an unclosed element (a fixed div, "
+         "a textarea) — only <html>/<body> may enclose it", lambda: _footer_nested() == [True, False, False, True])
 
     def _preview(t, main, root, copy, sync, **_):
         sync()
@@ -5311,7 +5385,7 @@ def _serve_copy_cases(case) -> None:
         out, rev1, rev2, rev3, sha = got
         return [out["merged"][0] == 200 and "<p>B merged</p>" in out["merged"][1]
                 and f"master @ {sha[:12]}" in out["merged"][1],
-                "2026-01-02-topic-b.html" in out["index"] and 'id="ex-source"' in out["index"],
+                "2026-01-02-topic-b.html" in out["index"] and footer_in_flow_and_last(out["index"]) == "",
                 out["latest"] == "/2026-01-02-topic-b.html",
                 rev1.startswith("m-") and rev1.endswith(":master") and rev2 != rev1 and rev2.endswith(":master"),
                 "<p>A v2</p>" in out["plain"] and 'id="ex-local-bar"' in out["plain"],
