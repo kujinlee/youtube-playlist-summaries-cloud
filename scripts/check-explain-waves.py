@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 183 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 185 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -732,11 +732,14 @@ def main(argv=None, root: Path = REPO, targets=None) -> int:
         if not re.fullmatch(r"[0-9]+", argv[1]):     # ASCII digits only: int() would take '١', ' 1' and '0_1'
             print(f"CANNOT RUN: --wave {argv[1]!r} is not a number (the waves are {_known_waves()})", file=sys.stderr)
             return 2
-        n = int(argv[1])
-        if n not in WAVES:
-            print(f"CANNOT RUN: no wave {n} (the waves are {_known_waves()})", file=sys.stderr)
+        # Never int() an unbounded string: past 4,300 digits it raises (r2 Codex M). The digits, leading zeros
+        # stripped ('01' is wave 1, '00' is wave 0), are compared with the known waves as strings.
+        digits = argv[1].lstrip("0") or "0"
+        known = {str(k): k for k in WAVES}
+        if digits not in known:
+            print(f"CANNOT RUN: no wave {digits} (the waves are {_known_waves()})", file=sys.stderr)
             return 2
-        wave = WAVES[n]
+        wave = WAVES[known[digits]]
         if argv[2] == "--run":
             return run(argv[3:], root, wave.targets if targets is None else targets)
         return accept_main(argv[3:], wave)
@@ -1488,17 +1491,39 @@ if __name__ == "__main__":
     (pathlib.Path(__file__).resolve().parent.parent / "runner-started").write_text("started\\n")
 """
 
+PIN_FORM = ("the pin reads only a single-line, unquoted `run:` value with no trailing comment (not a quoted value, "
+            "not a `run: |` block, not `run: <cmd> # note`)")
+BLOCK_KEY = re.compile(r"[^\s#][^:#]*: *[|>][0-9+-]*(?: +#.*)?")
+
+
 def step_runs(workflow: str) -> list:
     """The command of every step's single-line `run:` in a workflow's text (`run: <cmd>` or `- run: <cmd>`), in
-    order. A commented-out line is no step, so a command kept only in a comment is not here (r1 Codex L, Claude L1).
-    Not a YAML parser: a block scalar (`run: |`) yields `|`, and a trailing `# comment` stays part of the command."""
-    runs = []
+    order. A commented-out line is no step, so a command kept only in a comment is not here (r1 Codex L, Claude L1);
+    nor is a line inside a block scalar (any `key: |` or `key: >`, `run:` included), which is text (r2 Codex L).
+    Not a YAML parser, and it fails CLOSED: the ONE supported form is a single-line, unquoted `run:` value with no
+    trailing comment. A quoted value keeps its quotes and a trailing `# comment` stays part of the command, so a pin
+    on such a step is red (a false red, never a false green), and its message says to write the step in that form."""
+    runs, block = [], None
     for line in workflow.splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        if block is not None and (not line.strip() or indent > block):
+            continue                       # a line of a block scalar: text, never a step
+        block = None
         s = line.strip()
         s = s[2:].lstrip() if s.startswith("- ") else s
+        if BLOCK_KEY.fullmatch(s):
+            block = len(line) - len(s)     # the key's own column: deeper lines are the scalar's text
+            continue
         if s.startswith("run: "):
             runs.append(s[len("run: "):].strip())
     return runs
+
+
+def pin_red(workflow: str, cmd: str):
+    """None when a step of `workflow` runs `cmd`; else the red message, which names the one form the pin reads."""
+    if cmd in step_runs(workflow):
+        return None
+    return f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`"
 
 
 def _self_test() -> int:
@@ -2038,6 +2063,14 @@ def _self_test_body() -> int:
              "digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run",
              lambda: [main_io("--wave", w, "--run", "--require", "a")[:2] for w in ("01", "١", " 1", "0_1")],
              [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1)") for w in ("١", " 1", "0_1")])
+        nines = "9" * 5000
+        case("wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and "
+             "--acceptance; '00' is no wave 0",
+             lambda: [main_io(*a)[:2] for a in (["--wave", nines, "--run"],
+                                                ["--wave", nines, "--acceptance", "--world", str(work / "never")],
+                                                ["--wave", "00", "--run"])],
+             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1)")] * 2
+             + [(2, "CANNOT RUN: no wave 0 (the waves are 1)")])
 
         def accept_io(rc):
             """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
@@ -2098,9 +2131,23 @@ def _self_test_body() -> int:
                           flags=re.M)
         case("wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require "
              "<wave 1's list>`; with that step disabled and the command left in a comment, the pin is red",
-             lambda: (lambda wf: [(cmd in step_runs(wf), cmd in commented(wf, cmd), cmd in step_runs(commented(wf, cmd)))
+             lambda: (lambda wf: [(pin_red(wf, cmd), cmd in commented(wf, cmd), pin_red(commented(wf, cmd), cmd) is None)
                                   for cmd in (w3, w4)])((REPO / ".github" / "workflows" / "ci.yml").read_text()),
-             [(True, True, False), (True, True, False)])
+             [(None, True, False), (None, True, False)])
+
+        def reformed(wf, cmd, form):
+            """`wf` with the step whose `run:` is `cmd` written in `form` (`{}` is the command), the same command run."""
+            return re.sub(rf"^( *)run: {re.escape(cmd)}$", lambda m: m[1] + form.format(cmd).replace("\n", "\n" + m[1]),
+                          wf, flags=re.M)
+        case("wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its "
+             "message names the supported form; `run:` text inside another step's block scalar never satisfies it",
+             lambda: (lambda wf: [(cmd in reformed(wf, cmd, "run: {} # CI pin"),
+                                   pin_red(reformed(wf, cmd, "run: {} # CI pin"), cmd)
+                                   == f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`",
+                                   pin_red(reformed(wf, cmd, 'run: "true"\nenv:\n  NOTE: |\n    run: {}'), cmd) is None,
+                                   pin_red(reformed(wf, cmd, "run: |\n  echo\n  run: {}"), cmd) is None)
+                                  for cmd in (w3, w4)])((REPO / ".github" / "workflows" / "ci.yml").read_text()),
+             [(True, True, False, False), (True, True, False, False)])
         saved = port_finder
 
         def no_port():

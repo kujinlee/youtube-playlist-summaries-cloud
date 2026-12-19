@@ -1300,8 +1300,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if n not in WAVES:\n            print(f\"CANNOT RUN: no wave {n}",
-        "        if False:\n            print(f\"CANNOT RUN: no wave {n}"
+        "        if digits not in known:\n            print(f\"CANNOT RUN: no wave {digits}",
+        "        if False:\n            print(f\"CANNOT RUN: no wave {digits}"
       ]
     ],
     "expect": "wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves"
@@ -1338,5 +1338,60 @@
       ]
     ],
     "expect": "wave 2 Task 5 pins W-3 and W-4: a step of ci.yml runs the self-test, and one `--wave 1 --run --require <wave 1's list>`; with that step disabled and the command left in a comment, the pin is red"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex M: --wave is converted by an unbounded int() again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "argv[1].lstrip(\"0\") or \"0\"",
+        "str(int(argv[1]))"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and --acceptance; '00' is no wave 0"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex M: an all-zeros --wave is not read as 0",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " or \"0\"\n        known = ",
+        "\n        known = "
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and --acceptance; '00' is no wave 0"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex M: --wave's leading zeros are not stripped ('01' is no wave)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "digits = argv[1].lstrip(\"0\")",
+        "digits = argv[1]"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex L: a line inside a block scalar is read as a step",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if block is not None and (not line.strip() or indent > block):\n            continue                       # a line of a block scalar",
+        "        if False:\n            continue                       # a line of a block scalar"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside another step's block scalar never satisfies it"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex L: the pin's red message does not name the supported form",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return f\"no step runs `{cmd}`: {PIN_FORM} — write the step",
+        "    return f\"no step runs `{cmd}`: — write the step"
+      ]
+    ],
+    "expect": "wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside another step's block scalar never satisfies it"
   }
 ]

@@ -460,5 +460,27 @@
       ]
     ],
     "expect": "W-2: a step of ci.yml runs `check-spend-log.py --self-test`; with that step disabled and the command left in a comment, the pin is red"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex L (class fix): a line inside a block scalar is read as the W-2 step",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        if block is not None and (not line.strip() or indent > block):\n            continue                       # a line of a block scalar",
+        "        if False:\n            continue                       # a line of a block scalar"
+      ]
+    ],
+    "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it"
+  },
+  {
+    "name": "explain-w2-s1 r2 Codex L (class fix): W-2's red message does not name the supported form",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    return f\"no step runs `{cmd}`: {PIN_FORM} — write the step",
+        "    return f\"no step runs `{cmd}`: — write the step"
+      ]
+    ],
+    "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it"
   }
 ]
