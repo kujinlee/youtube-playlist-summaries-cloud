@@ -142,3 +142,98 @@ A row may get its value and its item in different visits. To change an answer be
 
 ## Answers so far
 - word map: answer the listed rows
+The owner's answers, selection cards 2026-12-19 08:2x PST: unmapped rows → A, accept the proposals; contradicted-by-tick → done, after a git check found all 25 fully closed (each fixing branch merged: PR #395, PR #397, PR #402, PR #404, PR #406, PR #543, PR #580; or closed as duplicate/superseded); done-word-reads-open → checked in git, both merged (backlog #822 by PR #703, backlog #845 by PR #725) → done; item severity → the recorded one, else none.
+- backlog #17: open
+- backlog #20: open
+- backlog #23: open
+- backlog #31: done
+- backlog #39: open
+- backlog #54: open
+- backlog #56: open
+- backlog #60: open
+- backlog #64: done
+- backlog #78: done
+- backlog #86: open
+- backlog #149: open
+- backlog #177: open
+- backlog #196: open
+- backlog #208: open
+- backlog #291: done; item none
+- backlog #306: open
+- backlog #307: open
+- backlog #318: open
+- backlog #339: open
+- backlog #347: open
+- backlog #360: open
+- backlog #363: done
+- backlog #405: done
+- backlog #408: open
+- backlog #444: done
+- backlog #465: done
+- backlog #498: done
+- backlog #507: done
+- backlog #509: open
+- backlog #517: done
+- backlog #518: done
+- backlog #519: done
+- backlog #520: done
+- backlog #521: done
+- backlog #522: done
+- backlog #523: done
+- backlog #533: done
+- backlog #536: done
+- backlog #537: done
+- backlog #688: open
+- backlog #739: done
+- backlog #811: open
+- backlog #836: done
+- backlog #837: done
+- backlog #839: done
+- backlog #840: done
+- backlog #841: done
+- backlog #842: done
+- backlog #871: done
+- backlog #878: done
+- backlog #888: open
+- backlog #889: open
+- backlog #890: open
+- backlog #895: done
+- backlog #914: done
+- backlog #90: done
+- backlog #105: done
+- backlog #111: done
+- backlog #120: done
+- backlog #122: done
+- backlog #124: done
+- backlog #125: done
+- backlog #127: done
+- backlog #152: done
+- backlog #174: done
+- backlog #189: done
+- backlog #213: done
+- backlog #218: done
+- backlog #253: done
+- backlog #255: done
+- backlog #301: done
+- backlog #305: done
+- backlog #312: done
+- backlog #322: done; item none
+- backlog #326: done; item none
+- backlog #350: done
+- backlog #351: done
+- backlog #354: done
+- backlog #544: done
+- backlog #619: done
+- backlog #822: done
+- backlog #845: done
+- backlog #13: done; item none
+- backlog #231: done; item 🟠
+- backlog #335: done; item 🟠
+- backlog #382: done; item none
+- backlog #392: done; item none
+- backlog #434: done; item none
+- backlog #589: done; item none
+- backlog #610: done; item none
+- backlog #961: done; item none
+## Answer
+Every listed row is answered above (92 rows: 67 done, 25 open); the owner, selection cards 2026-12-19.
