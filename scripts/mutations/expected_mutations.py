@@ -2875,7 +2875,7 @@ EXPECTED_MUTATIONS = {
     # (any keys, the closed check), recall.a and recall.b (each undeclared, each of any type), and scan (undeclared,
     # of any type). Three entries re-anchored on the new declarations. A mutation of the key list itself is NOT
     # attributable: every clean fixture case goes red with it, so it was measured caught and left out.
-    "scripts/check-inventory.py": 157,  # 145 -> 157 (backlog #1001: the recorded H4 answer, its binding, its record and shape; 12 new)
+    "scripts/check-inventory.py": 169,  # 145 -> 157 (backlog #1001: the recorded H4 answer, its binding, its record and shape; 12 new); 157 -> 169 (fix-1001 r1 fold: the record line, the record path, fired_over consistency, the phase-1 filter; 12 new)
     # ⟳ 2026-11-15, marketplace-inventory plan Task 3: the staging tool, pinned in the commit that creates it. One
     # entry per refusal in `plan` and its helpers (declared-path shape, absent, outside, dangling, cycle, kind, the
     # .agents/skills and .claude-plugin rules, empty, collision), per `stage` refusal and write rule (names, out

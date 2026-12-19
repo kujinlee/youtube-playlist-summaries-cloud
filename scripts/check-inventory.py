@@ -4,7 +4,7 @@
     python3 scripts/check-inventory.py              # the live inventory under this repository
     python3 scripts/check-inventory.py --render     # the same checks; on rc 0 or 3, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 336 cases
+    python3 scripts/check-inventory.py --self-test  # 350 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -13,7 +13,9 @@ It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.js
 Exit codes RANK, and the order is the rule (plan Task 19): an input unreadable or absent → 2 (CANNOT RUN: treat
 as NOT RUN); else any row or inventory error → 1, and the checkpoint is NOT computed (a fire over rows with errors
 is not evidence); else `checkpoint_fires` raising (no phase-1 rows) → 2; else the checkpoint fired with NO answer
-that still holds → 3 (stop: Human step H4); else 0. So rc 1 outranks rc 3.
+that still holds → 3 (stop: Human step H4); else 0. So rc 1 outranks rc 3. Bound, stated (fix-1001 r1): rc 0 on a
+fired checkpoint means the RECORDED answer matches the checkpoint now — not that the owner saw this population. An
+edit to `fired_over` alone re-answers it, and the guard cannot tell who made that edit (see below).
 
 The owner's H4 answer is READ (backlog #1001; before it the guard exited 3 forever after H4 was answered, and a
 duplicate ask followed). `inventory.json`'s `checkpoint_answer` is null (unanswered) or {step: "H4", bar, date,
@@ -22,6 +24,18 @@ answer HOLDS while `fired_over` equals the checkpoint now: its verdict is a func
 phase-1 population and the rows in it at >= 3x, and `fired_over` records both. So re-pricing a row on its own side of
 the line keeps the answer, and a row crossing the line, or joining or leaving phase 1, re-fires (rc 3, naming what
 moved). Bound, stated: an hours change that crosses no line is never re-asked.
+
+What certifies the answer (fix-1001 r1, CODEX High / CLAUDE M1): each `recorded_in` file must hold ONE line that
+carries the step id (`H4`, as a word), the answer's date and its bar in double quotes (`"my next project"`) — so a
+record whose H4 line was removed, or whose bar changed, is rc 1 even when the date survives elsewhere in the file.
+The bar is matched QUOTED because the plan's real H4 line names both bars ("... pays the public bar"); only the
+chosen one is quoted. A `recorded_in` path is resolved and must stay under the resolved root (a symlink out is rc 2),
+and may not be one of this guard's own inputs (rc 2: `inventory.json` contains its own date, so it would certify
+itself). `fired_over` must describe a checkpoint that FIRED (`over_3x` within `phase1`, and more than half of it);
+else rc 2. ⚠ ACCEPTED BOUND, not closed: whoever edits `inventory.json` can rewrite `fired_over` to the checkpoint now
+and so re-answer it without a new record line. The record binding makes a WRONG bar or a removed answer fail; it does
+not make a refreshed `fired_over` visible. A digest of the two sets in the record line would; it was judged not worth
+its weight (fix-1001 r1 coordinator ruling).
 
 Inputs are read by one bounded reader and one walker (Phase 6 review, 2026-11-22, backlog #699). `_read_json`
 returns a value that is UTF-8, free of NaN/Infinity and repeated keys, and at most MAX_DEPTH deep; FILE_SHAPES
@@ -79,8 +93,8 @@ and at the inventory level (`inventory_errors`):
   [phase1-package]   no phase-1 package named (no component of phase "1" in the map)
   [package-shipping] a phase-1 package with no entry in shipping-sets.json
   [scan]             the inventory names a scan other than the latest one
-  [answer]           (backlog #1001) a `checkpoint_answer.recorded_in` file that does not exist, or does not mention
-                     the answer's date
+  [answer]           (backlog #1001) a `checkpoint_answer.recorded_in` file that does not exist, or has no ONE line
+                     carrying the step id, the answer's date and its bar in double quotes (fix-1001 r1)
 
 The guard checks that a ground RESOLVES, not that it bears on the verdict; that stays the reviewer's judgement.
 
@@ -188,6 +202,16 @@ def _answer_moved(answer, rows):
             if ids:
                 moved.append(f"{label} {verb}: {', '.join(sorted(ids))}")
     return moved
+
+
+def _answer_line(answer, text):
+    """True when ONE line of a record states this answer: the step id as a word, the date, and the bar QUOTED
+    (fix-1001 r1). A date elsewhere in the file is not enough: the plan mentions 2026-11-23 in unrelated rows."""
+    step, date, bar = answer.get("step"), answer.get("date"), answer.get("bar")
+    if not all(isinstance(v, str) and v for v in (step, date, bar)):
+        return False
+    word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(step)}(?![A-Za-z0-9])")
+    return any(word.search(line) and date in line and f'"{bar}"' in line for line in text.splitlines())
 
 
 def _num(v):
@@ -457,9 +481,10 @@ def inventory_errors(inventory, ctx, latest_scan=None):
             text = ctx.answer_records.get(path)
             if text is None:
                 errs.append(f"inventory: [answer] the H4 answer is recorded in {_show(path)}, which does not exist")
-            elif answer.get("date") not in text:
-                errs.append(f"inventory: [answer] {_show(path)} does not mention the H4 answer's date "
-                            f"{_show(answer.get('date'))}")
+            elif not _answer_line(answer, text):
+                errs.append(f"inventory: [answer] {_show(path)} has no line stating the answer: one line carrying "
+                            f"{_show(answer.get('step'))}, the date {_show(answer.get('date'))} and the bar "
+                            f"\"{answer.get('bar')}\" in double quotes")
     if latest_scan is not None and inventory.get("scan") != latest_scan:
         errs.append(f"inventory: [scan] the inventory names scan {_show(inventory.get('scan'))}; the latest is "
                     f"{_show(latest_scan)}")
@@ -714,10 +739,32 @@ def load(root):
         raise CannotRun(f"{PRACTICES} has no `## ` heading")
     if "## " not in spec_text:
         raise CannotRun(f"{SPEC} has no `## ` heading")
+    answer = inventory["checkpoint_answer"]
     records = {}
-    for path in (inventory["checkpoint_answer"] or {}).get("recorded_in", []):
-        f = root / path
-        records[path] = _read_text(f) if f.is_file() else None     # absent: an [answer] error, not CANNOT RUN
+    if answer is not None:
+        # fix-1001 r1 (CLAUDE L3): an answer must describe a checkpoint that FIRED, or it could never hold.
+        p1, o3 = set(answer["fired_over"]["phase1"]), set(answer["fired_over"]["over_3x"])
+        if not o3 <= p1:
+            raise CannotRun("inventory.json: checkpoint_answer.fired_over.over_3x names rows outside its phase1: "
+                            + ", ".join(_show(i) for i in sorted(o3 - p1)))
+        if not 2 * len(o3) > len(p1):
+            raise CannotRun(f"inventory.json: checkpoint_answer.fired_over describes a checkpoint that did not fire "
+                            f"({len(o3)} of {len(p1)} phase-1 rows at >= 3x)")
+        # fix-1001 r1 (CODEX Medium, CLAUDE L1, CLAUDE M1 b): a record is read under the root, and is not an input.
+        top = root.resolve()
+        inputs = {f.resolve() for f in (mkt / "inventory.json", mkt / "components.json", mkt / "shipping-sets.json",
+                                         *scans, mkt / "experiment-tier-a.json", root / SPEC, root / PRACTICES)}
+        for path in answer["recorded_in"]:
+            f = (root / path).resolve()
+            try:
+                f.relative_to(top)
+            except ValueError:
+                raise CannotRun(f"inventory.json: checkpoint_answer.recorded_in {_show(path)} resolves outside the "
+                                "tree") from None
+            if f in inputs:
+                raise CannotRun(f"inventory.json: checkpoint_answer.recorded_in {_show(path)} is one of this "
+                                "guard's own inputs; an answer cannot certify itself")
+            records[path] = _read_text(f) if f.is_file() else None     # absent: an [answer] error, not CANNOT RUN
     ctx = Context(components={c.get("id"): c for c in cmap["components"]},
                   channels={k: v["channel"] for k, v in cmap["packages"].items()},
                   shipping={k: set(v["components"]) for k, v in sets["packages"].items()},
@@ -1448,10 +1495,15 @@ def _self_test_body():
         a.update(over_fields)
         return a
 
-    def answered(name, rows, ans, record="| **H4** | ANSWERED 2026-11-23: the bar is my next project |\n", *extra):
+    good_record = '| **H4** | ANSWERED 2026-11-23: the bar is "my next project" |\n'
+    public_record = '| **H4** | ANSWERED 2026-11-23: the bar is "the public bar" |\n'
+
+    def answered(name, rows, ans, record=good_record, *extra, setup=None):
         root = tree(name, rows, answer=ans)
         if record is not None:
             (root / rec_path).write_text(record)
+        if setup is not None:
+            setup(root)
         r = run(root, *extra)
         return r[0], r[1], r[2]
 
@@ -1464,7 +1516,7 @@ def _self_test_body():
              answered("ans-null", fired, None)), (3, True, False))
     case("an answer of `the public bar` over the same population exits 0 and prints it",
          lambda: (lambda r: (r[0], "answered 2026-11-23: the public bar" in r[1]))(
-             answered("ans-public", fired, answer(bar="the public bar"))), (0, True))
+             answered("ans-public", fired, answer(bar="the public bar"), public_record)), (0, True))
     case("a row re-priced on the SAME side of the 3x line keeps the answer (12x for 9x)",
          lambda: answered("ans-repriced", costed((12.0, 9.0, 1.0)), answer())[0], 0)
     case("a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row",
@@ -1475,8 +1527,9 @@ def _self_test_body():
     case("an answer over a different phase-1 POPULATION re-fires: rc 3",
          lambda: answered("ans-pop", fired, answer(phase1=("ep", "ep2")))[0], 3)
     case("an answer over a phase-1 row that has since LEFT phase 1 re-fires: rc 3, naming it",
-         lambda: (lambda r: (r[0], "no longer: dat" in r[1]))(
-             answered("ans-left", fired, answer(phase1=("dat", "ep", "ep2", "lib")))), (3, True))
+         lambda: (lambda r: (r[0], "phase-1 rows no longer: dat" in r[1]))(
+             answered("ans-left", fired, answer(phase1=("dat", "ep", "ep2", "lib"), over=("dat", "ep", "ep2")))),
+         (3, True))
     case("an answer over 3 of 3 at 3x, now 2 of 3 (still fired), re-fires: rc 3, naming the row that fell",
          lambda: (lambda r: (r[0], "rows at >= 3x no longer: lib" in r[1]))(
              answered("ans-shrunk", fired, answer(over=("ep", "ep2", "lib")))), (3, True))
@@ -1485,13 +1538,64 @@ def _self_test_body():
          (0, True))
     case("--render over an answered firing prints the table and exits 0",
          lambda: (lambda r: (r[0], r[2].splitlines()[0].startswith("| Component")))(
-             answered("ans-render", fired, answer(), "| **H4** | ANSWERED 2026-11-23 |\n", "--render")), (0, True))
+             answered("ans-render", fired, answer(), good_record, "--render")), (0, True))
     case("an answer whose record file is absent exits 1 with an [answer] error, the checkpoint NOT computed",
          lambda: (lambda r: (r[0], "inventory: [answer]" in r[1], "CHECKPOINT" in r[1]))(
              answered("ans-norec", fired, answer(), None)), (1, True, False))
     case("an answer whose record file does not mention its date exits 1 with an [answer] error",
          lambda: (lambda r: (r[0], "inventory: [answer]" in r[1]))(
-             answered("ans-nodate", fired, answer(), "| **H4** | ANSWERED 2026-11-24 |\n")), (1, True))
+             answered("ans-nodate", fired, answer(), '| **H4** | ANSWERED 2026-11-24: the bar is "my next project" |\n')), (1, True))
+    # fix-1001 r1 (CODEX High, CLAUDE M1 a): the record must state THIS answer on one line — step, date, quoted bar.
+    for label, rec, ans in (
+            ("whose date survives but whose bar line now says the other bar", public_record, answer()),
+            ("whose H4 line was removed, the date and the bar surviving on another line",
+             'a note of 2026-11-23: "my next project"\n', answer()),
+            ("that states the answer across two lines", '| **H4** | ANSWERED 2026-11-23\nthe bar is "my next project"\n',
+             answer()),
+            ("whose only line is a different step's (H44)", '| **H44** | 2026-11-23: "my next project" |\n', answer()),
+            ("whose H4 line names the public bar only UNQUOTED (the real plan line's shape), for `the public bar`",
+             '| **H4** | ANSWERED 2026-11-23: the bar is "my next project"; a near component pays the public bar |\n',
+             answer(bar="the public bar"))):
+        case(f"an answer with a record {label} exits 1 with an [answer] error, the checkpoint NOT computed",
+             lambda rec=rec, ans=ans: (lambda r: (r[0], "inventory: [answer]" in r[1], "CHECKPOINT" in r[1]))(
+                 answered("ans-line", fired, ans, rec)), (1, True, False))
+    case("...and the plan's real H4 line shape (both bars named, one quoted) holds `my next project`: rc 0",
+         lambda: answered("ans-realline", fired, answer(), '| **H4** | ANSWERED 2026-11-23: the bar is "my next '
+                          'project"; a near component pays the public bar |\n')[0], 0)
+    # fix-1001 r1 (CLAUDE L2): the answer is held to the PHASE-1 population; a `later` row is outside both sets.
+    case("an answered firing beside a phase-`later` row at 9x holds: rc 0 (the later row is in neither set)",
+         lambda: answered("ans-later", costed((9.0, 9.0, 9.0))[:2] + [{**costed((9.0, 9.0, 9.0))[2], "phase": "later"}],
+                          answer(phase1=("ep", "ep2"), over=("ep", "ep2")))[0], 0)
+    # fix-1001 r1 (CODEX Medium, CLAUDE L1, CLAUDE M1 b): where a record may live.
+    def link_out(root):
+        outside = Path(tempfile.mkdtemp(prefix="inv-outside-")) / "h4.md"
+        outside.write_text(good_record)
+        (root / rec_path).unlink()
+        (root / rec_path).symlink_to(outside)
+
+    def link_in(root):
+        (root / "docs/real-h4.md").write_text(good_record)
+        (root / rec_path).unlink()
+        (root / rec_path).symlink_to(root / "docs/real-h4.md")
+
+    def link_inventory(root):
+        (root / rec_path).unlink()
+        (root / rec_path).symlink_to(root / MKT / "inventory.json")
+
+    for label, ans, setup in (
+            ("a recorded_in symlink that resolves OUTSIDE the tree", answer(), link_out),
+            ("a recorded_in that is the inventory itself", answer(recorded_in=[f"{MKT}/inventory.json"]), None),
+            ("a recorded_in that is another input (the practices doc)", answer(recorded_in=[PRACTICES]), None),
+            ("a recorded_in symlink that resolves to the inventory", answer(), link_inventory),
+            ("a fired_over whose over_3x is not inside its phase1", answer(phase1=("ep", "ep2"), over=("ep", "lib")),
+             None),
+            ("a fired_over that did not fire (2 of 4 at 3x: not MORE than half)",
+             answer(phase1=("ep", "ep2", "lib", "dat"), over=("ep", "ep2")), None)):
+        case(f"an answer with {label} exits 2, CANNOT RUN",
+             lambda a=ans, f=setup: (lambda r: (r[0], "CANNOT RUN: " in r[1]))(
+                 answered("ans-where", fired, a, setup=f)), (2, True))
+    case("...and a recorded_in symlink that stays INSIDE the tree is read: rc 0",
+         lambda: answered("ans-linkin", fired, answer(), setup=link_in)[0], 0)
     for label, ans in (
             ("no checkpoint_answer key at all", _DROP),
             ("a bar outside the vocabulary (`public`)", answer(bar="public")),
@@ -1869,7 +1973,7 @@ def _self_test_body():
         # backlog #1001: the fuzz world FIRES and carries an H4 answer over itself, so the answer's every node is
         # fuzzed too and an edit that leaves it valid reaches `_answer_moved`.
         root = tree("fuzz", costed((9.0, 9.0, 1.0)), answer=answer())
-        (root / rec_path).write_text("ANSWERED 2026-11-23\n")
+        (root / rec_path).write_text(good_record)
         base_rc, base_out, _ = run(root)        # the unedited world: answered, so rc 0 and `answered` printed
         names = ("inventory.json", "components.json", "shipping-sets.json", "experiment-tier-a.json", SC)
         docs = {n: json.loads((root / MKT / n).read_text()) for n in names}

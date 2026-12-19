@@ -1675,11 +1675,11 @@
   "expect": "an answer whose record file is absent exits 1 with an [answer] error, the checkpoint NOT computed"
  },
  {
-  "name": "backlog #1001: a record that does not mention the date passes",
+  "name": "backlog #1001: a record with no line stating the answer passes",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "elif answer.get(\"date\") not in text:",
+    "elif not _answer_line(answer, text):",
     "elif False:"
    ]
   ],
@@ -1728,5 +1728,137 @@
    ]
   ],
   "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
+ },
+ {
+  "name": "fix-1001 r1: the record need not quote the answer's bar",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "and date in line and f'\"{bar}\"' in line for line",
+    "and date in line for line"
+   ]
+  ],
+  "expect": "an answer with a record whose date survives but whose bar line now says the other bar exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r1: the record line need not carry the step id",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "return any(word.search(line) and date in line",
+    "return any(date in line"
+   ]
+  ],
+  "expect": "an answer with a record whose H4 line was removed, the date and the bar surviving on another line exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r1: the record line need not carry the date",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "word.search(line) and date in line and f'",
+    "word.search(line) and f'"
+   ]
+  ],
+  "expect": "an answer whose record file does not mention its date exits 1 with an [answer] error"
+ },
+ {
+  "name": "fix-1001 r1: the bar is matched unquoted",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "and f'\"{bar}\"' in line for line",
+    "and bar in line for line"
+   ]
+  ],
+  "expect": "an answer with a record whose H4 line names the public bar only UNQUOTED (the real plan line's shape), for `the public bar` exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r1: the step id is not matched as a word",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{re.escape(step)}(?![A-Za-z0-9])\")",
+    "{re.escape(step)}\")"
+   ]
+  ],
+  "expect": "an answer with a record whose only line is a different step's (H44) exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r1: the record may state the answer across lines",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "for line in text.splitlines())",
+    "for line in [text])"
+   ]
+  ],
+  "expect": "an answer with a record that states the answer across two lines exits 1 with an [answer] error, the checkpoint NOT computed"
+ },
+ {
+  "name": "fix-1001 r1: the answer is held to every row, not the phase-1 population",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    pop = _phase1(rows)\n",
+    "    pop = rows\n"
+   ]
+  ],
+  "expect": "an answered firing beside a phase-`later` row at 9x holds: rc 0 (the later row is in neither set)"
+ },
+ {
+  "name": "fix-1001 r1: a fired_over whose over_3x is outside its phase1 is accepted",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        if not o3 <= p1:\n",
+    "        if False:\n"
+   ]
+  ],
+  "expect": "an answer with a fired_over whose over_3x is not inside its phase1 exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: a fired_over of exactly half is accepted as fired",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "if not 2 * len(o3) > len(p1):",
+    "if not 2 * len(o3) >= len(p1):"
+   ]
+  ],
+  "expect": "an answer with a fired_over that did not fire (2 of 4 at 3x: not MORE than half) exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: a record may resolve outside the tree",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "                f.relative_to(top)\n",
+    "                pass\n"
+   ]
+  ],
+  "expect": "an answer with a recorded_in symlink that resolves OUTSIDE the tree exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: a record may be one of the guard's own inputs",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            if f in inputs:\n",
+    "            if False:\n"
+   ]
+  ],
+  "expect": "an answer with a recorded_in that is the inventory itself exits 2, CANNOT RUN"
+ },
+ {
+  "name": "fix-1001 r1: the practices doc is not counted as an input",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "root / SPEC, root / PRACTICES)}",
+    "root / SPEC)}"
+   ]
+  ],
+  "expect": "an answer with a recorded_in that is another input (the practices doc) exits 2, CANNOT RUN"
  }
 ]
