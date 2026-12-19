@@ -57,6 +57,20 @@ The owner chose the record page (selection card, 2026-11-26).
 
 A later change of mind is another note appended below the answer, never a rewrite of it.
 
+**An ask answered over several visits** (one listing many rows) collects partial answers under `## Answers so far`,
+which leaves it OPEN; append `## Answer` only once the last row is answered. Its own "How to answer" gives the lines.
+To change an answer before `--apply` has written its row, append a new line: the later line wins. Once `--apply` has
+written the row, it is decided and the ask no longer writes it: edit the row in `docs/backlog.md`. To correct an
+answer before the apply that wrote it has merged, follow the gate's red sentence (`backlog_status.py`
+`RECOVERY_TEXT`, performed by its `recover`): for each row the gate names, and only those rows, put back that row's
+line in `docs/backlog.md` and its `pending` entry in `scripts/backlog-status-migration.json` from the PR's merge base
+(`git merge-base HEAD origin/master`), delete its `decided` entry, leave `asks` and every other entry untouched, and run
+`--apply --ask <its ask>` again. The restore replaces the row's WHOLE line: before it, copy any change to that line
+other than its answer (`git diff $(git merge-base HEAD origin/master) -- docs/backlog.md` shows it) and make each
+copied change again after the `--apply`. Never restore either whole file: that loses every other decision and edit in the PR.
+If `## Answer` went in with rows still not decided, do not edit it — `--apply` reports `CLOSED EARLY`, and
+`scripts/backlog_status.py --ask --followup <ask>` writes a new ask over the rows left.
+
 **If the ask declares `decision: backlog #N` or `action: backlog #N`, write both in the SAME commit:**
 the answer here, and on that row of `docs/backlog.md` its status word changed from `needs-you` to the answer's
 state (`open`, `parked` or `done`; the four values are defined in `scripts/backlog_status.py`). Otherwise the row

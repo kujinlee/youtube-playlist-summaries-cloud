@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5286 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-18T03:57:59Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "116e0c8d99e11659dd630fafea16504ff334e8e3",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/810838017353/scratchpad/dod/prompt-r2.txt",
+  "reason": "5286 chars",
+  "refused": false,
+  "review": "docker-on-demand-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-18T03:54:57Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/docker-on-demand"
+}
