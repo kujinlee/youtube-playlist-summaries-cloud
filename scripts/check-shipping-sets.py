@@ -3642,7 +3642,13 @@ def _self_test_body() -> int:
         # in comprehensibility, as a component and an installed file). Lost: 0.
         # ⟳ 2026-12-17 docker-on-demand: 448 + 1 = 449. Gained: `with-db.py` -> `fixture_git.py` (its suite runs inside
         # `fixture_git.isolated()`). Lost: 0.
-        pinned = (449, "0e1c9083f78d7ebf")
+        # ⟳ 2026-12-17 backlog #982 (prune-batch-landed, PR #766): 449 + 4 = 453 (after master's S2a and docker-on-demand). Gained, all from GOVERNANCE scripts
+        # into the plan reader or between governance scripts, so no governance file joins `comprehensibility`:
+        # `prune-merged-worktrees.py` -> `gen-work-lines.py` (WORK_STATE_PATHS and the archive log's ONE reader,
+        # `archived_moves`/`archived_at`, which the archiver imports — never the reverse), -> `check-handoff-path.py`
+        # and -> `compaction-state.py` (its self-test asserts the work-state list against their paths), and
+        # `check-stalled-work.py` -> `gen-work-lines.py` (`archived_moves`). Lost: 0.
+        pinned = (453, "49703a604a6c56fc")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

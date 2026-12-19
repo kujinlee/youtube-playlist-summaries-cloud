@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 852 cases
+    python3 scripts/goal-tree.py --self-test                 # 856 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -875,7 +875,7 @@ def parse_worktree_list(text: str) -> list:
     return [{"path": r["path"], "branch": r["branch"]} for r in _worktree_records(text) if not r["bare"]]
 
 
-def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadline=None) -> tuple:
+def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadline=None, archived=None) -> tuple:
     """backlog #815. (every checkout but the main one, None), or (None, why) — CANNOT RUN, never an empty list.
     Asked from the MAIN checkout, so a page built in a private clone (`regen-pages.py`) still lists the owner's
     worktrees. ⛔ The MAIN checkout is EXCLUDED: it holds the owner's own edits, which are not agent work — counted, it
@@ -883,8 +883,24 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
     never by position (r1 R1-CX-M2): a bare main record is excluded before the bare ones are dropped, so the first
     linked checkout is never lost; a listing that does not name the main checkout is CANNOT RUN. ⛔ r2 R2-CX-B1: the
     realpaths (`resolve`, injectable) run inside a deadline — `budget_s` seconds, or until `deadline`, the instant
-    `measure_worktrees` shares — and a listing they cannot finish in time is CANNOT RUN."""
+    `measure_worktrees` shares — and a listing they cannot finish in time is CANNOT RUN. ⛔ backlog #982: a checkout
+    the archiver RECORDS moving (`archived`; default `gen-work-lines.py:archived_at`, the archiver's log) is EXCLUDED
+    too: it stays registered, so on 2026-12-16 99 of them (about 100 MB each) were walked first
+    and every live checkout went NOT READ. A late write meant for it fails at its old path (the archiver's
+    placeholder), so no work happens there. ⛔ r1 CX-H3: skipped only when POSITIVELY recorded, never by directory: a
+    live checkout put under the archive directory by hand is still listed. ⛔ r3 CX-H1: and only at the HEAD the move
+    recorded (`archived`: archive path -> HEAD; default `archived_at`): a different worktree later registered at the
+    same path is not the one moved, so it is listed. An archiver that cannot be imported is
+    CANNOT RUN (r1 CL-L2), never an exception. BOUND: a move the log does not record (one by hand, or one the archiver
+    logged under another `--log-dir`) is still listed — it costs time, it hides nothing (r1 CL-L3)."""
     resolve = resolve or os.path.realpath
+    if archived is None:
+        try:
+            archived = _sibling("gen-work-lines").archived_at(main)
+        except Exception as exc:   # noqa: BLE001 - CANNOT RUN, named (r1 CL-L2)
+            return None, ("the archiver's record of archived checkouts could not be read (gen-work-lines.py: "
+                          f"{_SS.clean(f'{type(exc).__name__}: {exc}', 160)})")
+    archived = {str(a): h for a, h in archived.items()}
     rc, out = run(["git", "worktree", "list", "--porcelain", "-z"], main, 30)
     if rc != 0:
         return None, f"git worktree list exited {rc}: {_SS.clean(out, 160)}"
@@ -897,7 +913,7 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
 
     def identify():
         try:
-            got["ids"] = resolve(str(main)), [resolve(r["path"]) for r in recs]
+            got["ids"] = resolve(str(main)), [resolve(r["path"]) for r in recs], {resolve(a): h for a, h in archived.items()}
         except Exception as exc:   # noqa: BLE001 - CANNOT RUN, named (this thread cannot raise to us)
             got["error"] = _SS.clean(f"{type(exc).__name__}: {exc}", 160)
     worker = threading.Thread(target=identify, name="list-checkouts", daemon=True)
@@ -908,11 +924,11 @@ def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadlin
         return None, (f"the checkouts git listed could not be resolved ({err})" if err else
                       f"the checkouts git listed were not resolved within {budget_s:g} s (the measuring pass's time "
                       "budget, backlog #815)")
-    me, reals = ids
+    me, reals, moved = ids
     if me not in reals:
         return None, f"git worktree list did not name the main checkout {_SS.clean(str(main), 160)}"
     return [{"path": r["path"], "branch": r["branch"]} for r, real in zip(recs, reals)
-            if not r["bare"] and real != me], None
+            if not r["bare"] and real != me and not (real in moved and r["head"] == moved[real])], None
 
 
 def _ledger_worktree(entry: dict, src: dict) -> dict:
@@ -6244,6 +6260,53 @@ def _cases_815(case) -> None:
               (list_checkouts(m, lambda c, d, t: (0, z("worktree /a\nHEAD 1\n")))[1] or "")[:45]),
              (([{"path": "/a", "branch": "a"}], None), ([{"path": "/active", "branch": "x"}], None),
               "git worktree list did not name the main check"))
+        # backlog #982: 99 archived worktrees, still registered, ate the measuring budget and left every live one
+        # NOT READ (2026-12-16). r1 CX-H3: only a RECORDED move is skipped — a live checkout under the archive
+        # directory (`live`) and a sibling named like it (`arcx/new`) are listed.
+        arc = str(pathlib.Path(m).parent / "arc")
+        lst982 = z(f"worktree {m}\nHEAD 1\nbranch refs/heads/master\n\nworktree {arc}/old\nHEAD 1\nbranch refs/heads/"
+                   f"old\n\nworktree {arc}/live\nHEAD 1\nbranch refs/heads/live\n\nworktree {arc}/redo\nHEAD 1\n"
+                   f"branch refs/heads/redo\n\nworktree {arc}x/new\nHEAD 1\nbranch refs/heads/new\n")
+        case("⭐ backlog #982: a checkout the archiver RECORDS moving is not listed, so it is never measured; a live one "
+             "under the archive directory, and one whose name only starts with it, are listed (r1 CX-H3)",
+             list_checkouts(m, lambda c, d, t: (0, lst982), archived={f"{arc}/old": "1"}),
+             ([{"path": f"{arc}/live", "branch": "live"}, {"path": f"{arc}/redo", "branch": "redo"},
+               {"path": f"{arc}x/new", "branch": "new"}], None))
+        log982 = m / ".claude" / "pruned-worktrees" / "log.tsv"
+        log982.parent.mkdir(parents=True, exist_ok=True)
+        log982.write_text("".join("\t".join(["t", n, n, "1", out, f"/wt/{n}", f"{arc}/{n}", "-"]) + "\n" for n, out in (
+            ("old", "archiving"), ("old", "archived"), ("live", "archiving"), ("redo", "archived"),
+            ("redo", "failed rc=128"))))
+        try:
+            case("⭐ backlog #982 r1 CX-H3: by default the record is the archiver's own log — DONE moves only: never an "
+                 "'archiving' line alone (a deadline can leave no move), never one a later FAILED line undid",
+                 list_checkouts(m, lambda c, d, t: (0, lst982)),
+                 ([{"path": f"{arc}/live", "branch": "live"}, {"path": f"{arc}/redo", "branch": "redo"},
+                   {"path": f"{arc}x/new", "branch": "new"}], None))
+            # r3 CX-H1: the record for `{arc}/old` names HEAD 1; a DIFFERENT worktree later registered at that same
+            # path (HEAD 2) is not the one moved, so it is listed. The twin above (HEAD 1) is the adjacent negative.
+            case("⭐ backlog #982 r3 CX-H1: a checkout registered at a recorded archive path is skipped only at the HEAD "
+                 "the move recorded — a different worktree at that path (another HEAD) is listed",
+                 list_checkouts(m, lambda c, d, t: (0, lst982.replace(f"{arc}/old\0HEAD 1\0", f"{arc}/old\0HEAD 2\0")))[0][:1],
+                 [{"path": f"{arc}/old", "branch": "old"}])
+        finally:
+            log982.unlink()
+        real_sib = _sibling
+
+        def broken_sib(name):
+            if name == "gen-work-lines":
+                raise SyntaxError("planted")
+            return real_sib(name)
+        globals()["_sibling"] = broken_sib
+        try:
+            got982 = list_checkouts(m, lambda c, d, t: (0, lst982))
+        except Exception as exc:   # noqa: BLE001 - the escape IS this case's failure, named, not a crashed suite
+            got982 = ("RAISED", repr(exc))
+        finally:
+            globals()["_sibling"] = real_sib
+        case("⭐ backlog #982 r1 CL-L2: an archiver that cannot be imported is CANNOT RUN, never an exception",
+             (got982[0], (got982[1] or "")[:58]),
+             (None, "the archiver's record of archived checkouts could not be r"))
         w_ahead, w_nogit = tree("ahead-wt", t0 + 120 * 60), root / "nogit-wt"
         w_nogit.mkdir()
         (w_nogit / "a.py").write_text("x\n")

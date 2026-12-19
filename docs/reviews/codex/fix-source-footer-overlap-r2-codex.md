@@ -1,0 +1,5 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+- **MEDIUM — The footer can still land inside a fixed container, and the helper reports success.** [scripts/explainer-serve.py:3506](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-source-footer-overlap/scripts/explainer-serve.py:3506) appends the footer to the original HTML without closing open elements. For a served HTML file ending with `<body><div style="position:fixed;bottom:0">content`, the browser places the appended footer inside that fixed `div`, so it can overlay the Ask tray. Passing the resulting document to `footer_in_flow_and_last()` returns `""`: the helper checks the footer’s own style but not its ancestors. An unclosed `<textarea>` also captures the appended footer as text, leaving no rendered footer.
+
+The requested self-test passed: **571/571**. It emitted Python `fork()` deprecation warnings. I checked the index and served-page assembly paths, label escaping, and the reload script; the finding above is the issue identified.

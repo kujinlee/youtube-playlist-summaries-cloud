@@ -1,0 +1,9 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+- **HIGH** — [scripts/explainer-serve.py:2751](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-source-footer-overlap/scripts/explainer-serve.py:2751): The footer still covers the Ask tray. For example, open `docs/explainers/2026-10-26-brief-2026-10-26-topic-progress-and-plan.html` through the server at a narrow viewport and open its Ask tray. The tray is fixed to the bottom of the viewport, while the footer has a higher z-index; body padding cannot move either fixed element. A long label can cover its Send and Close buttons. Clicking a covered button instead removes the footer, so the intended button action requires another click.
+
+- **MEDIUM** — [scripts/explainer-serve.py:2751](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-source-footer-overlap/scripts/explainer-serve.py:2751): The padding does not track footer height. At a narrow viewport, a long source label or fetch-failure note can wrap beyond 4rem, leaving bottom-of-page controls covered even after scrolling to the end. The width cap does not cap the footer’s height.
+
+- **MEDIUM** — [scripts/explainer-serve.py:4903](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-source-footer-overlap/scripts/explainer-serve.py:4903): The new assertion checks for markup strings, not the claimed behavior. Replacing `4rem` with `0` still satisfies it, as does retaining `onclick="this.remove()"` in a context where the handler cannot execute. It therefore passes despite the overlap above and cannot establish that clicking the footer hides it.
+
+The requested self-test passed: **571/571**. The label is HTML-escaped, and inspection found no malformed emitted footer HTML or JavaScript. No server on port 7391 was started or stopped.
