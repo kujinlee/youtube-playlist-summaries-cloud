@@ -1705,7 +1705,7 @@
     "and True)"
    ]
   ],
-  "expect": "an answer with a recorded_in path that climbs out of the tree (`../x.md`) exits 2, CANNOT RUN"
+  "expect": "an answer with a recorded_in path with a `..` segment that resolves inside the tree exits 2, CANNOT RUN"
  },
  {
   "name": "backlog #1001: checkpoint_answer is not in the inventory's declared shape",

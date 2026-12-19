@@ -1676,6 +1676,9 @@ def _self_test_body():
             ("a date that is not a calendar date (2026-13-01)", answer(date="2026-13-01")),
             ("a date in another form (23 Nov 2026)", answer(date="23 Nov 2026")),
             ("a recorded_in path that climbs out of the tree (`../x.md`)", answer(recorded_in=["../x.md"])),
+            # CI sweep on PR #773: `../x.md` is ALSO refused by the resolve-under-root check, so the `..` clause had no
+            # case of its own; this path climbs with `..` yet resolves to the real record INSIDE the tree.
+            ("a recorded_in path with a `..` segment that resolves inside the tree", answer(recorded_in=[f"docs/../{rec_path}"])),
             ("an absolute recorded_in path", answer(recorded_in=["/etc/passwd"])),
             ("an empty recorded_in", answer(recorded_in=[])),
             ("no fired_over", {k: v for k, v in answer().items() if k != "fired_over"}),
