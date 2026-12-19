@@ -362,7 +362,7 @@
       ]
     ],
     "expect": [
-      "a prunable worktree is not evaluated further: ONE reason, though it is also detached (r2 F5)"
+      "a prunable worktree is not evaluated further: ONE reason, though it is also locked and the cwd (r2 F5)"
     ]
   },
   {

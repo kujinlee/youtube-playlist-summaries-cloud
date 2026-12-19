@@ -1195,8 +1195,13 @@ def _self_test_body() -> int:
     half = {"path": str(tmp), "head": "c" * 40, "branch": None, "locked": False, "prunable": True}
     case("a prunable worktree whose directory still exists is called half-moved, never 'directory is missing'",
          evaluate(None, half, {}, "/", [], now).reasons[0].startswith("its .git link is missing"), True)
-    case("a prunable worktree is not evaluated further: ONE reason, though it is also detached (r2 F5)",
-         len(evaluate(None, half, {}, "/", [], now).reasons), 1)
+    # Its world carries keep-reasons only a FURTHER evaluation adds (locked, the cwd inside); "detached" no longer
+    # is one (it is judged after `if r: return row`). The second element is the control: the same world, not prunable.
+    held = dict(half, locked=True)
+    case("a prunable worktree is not evaluated further: ONE reason, though it is also locked and the cwd (r2 F5)",
+         (len(evaluate(None, held, {}, str(tmp), [], now).reasons),
+          evaluate(None, dict(held, prunable=False), {}, str(tmp), [], now).reasons),
+         (1, ["locked", "it is the current working directory"]))
     gonewt = dict(half, path=str(tmp / "no-such-dir"))
     why = evaluate(None, gonewt, {}, "/", [], now, logged={str(tmp / "no-such-dir"): "/arch/no-such-dir"}).reasons[0]
     case("a missing directory advises `git worktree repair <the logged archive path>`, never prune (r2 F4)",
