@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/plan-996-1000-r3-claude.md": "100644 0422c84268357cf733dd94ad23385d2af8e18881"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6e746d3302cae0dcafa3d359999304f87980a83b",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9394 chars, names 6e746d3302ca",
+  "refused": false,
+  "review": "plan-996-1000-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-996-1000",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
