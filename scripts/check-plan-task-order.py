@@ -23,7 +23,7 @@ WHAT IT CANNOT SEE — stated, not assumed:
 
 Usage:
     python3 scripts/check-plan-task-order.py [PLAN.md ...]     # default: the slice A plan
-    python3 scripts/check-plan-task-order.py --self-test       # 24 cases
+    python3 scripts/check-plan-task-order.py --self-test       # 25 cases
 
 LETTERED TASKS (2026-12-19). A plan amended in place inserts `### Task 5b:` between Task 5 and Task 6.
 The heading pattern once read digits only, so a lettered heading matched nothing: its body folded
@@ -49,10 +49,15 @@ _IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Task 1 wrote "(all in `page_markup.py`)", a file, and the lowercase-prose rule keeps `page_markup` (it has `_`).
 # ⚠ The case below names a file that does NOT exist (`some_helper.py`): a quoted real stem in this file's STRINGS is
 # read by check-plan-code's import closure as a load, and pulled this script into docs/backlog.md's reader pin.
+# ⟳ 2026-12-19, review explain-wave2-plan-amend1 r2 (Codex MEDIUM): the skip is taken ONLY for a name that is a file
+# the repository already tracks (`known_files`, basenames from `git ls-files`). A file-shaped span is also a valid
+# dotted symbol (`service_api.json`): skipping every one hid "Task 1 consumes `service_api`, produced only by
+# Task 2", which origin/master reports. A name that is not yet a file is read exactly as before the skip existed.
+# Bound: a span whose name IS a tracked file but that the plan meant as a symbol is still skipped.
 _FILE_NAME = re.compile(r"[\w.-]+\.(?:py|pyi|ts|tsx|js|mjs|cjs|json|jsonl|md|sql|sh|ya?ml|toml|txt|html|css)")
 
 
-def identifiers_in(line: str) -> set[str]:
+def identifiers_in(line: str, known_files: frozenset[str] = frozenset()) -> set[str]:
     """Every symbol NAMED by a backtick span on this line.
 
     Takes the leading identifier of each span after stripping declaration keywords, so a full
@@ -66,7 +71,7 @@ def identifiers_in(line: str) -> set[str]:
         # A file path or a file:line citation names no symbol.
         if "/" in span or re.match(r"^[\w.-]+\.\w+:\d", span):
             continue
-        if _FILE_NAME.fullmatch(span):
+        if _FILE_NAME.fullmatch(span) and span in known_files:
             continue
         tokens = span.split()
         while tokens and tokens[0] in _LEADING_KEYWORDS:
@@ -106,8 +111,8 @@ def task_label(key) -> str:
     return f"{key[0]}{key[1]}" if isinstance(key, tuple) else str(key)
 
 
-def parse_plan(text: str) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[int, str], set[str]]]:
-    """-> (produces, consumes), each {task key: {symbol}}; the key is `task_key`'s."""
+def parse_plan(text: str, known_files: frozenset[str] = frozenset()) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[int, str], set[str]]]:
+    """-> (produces, consumes), each {task key: {symbol}}; the key is `task_key`'s. `known_files`: see `_FILE_NAME`."""
     blocks = _TASK_HEAD.split(text)[1:]
     tasks = [(task_key(blocks[i], blocks[i + 1]), blocks[i + 2]) for i in range(0, len(blocks), 3)]
 
@@ -138,9 +143,9 @@ def parse_plan(text: str) -> tuple[dict[tuple[int, str], set[str]], dict[tuple[i
                 # Un-indented prose after the bullets ends the interfaces list.
                 mode = None
             if mode == "consumes":
-                consumes.setdefault(num, set()).update(identifiers_in(line))
+                consumes.setdefault(num, set()).update(identifiers_in(line, known_files))
             elif mode == "produces":
-                produces.setdefault(num, set()).update(identifiers_in(line))
+                produces.setdefault(num, set()).update(identifiers_in(line, known_files))
 
     return produces, consumes
 
@@ -160,6 +165,20 @@ def repo_exports() -> set[str]:
     return {line.split()[-1] for line in out.splitlines() if line.split()}
 
 
+def repo_file_names() -> frozenset[str]:
+    """The basename of every file the repository tracks: a file-shaped span names no symbol only if it is one."""
+    try:
+        out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError) as exc:  # pragma: no cover
+        print(f"CANNOT RUN: git ls-files failed ({exc}). TREAT THIS AS NOT RUN.", file=sys.stderr)
+        raise SystemExit(2)
+    names = frozenset(line.rsplit("/", 1)[-1] for line in out.splitlines() if line)
+    if not names:
+        print("CANNOT RUN: git ls-files listed no file. TREAT THIS AS NOT RUN.", file=sys.stderr)
+        raise SystemExit(2)
+    return names
+
+
 def forward_refs(produces, consumes, preexisting: set[str]) -> list[str]:
     problems = []
     for num in sorted(consumes):
@@ -177,12 +196,13 @@ def forward_refs(produces, consumes, preexisting: set[str]) -> list[str]:
 
 def check(paths: list[Path]) -> int:
     preexisting = repo_exports()
+    known_files = repo_file_names()
     failed = False
     for path in paths:
         if not path.exists():
             print(f"CANNOT RUN: plan not found at {path}. TREAT THIS AS NOT RUN.", file=sys.stderr)
             return 2
-        produces, consumes = parse_plan(path.read_text())
+        produces, consumes = parse_plan(path.read_text(), known_files)
         if not produces and not consumes:
             print(f"CANNOT RUN: no Interfaces blocks parsed from {path.name} — the plan's shape "
                   f"changed or the parser is broken. TREAT THIS AS NOT RUN.", file=sys.stderr)
@@ -237,8 +257,16 @@ def _self_test_body() -> int:
     case("a citation whose file is CAPITALISED still names no symbol",
          identifiers_in("at `Parse.ts:42`") == set())
     case("a bare file name with an underscore names no symbol, and a call on that module still does",
-         identifiers_in("(all in `some_helper.py`)") == set()
-         and identifiers_in("`some_helper.subject(content)`") == {"some_helper"})
+         identifiers_in("(all in `some_helper.py`)", frozenset({"some_helper.py"})) == set()
+         and identifiers_in("`some_helper.subject(content)`", frozenset({"some_helper.py"})) == {"some_helper"})
+    # ⟳ 2026-12-19, review explain-wave2-plan-amend1 r2 (Codex MEDIUM): the skip once took EVERY file-shaped
+    # span, so a dotted symbol no file is named after hid a forward reference origin/master reports. Codex's plan:
+    dotted = ("### Task 1: A\n\n**Interfaces:**\n- Consumes:\n  - `service_api.json`\n- Produces: nothing.\n\n"
+              "### Task 2: B\n\n**Interfaces:**\n- Consumes: nothing.\n- Produces:\n  - `service_api`\n")
+    dp, dc = parse_plan(dotted, frozenset({"some_helper.py"}))
+    case("a file-shaped span no tracked file is named after is still a symbol: its forward reference is reported",
+         forward_refs(dp, dc, preexisting=set())
+         == ["FORWARD REFERENCE: Task 1 consumes `service_api`, produced only by Task 2"])
 
     # -- parse_plan ----------------------------------------------------------------------------
     plan = """

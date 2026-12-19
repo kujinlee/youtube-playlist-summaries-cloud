@@ -1589,7 +1589,9 @@ EXPECTED_MUTATIONS = {
     # is a task of its own; the digits-only heading folded it into the task above, unchecked. 10 -> 11 —
     # a bare file name (`page_markup.py`) names no symbol: parsing lettered tasks surfaced that false
     # forward reference in the subject-backlinks plan.
-    "scripts/check-plan-task-order.py": 11,
+    # ⟳ 11 -> 12 (review explain-wave2-plan-amend1 r2, Codex MEDIUM) — the skip is taken only for a name the
+    # repository tracks as a file; skipping every file-shaped span hid a dotted symbol's forward reference.
+    "scripts/check-plan-task-order.py": 12,
     # ⟳ 2026-09-08, the plan-mode retirement. A NEW file, 8 entries. It fences the tag grammar
     # this very script used to parse, and it exists because retiring plan mode removed the only
     # reader those tags ever had — so `no plan embeds code` went from enforced to merely true.

@@ -134,12 +134,25 @@
     "file": "scripts/check-plan-task-order.py",
     "edits": [
       [
-        "        if _FILE_NAME.fullmatch(span):\n            continue\n",
+        "        if _FILE_NAME.fullmatch(span) and span in known_files:\n            continue\n",
         "        if False:\n            continue\n"
       ]
     ],
     "expect": [
       "a bare file name with an underscore names no symbol, and a call on that module still does"
+    ]
+  },
+  {
+    "name": "the file-name skip takes EVERY file-shaped span again, not only a tracked file's name, so a dotted symbol (`service_api.json`) hides a forward reference origin/master reports",
+    "file": "scripts/check-plan-task-order.py",
+    "edits": [
+      [
+        "        if _FILE_NAME.fullmatch(span) and span in known_files:\n",
+        "        if _FILE_NAME.fullmatch(span):\n"
+      ]
+    ],
+    "expect": [
+      "a file-shaped span no tracked file is named after is still a symbol: its forward reference is reported"
     ]
   }
 ]
