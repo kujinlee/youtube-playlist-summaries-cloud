@@ -4,7 +4,7 @@
     python3 scripts/check-inventory.py              # the live inventory under this repository
     python3 scripts/check-inventory.py --render     # the same checks; on rc 0 or 3, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 350 cases
+    python3 scripts/check-inventory.py --self-test  # 361 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -25,11 +25,17 @@ phase-1 population and the rows in it at >= 3x, and `fired_over` records both. S
 the line keeps the answer, and a row crossing the line, or joining or leaving phase 1, re-fires (rc 3, naming what
 moved). Bound, stated: an hours change that crosses no line is never re-asked.
 
-What certifies the answer (fix-1001 r1, CODEX High / CLAUDE M1): each `recorded_in` file must hold ONE line that
-carries the step id (`H4`, as a word), the answer's date and its bar in double quotes (`"my next project"`) — so a
-record whose H4 line was removed, or whose bar changed, is rc 1 even when the date survives elsewhere in the file.
-The bar is matched QUOTED because the plan's real H4 line names both bars ("... pays the public bar"); only the
-chosen one is quoted. A `recorded_in` path is resolved and must stay under the resolved root (a symlink out is rc 2),
+What certifies the answer (fix-1001 r1, r2): each `recorded_in` file must hold ONE line in the record-line grammar,
+matched against the WHOLE line after stripping surrounding whitespace:
+
+    H4 answered <YYYY-MM-DD>: "<bar>"          (an optional leading `- ` list marker is allowed)
+
+whose step, date and bar EQUAL the answer's — e.g. `- H4 answered 2026-11-23: "my next project"`. Anything else on
+the line makes it not a record line, so a record whose line was removed, whose bar or date changed, or which names
+the bar only to reject it, is rc 1 even when the date and the bar survive elsewhere in the file. (r1 matched the
+three parts as substrings of one line; r2 replaced that with this grammar, because co-occurrence certified
+`the owner rejected "my next project"`, `2026-11-230` and `H4_foo`.) The rc 1 message prints the exact line to add.
+A `recorded_in` path is resolved and must stay under the resolved root (a symlink out is rc 2),
 and may not be one of this guard's own inputs (rc 2: `inventory.json` contains its own date, so it would certify
 itself). `fired_over` must describe a checkpoint that FIRED (`over_3x` within `phase1`, and more than half of it);
 else rc 2. ⚠ ACCEPTED BOUND, not closed: whoever edits `inventory.json` can rewrite `fired_over` to the checkpoint now
@@ -93,8 +99,8 @@ and at the inventory level (`inventory_errors`):
   [phase1-package]   no phase-1 package named (no component of phase "1" in the map)
   [package-shipping] a phase-1 package with no entry in shipping-sets.json
   [scan]             the inventory names a scan other than the latest one
-  [answer]           (backlog #1001) a `checkpoint_answer.recorded_in` file that does not exist, or has no ONE line
-                     carrying the step id, the answer's date and its bar in double quotes (fix-1001 r1)
+  [answer]           (backlog #1001) a `checkpoint_answer.recorded_in` file that does not exist, or has no line in
+                     the record-line grammar stating this answer (`- H4 answered <date>: "<bar>"`; fix-1001 r2)
 
 The guard checks that a ground RESOLVES, not that it bears on the verdict; that stays the reviewer's judgement.
 
@@ -204,14 +210,26 @@ def _answer_moved(answer, rows):
     return moved
 
 
+# The ONE record-line grammar (fix-1001 r2): the whole line, after stripping, is `H4 answered <date>: "<bar>"`, with
+# an optional leading `- ` list marker. Its three captures must EQUAL the answer's step, date and bar.
+_RECORD_LINE = re.compile(r'(?:- )?(H[0-9]+) answered ([0-9]{4}-[0-9]{2}-[0-9]{2}): "(.*)"')
+
+
+def _record_line(answer):
+    """The exact line a record must hold for this answer (printed by the [answer] error, so the reader can write it)."""
+    return f'- {answer.get("step")} answered {answer.get("date")}: "{answer.get("bar")}"'
+
+
 def _answer_line(answer, text):
-    """True when ONE line of a record states this answer: the step id as a word, the date, and the bar QUOTED
-    (fix-1001 r1). A date elsewhere in the file is not enough: the plan mentions 2026-11-23 in unrelated rows."""
+    """True when ONE line of a record IS this answer in the record-line grammar (`_RECORD_LINE`, matched against the
+    WHOLE stripped line) and its step, date and bar EQUAL the answer's (fix-1001 r2). Co-occurrence is not enough:
+    a line that names the bar in order to reject it, a longer date (`2026-11-230`), or `H4_foo` certified nothing
+    under r1's substring tests (CODEX r2 High, Medium, Low)."""
     step, date, bar = answer.get("step"), answer.get("date"), answer.get("bar")
     if not all(isinstance(v, str) and v for v in (step, date, bar)):
         return False
-    word = re.compile(rf"(?<![A-Za-z0-9]){re.escape(step)}(?![A-Za-z0-9])")
-    return any(word.search(line) and date in line and f'"{bar}"' in line for line in text.splitlines())
+    return any(m is not None and m.groups() == (step, date, bar)
+               for m in (_RECORD_LINE.fullmatch(line.strip()) for line in text.splitlines()))
 
 
 def _num(v):
@@ -482,9 +500,8 @@ def inventory_errors(inventory, ctx, latest_scan=None):
             if text is None:
                 errs.append(f"inventory: [answer] the H4 answer is recorded in {_show(path)}, which does not exist")
             elif not _answer_line(answer, text):
-                errs.append(f"inventory: [answer] {_show(path)} has no line stating the answer: one line carrying "
-                            f"{_show(answer.get('step'))}, the date {_show(answer.get('date'))} and the bar "
-                            f"\"{answer.get('bar')}\" in double quotes")
+                errs.append(f"inventory: [answer] {_show(path)} has no line stating the answer; add this exact "
+                            f"line (the whole line; the leading `- ` is optional): {_record_line(answer)}")
     if latest_scan is not None and inventory.get("scan") != latest_scan:
         errs.append(f"inventory: [scan] the inventory names scan {_show(inventory.get('scan'))}; the latest is "
                     f"{_show(latest_scan)}")
@@ -1495,8 +1512,11 @@ def _self_test_body():
         a.update(over_fields)
         return a
 
-    good_record = '| **H4** | ANSWERED 2026-11-23: the bar is "my next project" |\n'
-    public_record = '| **H4** | ANSWERED 2026-11-23: the bar is "the public bar" |\n'
+    good_record = '- H4 answered 2026-11-23: "my next project"\n'
+    public_record = '- H4 answered 2026-11-23: "the public bar"\n'
+    # the plan's real H4 table row: it names both bars and the date, and is NOT a record line (fix-1001 r2)
+    plan_row = ('| **H4** | ANSWERED 2026-11-23: the bar is "my next project"; a near component pays the public bar '
+                '|\n')
 
     def answered(name, rows, ans, record=good_record, *extra, setup=None):
         root = tree(name, rows, answer=ans)
@@ -1544,24 +1564,41 @@ def _self_test_body():
              answered("ans-norec", fired, answer(), None)), (1, True, False))
     case("an answer whose record file does not mention its date exits 1 with an [answer] error",
          lambda: (lambda r: (r[0], "inventory: [answer]" in r[1]))(
-             answered("ans-nodate", fired, answer(), '| **H4** | ANSWERED 2026-11-24: the bar is "my next project" |\n')), (1, True))
-    # fix-1001 r1 (CODEX High, CLAUDE M1 a): the record must state THIS answer on one line — step, date, quoted bar.
+             answered("ans-nodate", fired, answer(), 'a note: "my next project"\n')), (1, True))
+    # fix-1001 r1 (CODEX High, CLAUDE M1 a) and r2 (CODEX High, Medium, Low): the record must hold ONE line in the
+    # record-line grammar, `[- ]H4 answered <date>: "<bar>"`, the WHOLE stripped line, its parts EQUAL to the answer's.
     for label, rec, ans in (
-            ("whose date survives but whose bar line now says the other bar", public_record, answer()),
+            ("whose line names the other bar (wrong bar)", public_record, answer()),
+            ("whose line names another date (wrong date)", '- H4 answered 2026-11-24: "my next project"\n', answer()),
+            ("whose line names another step (H5)", '- H5 answered 2026-11-23: "my next project"\n', answer()),
             ("whose H4 line was removed, the date and the bar surviving on another line",
              'a note of 2026-11-23: "my next project"\n', answer()),
-            ("that states the answer across two lines", '| **H4** | ANSWERED 2026-11-23\nthe bar is "my next project"\n',
+            ("that states the answer across two lines", '- H4 answered 2026-11-23:\n"my next project"\n', answer()),
+            ("whose only line is a different step's (H44)", '- H44 answered 2026-11-23: "my next project"\n', answer()),
+            ("whose only line is the plan's H4 TABLE ROW (not the grammar)", plan_row, answer()),
+            ("whose grammar line carries trailing words", '- H4 answered 2026-11-23: "my next project" (rejected)\n',
              answer()),
-            ("whose only line is a different step's (H44)", '| **H44** | 2026-11-23: "my next project" |\n', answer()),
-            ("whose H4 line names the public bar only UNQUOTED (the real plan line's shape), for `the public bar`",
-             '| **H4** | ANSWERED 2026-11-23: the bar is "my next project"; a near component pays the public bar |\n',
-             answer(bar="the public bar"))):
+            ("CODEX r2 High: a line that names the bar to REJECT it",
+             'H4 2026-11-23: the owner rejected "my next project" and chose "the public bar".\n', answer()),
+            ("CODEX r2 Medium: a longer date token (2026-11-230)", 'H4 2026-11-230: "my next project"\n', answer()),
+            ("CODEX r2 Medium, in the grammar: a longer date token (2026-11-230)",
+             '- H4 answered 2026-11-230: "my next project"\n', answer()),
+            ("CODEX r2 Low: the step inside an identifier (H4_foo)", 'H4_foo 2026-11-23: "my next project"\n',
+             answer()),
+            ("CODEX r2 Low, in the grammar: the step inside an identifier (H4_foo)",
+             '- H4_foo answered 2026-11-23: "my next project"\n', answer())):
         case(f"an answer with a record {label} exits 1 with an [answer] error, the checkpoint NOT computed",
              lambda rec=rec, ans=ans: (lambda r: (r[0], "inventory: [answer]" in r[1], "CHECKPOINT" in r[1]))(
                  answered("ans-line", fired, ans, rec)), (1, True, False))
-    case("...and the plan's real H4 line shape (both bars named, one quoted) holds `my next project`: rc 0",
-         lambda: answered("ans-realline", fired, answer(), '| **H4** | ANSWERED 2026-11-23: the bar is "my next '
-                          'project"; a near component pays the public bar |\n')[0], 0)
+    case("...and the [answer] error prints the exact line to add",
+         lambda: 'add this exact line' in answered("ans-msg", fired, answer(), plan_row)[1]
+         and '- H4 answered 2026-11-23: "my next project"' in answered("ans-msg", fired, answer(), plan_row)[1], True)
+    for label, rec in (
+            ("the grammar line WITHOUT the list marker", 'H4 answered 2026-11-23: "my next project"\n'),
+            ("the grammar line indented, with trailing spaces", '   - H4 answered 2026-11-23: "my next project"  \n'),
+            ("the plan's shape: its H4 table row, then the grammar line", plan_row + "\n" + good_record)):
+        case(f"a record holding {label} certifies the answer: rc 0",
+             lambda rec=rec: answered("ans-ok", fired, answer(), rec)[0], 0)
     # fix-1001 r1 (CLAUDE L2): the answer is held to the PHASE-1 population; a `later` row is outside both sets.
     case("an answered firing beside a phase-`later` row at 9x holds: rc 0 (the later row is in neither set)",
          lambda: answered("ans-later", costed((9.0, 9.0, 9.0))[:2] + [{**costed((9.0, 9.0, 9.0))[2], "phase": "later"}],

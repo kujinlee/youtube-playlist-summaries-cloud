@@ -1730,70 +1730,92 @@
   "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
  },
  {
-  "name": "fix-1001 r1: the record need not quote the answer's bar",
+  "name": "fix-1001 r2: the record line is certified by substring co-occurrence (the r1 matcher)",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "and date in line and f'\"{bar}\"' in line for line",
-    "and date in line for line"
+    "    return any(m is not None and m.groups() == (step, date, bar)\n               for m in (_RECORD_LINE.fullmatch(line.strip()) for line in text.splitlines()))",
+    "    word = re.compile(rf\"(?<![A-Za-z0-9]){re.escape(step)}(?![A-Za-z0-9])\")\n    return any(word.search(line) and date in line and f'\"{bar}\"' in line for line in text.splitlines())"
    ]
   ],
-  "expect": "an answer with a record whose date survives but whose bar line now says the other bar exits 1 with an [answer] error, the checkpoint NOT computed"
+  "expect": "an answer with a record CODEX r2 High: a line that names the bar to REJECT it exits 1 with an [answer] error, the checkpoint NOT computed"
  },
  {
-  "name": "fix-1001 r1: the record line need not carry the step id",
+  "name": "fix-1001 r2: the grammar is searched for, not matched against the whole line",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "return any(word.search(line) and date in line",
-    "return any(date in line"
+    "_RECORD_LINE.fullmatch(",
+    "_RECORD_LINE.search("
    ]
   ],
-  "expect": "an answer with a record whose H4 line was removed, the date and the bar surviving on another line exits 1 with an [answer] error, the checkpoint NOT computed"
+  "expect": "an answer with a record whose grammar line carries trailing words exits 1 with an [answer] error, the checkpoint NOT computed"
  },
  {
-  "name": "fix-1001 r1: the record line need not carry the date",
+  "name": "fix-1001 r2: the record line's date is not compared",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "word.search(line) and date in line and f'",
-    "word.search(line) and f'"
+    "== (step, date, bar)",
+    "== (step, m.group(2), bar)"
    ]
   ],
-  "expect": "an answer whose record file does not mention its date exits 1 with an [answer] error"
+  "expect": "an answer with a record whose line names another date (wrong date) exits 1 with an [answer] error, the checkpoint NOT computed"
  },
  {
-  "name": "fix-1001 r1: the bar is matched unquoted",
+  "name": "fix-1001 r2: the record line's bar is not compared",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "and f'\"{bar}\"' in line for line",
-    "and bar in line for line"
+    "(step, date, bar)\n",
+    "(step, date, m.group(3))\n"
    ]
   ],
-  "expect": "an answer with a record whose H4 line names the public bar only UNQUOTED (the real plan line's shape), for `the public bar` exits 1 with an [answer] error, the checkpoint NOT computed"
+  "expect": "an answer with a record whose line names the other bar (wrong bar) exits 1 with an [answer] error, the checkpoint NOT computed"
  },
  {
-  "name": "fix-1001 r1: the step id is not matched as a word",
+  "name": "fix-1001 r2: the record line's step is not compared",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "{re.escape(step)}(?![A-Za-z0-9])\")",
-    "{re.escape(step)}\")"
+    "m is not None and m.groups()",
+    "m is not None and (step,) + m.groups()[1:]"
    ]
   ],
-  "expect": "an answer with a record whose only line is a different step's (H44) exits 1 with an [answer] error, the checkpoint NOT computed"
+  "expect": "an answer with a record whose line names another step (H5) exits 1 with an [answer] error, the checkpoint NOT computed"
  },
  {
-  "name": "fix-1001 r1: the record may state the answer across lines",
+  "name": "fix-1001 r2: the grammar refuses the leading list marker",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "for line in text.splitlines())",
-    "for line in [text])"
+    "_RECORD_LINE = re.compile(r'(?:- )?(H",
+    "_RECORD_LINE = re.compile(r'(H"
    ]
   ],
-  "expect": "an answer with a record that states the answer across two lines exits 1 with an [answer] error, the checkpoint NOT computed"
+  "expect": "a fired checkpoint with an H4 answer over the SAME population exits 0 and prints `answered <date>: <bar>`"
+ },
+ {
+  "name": "fix-1001 r2: the record line is not stripped",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "_RECORD_LINE.fullmatch(line.strip())",
+    "_RECORD_LINE.fullmatch(line)"
+   ]
+  ],
+  "expect": "a record holding the grammar line indented, with trailing spaces certifies the answer: rc 0"
+ },
+ {
+  "name": "fix-1001 r2: the record is read as one line, not line by line",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "for line in text.splitlines()))",
+    "for line in [text]))"
+   ]
+  ],
+  "expect": "a record holding the plan's shape: its H4 table row, then the grammar line certifies the answer: rc 0"
  },
  {
   "name": "fix-1001 r1: the answer is held to every row, not the phase-1 population",
