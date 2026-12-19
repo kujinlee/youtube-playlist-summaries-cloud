@@ -1297,5 +1297,16 @@
       ]
     ],
     "expect": "the generator's text does not name the old status module"
+  },
+  {
+    "name": "explain wave 2 T5c: the generator loads the checker again",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        before, after = _explained_elements(page), _explained_elements(linked)\n",
+        "        _spec = importlib.util.spec_from_file_location(\"cpl_t5c\", REPO / \"scripts/check-page-links.py\")\n        before, after = _explained_elements(page), _explained_elements(linked)\n"
+      ]
+    ],
+    "expect": "the generator's text does not name the page-link checker"
   }
 ]
