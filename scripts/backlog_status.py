@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 91 cases
+    python3 scripts/backlog_status.py --self-test  # 99 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -18,7 +18,6 @@ import argparse
 import ast
 import contextlib
 import copy
-import hashlib
 import importlib.util
 import io
 import json
@@ -35,12 +34,42 @@ from typing import NamedTuple
 sys.modules.setdefault("backlog_status", sys.modules[__name__])
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
-ROOT = SCRIPTS.parent
 
-# ── THE VOCABULARY — stated here and nowhere else (Decision 1; case 1.2 refuses a second statement) ──────────
-STATUSES: tuple[str, ...] = ("open", "parked", "needs-you", "done")
-NEEDS_YOU = "needs-you"
-CLOSED: frozenset[str] = frozenset({"done"})
+# ── THE VOCABULARY lives in `backlog_vocab.py` (explain wave 2, Task 5b) ──────────────────────────────────────────
+# That file states the four values and owns the pending set; this one states neither. The five names that are ever
+# rebound (`PENDING`, `STATUSES`, `CLOSED`, `ROOT`, `RECORD_PATH`) are NOT bound here: this module reads each as
+# `_V.<NAME>` at call time, `backlog_status.<NAME>` is forwarded to the owner by `__getattr__` (end of this file), and
+# an assignment through this module is refused (`_Forwarding`). The names nothing rebinds are taken by import.
+import backlog_vocab as _V  # noqa: E402
+from backlog_vocab import EVERY_ROW, NEEDS_YOU, _no_repeat, bound_pending, is_pending, load_record, norm_ask_path, \
+    row_pin  # noqa: E402,F401  (re-exported: `backlog_status.<name>` keeps answering)
+
+# The names of `backlog_vocab` this module answers for, and the five of them that are rebound.
+VOCAB_NAMES = ("STATUSES", "NEEDS_YOU", "CLOSED", "EVERY_ROW", "row_pin", "ROOT", "RECORD_PATH", "norm_ask_path",
+               "load_record", "PENDING", "is_pending", "bound_pending")
+REBOUND = ("PENDING", "STATUSES", "CLOSED", "ROOT", "RECORD_PATH")
+
+
+def __getattr__(name: str):
+    """`backlog_status.<NAME>` for the five rebound names: the owner's value, read at call time (contract (b))."""
+    if name in REBOUND:
+        return getattr(_V, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+class _Forwarding(type(sys)):
+    """This module's class (contract (c)): an assignment through it to a name `backlog_vocab` owns is REFUSED, since
+    a module attribute set here would shadow the owner from then on. Rebind the owner, `backlog_vocab.<NAME>`."""
+
+    def __setattr__(self, name: str, value) -> None:
+        if name in VOCAB_NAMES:
+            raise AttributeError(f"`{name}` belongs to backlog_vocab: assign backlog_vocab.{name}, never "
+                                 f"backlog_status.{name}")
+        super().__setattr__(name, value)
+
+
+# On the object the `sys.modules` alias above serves, so it holds when this file runs as `__main__` too.
+sys.modules[__name__].__class__ = _Forwarding
 
 # ── ONE-TIME: the migration's word map (Decision 2). Keys upper case; `needs-you` is nobody's mapped value —
 # every needs-you row is the owner's (spec §4). Deleted with the pending set (Task 7).
@@ -117,7 +146,7 @@ def classify(cell: str) -> str | None:
     """PURE. The value the one-time rule gives a Status cell: its first token when that is EXACTLY one of
     `STATUSES`, else the word map's value for its first word, else None (unmapped — the owner's)."""
     tokens = cell.split()
-    if tokens and tokens[0] in STATUSES:
+    if tokens and tokens[0] in _V.STATUSES:
         return tokens[0]
     return WORD_MAP.get(first_word(cell).upper())
 
@@ -131,7 +160,7 @@ def reasons(row: Row, needs_owner) -> list[str]:
     out: list[str] = []
     if value is None:
         out.append("unmapped")
-    if value in STATUSES and value not in CLOSED and ("✅" in status or row["sev"] == "done"):
+    if value in _V.STATUSES and value not in _V.CLOSED and ("✅" in status or row["sev"] == "done"):
         out.append("contradicted-by-tick")
     if value == "done" and not row["closed"]:
         out.append("done-word-reads-open")
@@ -144,7 +173,7 @@ def reasons(row: Row, needs_owner) -> list[str]:
 
 # ── case 1.2's walker: where a script would state the four values a second time ────────────────────────────
 def _whole_words(s: str) -> bool:
-    return all(re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", s) for w in STATUSES)
+    return all(re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", s) for w in _V.STATUSES)
 
 
 def value_statements(source: str, suite_names) -> list[str]:
@@ -154,7 +183,7 @@ def value_statements(source: str, suite_names) -> list[str]:
     `suite_names` (and every def nested in them) are skipped: a self-test holds an independent literal of the four
     on purpose, and a suite lives in `_self_test`, its `_self_test_body` and any `_self_test_cases*` it splits."""
     tree = ast.parse(source)
-    want = set(STATUSES)
+    want = set(_V.STATUSES)
     docs = set()
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -204,6 +233,10 @@ def value_statement_files(directory: pathlib.Path, suite_names, skip: str) -> li
 # on the self-test that states the values, never green.
 SUITE_NAMES = ("_self_test", "self_test")
 
+# Case 1.2's skip (explain wave 2, Task 5b): the ONE file that states the four values. This module is walked like any
+# other script.
+VOCAB_FILE = "backlog_vocab.py"
+
 
 def _suite_names() -> tuple[str, ...]:
     """The self-test function names the walker skips (`SUITE_NAMES`)."""
@@ -247,7 +280,7 @@ def owner_list(rows: list[Row], needs_owner) -> list[dict]:
 
 def counts(rows: list[Row], needs_owner) -> dict:
     """PURE. `rows` read; `clean` per value for the rows the rule settles; `owner` per FIRST reason for the rest."""
-    clean = {v: 0 for v in STATUSES}
+    clean = {v: 0 for v in _V.STATUSES}
     owner = {r: 0 for r in REASONS}
     for row in rows:
         rs = reasons(row, needs_owner)
@@ -275,13 +308,8 @@ def row_lines(text: str) -> dict[int, str]:
     return out
 
 
-def row_pin(line: str) -> str:
-    """PURE. The first 12 hex digits of the SHA-256 of the row's line, trailing whitespace stripped."""
-    return hashlib.sha256(line.rstrip().encode("utf-8")).hexdigest()[:12]
-
-
 def _counts_line(c: dict, commit: str) -> str:
-    clean = ", ".join(f"{v} {c['clean'][v]}" for v in STATUSES)
+    clean = ", ".join(f"{v} {c['clean'][v]}" for v in _V.STATUSES)
     owner = ", ".join(f"{r} {c['owner'][r]}" for r in REASONS)
     return (f"Measured at {commit}: {c['rows']} rows read. Settled by the rule: {clean}. "
             f"Left to you, by first reason: {owner}.")
@@ -330,7 +358,7 @@ def ask_text(entries: list[dict], counts: dict, commit: str) -> str:
             "Answers are APPENDED over as many visits as you like; nothing above them is ever edited. At the first "
             f"visit add a line that is exactly `{PROGRESS}` at the end of this file (it leaves this ask open), "
             "then one line per answer under it, each naming one listed row (or the word map):",
-            "", f"    - backlog #N: <{'|'.join(STATUSES)}>",
+            "", f"    - backlog #N: <{'|'.join(_V.STATUSES)}>",
             "    - backlog #N: item <🔴|🟠|🟡|🟢|none>    (a row marked item required also needs this)",
             "    - backlog #N: <value>; item <🔴|🟠|🟡|🟢|none>    (both halves on one line)",
             "    - backlog #N: other <your own words>    (none of the four: recorded, never applied)",
@@ -362,9 +390,8 @@ def write_ask(path, text: str) -> None:
 
 
 # ── TASK 3: THE PENDING SET, THE MIGRATION, AN ANSWER APPLIED TO ITS OWN ROW, AND THE GATE (slice S2) ──────────
-# Decisions 3, 6, 8, 9, 10 and 11 of the plan. `PENDING` is read at CALL time by `is_pending`; with no record on
-# disk it is `EVERY_ROW`, so `gen-backlog-page.parse` reads every row by today's rule (the branch is inert).
-RECORD_PATH = pathlib.Path(__file__).resolve().parent / "backlog-status-migration.json"
+# Decisions 3, 6, 8, 9, 10 and 11 of the plan. The pending set (`PENDING`, `is_pending`, `bound_pending`) and the
+# record's path and loader live in `backlog_vocab.py` (explain wave 2, Task 5b).
 RECORD_REL = "scripts/backlog-status-migration.json"
 LANDING_REF = "origin/master"
 NO_RECORD = "no migration record — the migration has not run"
@@ -383,81 +410,6 @@ _WORD_MAP_ANSWER = re.compile(r"^- word map: (?P<v>\S.*?)\s*$")
 # The heading answers collect under over several visits. It is NOT the ask store's closing line, so an ask holding
 # it stays OPEN (S2a r1 fold, R1-CX-H1 / R1-CL-M2); the closing line is `check-ask-store.answer_line`, called.
 PROGRESS = "## Answers so far"
-
-
-class _EveryRow:
-    """The pending set that holds every row: today's rule for all of them (no record, or the classifier)."""
-
-    def __repr__(self) -> str:
-        return "EVERY_ROW"
-
-
-EVERY_ROW = _EveryRow()
-
-
-def _no_repeat(pairs) -> dict:
-    out: dict = {}
-    for k, v in pairs:
-        if k in out:
-            raise ValueError(f"the record repeats the key {k!r}")
-        out[k] = v
-    return out
-
-
-def norm_ask_path(p) -> str:
-    """PURE. An ask path, repo-relative POSIX: an absolute path inside the repository made relative, every `\\`
-    made `/`, a leading `./` removed. A path outside the repository raises."""
-    s = str(p).replace("\\", "/")
-    root = ROOT.as_posix()
-    if s.startswith("/"):
-        s = posixpath.normpath(s)
-        if not s.startswith(root + "/"):
-            raise ValueError(f"`{p}` is outside the repository {root}")
-        s = s[len(root) + 1:]
-    s = posixpath.normpath(s)
-    if s == "." or s == ".." or s.startswith("../"):
-        raise ValueError(f"`{p}` is outside the repository {root}")
-    return s
-
-
-def load_record(path) -> dict:
-    """The record (Decision 9), refusing a repeated key at any depth and an ask path that is not canonical — a key
-    of `asks` or a value of `decided` unequal to its own `norm_ask_path` raises, naming it. No second map is built,
-    so the order of `asks` is the order on disk."""
-    rec = json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=_no_repeat)
-    for p in list(rec.get("asks", {})) + list(rec.get("decided", {}).values()):
-        if norm_ask_path(p) != p:
-            raise ValueError(f"the record holds the ask path `{p}`, which is not canonical "
-                             f"(`{norm_ask_path(p)}`)")
-    return rec
-
-
-def _initial_pending():
-    if RECORD_PATH.exists():
-        return {int(k): v for k, v in load_record(RECORD_PATH)["pending"].items()}
-    return EVERY_ROW
-
-
-PENDING = _initial_pending()
-
-
-def is_pending(num: int, line: str) -> bool:
-    """Is row `num` (whose line is `line`) read by today's rule? Reads the module's `PENDING` at call time: every
-    row under `EVERY_ROW`, else a listed number whose line still has its pinned bytes."""
-    return PENDING is EVERY_ROW or PENDING.get(num) == row_pin(line)
-
-
-@contextlib.contextmanager
-def bound_pending(pins):
-    """Rebind `PENDING` to `pins` (`{num: pin}`, keys int or decimal strings, or `EVERY_ROW`) for the body, and
-    restore it on exit, even when the body raises."""
-    global PENDING
-    saved = PENDING
-    PENDING = pins if pins is EVERY_ROW else {int(k): v for k, v in pins.items()}
-    try:
-        yield
-    finally:
-        PENDING = saved
 
 
 class Unread(ValueError):
@@ -586,8 +538,8 @@ def read_answers(ask_text: str) -> Answers:
             continue
         num, value, item = int(m.group(1)), m.group("value"), m.group("item") or m.group("only")
         named = [f for f, v in (("status", value), ("item", item)) if v is not None]
-        if value is not None and value not in STATUSES:
-            problems.append(f"line {i + 1}: `{value}` is not one of {', '.join(STATUSES)}; {fix}: {line!r}")
+        if value is not None and value not in _V.STATUSES:
+            problems.append(f"line {i + 1}: `{value}` is not one of {', '.join(_V.STATUSES)}; {fix}: {line!r}")
             unread(num, named, f"line {i + 1}: `{value}` is not a status word: {line!r}")
             continue
         if item is not None and item not in ITEM_ANSWERS:
@@ -652,7 +604,7 @@ def migrate_line(line: str, decision, answered: bool) -> str:
     lead = len(status) - len(body)
     first = (body.split() or [""])[0]
     if answered or first != value:
-        if not answered and first in STATUSES:
+        if not answered and first in _V.STATUSES:
             raise ValueError(f"backlog #{num}: its Status cell already begins `{first}`, not `{value}`")
         status = status[:lead] + f"{value} " + body
     cell = line[i0:i1]
@@ -685,7 +637,7 @@ def landed_state(show, base_ref) -> bool:
 def _git_show(ref: str, rel: str, root=None) -> str | None:
     """`rel`'s text at `ref` in `root`'s repository; None when the ref holds no such file; RAISES when the ref is
     not a commit (never "no file" for a ref that cannot be read)."""
-    root = str(root or ROOT)
+    root = str(root or _V.ROOT)
     r = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
@@ -709,7 +661,7 @@ def _status_token(status: str) -> str:
 
 def _token_counts(text: str, pending) -> dict:
     """Per value, the rows outside `pending` whose Status cell's first token is that value; plus `pending`."""
-    out = {v: 0 for v in STATUSES}
+    out = {v: 0 for v in _V.STATUSES}
     for row in classify_rows(text):
         tok = _status_token(row["status"])
         if str(row["num"]) not in pending and tok in out:
@@ -736,7 +688,7 @@ def migrate(text: str, record, landed: bool):
     at = _row_index(lines)
     for row in classify_rows(text):
         key = str(row["num"])
-        if record is not None and (key in pending or _status_token(row["status"]) in STATUSES):
+        if record is not None and (key in pending or _status_token(row["status"]) in _V.STATUSES):
             continue
         line = lines[at[row["num"]]]
         if reasons(row, needs_owner):
@@ -1087,7 +1039,7 @@ def verify(base_text: str, head_text: str, record: dict) -> list[str]:
             out.append(f"backlog #{n} gained a word but its line is not the base line with that word written in")
         if (word == "done") != closed[n]:
             out.append(f"backlog #{n} reads `{word}` but the base reads it {'closed' if closed[n] else 'open'}")
-    have = {v: 0 for v in STATUSES}
+    have = {v: 0 for v in _V.STATUSES}
     for n, w in state.items():
         if w in have:
             have[w] += 1
@@ -1099,7 +1051,7 @@ def verify(base_text: str, head_text: str, record: dict) -> list[str]:
 
 
 def _read_ask_file(path: str) -> str | None:
-    f = ROOT / path
+    f = _V.ROOT / path
     return f.read_text(encoding="utf-8") if f.is_file() else None
 
 
@@ -1210,17 +1162,17 @@ def scan_sources(root: pathlib.Path) -> dict[str, bytes]:
 
 
 def _backlog() -> pathlib.Path:
-    b = ROOT / "docs/backlog.md"
+    b = _V.ROOT / "docs/backlog.md"
     print(f"backlog: {b.resolve()}")
     return b
 
 
 def _head_record():
-    return load_record(RECORD_PATH) if RECORD_PATH.exists() else None
+    return load_record(_V.RECORD_PATH) if _V.RECORD_PATH.exists() else None
 
 
 def _save_record(rec: dict) -> None:
-    RECORD_PATH.write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _V.RECORD_PATH.write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def check_main(base: str | None) -> int:
@@ -1239,7 +1191,7 @@ def check_main(base: str | None) -> int:
     if FIRST_RECORD in errs:
         print(FIRST_RECORD)
         errs.remove(FIRST_RECORD)
-    errs += fixture_collisions(text, record, scan_sources(ROOT))
+    errs += fixture_collisions(text, record, scan_sources(_V.ROOT))
     for e in errs:
         print(f"  ✗ {e}")
     print(f"{len(errs)} problem(s)")
@@ -1268,7 +1220,7 @@ def _reread_counts(text: str, pending) -> dict:
     GB = _load("gen-backlog-page")
     with bound_pending(pending):
         rows = GB.parse(text.split("\n"))
-    got = {v: sum(1 for r in rows if r["state"] == v) for v in STATUSES}
+    got = {v: sum(1 for r in rows if r["state"] == v) for v in _V.STATUSES}
     got["pending"] = sum(1 for r in rows if r["state"] is None)
     return got
 
@@ -1286,18 +1238,18 @@ def migrate_main(write: bool, base: str | None) -> int:
     if not write:
         print(json.dumps(rec["counts"], ensure_ascii=False))
         return 0
-    rec["build_commit"] = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True,
+    rec["build_commit"] = subprocess.run(["git", "-C", str(_V.ROOT), "rev-parse", "HEAD"], capture_output=True,
                                          text=True, check=True).stdout.strip()
-    old_record = RECORD_PATH.read_bytes() if RECORD_PATH.exists() else None
+    old_record = _V.RECORD_PATH.read_bytes() if _V.RECORD_PATH.exists() else None
     b.write_text(new, encoding="utf-8")
     _save_record(rec)
     got = _reread_counts(b.read_text(encoding="utf-8"), rec["pending"])
     if got != rec["counts"]:
         b.write_text(text, encoding="utf-8")
         if old_record is None:
-            RECORD_PATH.unlink()
+            _V.RECORD_PATH.unlink()
         else:
-            RECORD_PATH.write_bytes(old_record)
+            _V.RECORD_PATH.write_bytes(old_record)
         print(f"REFUSED — re-read counts {got} differ from the computed {rec['counts']}: both files restored")
         return 1
     print(json.dumps(rec["counts"], ensure_ascii=False))
@@ -1318,9 +1270,9 @@ def ask_main(path: str) -> int:
         print("REFUSED — a new ask would ask a row twice; nothing was written:\n  " + "\n  ".join(twice))
         return 2
     rec = register_ask(record, path, pins)
-    sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+    sha = subprocess.run(["git", "-C", str(_V.ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
                          check=True).stdout.strip()
-    write_ask(ROOT / norm_ask_path(path), ask_text(entries, counts(classify_rows(text), GT.legacy_needs_owner), sha[:9]))
+    write_ask(_V.ROOT / norm_ask_path(path), ask_text(entries, counts(classify_rows(text), GT.legacy_needs_owner), sha[:9]))
     _save_record(rec)
     print(f"{len(entries)} row(s) asked in {norm_ask_path(path)}")
     return 0
@@ -1341,11 +1293,11 @@ def followup_main(path: str, today: str | None = None) -> int:
     text = _backlog().read_text(encoding="utf-8")
     rows = {r["num"]: r for r in classify_rows(text)}
     needs = needs_item_fn(rows, _load("goal-tree").legacy_needs_owner)
-    left = closed_early(*row_states(text, record, p, (ROOT / p).read_text(encoding="utf-8"), needs))
+    left = closed_early(*row_states(text, record, p, (_V.ROOT / p).read_text(encoding="utf-8"), needs))
     if not left:
         print(f"REFUSED — `{p}` is open, or closed with no row left not decided: there is nothing to follow up")
         return 2
-    taken = {f.name for f in (ROOT / "docs/asks").iterdir()} | {posixpath.basename(k) for k in record["asks"]}
+    taken = {f.name for f in (_V.ROOT / "docs/asks").iterdir()} | {posixpath.basename(k) for k in record["asks"]}
     return ask_main(followup_path(taken, p, today or datetime.date.today().isoformat()))
 
 
@@ -1358,7 +1310,7 @@ def apply_main(path: str) -> int:
         print(NO_RECORD)
         return 2
     new, rec, report = apply(b.read_text(encoding="utf-8"), record, path,
-                             (ROOT / norm_ask_path(path)).read_text(encoding="utf-8"))
+                             (_V.ROOT / norm_ask_path(path)).read_text(encoding="utf-8"))
     b.write_text(new, encoding="utf-8")
     _save_record(rec)
     print("\n".join(report))
@@ -1377,7 +1329,8 @@ def probe_identity() -> int:
     me = sys.modules[__name__]
     GB = _load("gen-backlog-page")
     print("same module: " + ("yes" if sys.modules.get("backlog_status") is me else "no"))
-    print("same module: " + ("yes" if GB._BS is me else "no"))
+    # Explain wave 2, Task 5b: the generator reads the vocabulary's owner, the object this module reads as `_V`.
+    print("same module: " + ("yes" if GB._BS is sys.modules.get("backlog_vocab") is _V else "no"))
     return 0
 
 
@@ -1437,7 +1390,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--owner-list", action="store_true",
                     help="print the counts over HEAD's docs/backlog.md, labelled with that commit; writes nothing")
-    ap.add_argument("--root", type=pathlib.Path, default=ROOT,
+    ap.add_argument("--root", type=pathlib.Path, default=_V.ROOT,
                     help="the checkout whose HEAD's docs/backlog.md is read (default: this one)")
     ap.add_argument("--check", action="store_true",
                     help="the pending-set gate (Decision 10) and the fixture-collision scan (Decision 11)")
@@ -1555,10 +1508,19 @@ def _self_test_cases_s2(case) -> None:
     # or its Item is unreadable — that row is not written and stays pending, every other ready row IS written, and
     # `main` exits 2 naming each held line. A later valid line for that row and field clears it (the ask only grows,
     # so a hold must be clearable by one append). A bad line for a row that is gone, decided or unlisted never holds.
+    @contextlib.contextmanager
+    def _temp_world(root, rp):
+        """The repository root and the record path rebound IN THE OWNER (`_V`, explain wave 2 Task 5b) for the body,
+        restored on exit: this module and the vocabulary then read one temporary repository."""
+        saved = _V.ROOT, _V.RECORD_PATH
+        _V.ROOT, _V.RECORD_PATH = root, rp
+        try:
+            yield
+        finally:
+            _V.ROOT, _V.RECORD_PATH = saved
+
     def _apply_cli(text, record, ask_text):
         """`main(["--apply", "--ask", A])` over a temp repository: `(rc, backlog after, record after, stdout)`."""
-        global ROOT, RECORD_PATH
-        saved = ROOT, RECORD_PATH
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td).resolve()
             (root / "docs/asks").mkdir(parents=True)
@@ -1567,13 +1529,24 @@ def _self_test_cases_s2(case) -> None:
             (root / A).write_text(ask_text, encoding="utf-8")
             rp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             out = io.StringIO()
-            ROOT, RECORD_PATH = root, rp
-            try:
-                with contextlib.redirect_stdout(out):
-                    rc = main(["--apply", "--ask", A])
-            finally:
-                ROOT, RECORD_PATH = saved
+            with _temp_world(root, rp), contextlib.redirect_stdout(out):
+                rc = main(["--apply", "--ask", A])
             return rc, bl.read_text(encoding="utf-8"), json.loads(rp.read_text(encoding="utf-8")), out.getvalue()
+
+    # Behaviour 7 of explain wave 2 Task 5b (regression): the temporary repository is ONE world — the record this module
+    # writes is the one the vocabulary reads back, and an absolute ask path inside it comes back relative to it.
+    def _one_world():
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td).resolve()
+            rp = root / "record.json"
+            written = rec({"3": "aaaaaaaaaaaa"})
+            with _temp_world(root, rp):
+                _save_record(written)
+                return (_head_record() == written, norm_ask_path(str(root / "docs/asks/x.md")),
+                        norm_ask_path(str(root / "docs/asks/sub/y.md")))
+
+    case("the temporary repository is one world: the record read back, an absolute ask path made relative",
+         _one_world, (True, "docs/asks/x.md", "docs/asks/sub/y.md"))
 
     r_plain, r_other, r_stacked = ln(14, "🟡 **T**", "BUILT d"), ln(15, "🟢 **U**", "OPEN u"), ln(11, "✅ **S**", "BUILT")
     r_pins = {"14": pin(r_plain), "15": pin(r_other), "11": pin(r_stacked)}
@@ -2084,19 +2057,7 @@ def _self_test_cases_s2(case) -> None:
 
     case("a decided row names an ask that answers it", _decided_names_ask, (True, True, True, []))
 
-    # 3.15
-    def _repeated_key():
-        out = []
-        with tempfile.TemporaryDirectory() as td:
-            for i, body in enumerate( ('{"build_commit": "x", "counts": {}, "pending": {}, "pending": {}, "asks": {}, "decided": {}}',
-                         '{"build_commit": "x", "counts": {}, "pending": {"2": "a", "2": "b"}, "asks": {}, "decided": {}}',
-                         '{"build_commit": "x", "counts": {}, "pending": {}, "asks": {"docs/asks/a.md": '
-                         '{"2": "a", "2": "b"}}, "decided": {}}')):
-                (pathlib.Path(td) / f"r{i}.json").write_text(body, encoding="utf-8")
-                out.append(err(lambda: load_record(pathlib.Path(td) / f"r{i}.json")).startswith("ValueError"))
-        return out
-
-    case("a record with a repeated key is refused", _repeated_key, [True, True, True])
+    # 3.15 "a record with a repeated key is refused" MOVED to `backlog_vocab.py`'s suite (explain wave 2, Task 5b).
 
     # 3.16
     def _rerun():
@@ -2187,7 +2148,7 @@ def _self_test_cases_s2(case) -> None:
     # 3.23
     def _one_spelling():
         out = []
-        for p in ("./docs/asks/x.md", str(ROOT / "docs/asks/x.md"), "docs/asks/x.md", "docs\\asks\\x.md"):
+        for p in ("./docs/asks/x.md", str(_V.ROOT / "docs/asks/x.md"), "docs/asks/x.md", "docs\\asks\\x.md"):
             out.append(list(register_ask(rec({"2": "p"}), p, {"2": "p"})["asks"]))
         out.append(err(lambda: register_ask(rec({"2": "p"}), "/elsewhere/x.md", {"2": "p"})).startswith("ValueError"))
         return out
@@ -2200,7 +2161,7 @@ def _self_test_cases_s2(case) -> None:
                  "print(b.RECORD_PATH.resolve()); "
                  "print('EVERY_ROW' if b.PENDING is b.EVERY_ROW else sorted(b.PENDING.items())); "
                  "print('yes' if b.PENDING is b.EVERY_ROW else 'no')")
-        status = lambda: subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "scripts/"],  # noqa: E731
+        status = lambda: subprocess.run(["git", "-C", str(_V.ROOT), "status", "--porcelain", "scripts/"],  # noqa: E731
                                         capture_output=True, text=True).stdout
         before = status()
         with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as d, \
@@ -2210,6 +2171,7 @@ def _self_test_cases_s2(case) -> None:
                 s.mkdir()
             for s in (ts, t2s):
                 (s / "backlog_status.py").write_bytes(pathlib.Path(__file__).read_bytes())
+                (s / VOCAB_FILE).write_bytes((SCRIPTS / VOCAB_FILE).read_bytes())   # Task 5b: the vocabulary's owner
             mine = json.dumps(rec({"3": "aaaaaaaaaaaa"}))
             (ts / "backlog-status-migration.json").write_text(mine, encoding="utf-8")
             decoy = json.dumps(rec({"4": "bbbbbbbbbbbb"}))
@@ -2256,25 +2218,8 @@ def _self_test_cases_s2(case) -> None:
 
     case("landing is judged against the fixed ref, whatever base is given", _landing, (True, False, True, True, False))
 
-    # 3.28
-    def _canonical():
-        out = []
-        bodies = ({"asks": {"./docs/asks/x.md": {}, "docs/asks/x.md": {}}}, {"asks": {"docs\\asks\\x.md": {}}},
-                  {"decided": {"2": "./docs/asks/x.md"}}, {"asks": {B: {}, A: {}}})
-        with tempfile.TemporaryDirectory() as td:
-            for i, extra in enumerate(bodies):
-                f = pathlib.Path(td) / f"c{i}.json"
-                f.write_text(json.dumps(dict(rec(), **extra)), encoding="utf-8")
-                if i < 3:
-                    e = err(lambda: load_record(pathlib.Path(td) / f"c{i}.json"))
-                    bad = "docs\\asks\\x.md" if i == 1 else "./docs/asks/x.md"
-                    out.append((e.startswith("ValueError"), bad in e))
-                else:
-                    out.append(list(load_record(f)["asks"]))
-        return out
-
-    case("a record holding a non-canonical or doubled ask path is refused", _canonical,
-         [(True, True), (True, True), (True, True), [B, A]])
+    # 3.28 "a record holding a non-canonical or doubled ask path is refused" MOVED to `backlog_vocab.py`'s suite
+    # (explain wave 2, Task 5b).
 
     # 3.29
     def _unregistered():
@@ -2313,6 +2258,9 @@ def _self_test_cases_s2(case) -> None:
             (T / "docs").mkdir()
             for n in ("backlog_status.py", "gen-backlog-page.py", "page_chrome.py", "page_markup.py", "ask_answerer.py"):
                 (s / n).write_bytes((SCRIPTS / n).read_bytes())
+            # explain wave 2 Task 5b: the vocabulary's module, which the copied scripts import (a separate line so the
+            # tuple above stays the one literal line check-shipping-sets' edge reader reads).
+            (s / VOCAB_FILE).write_bytes((SCRIPTS / VOCAB_FILE).read_bytes())
             (T / "docs/backlog.md").write_text(t, encoding="utf-8")
             (s / "backlog-status-migration.json").write_text(json.dumps(r), encoding="utf-8")
             for f in ("x.py", "fixtures/y.txt", "__pycache__/z.pyc", "vendor/v.js"):
@@ -2372,6 +2320,154 @@ def _self_test_cases_s2(case) -> None:
          ([], True, True))
 
 
+def _self_test_cases_vocab(case) -> None:
+    """Explain wave 2, Task 5b: the vocabulary lives in `backlog_vocab.py`, and this module answers for its names
+    without binding the five that are rebound (contract (a)-(e) of the plan). Behaviours 2, 3, 3b, 4, 4b, 6, 9b, 10."""
+    import tempfile
+    import fixture_git
+    me = sys.modules[__name__]
+    V = fixture_git.setup("vocab: import backlog_vocab", lambda: importlib.import_module("backlog_vocab"), case)
+    produces = ("STATUSES", "NEEDS_YOU", "CLOSED", "EVERY_ROW", "row_pin", "ROOT", "RECORD_PATH", "norm_ask_path",
+                "load_record", "PENDING", "is_pending", "bound_pending")
+    five = ("PENDING", "STATUSES", "CLOSED", "ROOT", "RECORD_PATH")
+
+    @contextlib.contextmanager
+    def rebound(**values):
+        """The owner's names rebound to `values` for the body, restored on exit even when the body raises."""
+        saved = {n: getattr(V, n) for n in values}
+        try:
+            for n, v in values.items():
+                setattr(V, n, v)
+            yield
+        finally:
+            for n, v in saved.items():
+                setattr(V, n, v)
+
+    # 2 — the old owner is walked like any other script: a copy of it that states the four values again is named.
+    def _old_owner_walked():
+        with tempfile.TemporaryDirectory() as td:
+            d = pathlib.Path(td)
+            (d / VOCAB_FILE).write_bytes((SCRIPTS / VOCAB_FILE).read_bytes())
+            stated = 'X = ("open", "parked", "needs-you", "done")\n'
+            (d / "backlog_status.py").write_text(pathlib.Path(__file__).read_text(encoding="utf-8") + stated,
+                                                 encoding="utf-8")
+            named = value_statement_files(d, _suite_names(), skip=VOCAB_FILE)
+            (d / "backlog_status.py").write_bytes(pathlib.Path(__file__).read_bytes())
+            return named, value_statement_files(d, _suite_names(), skip=VOCAB_FILE)
+
+    case("case 1.2 walks the old owner: a copy stating the four values again is named", _old_owner_walked,
+         (["backlog_status.py"], []))
+
+    # 3 — every name of Produces is the owner's object, at rest and inside a rebinding; none of the five is bound here.
+    def _reexported():
+        rest = [n for n in produces if getattr(me, n) is not getattr(V, n)]
+        fresh = {n: object() for n in five}
+        with rebound(**fresh):
+            inside = [n for n in five if getattr(me, n) is not fresh[n]]
+        return rest, inside, [n for n in five if n in vars(me)]
+
+    case("every moved name is the owner's object, at rest and inside a rebinding, and none of the five is bound "
+         "here", _reexported, ([], [], []))
+
+    # 3b — this module's own code reads the rebound value, never a snapshot taken at import.
+    def _own_code_reads_owner():
+        row = {"status": "parked ✅ shipped", "sev": "🟡", "closed": True, "was": "🟡"}
+        before = ("contradicted-by-tick" in reasons(row, lambda r: False), classify("zz-test x"))
+        with rebound(STATUSES=tuple(V.STATUSES) + ("zz-test",), CLOSED=frozenset({"done", "parked"})):
+            inside = ("contradicted-by-tick" in reasons(row, lambda r: False), classify("zz-test x"))
+        return before, inside
+
+    case("a rebinding of the owner reaches this module's classify and reasons", _own_code_reads_owner,
+         ((True, None), (False, "zz-test")))
+
+    # 4 — PENDING is live under the old name, inside a binding entered in the owner and after it.
+    def _pending_live():
+        before = me.PENDING
+        pins = {7: "aaaaaaaaaaaa"}
+        with V.bound_pending(pins):
+            inside, owner = me.PENDING, V.PENDING
+        return inside == pins and inside is owner and inside is not before, me.PENDING is before
+
+    case("PENDING is live under the old name, inside a binding of the owner and after it", _pending_live,
+         (True, True))
+
+    # 4b — an assignment through the old name is refused and leaves nothing behind.
+    def _write_refused():
+        out = []
+        for n in five + ("row_pin",):
+            owner = getattr(V, n)
+            try:
+                setattr(me, n, object())
+                msg = "no error"
+            except AttributeError as e:
+                msg = str(e)
+            out.append((f"backlog_vocab.{n}" in msg, getattr(V, n) is owner, getattr(me, n) is owner,
+                        n in vars(me) and n in five))
+        return out
+
+    case("an assignment through the old name is refused, naming the owner, and shadows nothing", _write_refused,
+         [(True, True, True, False)] * 6)
+
+    # 6 — RECORD_PATH has one binding, and it is beside the script, from another directory.
+    def _one_record_path():
+        probe = ("import sys; sys.path.insert(0, sys.argv[1]); import backlog_status as s, backlog_vocab as v; "
+                 "print(s.RECORD_PATH == v.RECORD_PATH); print(v.RECORD_PATH)")
+        with tempfile.TemporaryDirectory() as d:
+            out = subprocess.run([sys.executable, "-c", probe, str(SCRIPTS)], cwd=d, capture_output=True, text=True,
+                                 timeout=120).stdout.split("\n")
+        return out[:2]
+
+    case("RECORD_PATH has one binding, beside the script, read from another directory", _one_record_path,
+         ["True", str(SCRIPTS / "backlog-status-migration.json")])
+
+    # 9b — run as `__main__`, the vocabulary is the one object `import backlog_status` reaches.
+    def _main_alias():
+        child = ("import sys\n"
+                 "P = sys.argv[1]\n"
+                 "sys.path.insert(0, sys.argv[2]); sys.argv = [P]\n"
+                 "g = sys.modules['__main__'].__dict__\n"
+                 "g['__file__'] = P\n"
+                 "try:\n"
+                 "    exec(compile(open(P, encoding='utf-8').read(), P, 'exec'), g)\n"
+                 "except SystemExit:\n"
+                 "    pass\n"
+                 "with bound_pending({7: 'aaaaaaaaaaaa'}):\n"
+                 "    import backlog_status\n"
+                 "    print(backlog_status.PENDING is g['PENDING'] and g['PENDING'] == {7: 'aaaaaaaaaaaa'})\n")
+        with tempfile.TemporaryDirectory() as d:
+            p = subprocess.run([sys.executable, "-c", child, str(SCRIPTS / VOCAB_FILE), str(SCRIPTS)], cwd=d,
+                               capture_output=True, text=True, timeout=120)
+        return p.stdout.strip().split("\n")[-1:]
+
+    case("a binding entered in the vocabulary run as __main__ is what backlog_status reads", _main_alias, ["True"])
+
+    # 10 — the vocabulary answers for itself, beside only `fixture_git.py`.
+    def _answers_for_itself():
+        with tempfile.TemporaryDirectory() as td:
+            d = pathlib.Path(td)
+            for n in (VOCAB_FILE, "fixture_git.py"):
+                (d / n).write_bytes((SCRIPTS / n).read_bytes())
+            p = subprocess.run([sys.executable, str(d / VOCAB_FILE), "--self-test"], cwd=td, capture_output=True,
+                               text=True, timeout=240)
+        lines = p.stdout.split("\n")
+        named = [ln for ln in lines if ln.startswith("NOT RUN: ")]
+        return p.returncode == 0 or (p.returncode == 4 and f"{len(named)} cases NOT RUN" in lines and named != [])
+
+    case("the vocabulary's own suite passes beside only fixture_git.py", _answers_for_itself)
+
+    # W-8 (the plan's wiring pins): a step of ci.yml runs the vocabulary's suite. The same workflow with that step's
+    # `run:` made "true" and the command kept as a comment still holds the text, and is red: a substring match is not
+    # the pin. Here, not in `backlog_vocab.py`, so the shipped module reads no file of this repository's CI.
+    def _w8():
+        cmd = "python3 scripts/backlog_vocab.py --self-test"
+        step = re.compile(rf"^ *(?:- )?run: {re.escape(cmd)}$", re.M)
+        wf = (SCRIPTS.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        off = step.sub(lambda m: m[0].replace(f"run: {cmd}", f'run: "true"  # {cmd}'), wf)
+        return len(step.findall(wf)), cmd in off, len(step.findall(off))
+    case("W-8: a step of ci.yml runs backlog_vocab.py --self-test; disabled with the command left in a comment, it is "
+         "red", _w8, (1, True, 0))
+
+
 def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
@@ -2428,13 +2524,13 @@ def _self_test_body() -> int:
             raise AssertionError(f"the fixture left lines unread: {unread}")
         return rows
 
-    case("the four values are these four, in this order",
-         lambda: (STATUSES == four, CLOSED == frozenset({"done"}), NEEDS_YOU == "needs-you", NEEDS_YOU in STATUSES),
-         (True, True, True, True))
+    # "the four values are these four, in this order" MOVED to `backlog_vocab.py`'s suite (explain wave 2, Task 5b).
 
     def _walk_cases():
         import tempfile
-        real = value_statement_files(SCRIPTS, _suite_names(), skip=pathlib.Path(__file__).name)
+        # Behaviour 1 (explain wave 2, Task 5b): with nothing skipped, the one file stating them is the vocabulary.
+        real = (value_statement_files(SCRIPTS, _suite_names(), skip=VOCAB_FILE),
+                value_statement_files(SCRIPTS, _suite_names(), skip=""))
         forms = {
             "a_tuple.py": 'X = ("open", "parked", "needs-you", "done")\n',
             "b_dictkeys.py": 'X = {"open": 1, "parked": 2, "needs-you": 3, "done": 4}\n',
@@ -2463,7 +2559,7 @@ def _self_test_body() -> int:
         return real, sorted(temp), sorted(unskipped)
 
     case("no other script states the four values", _walk_cases,
-         ([], ["a_tuple.py", "b_dictkeys.py", "c_dictvalues.py", "d_split.py", "e_pipes.py", "f_consts.py"],
+         (([], ["backlog_vocab.py"]), ["a_tuple.py", "b_dictkeys.py", "c_dictvalues.py", "d_split.py", "e_pipes.py", "f_consts.py"],
           ["b_dictkeys.py", "c_dictvalues.py", "d_split.py", "e_pipes.py", "f_consts.py", "g_selftest_only.py",
            "i_selftest_body.py", "j_selftest_cases.py"]))
 
@@ -2905,10 +3001,11 @@ def _self_test_body() -> int:
          (True, 1, True, False, True))
 
     _self_test_cases_s2(case)
+    _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 91:
-        print(f"  [DRIFT] the docstring declares 91 cases; the suite ran {ok + fail}")
+    if ok + fail != 99:
+        print(f"  [DRIFT] the docstring declares 99 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

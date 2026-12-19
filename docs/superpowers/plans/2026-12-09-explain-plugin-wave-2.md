@@ -648,25 +648,25 @@ it the new world, never by loosening what it asserts:
   existing entries of those two manifests that mention `_BS` are re-resolved, not rewritten (the alias is kept).
 - `goal-tree.json`: *goal-tree loads `backlog_status` by path, a second module object* is retargeted to behaviour 5.
 
-- [ ] Before any edit, paste four lists into the PR: every `_BS.<name>` the two readers use; every manifest
+- [x] Before any edit, paste four lists into the PR: every `_BS.<name>` the two readers use; every manifest
       entry anchored in the text that moves; every case of `backlog_status.py`'s suite that exercises only moved
       code; every read of the five rebound names in `backlog_status.py` outside the moved text, by line (46 at
       `657cc7475`; a different count is reported, not absorbed).
-- [ ] Write cases 2, 3, 3b, 4, 4b, 5, 8, 9, 9b, 10; see each fail. Cases 1, 6, 7 are regressions, proven by the
+- [x] Write cases 2, 3, 3b, 4, 4b, 5, 8, 9, 9b, 10; see each fail. Cases 1, 6, 7 are regressions, proven by the
       mutations.
-- [ ] Move the definitions; re-export; make the five rebound names one binding (contract (a)–(e) above); switch
+- [x] Move the definitions; re-export; make the five rebound names one binding (contract (a)–(e) above); switch
       the two imports; reword the generator's page text that names `scripts/backlog_status.py`
       (`gen-backlog-page.py:2672`) and `check-docs.py`'s docstring that names `backlog_status.PENDING`
       (`check-docs.py:506`, `backlog_marker_errors`; r1, Claude F5); change `goal-tree.py`'s case; edit cases
       3.22, 3.24, 3.30 as listed above.
-- [ ] Register the new script; add the component, its `shipping-sets.json` entry (`installed_files` and
+- [x] Register the new script; add the component, its `shipping-sets.json` entry (`installed_files` and
       `components`, `expected_count` 1) and its inventory row — modelled on `page-chrome`'s, `cost` argued
       0.25 h next-project / 0.25 h public, a note saying it was split from `backlog-status` by this task. Append
       `backlog-vocab` to subset `explain-wave-2` if the subset is already declared on master. Add W-8 and its pin.
-- [ ] Re-measure behaviour 13; update the edge-count pin of `check-shipping-sets.py`. Run the suites of every
+- [x] Re-measure behaviour 13; update the edge-count pin of `check-shipping-sets.py`. Run the suites of every
       file touched, `python3 scripts/check-plan-code.py --anchors`, `python3 scripts/check-selftest-counts.py
       --changed`.
-- [ ] Commit. **Footer.**
+- [x] Commit. **Footer.**
 
 **FAILS IF** a second file under `scripts/` states the four values; a name of *Produces* is defined in both
 modules; `backlog_status.py` binds any of the five rebound names (by import, assignment or `global`);

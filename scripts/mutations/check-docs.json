@@ -75,5 +75,16 @@
       ]
     ],
     "expect": "the leading-tick refusal spares a pending row and no other"
+  },
+  {
+    "name": "explain wave 2 T5b: the reader imports the old module again",
+    "file": "scripts/check-docs.py",
+    "edits": [
+      [
+        "import backlog_vocab as _BS  # noqa: E402  (backlog #471: which rows are pending, one module object; explain wave 2 Task 5b)",
+        "import backlog_status as _BS  # noqa: E402"
+      ]
+    ],
+    "expect": "check-docs' text does not name the old status module"
   }
 ]

@@ -1286,5 +1286,16 @@
       ]
     ],
     "expect": "the state filter reads the closed set at call time"
+  },
+  {
+    "name": "explain wave 2 T5b: the reader imports the old module again",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "import backlog_vocab as _BS  # noqa: E402  (backlog #471: the four values and the pending set, read at call time)",
+        "import backlog_status as _BS  # noqa: E402"
+      ]
+    ],
+    "expect": "the generator's text does not name the old status module"
   }
 ]

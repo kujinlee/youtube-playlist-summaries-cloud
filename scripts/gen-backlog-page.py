@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 284 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 285 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -84,7 +84,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
 import ask_answerer  # noqa: E402  (backlog #886: the regenerated mark)
-import backlog_status as _BS  # noqa: E402  (backlog #471: the four values and the pending set, read at call time)
+import backlog_vocab as _BS  # noqa: E402  (backlog #471: the four values and the pending set, read at call time)
 import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -2669,7 +2669,7 @@ could not be expressed by pointing at an item number.</p>
 high {by_sev['high']}, med {by_sev['med']}, low {by_sev['low']}, unmarked {by_sev['none']}<br>
 <b>By status</b> <span id="bystatus">{', '.join(f'{v} {by_state[v]}' for v in _BS.STATUSES)}; undecided {n_pending}</span><br>
 <b>Open/closed rule</b> the Status cell's first word: {_rule_words(True)} closed; {_rule_words(False)} open
-(<code>scripts/backlog_status.py</code>). A row still waiting
+(<code>scripts/backlog_vocab.py</code>). A row still waiting
 for the owner's answer to backlog #471 has no word yet and is marked <i>undecided</i>; it reads by the old rule (a ✅
 in its Status cell, the cell <code>scripts/check-docs.py</code> reads)<br>
 <b>Regenerate</b> python3 scripts/gen-backlog-page.py &nbsp;·&nbsp; <b>Built</b> {stamp}
@@ -4890,6 +4890,14 @@ def _self_test_body() -> int:
     case("⛔ backlog #886: an ask on the backlog-table page never reaches the composer — its fragment names "
          "gen-backlog-page.py as its generator — while the same fragment without the mark is recomposed as before",
          lambda: _ask_seen() == ("gen-backlog-page.py", 0, 1))
+
+    # Explain wave 2, Task 5b behaviour 8: this file ships, and the status vocabulary it reads is `backlog_vocab`.
+    # The old module's name, ASSEMBLED here so this case does not hold it, is in no line of this file — the import,
+    # a comment or the page's text: a read through the old name is forwarded, so this case is the only one on which
+    # "the reader imports the old module again" can die.
+    case("the generator's text does not name the old status module",
+         lambda: ("backlog" + "_status") not in pathlib.Path(__file__).read_text(encoding="utf-8")
+         and _BS.__name__ in ("backlog_vocab", "__main__"))
 
     for name, fn in cases:
         why = ""

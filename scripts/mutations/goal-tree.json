@@ -10622,15 +10622,15 @@
     "expect": "a pending row waits on the owner by its marker"
   },
   {
-    "name": "backlog #471 T5: goal-tree loads backlog_status by path, a second module object",
+    "name": "backlog #471 T5 (explain wave 2 T5b): goal-tree loads the vocabulary by path, a second module object",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
         "import backlog_status as _BS  # noqa: E402",
-        "import backlog_status  # noqa: E402\n_BSs = importlib.util.spec_from_file_location(\"bs_by_path\", SCRIPTS / \"backlog_status.py\"); _BS = importlib.util.module_from_spec(_BSs); sys.modules[\"bs_by_path\"] = _BS; _BSs.loader.exec_module(_BS)  # noqa: E402"
+        "import backlog_status  # noqa: E402\n_BSs = importlib.util.spec_from_file_location(\"bv_by_path\", SCRIPTS / \"backlog_vocab.py\"); _BS = importlib.util.module_from_spec(_BSs); sys.modules[\"bv_by_path\"] = _BS; _BSs.loader.exec_module(_BS)  # noqa: E402"
       ]
     ],
-    "expect": "goal-tree and the page parser share one backlog_status"
+    "expect": "a binding through backlog_status reaches the page parser and goal-tree's reader"
   },
   {
     "name": "backlog #982: a checkout the archiver recorded moving is listed, and measured",
