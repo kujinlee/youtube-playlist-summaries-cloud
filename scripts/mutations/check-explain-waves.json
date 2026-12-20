@@ -1591,5 +1591,16 @@
       ]
     ],
     "expect": "w2-goals-refuses-missing: a refusal naming ROOTS is MET; today's silent `wrote fragment` rc 0, and an rc 1 naming neither literal, are NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: page_facts reads the number cell as any text up to the next cell, so a found row swallows the next row",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(?:<span[^>]*></span>)?</td><td(?: class=\"what\")?>'",
+        ".*?</td><td>'"
+      ]
+    ],
+    "expect": "page_facts reads a found-during-testing row (a `what` cell) and the row after it: one row's match never runs into the next and swallows it"
   }
 ]

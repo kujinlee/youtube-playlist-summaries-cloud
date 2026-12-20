@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 204 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 205 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -1543,7 +1543,10 @@ class PageFacts:
     edges: frozenset
 
 
-ROW_CELL = re.compile(r'<td class="mono"><a href="#i(\d+)">#\d+</a>.*?</td><td>(.*?)(?:<span class="dep|</td>)', re.S)
+# The number cell holds only `#N</a>` and an optional severity dot: a wider `.*?` let one row's match run into the next
+# row and swallow it (measured on the page at 1b995b75: 452 of its 533 rows read, the rest skipped silently).
+ROW_CELL = re.compile(r'<td class="mono"><a href="#i(\d+)">#\d+</a>(?:<span[^>]*></span>)?</td><td(?: class="what")?>'
+                      r'(.*?)(?:<span class="dep|</td>)', re.S)
 GROUP_SECTION = re.compile(r'<section class="grp">(.*?)</section>', re.S)
 EDGE = re.compile(r"([a-z0-9_]+) --&gt;\|[^|]*\| item(\d+)")
 
@@ -2270,6 +2273,12 @@ def _wave2_cases(case, met):
          lambda: (base.summaries, base.groups, base.edges),
          ({1: "First summary.", 2: "Second summary.", 3: "Third summary."},
           {"An invented group": (1, 2), "The rest": (3,)}, frozenset({(1, "invented_root")})))
+    swallow = ('<tr><td class="mono"><a href="#i36">#36</a></td><td class="what">A found row.</td><td class="why">w</td>'
+               '</tr><tr class="r"><td class="mono"><a href="#i37">#37</a><span class="dot"></span></td><td>Next row.</td>'
+               '<td class="gate">g</td></tr>')
+    case("page_facts reads a found-during-testing row (a `what` cell) and the row after it: one row's match never runs "
+         "into the next and swallows it",
+         lambda: page_facts(swallow).summaries, {36: "A found row.", 37: "Next row."})
     case("behaviour 4: two pages differing in one summary, one member and one edge report three differences; equal "
          "pages report none",
          lambda: (len(facts_diff(base, page_facts(_stand_page(summary3="Changed.", members=(1,), edge_row=2)))),
