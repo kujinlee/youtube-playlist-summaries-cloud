@@ -1393,5 +1393,203 @@
       ]
     ],
     "expect": "wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside another step's block scalar never satisfies it"
+  },
+  {
+    "name": "explain-w2-t6: w2-closure reads only `gap:` lines: a REFUSED: line under rc 0 passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "bad = [ln for ln in lines if \": gap: \" in ln or ln.startswith(\"REFUSED:\")]",
+        "bad = [ln for ln in lines if \": gap: \" in ln]"
+      ]
+    ],
+    "expect": "w2-closure: rc 0 with `0 gaps` is MET; today's rc 1 with the check-features gap is NOT MET, and a REFUSED: line under rc 0 is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-backlog-refusal ignores a Traceback under the named rc",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "REFUSED_NO_BACKLOG and not trace and",
+        "REFUSED_NO_BACKLOG and"
+      ]
+    ],
+    "expect": "w2-no-backlog-refusal: the named rc and one line naming both paths is MET; a traceback (alone, or beside the refusal under the named rc), a refusal naming the path but not the template, another rc, and a deleted refusal (rc 0) are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-backlog-refusal accepts a refusal that does not name the template",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "not trace and len(both) == 1",
+        "not trace"
+      ]
+    ],
+    "expect": "w2-no-backlog-refusal: the named rc and one line naming both paths is MET; a traceback (alone, or beside the refusal under the named rc), a refusal naming the path but not the template, another rc, and a deleted refusal (rc 0) are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-backlog-refusal reports cut E's crash as a raw tail, not by name",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if cut_e(out):\n        return False, f\"rc {rc} — {CUT_E}\"\n    lines = [ln for ln in out.splitlines() if ln.strip()]",
+        "    lines = [ln for ln in out.splitlines() if ln.strip()]"
+      ]
+    ],
+    "expect": "w2-no-backlog-refusal: the named rc and one line naming both paths is MET; a traceback (alone, or beside the refusal under the named rc), a refusal naming the path but not the template, another rc, and a deleted refusal (rc 0) are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-page-under-project-root ignores a page written at <HOME>/explainers",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = rc == 0 and inside and not obs[\"home_page\"]",
+        "ok = rc == 0 and inside"
+      ]
+    ],
+    "expect": "w2-page-under-project-root: a page inside the root with nothing at <HOME>/explainers is MET; the old default destination (DEFAULT_OUT restored) is NOT MET; a page outside the root is NOT MET; a page inside it while <HOME>/explainers/backlog-table.html is also written is NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-page-under-project-root accepts any named page, inside the root or not",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "inside = page is not None and Path(os.path.realpath(page)).is_relative_to(os.path.realpath(obs[\"root\"]))",
+        "inside = page is not None"
+      ]
+    ],
+    "expect": "w2-page-under-project-root: a page inside the root with nothing at <HOME>/explainers is MET; the old default destination (DEFAULT_OUT restored) is NOT MET; a page outside the root is NOT MET; a page inside it while <HOME>/explainers/backlog-table.html is also written is NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-foreign-content does not look for the planted markers",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if marks:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "w2-no-foreign-content: own rows only, no marker, different row sets is MET; a planted marker (the repository's literals shipped), a generator that renders no rows, a missing title, and two equal row sets are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-foreign-content accepts two pages with the same row set",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if len(rowsets) == 2 and rowsets[0] == rowsets[1]:",
+        "    if False:"
+      ]
+    ],
+    "expect": "w2-no-foreign-content: own rows only, no marker, different row sets is MET; a planted marker (the repository's literals shipped), a generator that renders no rows, a missing title, and two equal row sets are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-foreign-content checks own row numbers but not their titles",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if n not in rows or title not in html)",
+        "if n not in rows)"
+      ]
+    ],
+    "expect": "w2-no-foreign-content: own rows only, no marker, different row sets is MET; a planted marker (the repository's literals shipped), a generator that renders no rows, a missing title, and two equal row sets are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-tray-on-first-page counts any POST, the page's own polls too",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "p.get(\"method\") == \"POST\" and\n             urllib.parse.urlsplit(p.get(\"url\", \"\")).path == \"/questions\"]",
+        "p.get(\"method\") == \"POST\"]"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: qbox, a POST to /questions, ✓ Sent and the marker is MET; no qbox (the seed remedy dropped), only the page's polls (a send that returns early), #sentnote unchanged (the script removed), the marker absent, and a generator that wrote no page are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-tray-on-first-page with no Node falls through to the driver's NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if node(\"node\") is None:",
+        "    if False:"
+      ]
+    ],
+    "expect": "behaviour 6: w2-tray-on-first-page with no Node, or with no jsdom, is NotRun naming what is missing, and --require makes it rc 2"
+  },
+  {
+    "name": "explain-w2-t6: w2-suites-fresh accepts an rc 4 whose count disagrees with its named cases",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if not (names and count and int(count[-1]) == len(names)):",
+        "if not (names and count):"
+      ]
+    ],
+    "expect": "w2-suites-fresh: rc 0 and an rc 4 naming its NOT RUN cases are MET; rc 4 without the names, a count that disagrees, another rc (a real-backlog read failing in the world), and no suite at all are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: facts_diff does not compare the edges",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if a.edges != b.edges:",
+        "    if False:"
+      ]
+    ],
+    "expect": "behaviour 4: two pages differing in one summary, one member and one edge report three differences; equal pages report none"
+  },
+  {
+    "name": "explain-w2-t6: w2-home-page-unchanged accepts two empty pages as equal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return not diff and not empty, (",
+        "return not diff, ("
+      ]
+    ],
+    "expect": "w2-home-page-unchanged: equal non-empty facts are MET; behaviour 5: both pages read from an empty loader, one group dropped from the data, and a side that wrote no page are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: a planted-refusal guard ignores a red control",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = crc == 0 and prc != 0",
+        "ok = prc != 0"
+      ]
+    ],
+    "expect": "the planted-refusal guards (epic, G3, group claims): a clean control and a refusal naming the planted item is MET; behaviour 5: the planted item removed (rc 0, nothing named), a refusal of something else, and a red control are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: a planted-refusal guard accepts a refusal that does not name the planted item",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "prc != 0 and named",
+        "prc != 0"
+      ]
+    ],
+    "expect": "the planted-refusal guards (epic, G3, group claims): a clean control and a refusal naming the planted item is MET; behaviour 5: the planted item removed (rc 0, nothing named), a refusal of something else, and a red control are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-goals-still-reads accepts a chip that the control already shows",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = crc == 0 and prc == 0 and seen is True and before is False",
+        "ok = crc == 0 and prc == 0 and seen is True"
+      ]
+    ],
+    "expect": "w2-goals-still-reads: the planted root's chip in its own card, absent from the control, is MET; behaviour 5: the plant removed (parse_roots reading the old location), the chip already in the control, and no card are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-goals-refuses-missing accepts any non-zero rc",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return rc != 0 and named, f",
+        "return rc != 0, f"
+      ]
+    ],
+    "expect": "w2-goals-refuses-missing: a refusal naming ROOTS is MET; today's silent `wrote fragment` rc 0, and an rc 1 naming neither literal, are NOT MET"
   }
 ]
