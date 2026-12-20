@@ -18,10 +18,10 @@ findings:
   - {id: CX-M1, severity: Medium, aim: deliverable, fix_induced: false, component: wave2-page-data-loader, disposition: fixed}
   - {id: CX-M2, severity: Medium, aim: deliverable, fix_induced: false, component: wave2-page-data-loader, disposition: fixed}
   - {id: CX-L1, severity: Low, aim: deliverable, fix_induced: false, component: wave2-page-data-loader, disposition: fixed}
-  - {id: CL-M1, severity: Medium, aim: records, fix_induced: false, component: sweep-growth-ledger, disposition: fixed}
+  - {id: CL-M1, severity: Medium, aim: instrument, fix_induced: false, component: sweep-growth-ledger, disposition: fixed}
   - {id: CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: wave2-page-data-loader, disposition: fixed}
   - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: wave2-page-data-loader, disposition: fixed}
-  - {id: CL-L3, severity: Low, aim: test, fix_induced: false, component: wave2-page-data-loader, disposition: fixed}
+  - {id: CL-L3, severity: Low, aim: instrument, fix_induced: false, component: wave2-page-data-loader, disposition: fixed}
 ```
 
 ## Rulings

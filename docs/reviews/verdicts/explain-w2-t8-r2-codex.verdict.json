@@ -1,0 +1,42 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3313 chars"
+  ],
+  "dirty": {
+    "docs/reviews/codex/explain-w2-t8-r2-codex.md": "100644 6d99c78f03eeae7361bab6a53e93c41aafabc0c0",
+    "docs/reviews/verdicts/explain-w2-t8-r2-codex.verdict.json": "100644 852059d1c28e686e7877de07e7891eb765f47915"
+  },
+  "ended_at": "2026-12-20T13:45:34Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "16ab16147891f0d7b190d0ffdf83c7bf813aa202",
+  "intrusions": [],
+  "loosening_answers": {
+    "11f9819216ad": "not a loosening",
+    "1768fb4ee5e7": "finding",
+    "257a495ac9a3": "finding",
+    "25bcbacf9a2f": "finding",
+    "3d0bd504bbc9": "finding",
+    "4f61dc007bdf": "finding",
+    "58a3711da620": "finding",
+    "896d1c924067": "finding",
+    "8bae05f1f6d0": "finding",
+    "915b4a944f51": "finding",
+    "965ab313118b": "not a loosening",
+    "9a1f67204b02": "not a loosening",
+    "ad3f994c8f67": "finding",
+    "b65ef295af2c": "finding",
+    "d2f2d19c33e8": "not a loosening",
+    "ee1c96d7784e": "finding",
+    "f11e7954f323": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w2-t8-r2-codex.txt",
+  "reason": "3313 chars",
+  "refused": false,
+  "review": "explain-w2-t8-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-20T13:42:40Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-t8"
+}
