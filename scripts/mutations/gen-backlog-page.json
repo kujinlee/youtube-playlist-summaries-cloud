@@ -1386,7 +1386,7 @@
       ]
     ],
     "expect": [
-      "explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field and in ORDER — the real file equal on all five; a copy with the summaries and depends keys, the groups list, each group's members and answers row 1's pairs reversed is unequal on those four fields, and its members differ even with the groups list put back; `roots` and the answers keys hold one entry and cannot move"
+      "explain wave 2 Task 8 behaviour 1 (moved in plan Task 10, from the literals to the file): docs/backlog-page.json loads field by field in the ORDER it is written — the real file equal to its own text on all five; a copy with the summaries and depends keys, the groups list, each group's members and answers row 1's pairs reversed is unequal on those four fields, and its members differ even with the groups list put back; `roots` and the answers keys hold one entry and cannot move"
     ]
   },
   {
@@ -1438,7 +1438,7 @@
       ]
     ],
     "expect": [
-      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still equals the literals"
+      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still loads as written"
     ]
   },
   {
@@ -1451,7 +1451,7 @@
       ]
     ],
     "expect": [
-      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still equals the literals"
+      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still loads as written"
     ]
   },
   {
@@ -1478,6 +1478,110 @@
     ],
     "expect": [
       "explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: main ships this repository's data whatever DATA names, so a project with no data file gets this repository's groups and order",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        data = load_page_data(DATA)\n    except PageDataError as exc:",
+        "        data = load_page_data(DATA)\n        data = load_page_data(REPO / \"docs\" / \"backlog-page.json\")\n    except PageDataError as exc:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10 behaviour 3: no data file — main exits 0 and writes a page with the backlog's rows, no group but the index of open rows, and no dependency section (no order heading, no map, no root note)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: build renders no rows (neither open nor closed cards)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "{''.join(card(r, data) for r in open_rows)}\n{''.join(card(r, data) for r in closed_rows)}",
+        "\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10 behaviour 3: no data file — main exits 0 and writes a page with the backlog's rows, no group but the index of open rows, and no dependency section (no order heading, no map, no root note)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: main points the loader at an empty (absent) file, so this repository's page loses its groups and order section",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    try:\n        data = load_page_data(DATA)\n",
+        "    try:\n        data = load_page_data(DATA.with_name(\"absent-backlog-page.json\"))  # load_page_data(DATA) once\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10 behaviour 3, the control: this repository's data file through the same run — its groups and its order section are on the page, so behaviour 3's absences are the file's, not the harness's"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: build drops one group (the first) from the data it is handed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    groups_ok, _ = sanitise_groups(data.groups, open_nums)",
+        "    groups_ok, _ = sanitise_groups(data.groups[1:], open_nums)"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10 behaviour 3, the control: this repository's data file through the same run — its groups and its order section are on the page, so behaviour 3's absences are the file's, not the harness's"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: the module reads the data file at import, so importing it where there is no docs/ fails",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "DATA = REPO / \"docs\" / \"backlog-page.json\"\n",
+        "DATA = REPO / \"docs\" / \"backlog-page.json\"\n_IMPORTED = DATA.read_text(encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10 behaviour 5: importing the module in a tree with no docs/ succeeds — two other checkers import it for rules of their own"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: dep_rank reads this repository's data file, not the content it is handed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    d = data.depends.get(num)\n    return RELATIONS[d[0]][3] if d else 0",
+        "    d = load_page_data(DATA).depends.get(num)\n    return RELATIONS[d[0]][3] if d else 0"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10: every helper reads the content it is HANDED — with an empty PageData the dependency rank is 0, the map and its mermaid hold no edge, a card has no dependency box, and no drift note is made or printed; with this repository's data each is there"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: a card draws its dependency box from this repository's data file, not the content it is handed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    dep = \"\"\n    if r[\"num\"] in data.depends:\n        rel, root, note = data.depends[r[\"num\"]]",
+        "    dep = \"\"\n    data = load_page_data(DATA)\n    if r[\"num\"] in data.depends:\n        rel, root, note = data.depends[r[\"num\"]]"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10: every helper reads the content it is HANDED — with an empty PageData the dependency rank is 0, the map and its mermaid hold no edge, a card has no dependency box, and no drift note is made or printed; with this repository's data each is there"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: the drift notes judge the groups of this repository's data file, not the content they are handed",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    notes += sanitise_groups(data.groups, open_nums)[1]",
+        "    notes += sanitise_groups(load_page_data(DATA).groups, open_nums)[1]"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10: every helper reads the content it is HANDED — with an empty PageData the dependency rank is 0, the map and its mermaid hold no edge, a card has no dependency box, and no drift note is made or printed; with this repository's data each is there"
     ]
   }
 ]

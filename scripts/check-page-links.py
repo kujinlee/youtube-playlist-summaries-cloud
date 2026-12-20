@@ -902,7 +902,8 @@ def _self_test_body() -> int:
             "| 3 | 🟠 **Three** — see backlog #5 and PR #12 | c.ts | S | A | open pending |\n"
             "| 5 | 🟢 **Five** — another | e.ts | S | A | open pending |\n").splitlines())]
         _gb.attach_explainers(_rows, {("backlog", "3"): ["p.html"]})
-        _built = _gb.build(_rows, "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐3 | waits on PR #34 |"])
+        _built = _gb.build(_rows, "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐3 | waits on PR #34 |"],
+                           data=_gb.load_page_data(_gb.DATA))   # plan Task 10: build takes the page content
         _page = page_markup.link_html(_built, page_markup.REPO)
         _explained = sum(1 for _t in page_markup.page_tokens(_page)[0] if _t.kind == "start"
                          and page_markup.EXPLAINED_CLASS in (dict(_t.attrs).get("class") or "").split())

@@ -78,12 +78,12 @@
     "expect": ["parse_header is STRICT: a bare line or one on lines 11-18 is no header, unless the window is widened"]
   },
   {
-    "name": "read_data returns the generator's ROOTS/DEPENDS literals, ignoring the data file it is pointed at (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string)",
+    "name": "read_data returns this repository's own docs/backlog-page.json, ignoring the data file it is pointed at — the content the generator's literals held until plan Task 10 (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string; re-pointed in plan Task 10)",
     "file": "scripts/check-anchors.py",
     "edits": [
       [
         "    return {key: data[key] for key in G3_KEYS}",
-        "    _m = _load(\"gen-backlog-page\")\n    return {\"roots\": dict(_m.ROOTS), \"depends\": {str(k): list(v) for k, v in _m.DEPENDS.items()}}"
+        "    _d = json.loads((ROOT / \"docs\" / \"backlog-page.json\").read_text(encoding=\"utf-8\"))\n    return {key: _d[key] for key in G3_KEYS}"
       ]
     ],
     "expect": [

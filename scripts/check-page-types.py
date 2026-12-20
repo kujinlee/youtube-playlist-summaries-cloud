@@ -1211,7 +1211,8 @@ def _cases(shelf: str) -> int:
                      "docs": [], "threads": [], "was": [], "done": None, "requests": [], "bare": False, "head": "abc",
                      "fanout": {}} for s in ("alpha", "beta")]
             gg.attach_explainers(recs, found_)
-            return {"backlog-table": page_markup.link_html(gb.build(rows, "sha", "2026-01-01 00:00", "stamp"),
+            return {"backlog-table": page_markup.link_html(gb.build(rows, "sha", "2026-01-01 00:00", "stamp",
+                                                                    data=gb.load_page_data(gb.DATA)),
                                                            page_markup.REPO),
                     "goals": page_markup.link_html(gg.build(recs, "abc1234", "2026-02-02", "g"), page_markup.REPO)}
 

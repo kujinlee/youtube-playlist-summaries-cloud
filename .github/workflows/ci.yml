@@ -1039,12 +1039,13 @@ jobs:
         run: python3 scripts/check-explain-waves.py --wave 1 --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires,server-suite-wave1-only,page-root-per-project
       - name: explain wave-2 regression guards hold (W-5)
         # Wave-2 plan Task 6, pin W-5: the five regression guards are required, and from Task 7 (cut E) the two closure
-        # targets w2-closure and w2-closure-generator, and from Task 9 (cut F′) w2-goals-refuses-missing; the other red-before targets read NOT MET (rc unaffected) until
-        # their cuts land, and a MET one outside --require exits 1 (the ratchet). Measured
+        # targets w2-closure and w2-closure-generator, and from Task 9 (cut F′) w2-goals-refuses-missing, and from Task 10
+        # (cut F: the five data literals leave gen-backlog-page, whose stamp no longer runs `date`) w2-no-foreign-content;
+        # the other red-before targets read NOT MET (rc unaffected) until their cuts land, and a MET one outside --require exits 1 (the ratchet). Measured
         # locally 2026-12-19: 81 s for all thirteen. Each child has a 240 s inner bound, so ONE early hang is named
         # inside the cap: 240 s + ~100 s -> 8 min. Needs the full history (fetch-depth: 0 above) for 1b995b75.
         timeout-minutes: 8
-        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing
+        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing,w2-no-foreign-content
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
