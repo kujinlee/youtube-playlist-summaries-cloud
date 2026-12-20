@@ -499,7 +499,7 @@ EXPECTED_MUTATIONS = {
     # unread recorded, the reader's clock, the UNDECLARED line, the CANNOT RUN line, `nothing running` and the recap
     # under unread, and the #816 regression guard (card A 11-05, already held; #816 itself stays open): the CI phrase, item
     # PRs, stray PR numbers, `open_ci`, and the age rule.
-    "scripts/goal-tree.py": 836,  # ⟳ 2026-12-16 backlog #982 r3 fold: 835 -> 836 — 1 added (CX-H1: list_checkouts skipping a checkout at a recorded archive path whatever its HEAD); none retired; 3 re-bound to the identity-matching skip (the main-checkout skip, the recorded-move skip, the archive-directory skip), same intent; each killed by hand by its named case on a copy. ⟳ 2026-12-16 backlog #982 r1 fold: 834 -> 835 — 2 added (r1 CX-H3: every checkout under the archive DIRECTORY skipped, recorded or not; r1 CL-L2: an archiver that cannot be imported raises), 1 retired (the bare-prefix sibling: the skip no longer matches a directory), 1 re-bound (a checkout inside the archive listed -> a checkout the archiver RECORDED moving listed, same intent); each killed by hand by its named case on a copy. ⟳ 2026-12-16 backlog #982: 832 -> 834 — 2 added: a checkout inside the archive listed (and measured); the archive matched as a bare prefix (a sibling named like it dropped). None retired, none re-anchored; each killed by hand by its named case on a copy. ⟳ 2026-12-16 merge: 783 at the merge base + 42 (backlog #970, its folds r1-r2) + 7 (backlog #471 S2 Task 5: needs_owner falling back to the marker and the shared backlog_status module)
+    "scripts/goal-tree.py": 836,  # ⟳ 2026-12-19 explain wave 2 Task 5b: 836 unchanged — one re-targeted (goal-tree loads the vocabulary by path, a second module object), killed by "a binding through backlog_status reaches the page parser and goal-tree's reader". ⟳ 2026-12-16 backlog #982 r3 fold: 835 -> 836 — 1 added (CX-H1: list_checkouts skipping a checkout at a recorded archive path whatever its HEAD); none retired; 3 re-bound to the identity-matching skip (the main-checkout skip, the recorded-move skip, the archive-directory skip), same intent; each killed by hand by its named case on a copy. ⟳ 2026-12-16 backlog #982 r1 fold: 834 -> 835 — 2 added (r1 CX-H3: every checkout under the archive DIRECTORY skipped, recorded or not; r1 CL-L2: an archiver that cannot be imported raises), 1 retired (the bare-prefix sibling: the skip no longer matches a directory), 1 re-bound (a checkout inside the archive listed -> a checkout the archiver RECORDED moving listed, same intent); each killed by hand by its named case on a copy. ⟳ 2026-12-16 backlog #982: 832 -> 834 — 2 added: a checkout inside the archive listed (and measured); the archive matched as a bare prefix (a sibling named like it dropped). None retired, none re-anchored; each killed by hand by its named case on a copy. ⟳ 2026-12-16 merge: 783 at the merge base + 42 (backlog #970, its folds r1-r2) + 7 (backlog #471 S2 Task 5: needs_owner falling back to the marker and the shared backlog_status module)
     # ⟳ 2026-10-22, the work-lines backfill: one entry per decision branch of the replay (the
     # sentinel rule, the Stop-hook clear, unreadable output, other checkouts, overlap, banners,
     # the birth check, the dry run, mtime, the last-plan fingerprint, CANNOT RUN).
@@ -637,7 +637,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-15, status-s2 r1 fold: 106 -> 107. the page's closed set a literal bound once instead of `_BS.CLOSED`
     # read at call time (Claude L4); killed by "the state filter reads the closed set at call time". Two re-bound to
     # `shown_closed()`, same intent.
-    "scripts/gen-backlog-page.py": 107,
+    # ⟳ 2026-12-19, explain wave 2 Task 5b: 107 -> 108. the reader imports the old status module again; killed by
+    # "the generator's text does not name the old status module".
+    "scripts/gen-backlog-page.py": 108,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
@@ -1896,7 +1898,9 @@ EXPECTED_MUTATIONS = {
     # escaped-pipe lookbehind, the column-count comparison, the delimiter-row threshold, and
     # the prev_was_row flag a split table depends on.
     # ⟳ 2026-12-15, backlog #471 S2 Task 5: 5 -> 7. two new — the leading-tick refusal as a contains test, and its exemption sparing every row; each killed by case 5.5 or 5.15's title.
-    "scripts/check-docs.py": 7,
+    # ⟳ 2026-12-19, explain wave 2 Task 5b: 7 -> 8. the reader imports the old status module again; killed by
+    # "check-docs' text does not name the old status module".
+    "scripts/check-docs.py": 8,
     "scripts/check-explainer-delivery.py": 5,
     # ⟳ 2026-10-21: 5 -> 6. EXEMPT reaching the duplication rule.
     # ⟳ 2026-11-11, marketplace-inventory merged with master: 6 -> 11. The branch's five (the `*.html`
@@ -2482,7 +2486,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-10-30, PR #442 r3: 20 -> 22 — both sides now come from the one-path diff. Three anchors
     # rebound (every path's diff, the sides swapped, the hunk sign), none retired; two added: the head
     # read as raw worktree bytes under `eol=crlf` (F2), and `splitlines()` for `split("\n")` (F3).
-    "scripts/check-reference-namespace.py": 43,  # 38 -> 43 (status-s2 r1 fold: the exemption not limited to docs/backlog.md, and the wrong file named (Codex Medium, Claude L2); the answered rebuild not tried, tried with no item part, and a refused rebuild ending the search (Claude L1); two re-bound to the gated call and `_rebuilds`, same intent); 30 -> 38 (backlog #471: the status-word-only exemption -- applied, a line equal to its base never matched, consumed, the migration's own forward transform, the four words only, a base word taken off, both markers, the budget for every path); 29 -> 30 (#943 r1 fold: the list is anchored at a key -- the four alternatives and the window give way to `list_head`/`keys`; a `/` after no key heads no list, the head recorded, its own start not, the qualifier before the head, four digits); 25 -> 29 (backlog #943: the slash-list alternative, the `/` it keeps for a path fragment, a list head after `/`, the qualifier read before the list); 24 -> 25 (explain wave 1 S6 review r1, backlog #762: the exemption is the seed page by exact path, never every .html); 23 -> 24 (explain wave 1 S6: an .html file is not prose)
+    "scripts/check-reference-namespace.py": 44,  # 43 -> 44 (explain wave 2 Task 5b: the status module taken from the page parser again, whose `_BS` is now backlog_vocab); 38 -> 43 (status-s2 r1 fold: the exemption not limited to docs/backlog.md, and the wrong file named (Codex Medium, Claude L2); the answered rebuild not tried, tried with no item part, and a refused rebuild ending the search (Claude L1); two re-bound to the gated call and `_rebuilds`, same intent); 30 -> 38 (backlog #471: the status-word-only exemption -- applied, a line equal to its base never matched, consumed, the migration's own forward transform, the four words only, a base word taken off, both markers, the budget for every path); 29 -> 30 (#943 r1 fold: the list is anchored at a key -- the four alternatives and the window give way to `list_head`/`keys`; a `/` after no key heads no list, the head recorded, its own start not, the qualifier before the head, four digits); 25 -> 29 (backlog #943: the slash-list alternative, the `/` it keeps for a path fragment, a list head after `/`, the qualifier read before the list); 24 -> 25 (explain wave 1 S6 review r1, backlog #762: the exemption is the seed page by exact path, never every .html); 23 -> 24 (explain wave 1 S6: an .html file is not prose)
     "scripts/check-retired-references.py": 15,  # dashboard-retire S3: K8, a token scan since r1 F1 (string/text/page-table/link readers, the prose skip, no comment skip since backlog #740, exemptions, route and token bounds, 3 CANNOT RUN)
     # ⟳ 6 -> 9 (backlog #331(a) / #357, PR #440 r1). ⟳ 9 -> 7 (PR #440 r2): #331(a)'s `if not records` moved to
     # `bounded_read.stop_transcript`, and the None-mapping entry is now masked by `judge`'s try, so both retire;
@@ -3215,7 +3219,17 @@ EXPECTED_MUTATIONS = {
     # hand edit on a named row must be copied and made again, the gate naming the old deciding ask over a later one.
     # ⟳ 2026-12-18, backlog #994 per-row hold-back at --apply: 102 -> 109. 7 in — apply writing a held row, --apply
     # exiting 0 after a hold, the hold's scope (gone/decided rows), the three unread recorders, the later-line clear.
-    "scripts/backlog_status.py": 109,
+    # ⟳ 2026-12-19, explain wave 2 Task 5b (the vocabulary gets a module of its own): 109 -> 107. 7 out, MOVED to
+    # `backlog_vocab.json` with their text (the fifth value, NEEDS_YOU, the repeated key, `norm_ask_path`, the record
+    # path from the current directory, the canonical-path check, no record -> {}); 5 in — `PENDING` taken by value,
+    # case 1.2 skipping the old owner, `_apply_cli` rebinding only its own root, the `__setattr__` refusal dropped,
+    # `classify` reading a from-imported `STATUSES`; 4 re-bound to `_V.<NAME>`, same intent.
+    # ⟳ 2026-12-19, explain wave 2 Task 5b r1 fold: 107 -> 108. 1 in — the `__delattr__` refusal dropped (CX-M1 /
+    # CL-L1), killed by hand by its named case on a copy.
+    "scripts/backlog_status.py": 108,
+    # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
+    # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
+    "scripts/backlog_vocab.py": 8,
     # 2026-12-17, backlog #471 S2a: the walkthrough page generator for the status ask — eight guards (an unregistered
     # ask, a row that left the pending set, an older ask's listed filter, the Item card condition, an answer drawn,
     # the reason sentence refusal, the group order, the walks declaration).

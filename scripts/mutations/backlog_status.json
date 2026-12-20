@@ -1,1201 +1,1194 @@
 [
- {
-  "name": "the vocabulary gains a fifth value",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\")",
-    "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\", \"blocked\")"
-   ]
-  ],
-  "expect": "the four values are these four, in this order"
- },
- {
-  "name": "the word map sends a word straight to needs-you",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    \"OPEN\": \"open\", \"FILED\": \"open\",",
-    "    \"WAIT\": \"needs-you\", \"OPEN\": \"open\", \"FILED\": \"open\","
-   ]
-  ],
-  "expect": "every mapped word maps to one of the four"
- },
- {
-  "name": "a leading was or filed parenthetical is no longer skipped",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if ch == \"(\" and _SKIP.match(cell, i):",
-    "        if False:"
-   ]
-  ],
-  "expect": "a leading was or filed parenthetical is skipped"
- },
- {
-  "name": "the skip stops at the first closing parenthesis, not the matching one",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "                    if d == 0:",
-    "                    if True:"
-   ]
-  ],
-  "expect": "the skip stops at the matching parenthesis"
- },
- {
-  "name": "an item-cell tick no longer contradicts an open word",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "and (\"✅\" in status or row[\"sev\"] == \"done\"):",
-    "and (\"✅\" in status):"
-   ]
-  ],
-  "expect": "an open word beside a tick is the owner's"
- },
- {
-  "name": "any owner marker makes a candidate, answered or not",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if needs_owner(row):",
-    "    if \"NEEDS-OWNER\" in row[\"status\"]:"
-   ]
-  ],
-  "expect": "only an unanswered owner marker makes a candidate"
- },
- {
-  "name": "an unmapped first word reads as open",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    return WORD_MAP.get(first_word(cell).upper())",
-    "    return WORD_MAP.get(first_word(cell).upper(), \"open\")"
-   ]
-  ],
-  "expect": "an unmapped first word is the owner's"
- },
- {
-  "name": "the walker reads self-test bodies too",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "ast.AsyncFunctionDef)) and node.name.startswith(tuple(suite_names)):",
-    "ast.AsyncFunctionDef)) and False:"
-   ]
-  ],
-  "expect": "no other script states the four values"
- },
- {
-  "name": "the item reason does not set the proposed item",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            \"proposed_item\": next((g for g in was if g in SEVERITY_GLYPHS), \"none\") if needs_item else None,",
-    "            \"proposed_item\": None,"
-   ]
-  ],
-  "expect": "each reason puts its row on the list"
- },
- {
-  "name": "the owner list sort drops the reason key",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    return sorted(entries, key=lambda e: (REASONS.index(e[\"reasons\"][0]), e[\"num\"]))",
-    "    return sorted(entries, key=lambda e: e[\"num\"])"
-   ]
-  ],
-  "expect": "the list is grouped by first reason then row number"
- },
- {
-  "name": "the ask's text skips the last entry",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    for e in entries:\n        groups.setdefault(",
-    "    for e in entries[:-1]:\n        groups.setdefault("
-   ]
-  ],
-  "expect": "the ask's text holds no pin and lists every entry it is given"
- },
- {
-  "name": "row_lines keeps the last of a repeated number",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if n in out:\n            raise ValueError(",
-    "        if False:\n            raise ValueError("
-   ]
-  ],
-  "expect": "a row is keyed by its number alone, and a repeated number is refused"
- },
- {
-  "name": "the pipe is not neutralised",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    return s.replace(\"|\", \"¦\").replace(\"`\", \"'\")",
-    "    return s.replace(\"`\", \"'\")"
-   ]
-  ],
-  "expect": "a status holding a pipe or a backtick cannot break the ask's table"
- },
- {
-  "name": "the exists check is removed",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        with open(path, \"xb\") as f:",
-    "        with open(path, \"wb\") as f:"
-   ]
-  ],
-  "expect": "an existing ask is never overwritten"
- },
- {
-  "name": "needs_item reads only the first reason",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    needs_item = ITEM_REASON in rs",
-    "    needs_item = rs[0] == ITEM_REASON"
-   ]
-  ],
-  "expect": "an item answer is asked for whichever reason the item tick stacks under"
- },
- {
-  "name": "NEEDS_YOU names another value",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "NEEDS_YOU = \"needs-you\"",
-    "NEEDS_YOU = \"open\""
-   ]
-  ],
-  "expect": "the four values are these four, in this order"
- },
- {
-  "name": "the word map sends FILED to done",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    \"OPEN\": \"open\", \"FILED\": \"open\", \"PENDING\"",
-    "    \"OPEN\": \"open\", \"FILED\": \"done\", \"PENDING\""
-   ]
-  ],
-  "expect": "every mapped word maps to one of the four"
- },
- {
-  "name": "the walker skips only the exact suite names",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "node.name.startswith(tuple(suite_names))",
-    "node.name in suite_names"
-   ]
-  ],
-  "expect": "no other script states the four values"
- },
- {
-  "name": "a parked value beside a tick is not contradicted",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "value in STATUSES and value not in CLOSED and (",
-    "value in (\"open\", \"needs-you\") and ("
-   ]
-  ],
-  "expect": "a parked or needs-you value beside a tick is the owner's"
- },
- {
-  "name": "a needs-you value beside a tick is not contradicted",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if value in STATUSES and value not in CLOSED",
-    "    if value in (\"open\", \"parked\")"
-   ]
-  ],
-  "expect": "a parked or needs-you value beside a tick is the owner's"
- },
- {
-  "name": "counts files a row under its last reason",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            owner[rs[0]] += 1",
-    "            owner[rs[-1]] += 1"
-   ]
-  ],
-  "expect": "the counts add up to the rows read"
- },
- {
-  "name": "the owner list sorts on the last reason",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "REASONS.index(e[\"reasons\"][0]), e[\"num\"]",
-    "REASONS.index(e[\"reasons\"][-1]), e[\"num\"]"
-   ]
-  ],
-  "expect": "the list is grouped by first reason then row number"
- },
- {
-  "name": "the ask's size cap is not checked",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if len(data) > cap:",
-    "    if False:"
-   ]
-  ],
-  "expect": "an ask over the store's cap is refused, and nothing is written"
- },
- {
-  "name": "the status head is not cut",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if needs_item else None,\n            \"status_head\": _neutral(row[\"status\"][:80])",
-    "if needs_item else None,\n            \"status_head\": _neutral(row[\"status\"])"
-   ]
-  ],
-  "expect": "a long status is cut to 80 characters in the ask's table"
- },
- {
-  "name": "a line the parser left unread is not refused",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if unread:\n        raise Unread(",
-    "    if False:\n        raise Unread("
-   ]
-  ],
-  "expect": "the owner list refuses a backlog it cannot read whole"
- },
- {
-  "name": "a failed git rev-parse is not refused",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if r.returncode != 0:\n            return refuse(",
-    "        if False:\n            return refuse("
-   ]
-  ],
-  "expect": "the owner list refuses a backlog it cannot read whole"
- },
- {
-  "name": "rows that do not reconcile with the numbered lines are not refused",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if not rows or sorted(r_[\"num\"] for r_ in rows) != sorted(numbered):",
-    "    if False:"
-   ]
-  ],
-  "expect": "the owner list refuses a backlog it cannot read whole"
- },
- {
-  "name": "the count reads the working-tree file, not the named commit's",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        raw = h.stdout\n",
-    "        raw = (root / \"docs\" / \"backlog.md\").read_bytes()\n"
-   ]
-  ],
-  "expect": "a count is the file of the commit it names, whatever the working tree holds"
- },
- {
-  "name": "the file is read at HEAD resolved a second time, not at the commit named",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "\"show\", f\"{sha}:./docs/backlog.md\"]",
-    "\"show\", \"HEAD:./docs/backlog.md\"]"
-   ]
-  ],
-  "expect": "a count is the file of the commit it names, whatever the working tree holds"
- },
- {
-  "name": "a commit that holds no backlog is not refused by name",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if h.returncode != 0:\n            return refuse(f\"{sha[:9]} holds no",
-    "        if False:\n            return refuse(f\"{sha[:9]} holds no"
-   ]
-  ],
-  "expect": "a backlog HEAD does not hold is refused, naming the commit"
- },
- {
-  "name": "bytes that are not UTF-8 are read with replacement, not refused",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "text = raw.decode(\"utf-8\")",
-    "text = raw.decode(\"utf-8\", errors=\"replace\")"
-   ]
-  ],
-  "expect": "the owner list refuses a backlog it cannot read whole"
- },
- {
-  "name": "backlog #471: answers are read from the whole ask, not only under the progress or answer heading",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    start = min(heads) + 1 if heads else len(lines)",
-    "    start = 0"
-   ]
-  ],
-  "expect": "only lines after the answer heading are answers"
- },
- {
-  "name": "backlog #471 r2: one field answered twice keeps the FIRST line, not the later",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        latest[(field, key)] = shown",
-    "        latest.setdefault((field, key), shown)"
-   ]
-  ],
-  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
- },
- {
-  "name": "backlog #471: the old Status cell is re-normalised (bold marks dropped) instead of kept",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "status = status[:lead] + f\"{value} \" + body",
-    "status = status[:lead] + f\"{value} \" + body.replace(\"**\", \"\")"
-   ]
-  ],
-  "expect": "the old cell is kept verbatim after the value"
- },
- {
-  "name": "backlog #471: a re-run rewrites a row that already has its word",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if record is not None and (key in pending or _status_token(row[\"status\"]) in STATUSES):",
-    "if record is not None and key in pending:"
-   ]
-  ],
-  "expect": "a re-run classifies only what the parser refuses, and never after landing"
- },
- {
-  "name": "backlog #471: `verify` skips the closed-reading comparison",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if (word == \"done\") != closed[n]:",
-    "if False:"
-   ]
-  ],
-  "expect": "the written words agree with the base file's reading"
- },
- {
-  "name": "backlog #471: the shrink clause accepts a row the base never had pending",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if bp.get(key) != pin:",
-    "if key in bp and bp.get(key) != pin:"
-   ]
-  ],
-  "expect": "the pending set only loses rows, and only to an answer or a deletion"
- },
- {
-  "name": "backlog #471: `decided` is not checked against its ask",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "elif key not in record[\"asks\"].get(path, {}) or int(key) not in answered_rows(body):",
-    "elif False:"
-   ]
-  ],
-  "expect": "a decided row names an ask that answers it"
- },
- {
-  "name": "backlog #471: the record loader keeps the last repeated key",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if k in out:",
-    "if False:"
-   ]
-  ],
-  "expect": "a record with a repeated key is refused"
- },
- {
-  "name": "backlog #471: a re-run classifies every row",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        key = str(row[\"num\"])\n        if record is not None and (",
-    "        key = str(row[\"num\"])\n        if False and ("
-   ]
-  ],
-  "expect": "a re-run classifies only what the parser refuses, and never after landing"
- },
- {
-  "name": "backlog #471: clause 5's line comparison removed",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "ok = rows[int(key)] == migrate_line(base_rows[int(key)], answers[int(key)], answered=True)",
-    "ok = True"
-   ]
-  ],
-  "expect": "a departing row's word is exactly its answer"
- },
- {
-  "name": "backlog #471: clause 1's frozen-line check removed",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "elif row_pin(rows[int(key)]) != pin:",
-    "elif False:"
-   ]
-  ],
-  "expect": "a pending row's text changes only by its answer"
- },
- {
-  "name": "backlog #471: `read_answers` raises on a line not beginning `- backlog`",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if not line.startswith(\"- backlog\"):\n            if _ANSWER_LIKE.match(line):",
-    "if not line.startswith(\"- backlog\"):\n            raise ValueError(f\"not an answer: {line!r}\")\n            if _ANSWER_LIKE.match(line):"
-   ]
-  ],
-  "expect": "a note after the answer heading is ignored, and an applied ask stays valid"
- },
- {
-  "name": "backlog #471: `ask_entries` takes its universe from `owner_list`",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "universe = sorted(int(k) for k in record[\"pending\"])",
-    "universe = sorted(e[\"num\"] for e in owner_list(classify_rows(text), needs_owner))"
-   ]
-  ],
-  "expect": "the ask lists exactly the pending rows"
- },
- {
-  "name": "backlog #471: the `sys.modules.setdefault` line removed",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "sys.modules.setdefault(\"backlog_status\", sys.modules[__name__])",
-    "pass"
-   ]
-  ],
-  "expect": "the CLI and the page parser share one module object"
- },
- {
-  "name": "backlog #471: `norm_ask_path` returns its input",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    s = str(p).replace(\"\\\\\", \"/\")\n",
-    "    return str(p)\n"
-   ]
-  ],
-  "expect": "an ask path is stored in one spelling"
- },
- {
-  "name": "backlog #471: `RECORD_PATH` resolved from the current directory",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "RECORD_PATH = pathlib.Path(__file__).resolve().parent / \"backlog-status-migration.json\"",
-    "RECORD_PATH = pathlib.Path(\"scripts\").resolve() / \"backlog-status-migration.json\""
-   ]
-  ],
-  "expect": "the record is found from the script, not the current directory"
- },
- {
-  "name": "backlog #471: `migrate` ignores `landed`",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if landed:\n        raise ValueError(\"the migration has landed",
-    "if False:\n        raise ValueError(\"the migration has landed"
-   ]
-  ],
-  "expect": "a re-run classifies only what the parser refuses, and never after landing"
- },
- {
-  "name": "backlog #471: clause 6 compares the asks key by key, order ignored",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if list(ha.items())[:len(ba)] != list(ba.items()):",
-    "if any(ha.get(k) != v for k, v in ba.items()):"
-   ]
-  ],
-  "expect": "an ask is only ever appended, never reordered"
- },
- {
-  "name": "backlog #471: `landed_state` consults only the given base, never LANDING_REF",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if show(LANDING_REF) is not None:\n        return True",
-    "if False:\n        return True"
-   ]
-  ],
-  "expect": "landing is judged against the fixed ref, whatever base is given"
- },
- {
-  "name": "backlog #471: `load_record` skips the canonical-path check",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if norm_ask_path(p) != p:",
-    "if False:"
-   ]
-  ],
-  "expect": "a record holding a non-canonical or doubled ask path is refused"
- },
- {
-  "name": "backlog #471: `apply` drops the registered-ask check",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if path not in record[\"asks\"]:",
-    "if False:"
-   ]
-  ],
-  "expect": "an answer from an ask the record does not hold refuses the whole apply"
- },
- {
-  "name": "backlog #471: `--check` does not call `fixture_collisions`",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "errs += fixture_collisions(text, record, scan_sources(ROOT))",
-    "errs += []"
-   ]
-  ],
-  "expect": "a script that copies a pending row's line is named"
- },
- {
-  "name": "backlog #471: `fixture_collisions` drops the double-quoted literal body J",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if L.encode(\"utf-8\") in sources[path] or J.encode(\"utf-8\") in sources[path]:",
-    "if L.encode(\"utf-8\") in sources[path]:"
-   ]
-  ],
-  "expect": "a script that copies a pending row's line is named"
- },
- {
-  "name": "backlog #471: `git_show_record` maps any non-zero rev-parse to None",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if r.returncode != 0:\n        raise ValueError(f\"cannot read `{ref}`: no such commit\")",
-    "    if r.returncode != 0:\n        return None"
-   ]
-  ],
-  "expect": "the real landing adapter raises on a missing ref and reads an absent record as none"
- },
- {
-  "name": "backlog #471: with no record PENDING is {} instead of EVERY_ROW",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    return EVERY_ROW\n\n",
-    "    return {}\n\n"
-   ]
-  ],
-  "expect": "the record is found from the script, not the current directory"
- },
- {
-  "name": "status-s2 r1 (Codex High): verify never compares the pending set to the rows the migration gives a reason",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    for k in sorted(owed ^ set(record[\"pending\"]), key=int):",
-    "    for k in sorted(set(), key=int):"
-   ]
-  ],
-  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
- },
- {
-  "name": "status-s2 r1 (Codex High): verify misses a clean row smuggled into pending",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "(owed ^ set(record[\"pending\"])",
-    "(owed - set(record[\"pending\"])"
-   ]
-  ],
-  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
- },
- {
-  "name": "status-s2 r1 (Codex High): verify misses a reasoned row given a word",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "sorted(owed ^ set(record[\"pending\"]), key=int)",
-    "sorted(set(record[\"pending\"]) - owed, key=int)"
-   ]
-  ],
-  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
- },
- {
-  "name": "status-s2 r1 (Codex High): verify classifies by a second rule (unmapped only), not the migration's own `reasons`",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    owed = {str(r[\"num\"]) for r in base_rows if reasons(r, needs_owner)}",
-    "    owed = {str(r[\"num\"]) for r in base_rows if classify(r[\"status\"]) is None}"
-   ]
-  ],
-  "expect": "the first record's pending set is exactly the rows the migration gives a reason"
- },
- {
-  "name": "the quoted Status cell drawn bare, not as inline code",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    head = f\"`{e['status_head']}`\" if e[\"status_head\"] else \"\"",
-    "    head = e[\"status_head\"]"
-   ]
-  ],
-  "expect": "a row's own bare #N, quoted in the ask, is not a reference the ask makes"
- },
- {
-  "name": "S2a r2: an identical repeat is recorded as a change",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if not h or h[-1][1] != shown:",
-    "        if True:"
-   ]
-  ],
-  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
- },
- {
-  "name": "S2a fold: the progress heading is not a start of the answers",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "heads = [i for i, l in enumerate(lines) if i not in fenced and l.rstrip() == PROGRESS]",
-    "heads = []"
-   ]
-  ],
-  "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
- },
- {
-  "name": "S2a fold: a fenced line is read as an answer",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    return [(i, lines[i]) for i in range(start, len(lines)) if i not in fenced]",
-    "    return [(i, lines[i]) for i in range(start, len(lines))]"
-   ]
-  ],
-  "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
- },
- {
-  "name": "S2a fold: the ask store's closing line is not a start of the answers",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    heads += [close] if close is not None else []",
-    "    heads += []"
-   ]
-  ],
-  "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
- },
- {
-  "name": "S2a fold: the word-map answer line is ignored",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            put(\"word map\", 0, w.group(\"v\"), i)\n            continue",
-    "            continue"
-   ]
-  ],
-  "expect": "a row's answer may arrive in parts over several visits, merged per field"
- },
- {
-  "name": "S2a fold: an Other answer is not recorded",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "else (OTHER + m.group(\"other\") if m.group(\"other\") else None)",
-    "else None"
-   ]
-  ],
-  "expect": "a row's answer may arrive in parts over several visits, merged per field"
- },
- {
-  "name": "S2a r2: a malformed backlog line is dropped in silence",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            problems.append(f\"line {i + 1} is not `",
-    "            (lambda *a: None)(f\"line {i + 1} is not `"
-   ]
-  ],
-  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
- },
- {
-  "name": "S2a r2: an indented answer-shaped line is dropped in silence",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "                problems.append(f\"line {i + 1} looks like an answer",
-    "                (lambda *a: None)(f\"line {i + 1} looks like an answer"
-   ]
-  ],
-  "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
- },
- {
-  "name": "S2a r2: an answer-shaped line inside a fence is dropped in silence",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            if _ANSWER_LIKE.match(line):\n                problems.append(f\"line {i + 1} is inside a fence",
-    "            if False:\n                problems.append(f\"line {i + 1} is inside a fence"
-   ]
-  ],
-  "expect": "an answer-shaped line inside a fence is reported, not read"
- },
- {
-  "name": "S2a r2: apply does not report the lines it could not read",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "report: list[str] = [f\"⚠ NOT READ — {p}\" for p in answers.problems]",
-    "report: list[str] = []"
-   ]
-  ],
-  "expect": "an answer-shaped line inside a fence is reported, not read"
- },
- {
-  "name": "S2a r2: an Item Other is not recorded",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "else (OTHER + m.group(\"iother\") if m.group(\"iother\") else None)",
-    "else None"
-   ]
-  ],
-  "expect": "an Item card's Other is recorded against the Item, apart from the status"
- },
- {
-  "name": "S2a r2: a follow-up takes a name already taken",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if name not in taken:\n            return f\"docs/asks/{name}\"",
-    "        if True:\n            return f\"docs/asks/{name}\""
-   ]
-  ],
-  "expect": "a follow-up ask takes a free name and never asks a row twice"
- },
- {
-  "name": "S2a r2: a follow-up's slug keeps the earlier followup suffix",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "([a-z0-9-]+?)(?:-followup(?:-[0-9]+)?)?\\.md\"",
-    "([a-z0-9-]+?)\\.md\""
-   ]
-  ],
-  "expect": "a follow-up ask takes a free name and never asks a row twice"
- },
- {
-  "name": "S2a r2: a follow-up asks a row whose newest ask is still open",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if not answers.closed:\n            out.append(f\"backlog #{key} is listed by",
-    "        if False:\n            out.append(f\"backlog #{key} is listed by"
-   ]
-  ],
-  "expect": "a follow-up ask takes a free name and never asks a row twice"
- },
- {
-  "name": "S2a r2: a follow-up asks a row answered and not applied",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        elif complete(answers, e[\"num\"], e[\"needs_item\"]):\n            out.append",
-    "        elif False:\n            out.append"
-   ]
-  ],
-  "expect": "a follow-up ask takes a free name and never asks a row twice"
- },
- {
-  "name": "P6: an unlisted row is not set apart",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if key not in listed:\n            s[\"state\"] = \"unlisted\"",
-    "        if False:\n            s[\"state\"] = \"unlisted\""
-   ]
-  ],
-  "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
- },
- {
-  "name": "P6: a row missing from the file is not set apart",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        elif num not in lines:\n            s[\"state\"] = \"gone\"",
-    "        elif False:\n            s[\"state\"] = \"gone\""
-   ]
-  ],
-  "expect": "a deleted pending row is removed and named, never raised"
- },
- {
-  "name": "P6: a decided row is answerable again",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        elif key not in record[\"pending\"]:\n            s[\"state\"] = \"decided\"",
-    "        elif False:\n            s[\"state\"] = \"decided\""
-   ]
-  ],
-  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
- },
- {
-  "name": "P6: a row a later ask lists is answerable here",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        elif any(key in record[\"asks\"][p] for p in later):",
-    "        elif False:"
-   ]
-  ],
-  "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
- },
- {
-  "name": "P6: a row whose line moved is answerable",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        elif row_pin(lines[num]) != listed[key]:",
-    "        elif False:"
-   ]
-  ],
-  "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
- },
- {
-  "name": "P6: a value alone is ready where an item is needed",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "\"ready\" if value is not None and (item is not None or not s[\"needs_item\"])",
-    "\"ready\" if value is not None"
-   ]
-  ],
-  "expect": "an item answer is required wherever a row's reasons include the item reason"
- },
- {
-  "name": "P6: an item alone is ready",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "s[\"state\"] = \"ready\" if value is not None and",
-    "s[\"state\"] = \"ready\" if (value is not None or item is not None) and"
-   ]
-  ],
-  "expect": "a row's answer may arrive in parts over several visits, merged per field"
- },
- {
-  "name": "P6: no row needs an item",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            s[\"needs_item\"] = bool(needs_item(num))",
-    "            s[\"needs_item\"] = False"
-   ]
-  ],
-  "expect": "an item answer is required wherever a row's reasons include the item reason"
- },
- {
-  "name": "P6: a later ask is read as earlier",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    later = order[order.index(ask_path) + 1:]",
-    "    later = order[:order.index(ask_path)]"
-   ]
-  ],
-  "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
- },
- {
-  "name": "P6: apply writes a waiting row too",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if s[\"state\"] == \"ready\":\n            # An item",
-    "        if s[\"state\"] in (\"ready\", \"waiting\") and s[\"value\"] is not None:\n            # An item"
-   ]
-  ],
-  "expect": "an item answer is required wherever a row's reasons include the item reason"
- },
- {
-  "name": "P6: apply writes a decided row again",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if s[\"state\"] == \"ready\":\n",
-    "        if s[\"state\"] == \"ready\" or (s[\"state\"] == \"decided\" and s[\"value\"] is not None):\n"
-   ]
-  ],
-  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
- },
- {
-  "name": "P6: apply writes with answered=False",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            lines[at[num]] = migrate_line(lines[at[num]], (s[\"value\"], s[\"item\"]), answered=True)",
-    "            lines[at[num]] = migrate_line(lines[at[num]], (s[\"value\"], s[\"item\"]), answered=False)"
-   ]
-  ],
-  "expect": "an answer is prepended even to a legacy first word"
- },
- {
-  "name": "P6: apply keeps a written row pending",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            del rec[\"pending\"][str(num)]\n            rec[\"decided\"][str(num)] = path",
-    "            rec[\"decided\"][str(num)] = path"
-   ]
-  ],
-  "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
- },
- {
-  "name": "P6: a deleted pending row stays pending",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if int(key) not in at:\n            del rec[\"pending\"][key]",
-    "        if int(key) not in at:\n            pass"
-   ]
-  ],
-  "expect": "a deleted pending row is removed and named, never raised"
- },
- {
-  "name": "P6: an open ask reports rows closed early",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "if answers.closed else []",
-    "if True else []"
-   ]
-  ],
-  "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
- },
- {
-  "name": "P6: closed_early counts rows a later ask took",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "s[\"state\"] == \"waiting\") if answers.closed",
-    "s[\"state\"] in (\"waiting\", \"superseded\")) if answers.closed"
-   ]
-  ],
-  "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
- },
- {
-  "name": "P6: the item reason is read as any reason",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    return lambda num: num in rows and ITEM_REASON in reasons(rows[num], needs_owner)",
-    "    return lambda num: num in rows and bool(reasons(rows[num], needs_owner))"
-   ]
-  ],
-  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
- },
- {
-  "name": "P6: an item where none is needed is not reported",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            if s[\"item\"] is not None and not s[\"needs_item\"]:",
-    "            if False:"
-   ]
-  ],
-  "expect": "an item answer is required wherever a row's reasons include the item reason"
- },
- {
-  "name": "plain B: --apply accepts --base",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if a.apply and a.base:\n",
-    "    if False:\n"
-   ]
-  ],
-  "expect": "--apply with --base is refused with the written recovery"
- },
- {
-  "name": "plain B: a decided row's report names the ask that decided it",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        return f\"backlog #{num}: decided; reads {s['reads'][0]}\"",
-    "        return f\"backlog #{num}: decided (by {s['by']}); reads {s['reads'][0]}\""
-   ]
-  ],
-  "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
- },
- {
-  "name": "plain B: the gate's red sentence drops the written recovery",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "                       f\"{later} — {RECOVERY_TEXT} (python3 scripts/backlog_status.py --apply --ask \"",
-    "                       f\"{later} — (python3 scripts/backlog_status.py --apply --ask \""
-   ]
-  ],
-  "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
- },
- {
-  "name": "S2a r5: the recovery restores the whole file and the whole record",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        rec[\"pending\"][k] = base_record[\"pending\"][k]\n    return \"\\n\".join(lines), rec",
-    "        rec[\"pending\"][k] = base_record[\"pending\"][k]\n    return base_text, copy.deepcopy(base_record)"
-   ]
-  ],
-  "expect": "the written recovery corrects only the named row: another ask's decision and an unrelated edit survive"
- },
- {
-  "name": "S2a r5: the recovery puts back the base's asks map",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    rec = copy.deepcopy(record)\n    for k in map(str, keys):",
-    "    rec = {**copy.deepcopy(record), \"asks\": copy.deepcopy(base_record[\"asks\"])}\n    for k in map(str, keys):"
-   ]
-  ],
-  "expect": "the written recovery works for an ask registered and applied in the same PR"
- },
- {
-  "name": "S2a r5 fold: the decided-set sentence says nothing about a decided row since deleted",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "                   \"answer — \" + DELETED_DECIDED_TEXT)",
-    "                   \"answer\")"
-   ]
-  ],
-  "expect": "a row decided in this PR and then deleted: the gate says to drop its decided entry, which greens it"
- },
- {
-  "name": "S2a r6 (R6-1): the written recovery does not say a hand edit on the named row is lost",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    \"other entry untouched — the restore replaces the row's WHOLE line, so before it copy any change to that line \"\n    f\"other than its answer (`git diff {_MERGE_BASE} -- docs/backlog.md` shows it), and make each copied change again \"\n    \"after the `--apply`; then run",
-    "    \"other entry untouched; then run"
-   ]
-  ],
-  "expect": "a hand edit on a row the gate names is the only red: the sentence says to copy it and make it again"
- },
- {
-  "name": "S2a r6 (R6-2): the gate names the old deciding ask over a later registered ask that lists the row",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "                       f\"{newest or path or '<its ask>'})\")",
-    "                       f\"{path or newest or '<its ask>'})\")"
-   ]
-  ],
-  "expect": "a row a later registered ask lists: the gate names that ask, and following it greens with its answer"
- },
- {
-  "name": "backlog #994: apply writes a held row anyway",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "        if num in held:\n",
-    "        if False and num in held:\n"
-   ]
-  ],
-  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
- },
- {
-  "name": "backlog #994: --apply exits 0 after holding rows back",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "    if held:\n        applied =",
-    "    if False:\n        applied ="
-   ]
-  ],
-  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
- },
- {
-  "name": "backlog #994: a bad line for a gone, decided or unlisted row holds it back",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "states[num][\"state\"] not in (\"unlisted\", \"gone\", \"decided\")",
-    "states[num][\"state\"] not in (\"unlisted\",)"
-   ]
-  ],
-  "expect": "a bad last line for a row that is gone, decided or unlisted holds nothing back"
- },
- {
-  "name": "backlog #994: an unreadable status word does not mark the row's last line unread",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "unread(num, named, f\"line {i + 1}: `{value}`",
-    "unread(num, [], f\"line {i + 1}: `{value}`"
-   ]
-  ],
-  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
- },
- {
-  "name": "backlog #994: an unknown Item glyph does not mark the row's last line unread",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "unread(num, named, f\"line {i + 1}: item",
-    "unread(num, [], f\"line {i + 1}: item"
-   ]
-  ],
-  "expect": "apply holds back a row whose last Item line has an unknown glyph; an Item line does not clear a bad status"
- },
- {
-  "name": "backlog #994: an unparseable answer line does not mark the row's last line unread",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "unread(int(n.group(1)), (\"line\",)",
-    "unread(int(n.group(1)), ()"
-   ]
-  ],
-  "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
- },
- {
-  "name": "backlog #994: a later valid line for the same field does not clear an unread last line",
-  "file": "scripts/backlog_status.py",
-  "edits": [
-   [
-    "            unread_last.pop((field, key), None)\n",
-    "            pass\n"
-   ]
-  ],
-  "expect": "an unreadable line followed by a valid line for the same row and field applies, and is still reported"
- }
+  {
+    "name": "the word map sends a word straight to needs-you",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    \"OPEN\": \"open\", \"FILED\": \"open\",",
+        "    \"WAIT\": \"needs-you\", \"OPEN\": \"open\", \"FILED\": \"open\","
+      ]
+    ],
+    "expect": "every mapped word maps to one of the four"
+  },
+  {
+    "name": "a leading was or filed parenthetical is no longer skipped",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if ch == \"(\" and _SKIP.match(cell, i):",
+        "        if False:"
+      ]
+    ],
+    "expect": "a leading was or filed parenthetical is skipped"
+  },
+  {
+    "name": "the skip stops at the first closing parenthesis, not the matching one",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "                    if d == 0:",
+        "                    if True:"
+      ]
+    ],
+    "expect": "the skip stops at the matching parenthesis"
+  },
+  {
+    "name": "an item-cell tick no longer contradicts an open word",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "and (\"✅\" in status or row[\"sev\"] == \"done\"):",
+        "and (\"✅\" in status):"
+      ]
+    ],
+    "expect": "an open word beside a tick is the owner's"
+  },
+  {
+    "name": "any owner marker makes a candidate, answered or not",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if needs_owner(row):",
+        "    if \"NEEDS-OWNER\" in row[\"status\"]:"
+      ]
+    ],
+    "expect": "only an unanswered owner marker makes a candidate"
+  },
+  {
+    "name": "an unmapped first word reads as open",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    return WORD_MAP.get(first_word(cell).upper())",
+        "    return WORD_MAP.get(first_word(cell).upper(), \"open\")"
+      ]
+    ],
+    "expect": "an unmapped first word is the owner's"
+  },
+  {
+    "name": "the walker reads self-test bodies too",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "ast.AsyncFunctionDef)) and node.name.startswith(tuple(suite_names)):",
+        "ast.AsyncFunctionDef)) and False:"
+      ]
+    ],
+    "expect": "no other script states the four values"
+  },
+  {
+    "name": "the item reason does not set the proposed item",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            \"proposed_item\": next((g for g in was if g in SEVERITY_GLYPHS), \"none\") if needs_item else None,",
+        "            \"proposed_item\": None,"
+      ]
+    ],
+    "expect": "each reason puts its row on the list"
+  },
+  {
+    "name": "the owner list sort drops the reason key",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    return sorted(entries, key=lambda e: (REASONS.index(e[\"reasons\"][0]), e[\"num\"]))",
+        "    return sorted(entries, key=lambda e: e[\"num\"])"
+      ]
+    ],
+    "expect": "the list is grouped by first reason then row number"
+  },
+  {
+    "name": "the ask's text skips the last entry",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    for e in entries:\n        groups.setdefault(",
+        "    for e in entries[:-1]:\n        groups.setdefault("
+      ]
+    ],
+    "expect": "the ask's text holds no pin and lists every entry it is given"
+  },
+  {
+    "name": "row_lines keeps the last of a repeated number",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if n in out:\n            raise ValueError(",
+        "        if False:\n            raise ValueError("
+      ]
+    ],
+    "expect": "a row is keyed by its number alone, and a repeated number is refused"
+  },
+  {
+    "name": "the pipe is not neutralised",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    return s.replace(\"|\", \"¦\").replace(\"`\", \"'\")",
+        "    return s.replace(\"`\", \"'\")"
+      ]
+    ],
+    "expect": "a status holding a pipe or a backtick cannot break the ask's table"
+  },
+  {
+    "name": "the exists check is removed",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        with open(path, \"xb\") as f:",
+        "        with open(path, \"wb\") as f:"
+      ]
+    ],
+    "expect": "an existing ask is never overwritten"
+  },
+  {
+    "name": "needs_item reads only the first reason",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    needs_item = ITEM_REASON in rs",
+        "    needs_item = rs[0] == ITEM_REASON"
+      ]
+    ],
+    "expect": "an item answer is asked for whichever reason the item tick stacks under"
+  },
+  {
+    "name": "the word map sends FILED to done",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    \"OPEN\": \"open\", \"FILED\": \"open\", \"PENDING\"",
+        "    \"OPEN\": \"open\", \"FILED\": \"done\", \"PENDING\""
+      ]
+    ],
+    "expect": "every mapped word maps to one of the four"
+  },
+  {
+    "name": "the walker skips only the exact suite names",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "node.name.startswith(tuple(suite_names))",
+        "node.name in suite_names"
+      ]
+    ],
+    "expect": "no other script states the four values"
+  },
+  {
+    "name": "a parked value beside a tick is not contradicted",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "value in _V.STATUSES and value not in _V.CLOSED and (",
+        "value in (\"open\", \"needs-you\") and ("
+      ]
+    ],
+    "expect": "a parked or needs-you value beside a tick is the owner's"
+  },
+  {
+    "name": "a needs-you value beside a tick is not contradicted",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if value in _V.STATUSES and value not in _V.CLOSED",
+        "    if value in (\"open\", \"parked\")"
+      ]
+    ],
+    "expect": "a parked or needs-you value beside a tick is the owner's"
+  },
+  {
+    "name": "counts files a row under its last reason",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            owner[rs[0]] += 1",
+        "            owner[rs[-1]] += 1"
+      ]
+    ],
+    "expect": "the counts add up to the rows read"
+  },
+  {
+    "name": "the owner list sorts on the last reason",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "REASONS.index(e[\"reasons\"][0]), e[\"num\"]",
+        "REASONS.index(e[\"reasons\"][-1]), e[\"num\"]"
+      ]
+    ],
+    "expect": "the list is grouped by first reason then row number"
+  },
+  {
+    "name": "the ask's size cap is not checked",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if len(data) > cap:",
+        "    if False:"
+      ]
+    ],
+    "expect": "an ask over the store's cap is refused, and nothing is written"
+  },
+  {
+    "name": "the status head is not cut",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if needs_item else None,\n            \"status_head\": _neutral(row[\"status\"][:80])",
+        "if needs_item else None,\n            \"status_head\": _neutral(row[\"status\"])"
+      ]
+    ],
+    "expect": "a long status is cut to 80 characters in the ask's table"
+  },
+  {
+    "name": "a line the parser left unread is not refused",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if unread:\n        raise Unread(",
+        "    if False:\n        raise Unread("
+      ]
+    ],
+    "expect": "the owner list refuses a backlog it cannot read whole"
+  },
+  {
+    "name": "a failed git rev-parse is not refused",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if r.returncode != 0:\n            return refuse(",
+        "        if False:\n            return refuse("
+      ]
+    ],
+    "expect": "the owner list refuses a backlog it cannot read whole"
+  },
+  {
+    "name": "rows that do not reconcile with the numbered lines are not refused",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if not rows or sorted(r_[\"num\"] for r_ in rows) != sorted(numbered):",
+        "    if False:"
+      ]
+    ],
+    "expect": "the owner list refuses a backlog it cannot read whole"
+  },
+  {
+    "name": "the count reads the working-tree file, not the named commit's",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        raw = h.stdout\n",
+        "        raw = (root / \"docs\" / \"backlog.md\").read_bytes()\n"
+      ]
+    ],
+    "expect": "a count is the file of the commit it names, whatever the working tree holds"
+  },
+  {
+    "name": "the file is read at HEAD resolved a second time, not at the commit named",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "\"show\", f\"{sha}:./docs/backlog.md\"]",
+        "\"show\", \"HEAD:./docs/backlog.md\"]"
+      ]
+    ],
+    "expect": "a count is the file of the commit it names, whatever the working tree holds"
+  },
+  {
+    "name": "a commit that holds no backlog is not refused by name",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if h.returncode != 0:\n            return refuse(f\"{sha[:9]} holds no",
+        "        if False:\n            return refuse(f\"{sha[:9]} holds no"
+      ]
+    ],
+    "expect": "a backlog HEAD does not hold is refused, naming the commit"
+  },
+  {
+    "name": "bytes that are not UTF-8 are read with replacement, not refused",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "text = raw.decode(\"utf-8\")",
+        "text = raw.decode(\"utf-8\", errors=\"replace\")"
+      ]
+    ],
+    "expect": "the owner list refuses a backlog it cannot read whole"
+  },
+  {
+    "name": "backlog #471: answers are read from the whole ask, not only under the progress or answer heading",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    start = min(heads) + 1 if heads else len(lines)",
+        "    start = 0"
+      ]
+    ],
+    "expect": "only lines after the answer heading are answers"
+  },
+  {
+    "name": "backlog #471 r2: one field answered twice keeps the FIRST line, not the later",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        latest[(field, key)] = shown",
+        "        latest.setdefault((field, key), shown)"
+      ]
+    ],
+    "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
+  },
+  {
+    "name": "backlog #471: the old Status cell is re-normalised (bold marks dropped) instead of kept",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "status = status[:lead] + f\"{value} \" + body",
+        "status = status[:lead] + f\"{value} \" + body.replace(\"**\", \"\")"
+      ]
+    ],
+    "expect": "the old cell is kept verbatim after the value"
+  },
+  {
+    "name": "backlog #471: a re-run rewrites a row that already has its word",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if record is not None and (key in pending or _status_token(row[\"status\"]) in _V.STATUSES):",
+        "if record is not None and key in pending:"
+      ]
+    ],
+    "expect": "a re-run classifies only what the parser refuses, and never after landing"
+  },
+  {
+    "name": "backlog #471: `verify` skips the closed-reading comparison",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if (word == \"done\") != closed[n]:",
+        "if False:"
+      ]
+    ],
+    "expect": "the written words agree with the base file's reading"
+  },
+  {
+    "name": "backlog #471: the shrink clause accepts a row the base never had pending",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if bp.get(key) != pin:",
+        "if key in bp and bp.get(key) != pin:"
+      ]
+    ],
+    "expect": "the pending set only loses rows, and only to an answer or a deletion"
+  },
+  {
+    "name": "backlog #471: `decided` is not checked against its ask",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "elif key not in record[\"asks\"].get(path, {}) or int(key) not in answered_rows(body):",
+        "elif False:"
+      ]
+    ],
+    "expect": "a decided row names an ask that answers it"
+  },
+  {
+    "name": "backlog #471: a re-run classifies every row",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        key = str(row[\"num\"])\n        if record is not None and (",
+        "        key = str(row[\"num\"])\n        if False and ("
+      ]
+    ],
+    "expect": "a re-run classifies only what the parser refuses, and never after landing"
+  },
+  {
+    "name": "backlog #471: clause 5's line comparison removed",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "ok = rows[int(key)] == migrate_line(base_rows[int(key)], answers[int(key)], answered=True)",
+        "ok = True"
+      ]
+    ],
+    "expect": "a departing row's word is exactly its answer"
+  },
+  {
+    "name": "backlog #471: clause 1's frozen-line check removed",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "elif row_pin(rows[int(key)]) != pin:",
+        "elif False:"
+      ]
+    ],
+    "expect": "a pending row's text changes only by its answer"
+  },
+  {
+    "name": "backlog #471: `read_answers` raises on a line not beginning `- backlog`",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if not line.startswith(\"- backlog\"):\n            if _ANSWER_LIKE.match(line):",
+        "if not line.startswith(\"- backlog\"):\n            raise ValueError(f\"not an answer: {line!r}\")\n            if _ANSWER_LIKE.match(line):"
+      ]
+    ],
+    "expect": "a note after the answer heading is ignored, and an applied ask stays valid"
+  },
+  {
+    "name": "backlog #471: `ask_entries` takes its universe from `owner_list`",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "universe = sorted(int(k) for k in record[\"pending\"])",
+        "universe = sorted(e[\"num\"] for e in owner_list(classify_rows(text), needs_owner))"
+      ]
+    ],
+    "expect": "the ask lists exactly the pending rows"
+  },
+  {
+    "name": "backlog #471: the `sys.modules.setdefault` line removed",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "sys.modules.setdefault(\"backlog_status\", sys.modules[__name__])",
+        "pass"
+      ]
+    ],
+    "expect": "the CLI and the page parser share one module object"
+  },
+  {
+    "name": "backlog #471: `migrate` ignores `landed`",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if landed:\n        raise ValueError(\"the migration has landed",
+        "if False:\n        raise ValueError(\"the migration has landed"
+      ]
+    ],
+    "expect": "a re-run classifies only what the parser refuses, and never after landing"
+  },
+  {
+    "name": "backlog #471: clause 6 compares the asks key by key, order ignored",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if list(ha.items())[:len(ba)] != list(ba.items()):",
+        "if any(ha.get(k) != v for k, v in ba.items()):"
+      ]
+    ],
+    "expect": "an ask is only ever appended, never reordered"
+  },
+  {
+    "name": "backlog #471: `landed_state` consults only the given base, never LANDING_REF",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if show(LANDING_REF) is not None:\n        return True",
+        "if False:\n        return True"
+      ]
+    ],
+    "expect": "landing is judged against the fixed ref, whatever base is given"
+  },
+  {
+    "name": "backlog #471: `apply` drops the registered-ask check",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if path not in record[\"asks\"]:",
+        "if False:"
+      ]
+    ],
+    "expect": "an answer from an ask the record does not hold refuses the whole apply"
+  },
+  {
+    "name": "backlog #471: `--check` does not call `fixture_collisions`",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "errs += fixture_collisions(text, record, scan_sources(_V.ROOT))",
+        "errs += []"
+      ]
+    ],
+    "expect": "a script that copies a pending row's line is named"
+  },
+  {
+    "name": "backlog #471: `fixture_collisions` drops the double-quoted literal body J",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if L.encode(\"utf-8\") in sources[path] or J.encode(\"utf-8\") in sources[path]:",
+        "if L.encode(\"utf-8\") in sources[path]:"
+      ]
+    ],
+    "expect": "a script that copies a pending row's line is named"
+  },
+  {
+    "name": "backlog #471: `git_show_record` maps any non-zero rev-parse to None",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if r.returncode != 0:\n        raise ValueError(f\"cannot read `{ref}`: no such commit\")",
+        "    if r.returncode != 0:\n        return None"
+      ]
+    ],
+    "expect": "the real landing adapter raises on a missing ref and reads an absent record as none"
+  },
+  {
+    "name": "status-s2 r1 (Codex High): verify never compares the pending set to the rows the migration gives a reason",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    for k in sorted(owed ^ set(record[\"pending\"]), key=int):",
+        "    for k in sorted(set(), key=int):"
+      ]
+    ],
+    "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+  },
+  {
+    "name": "status-s2 r1 (Codex High): verify misses a clean row smuggled into pending",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "(owed ^ set(record[\"pending\"])",
+        "(owed - set(record[\"pending\"])"
+      ]
+    ],
+    "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+  },
+  {
+    "name": "status-s2 r1 (Codex High): verify misses a reasoned row given a word",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "sorted(owed ^ set(record[\"pending\"]), key=int)",
+        "sorted(set(record[\"pending\"]) - owed, key=int)"
+      ]
+    ],
+    "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+  },
+  {
+    "name": "status-s2 r1 (Codex High): verify classifies by a second rule (unmapped only), not the migration's own `reasons`",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    owed = {str(r[\"num\"]) for r in base_rows if reasons(r, needs_owner)}",
+        "    owed = {str(r[\"num\"]) for r in base_rows if classify(r[\"status\"]) is None}"
+      ]
+    ],
+    "expect": "the first record's pending set is exactly the rows the migration gives a reason"
+  },
+  {
+    "name": "the quoted Status cell drawn bare, not as inline code",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    head = f\"`{e['status_head']}`\" if e[\"status_head\"] else \"\"",
+        "    head = e[\"status_head\"]"
+      ]
+    ],
+    "expect": "a row's own bare #N, quoted in the ask, is not a reference the ask makes"
+  },
+  {
+    "name": "S2a r2: an identical repeat is recorded as a change",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if not h or h[-1][1] != shown:",
+        "        if True:"
+      ]
+    ],
+    "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
+  },
+  {
+    "name": "S2a fold: the progress heading is not a start of the answers",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "heads = [i for i, l in enumerate(lines) if i not in fenced and l.rstrip() == PROGRESS]",
+        "heads = []"
+      ]
+    ],
+    "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
+  },
+  {
+    "name": "S2a fold: a fenced line is read as an answer",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    return [(i, lines[i]) for i in range(start, len(lines)) if i not in fenced]",
+        "    return [(i, lines[i]) for i in range(start, len(lines))]"
+      ]
+    ],
+    "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
+  },
+  {
+    "name": "S2a fold: the ask store's closing line is not a start of the answers",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    heads += [close] if close is not None else []",
+        "    heads += []"
+      ]
+    ],
+    "expect": "answers are read where the ask store closes the ask, and a progress heading leaves it open"
+  },
+  {
+    "name": "S2a fold: the word-map answer line is ignored",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            put(\"word map\", 0, w.group(\"v\"), i)\n            continue",
+        "            continue"
+      ]
+    ],
+    "expect": "a row's answer may arrive in parts over several visits, merged per field"
+  },
+  {
+    "name": "S2a fold: an Other answer is not recorded",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "else (OTHER + m.group(\"other\") if m.group(\"other\") else None)",
+        "else None"
+      ]
+    ],
+    "expect": "a row's answer may arrive in parts over several visits, merged per field"
+  },
+  {
+    "name": "S2a r2: a malformed backlog line is dropped in silence",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            problems.append(f\"line {i + 1} is not `",
+        "            (lambda *a: None)(f\"line {i + 1} is not `"
+      ]
+    ],
+    "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
+  },
+  {
+    "name": "S2a r2: an indented answer-shaped line is dropped in silence",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "                problems.append(f\"line {i + 1} looks like an answer",
+        "                (lambda *a: None)(f\"line {i + 1} looks like an answer"
+      ]
+    ],
+    "expect": "a repeated answer: the later line wins; an unknown value or a malformed line is reported, never raised"
+  },
+  {
+    "name": "S2a r2: an answer-shaped line inside a fence is dropped in silence",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            if _ANSWER_LIKE.match(line):\n                problems.append(f\"line {i + 1} is inside a fence",
+        "            if False:\n                problems.append(f\"line {i + 1} is inside a fence"
+      ]
+    ],
+    "expect": "an answer-shaped line inside a fence is reported, not read"
+  },
+  {
+    "name": "S2a r2: apply does not report the lines it could not read",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "report: list[str] = [f\"⚠ NOT READ — {p}\" for p in answers.problems]",
+        "report: list[str] = []"
+      ]
+    ],
+    "expect": "an answer-shaped line inside a fence is reported, not read"
+  },
+  {
+    "name": "S2a r2: an Item Other is not recorded",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "else (OTHER + m.group(\"iother\") if m.group(\"iother\") else None)",
+        "else None"
+      ]
+    ],
+    "expect": "an Item card's Other is recorded against the Item, apart from the status"
+  },
+  {
+    "name": "S2a r2: a follow-up takes a name already taken",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if name not in taken:\n            return f\"docs/asks/{name}\"",
+        "        if True:\n            return f\"docs/asks/{name}\""
+      ]
+    ],
+    "expect": "a follow-up ask takes a free name and never asks a row twice"
+  },
+  {
+    "name": "S2a r2: a follow-up's slug keeps the earlier followup suffix",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "([a-z0-9-]+?)(?:-followup(?:-[0-9]+)?)?\\.md\"",
+        "([a-z0-9-]+?)\\.md\""
+      ]
+    ],
+    "expect": "a follow-up ask takes a free name and never asks a row twice"
+  },
+  {
+    "name": "S2a r2: a follow-up asks a row whose newest ask is still open",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if not answers.closed:\n            out.append(f\"backlog #{key} is listed by",
+        "        if False:\n            out.append(f\"backlog #{key} is listed by"
+      ]
+    ],
+    "expect": "a follow-up ask takes a free name and never asks a row twice"
+  },
+  {
+    "name": "S2a r2: a follow-up asks a row answered and not applied",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        elif complete(answers, e[\"num\"], e[\"needs_item\"]):\n            out.append",
+        "        elif False:\n            out.append"
+      ]
+    ],
+    "expect": "a follow-up ask takes a free name and never asks a row twice"
+  },
+  {
+    "name": "P6: an unlisted row is not set apart",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if key not in listed:\n            s[\"state\"] = \"unlisted\"",
+        "        if False:\n            s[\"state\"] = \"unlisted\""
+      ]
+    ],
+    "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
+  },
+  {
+    "name": "P6: a row missing from the file is not set apart",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        elif num not in lines:\n            s[\"state\"] = \"gone\"",
+        "        elif False:\n            s[\"state\"] = \"gone\""
+      ]
+    ],
+    "expect": "a deleted pending row is removed and named, never raised"
+  },
+  {
+    "name": "P6: a decided row is answerable again",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        elif key not in record[\"pending\"]:\n            s[\"state\"] = \"decided\"",
+        "        elif False:\n            s[\"state\"] = \"decided\""
+      ]
+    ],
+    "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
+  },
+  {
+    "name": "P6: a row a later ask lists is answerable here",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        elif any(key in record[\"asks\"][p] for p in later):",
+        "        elif False:"
+      ]
+    ],
+    "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
+  },
+  {
+    "name": "P6: a row whose line moved is answerable",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        elif row_pin(lines[num]) != listed[key]:",
+        "        elif False:"
+      ]
+    ],
+    "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
+  },
+  {
+    "name": "P6: a value alone is ready where an item is needed",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "\"ready\" if value is not None and (item is not None or not s[\"needs_item\"])",
+        "\"ready\" if value is not None"
+      ]
+    ],
+    "expect": "an item answer is required wherever a row's reasons include the item reason"
+  },
+  {
+    "name": "P6: an item alone is ready",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "s[\"state\"] = \"ready\" if value is not None and",
+        "s[\"state\"] = \"ready\" if (value is not None or item is not None) and"
+      ]
+    ],
+    "expect": "a row's answer may arrive in parts over several visits, merged per field"
+  },
+  {
+    "name": "P6: no row needs an item",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            s[\"needs_item\"] = bool(needs_item(num))",
+        "            s[\"needs_item\"] = False"
+      ]
+    ],
+    "expect": "an item answer is required wherever a row's reasons include the item reason"
+  },
+  {
+    "name": "P6: a later ask is read as earlier",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    later = order[order.index(ask_path) + 1:]",
+        "    later = order[:order.index(ask_path)]"
+      ]
+    ],
+    "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
+  },
+  {
+    "name": "P6: apply writes a waiting row too",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if s[\"state\"] == \"ready\":\n            # An item",
+        "        if s[\"state\"] in (\"ready\", \"waiting\") and s[\"value\"] is not None:\n            # An item"
+      ]
+    ],
+    "expect": "an item answer is required wherever a row's reasons include the item reason"
+  },
+  {
+    "name": "P6: apply writes a decided row again",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if s[\"state\"] == \"ready\":\n",
+        "        if s[\"state\"] == \"ready\" or (s[\"state\"] == \"decided\" and s[\"value\"] is not None):\n"
+      ]
+    ],
+    "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
+  },
+  {
+    "name": "P6: apply writes with answered=False",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            lines[at[num]] = migrate_line(lines[at[num]], (s[\"value\"], s[\"item\"]), answered=True)",
+        "            lines[at[num]] = migrate_line(lines[at[num]], (s[\"value\"], s[\"item\"]), answered=False)"
+      ]
+    ],
+    "expect": "an answer is prepended even to a legacy first word"
+  },
+  {
+    "name": "P6: apply keeps a written row pending",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            del rec[\"pending\"][str(num)]\n            rec[\"decided\"][str(num)] = path",
+        "            rec[\"decided\"][str(num)] = path"
+      ]
+    ],
+    "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
+  },
+  {
+    "name": "P6: a deleted pending row stays pending",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if int(key) not in at:\n            del rec[\"pending\"][key]",
+        "        if int(key) not in at:\n            pass"
+      ]
+    ],
+    "expect": "a deleted pending row is removed and named, never raised"
+  },
+  {
+    "name": "P6: an open ask reports rows closed early",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "if answers.closed else []",
+        "if True else []"
+      ]
+    ],
+    "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
+  },
+  {
+    "name": "P6: closed_early counts rows a later ask took",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "s[\"state\"] == \"waiting\") if answers.closed",
+        "s[\"state\"] in (\"waiting\", \"superseded\")) if answers.closed"
+      ]
+    ],
+    "expect": "a closed ask with rows left is reported, and a later ask listing them recovers it"
+  },
+  {
+    "name": "P6: the item reason is read as any reason",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    return lambda num: num in rows and ITEM_REASON in reasons(rows[num], needs_owner)",
+        "    return lambda num: num in rows and bool(reasons(rows[num], needs_owner))"
+      ]
+    ],
+    "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
+  },
+  {
+    "name": "P6: an item where none is needed is not reported",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            if s[\"item\"] is not None and not s[\"needs_item\"]:",
+        "            if False:"
+      ]
+    ],
+    "expect": "an item answer is required wherever a row's reasons include the item reason"
+  },
+  {
+    "name": "plain B: --apply accepts --base",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if a.apply and a.base:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "--apply with --base is refused with the written recovery"
+  },
+  {
+    "name": "plain B: a decided row's report names the ask that decided it",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        return f\"backlog #{num}: decided; reads {s['reads'][0]}\"",
+        "        return f\"backlog #{num}: decided (by {s['by']}); reads {s['reads'][0]}\""
+      ]
+    ],
+    "expect": "a decided row is not written by a later answer line, nor over a hand edit of any cell"
+  },
+  {
+    "name": "plain B: the gate's red sentence drops the written recovery",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "                       f\"{later} — {RECOVERY_TEXT} (python3 scripts/backlog_status.py --apply --ask \"",
+        "                       f\"{later} — (python3 scripts/backlog_status.py --apply --ask \""
+      ]
+    ],
+    "expect": "a pre-merge correction reds the gate with its written recovery, which greens it; an untakeable answer never raises"
+  },
+  {
+    "name": "S2a r5: the recovery restores the whole file and the whole record",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        rec[\"pending\"][k] = base_record[\"pending\"][k]\n    return \"\\n\".join(lines), rec",
+        "        rec[\"pending\"][k] = base_record[\"pending\"][k]\n    return base_text, copy.deepcopy(base_record)"
+      ]
+    ],
+    "expect": "the written recovery corrects only the named row: another ask's decision and an unrelated edit survive"
+  },
+  {
+    "name": "S2a r5: the recovery puts back the base's asks map",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    rec = copy.deepcopy(record)\n    for k in map(str, keys):",
+        "    rec = {**copy.deepcopy(record), \"asks\": copy.deepcopy(base_record[\"asks\"])}\n    for k in map(str, keys):"
+      ]
+    ],
+    "expect": "the written recovery works for an ask registered and applied in the same PR"
+  },
+  {
+    "name": "S2a r5 fold: the decided-set sentence says nothing about a decided row since deleted",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "                   \"answer — \" + DELETED_DECIDED_TEXT)",
+        "                   \"answer\")"
+      ]
+    ],
+    "expect": "a row decided in this PR and then deleted: the gate says to drop its decided entry, which greens it"
+  },
+  {
+    "name": "S2a r6 (R6-1): the written recovery does not say a hand edit on the named row is lost",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    \"other entry untouched — the restore replaces the row's WHOLE line, so before it copy any change to that line \"\n    f\"other than its answer (`git diff {_MERGE_BASE} -- docs/backlog.md` shows it), and make each copied change again \"\n    \"after the `--apply`; then run",
+        "    \"other entry untouched; then run"
+      ]
+    ],
+    "expect": "a hand edit on a row the gate names is the only red: the sentence says to copy it and make it again"
+  },
+  {
+    "name": "S2a r6 (R6-2): the gate names the old deciding ask over a later registered ask that lists the row",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "                       f\"{newest or path or '<its ask>'})\")",
+        "                       f\"{path or newest or '<its ask>'})\")"
+      ]
+    ],
+    "expect": "a row a later registered ask lists: the gate names that ask, and following it greens with its answer"
+  },
+  {
+    "name": "backlog #994: apply writes a held row anyway",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if num in held:\n",
+        "        if False and num in held:\n"
+      ]
+    ],
+    "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+  },
+  {
+    "name": "backlog #994: --apply exits 0 after holding rows back",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if held:\n        applied =",
+        "    if False:\n        applied ="
+      ]
+    ],
+    "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+  },
+  {
+    "name": "backlog #994: a bad line for a gone, decided or unlisted row holds it back",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "states[num][\"state\"] not in (\"unlisted\", \"gone\", \"decided\")",
+        "states[num][\"state\"] not in (\"unlisted\",)"
+      ]
+    ],
+    "expect": "a bad last line for a row that is gone, decided or unlisted holds nothing back"
+  },
+  {
+    "name": "backlog #994: an unreadable status word does not mark the row's last line unread",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "unread(num, named, f\"line {i + 1}: `{value}`",
+        "unread(num, [], f\"line {i + 1}: `{value}`"
+      ]
+    ],
+    "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+  },
+  {
+    "name": "backlog #994: an unknown Item glyph does not mark the row's last line unread",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "unread(num, named, f\"line {i + 1}: item",
+        "unread(num, [], f\"line {i + 1}: item"
+      ]
+    ],
+    "expect": "apply holds back a row whose last Item line has an unknown glyph; an Item line does not clear a bad status"
+  },
+  {
+    "name": "backlog #994: an unparseable answer line does not mark the row's last line unread",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "unread(int(n.group(1)), (\"line\",)",
+        "unread(int(n.group(1)), ()"
+      ]
+    ],
+    "expect": "apply holds back a row whose last status line is unreadable or unparseable, and writes the other ready row"
+  },
+  {
+    "name": "backlog #994: a later valid line for the same field does not clear an unread last line",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "            unread_last.pop((field, key), None)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "an unreadable line followed by a valid line for the same row and field applies, and is still reported"
+  },
+  {
+    "name": "explain wave 2 T5b: the old module takes `PENDING` by value",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "import backlog_vocab as _V  # noqa: E402",
+        "import backlog_vocab as _V  # noqa: E402\nfrom backlog_vocab import PENDING  # noqa: E402,F401"
+      ]
+    ],
+    "expect": "PENDING is live under the old name, inside a binding of the owner and after it"
+  },
+  {
+    "name": "explain wave 2 T5b: case 1.2 still skips the old owner",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "VOCAB_FILE = \"backlog_vocab.py\"",
+        "VOCAB_FILE = pathlib.Path(__file__).name"
+      ]
+    ],
+    "expect": "case 1.2 walks the old owner: a copy stating the four values again is named"
+  },
+  {
+    "name": "explain wave 2 T5b: `_apply_cli` rebinds only its own root",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        _V.ROOT, _V.RECORD_PATH = root, rp\n",
+        "        globals()[\"ROOT\"], _V.RECORD_PATH = root, rp\n"
+      ]
+    ],
+    "expect": "the temporary repository is one world: the record read back, an absolute ask path made relative"
+  },
+  {
+    "name": "explain wave 2 T5b: the `__setattr__` refusal is dropped",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "sys.modules[__name__].__class__ = _Forwarding",
+        "pass"
+      ]
+    ],
+    "expect": "an assignment through the old name is refused, naming the owner, and shadows nothing"
+  },
+  {
+    "name": "explain wave 2 T5b r1: the `__delattr__` refusal is dropped",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    def __delattr__(self, name: str) -> None:\n        if name in VOCAB_NAMES:",
+        "    def __delattr__(self, name: str) -> None:\n        if False:"
+      ]
+    ],
+    "expect": "a del through the old name is refused, naming the owner, and every name still answers"
+  },
+  {
+    "name": "explain wave 2 T5b: `classify` reads a from-imported `STATUSES`",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "import backlog_vocab as _V  # noqa: E402",
+        "import backlog_vocab as _V  # noqa: E402\nfrom backlog_vocab import STATUSES as _S0  # noqa: E402"
+      ],
+      [
+        "tokens[0] in _V.STATUSES:",
+        "tokens[0] in _S0:"
+      ]
+    ],
+    "expect": "a rebinding of the owner reaches this module's classify and reasons"
+  }
 ]

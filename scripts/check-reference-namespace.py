@@ -110,7 +110,7 @@ FAILS IF
   * `git diff` cannot be run, or the base ref does not resolve -- which is CANNOT RUN (rc=2), never
     a pass.
 
-  --self-test  runs 75 cases over lines and repositories this file builds, including that each failure mode is
+  --self-test  runs 76 cases over lines and repositories this file builds, including that each failure mode is
                DETECTED and that both main() worlds are driven.
 """
 from __future__ import annotations
@@ -360,9 +360,14 @@ STATUS_PATH = "docs/backlog.md"
 
 
 def _status_module():
-    """`backlog_status` — it OWNS the migration (`migrate_line`) this file must not restate. Taken from the page
-    parser, which imports it, so this is the ONE module object every reader shares (its Decision 9)."""
-    return _backlog_parser()._BS
+    """`backlog_status` — it OWNS the migration (`migrate_line`) this file must not restate. Imported by NAME, so
+    this is the ONE module object every reader shares (its Decision 9). ⟳ explain wave 2 Task 5b: the page parser's
+    `_BS` is now `backlog_vocab` (the status vocabulary only, not the migration), so it is no longer taken from
+    there."""
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import backlog_status
+    return backlog_status
 
 
 def without_status_word(line: str) -> str:
@@ -519,6 +524,14 @@ def _self_test_body() -> int:
         if got != want:
             failed += 1
             print(f"  [FAIL] {name}: got {got!r} want {want!r}")
+
+    # explain wave 2 Task 5b: the migration's owner is `backlog_status`, by name — NOT the page parser's `_BS`,
+    # which is now `backlog_vocab` (no `_cells`, no `migrate_line`). FIRST, so a regression is named by this case
+    # before a later case's arguments raise outside any case.
+    sm = _status_module()
+    case("the status module is the migration's owner, the one `backlog_status` object every importer shares",
+         (sm.__name__, hasattr(sm, "migrate_line"), hasattr(sm, "_cells"), sm is sys.modules.get("backlog_status")),
+         ("backlog_status", True, True, True))
 
     SPINE = "docs/dev-process.md"
     # ── the defect this exists for ────────────────────────────────────────────────────────

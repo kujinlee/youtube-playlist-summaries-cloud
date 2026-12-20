@@ -208,6 +208,18 @@
       ]
     },
     {
+      "id": "backlog-vocab",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "package": "comprehensibility",
+      "files": [
+        "scripts/backlog_vocab.py"
+      ]
+    },
+    {
       "id": "goal-tree",
       "effort": 3,
       "roles": [
@@ -800,7 +812,8 @@
         "page-markup",
         "fixture-git",
         "gen-backlog-page",
-        "check-docs"
+        "check-docs",
+        "backlog-vocab"
       ]
     }
   },

@@ -543,5 +543,16 @@
     "expect": [
       "status-s2 r1: an answer with an `item` part applied to an item-tick row is exempt"
     ]
+  },
+  {
+    "name": "explain wave 2 T5b: the namespace check takes the status module from the page parser again",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "    import backlog_status\n    return backlog_status\n",
+        "    import backlog_status\n    return _backlog_parser()._BS\n"
+      ]
+    ],
+    "expect": "the status module is the migration's owner, the one `backlog_status` object every importer shares"
   }
 ]

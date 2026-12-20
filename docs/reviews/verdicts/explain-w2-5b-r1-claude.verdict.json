@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w2-5b-r1-claude.md": "100644 2446d4ed0a744da795191e1e74de5e2e37e40bc3",
+    "docs/reviews/codex/explain-w2-5b-r1-codex.md": "100644 9573ae2f9d8729459fe8467bdc95c5b83980e9be",
+    "docs/reviews/verdicts/explain-w2-5b-r1-codex.verdict.json": "100644 f2d6be88a7cf37a3d5d9c54828427e788d6d9836"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "25c53f05d455fcb6aafcfdde833ac7cd3dbf4c78",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w2-5b-r1.txt",
+  "reason": "claude half filed: 8429 chars, names 25c53f05d455",
+  "refused": false,
+  "review": "explain-w2-5b-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-s1b-vocab",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

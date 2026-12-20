@@ -18,12 +18,13 @@
     "recorded_in": [
       "docs/superpowers/plans/2026-11-11-marketplace-inventory.md"
     ],
-    "note": "The owner's answer to the D1 checkpoint (plan Human step H4, answered 2026-11-23 21:31 in chat), with the plan's exceptions (a component whose public bar is within 1 h of its next-project bar pays the public bar). Re-affirmed 2026-12-18 over exactly the fired_over below (22 of 33 phase-1 rows at >= 3x), in docs/asks/2026-12-18-marketplace-d1-public-bar.md. fired_over binds the answer: check-inventory.py asks again (rc 3) if a phase-1 row joins or leaves, or crosses the 3x line (backlog #1001).",
+    "note": "The owner's answer to the D1 checkpoint (plan Human step H4, answered 2026-11-23 21:31 in chat), with the plan's exceptions (a component whose public bar is within 1 h of its next-project bar pays the public bar). Re-affirmed 2026-12-18 over exactly the fired_over below (22 of 33 phase-1 rows at >= 3x), in docs/asks/2026-12-18-marketplace-d1-public-bar.md. Re-affirmed again 2026-12-19 over 34 phase-1 rows (backlog-vocab added by wave-2 Task 5b; still 22 at >= 3x), in docs/asks/2026-12-19-d1-answer-over-backlog-vocab.md. fired_over binds the answer: check-inventory.py asks again (rc 3) if a phase-1 row joins or leaves, or crosses the 3x line (backlog #1001).",
     "fired_over": {
       "phase1": [
         "agent-watchdog",
         "ask-answerer",
         "backlog-status",
+        "backlog-vocab",
         "brief-compose",
         "check-anchors",
         "check-dashboard-entry",
@@ -1854,6 +1855,47 @@
         "grade": "argued"
       },
       "notes": "Added with backlog #471 slice S1 (the backlog status facet): a library holding the four status words and the one-time classifier that words existing rows, read by its own --owner-list and, in later slices, by gen-backlog-page. No experiment scenario has reached it, so C4 is unanswered and the grade is argued, as for transcript-browser. C3 pass, argued: it reads docs/backlog.md under --root (default the checkout holding it; finding backlog-status:2:2 is that default, not a fixed path) and writes nothing; :2:1 and :2:3 load sibling scripts from its own directory. C2 pass: no service; it runs git only to label its counts with the commit (finding :6:1), a host tool a stranger has. Its mentions of check-ask-store and check-fixture-variation are sibling scripts it loads or copies a constant from (the shipping set carries them). Hours argued: nothing was run to price them."
+    },
+    {
+      "id": "backlog-vocab",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "verdict": "NEEDS-WORK",
+      "grade": "argued",
+      "scenario": null,
+      "rests_on": [
+        {
+          "kind": "spec",
+          "section": "4"
+        },
+        {
+          "kind": "spec",
+          "section": "4b"
+        }
+      ],
+      "harvest": "none",
+      "practice_entry": null,
+      "criteria": {
+        "C1": "pass",
+        "C2": "pass",
+        "C3": "pass",
+        "C4": "unanswered",
+        "C5": "pass"
+      },
+      "cost": {
+        "public_bar_hours": 0.25,
+        "next_project_hours": 0.25,
+        "grade": "argued"
+      },
+      "route": {
+        "kind": "template-repository",
+        "cost_hours": 4.25,
+        "grade": "argued"
+      },
+      "notes": "Split from backlog-status by explain wave 2 Task 5b: the four status words, the pending set (PENDING, is_pending, bound_pending) and the migration record's path and loader, so the page generator and check-docs read the vocabulary without the one-time classifier. Modelled on page-chrome's row. No experiment scenario has reached it, so C4 is unanswered and the grade is argued. C3 pass, argued: ROOT and RECORD_PATH are resolved from its own file, never the caller's directory; with no record beside it every row is pending (today's rule). C2 pass: no service, no host tool. Its only sibling load is fixture_git, for its suite. Hours are agent-implemented work, argued: nothing was run to price them. 0.25 h is the record's floor (the guard refuses 0 h): no defect of its own is named."
     },
     {
       "id": "check-reference-namespace",

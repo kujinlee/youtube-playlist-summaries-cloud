@@ -709,6 +709,8 @@ DATA_PATHS = {
     # goes red until the pin is re-measured), a new target reading through an imported helper included. Re-audited
     # 2026-12-17 on the r3 fold, the same hook on all 116 self-tests: none of the 42 added opens or lists a live
     # path under the directory (check-fixture-variation and check-run-hook: see the r3 coordinator doc).
+    # ⟳ 2026-12-19, explain wave 2 Task 5b: + `backlog_vocab.py` (a new target, held through `fixture_git` in its
+    # import closure, measured by `_data_literal_holders`); its suite opens only temp directories, never the pages.
     # A dated page a target NAMES in a STRING (`_names_page`, comments dropped: r3 R3-CX-M1), itself or through
     # its import closure, also selects that target (`select_manifests`). ⚠ Same BOUND as above,
     # for a target ALREADY in the pin: one that starts reading the pages (a walker widening its glob, a quoter
@@ -717,7 +719,8 @@ DATA_PATHS = {
         frozenset({"scripts/ask_answerer.py", "scripts/brief-compose.py", "scripts/check-canonical-source.py",
                    "scripts/gen-backlog-page.py", "scripts/goal-tree.py"}),
         frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
-                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/begin-plan.py",
+                   "scripts/backlog_status.py", "scripts/backlog_vocab.py", "scripts/batch-ci.py",
+                   "scripts/begin-plan.py",
                    "scripts/bounded_read.py", "scripts/brief-compose.py", "scripts/build-shipped-corpus.py",
                    "scripts/check-agent-large-read.py", "scripts/check-agent-long-call.py",
                    "scripts/check-anchors.py", "scripts/check-anon-exposure.py", "scripts/check-arch-findings.py",
@@ -7395,6 +7398,8 @@ def _self_test_body() -> int:
                                       "scripts/backfill-work-lines.py",
                                       # backlog #471 S1: the status classifier, with its manifest.
                                       "scripts/backlog_status.py",
+                                      # explain wave 2 Task 5b: the status vocabulary, split from it.
+                                      "scripts/backlog_vocab.py",
                                       # backlog #534: the batch full sweep, with its manifest.
                                       "scripts/batch-ci.py",
                                       "scripts/begin-plan.py",

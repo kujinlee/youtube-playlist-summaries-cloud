@@ -3652,7 +3652,14 @@ def _self_test_body() -> int:
         # to one: each lost edge names the wave-1 instrument's old path and its gained twin names `check-explain-waves.py`
         # (its five loads, and `check-selftest-counts.py`'s load of it). No edge changed its other end.
         # merged 2026-12-19: 453 + 0 = 453 (the rename pairs one to one on top of master's four gains).
-        pinned = (453, "33960c8b6e25c9cc")
+        # ⟳ 2026-12-19 explain wave 2 Task 5b (explain-w2-s1b-vocab): 453 + 7 - 2 = 458. Gained:
+        # `check-reference-namespace.py` -> `backlog_status.py` (it took the migration's owner from the page parser's
+        # `_BS`, which is now the vocabulary; it imports `backlog_status` by name instead); `backlog_status.py`,
+        # `check-docs.py`, `gen-backlog-page.py` and `check-selftest-counts.py` -> `backlog_vocab.py` (the vocabulary's
+        # own module, which the two readers now import instead of `backlog_status.py`); `backlog_vocab.py` ->
+        # `fixture_git.py` (its suite runs isolated) and -> itself (its identity case copies its own file into a temp
+        # tree). Lost: `check-docs.py` and `gen-backlog-page.py` -> `backlog_status.py`.
+        pinned = (458, "5ec3febaab554b5f")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

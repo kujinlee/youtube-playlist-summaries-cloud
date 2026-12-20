@@ -29,7 +29,7 @@ WHAT IS ONLY REPORTED (never fails the build)
 SCOPE NOTE: `docs/reviews/` and `docs/superpowers/` are point-in-time artifacts —
 a review records what was true on its date, and rewriting it later would be
 falsifying the record. They are excluded from link checking on purpose.
-    --self-test  # 21 cases
+    --self-test  # 22 cases
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import backlog_status as _BS  # noqa: E402  (backlog #471: which rows are pending, one module object)
+import backlog_vocab as _BS  # noqa: E402  (backlog #471: which rows are pending, one module object; explain wave 2 Task 5b)
 
 ROOT = Path(__file__).resolve().parent.parent
 ADR_DIR = ROOT / "docs" / "adr"
@@ -503,7 +503,7 @@ def check_backlog_table_shape(errors: list[str]) -> int:
 def backlog_marker_errors(
     lines: list[str], ok_lines: set[int], label: str = "docs/backlog.md"
 ) -> list[str]:
-    """PURE (over `backlog_status.PENDING`) — see `backlog_shape_errors`. backlog #471 Task 5: a row's state is its
+    """PURE (over `backlog_vocab.PENDING`) — see `backlog_shape_errors`. backlog #471 Task 5: a row's state is its
     status word, so a ✅ LEADING an Item cell is refused on every row that is not pending (a pending row keeps its old
     form until the owner answers it). The self-test drives this with the exact two-column row that made the old rule
     close #46 and #50 while both were open."""
@@ -684,6 +684,13 @@ def _self_test_body() -> int:
     case("the warn slack scales with the budget and never drops below its floor",
          (budget_warn_slack(220), budget_warn_slack(260), budget_warn_slack(50))
          == (15, 18, BUDGET_WARN_FLOOR))
+
+    # Explain wave 2, Task 5b behaviour 8: this file ships, and the status vocabulary it reads is `backlog_vocab`.
+    # The old module's name is ASSEMBLED, so this case does not hold it: a read through the old name is forwarded,
+    # so this is the only case on which "the reader imports the old module again" can die.
+    case("check-docs' text does not name the old status module",
+         ("backlog" + "_status") not in Path(__file__).read_text(encoding="utf-8")
+         and _BS.__name__ == "backlog_vocab")
 
     failed = [n for n, ok in cases if not ok]
     for name, ok in cases:

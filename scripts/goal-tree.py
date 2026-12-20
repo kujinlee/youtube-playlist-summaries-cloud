@@ -5636,16 +5636,24 @@ def _self_test_cases_t5(case) -> None:
     except Exception as e:  # noqa: BLE001 — reported as the case's value
         _pend = f"raised {type(e).__name__}"
     case("a pending row waits on the owner by its marker", _pend, [(20, "T20 — pick A")])
-    _g1, _g2 = _sibling("gen-backlog-page"), _sibling("gen-backlog-page")
-    _L = "| 7 | **T7** | x | S | (t) | OPEN legacy |"
+    # Explain wave 2, Task 5b behaviour 5: the vocabulary lives in `backlog_vocab`, and `backlog_status` forwards to
+    # it. A binding entered through THIS file's `_BS` (the old name) reaches both readers: the page parser (its own
+    # `_BS` is the vocabulary) and this file's reader, which reads the parser. The same text is read outside the
+    # binding as a control, so the case cannot pass on a row that is pending for another reason.
+    _g2 = _sibling("gen-backlog-page")
+    _L = "| 7 | **T7** | x | S | (t) | open — NEEDS-OWNER pick B |"
+    _t7 = head + _L + "\n"
     try:
         with _BS.bound_pending({7: _BS.row_pin(_L)}):
-            _p7 = [r["pending"] for r in _g2.parse((head + _L + "\n").split("\n"), [])]
+            _p7 = ([r["pending"] for r in _g2.parse(_t7.split("\n"), [])],
+                   [n["row"] for n in needs_from_backlog(_t7)[0]])
+        with _BS.bound_pending({}):
+            _p7 += ([r["pending"] for r in _g2.parse(_t7.split("\n"), [])],
+                    [n["row"] for n in needs_from_backlog(_t7)[0]])
     except Exception as e:  # noqa: BLE001 — reported as the case's value
         _p7 = f"raised {type(e).__name__}"
-    case("goal-tree and the page parser share one backlog_status",
-         (_g1._BS is sys.modules["backlog_status"], _g2._BS is sys.modules["backlog_status"],
-          _BS is sys.modules["backlog_status"], _p7), (True, True, True, [True]))
+    case("a binding through backlog_status reaches the page parser and goal-tree's reader",
+         _p7, ([True], [7], [False], []))
 
 
 def _self_test_cases_768(case) -> None:

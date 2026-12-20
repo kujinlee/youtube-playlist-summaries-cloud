@@ -903,6 +903,10 @@ jobs:
       - name: backlog_status self-test
         run: python3 scripts/backlog_status.py --self-test
 
+      # explain wave 2 Task 5b (W-8): the status vocabulary's own module — the four values and the pending set.
+      - name: backlog_vocab self-test
+        run: python3 scripts/backlog_vocab.py --self-test
+
       # backlog #471 Task 3: the pending set only shrinks, and only to an answer applied to its own row or a deletion
       # (Decision 10); no script copies a pending row's line (Decision 11). With no record on either side each prints
       # its no-record sentence and exits 0.

@@ -342,20 +342,26 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # ⟳ 2026-12-15, backlog #471 S2 Task 3 (the pending set, the migration, the answer and the gate) adds 35, none
     # exempt: 54. DERIVED by `analyse()` again; the suite varies each (ask_entries' predicate by a stub, the landing
     # adapter at two refs and two roots).
+    # ⟳ 2026-12-19, explain wave 2 Task 5b: 54 -> 51. `bound_pending.pins`, `load_record.path` and `row_pin.line` MOVED
+    # with their functions to `backlog_vocab.py` (the next entry), whose own suite varies each.
     "backlog_status.py": ("apply.ask_path", "apply.ask_text", "apply.record", "apply.text", "ask_entries.needs_owner",
                           "ask_entries.record", "ask_entries.text", "ask_text.commit", "ask_text.counts",
-                          "ask_text.entries", "bound_pending.pins", "classify.cell", "classify_rows.text",
-                          "counts.needs_owner", "counts.rows", "first_word.cell", "fixture_collisions.record",
-                          "fixture_collisions.sources", "fixture_collisions.text", "git_show_record.ref",
-                          "git_show_record.root", "landed_state.base_ref", "landed_state.show", "load_record.path",
-                          "main.argv", "migrate.landed", "migrate.record", "migrate.text", "migrate_line.answered",
-                          "migrate_line.decision", "migrate_line.line", "owner_list.needs_owner", "owner_list.rows",
+                          "ask_text.entries", "classify.cell", "classify_rows.text", "counts.needs_owner",
+                          "counts.rows", "first_word.cell", "fixture_collisions.record", "fixture_collisions.sources",
+                          "fixture_collisions.text", "git_show_record.ref", "git_show_record.root",
+                          "landed_state.base_ref", "landed_state.show", "main.argv", "migrate.landed",
+                          "migrate.record", "migrate.text", "migrate_line.answered", "migrate_line.decision",
+                          "migrate_line.line", "owner_list.needs_owner", "owner_list.rows",
                           "pending_errors.base_record", "pending_errors.base_text", "pending_errors.read_ask",
                           "pending_errors.record", "pending_errors.text", "read_answers.ask_text",
                           "reasons.needs_owner", "reasons.row", "register_ask.path", "register_ask.pins",
-                          "register_ask.record", "row_lines.text", "row_pin.line", "value_statement_files.directory",
+                          "register_ask.record", "row_lines.text", "value_statement_files.directory",
                           "value_statement_files.skip", "value_statement_files.suite_names", "verify.base_text",
                           "verify.head_text", "verify.record", "write_ask.path", "write_ask.text"),
+    # 2026-12-19, explain wave 2 Task 5b: the status vocabulary, split from backlog_status.py. DERIVED by `analyse()`:
+    # 6 keys, none exempt (`norm_ask_path.p` varied by a literal call beside the loop's).
+    "backlog_vocab.py": ("bound_pending.pins", "is_pending.line", "is_pending.num", "load_record.path",
+                         "norm_ask_path.p", "row_pin.line"),
     # 2026-12-13, backlog #814: the explainer inventory check, pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source: 13 keys; the four `evaluate` and two `main` keys are EXEMPT below, by helper.
     "check-explainer-inventory.py": ("evaluate.fragments", "evaluate.inventory", "evaluate.nodes", "evaluate.pages",

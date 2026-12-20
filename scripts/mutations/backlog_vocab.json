@@ -1,0 +1,90 @@
+[
+  {
+    "name": "the vocabulary gains a fifth value",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\")",
+        "STATUSES: tuple[str, ...] = (\"open\", \"parked\", \"needs-you\", \"done\", \"blocked\")"
+      ]
+    ],
+    "expect": "the four values are these four, in this order"
+  },
+  {
+    "name": "NEEDS_YOU names another value",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "NEEDS_YOU = \"needs-you\"",
+        "NEEDS_YOU = \"open\""
+      ]
+    ],
+    "expect": "the four values are these four, in this order"
+  },
+  {
+    "name": "backlog #471: the record loader keeps the last repeated key",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "if k in out:",
+        "if False:"
+      ]
+    ],
+    "expect": "a record with a repeated key is refused"
+  },
+  {
+    "name": "backlog #471: `norm_ask_path` returns its input",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "    s = str(p).replace(\"\\\\\", \"/\")\n",
+        "    return str(p)\n"
+      ]
+    ],
+    "expect": "an ask path is normalised to one spelling, and a path outside the repository is refused"
+  },
+  {
+    "name": "backlog #471: `RECORD_PATH` resolved from the current directory",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "RECORD_PATH = pathlib.Path(__file__).resolve().parent / \"backlog-status-migration.json\"",
+        "RECORD_PATH = pathlib.Path(\"scripts\").resolve() / \"backlog-status-migration.json\""
+      ]
+    ],
+    "expect": "the record is found from the script, not the current directory"
+  },
+  {
+    "name": "backlog #471: `load_record` skips the canonical-path check",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "if norm_ask_path(p) != p:",
+        "if False:"
+      ]
+    ],
+    "expect": "a record holding a non-canonical or doubled ask path is refused"
+  },
+  {
+    "name": "backlog #471: with no record PENDING is {} instead of EVERY_ROW",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "    return EVERY_ROW\n\n",
+        "    return {}\n\n"
+      ]
+    ],
+    "expect": "the record is found from the script, not the current directory"
+  },
+  {
+    "name": "explain wave 2 T5b: the `sys.modules` alias is dropped",
+    "file": "scripts/backlog_vocab.py",
+    "edits": [
+      [
+        "sys.modules.setdefault(\"backlog_vocab\", sys.modules[__name__])",
+        "pass"
+      ]
+    ],
+    "expect": "run as __main__, this module is the one backlog_vocab, and a binding entered here is what an importer reads"
+  }
+]
