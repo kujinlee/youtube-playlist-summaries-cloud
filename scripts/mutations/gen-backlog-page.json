@@ -1304,7 +1304,7 @@
     "edits": [
       [
         "        raise PageDataError(f\"{path}: not JSON: {exc}\") from exc",
-        "        return PageData()"
+        "        return {\"version\": 1, \"summaries\": {}, \"groups\": [], \"answers\": {}, \"roots\": {}, \"depends\": {}, \"notes\": {}}"
       ]
     ],
     "expect": [
@@ -1342,8 +1342,8 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "            if k in out:\n                raise bad(k, \"repeated in one object",
-        "            if False:\n                raise bad(k, \"repeated in one object"
+        "            if k in out:\n                raise _refusal(path, k, \"repeated in one object",
+        "            if False:\n                raise _refusal(path, k, \"repeated in one object"
       ]
     ],
     "expect": [
@@ -1386,7 +1386,7 @@
       ]
     ],
     "expect": [
-      "explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field and in ORDER — the real file equal on all five, the same file with every movable order reversed unequal on the four that can move (one root: `roots` cannot)"
+      "explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field and in ORDER — the real file equal on all five; a copy with the summaries and depends keys, the groups list, each group's members and answers row 1's pairs reversed is unequal on those four fields, and its members differ even with the groups list put back; `roots` and the answers keys hold one entry and cannot move"
     ]
   },
   {
@@ -1400,6 +1400,84 @@
     ],
     "expect": [
       "explain wave 2 Task 8 r1 R3: a 5,000-digit row key raises PageDataError naming the key, never a raw ValueError from int(); a 6-digit key loads and a 7-digit one is refused (the length bound)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: the RecursionError catch widened back over the shape walk, so a walk bug reads as 'nested too deeply'",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    return _page_shape(path, _parsed(path, text))",
+        "    try:\n        return _page_shape(path, _parsed(path, text))\n    except RecursionError as exc:\n        raise PageDataError(f\"{path}: nested too deeply to read: {exc}\") from exc"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R1: a RecursionError from a bug in the shape walk propagates as RecursionError, never relabelled PageDataError; deep INPUT is still a PageDataError (the catch covers the parse only)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: the quoting helper never truncates, so a 5,000-character key is printed whole",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        return repr(value) if len(value) <= 24 else",
+        "        return repr(value) if True else"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R2: a 5,000-character key or value named in a refusal is cut to 24 characters and its length, at every raise site — a repeated key, an unknown top-level key, a `notes` name, a root's unknown field, a relation, a row key — each message under 300 characters"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: a group member is checked only for being an int, so 0, -1 and 10**7 load",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        return type(value) is int and 1 <= value <= 999999",
+        "        return type(value) is int"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still equals the literals"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: a member repeated within a group is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if m in seen:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still equals the literals"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: an object key that is not UTF-8 text (a lone surrogate) is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if not _is_utf8(k):",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: a string value that is not UTF-8 text (a lone surrogate) is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        if not _is_utf8(value):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load"
     ]
   }
 ]

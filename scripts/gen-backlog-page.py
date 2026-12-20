@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 300 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 304 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -707,41 +707,76 @@ class PageData:
 
 def load_page_data(path: pathlib.Path) -> PageData:
     """`path` read as a data file. Absent: an empty `PageData`. Anything else wrong — unreadable, a directory, not JSON,
-    a key repeated in any object, nesting too deep to parse, not an object, a key unknown or missing, an unsupported
-    `version`, a row key that is not canonical (`ROW_KEY`), an inner value of the wrong shape, a relation outside
-    `RELATIONS` — raises `PageDataError` naming `path` and the key."""
+    a key repeated in any object, nesting too deep to parse, a string that is not UTF-8 text, not an object, a key
+    unknown or missing, an unsupported `version`, a row key or group member that is not a row number (`ROW_KEY`), an
+    inner value of the wrong shape, a relation outside `RELATIONS` — raises `PageDataError` naming `path` and the key."""
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return PageData()
     except (OSError, UnicodeDecodeError) as exc:
         raise PageDataError(f"{path}: cannot be read: {exc}") from exc
+    return _page_shape(path, _parsed(path, text))
+
+
+def _shown(value) -> str:
+    """ONE quoting rule for every key or value a `PageDataError` names (r3 CL-L2): a string is its repr, cut past 24
+    characters to the first 24 and its length; a number the same over its repr; anything else only its type, so no
+    container is ever printed whole."""
+    if isinstance(value, str):
+        return repr(value) if len(value) <= 24 else repr(value[:24]) + f"… ({len(value)} characters)"
+    if value is None or isinstance(value, (bool, int, float)):
+        shown = repr(value)
+        return shown if len(shown) <= 24 else shown[:24] + f"… ({len(shown)} characters)"
+    return f"a {type(value).__name__}"
+
+
+def _refusal(path: pathlib.Path, key: str, why: str) -> PageDataError:
+    return PageDataError(f"{path}: key {_shown(key)}: {why}")
+
+
+def _is_utf8(s: str) -> bool:
+    """r3 CL-L5: a JSON `\\ud800` escape decodes to a lone surrogate, which loads and then fails a later UTF-8 write."""
     try:
-        return _page_data_of(path, text)
-    except RecursionError as exc:                      # r1 CL-L2: 200,000 nested `[` overflowed the parser's stack
-        raise PageDataError(f"{path}: nested too deeply to read: {exc}") from exc
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
-def _page_data_of(path: pathlib.Path, text: str) -> PageData:
-    """`load_page_data`'s body over the file's `text`: parse, then check every field's shape."""
-    def bad(key: str, why: str) -> PageDataError:
-        return PageDataError(f"{path}: key {key!r}: {why}")
-
+def _parsed(path: pathlib.Path, text: str) -> object:
+    """The file's `text` parsed. Refuses a key repeated in any object, a key that is not UTF-8 text, and nesting too
+    deep for the parser. The ONLY place a RecursionError is caught (r3 CL-L1): the shape walk below follows a fixed
+    schema and never recurses on the input, so a RecursionError there is a bug and must surface as one."""
     def unique(pairs: list) -> dict:
         """r1 CX-M2: `json.loads` keeps the LAST of a repeated key, so `"version": 2, "version": 1` loaded as 1."""
         out = {}
         for k, v in pairs:
+            if not _is_utf8(k):
+                raise _refusal(path, k, "is not UTF-8 text (a lone surrogate escape)")
             if k in out:
-                raise bad(k, "repeated in one object (JSON keeps only the last; this file may not repeat a key)")
+                raise _refusal(path, k, "repeated in one object (JSON keeps only the last; this file may not repeat "
+                                        "a key)")
             out[k] = v
         return out
 
     try:
-        doc = json.loads(text, object_pairs_hook=unique)
+        return json.loads(text, object_pairs_hook=unique)
     except PageDataError:
         raise
+    except RecursionError as exc:                      # r1 CL-L2: 200,000 nested `[` overflowed the parser's stack
+        raise PageDataError(f"{path}: nested too deeply to read: {exc}") from exc
     except ValueError as exc:
         raise PageDataError(f"{path}: not JSON: {exc}") from exc
+
+
+def _page_shape(path: pathlib.Path, doc: object) -> PageData:
+    """`load_page_data`'s shape walk over the parsed `doc`. It walks the fixed schema (`DATA_KEYS`, `GROUP_FIELDS`,
+    `ROOT_FIELDS`) one level per field and never recurses: a value nested deeper than the schema is refused for its
+    type at the level the schema stops."""
+    def bad(key: str, why: str) -> PageDataError:
+        return _refusal(path, key, why)
+
     if not isinstance(doc, dict):
         raise PageDataError(f"{path}: the top level is a {type(doc).__name__}, not an object")
     unknown = sorted(set(doc) - set(DATA_KEYS))
@@ -751,11 +786,14 @@ def _page_data_of(path: pathlib.Path, text: str) -> PageData:
     if missing:
         raise bad(missing[0], "missing")
     if type(doc["version"]) is not int or doc["version"] != DATA_VERSION:
-        raise bad("version", f"unsupported version {doc['version']!r} (this script reads version {DATA_VERSION})")
+        raise bad("version", f"unsupported version {_shown(doc['version'])} (this script reads version "
+                             f"{DATA_VERSION})")
 
     def text_of(key: str, value, what: str) -> str:
         if not isinstance(value, str):
             raise bad(key, f"{what} is a {type(value).__name__}, not a string")
+        if not _is_utf8(value):
+            raise bad(key, f"{what} is not UTF-8 text (a lone surrogate escape)")
         return value
 
     def obj(key: str, value, what: str) -> dict:
@@ -763,19 +801,27 @@ def _page_data_of(path: pathlib.Path, text: str) -> PageData:
             raise bad(key, f"{what} is a {type(value).__name__}, not an object")
         return value
 
+    def row_number(value) -> bool:
+        """A group member is a row number by the same rule as a row key: an int (never a bool), 1-999999."""
+        return type(value) is int and 1 <= value <= 999999
+
     def rows(key: str) -> dict[int, object]:
         out = {}
         for k, v in obj(key, doc[key], "the value").items():
             if ROW_KEY.fullmatch(k) is None:
-                shown = repr(k) if len(k) <= 24 else repr(k[:24]) + f"… ({len(k)} characters)"
-                raise bad(key, f"row key {shown} is not a row number written canonically (1-999999, no leading zero)")
+                raise bad(key, f"row key {_shown(k)} is not a row number written canonically (1-999999, no leading "
+                               f"zero)")
             out[int(k)] = v
         return out
 
     def fixed(key: str, value, fields: tuple, what: str) -> dict:
         got = obj(key, value, what)
-        if sorted(got) != sorted(fields):
-            raise bad(key, f"{what} has fields {sorted(got)}, not {list(fields)}")
+        extra = sorted(set(got) - set(fields))
+        if extra:
+            raise bad(key, f"{what} has a field {_shown(extra[0])} (its fields are {', '.join(fields)})")
+        lacking = [f for f in fields if f not in got]
+        if lacking:
+            raise bad(key, f"{what} lacks the field {lacking[0]!r} (its fields are {', '.join(fields)})")
         return got
 
     def seq(key: str, value, length: int, what: str) -> list:
@@ -790,8 +836,15 @@ def _page_data_of(path: pathlib.Path, text: str) -> PageData:
     for i, g in enumerate(doc["groups"]):
         g = fixed("groups", g, GROUP_FIELDS, f"group {i}")
         members = g["members"]
-        if not isinstance(members, list) or any(type(m) is not int for m in members):
-            raise bad("groups", f"group {i}'s members are not a list of integers: {members!r}")
+        if not isinstance(members, list):
+            raise bad("groups", f"group {i}'s members are a {type(members).__name__}, not a list")
+        seen = set()
+        for m in members:                              # r3 CL-L4: held to the row-key rule, and no repeats
+            if not row_number(m):
+                raise bad("groups", f"group {i}'s member {_shown(m)} is not a row number (an integer 1-999999)")
+            if m in seen:
+                raise bad("groups", f"group {i} repeats member {m}")
+            seen.add(m)
         groups.append((text_of("groups", g["title"], f"group {i}'s title"),
                        text_of("groups", g["framing"], f"group {i}'s framing"),
                        text_of("groups", g["falsifier"], f"group {i}'s falsifier"), list(members)))
@@ -801,20 +854,22 @@ def _page_data_of(path: pathlib.Path, text: str) -> PageData:
             raise bad("answers", f"row {n} is not a list of pairs")
         answers[n] = [tuple(text_of("answers", s, f"row {n}'s pair") for s in seq("answers", p, 2, f"row {n}'s pair"))
                       for p in pairs]
-    roots = {slug: {f: text_of("roots", r[f], f"root {slug!r}'s {f}") for f in ROOT_FIELDS}
-             for slug, r in ((s, fixed("roots", v, ROOT_FIELDS, f"root {s!r}"))
+    roots = {slug: {f: text_of("roots", r[f], f"root {_shown(slug)}'s {f}") for f in ROOT_FIELDS}
+             for slug, r in ((s, fixed("roots", v, ROOT_FIELDS, f"root {_shown(s)}"))
                              for s, v in obj("roots", doc["roots"], "the value").items())}
     depends = {}
     for n, v in rows("depends").items():
         rel, root, note = (text_of("depends", s, f"row {n}'s entry") for s in seq("depends", v, 3, f"row {n}"))
         if rel not in RELATIONS:
-            raise bad("depends", f"row {n}'s relation {rel!r} is none of {', '.join(RELATIONS)}")
+            raise bad("depends", f"row {n}'s relation {_shown(rel)} is none of {', '.join(RELATIONS)}")
         depends[n] = (rel, root, note)
     for name, lines in obj("notes", doc["notes"], "the value").items():
         if name not in NOTE_NAMES:
-            raise bad("notes", f"{name!r} names no literal (the names are {', '.join(NOTE_NAMES)})")
-        if not isinstance(lines, list) or any(not isinstance(s, str) for s in lines):
-            raise bad("notes", f"{name!r} is not a list of strings")
+            raise bad("notes", f"{_shown(name)} names no literal (the names are {', '.join(NOTE_NAMES)})")
+        if not isinstance(lines, list):
+            raise bad("notes", f"{_shown(name)} is not a list of strings")
+        for j, line in enumerate(lines):
+            text_of("notes", line, f"{_shown(name)}'s line {j}")
     return PageData(summaries, groups, answers, roots, depends)
 
 
@@ -5136,22 +5191,27 @@ def _self_test_body() -> int:
                 list(d.depends.items()) == list(DEPENDS.items()))
 
     def _permuted(doc: dict) -> str:
-        """The real file's text with every order it can move reversed: the `summaries` and `depends` keys, the
-        `groups` list, the `answers` keys and each row's list of pairs. `roots` is left: the file holds ONE root, so
-        its key order cannot move, and each root's two fields are rebuilt in `ROOT_FIELDS` order by the loader."""
+        """The real file's text with these orders reversed: the `summaries` and `depends` keys, the `groups` list,
+        each group's `members`, and answers row 1's three pairs. NOT permuted, because each has ONE entry and cannot
+        move: the `answers` keys (one row) and the `roots` keys (one root); each root's two fields are rebuilt in
+        `ROOT_FIELDS` order by the loader (r3 CL-L3: the old name claimed every order, and members were left)."""
         out = dict(doc)
         for key in ("summaries", "depends"):
             out[key] = dict(reversed(list(doc[key].items())))
-        out["answers"] = {k: list(reversed(v)) for k, v in reversed(list(doc["answers"].items()))}
-        out["groups"] = list(reversed(doc["groups"]))
+        out["answers"] = {k: list(reversed(v)) for k, v in doc["answers"].items()}
+        out["groups"] = [dict(g, members=list(reversed(g["members"]))) for g in reversed(doc["groups"])]
         return json.dumps(out)
 
+    def _reversed_copy() -> PageData:
+        return load_page_data(_scratch_path(_permuted(json.loads(DATA.read_text(encoding="utf-8")))))
+
     case("explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field and in "
-         "ORDER — the real file equal on all five, the same file with every movable order reversed unequal on the "
-         "four that can move (one root: `roots` cannot)",
-         lambda: (_as_literals(load_page_data(DATA)),
-                  _as_literals(load_page_data(_scratch_path(_permuted(json.loads(DATA.read_text(encoding="utf-8")))))))
-         == ((True, True, True, True, True), (False, False, False, True, False)))
+         "ORDER — the real file equal on all five; a copy with the summaries and depends keys, the groups list, "
+         "each group's members and answers row 1's pairs reversed is unequal on those four fields, and its members "
+         "differ even with the groups list put back; `roots` and the answers keys hold one entry and cannot move",
+         lambda: (_as_literals(load_page_data(DATA)), _as_literals(_reversed_copy()),
+                  [g[3] for g in reversed(_reversed_copy().groups)] != [g[3] for g in GROUPS])
+         == ((True, True, True, True, True), (False, False, False, True, False), True))
     case("explain wave 2 Task 8 behaviour 2: an absent file is an empty PageData, every field empty",
          lambda: (lambda d: (d == PageData(), d.summaries, d.groups, d.answers, d.roots, d.depends))(
              load_page_data(pathlib.Path(tempfile.gettempdir()) / "w2-t8-no-such-dir" / "backlog-page.json"))
@@ -5233,6 +5293,61 @@ def _self_test_body() -> int:
              _base.replace('"s"', "[" * 200_000 + "]" * 200_000, 1),
              _base.replace('"s"', "[[[]]]", 1))]
          == [("PageDataError", True), ("PageDataError", True)])
+    # r3 fold (coordinator rulings R1-R5): the recursion catch narrowed to the parse, one quoting helper, members held
+    # to the row rule, non-UTF-8 strings refused.
+
+    def _walk_recursing_forever() -> str:
+        """The outcome of `load_page_data` over a valid file while the shape walk `_page_shape` is patched to recurse
+        without end — a code bug in the walk, not deep input."""
+        saved = globals()["_page_shape"]
+
+        def forever(path, doc):
+            return forever(path, doc)
+        globals()["_page_shape"] = forever
+        try:
+            return _loaded(lambda p: p.write_text(_base))[0]
+        finally:
+            globals()["_page_shape"] = saved
+
+    case("explain wave 2 Task 8 r3 R1: a RecursionError from a bug in the shape walk propagates as RecursionError, "
+         "never relabelled PageDataError; deep INPUT is still a PageDataError (the catch covers the parse only)",
+         lambda: (_walk_recursing_forever(),
+                  _loaded(lambda p: p.write_text(_base.replace('"s"', "[" * 200_000 + "]" * 200_000, 1)))[0])
+         == ("RecursionError", "PageDataError"))
+    _long = "k" * 5000
+    case("explain wave 2 Task 8 r3 R2: a 5,000-character key or value named in a refusal is cut to 24 characters "
+         "and its length, at every raise site — a repeated key, an unknown top-level key, a `notes` name, a root's "
+         "unknown field, a relation, a row key — each message under 300 characters",
+         lambda: [(lambda o: (o[0], len(o[1].replace(o[2], "")) < 300, "(5000 characters)" in o[1]))(
+                     _loaded(lambda p, t=text: p.write_text(t))) for text in (
+             _base.replace('{"3": "s"}', '{"%s": "s", "%s": "t"}' % (_long, _long), 1),
+             _doc_text({_long: {}}, ()),
+             _doc_text({"notes": {_long: ["x"]}}, ()),
+             _doc_text({"roots": {"r": {"label": "l", _long: "d"}}}, ()),
+             _doc_text({"depends": {"3": [_long, "r", "n"]}}, ()),
+             _doc_text({"summaries": {"1" * 5000: "x"}}, ()))]
+         == [("PageDataError", True, True)] * 6)
+    case("explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member "
+         "are each refused naming the group and the member; 999999 loads, and the real file still equals the literals",
+         lambda: ([(lambda o: (o[0], "group 0" in o[1], f"member {word}" in o[1]))(_loaded(
+                       lambda p, m=m: p.write_text(_doc_text(
+                           {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [m]}]}, ()))))
+                   for m, word in ((0, "0"), (-1, "-1"), (10**7, "10000000"), (True, "True"))]
+                  + [(lambda o: (o[0], "group 0" in o[1], "member 3" in o[1]))(_loaded(lambda p: p.write_text(
+                      _doc_text({"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [3, 3]}]},
+                                ()))))]
+                  + [_loaded(lambda p: p.write_text(_doc_text(
+                      {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [999999]}]}, ())))[0]],
+                  _as_literals(load_page_data(DATA)))
+         == ([("PageDataError", True, True)] * 5 + ["PageData"], (True, True, True, True, True)))
+    case("explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming "
+         "the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load",
+         lambda: [(lambda o: (o[0], word in o[1]))(_loaded(lambda p, t=text: p.write_text(t))) for text, word in (
+             (_doc_text({"summaries": {"3": "\ud800"}}, ()), "summaries"),
+             (_doc_text({"notes": {"GROUPS": ["ok", "x\udfff"]}}, ()), "notes"),
+             (_doc_text({"roots": {"\ud800": {"label": "l", "detail": "d"}}}, ()), "\\ud800"),
+             (_doc_text({"summaries": {"3": "café \U0001F600"}}, ()), ""))]
+         == [("PageDataError", True), ("PageDataError", True), ("PageDataError", True), ("PageData", True)])
 
     for name, fn in cases:
         why = ""

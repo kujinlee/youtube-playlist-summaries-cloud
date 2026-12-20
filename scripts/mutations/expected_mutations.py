@@ -650,8 +650,11 @@ EXPECTED_MUTATIONS = {
     # behaviour 6. ⟳ 2026-12-20, its r1 fold: 111 -> 116. A repeated JSON key accepted, killed by r1 R1; a row key
     # with a leading zero or row 0 accepted, killed by r1 R2; the row key's length bound dropped, killed by r1 R3; the
     # RecursionError catch dropped, killed by r1 R4; the loader returning a row-keyed field in reversed order, killed
-    # by behaviour 1 (now order-aware).
-    "scripts/gen-backlog-page.py": 116,
+    # by behaviour 1 (now order-aware). ⟳ 2026-12-20, its r3 fold: 116 -> 122. The RecursionError catch widened back
+    # over the shape walk, killed by r3 R1; the quoting helper never truncating, killed by r3 R2; a member checked only
+    # for being an int, and a repeated member accepted, both killed by r3 R4; a non-UTF-8 key, and a non-UTF-8 string
+    # value, accepted, both killed by r3 R5.
+    "scripts/gen-backlog-page.py": 122,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
