@@ -1038,12 +1038,13 @@ jobs:
         timeout-minutes: 6
         run: python3 scripts/check-explain-waves.py --wave 1 --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires,server-suite-wave1-only,page-root-per-project
       - name: explain wave-2 regression guards hold (W-5)
-        # Wave-2 plan Task 6, pin W-5: ONLY the five regression guards are required; the red-before targets read NOT
-        # MET (rc unaffected) until their cuts land, and a MET one outside --require exits 1 (the ratchet). Measured
+        # Wave-2 plan Task 6, pin W-5: the five regression guards are required, and from Task 7 (cut E) the two closure
+        # targets w2-closure and w2-closure-generator; the other red-before targets read NOT MET (rc unaffected) until
+        # their cuts land, and a MET one outside --require exits 1 (the ratchet). Measured
         # locally 2026-12-19: 81 s for all thirteen. Each child has a 240 s inner bound, so ONE early hang is named
         # inside the cap: 240 s + ~100 s -> 8 min. Needs the full history (fetch-depth: 0 above) for 1b995b75.
         timeout-minutes: 8
-        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads
+        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
@@ -1058,6 +1059,10 @@ jobs:
       # package file the explain plugin does not carry is a gap here while the whole-package run calls it closed.
       - name: shipping subset explain-wave-1 is closed
         run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-1
+      # Explain wave 2, plan Task 7 (cut E), pin W-7: the same closure over wave 2's components. Red before the cut (the
+      # generator loaded the features checker, which the subset does not carry); FAILS IF it prints `gap:` or `REFUSED:`.
+      - name: shipping subset explain-wave-2 is closed (W-7)
+        run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-2
 
       # The publishability scan (plan Tasks 8-12, spec §5): what couples each component to this repository.
       - name: check-publishability self-test

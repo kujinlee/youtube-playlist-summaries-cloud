@@ -93,6 +93,9 @@ DEFAULT_OUT = pathlib.Path.home() / "explainers" / "backlog-table.html"
 # backlog #475: the explain pages a row links back to. The directory of the tree this script RUNS in (on the normal
 # path a fresh clone of origin/master, `regen-pages.py`), never the directory `--out` writes into.
 EXPLAINERS = REPO / "docs/explainers"
+# explain wave 2, cut E: a card draws a row's `epic:` as plain marked text with this title, never as a link — the page
+# does not read the node tree, so the name is shown as written and judged by the side that owns the node names.
+EPIC_TITLE = "an epic, as written: this page does not check that it names a node of the features tree"
 # The ONE CSS rule for the back-link element, added to <style> only when some card draws one: with no subject page
 # the page is the page it was before backlog #475.
 EXPLAINED_RULE = (f".{page_markup.EXPLAINED_CLASS}{{margin:.3rem 0 .1rem;font-family:var(--sans);"
@@ -1242,7 +1245,7 @@ class ShapeError(Exception):
 
 # ⛔ THE DECLARED TABLE SCHEMAS (backlog #381 r2, Codex X1). `parse` validated SHAPE — a row's width
 # against its header — and not SCHEMA: a six-column table headed `Bundel` gave every row
-# `bundle=""` through `col.get`, so its tags vanished from every reader and `check-features`
+# `bundle=""` through `col.get`, so its tags vanished from every reader and the features checker
 # passed where master failed. A `| # |` header must now be one of these, compared after
 # lowercasing and collapsing spaces, or `parse` raises `ShapeError` naming the table. Measured
 # 2026-10-27 over `docs/backlog.md`: exactly two `| # |` headers exist, one of each.
@@ -1252,7 +1255,7 @@ class ShapeError(Exception):
 #     … the row's item text … ⟦kind: task · part of: backlog #17 · epic: corrections-in-cloud⟧
 # Why there: the Item cell exists in BOTH table schemas (the second table has no Bundle cell); the
 # Bundle cell is the TAG cell, and grouping tags and parentage stay separate (ruling 2), so
-# `check-features` never reads a kind as an area; the Status cell carries the closure ✅ and, after its
+# the features checker never reads a kind as an area; the Status cell carries the closure ✅ and, after its
 # last NEEDS-OWNER, the goal tree's NEEDS YOU text; and a new COLUMN would change every row's width and
 # the schemas every reader checks. Rulings: (1) only three kinds — a decision is a task plus its
 # NEEDS-OWNER marker; (3) adding missing coverage is a task, a defect only when a claim is false
@@ -1296,16 +1299,16 @@ def kind_mark(item: str, num: str) -> tuple[str, str | None, list[tuple[str, obj
 
 
 def missing_kind_notes(rows: list[dict]) -> list[str]:
-    """PURE. One note per row with NO kind — reported on the page and by check-features, never guessed."""
+    """PURE. One note per row with NO kind — reported on the page and by the features checker, never guessed."""
     return [f"row {r['num']} declares no kind — add `⟦kind: story|task|defect⟧` at the end of its "
             f"Item cell" for r in rows if r.get("kind") is None]
 
 
-def parent_errors(rows: list[dict], anchors: set[str]) -> list[str]:
-    """PURE. A parent link naming a row that does not exist, the row itself, or an `epic:` that is no
-    CURRENT, SETTLED node slug of `docs/features.md` (`anchors`, from `node_slugs`) — each REFUSED by
-    the page and by check-features. A former (`was:`) slug is refused too: a new value names the
-    current one; so is a `proposed:` one, whose name is not yet settled (r3 F3)."""
+def parent_errors(rows: list[dict], anchors: set[str] | None) -> list[str]:
+    """PURE. A parent link naming a row that does not exist or the row itself — and, when `anchors` is given, an
+    `epic:` that is not in it. The page passes None (explain wave 2, cut E): it owns the rows, so it judges
+    `part of: backlog` parents, and the side that owns the node names — the features checker, which passes its
+    CURRENT, SETTLED slugs (a former `was:` slug and a `proposed:` one are left out, r3 F3) — judges `epic:`."""
     nums = {r["num"] for r in rows}
     out = []
     for r in rows:
@@ -1314,7 +1317,7 @@ def parent_errors(rows: list[dict], anchors: set[str]) -> list[str]:
                 out.append(f"row {r['num']} names ITSELF as its parent")
             elif k == "backlog" and v not in nums:
                 out.append(f"row {r['num']}: `part of: backlog #{v}` names a row that does not exist")
-            elif k == "epic" and v not in anchors:
+            elif k == "epic" and anchors is not None and v not in anchors:
                 out.append(f"row {r['num']}: `epic: {v}` is not a current, settled node in docs/features.md")
     return out
 
@@ -1343,7 +1346,7 @@ def block_error(first: str, section: str) -> str | None:
     header, and an undeclared or missing one names the block's first line.
 
     ⚠ FENCES ARE NOT SPECIAL, deliberately: `parse` already reads a fenced table as real rows (see
-    its fence note), and master's `check-features` read a fenced row too, so skipping fenced blocks
+    its fence note), and master's features checker read a fenced row too, so skipping fenced blocks
     here would be the one way to make master red and this green. `docs/backlog.md` has 0 fences."""
     if re.match(r"^\|\s*#\s*\|", first):
         return None                     # an item header; `header_error` checks its columns
@@ -1663,10 +1666,10 @@ def attach_history(rows: list[dict], working_text: str) -> None:
 
 # ─── the Bundle cell — ONE owner, three readers ─────────────────────────────────────────────────
 # ⛔ backlog #381. `bundle_tags` used to be the only reader that understood this cell; the features
-# page compared the RAW string (`r["bundle"] in n.areas`) and `check-features` collected raw strings
+# page compared the RAW string (`r["bundle"] in n.areas`) and the features checker collected raw strings
 # too, so `docs/features.md` had to list `(cloud/money)` AND `(cloud / money)` and a row could carry
 # ONE tag. Every reader now goes through `cell_tags`: this page for its filter and chips,
-# `gen-features-page` for which node a row lands under, `check-features` for what is "in use".
+# `gen-features-page` for which node a row lands under, the features checker for what is "in use".
 #
 # THE GRAMMAR. A cell is one or more `(tag)` groups separated by whitespace and/or commas —
 # `(tooling) (comprehensibility)`, `(cloud/money), (tooling)`. Inside a group a slash is a family,
@@ -1698,7 +1701,7 @@ def cell_tags(raw: str) -> tuple[list[str], bool]:
     but `untagged`, which is a silent loss. Not refused, because the owner ruled 2026-09-09 that a
     page refuses to refresh over drift is worse than a page that SAYS it drifted
     (`sanitise_groups`). The flag is what makes it loud: this page lists the row in its drift box,
-    and `check-features` — the CI gate over the same cell — FAILS on it."""
+    and the features checker — the CI gate over the same cell — FAILS on it."""
     s = (raw or "").strip()
     if s in TAG_SENTINELS:
         return [], False
@@ -1961,13 +1964,14 @@ def card(r: dict) -> str:
     # item tagged `cloud / money` shows one chip, while `data-tags` still carries `cloud` so the
     # family filter finds it. Drawing both would put "cloud" on the card twice and say nothing
     # extra. A row with several tags draws one chip per tag it WRITES (backlog #381).
-    # backlog #394: the row's KIND, and its declared parents as links (a row by its card, an epic by
-    # the goals page, where anchors live).
+    # backlog #394: the row's KIND, and its declared parents — a row as a link to its card; an epic as plain marked
+    # text (explain wave 2, cut E): this page does not read the node tree, so it cannot know the name is a node.
     kindchip = (f'<span class="chip kind k-{html.escape(r["kind"])}"><b>kind </b>{html.escape(r["kind"])}'
                 f'</span>' if r.get("kind") else "")
     parentlinks = "".join(
         f'<span class="chip parent"><b>part of </b><a href="#i{v}">backlog #{v}</a></span>' if k == "backlog"
-        else f'<span class="chip parent"><b>epic </b><a href="/goals">{html.escape(str(v))}</a></span>'
+        else f'<span class="chip parent"><b>epic </b><span class="epic-slug" title="{EPIC_TITLE}">'
+             f'{html.escape(str(v))}</span></span>'
         for k, v in r.get("parents") or [])
     tags = bundle_tags(r["bundle"])
     tagchips = "".join(
@@ -3136,7 +3140,7 @@ def _self_test_body() -> int:
          == [("story", []), ("task", [("backlog", 17), ("epic", "feature-map")]), (None, [])])
     case("#394: the marker is not part of the item's text — title and body never show it",
          lambda: ("⟦" not in _kr[19]["body"], _kr[19]["title"]) == (True, "Child"))
-    case("#394: the kind is NOT a tag — the Bundle cell is untouched, so check-features cannot read it as an area",
+    case("#394: the kind is NOT a tag — the Bundle cell is untouched, so the features checker cannot read it as an area",
          lambda: cell_tags(_kr[19]["bundle"]) == (["tooling"], False))
     case("⛔ #394: an UNKNOWN kind is refused, naming the row",
          lambda: _raises(lambda: kind_mark("**x** ⟦kind: decision⟧", "7"), ShapeError)
@@ -3162,28 +3166,17 @@ def _self_test_body() -> int:
          == ["row 19: `part of: backlog #99` names a row that does not exist",
              "row 19 names ITSELF as its parent",
              "row 19: `epic: nope` is not a current, settled node in docs/features.md"])
-    _tree = "## T\n### feature-map\nstate: built\nfor: The map.\nwas: old-map\n"
-    case("parent_errors: an epic naming a former slug is refused",
-         lambda: [parent_errors([dict(_kr[19], parents=[("epic", v)])], node_slugs(_tree))
-                  for v in ("old-map", "feature-map")]
-         == [["row 19: `epic: old-map` is not a current, settled node in docs/features.md"], []])
-    # ⛔ r3 F3: a `proposed:` node is unsettled, so `epic:` refuses it as `check-anchors.name_problem`
-    # refuses it for Anchor, ROOTS and DEPENDS (spec §2.7) — one G3 rule for all four consumers.
-    _ptree = _tree + "### fresh\nfor: A fresh name.\nproposed: 2026-11-23 10:00\n"
-    case("⛔ F3: an epic naming a proposed node is refused",
-         lambda: [parent_errors([dict(_kr[19], parents=[("epic", v)])], node_slugs(_ptree))
-                  for v in ("fresh", "feature-map")]
-         == [["row 19: `epic: fresh` is not a current, settled node in docs/features.md"], []])
-    case("node_slugs: a tree with a grammar problem or no node RAISES, never an empty vocabulary",
-         lambda: [_raises(lambda t=t: node_slugs(t), ValueError)
-                  for t in ("## T\n### x\nfor: x.\nproposed: 2026-11-24\n", "# nothing\n", _tree)]
-         == [True, True, False])
+    # explain wave 2 Task 7 (cut E): the three cases that read the node tree through `node_slugs` left with it. The
+    # former-slug and the empty-vocabulary assertions moved to the features checker's own suite; the proposed-node
+    # one it already held ("F3: an epic naming a proposed node FAILS the gate").
     case("#394: valid parents raise nothing", lambda: parent_errors(list(_kr.values()), {"feature-map"}) == [])
     _kc = card(dict(_kr[19], hist=None))
-    case("#394: the card SHOWS the kind and LINKS each parent",
+    case("#394: the card SHOWS the kind, LINKS a backlog parent and draws an epic as plain marked text (cut E)",
          lambda: ('data-kind="task"' in _kc, '<b>kind </b>task' in _kc,
-                  '<a href="#i17">backlog #17</a>' in _kc, '<b>epic </b><a href="/goals">feature-map</a>' in _kc)
-         == (True, True, True, True))
+                  '<a href="#i17">backlog #17</a>' in _kc,
+                  f'<b>epic </b><span class="epic-slug" title="{EPIC_TITLE}">feature-map</span>' in _kc,
+                  '<a href="/goals">' in _kc)
+         == (True, True, True, True, False))
     case("#394: a kind-less card says so in its data attribute, not a guess",
          lambda: 'data-kind="none"' in card(dict(_kr[20], hist=None)))
 
@@ -4255,7 +4248,7 @@ def _self_test_body() -> int:
     case("#394: an Item cell cannot QUOTE the marker, even in inline code — the stated restriction (PR #442 r1 m3)",
          lambda: "a second" in _msg_of(lambda: kind_mark("x `⟦kind: task⟧` prose ⟦kind: task⟧", "9")))
     case("#394: the REAL backlog — every row declares a kind, and every parent link resolves",
-         lambda: (missing_kind_notes(real), parent_errors(real, node_slugs())) == ([], []))
+         lambda: (missing_kind_notes(real), parent_errors(real, None)) == ([], []))
     # ⭐ The live counterpart: the REAL backlog must not state closed-ness two ways at once.
     # This is what a bare KeyError looked like on 2026-09-09 (rows 81, 82, 98, 99).
     case("the REAL backlog does not contradict itself about what is closed",
@@ -4900,6 +4893,50 @@ def _self_test_body() -> int:
     # does not itself hold it.
     case("the generator's text does not name the page-link checker",
          lambda: ("check-" + "page-links") not in pathlib.Path(__file__).read_text(encoding="utf-8"))
+    # explain wave 2 Task 7 (cut E), behaviour 1: the features checker does not ship with this file, so the page stops
+    # naming it — in a load, a comment or a case. The name is joined at run time so this case does not hold it.
+    case("explain wave 2 Task 7 behaviour 1: the generator's text does not name the features checker",
+         lambda: ("check-" + "features") not in pathlib.Path(__file__).read_text(encoding="utf-8"))
+
+    # Task 7 behaviours 2 and 4 run the generator in a world holding only the files it loads and a backlog written
+    # here: no features tree and no features checker, so what the run needs is what this file needs.
+    def _world_run(backlog: str) -> tuple:
+        """(rc, stdout + stderr, the page's text or "") of one generator run over `backlog` in a fresh world."""
+        import shutil as _sh
+        here = pathlib.Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as _td:
+            root = pathlib.Path(_td)
+            (root / "scripts").mkdir()
+            (root / "docs").mkdir()
+            # The siblings this file loads (imports, and `check-docs.py` by path for the cell split); a new load
+            # makes this world fail loudly, never pass for a reason of its own.
+            for name in (pathlib.Path(__file__).name, "page_chrome.py", "page_markup.py", "ask_answerer.py",
+                         "backlog_vocab.py", "check-docs.py"):
+                _sh.copy2(here / name, root / "scripts" / name)
+            (root / "docs" / "backlog.md").write_text(backlog, encoding="utf-8")
+            page = root / "out" / "page.html"
+            r = subprocess.run([sys.executable, str(root / "scripts" / pathlib.Path(__file__).name),
+                                "--out", str(page)], capture_output=True, text=True, cwd=root, timeout=120)
+            return r.returncode, r.stdout + r.stderr, page.read_text(encoding="utf-8") if page.is_file() else ""
+
+    _wh = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+           "|---|---|---|---|---|---|\n")
+    case("explain wave 2 Task 7 behaviour 2: an unknown `epic:` in a world with no features tree — rc 0, and the "
+         "slug is drawn as plain marked text, never a link",
+         lambda: (lambda w: (w[0], "Traceback" in w[1], '<b>epic </b><span class="epic-slug"' in w[2],
+                             ">nope</span>" in w[2], ">nope</a>" in w[2]))(_world_run(
+             _wh + "| 3 | **Lantern** fit a wick ⟦kind: task · epic: nope⟧ | wick | S | (garden) | open |\n"))
+         == (0, False, True, True, False))
+    case("explain wave 2 Task 7 behaviour 4: backlog parents are still judged by the generator — a row naming itself "
+         "and a row naming a missing row are both refused, here and in a world with no features tree",
+         lambda: (parent_errors([dict(_kr[19], parents=[("backlog", 19), ("backlog", 71), ("epic", "nope")])], None),
+                  *(lambda w: (w[0], "row 5 names ITSELF as its parent" in w[1],
+                               "row 6: `part of: backlog #61` names a row that does not exist" in w[1], w[2]))(
+                      _world_run(_wh + "| 5 | **Kettle** boil it ⟦kind: task · part of: backlog #5⟧ | pot | S "
+                                       "| (garden) | open |\n| 6 | **Teapot** warm it ⟦kind: story · part of: "
+                                       "backlog #61⟧ | pot | M | (garden) | open |\n")))
+         == (["row 19 names ITSELF as its parent", "row 19: `part of: backlog #71` names a row that does not exist"],
+             1, True, True, ""))
 
     for name, fn in cases:
         why = ""
@@ -4947,20 +4984,6 @@ def _raises(fn, exc: type[BaseException]) -> bool:
     except Exception:                                              # noqa: BLE001
         return False
     return False
-
-
-def node_slugs(text: str | None = None) -> set[str]:
-    """The CURRENT, SETTLED node slugs of the tree (`docs/features.md`, or `text`) — a `proposed:`
-    node is left out (r3 F3) — read by `check-features.parse_features` (its owner). A tree with
-    grammar problems or no node RAISES: an empty set would refuse every `epic:` for the wrong reason."""
-    import importlib.util as _ilu
-    spec = _ilu.spec_from_file_location("_check_features", pathlib.Path(__file__).with_name("check-features.py"))
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    nodes, problems = mod.parse_features((REPO / "docs" / "features.md").read_text() if text is None else text)
-    if problems or not nodes:
-        raise ValueError(f"docs/features.md is unreadable as a node tree: {problems[:1] or 'no node'}")
-    return mod.settled_slugs(nodes)
 
 
 def publish_rows(root: pathlib.Path = REPO) -> str | None:
@@ -5012,7 +5035,9 @@ def main() -> int:
         rows = parse(text.splitlines(), unread=unread)
         # A `backlog #N` naming no row is marked text, not a link to nothing (backlog #470).
         page_markup.use_rows(r["num"] for r in rows)
-        bad_parents = parent_errors(rows, node_slugs())
+        # cut E (explain wave 2): `part of: backlog` parents only; an `epic:` is drawn as text and judged by the side
+        # that owns the node names.
+        bad_parents = parent_errors(rows, None)
         if bad_parents:
             raise ShapeError("; ".join(bad_parents))
         attach_history(rows, text)

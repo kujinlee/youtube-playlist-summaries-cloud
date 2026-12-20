@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 243 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 244 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2250,10 +2250,16 @@ WAVE2_TARGETS: list = [
     Target("w2-goals-still-reads", fetch_goals_reads, goals_reads_rule),
     Target("w2-group-claims-still-reads", fetch_group_claims, planted_refused_rule("group")),
 ]
-# W-5 (the plan's *Wiring pins*): the five regression guards, required from Task 6 on.
+# W-5 (the plan's *Wiring pins*): the five regression guards, required from Task 6 on; Task 7 (cut E) adds the two
+# closure targets its cut turns MET.
 W2_GUARDS = ("w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
              "w2-group-claims-still-reads")
-W5 = "python3 scripts/check-explain-waves.py --wave 2 --run --require " + ",".join(W2_GUARDS)
+W2_CUT_E = ("w2-closure", "w2-closure-generator")
+W5 = "python3 scripts/check-explain-waves.py --wave 2 --run --require " + ",".join(W2_GUARDS + W2_CUT_E)
+# W-7 (Task 7): the subset closure over wave 2's components — a load of a package file the subset does not carry is a
+# gap here, as the explain-wave-1 step is for wave 1.
+W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
+      "docs/marketplace/components.json --subset " + WAVE2)
 
 
 def _accept_wave2(world_dir, port) -> Accepted:
@@ -2737,20 +2743,25 @@ def _wave2_cases(case, met):
          lambda: (facts_diff(base, page_facts(relabelled)), home_unchanged_rule({**home, "after": page_facts(relabelled)})[0]),
          (["2 edges differ"], False))
     case("behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its "
-         "two amendments, and W-5 requires the five regression guards only",
+         "two amendments, and W-5 requires the five regression guards and, from Task 7, the two closure targets",
          lambda: (WAVES[2].subset, [t.id for t in WAVES[2].targets], W5.split("--require ")[1].split(",")),
          (WAVE2, ["w2-closure", "w2-closure-generator", "w2-no-backlog-refusal", "w2-page-under-project-root",
                   "w2-no-foreign-content", "w2-tray-on-first-page", "w2-suites-fresh", "w2-goals-refuses-missing",
                   "w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
                   "w2-group-claims-still-reads"],
           ["w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
-           "w2-group-claims-still-reads"]))
+           "w2-group-claims-still-reads", "w2-closure", "w2-closure-generator"]))
     w5_wf = (REPO / ".github" / "workflows" / "ci.yml").read_text()
-    case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards>`; with that step's command only "
-         "in a comment, the pin is red",
+    case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards and the two closure targets>`; "
+         "with that step's command only in a comment, the pin is red",
          lambda: (pin_red(w5_wf, W5), pin_red(re.sub(rf"^( *)run: {re.escape(W5)}$",
                                                      lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W5}', w5_wf, flags=re.M),
                                               W5) is None), (None, False))
+    case("pin W-7: a step of ci.yml runs the explain-wave-2 subset closure; with that step's command only in a comment, "
+         "the pin is red",
+         lambda: (W7.endswith("--subset explain-wave-2"), pin_red(w5_wf, W7),
+                  pin_red(re.sub(rf"^( *)run: {re.escape(W7)}$", lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W7}',
+                                 w5_wf, flags=re.M), W7) is None), (True, None, False))
 
 
 def _raised_by(fn):
