@@ -1586,7 +1586,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    named = any(NAMES_ROOTS.search(ln) and not CRASH_LINE.match(ln) for ln in out.splitlines())",
+        "    named = any(NAMES_ROOTS.search(ln) and NAMES_ABSENCE.search(ln) and not CRASH_LINE.match(ln)\n                for ln in out.splitlines())",
         "    named = True"
       ]
     ],
@@ -1608,7 +1608,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    if (tree / DATA_FILE).is_file() and all(k in _read_data(tree / DATA_FILE) for k in keys):",
+        "    if data_file and all(k in _read_data(tree / DATA_FILE) for k in keys):",
         "    if False and all(k in _read_data(tree / DATA_FILE) for k in keys):"
       ]
     ],
@@ -1619,8 +1619,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    if all(has_literal(text, n) for n in names):\n        edits[GENERATOR]",
-        "    if text is not None:\n        edits[GENERATOR]"
+        "    if literal and stage == \"literals\":\n        edits[GENERATOR]",
+        "    if text is not None and stage == \"literals\":\n        edits[GENERATOR]"
       ]
     ],
     "expect": "r1 R1: w2-group-claims-still-reads's plant, file only: it lands in every location a reader reads, creates none, and the tree is restored"
@@ -1630,8 +1630,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if not obs[\"where\"]:\n            return False, NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)",
-        "        if False:\n            return False, NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)"
+        "        if not obs[\"where\"]:\n            return False, obs.get(\"why\") or NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)",
+        "        if False:\n            return False, obs.get(\"why\") or NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)"
       ]
     ],
     "expect": "r1 R1: with neither the literal nor the data file there is nothing to plant into: each guard's plant names no location, and its rule is NOT MET saying so"
@@ -1674,8 +1674,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    return rc != 0 and named and not crash, (",
-        "    return rc != 0 and named, ("
+        "    return rc != 0 and named and not crash and not cannot, (",
+        "    return rc != 0 and named and not cannot, ("
       ]
     ],
     "expect": "r1 R5: w2-goals-refuses-missing — a crash naming ROOTS (a KeyError traceback whose source line names roots, or the exception line alone) is NOT MET; a refusal line naming roots under rc 2 is MET"
@@ -1690,5 +1690,38 @@
       ]
     ],
     "expect": "r1 R6: page_facts' edges carry the relation label — one edge relabelled makes w2-home-page-unchanged differ"
+  },
+  {
+    "name": "explain-w2-t6 r2 R7: in stage data the plant goes into the literal too (plant both), masking a reader that went back to the literal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        edits[GENERATOR] = decoy[1]",
+        "        edits[GENERATOR] = literal_edit"
+      ]
+    ],
+    "expect": "r2 R7: w2-g3-still-reads by READERS_STAGE — stage data: a reader of the literal reaches the decoy (NOT MET), a reader of the file is MET, the literals gone is MET with no decoy, no data file is NOT MET saying so; stage literals: a reader of the literal is MET in both world states"
+  },
+  {
+    "name": "explain-w2-t6 r2 R8: w2-goals-refuses-missing reads a CANNOT RUN line naming ROOTS as a refusal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    cannot = CANNOT_RUN in out",
+        "    cannot = False"
+      ]
+    ],
+    "expect": "r2 R8: w2-goals-refuses-missing — Codex's `CANNOT RUN — cannot load ROOTS parser: missing dependency` under rc 2, and a warning naming ROOTS then an unrelated rc 1 line, are NOT MET; `REFUSED: docs/backlog-page.json lacks roots` under rc 2 is MET"
+  },
+  {
+    "name": "explain-w2-t6 r2 R8: w2-goals-refuses-missing takes any line naming ROOTS, without the data file or a missing-word",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "NAMES_ROOTS.search(ln) and NAMES_ABSENCE.search(ln) and",
+        "NAMES_ROOTS.search(ln) and"
+      ]
+    ],
+    "expect": "r2 R8: w2-goals-refuses-missing — Codex's `CANNOT RUN — cannot load ROOTS parser: missing dependency` under rc 2, and a warning naming ROOTS then an unrelated rc 1 line, are NOT MET; `REFUSED: docs/backlog-page.json lacks roots` under rc 2 is MET"
   }
 ]

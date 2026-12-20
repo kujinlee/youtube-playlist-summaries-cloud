@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1562 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-20T06:35:32Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "22cac364e3ec5b6ca8e0644e0038e4d80d01a586",
+  "intrusions": [],
+  "loosening_answers": {
+    "05c7ae90633d": "not a loosening",
+    "89c4ac11312a": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w2-t6-r2.txt",
+  "reason": "1562 chars",
+  "refused": false,
+  "review": "explain-w2-t6-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-20T06:33:46Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-t6b"
+}
