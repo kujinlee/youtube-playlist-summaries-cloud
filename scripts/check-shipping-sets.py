@@ -3614,6 +3614,7 @@ def _self_test_body() -> int:
         # check-page-links therefore now ships in comprehensibility (its own component). Lost: 0.
         #   ⟳ 2026-12-19 explain wave 2 Task 5c removed that edge; check-page-links STAYS in comprehensibility as a
         #   standalone component, the guard `page_markup.py` names for its link contract (backlog #1008, decided KEEP).
+        #   Installed, only its `--sources` mode runs; its page modes report CANNOT RUN (package-wide, loud).
         # ⟳ 2026-12-13 backlog #475 S3 Task 5 (subject-s3-gate): 423 + 2 = 425. Gained: `check-page-types.py` ->
         # `gen-backlog-page.py` (the row numbers a `backlog #N` subject must name) and -> `gen-goals-page.py` (the node
         # slugs a `node:` subject must name), each asked of its owner through `_sibling`. Lost: 0.
