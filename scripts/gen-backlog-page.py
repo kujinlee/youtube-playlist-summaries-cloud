@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 285 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 286 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -4568,16 +4568,13 @@ def _self_test_body() -> int:
          _case_3_6)
 
     def _case_3_7():
-        _spec = importlib.util.spec_from_file_location("check_page_links_475", REPO / "scripts/check-page-links.py")
-        cpl = importlib.util.module_from_spec(_spec)
-        _spec.loader.exec_module(cpl)
+        # The three link rules over this page are asserted by the link checker's own suite (explain wave 2
+        # Task 5c): that checker does not ship with this file, so this file does not load it.
         page = _subj_built(_ONE)[2]
         linked = page_markup.link_html(page, page_markup.REPO)
         before, after = _explained_elements(page), _explained_elements(linked)
-        return (len(before) == 1 and [el for *_x, el in before] == [el for *_x, el in after],
-                cpl.unlinked_keys(linked), cpl.nested_anchors(linked), cpl.duplicate_ids(linked)) == (True, [], [], [])
-    case("3.7: the final link pass leaves the explained element byte-equal, and check-page-links' rules report nothing",
-         _case_3_7)
+        return len(before) == 1 and [el for *_x, el in before] == [el for *_x, el in after]
+    case("3.7: the final link pass leaves the explained element byte-equal", _case_3_7)
 
     def _case_3_8():
         _els = _explained_elements(_subj_built(_ONE)[2])
@@ -4898,6 +4895,11 @@ def _self_test_body() -> int:
     case("the generator's text does not name the old status module",
          lambda: ("backlog" + "_status") not in pathlib.Path(__file__).read_text(encoding="utf-8")
          and _BS.__name__ in ("backlog_vocab", "__main__"))
+    # explain wave 2 Task 5c: the link checker does not ship with this file, so case 3.7's rules half lives in
+    # the checker's own suite and the edge runs from there to here. The name is joined at run time so this case
+    # does not itself hold it.
+    case("the generator's text does not name the page-link checker",
+         lambda: ("check-" + "page-links") not in pathlib.Path(__file__).read_text(encoding="utf-8"))
 
     for name, fn in cases:
         why = ""
@@ -4967,7 +4969,8 @@ def publish_rows(root: pathlib.Path = REPO) -> str | None:
     to nothing (backlog #470 review round 1: 13 dangling links, 9 rows that never existed).
 
     -> None, or the warning to print when `docs/backlog.md` could not be read. Then every key links,
-    missing rows included, and `check-page-links.py` rule 3 reports any that dangle: loud, not lost.
+    missing rows included, and the page-link checker's rule 3 (links resolve) reports any that dangle:
+    loud, not lost.
     """
     try:
         rows = parse((root / "docs" / "backlog.md").read_text().split("\n"))

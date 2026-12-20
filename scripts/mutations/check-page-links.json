@@ -673,5 +673,27 @@
       ]
     ],
     "expect": "G8: read_nodes reads the tree at the root it is given, and an unread or empty tree is CANNOT RUN"
+  },
+  {
+    "name": "explain wave 2 T5c: the new case builds no explained row, so the rules pass over nothing",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "        _gb.attach_explainers(_rows, {(\"backlog\", \"3\"): [\"p.html\"]})",
+        "        _gb.attach_explainers(_rows, {})"
+      ]
+    ],
+    "expect": "the backlog page with one explained row passes the three link rules"
+  },
+  {
+    "name": "explain wave 2 T5c r1 LOW-1: the moved case skips the final link pass",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "        _page = page_markup.link_html(_built, page_markup.REPO)\n",
+        "        _page = _built\n"
+      ]
+    ],
+    "expect": "the backlog page with one explained row passes the three link rules"
   }
 ]

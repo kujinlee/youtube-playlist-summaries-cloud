@@ -639,7 +639,9 @@ EXPECTED_MUTATIONS = {
     # `shown_closed()`, same intent.
     # ⟳ 2026-12-19, explain wave 2 Task 5b: 107 -> 108. the reader imports the old status module again; killed by
     # "the generator's text does not name the old status module".
-    "scripts/gen-backlog-page.py": 108,
+    # ⟳ 2026-12-19, explain wave 2 Task 5c: 108 -> 109. the generator loads the page-link checker again; killed by
+    # "the generator's text does not name the page-link checker".
+    "scripts/gen-backlog-page.py": 109,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
@@ -795,7 +797,11 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-03, backlog #470 review round 3: 39 -> 44. The generators' renderers property: a raise is
     # reported, so is an <a> in an <a>, the corpus is seeded and holds the review's inputs, and every
     # renderer in the table is read (+5).
-    "scripts/check-page-links.py": 53,  # +7 goal node tree Task 21, G8: the id comparison both ways, the per-view loop, the `#goal-` source pattern and its prefilter, main handing the tree to the page rules, an empty tree read as CANNOT RUN  # +2 dashboard-retire S3 r2 G1: `/dashboard#` refused again
+    # ⟳ 2026-12-19, explain wave 2 Task 5c: 53 -> 54. the moved rules half of the generator's case 3.7 builds no
+    # explained row; killed by "the backlog page with one explained row passes the three link rules".
+    # ⟳ 2026-12-19, explain wave 2 Task 5c r1 (Claude LOW-1): 54 -> 55. the same case skips the final link pass;
+    # killed by the same case, through `PR #34`, the key only that pass links.
+    "scripts/check-page-links.py": 55,  # +7 goal node tree Task 21, G8: the id comparison both ways, the per-view loop, the `#goal-` source pattern and its prefilter, main handing the tree to the page rules, an empty tree read as CANNOT RUN  # +2 dashboard-retire S3 r2 G1: `/dashboard#` refused again
     # ⟳ 2026-09-01, backlog #78: 18 -> 23. The entry gate now answers TWO questions
     # instead of one — "does this branch owe an entry?" (unchanged) and "is the entry
     # it added well-formed?" (new, and previously fail-open on the entry-only branch,

@@ -706,14 +706,14 @@ around the load would leave the name in the text and the gap open.
 | 4 | no assertion is lost | the two suites' counts | generator up by one, 285 to 286 (285 after Task 5b's behaviour 8 case; 284 at `d7f7e3f05`, by its count line): case 3.7, renamed, keeps its place and behaviour 1 is the one new case (r1, Codex M3); `check-page-links.py` up by one (108 to 109) |
 | 5 | closures | as Task 5b behaviour 13 | re-measured and updated; the subset closure's only gap is `scripts/check-features.py` (simulated 2026-12-19) |
 
-- [ ] Write case 1 (its own text built so the case does not contain the name) and the new checker case; see case
+- [x] Write case 1 (its own text built so the case does not contain the name) and the new checker case; see case
       1 fail and the checker case fail on a page with a planted unlinked key.
-- [ ] Split the case; reword the docstring mention. Mutations: *the generator loads the checker again*
+- [x] Split the case; reword the docstring mention. Mutations: *the generator loads the checker again*
       (`gen-backlog-page.json`) → case 1; *the new case builds no explained row* (`check-page-links.json`) → the
       new case's own guard that exactly one explained element was built.
 - [ ] Name the move in the PR (spec done item 8): case, assertion, destination suite. Re-measure behaviour 5;
       update the edge-count pin.
-- [ ] Commit. **Footer.**
+- [x] Commit. **Footer.**
 
 **FAILS IF** the generator's text holds `check-page-links`, the generator's suite count falls, or the three
 link rules are asserted over the backlog page by no suite.
