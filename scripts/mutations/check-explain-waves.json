@@ -1641,11 +1641,11 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        ".items() if k not in (\"roots\", \"depends\")}",
-        ".items() if k not in ()}"
+        ".items() if k != drop}",
+        ".items() if False}"
       ]
     ],
-    "expect": "r1 R2: w2-goals-refuses-missing's input is a data file with no roots/depends (its other keys kept; written when absent, removed after) and each literal that exists emptied — in every state of the move"
+    "expect": "r1 R2 / r4b R15: w2-goals-refuses-missing's inputs are the data file without ONE of roots/depends (the other and its other keys kept; written when absent, removed after) and that key's literal emptied when it exists, the other literal kept — in every state of the move"
   },
   {
     "name": "explain-w2-t6 r1 R3: w2-no-foreign-content passes with keys unplanted (the vacuous pass)",
@@ -1833,5 +1833,27 @@
       ]
     ],
     "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4b R15: w2-goals-refuses-missing is MET when any one single-key input is refused",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return not failed, (\"; \".join(failed) if failed",
+        "    return len(failed) < len(REFUSES_DROPS), (\"; \".join(failed) if failed"
+      ]
+    ],
+    "expect": "r4b R15: w2-goals-refuses-missing runs EACH key missing alone — a reader refusing only when both are missing is NOT MET naming each single-key input; one refusing only a missing roots is NOT MET naming the depends input alone; one refusing each is MET"
+  },
+  {
+    "name": "explain-w2-t6 r4b R15: each refusal input drops BOTH roots and depends (the r3 single input again)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        ".items() if k != drop}, indent=1)",
+        ".items() if k not in REFUSES_DROPS}, indent=1)"
+      ]
+    ],
+    "expect": "r1 R2 / r4b R15: w2-goals-refuses-missing's inputs are the data file without ONE of roots/depends (the other and its other keys kept; written when absent, removed after) and that key's literal emptied when it exists, the other literal kept — in every state of the move"
   }
 ]

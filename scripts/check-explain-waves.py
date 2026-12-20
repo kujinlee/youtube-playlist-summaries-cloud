@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 232 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 233 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2116,31 +2116,50 @@ def _emptied(name: str):
 
 # The data file of `w2-goals-refuses-missing` when none exists: every key but `roots` and `depends` (plan Task 8).
 DATA_WITHOUT_ROOTS = {"version": 1, "summaries": {}, "groups": [], "answers": {}, "notes": {}}
+# r4b R15 (coordinator ruling, 2026-12-19): spec :258's "no ROOTS/DEPENDS" read as EACH key missing alone — the
+# stricter reading, which satisfies plan Task 9 row 5's "or" too. One input per key, the other key kept.
+REFUSES_DROPS = ("roots", "depends")
 
 
-def refuses_edits(tree: Path) -> dict:
-    """The spec's input "a data file with no ROOTS/DEPENDS" (r1 R2): `DATA_FILE` without `roots`/`depends`, its other
-    keys kept (written when absent: this is the observation's input, not a plant), and each literal that exists
-    emptied, so a reader of either location sees no roots."""
+def refuses_edits(tree: Path, drop: str) -> dict:
+    """The spec's input "a data file with no ROOTS/DEPENDS", one key at a time (r1 R2, r4b R15): `DATA_FILE` without
+    the key `drop`, its other keys kept (written when absent, from `DATA_WITHOUT_ROOTS`: this is the observation's
+    input, not a plant — with no file the kept key lives in its literal), and the literal of `drop` emptied when it
+    exists, the other literal kept, so a reader of either location sees no `drop` and still sees the other key."""
     gen = tree / GENERATOR
     text = gen.read_text(encoding="utf-8") if gen.is_file() else None
-    names = [n for n in ("ROOTS", "DEPENDS") if has_literal(text, n)]
+    name = drop.upper()
     edits = {DATA_FILE: lambda t: json.dumps({k: v for k, v in (DATA_WITHOUT_ROOTS if t is None else json.loads(t))
-                                               .items() if k not in ("roots", "depends")}, indent=1) + "\n"}
-    if names:
-        def edit(t):
-            for n in names:
-                t = _emptied(n)(t)
-            return t
-        edits[GENERATOR] = edit
+                                               .items() if k != drop}, indent=1) + "\n"}
+    if has_literal(text, name):
+        edits[GENERATOR] = _emptied(name)
     return edits
 
 
+def refuses_runs(tree: Path, run) -> dict:
+    """{drop: {"rc", "out"}}: `run(tree) -> (rc, out)` once per input of `REFUSES_DROPS` (r4b R15), each planted and
+    restored before the next."""
+    runs = {}
+    for drop in REFUSES_DROPS:
+        with planted(tree, refuses_edits(tree, drop)):
+            rc, out = run(tree)
+        runs[drop] = {"rc": rc, "out": out}
+    return runs
+
+
+def goals_refuses_each_rule(obs):
+    """`w2-goals-refuses-missing`'s target rule (r4b R15): MET only if EACH input — the data file without `roots`
+    (depends kept), and without `depends` (roots kept) — meets `goals_refuses_rule`. A reader that refuses only when
+    BOTH keys are missing is NOT MET, the reason naming the input it let through."""
+    verdicts = {drop: goals_refuses_rule(obs["runs"][drop]) for drop in REFUSES_DROPS}
+    failed = [f"without `{d}` ({'depends' if d == 'roots' else 'roots'} kept): {why}"
+              for d, (ok, why) in verdicts.items() if not ok]
+    return not failed, ("; ".join(failed) if failed
+                        else "each key missing alone is refused — " + "; ".join(why for _ok, why in verdicts.values()))
+
+
 def fetch_goals_refuses(ctx):
-    tree = here_tree(ctx)
-    with planted(tree, refuses_edits(tree)):
-        rc, out, _frag = _goals_fragment(tree)
-    return {"rc": rc, "out": out}
+    return {"runs": refuses_runs(here_tree(ctx), lambda t: _goals_fragment(t)[:2])}
 
 
 W2_GROUP = "W2 planted group"
@@ -2224,7 +2243,7 @@ WAVE2_TARGETS: list = [
     Target("w2-no-foreign-content", fetch_foreign, foreign_rule),
     Target("w2-tray-on-first-page", fetch_tray, tray_rule),
     Target("w2-suites-fresh", fetch_suites_fresh, suites_fresh_rule),
-    Target("w2-goals-refuses-missing", fetch_goals_refuses, goals_refuses_rule),
+    Target("w2-goals-refuses-missing", fetch_goals_refuses, goals_refuses_each_rule),
     Target("w2-home-page-unchanged", fetch_home_unchanged, home_unchanged_rule),
     Target("w2-epic-still-refused", fetch_epic, planted_refused_rule("epic row")),
     Target("w2-g3-still-reads", fetch_g3, planted_refused_rule("ROOTS key + DEPENDS root")),
@@ -2790,20 +2809,51 @@ def _plant_location_cases(case):
          "location, and its rule is NOT MET saying so",
          zero, ([[], [], []], (False, NOTHING_TO_PLANT), (False, NOTHING_TO_PLANT)))
 
-    def refuses(state):
+    def refuses(state, drop):
         tree = _stand_tree(state)
         try:
-            with planted(tree, refuses_edits(tree)):
+            with planted(tree, refuses_edits(tree, drop)):
                 lit, data = _readers(tree)
                 inside = (None if lit is None else (lit["ROOTS"], lit["DEPENDS"]), sorted(data))
             return inside, (tree / DATA_FILE).is_file()
         finally:
             shutil.rmtree(tree, ignore_errors=True)
     others = sorted(k for k in STAND_DATA if k not in ("roots", "depends"))
-    case("r1 R2: w2-goals-refuses-missing's input is a data file with no roots/depends (its other keys kept; written when "
-         "absent, removed after) and each literal that exists emptied — in every state of the move",
-         lambda: [refuses(st) for st in PLANT_STATES + ("neither",)],
-         [((({}, {}), others), False), ((None, others), True), ((({}, {}), others), True), ((None, others), False)])
+    lit_r, lit_d = {"r": {"label": "l", "detail": "d"}}, {1: ("survives", "r", "n")}
+    case("r1 R2 / r4b R15: w2-goals-refuses-missing's inputs are the data file without ONE of roots/depends (the other "
+         "and its other keys kept; written when absent, removed after) and that key's literal emptied when it exists, "
+         "the other literal kept — in every state of the move",
+         lambda: [[refuses(st, drop) for st in PLANT_STATES + ("neither",)] for drop in REFUSES_DROPS],
+         [[((({}, lit_d), others), False), ((None, sorted(others + ["depends"])), True),
+           ((({}, lit_d), sorted(others + ["depends"])), True), ((None, others), False)],
+          [(((lit_r, {}), others), False), ((None, sorted(others + ["roots"])), True),
+           (((lit_r, {}), sorted(others + ["roots"])), True), ((None, others), False)]])
+
+    def reader_run(refuses_when):
+        """A simulated gen-goals-page over the stand-in tree's data file (Task 10's state): rc 2 and a refusal line
+        when `refuses_when(missing keys)`, else today's silent `wrote fragment`."""
+        def run(tree):
+            missing = [k for k in REFUSES_DROPS if k not in _readers(tree)[1]]
+            return ((2, f"REFUSED: {DATA_FILE} has no {' and no '.join(missing)}") if refuses_when(missing)
+                    else (0, "wrote fragment f.html"))
+        return run
+
+    def judged(refuses_when):
+        tree = _stand_tree("file only")
+        try:
+            return goals_refuses_each_rule({"runs": refuses_runs(tree, reader_run(refuses_when))})
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+    def r15():
+        both_only, roots_only, each = judged(lambda m: len(m) == 2), judged(lambda m: "roots" in m), judged(bool)
+        return (both_only[0], "without `roots` (depends kept): rc 0" in both_only[1],
+                "without `depends` (roots kept): rc 0" in both_only[1],
+                roots_only[0], roots_only[1].startswith("without `depends`"), "without `roots`" in roots_only[1],
+                each[0])
+    case("r4b R15: w2-goals-refuses-missing runs EACH key missing alone — a reader refusing only when both are missing "
+         "is NOT MET naming each single-key input; one refusing only a missing roots is NOT MET naming the depends "
+         "input alone; one refusing each is MET",
+         r15, (False, True, True, False, True, False, True))
 
 
 def _stage_cases(case):

@@ -959,7 +959,7 @@ step after implementation re-measures them.
 | 2 | G3, key missing | a data copy without `depends` or without `roots` | rc 2 `CANNOT RUN` naming the key; never vacuous |
 | 3 | G3, file missing | no data file | rc 2 `CANNOT RUN` |
 | 4 | goals bands still drawn | a root planted in a data copy | it reaches the backlog bands |
-| 5 | goals page, key missing | a data copy without `roots` or `depends` | a printed refusal, rc 2 |
+| 5 | goals page, key missing | a data copy without `roots`, and one without `depends` — each key missing alone, the other kept (⟳ 2026-12-19, Task 6 round 4, R15) | a printed refusal, rc 2, for each |
 | 6 | goals page, file missing | no data file | the refusal it prints today for a missing generator, renamed |
 | 7 | group claims still judged | a group with one open member planted | refused |
 | 8 | group claims, key missing or file missing | each | rc 2 `CANNOT RUN` naming it |
@@ -990,6 +990,11 @@ docs/backlog-page.json lacks roots` is MET); one that names no data file (`CANNO
 missing dependency`) is not. Round 3 replaced round 2's rule, which refused every `CANNOT RUN` line and accepted a
 line naming roots with either the data file or a missing-word — so `reading roots from docs/backlog-page.json` before
 an unrelated failure passed, and `… not found in the data file` did not (round 3, Claude L2, L3).
+⟳ **2026-12-19, Task 6 round 4 (coordinator ruling R15): the target runs TWO inputs, each key missing alone** — the
+data file without `roots` (`depends` kept) and without `depends` (`roots` kept), each literal emptied only for its
+own key — and is MET only if EACH run meets the line rule above; the NOT MET reason names the input that failed. A
+reader that refuses only when both keys are missing is NOT MET. This is the stricter reading of spec `:258`'s "no
+`ROOTS`/`DEPENDS`", which also satisfies row 5's "or".
 
 **FAILS IF** any reader exits 0 on a data file lacking its key.
 
