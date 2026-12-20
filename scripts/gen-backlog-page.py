@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 296 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 300 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -670,6 +670,10 @@ DATA_KEYS = ("version", "summaries", "groups", "answers", "roots", "depends", "n
 NOTE_NAMES = ("SUMMARIES", "GROUPS", "ANSWERS", "ROOTS", "DEPENDS")
 GROUP_FIELDS = ("title", "framing", "falsifier", "members")
 ROOT_FIELDS = ("label", "detail")
+# A row key is a backlog row number written canonically: no leading zero, no row 0 (the backlog's rows start at 1),
+# at most six digits. r1 CX-M1/CX-L1: "03" and "3" both became row 3 (last one won), and a 5,000-digit key escaped as
+# int()'s raw ValueError; the bound refuses both before int() is ever called.
+ROW_KEY = re.compile(r"[1-9][0-9]{0,5}")
 
 
 class PageDataError(ValueError):
@@ -703,11 +707,9 @@ class PageData:
 
 def load_page_data(path: pathlib.Path) -> PageData:
     """`path` read as a data file. Absent: an empty `PageData`. Anything else wrong — unreadable, a directory, not JSON,
-    not an object, a key unknown or missing, an unsupported `version`, a row key that is not a decimal string, an inner
-    value of the wrong shape, a relation outside `RELATIONS` — raises `PageDataError` naming `path` and the key."""
-    def bad(key: str, why: str) -> PageDataError:
-        return PageDataError(f"{path}: key {key!r}: {why}")
-
+    a key repeated in any object, nesting too deep to parse, not an object, a key unknown or missing, an unsupported
+    `version`, a row key that is not canonical (`ROW_KEY`), an inner value of the wrong shape, a relation outside
+    `RELATIONS` — raises `PageDataError` naming `path` and the key."""
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -715,7 +717,29 @@ def load_page_data(path: pathlib.Path) -> PageData:
     except (OSError, UnicodeDecodeError) as exc:
         raise PageDataError(f"{path}: cannot be read: {exc}") from exc
     try:
-        doc = json.loads(text)
+        return _page_data_of(path, text)
+    except RecursionError as exc:                      # r1 CL-L2: 200,000 nested `[` overflowed the parser's stack
+        raise PageDataError(f"{path}: nested too deeply to read: {exc}") from exc
+
+
+def _page_data_of(path: pathlib.Path, text: str) -> PageData:
+    """`load_page_data`'s body over the file's `text`: parse, then check every field's shape."""
+    def bad(key: str, why: str) -> PageDataError:
+        return PageDataError(f"{path}: key {key!r}: {why}")
+
+    def unique(pairs: list) -> dict:
+        """r1 CX-M2: `json.loads` keeps the LAST of a repeated key, so `"version": 2, "version": 1` loaded as 1."""
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise bad(k, "repeated in one object (JSON keeps only the last; this file may not repeat a key)")
+            out[k] = v
+        return out
+
+    try:
+        doc = json.loads(text, object_pairs_hook=unique)
+    except PageDataError:
+        raise
     except ValueError as exc:
         raise PageDataError(f"{path}: not JSON: {exc}") from exc
     if not isinstance(doc, dict):
@@ -742,8 +766,9 @@ def load_page_data(path: pathlib.Path) -> PageData:
     def rows(key: str) -> dict[int, object]:
         out = {}
         for k, v in obj(key, doc[key], "the value").items():
-            if re.fullmatch(r"[0-9]+", k) is None:
-                raise bad(key, f"row key {k!r} is not a decimal string")
+            if ROW_KEY.fullmatch(k) is None:
+                shown = repr(k) if len(k) <= 24 else repr(k[:24]) + f"… ({len(k)} characters)"
+                raise bad(key, f"row key {shown} is not a row number written canonically (1-999999, no leading zero)")
             out[int(k)] = v
         return out
 
@@ -5095,9 +5120,38 @@ def _self_test_body() -> int:
         doc.update(over)
         return json.dumps({k: v for k, v in doc.items() if k not in drop})
 
-    case("explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field",
-         lambda: (lambda d: (d.summaries == SUMMARIES, d.groups == GROUPS, d.answers == ANSWERS, d.roots == ROOTS,
-                             d.depends == DEPENDS))(load_page_data(DATA)) == (True, True, True, True, True))
+    def _scratch_path(text: str) -> pathlib.Path:
+        """A file holding `text` under a temporary directory kept until the self-test process ends."""
+        where = pathlib.Path(tempfile.mkdtemp(prefix="w2-t8-")) / "backlog-page.json"
+        where.write_text(text, encoding="utf-8")
+        return where
+
+    def _as_literals(d: PageData) -> tuple:
+        """Each field of `d` against its literal, ORDER included (r1 CL-L3: dict `==` is blind to order, and `ROOTS`
+        is iterated in file order): (summaries, groups, answers, roots, depends), True where equal."""
+        return (list(d.summaries.items()) == list(SUMMARIES.items()), d.groups == GROUPS,
+                list(d.answers.items()) == list(ANSWERS.items()),
+                [(k, list(v.items())) for k, v in d.roots.items()]
+                == [(k, list(v.items())) for k, v in ROOTS.items()],
+                list(d.depends.items()) == list(DEPENDS.items()))
+
+    def _permuted(doc: dict) -> str:
+        """The real file's text with every order it can move reversed: the `summaries` and `depends` keys, the
+        `groups` list, the `answers` keys and each row's list of pairs. `roots` is left: the file holds ONE root, so
+        its key order cannot move, and each root's two fields are rebuilt in `ROOT_FIELDS` order by the loader."""
+        out = dict(doc)
+        for key in ("summaries", "depends"):
+            out[key] = dict(reversed(list(doc[key].items())))
+        out["answers"] = {k: list(reversed(v)) for k, v in reversed(list(doc["answers"].items()))}
+        out["groups"] = list(reversed(doc["groups"]))
+        return json.dumps(out)
+
+    case("explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field and in "
+         "ORDER — the real file equal on all five, the same file with every movable order reversed unequal on the "
+         "four that can move (one root: `roots` cannot)",
+         lambda: (_as_literals(load_page_data(DATA)),
+                  _as_literals(load_page_data(_scratch_path(_permuted(json.loads(DATA.read_text(encoding="utf-8")))))))
+         == ((True, True, True, True, True), (False, False, False, True, False)))
     case("explain wave 2 Task 8 behaviour 2: an absent file is an empty PageData, every field empty",
          lambda: (lambda d: (d == PageData(), d.summaries, d.groups, d.answers, d.roots, d.depends))(
              load_page_data(pathlib.Path(tempfile.gettempdir()) / "w2-t8-no-such-dir" / "backlog-page.json"))
@@ -5144,6 +5198,41 @@ def _self_test_body() -> int:
          == ("PageDataError", True))
     case("explain wave 2 Task 8 behaviour 10: a directory at the path raises PageDataError — it is not \"absent\"",
          lambda: (lambda o: (o[0], o[2] in o[1]))(_loaded(lambda p: p.mkdir())) == ("PageDataError", True))
+    # r1 fold (coordinator rulings R1-R4): duplicate keys, non-canonical row keys, an oversized key, deep nesting.
+    _base = _doc_text({}, ())
+    case("explain wave 2 Task 8 r1 R1: a duplicate JSON key raises PageDataError naming the file and the key — "
+         "`version` 2 then 1 at the top level (it must NOT load as version 1), a row repeated inside `summaries` "
+         "(the unchanged control loads)",
+         lambda: [(lambda o: (o[0], o[2] in o[1], word in o[1]))(_loaded(lambda p, t=text: p.write_text(t)))
+                  for text, word in (
+                      (_base.replace('{"version": 1,', '{"version": 2, "version": 1,', 1), "'version'"),
+                      (_base.replace('{"3": "s"}', '{"3": "s", "3": "t"}', 1), "'3'"),
+                      (_base, ""))]
+         == [("PageDataError", True, True), ("PageDataError", True, True), ("PageData", False, True)])
+    case("explain wave 2 Task 8 r1 R2: a row key that is not canonical decimal raises PageDataError naming it — "
+         "\"03\" in summaries, \"3\" and \"03\" together, \"007\" in answers, \"0\" in depends (rows start at "
+         "1); the canonical \"3\" loads",
+         lambda: [(lambda o: (o[0], word in o[1]))(_loaded(lambda p, t=text: p.write_text(t))) for text, word in (
+             (_doc_text({"summaries": {"03": "x"}}, ()), "'03'"),
+             (_doc_text({"summaries": {"3": "x", "03": "y"}}, ()), "'03'"),
+             (_doc_text({"answers": {"007": [["q", "a"]]}}, ()), "'007'"),
+             (_doc_text({"depends": {"0": ["survives", "r", "n"]}}, ()), "'0'"),
+             (_doc_text({"summaries": {"3": "x"}}, ()), ""))]
+         == [("PageDataError", True), ("PageDataError", True), ("PageDataError", True), ("PageDataError", True),
+             ("PageData", True)])
+    case("explain wave 2 Task 8 r1 R3: a 5,000-digit row key raises PageDataError naming the key, never a raw "
+         "ValueError from int(); a 6-digit key loads and a 7-digit one is refused (the length bound)",
+         lambda: [(lambda o: (o[0], word in o[1]))(_loaded(lambda p, t=text: p.write_text(t))) for text, word in (
+             (_doc_text({"summaries": {"1" * 5000: "x"}}, ()), "'1111111111"),
+             (_doc_text({"summaries": {"9" * 7: "x"}}, ()), "'9999999'"),
+             (_doc_text({"summaries": {"9" * 6: "x"}}, ()), ""))]
+         == [("PageDataError", True), ("PageDataError", True), ("PageData", True)])
+    case("explain wave 2 Task 8 r1 R4: a deeply nested file raises PageDataError naming the file, never a "
+         "RecursionError — 200,000 nested arrays as a summary (a shallow nesting is refused for its shape, too)",
+         lambda: [(lambda o: (o[0], o[2] in o[1]))(_loaded(lambda p, t=text: p.write_text(t))) for text in (
+             _base.replace('"s"', "[" * 200_000 + "]" * 200_000, 1),
+             _base.replace('"s"', "[[[]]]", 1))]
+         == [("PageDataError", True), ("PageDataError", True)])
 
     for name, fn in cases:
         why = ""

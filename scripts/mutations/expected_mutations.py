@@ -647,8 +647,11 @@ EXPECTED_MUTATIONS = {
     # behaviours 2 and 4.
     # ⟳ 2026-12-20, explain wave 2 Task 8: 108 -> 111. The data file's loader: a parse error read as empty content,
     # killed by behaviour 4; the version check skipped, killed by behaviour 9; an unknown key accepted, killed by
-    # behaviour 6.
-    "scripts/gen-backlog-page.py": 111,
+    # behaviour 6. ⟳ 2026-12-20, its r1 fold: 111 -> 116. A repeated JSON key accepted, killed by r1 R1; a row key
+    # with a leading zero or row 0 accepted, killed by r1 R2; the row key's length bound dropped, killed by r1 R3; the
+    # RecursionError catch dropped, killed by r1 R4; the loader returning a row-keyed field in reversed order, killed
+    # by behaviour 1 (now order-aware).
+    "scripts/gen-backlog-page.py": 116,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
