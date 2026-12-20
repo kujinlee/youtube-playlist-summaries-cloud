@@ -1032,6 +1032,15 @@ flip.** With the literals deleted and `READERS_STAGE` still `"literals"`, each o
 `w2-goals-still-reads` and `w2-group-claims-still-reads` is NOT MET `READERS_STAGE is still 'literals' but the
 generator's literals are gone — plan Task 9 sets it to 'data'`, and W-5 requires all three. Before this round a
 skipped flip stayed green through Task 10, the plant going into the file.
+⟳ **Amended 2026-12-20 by the coordinator (Task 9 round 2, CL2-M1): three reader mutations read the generator's
+literals and go when the literals go.** They are the "old location" entries of `scripts/mutations/check-anchors.json`,
+`scripts/mutations/gen-goals-page.json` and `scripts/mutations/check-group-claims.json`, which make `read_data`,
+`load_roots_data` and `load_groups` return `ROOTS`, `DEPENDS` or `GROUPS` from `gen-backlog-page.py`. This task must
+delete each of the three, or re-point it at something that still exists, in the same commit that deletes the literals,
+and name each in the PR. **The `--anchors` step above will not list them:** their anchors sit in the readers, which
+this task does not edit, so they still resolve. After the deletion each would raise `AttributeError`; Task 9's round 2
+made the named cases record that raise, so a surviving entry is still killed and attributed, but it then models a crash
+and no reader regression.
 
 **FAILS IF** `w2-home-page-unchanged` or `w2-no-foreign-content` is NOT MET, or the suite counts fewer cases than
 253 minus the moves this plan names (Tasks 7, 13, 14).

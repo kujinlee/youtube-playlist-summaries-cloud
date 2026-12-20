@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 105 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 117 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -25,7 +25,7 @@ exists to prevent. So every field is DERIVED, exactly as `gen-backlog-page.py` r
   membership       <- the `Anchor:` headers on specs/plans          (ADR-0010)
   decision status  <- docs/adr/*.md front matter AND in-body ⟳ amendments
   milestone state  <- the spine's own `### M<n>` headings and their ✅ / ◀ / ⛔ markers
-  backlog rows     <- ROOTS/DEPENDS in gen-backlog-page.py, now keyed by anchor slug
+  backlog rows     <- `roots`/`depends` in docs/backlog-page.json, keyed by anchor slug (plan Task 9)
   last activity    <- git log, per document
 
 READ THE IN-BODY AMENDMENTS, NOT JUST THE FRONT MATTER. ADR-0006 read `status: proposed` for three
@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import json
 import pathlib
 import re
 import subprocess
@@ -104,6 +105,7 @@ def _check_features():
 
 
 DOCS = ROOT / "docs"
+DATA = DOCS / "backlog-page.json"   # the backlog page's data file: `roots` and `depends` (plan Task 9)
 EXPLAINERS = DOCS / "explainers"   # the topic pages whose `subject` names a node (backlog #475)
 SUBDIRS = ("superpowers/specs", "superpowers/plans")
 DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goals.html"
@@ -114,7 +116,6 @@ DATED = re.compile(r"^(\d{4}-\d{2}-\d{2})-")
 FRONT_STATUS = re.compile(r"^status:\s*(.+?)\s*$", re.M)
 AMENDMENT = re.compile(r"⟳[^\n]*?\b(SUPERSEDED|CORRECTED|WITHDRAWN|REVERSED|RESCOPED|RE-SCOPED)\b")
 MILESTONE = re.compile(r"^#{2,4}\s+(M\d+)\s*[—-]?\s*(.*)$", re.M)
-ROOTS_KEY = re.compile(r'^\s{4}"([a-z0-9-]+)":\s*dict\(', re.M)
 
 # state -> marker, for rendering only. ⛔ DERIVED FROM THE GRAMMAR AT IMPORT, never retyped: a
 # second copy of this table is what `check-goal-status`'s own case forbids, and it would drift the
@@ -134,7 +135,6 @@ def _state_marks() -> dict[str, str]:
 
 
 STATE_MARK = _state_marks()
-DEPENDS_ROW = re.compile(r'^\s{4}(\d+):\s*\("([a-z-]+)",\s*"([a-z0-9-]+)"', re.M)
 
 # Milestone state read off the document's OWN markers. Order matters: a heading can carry more than
 # one, and "deferred" is the strongest claim a heading makes about itself.
@@ -189,11 +189,47 @@ def parse_milestones(text: str) -> list[dict]:
     return out
 
 
-def parse_roots(text: str) -> tuple[set[str], list[tuple[int, str, str]]]:
-    """(root slugs, [(item, relation, root)]) out of gen-backlog-page.py. PURE."""
-    return set(ROOTS_KEY.findall(text)), [
-        (int(n), rel, root) for n, rel, root in DEPENDS_ROW.findall(text)
-    ]
+# A `depends` key is a row number by the data file's row-key rule (gen-backlog-page.py `ROW_KEY`, plan Task 8),
+# restated here because this reader may not load the generator for content; `[0-9]` in `re` is ASCII only.
+ROW_KEY = re.compile(r"[1-9][0-9]{0,5}")
+
+
+class RootsDataUnreadable(Exception):
+    """The data file is missing, is not JSON, or lacks `roots` or `depends`: no backlog band can be drawn."""
+
+
+def load_roots_data(path: pathlib.Path) -> dict:
+    """`roots` (slug -> object) and `depends` (row -> [relation, root, note]) of the data file at `path`, read with
+    `json.load`, and nothing else of it (plan Task 9, cut F′). Raises `RootsDataUnreadable` naming the file, and the
+    key when a key is what is missing or malformed."""
+    if not path.is_file():
+        raise RootsDataUnreadable(f"{path} is missing")
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise RootsDataUnreadable(f"{path} is not readable JSON: {e}") from e
+    if not isinstance(data, dict):
+        raise RootsDataUnreadable(f"{path} is not a JSON object")
+    for key in ("roots", "depends"):
+        if key not in data:
+            raise RootsDataUnreadable(f"{path} lacks {key}")
+        if not isinstance(data[key], dict):
+            raise RootsDataUnreadable(f"{path}: {key} is not an object")
+    for n in data["depends"]:
+        # ASCII decimal, written canonically — never `isdigit`, which passes "²" (then `int` raises) and "٣" (r1 CX-M2).
+        if ROW_KEY.fullmatch(n) is None:
+            raise RootsDataUnreadable(f"{path}: depends key {n!r} is no row number written canonically (1-999999, "
+                                      f"ASCII digits, no leading zero)")
+    if not all(isinstance(v, list) and len(v) == 3 and all(isinstance(s, str) for s in v)
+               for v in data["depends"].values()):
+        raise RootsDataUnreadable(f"{path}: a depends entry is not a row number onto three strings")
+    return {"roots": data["roots"], "depends": data["depends"]}
+
+
+def parse_roots(data: dict) -> tuple[set[str], list[tuple[int, str, str]]]:
+    """(root slugs, [(item, relation, root)]) out of the data file's `roots` and `depends`. PURE."""
+    return set(data["roots"]), [(int(n), v[0], v[1]) for n, v in data["depends"].items()]
 
 
 # ── inline markup is NOT implemented here. Backlog #71.
@@ -489,9 +525,10 @@ def requests_by_node(nodes: list, text: str) -> dict[str, list[tuple[str, str]]]
     return out
 
 
-def collect(docs: pathlib.Path, gen_text: str, nodes: list, threads_text: str) -> list[dict]:
+def collect(docs: pathlib.Path, data: dict, nodes: list, threads_text: str) -> list[dict]:
     """One record per node (`goal_nodes`), in tree order. Reads the documents; parsing itself is pure
-    above. `threads_text` is `docs/goal-threads.md`, the home of the owner's requests (spec §2.2).
+    above. `threads_text` is `docs/goal-threads.md`, the home of the owner's requests (spec §2.2); `data` holds the
+    data file's `roots` and `depends` (`load_roots_data`).
 
     ⛔ A document whose header names NO current node REFUSES the build, naming the document: it
     would otherwise vanish from every card, which reads as "this goal has no such document".
@@ -516,8 +553,8 @@ def collect(docs: pathlib.Path, gen_text: str, nodes: list, threads_text: str) -
         adrs[p.name[:4]] = {**parse_adr(p.read_text()), "file": p.name,
                             "title": p.name[5:-3].replace("-", " ")}
 
-    roots, depends = parse_roots(gen_text)
-    # Not merely unused: a ROOTS key outside the goal nodes means the backlog graph and the
+    roots, depends = parse_roots(data)
+    # Not merely unused: a roots key outside the goal nodes means the backlog graph and the
     # tree have drifted apart, which `check-anchors.py` G3 also enforces. This page would
     # silently render an empty backlog band instead, so it says so.
     stray = sorted(roots - {r['slug'] for r in goal_rows})
@@ -595,7 +632,7 @@ def collect(docs: pathlib.Path, gen_text: str, nodes: list, threads_text: str) -
 
     if stray:
         # Loud, not silent: an empty backlog band would look like "this goal has no rows".
-        print(f"⚠ ROOTS keys outside the goal nodes, backlog bands will be empty for them: "
+        print(f"⚠ roots keys outside the goal nodes, backlog bands will be empty for them: "
               f"{', '.join(stray)}", file=sys.stderr)
     return out
 
@@ -1114,10 +1151,8 @@ def _self_test_body() -> int:
     eq("markers stripped from the title", ms[1]["title"], "B")
     eq("a doc with no milestones yields none", parse_milestones("# T\n\nprose\n"), [])
 
-    gen = ('    "alpha": dict(\n        label="x",\n    ),\n'
-           '    19: ("survives", "alpha",\n         "note"),\n'
-           '    20: ("dissolved-by", "alpha", ""),\n')
-    roots, dep = parse_roots(gen)
+    roots, dep = parse_roots({"roots": {"alpha": {"label": "x", "detail": ""}},
+                              "depends": {"19": ["survives", "alpha", "note"], "20": ["dissolved-by", "alpha", ""]}})
     eq("ROOTS key parsed", roots, {"alpha"})
     eq("DEPENDS rows parsed", dep, [(19, "survives", "alpha"), (20, "dissolved-by", "alpha")])
 
@@ -1487,9 +1522,13 @@ def _self_test_body() -> int:
 
     # ⛔ goal node tree Task 8: `collect` over a WORLD built beside the real one — no registry file,
     # one fixture ADR (no `Anchor:` header, so it names no node), and specs/plans whose headers name
-    # the probe nodes. The ROOTS/DEPENDS text is the REAL gen-backlog-page.py, so the band reads the
-    # relation as it stands today.
-    _gen_real = (ROOT / "scripts" / "gen-backlog-page.py").read_text()
+    # the probe nodes. The roots/depends are the REAL data file (docs/backlog-page.json, plan Task 9), so the band
+    # reads the relation as it stands today.
+    # Its own path, not `DATA`: the case that pins `DATA` is the one a mutation of it must redden, never this world.
+    import json as _json
+    with (ROOT / "docs" / "backlog-page.json").open(encoding="utf-8") as _f:
+        _data_real = _json.load(_f)
+    _NO_ROOTS = {"roots": {}, "depends": {}}
     _tree = ("# Feature map\n## PRODUCT\n"
              "### probe-doc\nstate: built\nfor: The probe a spec names.\n"
              "### stable-blob-addressing\nstate: built\nfor: Blob keys that never move.\n"
@@ -1512,7 +1551,7 @@ def _self_test_body() -> int:
         _d = _world(_td, {"superpowers/specs/2026-01-01-probe-doc-design.md": "probe-doc",
                           "superpowers/plans/2026-01-02-blobs.md": "stable-blob-addressing"})
         try:
-            _cards = {a["slug"]: a for a in collect(_d, _gen_real, _nodes, "")}
+            _cards = {a["slug"]: a for a in collect(_d, _data_real, _nodes, "")}
         except (Exception, SystemExit) as e:
             _cards = {"error": {"goal": f"{type(e).__name__}: {e}", "adrs": [], "docs": [],
                                 "backlog": []}}
@@ -1526,7 +1565,7 @@ def _self_test_body() -> int:
            (_cards.get("probe-adr", {}).get("goal"), [a["num"] for a in _cards.get("probe-adr", {}).get("adrs", [])],
             _cards.get("probe-adr", {}).get("docs")),
            ("Decided, never written up.", ["0010"], []))
-    _want_band = [(i, rel) for i, rel, root in parse_roots(_gen_real)[1] if root == "stable-blob-addressing"]
+    _want_band = [(i, rel) for i, rel, root in parse_roots(_data_real)[1] if root == "stable-blob-addressing"]
     _card = _cards.get("stable-blob-addressing")
     check_("band: the ROOTS relation still renders",
            (bool(_want_band), _card and _card["backlog"],
@@ -1539,11 +1578,137 @@ def _self_test_body() -> int:
         with tempfile.TemporaryDirectory() as _td:
             _stray = _world(_td, {"superpowers/specs/2026-01-03-stray.md": _slug})
             try:
-                # A one-node tree and no ROOTS text: the refusal reads neither the band nor the rest.
-                collect(_stray, "", _nodes[:1], "")
+                # A one-node tree and no roots: the refusal reads neither the band nor the rest.
+                collect(_stray, _NO_ROOTS, _nodes[:1], "")
                 _refused[_slug] = None
             except SystemExit as e:
                 _refused[_slug] = str(e)
+    # ── plan Task 9 (explain wave 2, cut F′): the roots and depends come from the data file.
+    def _planted_band():
+        plant = {**_data_real, "roots": {**_data_real["roots"], "probe-doc": {"label": "w2", "detail": "w2"}},
+                 "depends": {**_data_real["depends"], "987654": ["survives", "probe-doc", "w2"]}}
+        with tempfile.TemporaryDirectory() as td_:
+            d_ = _world(td_, {"superpowers/specs/2026-01-01-probe-doc-design.md": "probe-doc"})
+            c = {a["slug"]: a for a in collect(d_, plant, _nodes, "")}
+        return c["probe-doc"]["backlog"], "backlog #987654" in render_goal({**c["probe-doc"], "fanout": {}, "head": "x"})
+    check_("behaviour 4: a root planted in a copy of the data file reaches its card's backlog band",
+           _planted_band(), ([(987654, "survives")], True))
+
+    def _main_over(data_body):
+        """`main` with `DATA` pointed at a file written here (`None`: no file), building only a fragment."""
+        import contextlib
+        import io
+        g = globals()
+        with tempfile.TemporaryDirectory() as td_:
+            data_p, frag = pathlib.Path(td_) / "backlog-page.json", pathlib.Path(td_) / "f.html"
+            if data_body is not None:
+                data_p.write_text(data_body, encoding="utf-8")
+            saved, out = (g["DATA"], sys.argv), io.StringIO()
+            g["DATA"], sys.argv = data_p, ["gen-goals-page.py", "--fragment-only", str(frag)]
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    rc = main()
+            finally:
+                g["DATA"], sys.argv = saved
+        line = next((ln for ln in out.getvalue().splitlines() if ln.startswith("CANNOT RUN")), "")
+        return rc, line
+
+    def _refusal(key):
+        rc, line = _main_over(_json.dumps({k: v for k, v in _data_real.items() if k != key}))
+        return rc, "backlog-page.json" in line and f"lacks {key}" in line
+    check_("behaviour 5: a data file without roots, or without depends, is a printed refusal, rc 2, naming the key",
+           [_refusal("roots"), _refusal("depends")], [(2, True), (2, True)])
+    _rc6, _line6 = _main_over(None)
+    check_("behaviour 6: no data file is the missing-input refusal, rc 2, renamed to name docs/backlog-page.json",
+           (_rc6, "docs/backlog-page.json" in _line6 and "missing" in _line6), (2, True))
+
+    _bad = {}
+    for _name, _body in (("not JSON", "{"), ("roots a list", '{"roots": [], "depends": {}}'),
+                         ("a depends value of length 2", '{"roots": {}, "depends": {"1": ["a", "b"]}}')):
+        with tempfile.TemporaryDirectory() as td_:
+            _p = pathlib.Path(td_) / "d.json"
+            _p.write_text(_body, encoding="utf-8")
+            try:
+                _bad[_name] = load_roots_data(_p)
+            except RootsDataUnreadable as e:
+                _bad[_name] = "d.json" in str(e)
+    check_("load_roots_data: each malformed file is refused naming the file",
+           _bad, {"not JSON": True, "roots a list": True, "a depends value of length 2": True})
+    def _key_refusal(key):
+        """`main` over the real data file with one `depends` entry keyed `key`: (rc, ONE line names the data file,
+        `depends`, the key and a negation, no traceback). A raise is this case's `got`, never the suite's end."""
+        body = _json.dumps({**_data_real, "depends": {**_data_real["depends"], key: ["survives", "probe-doc", ""]}})
+        try:
+            rc, line = _main_over(body)
+        except Exception as e:  # noqa: BLE001
+            return f"RAISED {type(e).__name__}: {e}"
+        named = all(w in line for w in ("backlog-page.json", "depends", repr(key)))
+        return rc, named and any(w in line for w in ("missing", "lacks", "no ", "absent", "not found", "neither"))
+    check_("r1 CX-M2: a depends key that is not an ASCII decimal row number is a printed refusal, rc 2, naming the "
+           "data file and the key", [_key_refusal(k) for k in ("\u00b2", "\u0663", " 3", "+3", "03")],
+           [(2, True)] * 5)
+
+    def _loads(body):
+        """`parse_roots(load_roots_data(p))` over a file holding `body`, or the refusal's class name; any other raise
+        is this case's `got` too, never the suite's end (r2 CL2-M1)."""
+        with tempfile.TemporaryDirectory() as td_:
+            p_ = pathlib.Path(td_) / "backlog-page.json"
+            p_.write_text(body, encoding="utf-8")
+            try:
+                return parse_roots(load_roots_data(p_))
+            except (RootsDataUnreadable, ValueError) as e:
+                return type(e).__name__
+            except Exception as e:  # noqa: BLE001
+                return f"RAISED {type(e).__name__}: {e}"
+    check_("r1 CX-M2: a canonical depends key, \"3\", is still read as row 3",
+           _loads('{"roots": {}, "depends": {"3": ["survives", "r", ""]}}'), (set(), [(3, "survives", "r")]))
+    check_("r1 CL-L3: the roots and depends come from the file the reader is pointed at, which the generator's "
+           "literal lacks", _loads('{"roots": {"w2-temp-root": {"label": "t", "detail": ""}}, '
+                                   '"depends": {"987654": ["survives", "w2-temp-root", "t"]}}'),
+           ({"w2-temp-root"}, [(987654, "survives", "w2-temp-root")]))
+    def _raise_in_loader():
+        """`_loads` while `load_roots_data` raises AttributeError (the "old location" mutant once plan Task 10 deletes
+        the generator's literals); an escaped raise is named."""
+        def _gone(_path):
+            raise AttributeError("module '_m' has no attribute 'ROOTS'")
+        g_, saved_load = globals(), globals()["load_roots_data"]
+        g_["load_roots_data"] = _gone
+        try:
+            return _loads("{}")
+        except Exception as e:  # noqa: BLE001
+            return f"ESCAPED {type(e).__name__}"
+        finally:
+            g_["load_roots_data"] = saved_load
+    check_("r2 CL2-M1: a raise inside the loader is recorded as _loads' result, never the suite's end",
+           _raise_in_loader(), "RAISED AttributeError: module '_m' has no attribute 'ROOTS'")
+
+    def _shipped():
+        try:
+            return DATA.relative_to(ROOT).as_posix(), bool(parse_roots(load_roots_data(DATA))[0])
+        except Exception as e:  # noqa: BLE001 — a raise is this case's `got`, never the suite's end (r2 CL2-M1: any raise)
+            return f"RAISED {type(e).__name__}: {e}"
+    check_("parse_roots reads the shipped data file at docs/backlog-page.json, and it names at least one root",
+           _shipped(), ("docs/backlog-page.json", True))
+    _src = pathlib.Path(__file__).read_text(encoding="utf-8")
+    _body = _src[:_src.index("\ndef self_test(")] + _src[_src.index("\ndef main("):]
+    def _reads_generator(body):
+        """(the old ROOTS parser, the old DEPENDS parser, a read of the generator's text — `gen.read_text(` with any
+        arguments —, an indirect read by quoted name — getattr, vars or __dict__ with "ROOTS", "DEPENDS" or "GROUPS" —,
+        an attribute read `.ROOTS` / `.DEPENDS` through any module object, r2 CL2-L1) in `body`."""
+        indirect = re.compile(r"""(?:getattr\s*\((?:[^,()]|\([^()]*\))*,\s*|vars\s*\((?:[^()]|\([^()]*\))*\)\s*"""
+                              r"""(?:\[\s*|\.get\s*\(\s*)|__dict__\s*(?:\[\s*|\.get\s*\(\s*))["'](?:ROOTS|DEPENDS|GROUPS)["']""")
+        return ("ROOTS_KEY" in body, "DEPENDS_ROW" in body, re.search(r"\bgen\s*\.\s*read_text\s*\(", body) is not None,
+                indirect.search(body) is not None, re.search(r"\.\s*(?:ROOTS|DEPENDS)\b", body) is not None)
+    check_("behaviour 9: outside the suite nothing reads ROOTS/DEPENDS out of gen-backlog-page.py — no literal parser, "
+           "no read of its text, no attribute read", _reads_generator(_body), (False, False, False, False, False))
+    check_("r1 CL-L2: a planted getattr(mod, \"ROOTS\") or vars(mod).get(\"DEPENDS\") turns behaviour 9's scan red",
+           [_reads_generator(_body + '\n    x = getattr(mod, "ROOTS")\n')[3],
+            _reads_generator(_body + "\n    x = vars(mod).get('DEPENDS')\n")[3]], [True, True])
+    check_("r2 CL2-L1: a planted gbp.ROOTS, gbp . DEPENDS or gen.read_text(encoding=...) turns behaviour 9's scan red",
+           [any(_reads_generator(_body + plant)) for plant in
+            ("\n    x = gbp.ROOTS\n", "\n    x = gbp . DEPENDS\n", "\n    x = gen.read_text(encoding='utf-8')\n")],
+           [True, True, True])
+
     check_("cards: a document anchored to no node refuses the build",
            (_refused["probe-doc"],
             bool(_refused["no-such-node"]) and "docs/superpowers/specs/2026-01-03-stray.md" in _refused["no-such-node"]
@@ -1573,7 +1738,7 @@ def _self_test_body() -> int:
         with tempfile.TemporaryDirectory() as td_:
             d_ = _world(td_, {"superpowers/specs/2026-01-01-probe-doc-design.md": "probe-doc"})
             try:
-                return collect(d_, "", _nodes19, threads)
+                return collect(d_, _NO_ROOTS, _nodes19, threads)
             except (Exception, SystemExit) as e:
                 return f"{type(e).__name__}: {e}"
 
@@ -1605,7 +1770,7 @@ def _self_test_body() -> int:
     _flat = _check_features().parse_features("# F\n## P\n### a1\nfor: A.\n### a2\nfor: B.\n")[0]
     with tempfile.TemporaryDirectory() as td_:
         try:
-            _c19flat = collect(_world(td_, {}), "", _flat, "")
+            _c19flat = collect(_world(td_, {}), _NO_ROOTS, _flat, "")
         except (Exception, SystemExit):
             _c19flat = []
     _one = {"slug": "solo", "goal": "S.", "bare": True}
@@ -1672,7 +1837,7 @@ def _self_test_body() -> int:
         "### dw-was\nfor: W.\nwas: dw-old\n### dw-none\nfor: N.\n")[0]
     with tempfile.TemporaryDirectory() as td_:
         try:
-            _dwc = {a["slug"]: a for a in collect(_world(td_, {}), "", _dw, "")}
+            _dwc = {a["slug"]: a for a in collect(_world(td_, {}), _NO_ROOTS, _dw, "")}
         except (Exception, SystemExit) as e:
             _dwc = {"err": f"{type(e).__name__}: {e}"}
     _dwh = {s: render_goal({**_dwc.get(s, {"slug": "?", "goal": "?"}), "fanout": {}, "head": "x"})
@@ -1941,11 +2106,17 @@ def main() -> int:
     # Every `PR #N` this page renders links to GitHub (backlog #470); no GitHub remote -> plain text.
     page_markup.use_repo(page_markup.origin_repo(ROOT))
 
+    # The generator stays an input for `publish_rows` only; the roots and depends come from the data file.
     gen = ROOT / "scripts" / "gen-backlog-page.py"
     threads = DOCS / "goal-threads.md"
-    if not (DOCS / "features.md").is_file() or not gen.is_file() or not threads.is_file():
-        print("CANNOT RUN — docs/features.md, docs/goal-threads.md or scripts/gen-backlog-page.py is missing. "
-              "Treat this as NOT RUN.", file=sys.stderr)
+    if not all(p.is_file() for p in (DOCS / "features.md", threads, DATA, gen)):
+        print("CANNOT RUN — docs/features.md, docs/goal-threads.md, docs/backlog-page.json or "
+              "scripts/gen-backlog-page.py is missing. Treat this as NOT RUN.", file=sys.stderr)
+        return 2
+    try:
+        data = load_roots_data(DATA)
+    except RootsDataUnreadable as e:
+        print(f"CANNOT RUN — {e}. Treat this as NOT RUN.", file=sys.stderr)
         return 2
     try:
         nodes = _check_anchors().read_tree(DOCS / "features.md")
@@ -1967,7 +2138,7 @@ def main() -> int:
     if warn:
         print(warn, file=sys.stderr)
 
-    anchors = collect(DOCS, gen.read_text(), nodes, threads.read_text())
+    anchors = collect(DOCS, data, nodes, threads.read_text())
     # backlog #475: a node's card links the topic pages that declare it their subject. The reader's notes and the
     # unplaced sentences are `⚠` lines on stdout, the channel `explainer-serve._regenerate` collects.
     found, notes = page_markup.subject_pages(EXPLAINERS)

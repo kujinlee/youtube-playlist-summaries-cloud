@@ -1868,7 +1868,7 @@ def _read_data(path: Path):
 # red when Task 9 flipped it). In "literals" a plant goes into every location present (r1 R1); in
 # "data" it goes into the data file ONLY, and a distinct DECOY goes into the literal while it exists, so a reader that
 # went back to the literal (the spec's mutation "point … at the old location") reaches the decoy, not the plant.
-READERS_STAGE = "literals"
+READERS_STAGE = "data"
 READERS_STAGES = ("literals", "data")
 STILL_READS_LITERAL = "reader still reads the generator's literal"
 # r3 R10: Task 10 deletes the literals; a stage still "literals" then means Task 9 skipped its flip.
@@ -2255,7 +2255,10 @@ WAVE2_TARGETS: list = [
 W2_GUARDS = ("w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
              "w2-group-claims-still-reads")
 W2_CUT_E = ("w2-closure", "w2-closure-generator")
-W5 = "python3 scripts/check-explain-waves.py --wave 2 --run --require " + ",".join(W2_GUARDS + W2_CUT_E)
+# Task 9 (cut F′) turns `w2-goals-refuses-missing` MET (behaviour 5), and an unrequired MET target makes the run rc 1,
+# so W-5 gains it in the same task, as Task 7 extended W-5 with the targets its cut turned MET.
+W2_CUT_F_PRIME = ("w2-goals-refuses-missing",)
+W5 = "python3 scripts/check-explain-waves.py --wave 2 --run --require " + ",".join(W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME)
 # W-7 (Task 7): the subset closure over wave 2's components — a load of a package file the subset does not carry is a
 # gap here, as the explain-wave-1 step is for wave 1.
 W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
@@ -2743,16 +2746,18 @@ def _wave2_cases(case, met):
          lambda: (facts_diff(base, page_facts(relabelled)), home_unchanged_rule({**home, "after": page_facts(relabelled)})[0]),
          (["2 edges differ"], False))
     case("behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its "
-         "two amendments, and W-5 requires the five regression guards and, from Task 7, the two closure targets",
+         "two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, and from "
+         "Task 9 w2-goals-refuses-missing",
          lambda: (WAVES[2].subset, [t.id for t in WAVES[2].targets], W5.split("--require ")[1].split(",")),
          (WAVE2, ["w2-closure", "w2-closure-generator", "w2-no-backlog-refusal", "w2-page-under-project-root",
                   "w2-no-foreign-content", "w2-tray-on-first-page", "w2-suites-fresh", "w2-goals-refuses-missing",
                   "w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
                   "w2-group-claims-still-reads"],
           ["w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
-           "w2-group-claims-still-reads", "w2-closure", "w2-closure-generator"]))
+           "w2-group-claims-still-reads", "w2-closure", "w2-closure-generator", "w2-goals-refuses-missing"]))
     w5_wf = (REPO / ".github" / "workflows" / "ci.yml").read_text()
-    case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards and the two closure targets>`; "
+    case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards, the two closure targets and "
+         "w2-goals-refuses-missing>`; "
          "with that step's command only in a comment, the pin is red",
          lambda: (pin_red(w5_wf, W5), pin_red(re.sub(rf"^( *)run: {re.escape(W5)}$",
                                                      lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W5}', w5_wf, flags=re.M),
@@ -3027,7 +3032,7 @@ def _stage_cases(case):
     case("r2 R7: READERS_STAGE is \"literals\" until plan Task 9 sets it to \"data\", and a stage that is neither is "
          "NotRun, never a plant",
          lambda: (READERS_STAGE, type(_raised_by(lambda: g3_sites(_stand_tree("both"), "dataa"))).__name__),
-         ("literals", "NotRun"))
+         ("data", "NotRun"))
     for name, sites_fn, rule, base, lit_out, file_out in guards:
         case(f"r3 R10: {name} at stage literals with the generator's literals gone (Task 10's state) is NOT MET: "
              f"READERS_STAGE was never flipped",

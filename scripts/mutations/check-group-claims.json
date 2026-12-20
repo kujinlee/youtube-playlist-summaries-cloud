@@ -130,5 +130,31 @@
    ]
   ],
   "expect": "a row closed by its item tick alone is closed"
+ },
+ {
+  "name": "load_groups returns the generator's GROUPS literal, ignoring the data file it is pointed at (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string)",
+  "file": "scripts/check-group-claims.py",
+  "edits": [
+   [
+    "    return [tuple(g[k] for k in GROUP_FIELDS if k in g) for g in groups]",
+    "    return list(_gen_rows().GROUPS)"
+   ]
+  ],
+  "expect": [
+   "r1 CL-L3: the verdict reflects the data file it is pointed at, whose group the generator's literal lacks"
+  ]
+ },
+ {
+  "name": "load_groups stops checking members' type, so a null, int or string members raises in the rules instead of a CANNOT RUN (r1 CX-M1)",
+  "file": "scripts/check-group-claims.py",
+  "edits": [
+   [
+    "        if \"members\" in g and not _row_numbers(g[\"members\"]):",
+    "        if False:"
+   ]
+  ],
+  "expect": [
+   "r1 CX-M1: a group whose members is null is CANNOT RUN, rc 2, naming the file, the group and members"
+  ]
  }
 ]

@@ -62,7 +62,7 @@
   {
     "name": "G3 stops judging DEPENDS roots, so a root naming a former or unknown slug passes",
     "file": "scripts/check-anchors.py",
-    "edits": [["        if not root.isdigit() and (why := name_problem(nodes, root)):", "        if False:"]],
+    "edits": [["        if not is_row and (why := name_problem(nodes, root)):", "        if False:"]],
     "expect": ["G3: a DEPENDS root must be a row or a current slug"]
   },
   {
@@ -76,5 +76,57 @@
     "file": "scripts/check-anchors.py",
     "edits": [["    well_formed = [c for c in anchor_claims(text, head_lines) if c.well_formed]", "    well_formed = [c for c in anchor_claims(text, head_lines)]"]],
     "expect": ["parse_header is STRICT: a bare line or one on lines 11-18 is no header, unless the window is widened"]
+  },
+  {
+    "name": "read_data returns the generator's ROOTS/DEPENDS literals, ignoring the data file it is pointed at (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string)",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "    return {key: data[key] for key in G3_KEYS}",
+        "    _m = _load(\"gen-backlog-page\")\n    return {\"roots\": dict(_m.ROOTS), \"depends\": {str(k): list(v) for k, v in _m.DEPENDS.items()}}"
+      ]
+    ],
+    "expect": [
+      "r1 CL-L3: G3 judges the roots of the file it is pointed at, which the generator's literal lacks"
+    ]
+  },
+  {
+    "name": "a depends key is judged by isdigit again, so \"²\", \"٣\" and \"03\" pass read_data (r1 CX-M2)",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "        if ROW_NUMBER.fullmatch(n) is None:",
+        "        if not n.isdigit():"
+      ]
+    ],
+    "expect": [
+      "r1 CX-M2: a depends key that is not an ASCII decimal row number is rc 2 CANNOT RUN naming it"
+    ]
+  },
+  {
+    "name": "a depends root is read as a row number by isdigit again, so a \"²\" or \"٣\" root skips G3's slug check (r1 CX-M2)",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "        is_row = ROW_NUMBER.fullmatch(root) is not None",
+        "        is_row = root.isdigit()"
+      ]
+    ],
+    "expect": [
+      "r1 CX-M2: a depends ROOT is a row number only in ASCII decimal: a \"²\" or \"٣\" root is judged as a slug, so refused"
+    ]
+  },
+  {
+    "name": "run_main lets a raise inside main escape again, so the \"old location\" mutant's AttributeError ends the suite once plan Task 10 deletes the literals (r2 CL2-M1)",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "            except Exception as e:  # noqa: BLE001 — r2 CL2-M1: a raise is the calling case's `got`, never the suite's end\n",
+        "            except ZeroDivisionError as e:  # noqa: BLE001 — r2 CL2-M1: a raise is the calling case's `got`, never the suite's end\n"
+      ]
+    ],
+    "expect": [
+      "r2 CL2-M1: a raise inside main is recorded as the case's result (run_main and reflects), never the suite's end"
+    ]
   }
 ]

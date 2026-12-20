@@ -537,5 +537,57 @@
       ]
     ],
     "expect": "4.1: no subject page — the built goals page holds no element of class explained and no .explained rule (DOCS is the case's own fixture)"
+  },
+  {
+    "name": "load_roots_data returns the generator's ROOTS/DEPENDS literals, ignoring the data file it is pointed at (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    return {\"roots\": data[\"roots\"], \"depends\": data[\"depends\"]}",
+        "    import importlib.util\n    _s = importlib.util.spec_from_file_location(\"_m\", ROOT / \"scripts\" / \"gen-backlog-page.py\")\n    _m = importlib.util.module_from_spec(_s)\n    _s.loader.exec_module(_m)\n    return {\"roots\": dict(_m.ROOTS), \"depends\": {str(k): list(v) for k, v in _m.DEPENDS.items()}}"
+      ]
+    ],
+    "expect": [
+      "r1 CL-L3: the roots and depends come from the file the reader is pointed at, which the generator's literal lacks"
+    ]
+  },
+  {
+    "name": "a depends key is judged by isdigit again, so \"²\" raises in int() and \"٣\" and \"03\" pass (r1 CX-M2)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        if ROW_KEY.fullmatch(n) is None:",
+        "        if not n.isdigit():"
+      ]
+    ],
+    "expect": [
+      "r1 CX-M2: a depends key that is not an ASCII decimal row number is a printed refusal, rc 2, naming the data file and the key"
+    ]
+  },
+  {
+    "name": "_loads lets a raise other than a refusal escape again, so the \"old location\" mutant's AttributeError ends the suite once plan Task 10 deletes the literals (r2 CL2-M1)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "                return type(e).__name__\n            except Exception as e:  # noqa: BLE001\n",
+        "                return type(e).__name__\n            except ZeroDivisionError as e:  # noqa: BLE001\n"
+      ]
+    ],
+    "expect": [
+      "r2 CL2-M1: a raise inside the loader is recorded as _loads' result, never the suite's end"
+    ]
+  },
+  {
+    "name": "behaviour 9's scan stops catching an attribute read .ROOTS / .DEPENDS through a module object, so `gbp.ROOTS` passes (r2 CL2-L1)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        ", re.search(r\"\\.\\s*(?:ROOTS|DEPENDS)\\b\", body) is not None)",
+        ", False)"
+      ]
+    ],
+    "expect": [
+      "r2 CL2-L1: a planted gbp.ROOTS, gbp . DEPENDS or gen.read_text(encoding=...) turns behaviour 9's scan red"
+    ]
   }
 ]
