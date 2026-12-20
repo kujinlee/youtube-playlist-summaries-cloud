@@ -1885,9 +1885,9 @@ concurrency:
 
 **[COORDINATOR]**. Each observation is recorded with the commit of master it was made against.
 
-- [ ] **Step 1:** With pull request A's run in flight, push a clean commit to A through the gate.
+- [x] **Step 1:** With pull request A's run in flight, push a clean commit to A through the gate.
       **FAILS IF** A's earlier run is still `in_progress` two minutes after the push landed.
-- [ ] **Step 2:** Push to A a commit the remote rejects as non-fast-forward.
+- [x] **Step 2:** Push to A a commit the remote rejects as non-fast-forward.
       **FAILS IF** A's run in flight is cancelled.
 - [ ] **Step 3:** The nightly-schedule clause of §5.5, which Task 10 does not measure (round-1 H5): at the
       first nightly schedule after S1b-2 merges that is requested while a heavy run is in flight (or a heavy
@@ -1901,7 +1901,7 @@ concurrency:
 - [ ] **Step 3b (not probed in Task 10):** the first `batch/` push after S1b-2 merges while a pull request's
       heavy run is in flight. **FAILS IF** jobs of both are `in_progress` in one sample. Recorded NOT OBSERVED,
       never a pass, if it does not occur before Step 5.
-- [ ] **Step 4:** Start a second heavy run from the web page while one runs. **FAILS IF** jobs of both are in
+- [x] **Step 4:** Start a second heavy run from the web page while one runs. *(Observed 2026-12-19 by re-running a cancelled run from the command line, which also bypasses the local gate; see backlog #811 and the defect it found, backlog #1010.)* **FAILS IF** jobs of both are in
       progress in one sample, or `check-stalled-work.py --hook` prints no `OVER-CAPACITY` line while both are
       in flight.
 - [ ] **Step 5:** Tick S1b in the roadmap and in backlog #811 with those observations.
