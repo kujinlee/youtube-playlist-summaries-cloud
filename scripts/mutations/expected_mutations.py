@@ -799,7 +799,9 @@ EXPECTED_MUTATIONS = {
     # renderer in the table is read (+5).
     # ⟳ 2026-12-19, explain wave 2 Task 5c: 53 -> 54. the moved rules half of the generator's case 3.7 builds no
     # explained row; killed by "the backlog page with one explained row passes the three link rules".
-    "scripts/check-page-links.py": 54,  # +7 goal node tree Task 21, G8: the id comparison both ways, the per-view loop, the `#goal-` source pattern and its prefilter, main handing the tree to the page rules, an empty tree read as CANNOT RUN  # +2 dashboard-retire S3 r2 G1: `/dashboard#` refused again
+    # ⟳ 2026-12-19, explain wave 2 Task 5c r1 (Claude LOW-1): 54 -> 55. the same case skips the final link pass;
+    # killed by the same case, through `PR #34`, the key only that pass links.
+    "scripts/check-page-links.py": 55,  # +7 goal node tree Task 21, G8: the id comparison both ways, the per-view loop, the `#goal-` source pattern and its prefilter, main handing the tree to the page rules, an empty tree read as CANNOT RUN  # +2 dashboard-retire S3 r2 G1: `/dashboard#` refused again
     # ⟳ 2026-09-01, backlog #78: 18 -> 23. The entry gate now answers TWO questions
     # instead of one — "does this branch owe an entry?" (unchanged) and "is the entry
     # it added well-formed?" (new, and previously fail-open on the entry-only branch,

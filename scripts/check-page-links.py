@@ -883,9 +883,11 @@ def _self_test_body() -> int:
 
     # ── explain wave 2 Task 5c: the rules half of `gen-backlog-page.py`'s case 3.7, moved here so the
     # generator (which ships) does not load this checker (which does not). Its own fixture rows, written for
-    # this case: row 3 is explained by one page and its body names `backlog #5` and `PR #12`, so rule 1 has
-    # keys to read. Guarded by the count of explained elements: a page built with none passes the rules
-    # over nothing.
+    # this case: row 3 is explained by one page and its body names `backlog #5` and `PR #12` (the generator's
+    # own renderer links those). The final link pass is witnessed by `PR #34`, planted in an unread line: the
+    # generator draws unread lines with `html.escape` alone, so only `link_html` links that key, and the case
+    # asserts it is unlinked BEFORE the pass (r1 Claude LOW-1: the page's fixed header text is not the witness).
+    # Guarded by the count of explained elements: a page built with none passes the rules over nothing.
     _saved = page_markup.REPO, page_markup.ROWS
     try:
         import importlib.util
@@ -900,11 +902,13 @@ def _self_test_body() -> int:
             "| 3 | 🟠 **Three** — see backlog #5 and PR #12 | c.ts | S | A | open pending |\n"
             "| 5 | 🟢 **Five** — another | e.ts | S | A | open pending |\n").splitlines())]
         _gb.attach_explainers(_rows, {("backlog", "3"): ["p.html"]})
-        _page = page_markup.link_html(_gb.build(_rows, "sha", "2026-01-01 00:00", "stamp"), page_markup.REPO)
+        _built = _gb.build(_rows, "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐3 | waits on PR #34 |"])
+        _page = page_markup.link_html(_built, page_markup.REPO)
         _explained = sum(1 for _t in page_markup.page_tokens(_page)[0] if _t.kind == "start"
                          and page_markup.EXPLAINED_CLASS in (dict(_t.attrs).get("class") or "").split())
         case("the backlog page with one explained row passes the three link rules",
-             (_explained, unlinked_keys(_page), nested_anchors(_page), duplicate_ids(_page)), (1, [], [], []))
+             (_explained, "PR #34" in unlinked_keys(_built), unlinked_keys(_page), nested_anchors(_page),
+              duplicate_ids(_page)), (1, True, [], [], []))
     finally:
         page_markup.use_repo(_saved[0])
         page_markup.use_rows(_saved[1])
