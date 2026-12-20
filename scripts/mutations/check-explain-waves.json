@@ -1260,7 +1260,7 @@
         "    if False:\n        raise NotRun(f\"no wave {n}"
       ]
     ],
-    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, wave 2; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
   },
   {
     "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
