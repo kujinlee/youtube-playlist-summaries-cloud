@@ -3612,6 +3612,9 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-12 backlog #475 S2 Task 3 (subject-s2-backlinks): 422 + 1 = 423. Gained: `gen-backlog-page.py` ->
         # `check-page-links.py` (case 3.7 loads it by `importlib` to run its page rules over the linked fragment).
         # check-page-links therefore now ships in comprehensibility (its own component). Lost: 0.
+        #   ⟳ 2026-12-19 explain wave 2 Task 5c removed that edge; check-page-links STAYS in comprehensibility as a
+        #   standalone component, the guard `page_markup.py` names for its link contract (backlog #1008, decided KEEP).
+        #   Installed, only its `--sources` mode runs; its page modes report CANNOT RUN (package-wide, loud).
         # ⟳ 2026-12-13 backlog #475 S3 Task 5 (subject-s3-gate): 423 + 2 = 425. Gained: `check-page-types.py` ->
         # `gen-backlog-page.py` (the row numbers a `backlog #N` subject must name) and -> `gen-goals-page.py` (the node
         # slugs a `node:` subject must name), each asked of its owner through `_sibling`. Lost: 0.
@@ -3659,7 +3662,10 @@ def _self_test_body() -> int:
         # own module, which the two readers now import instead of `backlog_status.py`); `backlog_vocab.py` ->
         # `fixture_git.py` (its suite runs isolated) and -> itself (its identity case copies its own file into a temp
         # tree). Lost: `check-docs.py` and `gen-backlog-page.py` -> `backlog_status.py`.
-        pinned = (458, "5ec3febaab554b5f")
+        # ⟳ 2026-12-19 explain wave 2 Task 5c (explain-w2-s1c): 458 + 1 - 1 = 458, the edge REVERSED. Gained:
+        # `check-page-links.py` -> `gen-backlog-page.py` (case 3.7's rules half, moved to the checker's suite, builds
+        # the backlog page). Lost: `gen-backlog-page.py` -> `check-page-links.py` (the generator no longer loads it).
+        pinned = (458, "3805a6200e5e3e16")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

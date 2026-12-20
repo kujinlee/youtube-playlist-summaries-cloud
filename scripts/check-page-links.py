@@ -5,7 +5,7 @@
     python3 scripts/check-page-links.py --build            # every rule: builds the five pages into a temp dir
     python3 scripts/check-page-links.py --build --ci       # every rule over what the CHECKOUT alone builds (CI)
     python3 scripts/check-page-links.py --dir ~/explainers # every rule, over pages already built
-    python3 scripts/check-page-links.py --self-test  # 108 cases
+    python3 scripts/check-page-links.py --self-test  # 109 cases
 
 WHY (backlog #470; spec `docs/superpowers/specs/2026-11-02-comprehensibility-suite-design.md` §3, §7).
 A key — `backlog #N`, `PR #N`, a goal, a feature, a goal-tree thread — has ONE home
@@ -880,6 +880,38 @@ def _self_test_body() -> int:
         case("rule 0: a page outside the subset is named, and its other rules are NOT RUN",
              (rc, any(x.startswith("[FAIL] rule 0: /goals") and "NOT RUN" in x for x in lines),
               any(x.startswith("[FAIL] rule 1:") for x in lines)), (BROKEN, True, False))
+
+    # ── explain wave 2 Task 5c: the rules half of `gen-backlog-page.py`'s case 3.7, moved here so the
+    # generator (which ships) does not load this checker (which does not). Its own fixture rows, written for
+    # this case: row 3 is explained by one page and its body names `backlog #5` and `PR #12` (the generator's
+    # own renderer links those). The final link pass is witnessed by `PR #34`, planted in an unread line: the
+    # generator draws unread lines with `html.escape` alone, so only `link_html` links that key, and the case
+    # asserts it is unlinked BEFORE the pass (r1 Claude LOW-1: the page's fixed header text is not the witness).
+    # Guarded by the count of explained elements: a page built with none passes the rules over nothing.
+    _saved = page_markup.REPO, page_markup.ROWS
+    try:
+        import importlib.util
+        page_markup.use_repo("o/r")
+        page_markup.use_rows({3, 5})
+        _spec = importlib.util.spec_from_file_location("gen_backlog_page_t5c", SCRIPTS / "gen-backlog-page.py")
+        _gb = importlib.util.module_from_spec(_spec)
+        _spec.loader.exec_module(_gb)
+        _rows = [dict(r, hist=None) for r in _gb.parse((
+            "## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+            "|---|------|---------|------|--------|--------|\n"
+            "| 3 | 🟠 **Three** — see backlog #5 and PR #12 | c.ts | S | A | open pending |\n"
+            "| 5 | 🟢 **Five** — another | e.ts | S | A | open pending |\n").splitlines())]
+        _gb.attach_explainers(_rows, {("backlog", "3"): ["p.html"]})
+        _built = _gb.build(_rows, "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐3 | waits on PR #34 |"])
+        _page = page_markup.link_html(_built, page_markup.REPO)
+        _explained = sum(1 for _t in page_markup.page_tokens(_page)[0] if _t.kind == "start"
+                         and page_markup.EXPLAINED_CLASS in (dict(_t.attrs).get("class") or "").split())
+        case("the backlog page with one explained row passes the three link rules",
+             (_explained, "PR #34" in unlinked_keys(_built), unlinked_keys(_page), nested_anchors(_page),
+              duplicate_ids(_page)), (1, True, [], [], []))
+    finally:
+        page_markup.use_repo(_saved[0])
+        page_markup.use_rows(_saved[1])
 
     # ── the property (Claude r3 F1 / F2): every generator's renderer, over the seeded corpus, then
     # `link_html`, never raises, stays inside the subset, nests no `<a>`, and is a fixed point.
