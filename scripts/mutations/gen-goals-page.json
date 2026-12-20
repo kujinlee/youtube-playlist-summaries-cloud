@@ -563,5 +563,31 @@
     "expect": [
       "r1 CX-M2: a depends key that is not an ASCII decimal row number is a printed refusal, rc 2, naming the data file and the key"
     ]
+  },
+  {
+    "name": "_loads lets a raise other than a refusal escape again, so the \"old location\" mutant's AttributeError ends the suite once plan Task 10 deletes the literals (r2 CL2-M1)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "                return type(e).__name__\n            except Exception as e:  # noqa: BLE001\n",
+        "                return type(e).__name__\n            except ZeroDivisionError as e:  # noqa: BLE001\n"
+      ]
+    ],
+    "expect": [
+      "r2 CL2-M1: a raise inside the loader is recorded as _loads' result, never the suite's end"
+    ]
+  },
+  {
+    "name": "behaviour 9's scan stops catching an attribute read .ROOTS / .DEPENDS through a module object, so `gbp.ROOTS` passes (r2 CL2-L1)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        ", re.search(r\"\\.\\s*(?:ROOTS|DEPENDS)\\b\", body) is not None)",
+        ", False)"
+      ]
+    ],
+    "expect": [
+      "r2 CL2-L1: a planted gbp.ROOTS, gbp . DEPENDS or gen.read_text(encoding=...) turns behaviour 9's scan red"
+    ]
   }
 ]

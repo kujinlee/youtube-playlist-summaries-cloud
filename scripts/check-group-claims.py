@@ -2,7 +2,7 @@
 """Every grouping on the backlog page is a CLAIM, and a claim has to be able to be wrong.
 
     python3 scripts/check-group-claims.py            # check the groups in docs/backlog-page.json
-    python3 scripts/check-group-claims.py --self-test  # 46 cases
+    python3 scripts/check-group-claims.py --self-test  # 47 cases
 
 WHY THIS EXISTS, and it is a policy guard rather than a defect guard. Adopted from
 `docs/backlog.md` row #90 on 2026-09-11. A backlog page carries three things that all look like
@@ -589,10 +589,13 @@ def _self_test_body() -> int:
     case("r1 CL-L2: a planted getattr(_gbp, \"GROUPS\") or vars(mod)[\"GROUPS\"] turns behaviour 9's scan red",
          lambda: [_reads_generator(_body + '\n    x = getattr(_gbp, "GROUPS")\n')[2],
                   _reads_generator(_body + "\n    x = vars(_gen_rows())['GROUPS']\n")[2]], [True, True])
+    case("r2 CL2-L1: a planted attribute read, gbp.GROUPS or mod . GROUPS, turns behaviour 9's scan red",
+         lambda: [_reads_generator(_body + "\n    x = gbp.GROUPS\n")[0],
+                  _reads_generator(_body + "\n    x = mod . GROUPS\n")[0]], [True, True])
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 46:
-        print(f"  [DRIFT] the docstring declares 46 cases; the suite ran {ok + fail}")
+    if ok + fail != 47:
+        print(f"  [DRIFT] the docstring declares 47 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

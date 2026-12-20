@@ -2,7 +2,7 @@
 """Every living spec and plan declares the GOAL it belongs to, by a name that survives renames.
 
     python3 scripts/check-anchors.py             # audit the repo
-    python3 scripts/check-anchors.py --self-test # 37 cases against synthetic trees
+    python3 scripts/check-anchors.py --self-test # 38 cases against synthetic trees
 
 WHY THIS EXISTS
 ---------------
@@ -531,6 +531,8 @@ def _self_test_body() -> int:
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                     rc = main()
+            except Exception as e:  # noqa: BLE001 — r2 CL2-M1: a raise is the calling case's `got`, never the suite's end
+                rc = f"RAISED {type(e).__name__}: {e}"
             finally:
                 g["DOCS"], g["DATA"], sys.argv = saved
             return rc, out.getvalue()
@@ -582,6 +584,8 @@ def _self_test_body() -> int:
                 read[name] = sorted(read_data(p))
             except DataUnreadable as e:
                 read[name] = "data.json" in str(e)
+            except Exception as e:  # noqa: BLE001 — r2 CL2-M1: a raise is this case's `got`, never the suite's end
+                read[name] = f"RAISED {type(e).__name__}: {e}"
         check_eq("read_data: each malformed file is DataUnreadable naming the file; a good one yields only its two keys",
                  read, {"not JSON": True, "a list": True, "a depends value of length 2": True, "roots a list": True,
                         "good": ["depends", "roots"]})
@@ -613,17 +617,38 @@ def _self_test_body() -> int:
         # r1 CL-L3: the verdict comes from the data file G3 is pointed at, never from the generator's literal.
         def reflects(root):
             """The G3 findings `main` prints over a data file whose one roots key is `root` (by output: the
-            one-document tree is below R6's floor, so rc is 1 either way)."""
-            _rc, out = run_main({"roots": {root: {}}, "depends": {}})
+            one-document tree is below R6's floor, so rc is 1 either way). A raise inside `main` is the result."""
+            rc, out = run_main({"roots": {root: {}}, "depends": {}})
+            if isinstance(rc, str):
+                return rc
             return [ln.strip() for ln in out.splitlines() if "roots key" in ln]
         check_eq("r1 CL-L3: G3 judges the roots of the file it is pointed at, which the generator's literal lacks",
                  [reflects("alpha"), reflects("w2-temp-only-root")],
                  [[], ["✗ docs/backlog-page.json roots key `w2-temp-only-root` is not a node in docs/features.md — "
                        "one vocabulary, not two"]])
+
+        # r2 CL2-M1: a raise inside `main` is the calling case's `got`, never the suite's end — so the "old location"
+        # mutation, whose read of the generator's literal raises once plan Task 10 deletes it, stays attributed.
+        def raise_in_main():
+            """(run_main's rc, reflects' result) while `read_data` raises AttributeError; an escaped raise is named."""
+            def _gone(_path):
+                raise AttributeError("module 'gen_backlog_page' has no attribute 'ROOTS'")
+            g, saved_read = globals(), globals()["read_data"]
+            g["read_data"] = _gone
+            try:
+                return run_main({"roots": {}, "depends": {}})[0], reflects("alpha")
+            except Exception as e:  # noqa: BLE001
+                return f"ESCAPED {type(e).__name__}"
+            finally:
+                g["read_data"] = saved_read
+        check_eq("r2 CL2-M1: a raise inside main is recorded as the case's result (run_main and reflects), never the "
+                 "suite's end", raise_in_main(),
+                 ("RAISED AttributeError: module 'gen_backlog_page' has no attribute 'ROOTS'",
+                  "RAISED AttributeError: module 'gen_backlog_page' has no attribute 'ROOTS'"))
     def _shipped():
         try:
             return DATA.relative_to(ROOT).as_posix(), sorted(read_data(DATA))
-        except (DataUnreadable, ValueError) as e:  # a raise is this case's `got`, never the suite's end
+        except Exception as e:  # noqa: BLE001 — a raise is this case's `got`, never the suite's end (r2 CL2-M1: any raise)
             return f"RAISED {type(e).__name__}: {e}"
     check_eq("G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends",
              _shipped(), ("docs/backlog-page.json", ["depends", "roots"]))

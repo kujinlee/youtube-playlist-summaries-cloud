@@ -110,7 +110,8 @@ EXPECTED_MUTATIONS = {
     # explain wave 2 plan Task 9 (cut F′): 13 -> 14. G3 pointed back at the generator instead of docs/backlog-page.json (+1).
     # explain-w2-t9 r1 fold: 14 -> 16. A depends key judged by isdigit, a depends root read as a row by isdigit (+2,
     # r1 CX-M2); the Task 9 entry RE-BOUND from the DATA path to read_data returning the generator's literals (r1 CL-L3).
-    "scripts/check-anchors.py": 16,
+    # explain-w2-t9 r2 fold: 16 -> 17. run_main lets a raise inside main escape again (+1, r2 CL2-M1).
+    "scripts/check-anchors.py": 17,
     "scripts/check-arch-findings.py": 5,
     # ⟳ 2026-09-22, the third warning class: 8 -> 22. THREE of the eight are not about the new
     # branch's rules at all but about it being WIRED and LABELLED — `run_decide` ceasing to count
@@ -558,7 +559,9 @@ EXPECTED_MUTATIONS = {
     # explain wave 2 plan Task 9 (cut F′): 47 -> 48. parse_roots pointed back at the generator instead of the data file (+1).
     # explain-w2-t9 r1 fold: 48 -> 49. A depends key judged by isdigit again (+1, r1 CX-M2); the Task 9 entry RE-BOUND
     # from the DATA path to load_roots_data returning the generator's literals (r1 CL-L3).
-    "scripts/gen-goals-page.py": 49,
+    # explain-w2-t9 r2 fold: 49 -> 51. _loads lets a non-refusal raise escape again (+1, r2 CL2-M1); behaviour 9's
+    # scan stops catching a `.ROOTS` / `.DEPENDS` attribute read (+1, r2 CL2-L1).
+    "scripts/gen-goals-page.py": 51,
     # ⟳ 2026-09-19, the feature hub. TEN. ⚠ The plan assumed this file would need the
     # `NO-MUTATIONS:` escape instead — "it renders; it decides nothing" — and that was wrong on
     # its own terms: seven of the ten revert a DECISION the renderer makes (which band a fragment

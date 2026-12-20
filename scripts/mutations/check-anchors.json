@@ -115,5 +115,18 @@
     "expect": [
       "r1 CX-M2: a depends ROOT is a row number only in ASCII decimal: a \"²\" or \"٣\" root is judged as a slug, so refused"
     ]
+  },
+  {
+    "name": "run_main lets a raise inside main escape again, so the \"old location\" mutant's AttributeError ends the suite once plan Task 10 deletes the literals (r2 CL2-M1)",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "            except Exception as e:  # noqa: BLE001 — r2 CL2-M1: a raise is the calling case's `got`, never the suite's end\n",
+        "            except ZeroDivisionError as e:  # noqa: BLE001 — r2 CL2-M1: a raise is the calling case's `got`, never the suite's end\n"
+      ]
+    ],
+    "expect": [
+      "r2 CL2-M1: a raise inside main is recorded as the case's result (run_main and reflects), never the suite's end"
+    ]
   }
 ]

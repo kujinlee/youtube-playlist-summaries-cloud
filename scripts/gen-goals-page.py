@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 115 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 117 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -1649,7 +1649,8 @@ def _self_test_body() -> int:
            [(2, True)] * 5)
 
     def _loads(body):
-        """`parse_roots(load_roots_data(p))` over a file holding `body`, or the refusal's class name."""
+        """`parse_roots(load_roots_data(p))` over a file holding `body`, or the refusal's class name; any other raise
+        is this case's `got` too, never the suite's end (r2 CL2-M1)."""
         with tempfile.TemporaryDirectory() as td_:
             p_ = pathlib.Path(td_) / "backlog-page.json"
             p_.write_text(body, encoding="utf-8")
@@ -1657,34 +1658,56 @@ def _self_test_body() -> int:
                 return parse_roots(load_roots_data(p_))
             except (RootsDataUnreadable, ValueError) as e:
                 return type(e).__name__
+            except Exception as e:  # noqa: BLE001
+                return f"RAISED {type(e).__name__}: {e}"
     check_("r1 CX-M2: a canonical depends key, \"3\", is still read as row 3",
            _loads('{"roots": {}, "depends": {"3": ["survives", "r", ""]}}'), (set(), [(3, "survives", "r")]))
     check_("r1 CL-L3: the roots and depends come from the file the reader is pointed at, which the generator's "
            "literal lacks", _loads('{"roots": {"w2-temp-root": {"label": "t", "detail": ""}}, '
                                    '"depends": {"987654": ["survives", "w2-temp-root", "t"]}}'),
            ({"w2-temp-root"}, [(987654, "survives", "w2-temp-root")]))
+    def _raise_in_loader():
+        """`_loads` while `load_roots_data` raises AttributeError (the "old location" mutant once plan Task 10 deletes
+        the generator's literals); an escaped raise is named."""
+        def _gone(_path):
+            raise AttributeError("module '_m' has no attribute 'ROOTS'")
+        g_, saved_load = globals(), globals()["load_roots_data"]
+        g_["load_roots_data"] = _gone
+        try:
+            return _loads("{}")
+        except Exception as e:  # noqa: BLE001
+            return f"ESCAPED {type(e).__name__}"
+        finally:
+            g_["load_roots_data"] = saved_load
+    check_("r2 CL2-M1: a raise inside the loader is recorded as _loads' result, never the suite's end",
+           _raise_in_loader(), "RAISED AttributeError: module '_m' has no attribute 'ROOTS'")
 
     def _shipped():
         try:
             return DATA.relative_to(ROOT).as_posix(), bool(parse_roots(load_roots_data(DATA))[0])
-        except (RootsDataUnreadable, ValueError) as e:  # a raise is this case's `got`, never the suite's end
+        except Exception as e:  # noqa: BLE001 — a raise is this case's `got`, never the suite's end (r2 CL2-M1: any raise)
             return f"RAISED {type(e).__name__}: {e}"
     check_("parse_roots reads the shipped data file at docs/backlog-page.json, and it names at least one root",
            _shipped(), ("docs/backlog-page.json", True))
     _src = pathlib.Path(__file__).read_text(encoding="utf-8")
     _body = _src[:_src.index("\ndef self_test(")] + _src[_src.index("\ndef main("):]
     def _reads_generator(body):
-        """(the old ROOTS parser, the old DEPENDS parser, a read of the generator's text, an indirect read by quoted
-        name — getattr, vars or __dict__ with "ROOTS", "DEPENDS" or "GROUPS") in `body`."""
+        """(the old ROOTS parser, the old DEPENDS parser, a read of the generator's text — `gen.read_text(` with any
+        arguments —, an indirect read by quoted name — getattr, vars or __dict__ with "ROOTS", "DEPENDS" or "GROUPS" —,
+        an attribute read `.ROOTS` / `.DEPENDS` through any module object, r2 CL2-L1) in `body`."""
         indirect = re.compile(r"""(?:getattr\s*\((?:[^,()]|\([^()]*\))*,\s*|vars\s*\((?:[^()]|\([^()]*\))*\)\s*"""
                               r"""(?:\[\s*|\.get\s*\(\s*)|__dict__\s*(?:\[\s*|\.get\s*\(\s*))["'](?:ROOTS|DEPENDS|GROUPS)["']""")
-        return ("ROOTS_KEY" in body, "DEPENDS_ROW" in body, "gen.read_text()" in body,
-                indirect.search(body) is not None)
+        return ("ROOTS_KEY" in body, "DEPENDS_ROW" in body, re.search(r"\bgen\s*\.\s*read_text\s*\(", body) is not None,
+                indirect.search(body) is not None, re.search(r"\.\s*(?:ROOTS|DEPENDS)\b", body) is not None)
     check_("behaviour 9: outside the suite nothing reads ROOTS/DEPENDS out of gen-backlog-page.py — no literal parser, "
-           "no read of its text", _reads_generator(_body), (False, False, False, False))
+           "no read of its text, no attribute read", _reads_generator(_body), (False, False, False, False, False))
     check_("r1 CL-L2: a planted getattr(mod, \"ROOTS\") or vars(mod).get(\"DEPENDS\") turns behaviour 9's scan red",
            [_reads_generator(_body + '\n    x = getattr(mod, "ROOTS")\n')[3],
             _reads_generator(_body + "\n    x = vars(mod).get('DEPENDS')\n")[3]], [True, True])
+    check_("r2 CL2-L1: a planted gbp.ROOTS, gbp . DEPENDS or gen.read_text(encoding=...) turns behaviour 9's scan red",
+           [any(_reads_generator(_body + plant)) for plant in
+            ("\n    x = gbp.ROOTS\n", "\n    x = gbp . DEPENDS\n", "\n    x = gen.read_text(encoding='utf-8')\n")],
+           [True, True, True])
 
     check_("cards: a document anchored to no node refuses the build",
            (_refused["probe-doc"],
