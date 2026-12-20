@@ -1,0 +1,42 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2263 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-20T11:40:42Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e5cbe8457fe92373450f0651238ceb2be6a821b1",
+  "intrusions": [],
+  "loosening_answers": {
+    "05c7ae90633d": "not a loosening",
+    "11f9819216ad": "not a loosening",
+    "1768fb4ee5e7": "finding",
+    "257a495ac9a3": "finding",
+    "25bcbacf9a2f": "finding",
+    "3d0bd504bbc9": "finding",
+    "4f61dc007bdf": "finding",
+    "52cc777be69c": "not a loosening",
+    "58a3711da620": "finding",
+    "896d1c924067": "finding",
+    "89c4ac11312a": "not a loosening",
+    "8bae05f1f6d0": "finding",
+    "915b4a944f51": "finding",
+    "965ab313118b": "not a loosening",
+    "9a1f67204b02": "not a loosening",
+    "ad3f994c8f67": "finding",
+    "b65ef295af2c": "finding",
+    "d2f2d19c33e8": "not a loosening",
+    "ee1c96d7784e": "finding",
+    "f11e7954f323": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w2-t7-r1-codex.txt",
+  "reason": "2263 chars",
+  "refused": false,
+  "review": "explain-w2-t7-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-20T11:38:14Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-t7"
+}
