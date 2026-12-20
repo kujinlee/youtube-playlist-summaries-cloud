@@ -772,6 +772,17 @@ task writes the rule and its self-test cases over stand-in inputs, and each late
       with `fetch-depth: 0`, so behaviour 3's history is present in CI.
 - [ ] Add W-5 requiring only the five guards. Commit. **Footer.**
 
+⟳ **Amended 2026-12-19 by the coordinator, at the build (the builder stopped and reported it): `w2-goals-still-reads` is
+split in two.** Spec §5 lists it among the guards that are "green before and after", but its second clause ("given a
+data file with no `ROOTS`/`DEPENDS` prints no refusal") is red today. Spec §4 finding 8 and this plan's Task 9 ("see 2,
+5, 8 fail … two of three go silently empty today") both say so, and it was measured at `a68e18ce7`: the generator with
+both literals emptied, `gen-goals-page.py --fragment-only` printed only `wrote fragment …`, rc 0. So:
+`w2-goals-still-reads` keeps clause 1 (a planted root slug reaches the backlog bands) and stays a regression guard in
+W-5. The new red-before target `w2-goals-refuses-missing` takes clause 2, and Task 9 (behaviour 5) turns it green.
+Both of the spec's observations are kept, and W-5 still requires five guards. The wave now has thirteen targets.
+Moving the whole guard to red-before was rejected, because it would drop clause 1's protection during Tasks 8 and 9,
+when the data moves. Narrowing the FAILS IF was rejected, because it would edit the approved spec.
+
 **FAILS IF** a red-before target is MET before its cut lands, or a required target reports rc 4 or CANNOT RUN.
 
 ### Task 7: Cut E — the generator stops naming the features checker
