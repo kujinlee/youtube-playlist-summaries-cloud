@@ -772,6 +772,65 @@ task writes the rule and its self-test cases over stand-in inputs, and each late
       with `fetch-depth: 0`, so behaviour 3's history is present in CI.
 - [ ] Add W-5 requiring only the five guards. Commit. **Footer.**
 
+⟳ **Amended 2026-12-19 by the coordinator, at the build (the builder stopped and reported it): `w2-goals-still-reads` is
+split in two.** Spec §5 lists it among the guards that are "green before and after", but its second clause ("given a
+data file with no `ROOTS`/`DEPENDS` prints no refusal") is red today. Spec §4 finding 8 and this plan's Task 9 ("see 2,
+5, 8 fail … two of three go silently empty today") both say so, and it was measured at `a68e18ce7`: the generator with
+both literals emptied, `gen-goals-page.py --fragment-only` printed only `wrote fragment …`, rc 0. So:
+`w2-goals-still-reads` keeps clause 1 (a planted root slug reaches the backlog bands) and stays a regression guard in
+W-5. The new red-before target `w2-goals-refuses-missing` takes clause 2, and Task 9 (behaviour 5) turns it green.
+Both of the spec's observations are kept, and W-5 still requires five guards. The wave now has thirteen targets.
+Moving the whole guard to red-before was rejected, because it would drop clause 1's protection during Tasks 8 and 9,
+when the data moves. Narrowing the FAILS IF was rejected, because it would edit the approved spec.
+
+⟳ **Amended 2026-12-19 by the coordinator, at the build (a second builder stopped and reported it):
+`w2-home-page-unchanged` reads the old backlog by the pre-#760 rule.** The status-word rule (backlog #471, PR #760,
+merged 2026-12-16, after the spec) makes today's generator refuse `git show 1b995b75:docs/backlog.md`: rc 1,
+`REFUSED: backlog #31: its Status cell starts with `*(was`…`, because 6 of its 741 rows have no status word. The
+generator's five literals (`SUMMARIES`, `GROUPS`, `ANSWERS`, `ROOTS`, `DEPENDS`) are equal at `1b995b75` and at
+`a68e18ce7`, so the refusal is about reading the old file, not about content. The guard's "after" side therefore
+runs today's generator inside `backlog_vocab.bound_pending(backlog_vocab.EVERY_ROW)`, the module's own mode for
+reading every row by the rule from before the migration (measured: rc 0, 741 rows). The spec's comparison and its FAILS IF
+are unchanged. Comparing over today's backlog was rejected, because it changes the spec's words. Moving the guard to
+red-before was rejected, because it would drop its protection during Tasks 8–10.
+
+⟳ **Amended 2026-12-19 by the coordinator (round 2): the three data guards plant by a DECLARED stage.** What failed:
+round 1's fix planted into every location present, so once Task 8 adds `docs/backlog-page.json` beside the literals,
+a Task 9 reader that went back to the literals still sees the plant and its guard stays MET — the spec's own mutation
+"point G3 / `parse_roots` / `load_groups` at the old location" passes (round 2, Codex HIGH). Why it cannot be read
+from the world: after Task 8 both locations exist and the readers rightly read the literals; after Task 9 both exist
+and the readers must read the file. So `scripts/check-explain-waves.py` declares it: `READERS_STAGE = "literals"`
+until Task 9 sets it to `"data"`. In `"literals"` the plant goes where it goes today. In `"data"` it goes into the data
+file's key ONLY (no data file, or a file lacking the key: NOT MET saying so), and while the literal exists a distinct
+decoy goes into it; MET needs the plant reached and the decoy not reached, and a decoy reached is NOT MET `reader
+still reads the generator's literal`. This applies to `w2-g3-still-reads`, `w2-goals-still-reads` and
+`w2-group-claims-still-reads`; `w2-no-foreign-content` keeps planting everywhere, because it asserts that NO planted
+content reaches a page, so a plant in more places only makes it stricter. Rejected: (a) planting both — it masks the
+old-location mutation; (b) planting into the file only once it exists — it turns the three guards red at Task 8, while
+the readers still correctly read the literals; (c) inferring the stage from the readers' source text — a text match on
+another script is a SHAPE check that a rename defeats. In the same round `w2-goals-refuses-missing` stopped accepting
+a `CANNOT RUN` line or a line that names `ROOTS` without the data file or a missing-word (round 2, Codex MEDIUM).
+
+⟳ **Amended 2026-12-19 by the coordinator (round 3, a REDESIGN of the stage's plumbing — thrashing armed in
+`wave2-data-guards`).** What failed: round 2's stage was a module DEFAULT, and round 1's plant-location cases inherited
+it without saying so, so Task 9's one-line flip turned seven cases red that the plan never predicted (round 3, Claude
+MEDIUM). What changed: the stage is a REQUIRED argument of every function that plants or judges by it, and only `main`
+reads `READERS_STAGE`, handing it to the fetches; every self-test case passes the stage it means (Task 8's two states
+at `"literals"`, Task 10's file-only state at `"data"`). Measured: flipping the constant in memory turns exactly one
+case red, the one that pins it (Task 9 updates the two together). Also from round 3: at stage `"literals"` with the
+literals gone the three guards are NOT MET naming the missed flip (Task 10's note); the goals decoy's root is no goal
+node (`w2-decoy-goal-root`), so a reader taking ROOTS from the literal prints it in its stray warning; and the goals
+refusal rule is the one Task 9's note states.
+
+⟳ **Amended 2026-12-19 by the coordinator (round 4, a design review): `w2-g3-still-reads` makes TWO observations.**
+What failed: the guard planted only a stale `ROOTS` key, but `check-anchors.py` judges G3's `ROOTS` and `DEPENDS` in
+two independent loops, so a Task 9 that moved `ROOTS` and left `DEPENDS` on the literal kept the guard green, and at
+Task 10 `_depends_roots` returns `[]` — the vacuity the spec's §4 finding 8 names (round 4, Codex BLOCKER; present
+since this task's build). What changed: the guard also plants a `DEPENDS` entry (row `W2_ROW`) whose root is a second
+stale slug, `w2-stale-dep-root`, by the same stage rules — at `"data"` into the data file only, with a decoy
+`DEPENDS` entry onto `w2-decoy-dep-root` in the literal while it exists. MET needs both slugs named by the planted run,
+neither by the control, and no decoy named.
+
 **FAILS IF** a red-before target is MET before its cut lands, or a required target reports rc 4 or CANNOT RUN.
 
 ### Task 7: Cut E — the generator stops naming the features checker
@@ -865,7 +924,12 @@ never rendered.
 ### Task 9: The three readers read the data file (cut F′)
 
 **Files:** Modify `scripts/check-anchors.py`, `scripts/gen-goals-page.py`, `scripts/check-group-claims.py`,
-their manifests; and `scripts/check-explain-waves.py` (+ manifest) **only if** the re-measure step below finds a
+their manifests; `scripts/check-explain-waves.py`'s `READERS_STAGE = "data"` (⟳ 2026-12-19, round 2 of Task 6: the
+one edit that moves the three data guards to plant into the data file only, with a decoy in the literals — ⟳ 2026-12-19,
+Task 6 round 3: together with the ONE self-test case that pins the constant, the case named `r2 R7: READERS_STAGE is
+"literals" until plan Task 9 sets it to "data", …`, whose expected value becomes `("data", "NotRun")`; every other case
+passes its stage explicitly, so the flip turns that case red and no other, measured); and
+`scripts/check-explain-waves.py` (+ manifest) **only if** the re-measure step below finds a
 closure set that moved (round 3, Claude L2). Each reads the file with `json.load` and takes only its own keys; **none imports or reads the
 generator for content** afterwards, and none calls `load_page_data`. The generator's other uses by these readers
 are not content, and each is named with what happens to it (round 1, Claude M4):
@@ -891,16 +955,17 @@ step after implementation re-measures them.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | G3 still judges | a stale root slug planted in a data copy | `check-anchors.py` refuses it |
+| 1 | G3 still judges | a stale root slug planted in a data copy as a `roots` key, and a stale slug as the root of a `depends` entry (⟳ 2026-12-19, Task 6 round 4) | `check-anchors.py` refuses each, by name |
 | 2 | G3, key missing | a data copy without `depends` or without `roots` | rc 2 `CANNOT RUN` naming the key; never vacuous |
 | 3 | G3, file missing | no data file | rc 2 `CANNOT RUN` |
 | 4 | goals bands still drawn | a root planted in a data copy | it reaches the backlog bands |
-| 5 | goals page, key missing | a data copy without `roots` or `depends` | a printed refusal, rc 2 |
+| 5 | goals page, key missing | a data copy without `roots`, and one without `depends` — each key missing alone, the other kept (⟳ 2026-12-19, Task 6 round 4, R15) | a printed refusal, rc 2, for each |
 | 6 | goals page, file missing | no data file | the refusal it prints today for a missing generator, renamed |
 | 7 | group claims still judged | a group with one open member planted | refused |
 | 8 | group claims, key missing or file missing | each | rc 2 `CANNOT RUN` naming it |
 | 9 | none reads the generator for content | the three files' text | no read of `ROOTS`, `DEPENDS` or `GROUPS` out of `gen-backlog-page.py` (by text or by import); the uses the table above keeps are the only remaining ones |
 | 10 | suites keep their counts | each `--self-test` | not below 27, 94 and 31 (measured by running each) minus named moves |
+| 11 | the three guards judge the new location | `READERS_STAGE = "data"`, then `--wave 2 --run --require` `w2-g3-still-reads`, `w2-goals-still-reads`, `w2-group-claims-still-reads` (⟳ 2026-12-19, Task 6 round 2) | each MET: the plant in the data file reached, the decoy in the literal not reached (for G3, both its observations: the stale `roots` key and the stale `depends` root, each with its own decoy — ⟳ 2026-12-19, Task 6 round 4) |
 
 - [ ] Behaviours review. Write cases; see 2, 5, 8 fail for the right reason (the spec's point: two of three go
       silently empty today). Implement. Mutations: the spec's "point … at the old location", one per reader.
@@ -914,6 +979,22 @@ step after implementation re-measures them.
       `self_test` case that pins the list literally (for `closure-runner`, the case named "closure-runner expects
       Task 3 Step 3's literal 20 …"). Name the change in the PR (round 3, Claude L2).
 - [ ] W-5 already requires the three guards; confirm MET. Commit. **Footer.**
+
+⟳ **Amended 2026-12-19 by the coordinator (Task 6 round 2; the rule replaced in round 3): behaviour 5's "printed
+refusal" is read by `w2-goals-refuses-missing`,** which needs rc non-zero, no traceback, and ONE line that names
+`roots` or `depends` (any case) AND the data file (`backlog-page.json`, or the words "data file") AND a negation
+(`missing`, `lacks`, `no `, `absent`, `not found`, `neither`) — for example `REFUSED: docs/backlog-page.json lacks
+roots` or `REFUSED: key 'roots' not found in the data file`, each MET. A `CANNOT RUN` line counts when it meets the
+same line test, so behaviours 2, 5 and 8 may share one loader in the `CANNOT RUN` idiom (`CANNOT RUN —
+docs/backlog-page.json lacks roots` is MET); one that names no data file (`CANNOT RUN — cannot load ROOTS parser:
+missing dependency`) is not. Round 3 replaced round 2's rule, which refused every `CANNOT RUN` line and accepted a
+line naming roots with either the data file or a missing-word — so `reading roots from docs/backlog-page.json` before
+an unrelated failure passed, and `… not found in the data file` did not (round 3, Claude L2, L3).
+⟳ **2026-12-19, Task 6 round 4 (coordinator ruling R15): the target runs TWO inputs, each key missing alone** — the
+data file without `roots` (`depends` kept) and without `depends` (`roots` kept), each literal emptied only for its
+own key — and is MET only if EACH run meets the line rule above; the NOT MET reason names the input that failed. A
+reader that refuses only when both keys are missing is NOT MET. This is the stricter reading of spec `:258`'s "no
+`ROOTS`/`DEPENDS`", which also satisfies row 5's "or".
 
 **FAILS IF** any reader exits 0 on a data file lacking its key.
 
@@ -945,6 +1026,12 @@ message names the data file, not `GROUPS` in the script), `.github/workflows/ci.
       loader at an empty file; drop one group).
 - [ ] Case count: state the count before and after in the PR, each removed or moved case named (done item 8).
 - [ ] Commit. **Footer.**
+
+⟳ **Amended 2026-12-19 by the coordinator (Task 6 round 3): this task is what catches a Task 9 that skipped its
+flip.** With the literals deleted and `READERS_STAGE` still `"literals"`, each of `w2-g3-still-reads`,
+`w2-goals-still-reads` and `w2-group-claims-still-reads` is NOT MET `READERS_STAGE is still 'literals' but the
+generator's literals are gone — plan Task 9 sets it to 'data'`, and W-5 requires all three. Before this round a
+skipped flip stayed green through Task 10, the plant going into the file.
 
 **FAILS IF** `w2-home-page-unchanged` or `w2-no-foreign-content` is NOT MET, or the suite counts fewer cases than
 253 minus the moves this plan names (Tasks 7, 13, 14).

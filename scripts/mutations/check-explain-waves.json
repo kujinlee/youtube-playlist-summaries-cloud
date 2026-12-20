@@ -1260,7 +1260,7 @@
         "    if False:\n        raise NotRun(f\"no wave {n}"
       ]
     ],
-    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, wave 2; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
   },
   {
     "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
@@ -1393,5 +1393,467 @@
       ]
     ],
     "expect": "wave 2 Task 5 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside another step's block scalar never satisfies it"
+  },
+  {
+    "name": "explain-w2-t6: w2-closure reads only `gap:` lines: a REFUSED: line under rc 0 passes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "bad = [ln for ln in lines if \": gap: \" in ln or ln.startswith(\"REFUSED:\")]",
+        "bad = [ln for ln in lines if \": gap: \" in ln]"
+      ]
+    ],
+    "expect": "w2-closure: rc 0 with `0 gaps` is MET; today's rc 1 with the check-features gap is NOT MET, and a REFUSED: line under rc 0 is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-backlog-refusal ignores a Traceback under the named rc",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "REFUSED_NO_BACKLOG and not trace and",
+        "REFUSED_NO_BACKLOG and"
+      ]
+    ],
+    "expect": "w2-no-backlog-refusal: the named rc and one line naming both paths is MET; a traceback (alone, or beside the refusal under the named rc), a refusal naming the path but not the template, another rc, and a deleted refusal (rc 0) are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-backlog-refusal accepts a refusal that does not name the template",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "not trace and len(both) == 1",
+        "not trace"
+      ]
+    ],
+    "expect": "w2-no-backlog-refusal: the named rc and one line naming both paths is MET; a traceback (alone, or beside the refusal under the named rc), a refusal naming the path but not the template, another rc, and a deleted refusal (rc 0) are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-backlog-refusal reports cut E's crash as a raw tail, not by name",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if cut_e(out):\n        return False, f\"rc {rc} — {CUT_E}\"\n    lines = [ln for ln in out.splitlines() if ln.strip()]",
+        "    lines = [ln for ln in out.splitlines() if ln.strip()]"
+      ]
+    ],
+    "expect": "w2-no-backlog-refusal: the named rc and one line naming both paths is MET; a traceback (alone, or beside the refusal under the named rc), a refusal naming the path but not the template, another rc, and a deleted refusal (rc 0) are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-page-under-project-root ignores a page written at <HOME>/explainers",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = rc == 0 and inside and not obs[\"home_page\"]",
+        "ok = rc == 0 and inside"
+      ]
+    ],
+    "expect": "w2-page-under-project-root: a page inside the root with nothing at <HOME>/explainers is MET; the old default destination (DEFAULT_OUT restored) is NOT MET; a page outside the root is NOT MET; a page inside it while <HOME>/explainers/backlog-table.html is also written is NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-page-under-project-root accepts any named page, inside the root or not",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "inside = page is not None and Path(os.path.realpath(page)).is_relative_to(os.path.realpath(obs[\"root\"]))",
+        "inside = page is not None"
+      ]
+    ],
+    "expect": "w2-page-under-project-root: a page inside the root with nothing at <HOME>/explainers is MET; the old default destination (DEFAULT_OUT restored) is NOT MET; a page outside the root is NOT MET; a page inside it while <HOME>/explainers/backlog-table.html is also written is NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-foreign-content does not look for the planted markers",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if marks:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "w2-no-foreign-content: own rows only, no marker, different row sets is MET; a planted marker (the repository's literals shipped), a generator that renders no rows, a missing title, and two equal row sets are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-foreign-content accepts two pages with the same row set",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if len(rowsets) == 2 and rowsets[0] == rowsets[1]:",
+        "    if False:"
+      ]
+    ],
+    "expect": "w2-no-foreign-content: own rows only, no marker, different row sets is MET; a planted marker (the repository's literals shipped), a generator that renders no rows, a missing title, and two equal row sets are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-no-foreign-content checks own row numbers but not their titles",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if n not in rows or title not in html)",
+        "if n not in rows)"
+      ]
+    ],
+    "expect": "w2-no-foreign-content: own rows only, no marker, different row sets is MET; a planted marker (the repository's literals shipped), a generator that renders no rows, a missing title, and two equal row sets are each NOT MET; cut E is named"
+  },
+  {
+    "name": "explain-w2-t6: w2-tray-on-first-page counts any POST, the page's own polls too",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "p.get(\"method\") == \"POST\" and\n             urllib.parse.urlsplit(p.get(\"url\", \"\")).path == \"/questions\"]",
+        "p.get(\"method\") == \"POST\"]"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: qbox, a POST to /questions, ✓ Sent and the marker is MET; no qbox (the seed remedy dropped), only the page's polls (a send that returns early), #sentnote unchanged (the script removed), the marker absent, and a generator that wrote no page are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-tray-on-first-page with no Node falls through to the driver's NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if node(\"node\") is None:",
+        "    if False:"
+      ]
+    ],
+    "expect": "behaviour 6: w2-tray-on-first-page with no Node, or with no jsdom, is NotRun naming what is missing, and --require makes it rc 2"
+  },
+  {
+    "name": "explain-w2-t6: w2-suites-fresh accepts an rc 4 whose count disagrees with its named cases",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if not (names and count and int(count[-1]) == len(names)):",
+        "if not (names and count):"
+      ]
+    ],
+    "expect": "w2-suites-fresh: rc 0 and an rc 4 naming its NOT RUN cases are MET; rc 4 without the names, a count that disagrees, another rc (a real-backlog read failing in the world), and no suite at all are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: facts_diff does not compare the edges",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if a.edges != b.edges:",
+        "    if False:"
+      ]
+    ],
+    "expect": "behaviour 4: two pages differing in one summary, one member and one edge report three differences; equal pages report none"
+  },
+  {
+    "name": "explain-w2-t6: w2-home-page-unchanged accepts two empty pages as equal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return not diff and not empty, (",
+        "return not diff, ("
+      ]
+    ],
+    "expect": "w2-home-page-unchanged: equal non-empty facts are MET; behaviour 5: both pages read from an empty loader, one group dropped from the data, and a side that wrote no page are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: a planted-refusal guard ignores a red control",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = crc == 0 and prc != 0",
+        "ok = prc != 0"
+      ]
+    ],
+    "expect": "the planted-refusal guards (epic, G3, group claims): a clean control and a refusal naming the planted item is MET; behaviour 5: the planted item removed (rc 0, nothing named), a refusal of something else, and a red control are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: a planted-refusal guard accepts a refusal that does not name the planted item",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "and prc != 0 and not missed and",
+        "and prc != 0 and"
+      ]
+    ],
+    "expect": "the planted-refusal guards (epic, G3, group claims): a clean control and a refusal naming the planted item is MET; behaviour 5: the planted item removed (rc 0, nothing named), a refusal of something else, and a red control are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-goals-still-reads accepts a chip that the control already shows",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = crc == 0 and prc == 0 and seen is True and before is False",
+        "ok = crc == 0 and prc == 0 and seen is True"
+      ]
+    ],
+    "expect": "w2-goals-still-reads: the planted root's chip in its own card, absent from the control, is MET; behaviour 5: the plant removed (parse_roots reading the old location), the chip already in the control, and no card are each NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: w2-goals-refuses-missing accepts any non-zero rc",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    named = any(NAMES_ROOTS.search(ln) and NAMES_DATA_FILE.search(ln) and NAMES_NEGATION.search(ln)\n                and not CRASH_LINE.match(ln) for ln in out.splitlines())",
+        "    named = True"
+      ]
+    ],
+    "expect": "w2-goals-refuses-missing: a refusal naming ROOTS is MET; today's silent `wrote fragment` rc 0, and an rc 1 naming neither literal, are NOT MET"
+  },
+  {
+    "name": "explain-w2-t6: page_facts reads the number cell as any text up to the next cell, so a found row swallows the next row",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(?:<span[^>]*></span>)?</td><td(?: class=\"what\")?>'",
+        ".*?</td><td>'"
+      ]
+    ],
+    "expect": "page_facts reads a found-during-testing row (a `what` cell) and the row after it: one row's match never runs into the next and swallows it"
+  },
+  {
+    "name": "explain-w2-t6 r1 R1: a plant skips the data file, so a reader moved to docs/backlog-page.json (Task 9) never sees it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if data_file and all(k in _read_data(tree / DATA_FILE) for k in keys):",
+        "    if False and all(k in _read_data(tree / DATA_FILE) for k in keys):"
+      ]
+    ],
+    "expect": "r1 R1: w2-g3-still-reads's plant, file only: it lands in every location a reader reads, creates none, and the tree is restored"
+  },
+  {
+    "name": "explain-w2-t6 r1 R1: a plant writes the generator's literal even when the literal is gone (Task 10)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if literal and stage == \"literals\":\n        edits[GENERATOR]",
+        "    if text is not None and stage == \"literals\":\n        edits[GENERATOR]"
+      ]
+    ],
+    "expect": "r1 R1: with neither the literal nor the data file there is nothing to plant into: each guard's plant names no location, and its rule is NOT MET saying so"
+  },
+  {
+    "name": "explain-w2-t6 r1 R1: a planted-refusal guard with nothing to plant into is judged on its runs",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if not obs[\"where\"]:\n            return False, obs.get(\"why\") or NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)",
+        "        if False:\n            return False, obs.get(\"why\") or NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)"
+      ]
+    ],
+    "expect": "r1 R1: with neither the literal nor the data file there is nothing to plant into: each guard's plant names no location, and its rule is NOT MET saying so"
+  },
+  {
+    "name": "explain-w2-t6 r1 R2: the refusal input keeps roots/depends in the data file",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        ".items() if k != drop}",
+        ".items() if False}"
+      ]
+    ],
+    "expect": "r1 R2 / r4b R15: w2-goals-refuses-missing's inputs are the data file without ONE of roots/depends (the other and its other keys kept; written when absent, removed after) and that key's literal emptied when it exists, the other literal kept — in every state of the move"
+  },
+  {
+    "name": "explain-w2-t6 r1 R3: w2-no-foreign-content passes with keys unplanted (the vacuous pass)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if unplanted:\n        return False, f\"nothing planted into",
+        "    if False:\n        return False, f\"nothing planted into"
+      ]
+    ],
+    "expect": "r1 R3: w2-no-foreign-content with fewer than five keys planted is NOT MET naming the unplanted ones — an empty planted list (the literals gone, no data file) is NOT MET, never the vacuous pass"
+  },
+  {
+    "name": "explain-w2-t6 r1 R3: plant_data marks a depends value's relation and root too, breaking its lookup",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[*v[:-1], _mark(v[-1], name)] if isinstance(v, list) and v else v",
+        "_mark(v, name)"
+      ]
+    ],
+    "expect": "plant_data marks the data file's five keys as PLANT_LITERALS marks the literals: every value's text, a depends value only in its note; keys, members, relations and roots left alone"
+  },
+  {
+    "name": "explain-w2-t6 r1 R5: w2-goals-refuses-missing reads a crash naming ROOTS as a refusal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return rc != 0 and named and not crash, (",
+        "    return rc != 0 and named, ("
+      ]
+    ],
+    "expect": "r1 R5: w2-goals-refuses-missing — a crash naming ROOTS (a KeyError traceback whose source line names roots, or the exception line alone) is NOT MET; a refusal line naming roots under rc 2 is MET"
+  },
+  {
+    "name": "explain-w2-t6 r1 R6: page_facts' edges drop the relation label",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "frozenset((int(n), root, rel) for root, rel, n in",
+        "frozenset((int(n), root, \"\") for root, rel, n in"
+      ]
+    ],
+    "expect": "r1 R6: page_facts' edges carry the relation label — one edge relabelled makes w2-home-page-unchanged differ"
+  },
+  {
+    "name": "explain-w2-t6 r2 R7: in stage data the plant goes into the literal too (plant both), masking a reader that went back to the literal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        edits[GENERATOR] = decoy[1]",
+        "        edits[GENERATOR] = literal_edit"
+      ]
+    ],
+    "expect": "r2 R7: w2-g3-still-reads by READERS_STAGE — stage data: a reader of the literal reaches the decoy (NOT MET), a reader of the file is MET, the literals gone is MET with no decoy, no data file is NOT MET saying so; stage literals: a reader of the literal is MET in both world states"
+  },
+  {
+    "name": "explain-w2-t6 r3 R11: w2-goals-refuses-missing takes a line naming roots and a negation without the data file",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "NAMES_ROOTS.search(ln) and NAMES_DATA_FILE.search(ln) and",
+        "NAMES_ROOTS.search(ln) and"
+      ]
+    ],
+    "expect": "r3 R11: w2-goals-refuses-missing is MET only by ONE line naming roots/depends, the data file and a negation (a CANNOT RUN line too, when it meets that test): the reviewer's four, r2's two, Codex's CANNOT RUN and a CANNOT RUN that does name the data file"
+  },
+  {
+    "name": "explain-w2-t6 r3 R11: w2-goals-refuses-missing takes a line naming roots and the data file with no negation",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "NAMES_DATA_FILE.search(ln) and NAMES_NEGATION.search(ln)",
+        "NAMES_DATA_FILE.search(ln)"
+      ]
+    ],
+    "expect": "r3 R11: w2-goals-refuses-missing is MET only by ONE line naming roots/depends, the data file and a negation (a CANNOT RUN line too, when it meets that test): the reviewer's four, r2's two, Codex's CANNOT RUN and a CANNOT RUN that does name the data file"
+  },
+  {
+    "name": "explain-w2-t6 r3 R9: plant_sites defaults its stage to READERS_STAGE again, so a case may inherit it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "decoy, *, stage) -> Sites:",
+        "decoy, *, stage=READERS_STAGE) -> Sites:"
+      ]
+    ],
+    "expect": "r3 R9: the stage is a REQUIRED argument of plant_sites, g3_sites, goals_sites and group_sites — no default to inherit READERS_STAGE from"
+  },
+  {
+    "name": "explain-w2-t6 r3 R9: g3_sites plants by READERS_STAGE, not by the stage it is given",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "literal(W2_DECOY_ROOT, W2_DECOY_ROW, W2_DECOY_DEP_ROOT)),\n                       stage=stage)",
+        "literal(W2_DECOY_ROOT, W2_DECOY_ROW, W2_DECOY_DEP_ROOT)),\n                       stage=READERS_STAGE)"
+      ]
+    ],
+    "expect": "r2 R7: w2-g3-still-reads by READERS_STAGE — stage data: a reader of the literal reaches the decoy (NOT MET), a reader of the file is MET, the literals gone is MET with no decoy, no data file is NOT MET saying so; stage literals: a reader of the literal is MET in both world states"
+  },
+  {
+    "name": "explain-w2-t6 r3 R10: at stage literals with the literals gone the plant goes into the data file, so a skipped Task 9 flip stays green",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if stage == \"literals\" and not literal and data_file:\n        return Sites({}, [], None, FORGOTTEN_FLIP)",
+        "    if False:\n        return Sites({}, [], None, FORGOTTEN_FLIP)"
+      ]
+    ],
+    "expect": "r3 R10: w2-g3-still-reads at stage literals with the generator's literals gone (Task 10's state) is NOT MET: READERS_STAGE was never flipped"
+  },
+  {
+    "name": "explain-w2-t6 r3 R12: the goals decoy reuses the planted root, so a reader taking ROOTS from the literal goes unseen",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "literal(W2_DECOY_ROW, W2_DECOY_GOAL)),",
+        "literal(W2_DECOY_ROW)),"
+      ]
+    ],
+    "expect": "r3 R12: w2-goals-still-reads at stage data — a gen-goals-page reading DEPENDS from the file and ROOTS from the literal prints the decoy root (no goal node) in its stray warning, and is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r3 R12: w2-goals-still-reads looks for the decoy in the fragment only, not in the run's output",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if d in pfrag or d in pout:",
+        "        if d in pfrag:"
+      ]
+    ],
+    "expect": "r3 R12: w2-goals-still-reads at stage data — a gen-goals-page reading DEPENDS from the file and ROOTS from the literal prints the decoy root (no goal node) in its stray warning, and is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: the G3 guard requires only the stale ROOTS key named, so a G3 that stopped judging DEPENDS stays green",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "G3_NAMES = {\"ROOTS key\": W2_ROOT, \"DEPENDS root\": W2_DEP_ROOT}",
+        "G3_NAMES = {\"ROOTS key\": W2_ROOT}"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: a planted-refusal guard with several observations is MET when any one is named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = crc == 0 and prc != 0 and not missed and not early",
+        "ok = crc == 0 and prc != 0 and len(missed) < len(names) and not early"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: a planted-refusal guard looks for the first decoy text only, so a DEPENDS read from the literal goes unseen",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "else decoy or ():\n            if d in pout:\n",
+        "else (decoy or ())[:1]:\n            if d in pout:\n"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: at stage data the G3 decoy plants no DEPENDS entry in the literal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "decoy=((W2_DECOY_ROOT, W2_DECOY_DEP_ROOT), literal(W2_DECOY_ROOT, W2_DECOY_ROW, W2_DECOY_DEP_ROOT)),",
+        "decoy=((W2_DECOY_ROOT, W2_DECOY_DEP_ROOT), _root_line(W2_DECOY_ROOT)),"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: a planted-refusal guard accepts a control that already names a planted slug",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "early = [f\"{lb} `{t}`\" for lb, t in names.items() if t in cout]",
+        "early = []"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4b R15: w2-goals-refuses-missing is MET when any one single-key input is refused",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return not failed, (\"; \".join(failed) if failed",
+        "    return len(failed) < len(REFUSES_DROPS), (\"; \".join(failed) if failed"
+      ]
+    ],
+    "expect": "r4b R15: w2-goals-refuses-missing runs EACH key missing alone — a reader refusing only when both are missing is NOT MET naming each single-key input; one refusing only a missing roots is NOT MET naming the depends input alone; one refusing each is MET"
+  },
+  {
+    "name": "explain-w2-t6 r4b R15: each refusal input drops BOTH roots and depends (the r3 single input again)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        ".items() if k != drop}, indent=1)",
+        ".items() if k not in REFUSES_DROPS}, indent=1)"
+      ]
+    ],
+    "expect": "r1 R2 / r4b R15: w2-goals-refuses-missing's inputs are the data file without ONE of roots/depends (the other and its other keys kept; written when absent, removed after) and that key's literal emptied when it exists, the other literal kept — in every state of the move"
   }
 ]
