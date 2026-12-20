@@ -1297,5 +1297,187 @@
       "explain wave 2 Task 7 behaviour 2: an unknown `epic:` in a world with no features tree — rc 0, and the slug is drawn as plain marked text, never a link",
       "explain wave 2 Task 7 behaviour 4: backlog parents are still judged by the generator — a row naming itself and a row naming a missing row are both refused, here and in a world with no features tree"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 8: a data file that is not JSON reads as an empty page's content, not a refusal",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        raise PageDataError(f\"{path}: not JSON: {exc}\") from exc",
+        "        return {\"version\": 1, \"summaries\": {}, \"groups\": [], \"answers\": {}, \"roots\": {}, \"depends\": {}, \"notes\": {}}"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 behaviour 4: a file that is not JSON raises PageDataError naming the file"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8: the version check is skipped, so a version-2 file loads as if it were version 1",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    if type(doc[\"version\"]) is not int or doc[\"version\"] != DATA_VERSION:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 behaviour 9: an unsupported version raises PageDataError naming the version"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8: an unknown top-level key is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    unknown = sorted(set(doc) - set(DATA_KEYS))",
+        "    unknown = []"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 behaviour 6: an unknown or a missing top-level key raises PageDataError naming the key — the plan's input, an extra key beside every real one, and one real key dropped (the control loads)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r1: a key repeated in one JSON object is accepted, the last one winning",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if k in out:\n                raise _refusal(path, k, \"repeated in one object",
+        "            if False:\n                raise _refusal(path, k, \"repeated in one object"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r1 R1: a duplicate JSON key raises PageDataError naming the file and the key — `version` 2 then 1 at the top level (it must NOT load as version 1), a row repeated inside `summaries` (the unchanged control loads)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r1: a row key with a leading zero, or row 0, is accepted (\"03\" and \"3\" both become row 3)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "ROW_KEY = re.compile(r\"[1-9][0-9]{0,5}\")",
+        "ROW_KEY = re.compile(r\"[0-9]{1,6}\")"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r1 R2: a row key that is not canonical decimal raises PageDataError naming it — \"03\" in summaries, \"3\" and \"03\" together, \"007\" in answers, \"0\" in depends (rows start at 1); the canonical \"3\" loads"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r1: a RecursionError from a deeply nested file escapes the loader uncaught",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    except RecursionError as exc:                      # r1 CL-L2",
+        "    except ZeroDivisionError as exc:                   # r1 CL-L2"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r1 R4: a deeply nested file raises PageDataError naming the file, never a RecursionError — 200,000 nested arrays as a summary (a shallow nesting is refused for its shape, too)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r1: the loader returns each row-keyed field in REVERSED order (equal as a dict)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            out[int(k)] = v\n        return out",
+        "            out[int(k)] = v\n        return dict(reversed(list(out.items())))"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field and in ORDER — the real file equal on all five; a copy with the summaries and depends keys, the groups list, each group's members and answers row 1's pairs reversed is unequal on those four fields, and its members differ even with the groups list put back; `roots` and the answers keys hold one entry and cannot move"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r1: the row key's length bound is dropped, so a 7-digit key loads and a 5,000-digit one reaches int()",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "[0-9]{0,5}\")",
+        "[0-9]*\")"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r1 R3: a 5,000-digit row key raises PageDataError naming the key, never a raw ValueError from int(); a 6-digit key loads and a 7-digit one is refused (the length bound)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: the RecursionError catch widened back over the shape walk, so a walk bug reads as 'nested too deeply'",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    return _page_shape(path, _parsed(path, text))",
+        "    try:\n        return _page_shape(path, _parsed(path, text))\n    except RecursionError as exc:\n        raise PageDataError(f\"{path}: nested too deeply to read: {exc}\") from exc"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R1: a RecursionError from a bug in the shape walk propagates as RecursionError, never relabelled PageDataError; deep INPUT is still a PageDataError (the catch covers the parse only)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: the quoting helper never truncates, so a 5,000-character key is printed whole",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        return repr(value) if len(value) <= 24 else",
+        "        return repr(value) if True else"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R2: a 5,000-character key or value named in a refusal is cut to 24 characters and its length, at every raise site — a repeated key, an unknown top-level key, a `notes` name, a root's unknown field, a relation, a row key — each message under 300 characters"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: a group member is checked only for being an int, so 0, -1 and 10**7 load",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        return type(value) is int and 1 <= value <= 999999",
+        "        return type(value) is int"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still equals the literals"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: a member repeated within a group is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if m in seen:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member are each refused naming the group and the member; 999999 loads, and the real file still equals the literals"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: an object key that is not UTF-8 text (a lone surrogate) is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            if not _is_utf8(k):",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8 r3: a string value that is not UTF-8 text (a lone surrogate) is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        if not _is_utf8(value):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load"
+    ]
   }
 ]
