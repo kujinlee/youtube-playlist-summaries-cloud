@@ -1855,5 +1855,31 @@
       ]
     ],
     "expect": "r1 R2 / r4b R15: w2-goals-refuses-missing's inputs are the data file without ONE of roots/depends (the other and its other keys kept; written when absent, removed after) and that key's literal emptied when it exists, the other literal kept — in every state of the move"
+  },
+  {
+    "name": "explain wave 2 Task 7: W-7 names wave 1's subset, so the pin holds on a step that never judges wave 2",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "      \"docs/marketplace/components.json --subset \" + WAVE2)",
+        "      \"docs/marketplace/components.json --subset \" + SUBSET)"
+      ]
+    ],
+    "expect": [
+      "pin W-7: a step of ci.yml runs the explain-wave-2 subset closure; with that step's command only in a comment, the pin is red"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 7: W-5 drops the two closure targets cut E turned MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "--require \" + \",\".join(W2_GUARDS + W2_CUT_E)",
+        "--require \" + \",\".join(W2_GUARDS)"
+      ]
+    ],
+    "expect": [
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards and, from Task 7, the two closure targets"
+    ]
   }
 ]

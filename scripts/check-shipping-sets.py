@@ -3665,7 +3665,9 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-19 explain wave 2 Task 5c (explain-w2-s1c): 458 + 1 - 1 = 458, the edge REVERSED. Gained:
         # `check-page-links.py` -> `gen-backlog-page.py` (case 3.7's rules half, moved to the checker's suite, builds
         # the backlog page). Lost: `gen-backlog-page.py` -> `check-page-links.py` (the generator no longer loads it).
-        pinned = (458, "3805a6200e5e3e16")
+        # ⟳ 2026-12-20 explain wave 2 Task 7 (explain-w2-t7, cut E): 458 - 1 = 457. Lost: `gen-backlog-page.py` ->
+        # `check-features.py` (`node_slugs`, deleted; the generator judges only `part of: backlog` parents). Gained: 0.
+        pinned = (457, "323f18351bf9701d")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

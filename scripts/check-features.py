@@ -2,7 +2,7 @@
 """Validate docs/features.md — the feature tree the /features page renders.
 
     python3 scripts/check-features.py             # validate the living tree
-    python3 scripts/check-features.py --self-test # 130 cases against synthetic trees
+    python3 scripts/check-features.py --self-test # 132 cases against synthetic trees
 """
 import re, sys, pathlib
 from dataclasses import dataclass, field
@@ -870,6 +870,15 @@ expected-because: standard for a hosted multi-tenant service.
           (_kpp, sorted(settled_slugs(_pn)), sorted(settled_slugs(_pn[1:]))),
           (["backlog.md row 5: `epic: fresh` is not a current, settled node in docs/features.md"], ["feature-map"], []))
     check("#394: a row with NO kind is a WARNING, not a failure", "row 2 declares no kind" in _warn.getvalue(), True)
+    # explain wave 2 Task 7 (cut E): moved here from the backlog page generator's suite with the generator's own copy
+    # of this vocabulary. The gate's set is the CURRENT slugs: a former (`was:`) slug names a node that was renamed,
+    # so an epic carrying it is refused and the current name is accepted.
+    _wn = parse_features("## T\n### feature-map\nstate: built\nfor: The map.\nwas: old-map\n")[0]
+    with _cl.redirect_stderr(_io.StringIO()):
+        _kpw = [kind_problems(_bl(f"| 7 | x ⟦kind: task · epic: {v}⟧ | f | S | (w) | open |"), settled_slugs(_wn))
+                for v in ("old-map", "feature-map")]
+    check("explain wave 2 Task 7 (moved): an epic naming a former slug FAILS the gate, its current slug passes",
+          _kpw, [["backlog.md row 7: `epic: old-map` is not a current, settled node in docs/features.md"], []])
     with _cl.redirect_stderr(_io.StringIO()) as _quiet:
         _ok = kind_problems(_bl("| 3 | x ⟦kind: story · epic: feature-map⟧ | f | S | (w) | open |",
                                 "| 4 | y ⟦kind: defect · part of: backlog #3⟧ | f | S | (w) | open |"), {"feature-map", "cloud-sync"})
@@ -1257,6 +1266,31 @@ expected-because: standard for a hosted multi-tenant service.
     _with, _without = _drive_anchor("anchored-only-probe"), _drive_anchor("some-other-node")
     check("main: a built node with only an anchored document passes", _with[1], False)
     check("main: without its document it is refused", _without[1], True)
+    # explain wave 2 Task 7 (cut E): moved here from the backlog page generator's suite — a tree that cannot give a
+    # vocabulary never gives an EMPTY one. No node is CANNOT RUN (exit 2); a grammar problem is FAILED (exit 1) and
+    # the problem is printed, never an epic set that silently refuses or accepts every row.
+    def _drive_tree(text: str):
+        """`main` with `FEATURES` holding `text`. Returns (exit code, CANNOT RUN said, stderr)."""
+        _g = globals()      # bound HERE: check-main-drivable reads a rebind in the function that calls main
+        _keep = {k: _g[k] for k in ("FEATURES",)}
+        with tempfile.TemporaryDirectory() as _td:
+            _f = pathlib.Path(_td) / "features.md"
+            _f.write_text(text)
+            _g["FEATURES"] = _f
+            _err = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(_err), contextlib.redirect_stdout(io.StringIO()):
+                    _rc = main()
+            except Exception as e:
+                _rc = type(e).__name__
+            finally:
+                _g.update(_keep)
+            return (_rc, "CANNOT RUN" in _err.getvalue(), _err.getvalue())
+    _bad = _drive_tree("## T\n### x\nfor: x.\nproposed: 2026-11-24\n")
+    check("explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN, a tree with a grammar problem FAILS "
+          "and prints it — never an empty vocabulary",
+          (_drive_tree("# nothing\n")[:2], _bad[:2], "`x` has a malformed `proposed:` line" in _bad[2]),
+          ((2, True), (1, False), True))
     # The summary prints only on a pass, so it is read off the live tree unmodified.
     _sum = io.StringIO()
     with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(_sum):

@@ -922,5 +922,27 @@
     "expect": [
       "G2: a slug repeated in `also` or PRIORITY is refused"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 7 (moved from the generator): settled_slugs accepts former slugs as well, so an epic naming a was: slug passes",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "if not n.proposed}",
+        "if not n.proposed} | {w for n in nodes for w in n.was}"
+      ]
+    ],
+    "expect": "explain wave 2 Task 7 (moved): an epic naming a former slug FAILS the gate, its current slug passes"
+  },
+  {
+    "name": "explain wave 2 Task 7 (moved from the generator): main's no-node CANNOT RUN is removed, so an empty tree gives an empty vocabulary",
+    "file": "scripts/check-features.py",
+    "edits": [
+      [
+        "    if not nodes:\n        print(\"CANNOT RUN — docs/features.md declares no nodes.",
+        "    if False:\n        print(\"CANNOT RUN — docs/features.md declares no nodes."
+      ]
+    ],
+    "expect": "explain wave 2 Task 7 (moved): a tree with no node is CANNOT RUN, a tree with a grammar problem FAILS and prints it — never an empty vocabulary"
   }
 ]

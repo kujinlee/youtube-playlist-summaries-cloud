@@ -339,7 +339,7 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "            elif k == \"epic\" and v not in anchors:",
+        "            elif k == \"epic\" and anchors is not None and v not in anchors:",
         "            elif False:"
       ]
     ],
@@ -370,7 +370,7 @@
       ]
     ],
     "expect": [
-      "#394: the card SHOWS the kind and LINKS each parent"
+      "#394: the card SHOWS the kind, LINKS a backlog parent and draws an epic as plain marked text (cut E)"
     ]
   },
   {
@@ -995,45 +995,6 @@
     "expect": "⭐ r3 Phase 6: only the FIRST status mark is state — a later ✅ with a capitalised FIXED/CLOSED/DONE/MERGED is history and the row reads OPEN (a reopened row, a finished half, an owed tick, an oldest-first closure)"
   },
   {
-    "name": "node_slugs accepts former slugs as well, so an epic naming a was: slug passes",
-    "file": "scripts/gen-backlog-page.py",
-    "edits": [
-      [
-        "    return mod.settled_slugs(nodes)",
-        "    return mod.settled_slugs(nodes) | {w for n in nodes for w in n.was}"
-      ]
-    ],
-    "expect": [
-      "parent_errors: an epic naming a former slug is refused"
-    ]
-  },
-  {
-    "name": "node_slugs returns every current slug again, so an epic naming a proposed node passes (r3 F3)",
-    "file": "scripts/gen-backlog-page.py",
-    "edits": [
-      [
-        "        raise ValueError(f\"docs/features.md is unreadable as a node tree: {problems[:1] or 'no node'}\")\n    return mod.settled_slugs(nodes)",
-        "        raise ValueError(f\"docs/features.md is unreadable as a node tree: {problems[:1] or 'no node'}\")\n    return mod.current_slugs(nodes)"
-      ]
-    ],
-    "expect": [
-      "⛔ F3: an epic naming a proposed node is refused"
-    ]
-  },
-  {
-    "name": "node_slugs returns an empty vocabulary for an unreadable tree instead of raising",
-    "file": "scripts/gen-backlog-page.py",
-    "edits": [
-      [
-        "    if problems or not nodes:\n        raise ValueError",
-        "    if False:\n        raise ValueError"
-      ]
-    ],
-    "expect": [
-      "node_slugs: a tree with a grammar problem or no node RAISES, never an empty vocabulary"
-    ]
-  },
-  {
     "name": "backlog #886: the backlog-table fragment opens with a plain <title> again, no regenerated mark, so an ask recomposes it",
     "file": "scripts/gen-backlog-page.py",
     "edits": [
@@ -1308,5 +1269,33 @@
       ]
     ],
     "expect": "the generator's text does not name the page-link checker"
+  },
+  {
+    "name": "explain wave 2 Task 7 (spec w2-closure): the features checker's load is restored, so main judges every epic against the node tree again",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        bad_parents = parent_errors(rows, None)",
+        "        _cf = importlib.util.spec_from_file_location(\"_cf\", pathlib.Path(__file__).with_name(\"check-features.py\"))\n        _cm = importlib.util.module_from_spec(_cf)\n        _cf.loader.exec_module(_cm)\n        bad_parents = parent_errors(rows, _cm.settled_slugs(_cm.parse_features((REPO / \"docs\" / \"features.md\").read_text())[0]))"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 7 behaviour 1: the generator's text does not name the features checker",
+      "explain wave 2 Task 7 behaviour 2: an unknown `epic:` in a world with no features tree — rc 0, and the slug is drawn as plain marked text, never a link"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 7: with no anchor set the epic clause still runs, so the page cannot draw an epic it cannot check",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "and anchors is not None and v not in anchors:",
+        "and v not in anchors:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 7 behaviour 2: an unknown `epic:` in a world with no features tree — rc 0, and the slug is drawn as plain marked text, never a link",
+      "explain wave 2 Task 7 behaviour 4: backlog parents are still judged by the generator — a row naming itself and a row naming a missing row are both refused, here and in a world with no features tree"
+    ]
   }
 ]
