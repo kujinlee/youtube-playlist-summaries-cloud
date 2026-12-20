@@ -539,16 +539,29 @@
     "expect": "4.1: no subject page — the built goals page holds no element of class explained and no .explained rule (DOCS is the case's own fixture)"
   },
   {
-    "name": "parse_roots is pointed back at the old location, scripts/gen-backlog-page.py, instead of the data file (plan Task 9)",
+    "name": "load_roots_data returns the generator's ROOTS/DEPENDS literals, ignoring the data file it is pointed at (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string)",
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "DATA = DOCS / \"backlog-page.json\"   #",
-        "DATA = ROOT / \"scripts\" / \"gen-backlog-page.py\"   #"
+        "    return {\"roots\": data[\"roots\"], \"depends\": data[\"depends\"]}",
+        "    import importlib.util\n    _s = importlib.util.spec_from_file_location(\"_m\", ROOT / \"scripts\" / \"gen-backlog-page.py\")\n    _m = importlib.util.module_from_spec(_s)\n    _s.loader.exec_module(_m)\n    return {\"roots\": dict(_m.ROOTS), \"depends\": {str(k): list(v) for k, v in _m.DEPENDS.items()}}"
       ]
     ],
     "expect": [
-      "parse_roots reads the shipped data file at docs/backlog-page.json, and it names at least one root"
+      "r1 CL-L3: the roots and depends come from the file the reader is pointed at, which the generator's literal lacks"
+    ]
+  },
+  {
+    "name": "a depends key is judged by isdigit again, so \"²\" raises in int() and \"٣\" and \"03\" pass (r1 CX-M2)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        if ROW_KEY.fullmatch(n) is None:",
+        "        if not n.isdigit():"
+      ]
+    ],
+    "expect": [
+      "r1 CX-M2: a depends key that is not an ASCII decimal row number is a printed refusal, rc 2, naming the data file and the key"
     ]
   }
 ]

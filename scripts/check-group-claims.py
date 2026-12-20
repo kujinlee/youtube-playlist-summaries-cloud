@@ -2,7 +2,7 @@
 """Every grouping on the backlog page is a CLAIM, and a claim has to be able to be wrong.
 
     python3 scripts/check-group-claims.py            # check the groups in docs/backlog-page.json
-    python3 scripts/check-group-claims.py --self-test  # 40 cases
+    python3 scripts/check-group-claims.py --self-test  # 46 cases
 
 WHY THIS EXISTS, and it is a policy guard rather than a defect guard. Adopted from
 `docs/backlog.md` row #90 on 2026-09-11. A backlog page carries three things that all look like
@@ -200,8 +200,10 @@ class DataUnreadable(Exception):
 def load_groups(path: pathlib.Path) -> list:
     """The `groups` of the data file at `path` (plan Task 9, cut F′), read with `json.load` and nothing else of it,
     each as the tuple `(title, framing, falsifier, members)` the rules take. A group object missing a field reads as
-    a shorter tuple, which `claim_errors` reports as a shape error rather than this loader guessing a value. Raises
-    `DataUnreadable` naming the file, and the key when `groups` is what is missing."""
+    a shorter tuple, which `claim_errors` reports as a shape error rather than this loader guessing a value. A field
+    that IS present must have its type — title, framing and falsifier strings, members a list of ints — or the rules
+    would raise on it (r1 CX-M1). Raises `DataUnreadable` naming the file, and the key when `groups` is what is
+    missing, or the group and the field when a field's type is wrong."""
     if not path.is_file():
         raise DataUnreadable(f"{path} not found, so there are no groups to judge")
     try:
@@ -214,7 +216,26 @@ def load_groups(path: pathlib.Path) -> list:
     groups = data["groups"]
     if not isinstance(groups, list) or not all(isinstance(g, dict) for g in groups):
         raise DataUnreadable(f"{path}: groups is not a list of objects")
+    for i, g in enumerate(groups):
+        name = repr(g["title"]) if isinstance(g.get("title"), str) else f"#{i + 1}"
+        for k in GROUP_FIELDS[:3]:
+            if k in g and not isinstance(g[k], str):
+                raise DataUnreadable(f"{path}: group {name}'s {k} is {_shown(g[k])}, not a string")
+        if "members" in g and not _row_numbers(g["members"]):
+            raise DataUnreadable(f"{path}: group {name}'s members is {_shown(g['members'])}, not a list of row "
+                                 f"numbers (ints)")
     return [tuple(g[k] for k in GROUP_FIELDS if k in g) for g in groups]
+
+
+def _row_numbers(members) -> bool:
+    """A group's `members` as the rules iterate it: a list of ints, never a bool (r1 CX-M1, CL-L1)."""
+    return isinstance(members, list) and all(type(n) is int for n in members)
+
+
+def _shown(value) -> str:
+    """`value` as JSON on one line, cut to 60 characters: a refusal names what it found without spanning lines."""
+    text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 60 else text[:57] + "..."
 
 
 @functools.lru_cache(maxsize=1)
@@ -524,20 +545,54 @@ def _self_test_body() -> int:
         return groups, claim_errors(groups, {21, 22}, {21, 22})[0].split(":")[0]
     case("load_groups: a group object missing a field reads as a short tuple, which rule 1's shape check reports",
          _shape, ([("t", "f", [21, 22])], "'t'"))
+
+    def _malformed(field, value):
+        """`check` over a data file whose one group carries `value` in `field`: (rc, the CANNOT RUN line names the
+        file, the group and the field, the output holds no traceback)."""
+        g = _grp("Bad", [21, 22])
+        g[field] = value
+        rc, out = _audit(_data([g]))
+        line = next((ln for ln in out.splitlines() if ln.startswith("CANNOT RUN")), "")
+        return rc, all(w in line for w in ("backlog-page.json", "'Bad'", field)), "Traceback" not in out
+    case("r1 CX-M1: a group whose members is null is CANNOT RUN, rc 2, naming the file, the group and members",
+         lambda: _malformed("members", None), (2, True, True))
+    case("r1 CX-M1: a group whose members is an int is CANNOT RUN, rc 2, naming the file, the group and members",
+         lambda: _malformed("members", 21), (2, True, True))
+    case("r1 CX-M1: a group whose members list holds a string or a bool is CANNOT RUN, rc 2, naming members",
+         lambda: [_malformed("members", [21, "22"]), _malformed("members", [21, True]),
+                  _malformed("members", "21 22")], [(2, True, True)] * 3)
+    case("r1 CX-M1: a group whose falsifier or framing is not a string is CANNOT RUN, rc 2, naming the field",
+         lambda: [_malformed("falsifier", 7), _malformed("framing", ["x"])], [(2, True, True)] * 2)
+
+    def _reflects_file(members):
+        """`check` over a data file whose ONE group differs from every group in the generator's literal: (rc, the
+        group's title is in the finding). The verdict must come from the file, never the literal (r1 CL-L3)."""
+        rc, out = _audit(_data([_grp("W2 temp-only group", members)]))
+        return rc, "'W2 temp-only group'" in out
+    case("r1 CL-L3: the verdict reflects the data file it is pointed at, whose group the generator's literal lacks",
+         lambda: [_reflects_file([21, 22]), _reflects_file([23])], [(0, False), (1, True)])
     case("load_groups reads the shipped data file at docs/backlog-page.json: four-field groups, at least one",
          lambda: (DATA.relative_to(REPO).as_posix(), {len(g) for g in load_groups(DATA)}, bool(load_groups(DATA))),
          ("docs/backlog-page.json", {4}, True))
 
-    def _reads_generator():
-        src = pathlib.Path(__file__).read_text(encoding="utf-8")
-        body = src[:src.index("def _self_test_body")]
-        return re.search(r"\.\s*GROUPS\b", body) is not None, '"_gbp"' in body
+    _src = pathlib.Path(__file__).read_text(encoding="utf-8")
+    _body = _src[:_src.index("def _self_test_body")]
+
+    def _reads_generator(body):
+        """(an attribute read of GROUPS, the `_gbp` import name, an indirect read by quoted name) in `body`."""
+        indirect = re.compile(r"""(?:getattr\s*\((?:[^,()]|\([^()]*\))*,\s*|vars\s*\((?:[^()]|\([^()]*\))*\)\s*"""
+                              r"""(?:\[\s*|\.get\s*\(\s*)|__dict__\s*(?:\[\s*|\.get\s*\(\s*))["'](?:ROOTS|DEPENDS|GROUPS)["']""")
+        return (re.search(r"\.\s*GROUPS\b", body) is not None, '"_gbp"' in body,
+                indirect.search(body) is not None)
     case("behaviour 9: nothing outside the suite reads GROUPS out of gen-backlog-page.py (by import or by text)",
-         _reads_generator, (False, False))
+         lambda: _reads_generator(_body), (False, False, False))
+    case("r1 CL-L2: a planted getattr(_gbp, \"GROUPS\") or vars(mod)[\"GROUPS\"] turns behaviour 9's scan red",
+         lambda: [_reads_generator(_body + '\n    x = getattr(_gbp, "GROUPS")\n')[2],
+                  _reads_generator(_body + "\n    x = vars(_gen_rows())['GROUPS']\n")[2]], [True, True])
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 40:
-        print(f"  [DRIFT] the docstring declares 40 cases; the suite ran {ok + fail}")
+    if ok + fail != 46:
+        print(f"  [DRIFT] the docstring declares 46 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

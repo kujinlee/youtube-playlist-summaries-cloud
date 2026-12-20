@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 111 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 115 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -189,6 +189,11 @@ def parse_milestones(text: str) -> list[dict]:
     return out
 
 
+# A `depends` key is a row number by the data file's row-key rule (gen-backlog-page.py `ROW_KEY`, plan Task 8),
+# restated here because this reader may not load the generator for content; `[0-9]` in `re` is ASCII only.
+ROW_KEY = re.compile(r"[1-9][0-9]{0,5}")
+
+
 class RootsDataUnreadable(Exception):
     """The data file is missing, is not JSON, or lacks `roots` or `depends`: no backlog band can be drawn."""
 
@@ -211,8 +216,13 @@ def load_roots_data(path: pathlib.Path) -> dict:
             raise RootsDataUnreadable(f"{path} lacks {key}")
         if not isinstance(data[key], dict):
             raise RootsDataUnreadable(f"{path}: {key} is not an object")
+    for n in data["depends"]:
+        # ASCII decimal, written canonically — never `isdigit`, which passes "²" (then `int` raises) and "٣" (r1 CX-M2).
+        if ROW_KEY.fullmatch(n) is None:
+            raise RootsDataUnreadable(f"{path}: depends key {n!r} is no row number written canonically (1-999999, "
+                                      f"ASCII digits, no leading zero)")
     if not all(isinstance(v, list) and len(v) == 3 and all(isinstance(s, str) for s in v)
-               and str(n).isdigit() for n, v in data["depends"].items()):
+               for v in data["depends"].values()):
         raise RootsDataUnreadable(f"{path}: a depends entry is not a row number onto three strings")
     return {"roots": data["roots"], "depends": data["depends"]}
 
@@ -1624,6 +1634,36 @@ def _self_test_body() -> int:
                 _bad[_name] = "d.json" in str(e)
     check_("load_roots_data: each malformed file is refused naming the file",
            _bad, {"not JSON": True, "roots a list": True, "a depends value of length 2": True})
+    def _key_refusal(key):
+        """`main` over the real data file with one `depends` entry keyed `key`: (rc, ONE line names the data file,
+        `depends`, the key and a negation, no traceback). A raise is this case's `got`, never the suite's end."""
+        body = _json.dumps({**_data_real, "depends": {**_data_real["depends"], key: ["survives", "probe-doc", ""]}})
+        try:
+            rc, line = _main_over(body)
+        except Exception as e:  # noqa: BLE001
+            return f"RAISED {type(e).__name__}: {e}"
+        named = all(w in line for w in ("backlog-page.json", "depends", repr(key)))
+        return rc, named and any(w in line for w in ("missing", "lacks", "no ", "absent", "not found", "neither"))
+    check_("r1 CX-M2: a depends key that is not an ASCII decimal row number is a printed refusal, rc 2, naming the "
+           "data file and the key", [_key_refusal(k) for k in ("\u00b2", "\u0663", " 3", "+3", "03")],
+           [(2, True)] * 5)
+
+    def _loads(body):
+        """`parse_roots(load_roots_data(p))` over a file holding `body`, or the refusal's class name."""
+        with tempfile.TemporaryDirectory() as td_:
+            p_ = pathlib.Path(td_) / "backlog-page.json"
+            p_.write_text(body, encoding="utf-8")
+            try:
+                return parse_roots(load_roots_data(p_))
+            except (RootsDataUnreadable, ValueError) as e:
+                return type(e).__name__
+    check_("r1 CX-M2: a canonical depends key, \"3\", is still read as row 3",
+           _loads('{"roots": {}, "depends": {"3": ["survives", "r", ""]}}'), (set(), [(3, "survives", "r")]))
+    check_("r1 CL-L3: the roots and depends come from the file the reader is pointed at, which the generator's "
+           "literal lacks", _loads('{"roots": {"w2-temp-root": {"label": "t", "detail": ""}}, '
+                                   '"depends": {"987654": ["survives", "w2-temp-root", "t"]}}'),
+           ({"w2-temp-root"}, [(987654, "survives", "w2-temp-root")]))
+
     def _shipped():
         try:
             return DATA.relative_to(ROOT).as_posix(), bool(parse_roots(load_roots_data(DATA))[0])
@@ -1633,9 +1673,18 @@ def _self_test_body() -> int:
            _shipped(), ("docs/backlog-page.json", True))
     _src = pathlib.Path(__file__).read_text(encoding="utf-8")
     _body = _src[:_src.index("\ndef self_test(")] + _src[_src.index("\ndef main("):]
+    def _reads_generator(body):
+        """(the old ROOTS parser, the old DEPENDS parser, a read of the generator's text, an indirect read by quoted
+        name — getattr, vars or __dict__ with "ROOTS", "DEPENDS" or "GROUPS") in `body`."""
+        indirect = re.compile(r"""(?:getattr\s*\((?:[^,()]|\([^()]*\))*,\s*|vars\s*\((?:[^()]|\([^()]*\))*\)\s*"""
+                              r"""(?:\[\s*|\.get\s*\(\s*)|__dict__\s*(?:\[\s*|\.get\s*\(\s*))["'](?:ROOTS|DEPENDS|GROUPS)["']""")
+        return ("ROOTS_KEY" in body, "DEPENDS_ROW" in body, "gen.read_text()" in body,
+                indirect.search(body) is not None)
     check_("behaviour 9: outside the suite nothing reads ROOTS/DEPENDS out of gen-backlog-page.py — no literal parser, "
-           "no read of its text", ("ROOTS_KEY" in _body, "DEPENDS_ROW" in _body, "gen.read_text()" in _body),
-           (False, False, False))
+           "no read of its text", _reads_generator(_body), (False, False, False, False))
+    check_("r1 CL-L2: a planted getattr(mod, \"ROOTS\") or vars(mod).get(\"DEPENDS\") turns behaviour 9's scan red",
+           [_reads_generator(_body + '\n    x = getattr(mod, "ROOTS")\n')[3],
+            _reads_generator(_body + "\n    x = vars(mod).get('DEPENDS')\n")[3]], [True, True])
 
     check_("cards: a document anchored to no node refuses the build",
            (_refused["probe-doc"],

@@ -2,7 +2,7 @@
 """Every living spec and plan declares the GOAL it belongs to, by a name that survives renames.
 
     python3 scripts/check-anchors.py             # audit the repo
-    python3 scripts/check-anchors.py --self-test # 33 cases against synthetic trees
+    python3 scripts/check-anchors.py --self-test # 37 cases against synthetic trees
 
 WHY THIS EXISTS
 ---------------
@@ -87,6 +87,10 @@ GOAL = re.compile(r"^>\s*\*\*Goal:\*\*\s*(\S.*)$")
 ANCHOR_CLAIM = re.compile(r"\*\*Anchor:\*\*\s*`([^`]+)`")
 CLAIM_HEAD_LINES = 18
 G3_KEYS = ("roots", "depends")
+# A row number, by the data file's row-key rule (plan Task 8), restated here because G3 reads no generator. `[0-9]` in
+# `re` is ASCII only: `str.isdigit` passes "²" and "٣" (r1 CX-M2). A depends key must match it, and a depends root is
+# read as a row number only when it does — otherwise it is judged as a slug.
+ROW_NUMBER = re.compile(r"[1-9][0-9]{0,5}")
 
 
 class DataUnreadable(Exception):
@@ -111,6 +115,11 @@ def read_data(path: pathlib.Path) -> dict:
             raise DataUnreadable(f"{path} lacks {key}")
         if not isinstance(data[key], dict):
             raise DataUnreadable(f"{path}: {key} is not an object")
+    for n in data["depends"]:
+        # ASCII decimal, written canonically — never `isdigit`, which passes "²" and "٣" (r1 CX-M2).
+        if ROW_NUMBER.fullmatch(n) is None:
+            raise DataUnreadable(f"{path}: depends key {n!r} is no row number written canonically (1-999999, ASCII "
+                                 f"digits, no leading zero)")
     if not all(isinstance(v, list) and len(v) == 3 and all(isinstance(s, str) for s in v)
                for v in data["depends"].values()):
         raise DataUnreadable(f"{path}: a depends value is not a list of three strings")
@@ -302,7 +311,9 @@ def audit(
             problems.append(f"docs/backlog-page.json roots key {why} — one vocabulary, not two")
 
     for item, root in _depends_roots(data):  # G3
-        if not root.isdigit() and (why := name_problem(nodes, root)):
+        # Two lines on purpose: "the slug check skipped" and "isdigit again" need distinct mutation anchors.
+        is_row = ROW_NUMBER.fullmatch(root) is not None
+        if not is_row and (why := name_problem(nodes, root)):
             problems.append(f"docs/backlog-page.json depends #{item} root {why} — a root is a row "
                             f"number or a current node slug")
 
@@ -574,6 +585,41 @@ def _self_test_body() -> int:
         check_eq("read_data: each malformed file is DataUnreadable naming the file; a good one yields only its two keys",
                  read, {"not JSON": True, "a list": True, "a depends value of length 2": True, "roots a list": True,
                         "good": ["depends", "roots"]})
+
+        # r1 CX-M2: a depends key is an ASCII decimal row number written canonically, never `isdigit`.
+        def key_refused(key):
+            """`main` over a data file with one depends entry keyed `key`: (rc, ONE line names the data file,
+            `depends`, the key and a negation). A raise is this case's `got`, never the suite's end."""
+            try:
+                rc, out = run_main({"roots": {}, "depends": {key: ["survives", "alpha", ""]}})
+            except Exception as e:  # noqa: BLE001
+                return f"RAISED {type(e).__name__}: {e}"
+            line = next((ln for ln in out.splitlines() if ln.startswith("CANNOT RUN")), "")
+            return rc, all(w in line for w in ("backlog-page.json", "depends", repr(key), "no "))
+        check_eq("r1 CX-M2: a depends key that is not an ASCII decimal row number is rc 2 CANNOT RUN naming it",
+                 [key_refused(k) for k in ("\u00b2", "\u0663", "+3", "03")], [(2, True)] * 4)
+        def g3_reached(root):
+            """(no CANNOT RUN, `root` named as a G3 finding) for `main` over a depends entry keyed "3" onto `root`.
+            By output, never rc: the one-document tree is below R6's floor, so `main` is rc 1 either way."""
+            _rc, out = run_main({"roots": {}, "depends": {"3": ["survives", root, ""]}})
+            return "CANNOT RUN" not in out, f"depends #3 root `{root}`" in out
+        check_eq("r1 CX-M2: a canonical depends key, \"3\", still reaches G3: a current root passes, a stale one is named",
+                 [g3_reached("alpha"), g3_reached("w2-x")], [(True, False), (True, True)])
+        check_eq("r1 CX-M2: a depends ROOT is a row number only in ASCII decimal: a \"\u00b2\" or \"\u0663\" root is "
+                 "judged as a slug, so refused",
+                 [len(audit(d, N, floor=1, data={"roots": {}, "depends": {"19": ["blocked-by", r, ""]}}))
+                  for r in ("19", "\u00b2", "\u0663")], [0, 1, 1])
+
+        # r1 CL-L3: the verdict comes from the data file G3 is pointed at, never from the generator's literal.
+        def reflects(root):
+            """The G3 findings `main` prints over a data file whose one roots key is `root` (by output: the
+            one-document tree is below R6's floor, so rc is 1 either way)."""
+            _rc, out = run_main({"roots": {root: {}}, "depends": {}})
+            return [ln.strip() for ln in out.splitlines() if "roots key" in ln]
+        check_eq("r1 CL-L3: G3 judges the roots of the file it is pointed at, which the generator's literal lacks",
+                 [reflects("alpha"), reflects("w2-temp-only-root")],
+                 [[], ["✗ docs/backlog-page.json roots key `w2-temp-only-root` is not a node in docs/features.md — "
+                       "one vocabulary, not two"]])
     def _shipped():
         try:
             return DATA.relative_to(ROOT).as_posix(), sorted(read_data(DATA))

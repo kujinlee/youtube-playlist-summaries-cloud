@@ -108,7 +108,9 @@ EXPECTED_MUTATIONS = {
     # PR #637 r3 F1: +1 — `parse_header`'s lenient mode leaking into the default (strict) reader: 12 -> 13.
     # backlog #731: 13 -> 13. The lenient-mode entry is REBOUND to `parse_header` reading loose claims (the tokenizer).
     # explain wave 2 plan Task 9 (cut F′): 13 -> 14. G3 pointed back at the generator instead of docs/backlog-page.json (+1).
-    "scripts/check-anchors.py": 14,
+    # explain-w2-t9 r1 fold: 14 -> 16. A depends key judged by isdigit, a depends root read as a row by isdigit (+2,
+    # r1 CX-M2); the Task 9 entry RE-BOUND from the DATA path to read_data returning the generator's literals (r1 CL-L3).
+    "scripts/check-anchors.py": 16,
     "scripts/check-arch-findings.py": 5,
     # ⟳ 2026-09-22, the third warning class: 8 -> 22. THREE of the eight are not about the new
     # branch's rules at all but about it being WIRED and LABELLED — `run_decide` ceasing to count
@@ -554,7 +556,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-29, goal node tree S4 r1 fold (M1): 39 -> 41. `done:` and `was:` each keep a node off the bare line.
     # ⟳ 2026-12-09, backlog #886: 41 -> 42. The fragment opens with a plain <title>, no regenerated mark (+1).
     # explain wave 2 plan Task 9 (cut F′): 47 -> 48. parse_roots pointed back at the generator instead of the data file (+1).
-    "scripts/gen-goals-page.py": 48,
+    # explain-w2-t9 r1 fold: 48 -> 49. A depends key judged by isdigit again (+1, r1 CX-M2); the Task 9 entry RE-BOUND
+    # from the DATA path to load_roots_data returning the generator's literals (r1 CL-L3).
+    "scripts/gen-goals-page.py": 49,
     # ⟳ 2026-09-19, the feature hub. TEN. ⚠ The plan assumed this file would need the
     # `NO-MUTATIONS:` escape instead — "it renders; it decides nothing" — and that was wrong on
     # its own terms: seven of the ten revert a DECISION the renderer makes (which band a fragment
@@ -737,7 +741,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-09-11: backlog #90's grouping policy gets its guard, and the guard gets its
     # manifest in the SAME commit — a policy guard with no mutations is a rule nothing
     # checks back, which is the shape `check-ratchet-contract` refuses by name (R4).
-    "scripts/check-group-claims.py": 13,  # 12 -> 13 (explain wave 2 Task 9: load_groups pointed back at the generator); 11 -> 12 (backlog #798); 12 -> 12 (backlog #471 Task 4: -1 anchored in the deleted row reader, +1 the raw-split Status read)
+    "scripts/check-group-claims.py": 14,  # 13 -> 14 (explain-w2-t9 r1 fold: members' type check skipped, r1 CX-M1; the Task 9 entry re-bound to load_groups returning the generator's GROUPS, r1 CL-L3); 12 -> 13 (explain wave 2 Task 9: load_groups pointed back at the generator); 11 -> 12 (backlog #798); 12 -> 12 (backlog #471 Task 4: -1 anchored in the deleted row reader, +1 the raw-split Status read)
 
     # ⟳ 2026-11-03, backlog #470: 14 -> 23. key_link / link_keys / link_html: nine new decision
     # lines, incl. the PR-without-repo mutation MOVED here from goal-tree.json.
