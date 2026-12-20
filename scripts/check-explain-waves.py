@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 205 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 221 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -1472,11 +1472,15 @@ FOREIGN_SETS = ((1, 40, "Kestrel"), (41, 80, "Lantern"))
 
 def foreign_rule(obs):
     """`w2-no-foreign-content`: neither page holds a planted marker, each holds every row number and title of its own
-    backlog, and the two pages do not render the same row set."""
+    backlog, and the two pages do not render the same row set. All five content keys must have been planted
+    somewhere (the literals and/or this repository's data file): a key not planted can leak with no marker (r1 R3)."""
     pages = obs["pages"]
     crashed = [p for p in pages if cut_e(p["out"])]
     if crashed:
         return False, f"rc {crashed[0]['rc']} — {CUT_E}"
+    unplanted = [k for k in CONTENT_KEYS if k not in obs["planted"]]
+    if unplanted:
+        return False, f"nothing planted into {', '.join(unplanted)}: no marker could show that content leaking"
     unwritten = [p for p in pages if p["rc"] != 0 or p["html"] is None]
     if unwritten:
         return False, f"a page was not written: {_said_out(unwritten[0]['rc'], unwritten[0]['out'])}"
@@ -1493,8 +1497,8 @@ def foreign_rule(obs):
             said.append(f"a page lacks {len(missing)} of its own rows (#{missing[0]} first)")
     if len(rowsets) == 2 and rowsets[0] == rowsets[1]:
         said.append("the two pages render the same row set")
-    return not said, ("; ".join(said) or f"no marker in either page ({', '.join(obs['planted']) or 'nothing'} "
-                                          f"planted), each page holds its own rows, the row sets differ")
+    return not said, ("; ".join(said) or f"no marker in either page ({', '.join(obs['planted'])} planted), each "
+                                          f"page holds its own rows, the row sets differ")
 
 
 def tray_rule(obs):
@@ -1548,12 +1552,12 @@ class PageFacts:
 ROW_CELL = re.compile(r'<td class="mono"><a href="#i(\d+)">#\d+</a>(?:<span[^>]*></span>)?</td><td(?: class="what")?>'
                       r'(.*?)(?:<span class="dep|</td>)', re.S)
 GROUP_SECTION = re.compile(r'<section class="grp">(.*?)</section>', re.S)
-EDGE = re.compile(r"([a-z0-9_]+) --&gt;\|[^|]*\| item(\d+)")
+EDGE = re.compile(r"([a-z0-9_]+) --&gt;\|([^|]*)\| item(\d+)")
 
 
 def page_facts(html: str) -> PageFacts:
     """What done item 8 compares on a backlog page: each row's summary, each group's title and its members in order,
-    and the dependency map's edges (row, root)."""
+    and the dependency map's edges (row, root, relation) — the relation label is part of each `DEPENDS` value."""
     summaries: dict = {}
     for n, text in ROW_CELL.findall(html):
         summaries.setdefault(int(n), text)
@@ -1564,7 +1568,7 @@ def page_facts(html: str) -> PageFacts:
         if title:
             groups[title.group(1)] = tuple(int(n) for n in re.findall(r'<td class="mono"><a href="#i(\d+)"',
                                                                          table.group(1) if table else ""))
-    return PageFacts(summaries, groups, frozenset((int(n), root) for root, n in EDGE.findall(html)))
+    return PageFacts(summaries, groups, frozenset((int(n), root, rel) for root, rel, n in EDGE.findall(html)))
 
 
 def facts_diff(a: PageFacts, b: PageFacts) -> list:
@@ -1597,8 +1601,11 @@ def home_unchanged_rule(obs):
 
 
 def planted_refused_rule(what: str):
-    """A guard: the control run (nothing planted) is rc 0, and the planted run is rc non-zero naming `obs["name"]`."""
+    """A guard: the control run (nothing planted) is rc 0, and the planted run is rc non-zero naming `obs["name"]`.
+    A plant that reached no location (`obs["where"]` empty) is NOT MET: no run can show what was never planted."""
     def rule(obs):
+        if not obs["where"]:
+            return False, NOTHING_TO_PLANT
         (crc, cout), (prc, pout) = obs["control"], obs["planted"]
         named = obs["name"] in pout
         ok = crc == 0 and prc != 0 and named
@@ -1609,7 +1616,9 @@ def planted_refused_rule(what: str):
 
 def goals_reads_rule(obs):
     """`w2-goals-still-reads` (clause 1): a root slug planted in the data reaches its card's backlog band, and the
-    control run (nothing planted) shows no such chip."""
+    control run (nothing planted) shows no such chip. Nothing to plant into is NOT MET."""
+    if not obs["where"]:
+        return False, NOTHING_TO_PLANT
     (crc, cout, cfrag), (prc, pout, pfrag) = obs["control"], obs["planted"]
     chip, card = obs["chip"], obs["card"]
 
@@ -1626,12 +1635,21 @@ def goals_reads_rule(obs):
                 + (", and already in the control" if before else ""))
 
 
+# A crash, not a refusal: a `Traceback` line, or an uncaught exception's own line (`KeyError: 'ROOTS'`).
+CRASH_LINE = re.compile(r"^(?:Traceback\b|[A-Za-z_][\w.]*(?:Error|Exception): )", re.M)
+NAMES_ROOTS = re.compile(r"\b(?:ROOTS|DEPENDS|roots|depends)\b")
+
+
 def goals_refuses_rule(obs):
     """`w2-goals-refuses-missing` (clause 2): given a data file with no ROOTS/DEPENDS, gen-goals-page refuses — rc
-    non-zero, its output naming ROOTS or DEPENDS. Today it writes the fragment silently (spec §4 finding 8)."""
+    non-zero, a line naming ROOTS or DEPENDS (or roots/depends), and no traceback (a crash naming `ROOTS` is not a
+    refusal; r1 R5). Today it writes the fragment silently (spec §4 finding 8)."""
     rc, out = obs["rc"], obs["out"]
-    named = "ROOTS" in out or "DEPENDS" in out
-    return rc != 0 and named, f"rc {rc}" + ("" if named else ", no refusal names ROOTS or DEPENDS") + f" — {_tail(out)}"
+    crash = CRASH_LINE.search(out) is not None
+    named = any(NAMES_ROOTS.search(ln) and not CRASH_LINE.match(ln) for ln in out.splitlines())
+    return rc != 0 and named and not crash, (f"rc {rc}" + (", a traceback, not a refusal" if crash else "")
+                                             + ("" if named else ", no refusal names ROOTS or DEPENDS")
+                                             + f" — {_tail(out)}")
 
 
 # ------------------------------------------------------------------------------ wave 2's fetches
@@ -1685,9 +1703,19 @@ def fetch_under_root(ctx):
 
 
 def fetch_foreign(ctx):
+    """The markers go into this repository's content wherever it lives (r1 R1, R3): the generator's literals (the
+    staged generator is this repository's, so they are planted there, at import), and this repository's data file —
+    planted in memory, and written over the staged copy only when the subset shipped one (the spec's mutation "ship
+    this repository's data file"). A key in neither location is reported unplanted, and the rule refuses."""
     pages, planted = [], set()
+    data = None
+    if (ctx.src / DATA_FILE).is_file():
+        data = _read_data(ctx.src / DATA_FILE)
+        planted |= set(plant_data(data))
     for first, last, word in FOREIGN_SETS:
         world, tree = wave2_world(ctx, f"foreign{first}", files={BACKLOG: fixture_backlog(first, last, word)})
+        if data is not None and (tree / DATA_FILE).is_file():
+            (tree / DATA_FILE).write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         gen = tree / GENERATOR
         gen.write_text(insert_before_main(gen.read_text(), PLANT_LITERALS
                                           + '\nprint("w2 planted: " + ",".join(_W2_PLANTED))\n', GENERATOR))
@@ -1697,7 +1725,7 @@ def fetch_foreign(ctx):
         planted |= set(said[-1].split(",")) if said else set()
         pages.append({"rc": rc, "out": out, "html": page.read_text() if page.is_file() else None,
                       "own": {n: f"{word} item {n}" for n in range(first, last + 1)}})
-    return {"pages": pages, "planted": sorted(p for p in planted if p)}
+    return {"pages": pages, "planted": [k for k in CONTENT_KEYS if k in planted]}
 
 
 def _jsdom_present(src: Path) -> bool:
@@ -1783,6 +1811,73 @@ def _after_line(pattern: str, line: str, rel: str):
     return edit
 
 
+# Where this repository's page content lives (plan Task 8): the generator's literals today; from Task 8 also this
+# file; from Task 10 this file only. A plant goes into EVERY location present at run time and creates neither (r1 R1).
+DATA_FILE = "docs/backlog-page.json"
+NOTHING_TO_PLANT = f"nothing to plant into: neither the generator's literal nor {DATA_FILE}'s key exists"
+CONTENT_KEYS = ("SUMMARIES", "GROUPS", "ANSWERS", "ROOTS", "DEPENDS")
+
+
+def has_literal(text, name: str) -> bool:
+    """The generator text holds the module-level literal `name` (its `<name>... = {` or `= [` line)."""
+    return text is not None and re.search(rf"^{name}\b[^\n]*= [{{\[]$", text, re.M) is not None
+
+
+def _read_data(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise NotRun(f"{DATA_FILE} exists but cannot be read as JSON: {e}") from e
+
+
+def plant_sites(tree: Path, names, literal_edit, data_edit) -> tuple[dict, list]:
+    """(edits for `planted`, where): `literal_edit` (text -> text) on the generator when it holds every literal in
+    `names`, and `data_edit` (dict, changed in place) on `DATA_FILE` when it exists and holds every key (the names in
+    lower case). Neither location is created; `where` names each one planted, and is empty when there is none."""
+    edits, where = {}, []
+    gen = tree / GENERATOR
+    text = gen.read_text(encoding="utf-8") if gen.is_file() else None
+    if all(has_literal(text, n) for n in names):
+        edits[GENERATOR] = literal_edit
+        where.append(f"{GENERATOR} {'/'.join(names)}")
+    keys = [n.lower() for n in names]
+    if (tree / DATA_FILE).is_file() and all(k in _read_data(tree / DATA_FILE) for k in keys):
+        def edit(t, data_edit=data_edit):
+            d = json.loads(t)
+            data_edit(d)
+            return json.dumps(d, indent=1, ensure_ascii=False) + "\n"
+        edits[DATA_FILE] = edit
+        where.append(f"{DATA_FILE} {'/'.join(keys)}")
+    return edits, where
+
+
+def _mark(value, tag: str):
+    """Every string inside `value` (lists, dicts' values) with `W2_MARK<tag>` appended; keys and numbers left alone."""
+    if isinstance(value, str):
+        return f"{value} {W2_MARK}{tag}"
+    if isinstance(value, list):
+        return [_mark(v, tag) for v in value]
+    if isinstance(value, dict):
+        return {k: _mark(v, tag) for k, v in value.items()}
+    return value
+
+
+def plant_data(d: dict) -> list:
+    """The data file's five content keys marked in place, as `PLANT_LITERALS` marks the literals: a `depends` value
+    only in its note (its relation and root are looked up). Returns the names planted, in `CONTENT_KEYS` order."""
+    done = []
+    for name in CONTENT_KEYS:
+        key = name.lower()
+        if not isinstance(d.get(key), (dict, list)):
+            continue
+        if key == "depends":
+            d[key] = {k: [*v[:-1], _mark(v[-1], name)] if isinstance(v, list) and v else v for k, v in d[key].items()}
+        else:
+            d[key] = _mark(d[key], name)
+        done.append(name)
+    return done
+
+
 def _items_row(text: str, item: str) -> str:
     """`text` (a backlog) with one invented row appended to its Items table, numbered past every row, its other cells
     copied from the table's last row so only the item cell is new."""
@@ -1815,19 +1910,33 @@ def fetch_epic(ctx):
     for item in (W2_ITEM, W2_ITEM + f" ⟦kind: task · epic: {W2_EPIC}⟧"):
         with planted(tree, {BACKLOG: lambda t, item=item: _items_row(t, item)}):
             runs.append(run_child(tree, ["scripts/check-features.py"], timeout=240))
-    return {"control": runs[0], "planted": runs[1], "name": W2_EPIC}
+    return {"control": runs[0], "planted": runs[1], "name": W2_EPIC, "where": [BACKLOG]}
 
 
 W2_ROOT = "w2-stale-root"
 
 
+def g3_sites(tree: Path) -> tuple[dict, list]:
+    """A stale root slug planted as a ROOTS key, in every location the roots live (r1 R1)."""
+    return plant_sites(tree, ("ROOTS",),
+                       _after_line(r"^ROOTS\b.*= \{$", f'    "{W2_ROOT}": dict(label="w2", detail="w2"),', GENERATOR),
+                       lambda d: d["roots"].__setitem__(W2_ROOT, {"label": "w2", "detail": "w2"}))
+
+
+def _planted_run(tree, sites, argv):
+    """(the planted run, where): None for the run when there is nothing to plant into."""
+    edits, where = sites
+    if not where:
+        return None, where
+    with planted(tree, edits):
+        return run_child(tree, argv, timeout=240), where
+
+
 def fetch_g3(ctx):
     tree = here_tree(ctx)
     control = run_child(tree, ["scripts/check-anchors.py"], timeout=240)
-    with planted(tree, {GENERATOR: _after_line(r"^ROOTS\b.*= \{$",
-                                               f'    "{W2_ROOT}": dict(label="w2", detail="w2"),', GENERATOR)}):
-        return {"control": control, "planted": run_child(tree, ["scripts/check-anchors.py"], timeout=240),
-                "name": W2_ROOT}
+    got, where = _planted_run(tree, g3_sites(tree), ["scripts/check-anchors.py"])
+    return {"control": control, "planted": got, "name": W2_ROOT, "where": where}
 
 
 W2_ROW = 987654
@@ -1843,22 +1952,44 @@ def _goals_fragment(tree: Path):
 FULL_CARD = re.compile(r'<article class="goal[^"]*" id="goal-([a-z0-9]+(?:-[a-z0-9]+)*)"')
 
 
+def present_roots(tree: Path) -> set:
+    """Every root slug in every location the roots live: the generator's literal and the data file's `roots`."""
+    gen = tree / GENERATOR
+    roots = set(re.findall(r'^\s{4}"([a-z0-9-]+)":\s*dict\(', gen.read_text(encoding="utf-8"), re.M)) \
+        if gen.is_file() else set()
+    if (tree / DATA_FILE).is_file():
+        roots |= set(_read_data(tree / DATA_FILE).get("roots") or {})
+    return roots
+
+
+def goals_sites(tree: Path, slug: str) -> tuple[dict, list]:
+    """`slug` planted as a root with one DEPENDS row onto it, in every location both live (r1 R1)."""
+    root_line = f'    "{slug}": dict(label="w2", detail="w2"),'
+    dep_line = f'    {W2_ROW}: ("survives", "{slug}", "w2"),'
+
+    def data(d):
+        d["roots"][slug] = {"label": "w2", "detail": "w2"}
+        d["depends"][str(W2_ROW)] = ["survives", slug, "w2"]
+    return plant_sites(tree, ("ROOTS", "DEPENDS"), lambda t: _after_line(r"^DEPENDS\b.*= \{$", dep_line, GENERATOR)(
+        _after_line(r"^ROOTS\b.*= \{$", root_line, GENERATOR)(t)), data)
+
+
 def fetch_goals_reads(ctx):
     """A node that is no root yet and renders a FULL card in the control run (a bare node is one line, with no bands:
     gen-goals-page's `is_bare`), planted as a ROOTS key with one DEPENDS row onto it."""
     tree = here_tree(ctx)
-    gen_text = (tree / GENERATOR).read_text(encoding="utf-8")
-    roots = set(re.findall(r'^\s{4}"([a-z0-9-]+)":\s*dict\(', gen_text, re.M))
+    roots = present_roots(tree)
     control = _goals_fragment(tree)
     slug = next((n for n in FULL_CARD.findall(control[2]) if n not in roots), None)
     if slug is None:
         raise NotRun(f"the goals fragment holds no full card that is not already a root (rc {control[0]})")
-    root_line = f'    "{slug}": dict(label="w2", detail="w2"),'
-    dep_line = f'    {W2_ROW}: ("survives", "{slug}", "w2"),'
-    with planted(tree, {GENERATOR: lambda t: _after_line(r"^DEPENDS\b.*= \{$", dep_line, GENERATOR)(
-            _after_line(r"^ROOTS\b.*= \{$", root_line, GENERATOR)(t))}):
-        got = _goals_fragment(tree)
-    return {"control": control, "planted": got, "chip": f"backlog #{W2_ROW} · survives", "card": f"goal-{slug}"}
+    edits, where = goals_sites(tree, slug)
+    got = None
+    if where:
+        with planted(tree, edits):
+            got = _goals_fragment(tree)
+    return {"control": control, "planted": got, "chip": f"backlog #{W2_ROW} · survives", "card": f"goal-{slug}",
+            "where": where}
 
 
 def _emptied(name: str):
@@ -1871,14 +2002,44 @@ def _emptied(name: str):
     return edit
 
 
+# The data file of `w2-goals-refuses-missing` when none exists: every key but `roots` and `depends` (plan Task 8).
+DATA_WITHOUT_ROOTS = {"version": 1, "summaries": {}, "groups": [], "answers": {}, "notes": {}}
+
+
+def refuses_edits(tree: Path) -> dict:
+    """The spec's input "a data file with no ROOTS/DEPENDS" (r1 R2): `DATA_FILE` without `roots`/`depends`, its other
+    keys kept (written when absent: this is the observation's input, not a plant), and each literal that exists
+    emptied, so a reader of either location sees no roots."""
+    gen = tree / GENERATOR
+    text = gen.read_text(encoding="utf-8") if gen.is_file() else None
+    names = [n for n in ("ROOTS", "DEPENDS") if has_literal(text, n)]
+    edits = {DATA_FILE: lambda t: json.dumps({k: v for k, v in (DATA_WITHOUT_ROOTS if t is None else json.loads(t))
+                                               .items() if k not in ("roots", "depends")}, indent=1) + "\n"}
+    if names:
+        def edit(t):
+            for n in names:
+                t = _emptied(n)(t)
+            return t
+        edits[GENERATOR] = edit
+    return edits
+
+
 def fetch_goals_refuses(ctx):
     tree = here_tree(ctx)
-    with planted(tree, {GENERATOR: lambda t: _emptied("DEPENDS")(_emptied("ROOTS")(t))}):
+    with planted(tree, refuses_edits(tree)):
         rc, out, _frag = _goals_fragment(tree)
     return {"rc": rc, "out": out}
 
 
 W2_GROUP = "W2 planted group"
+
+
+def group_sites(tree: Path, member: int) -> tuple[dict, list]:
+    """A group with one open member planted in every location the groups live (r1 R1)."""
+    code = f'GROUPS.append(({W2_GROUP!r}, "invented framing", "fails if invented", [{member}]))\n'
+    return plant_sites(tree, ("GROUPS",), lambda t: insert_before_main(t, code, GENERATOR),
+                       lambda d: d["groups"].append({"title": W2_GROUP, "framing": "invented framing",
+                                                     "falsifier": "fails if invented", "members": [member]}))
 
 
 def fetch_group_claims(ctx):
@@ -1887,10 +2048,8 @@ def fetch_group_claims(ctx):
     if m is None:
         raise NotRun(f"{BACKLOG} holds no open row to plant a group over")
     control = run_child(tree, ["scripts/check-group-claims.py"], timeout=240)
-    code = f'GROUPS.append(({W2_GROUP!r}, "invented framing", "fails if invented", [{int(m.group(1))}]))\n'
-    with planted(tree, {GENERATOR: lambda t: insert_before_main(t, code, GENERATOR)}):
-        got = run_child(tree, ["scripts/check-group-claims.py"], timeout=240)
-    return {"control": control, "planted": got, "name": f"'{W2_GROUP}': 1 open member(s)"}
+    got, where = _planted_run(tree, group_sites(tree, int(m.group(1))), ["scripts/check-group-claims.py"])
+    return {"control": control, "planted": got, "name": f"'{W2_GROUP}': 1 open member(s)", "where": where}
 
 
 # The "after" side of done item 8 (the plan's second amendment of 2026-12-19): today's generator reads the old backlog
@@ -2214,7 +2373,7 @@ def _wave2_cases(case, met):
     def page(rows, extra=""):
         return "".join(f'<tr id="i{n}"><td>Kestrel item {n}</td></tr>' for n in rows) + extra
     own_a, own_b = {n: f"Kestrel item {n}" for n in (1, 2)}, {n: f"Kestrel item {n}" for n in (3, 4)}
-    good = {"planted": ["SUMMARIES"], "pages": [{"rc": 0, "out": "", "html": page((1, 2)), "own": own_a},
+    good = {"planted": list(CONTENT_KEYS), "pages": [{"rc": 0, "out": "", "html": page((1, 2)), "own": own_a},
                                                 {"rc": 0, "out": "", "html": page((3, 4)), "own": own_b}]}
 
     def varied(i, **kw):
@@ -2272,7 +2431,7 @@ def _wave2_cases(case, met):
          "are not members), and the edge",
          lambda: (base.summaries, base.groups, base.edges),
          ({1: "First summary.", 2: "Second summary.", 3: "Third summary."},
-          {"An invented group": (1, 2), "The rest": (3,)}, frozenset({(1, "invented_root")})))
+          {"An invented group": (1, 2), "The rest": (3,)}, frozenset({(1, "invented_root", "survives it")})))
     swallow = ('<tr><td class="mono"><a href="#i36">#36</a></td><td class="what">A found row.</td><td class="why">w</td>'
                '</tr><tr class="r"><td class="mono"><a href="#i37">#37</a><span class="dot"></span></td><td>Next row.</td>'
                '<td class="gate">g</td></tr>')
@@ -2298,7 +2457,8 @@ def _wave2_cases(case, met):
          lambda: (lambda e: (type(e).__name__, BASE_COMMIT in str(e)))(
              _raised_by(lambda: fetch_home_unchanged(tray_ctx, present=lambda _s: False))), ("NotRun", True))
     refused = planted_refused_rule("x")
-    pr = {"control": (0, "ok"), "planted": (1, f"REFUSED: `{W2_EPIC}` is no node"), "name": W2_EPIC}
+    pr = {"control": (0, "ok"), "planted": (1, f"REFUSED: `{W2_EPIC}` is no node"), "name": W2_EPIC,
+          "where": [BACKLOG]}
     case("the planted-refusal guards (epic, G3, group claims): a clean control and a refusal naming the planted item is "
          "MET; behaviour 5: the planted item removed (rc 0, nothing named), a refusal of something else, and a red "
          "control are each NOT MET",
@@ -2307,7 +2467,8 @@ def _wave2_cases(case, met):
          (True, [False] * 3))
     chip, card = f"backlog #{W2_ROW} · survives", "goal-a-node"
     frag = lambda c: f'<article id="{card}">{c}</article><article id="goal-b">{chip}</article>'  # noqa: E731
-    gr = {"control": (0, "", frag("")), "planted": (0, "", frag(chip)), "chip": chip, "card": card}
+    gr = {"control": (0, "", frag("")), "planted": (0, "", frag(chip)), "chip": chip, "card": card,
+          "where": [GENERATOR]}
     case("w2-goals-still-reads: the planted root's chip in its own card, absent from the control, is MET; behaviour 5: "
          "the plant removed (parse_roots reading the old location), the chip already in the control, and no card are "
          "each NOT MET",
@@ -2318,7 +2479,8 @@ def _wave2_cases(case, met):
          "naming neither literal, are NOT MET",
          lambda: (goals_refuses_rule({"rc": 1, "out": "REFUSED: no ROOTS in the data"})[0],
                   goals_refuses_rule({"rc": 0, "out": "wrote fragment f.html"})[0],
-                  goals_refuses_rule({"rc": 1, "out": "Traceback"})[0]), (True, False, False))
+                  goals_refuses_rule({"rc": 1, "out": "REFUSED: an invented reason"})[0],
+                  goals_refuses_rule({"rc": 1, "out": "Traceback"})[0]), (True, False, False, False))
     backlog = ("## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
                "| 7 | **a** | t.ts | S | (x) | open |\n\n## Found during testing\n\n| # | Item | Status |\n"
                "|---|---|---|\n| 9 | **b** | done |\n")
@@ -2353,6 +2515,45 @@ def _wave2_cases(case, met):
          (["SUMMARIES", "GROUPS", "ANSWERS", "ROOTS", "DEPENDS"], f"s {W2_MARK}SUMMARIES",
           (f"t {W2_MARK}GROUPS", f"f {W2_MARK}GROUPS"), [1], f"a {W2_MARK}ANSWERS", f"l {W2_MARK}ROOTS",
           ("survives", "r", f"n {W2_MARK}DEPENDS")))
+    _plant_location_cases(case)
+    case("plant_data marks the data file's five keys as PLANT_LITERALS marks the literals: every value's text, a "
+         "depends value only in its note; keys, members, relations and roots left alone",
+         lambda: (lambda d: (plant_data(d), d["summaries"]["1"], d["groups"][0]["title"], d["groups"][0]["members"],
+                             d["answers"]["0"][0], d["roots"]["r"]["label"], d["depends"]["1"]))(
+             {"version": 1, "summaries": {"1": "s"}, "groups": [{"title": "t", "framing": "f", "falsifier": "x",
+                                                                 "members": [1]}],
+              "answers": {"0": [["q", "a"]]}, "roots": {"r": {"label": "l", "detail": "d"}},
+              "depends": {"1": ["survives", "r", "n"]}, "notes": {}}),
+         (list(CONTENT_KEYS), f"s {W2_MARK}SUMMARIES", f"t {W2_MARK}GROUPS", [1],
+          [f"q {W2_MARK}ANSWERS", f"a {W2_MARK}ANSWERS"], f"l {W2_MARK}ROOTS", ["survives", "r", f"n {W2_MARK}DEPENDS"]))
+    case("r1 R3: w2-no-foreign-content with fewer than five keys planted is NOT MET naming the unplanted ones — an "
+         "empty planted list (the literals gone, no data file) is NOT MET, never the vacuous pass",
+         lambda: (foreign_rule({**good, "planted": []}),
+                  foreign_rule({**good, "planted": [k for k in CONTENT_KEYS if k != "ANSWERS"]})),
+         ((False, "nothing planted into SUMMARIES, GROUPS, ANSWERS, ROOTS, DEPENDS: no marker could show that content "
+                  "leaking"),
+          (False, "nothing planted into ANSWERS: no marker could show that content leaking")))
+    case("r1 R4: a generator run that SUCCEEDED but breaks the target's own condition is NOT MET naming that "
+         "condition, not cut E (page root, foreign content, first-page tray)",
+         lambda: [(ok, CUT_E in why, why) for ok, why in (
+             under_root_rule({"rc": 0, "out": "wrote /w/h/explainers/backlog-table.html", "root": "/w/t/docs/explainers",
+                              "page": "/w/h/explainers/backlog-table.html", "home_page": True}),
+             foreign_rule(varied(0, html=page((1, 2), f"<p>x {W2_MARK}SUMMARIES</p>"))),
+             tray_rule({"gen": (0, "wrote x"), "qbox": False}))],
+         [(False, False, "rc 0, page /w/h/explainers/backlog-table.html NOT inside the page root, "
+                         "<HOME>/explainers/backlog-table.html EXISTS"),
+          (False, False, f"a page holds {W2_MARK}SUMMARIES"), (False, False, 'no id="qbox"')])
+    case("r1 R5: w2-goals-refuses-missing — a crash naming ROOTS (a KeyError traceback whose source line names roots, "
+         "or the exception line alone) is NOT MET; a refusal line naming roots under rc 2 is MET",
+         lambda: (goals_refuses_rule({"rc": 1, "out": "Traceback (most recent call last):\n  File \"g.py\", line 3\n"
+                                                      "    roots = data[\"roots\"]\nKeyError: 'ROOTS'"}),
+                  goals_refuses_rule({"rc": 1, "out": "AttributeError: module has no attribute 'ROOTS'"})[0],
+                  goals_refuses_rule({"rc": 2, "out": f"REFUSED: {DATA_FILE} has no key roots"})[0]),
+         ((False, "rc 1, a traceback, not a refusal — KeyError: 'ROOTS'"), False, True))
+    relabelled = _stand_page().replace("--&gt;|survives it|", "--&gt;|deleted by|")
+    case("r1 R6: page_facts' edges carry the relation label — one edge relabelled makes w2-home-page-unchanged differ",
+         lambda: (facts_diff(base, page_facts(relabelled)), home_unchanged_rule({**home, "after": page_facts(relabelled)})[0]),
+         (["2 edges differ"], False))
     case("behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its "
          "two amendments, and W-5 requires the five regression guards only",
          lambda: (WAVES[2].subset, [t.id for t in WAVES[2].targets], W5.split("--require ")[1].split(",")),
@@ -2376,6 +2577,96 @@ def _raised_by(fn):
     except Exception as e:
         return e
     return None
+
+
+STAND_GEN_LITERALS = ('ROOTS: dict[str, dict[str, str]] = {\n    "r": dict(label="l", detail="d"),\n}\n'
+                      'DEPENDS: dict[int, tuple[str, str, str]] = {\n    1: ("survives", "r", "n"),\n}\n'
+                      'GROUPS: list = [\n    ("t", "f", "x", [1]),\n]\n')
+STAND_GEN_MAIN = '\ndef main():\n    return 0\n\nif __name__ == "__main__":\n    main()\n'
+STAND_DATA = {"version": 1, "summaries": {}, "groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [1]}],
+              "answers": {}, "roots": {"r": {"label": "l", "detail": "d"}}, "depends": {"1": ["survives", "r", "n"]},
+              "notes": {}}
+PLANT_STATES = ("literals only", "file only", "both")
+
+
+def _stand_tree(state: str) -> Path:
+    """A temp tree in one of Task 8-10's states: the generator with its literals (Tasks 6-9), the data file (Task 8 on),
+    or neither literal nor file (`"neither"`)."""
+    d = Path(tempfile.mkdtemp())
+    (d / GENERATOR).parent.mkdir(parents=True)
+    lit = state in ("literals only", "both")
+    (d / GENERATOR).write_text((STAND_GEN_LITERALS if lit else "") + STAND_GEN_MAIN)
+    if state in ("file only", "both"):
+        (d / DATA_FILE).parent.mkdir(parents=True)
+        (d / DATA_FILE).write_text(json.dumps(STAND_DATA))
+    return d
+
+
+def _readers(tree: Path) -> tuple:
+    """(what a literal reader reads, what a data-file reader reads): the generator's namespace, or None with no
+    literal; the file's object, or None with no file."""
+    text = (tree / GENERATOR).read_text()
+    ns: dict = {"__name__": "w2_stand"}
+    exec(text, ns)
+    lit = ns if "ROOTS" in ns else None
+    return lit, (json.loads((tree / DATA_FILE).read_text()) if (tree / DATA_FILE).is_file() else None)
+
+
+def _plant_location_cases(case):
+    """r1 R1: each data guard's plant, in each state of the data's move, lands where a reader of that state reads, and
+    creates no location; with no location at all its rule is NOT MET (`NOTHING_TO_PLANT`)."""
+    guards = (
+        ("w2-g3-still-reads", g3_sites,
+         lambda ns: W2_ROOT in ns["ROOTS"], lambda d: W2_ROOT in d["roots"]),
+        ("w2-goals-still-reads", lambda t: goals_sites(t, "a-node"),
+         lambda ns: "a-node" in ns["ROOTS"] and ns["DEPENDS"].get(W2_ROW) == ("survives", "a-node", "w2"),
+         lambda d: "a-node" in d["roots"] and d["depends"].get(str(W2_ROW)) == ["survives", "a-node", "w2"]),
+        ("w2-group-claims-still-reads", lambda t: group_sites(t, 1),
+         lambda ns: any(g[0] == W2_GROUP for g in ns["GROUPS"]), lambda d: any(g["title"] == W2_GROUP for g in d["groups"])))
+
+    def landed(sites, in_lit, in_file, state):
+        tree = _stand_tree(state)
+        try:
+            edits, where = sites(tree)
+            with planted(tree, edits):
+                lit, data = _readers(tree)
+                seen = (None if lit is None else in_lit(lit), None if data is None else in_file(data))
+            return len(where), seen, _readers(tree)[1] == (None if state == "literals only" else STAND_DATA)
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+    want = {"literals only": (1, (True, None), True), "file only": (1, (None, True), True), "both": (2, (True, True), True)}
+    for name, sites, in_lit, in_file in guards:
+        for state in PLANT_STATES:
+            case(f"r1 R1: {name}'s plant, {state}: it lands in every location a reader reads, creates none, and the "
+                 f"tree is restored",
+                 functools.partial(landed, sites, in_lit, in_file, state), want[state])
+
+    def zero():
+        tree = _stand_tree("neither")
+        try:
+            wheres = [sites(tree)[1] for _n, sites, _l, _f in guards]
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+        obs = {"control": (0, ""), "planted": None, "name": "x", "chip": "c", "card": "k", "where": []}
+        return wheres, planted_refused_rule("x")(obs), goals_reads_rule(obs)
+    case("r1 R1: with neither the literal nor the data file there is nothing to plant into: each guard's plant names no "
+         "location, and its rule is NOT MET saying so",
+         zero, ([[], [], []], (False, NOTHING_TO_PLANT), (False, NOTHING_TO_PLANT)))
+
+    def refuses(state):
+        tree = _stand_tree(state)
+        try:
+            with planted(tree, refuses_edits(tree)):
+                lit, data = _readers(tree)
+                inside = (None if lit is None else (lit["ROOTS"], lit["DEPENDS"]), sorted(data))
+            return inside, (tree / DATA_FILE).is_file()
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+    others = sorted(k for k in STAND_DATA if k not in ("roots", "depends"))
+    case("r1 R2: w2-goals-refuses-missing's input is a data file with no roots/depends (its other keys kept; written when "
+         "absent, removed after) and each literal that exists emptied — in every state of the move",
+         lambda: [refuses(st) for st in PLANT_STATES + ("neither",)],
+         [((({}, {}), others), False), ((None, others), True), ((({}, {}), others), True), ((None, others), False)])
 
 
 def _self_test_body() -> int:

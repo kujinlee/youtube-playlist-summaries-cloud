@@ -1586,8 +1586,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "return rc != 0 and named, f",
-        "return rc != 0, f"
+        "    named = any(NAMES_ROOTS.search(ln) and not CRASH_LINE.match(ln) for ln in out.splitlines())",
+        "    named = True"
       ]
     ],
     "expect": "w2-goals-refuses-missing: a refusal naming ROOTS is MET; today's silent `wrote fragment` rc 0, and an rc 1 naming neither literal, are NOT MET"
@@ -1602,5 +1602,93 @@
       ]
     ],
     "expect": "page_facts reads a found-during-testing row (a `what` cell) and the row after it: one row's match never runs into the next and swallows it"
+  },
+  {
+    "name": "explain-w2-t6 r1 R1: a plant skips the data file, so a reader moved to docs/backlog-page.json (Task 9) never sees it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if (tree / DATA_FILE).is_file() and all(k in _read_data(tree / DATA_FILE) for k in keys):",
+        "    if False and all(k in _read_data(tree / DATA_FILE) for k in keys):"
+      ]
+    ],
+    "expect": "r1 R1: w2-g3-still-reads's plant, file only: it lands in every location a reader reads, creates none, and the tree is restored"
+  },
+  {
+    "name": "explain-w2-t6 r1 R1: a plant writes the generator's literal even when the literal is gone (Task 10)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if all(has_literal(text, n) for n in names):\n        edits[GENERATOR]",
+        "    if text is not None:\n        edits[GENERATOR]"
+      ]
+    ],
+    "expect": "r1 R1: w2-group-claims-still-reads's plant, file only: it lands in every location a reader reads, creates none, and the tree is restored"
+  },
+  {
+    "name": "explain-w2-t6 r1 R1: a planted-refusal guard with nothing to plant into is judged on its runs",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if not obs[\"where\"]:\n            return False, NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)",
+        "        if False:\n            return False, NOTHING_TO_PLANT\n        (crc, cout), (prc, pout)"
+      ]
+    ],
+    "expect": "r1 R1: with neither the literal nor the data file there is nothing to plant into: each guard's plant names no location, and its rule is NOT MET saying so"
+  },
+  {
+    "name": "explain-w2-t6 r1 R2: the refusal input keeps roots/depends in the data file",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        ".items() if k not in (\"roots\", \"depends\")}",
+        ".items() if k not in ()}"
+      ]
+    ],
+    "expect": "r1 R2: w2-goals-refuses-missing's input is a data file with no roots/depends (its other keys kept; written when absent, removed after) and each literal that exists emptied — in every state of the move"
+  },
+  {
+    "name": "explain-w2-t6 r1 R3: w2-no-foreign-content passes with keys unplanted (the vacuous pass)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if unplanted:\n        return False, f\"nothing planted into",
+        "    if False:\n        return False, f\"nothing planted into"
+      ]
+    ],
+    "expect": "r1 R3: w2-no-foreign-content with fewer than five keys planted is NOT MET naming the unplanted ones — an empty planted list (the literals gone, no data file) is NOT MET, never the vacuous pass"
+  },
+  {
+    "name": "explain-w2-t6 r1 R3: plant_data marks a depends value's relation and root too, breaking its lookup",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "[*v[:-1], _mark(v[-1], name)] if isinstance(v, list) and v else v",
+        "_mark(v, name)"
+      ]
+    ],
+    "expect": "plant_data marks the data file's five keys as PLANT_LITERALS marks the literals: every value's text, a depends value only in its note; keys, members, relations and roots left alone"
+  },
+  {
+    "name": "explain-w2-t6 r1 R5: w2-goals-refuses-missing reads a crash naming ROOTS as a refusal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return rc != 0 and named and not crash, (",
+        "    return rc != 0 and named, ("
+      ]
+    ],
+    "expect": "r1 R5: w2-goals-refuses-missing — a crash naming ROOTS (a KeyError traceback whose source line names roots, or the exception line alone) is NOT MET; a refusal line naming roots under rc 2 is MET"
+  },
+  {
+    "name": "explain-w2-t6 r1 R6: page_facts' edges drop the relation label",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "frozenset((int(n), root, rel) for root, rel, n in",
+        "frozenset((int(n), root, \"\") for root, rel, n in"
+      ]
+    ],
+    "expect": "r1 R6: page_facts' edges carry the relation label — one edge relabelled makes w2-home-page-unchanged differ"
   }
 ]
