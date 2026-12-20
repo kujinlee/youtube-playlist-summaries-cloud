@@ -16,7 +16,7 @@ halves:
   claude: ran
 findings:
   - {id: CL-L1, severity: Low, aim: instrument, fix_induced: false, component: link-checker-case, disposition: fixed}
-  - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: shipping-set, disposition: filed}
+  - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: shipping-set, disposition: declined}
   - {id: CL-L3, severity: Low, aim: instrument, fix_induced: false, component: generator-case-3.7, disposition: filed}
 ```
 
@@ -39,3 +39,11 @@ Self-test counts unchanged: `check-page-links.py` 109, `gen-backlog-page.py` 286
 **ACCRETE.** One case strengthened with its mutation, two rows filed. No finding came from an earlier fold. This
 subject's decision-log row, with the bet for round 2, was appended to
 `docs/reviews/decision-scheme/decision-log.jsonl` before round 2.
+
+## ⟳ 2026-12-19 19:10 — CL-L2 DECLINED (decided: keep), not filed
+
+The finding asked a keep-or-drop question. The coordinator decided it: **keep**. `check-page-links` is its own
+declared component of `comprehensibility`, and the same package ships `scripts/page_markup.py`, whose docstring names
+`check-page-links.py` as the guard of its link contract. Backlog #1008 is closed as done with that decision, and the
+comment in `scripts/check-shipping-sets.py` now gives this reason instead of the removed edge. Nothing in the
+deliverable changes.

@@ -3612,6 +3612,8 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-12 backlog #475 S2 Task 3 (subject-s2-backlinks): 422 + 1 = 423. Gained: `gen-backlog-page.py` ->
         # `check-page-links.py` (case 3.7 loads it by `importlib` to run its page rules over the linked fragment).
         # check-page-links therefore now ships in comprehensibility (its own component). Lost: 0.
+        #   ⟳ 2026-12-19 explain wave 2 Task 5c removed that edge; check-page-links STAYS in comprehensibility as a
+        #   standalone component, the guard `page_markup.py` names for its link contract (backlog #1008, decided KEEP).
         # ⟳ 2026-12-13 backlog #475 S3 Task 5 (subject-s3-gate): 423 + 2 = 425. Gained: `check-page-types.py` ->
         # `gen-backlog-page.py` (the row numbers a `backlog #N` subject must name) and -> `gen-goals-page.py` (the node
         # slugs a `node:` subject must name), each asked of its owner through `_sibling`. Lost: 0.
