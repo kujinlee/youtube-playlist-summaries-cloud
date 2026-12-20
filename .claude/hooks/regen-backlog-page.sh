@@ -17,7 +17,7 @@
 # work. What must not happen is the edit landing and the view silently keeping the old numbers.
 #
 # NEVER BLOCKS, NEVER FAILS THE TURN (a PostToolUse hook cannot: the edit already landed). A missing
-# ~/explainers, a python that is not there, a generator that refuses because the groups in
+# page root, a python that is not there, a generator that refuses because the groups in
 # docs/backlog-page.json are out of date (until explain wave 2 plan Task 10, the GROUPS literal in the script) —
 # none of those stops someone editing a markdown file. The refusal case in particular is EXPECTED:
 # filing a new item makes the generator exit nonzero until the item is grouped, and the message below
@@ -53,14 +53,22 @@ print(d.get('tool_input', {}).get('file_path', '') or '')
 # Now: regenerate if the named file IS the backlog, OR if the page is simply older than the backlog.
 # The second arm costs one `stat` and makes the hook self-healing — whatever wrote the file, the next
 # Edit/Write anywhere in the repo notices and catches up.
-# ⚠ `${HOME:-}`, NOT `$HOME` (post-merge finding PM-2). `set -u` is on, so a bare `$HOME` with the
-# variable unset ABORTS the hook with rc=1 — contradicting the "NEVER BLOCKS, NEVER FAILS" contract
-# eleven lines above, in a file that had just been changed to reference `$HOME` for the first time.
-if [ -z "${HOME:-}" ]; then
-  echo "⚠  regen-backlog-page: \$HOME is unset, so the page location is unknown. Not regenerated."
-  exit 0
+# ⛔ explain wave 2 Task 11: THE PAGE'S PATH IS ASKED OF THE GENERATOR, never held here. This line used to be
+# `PAGE="$HOME/explainers/backlog-table.html"` — a second copy of the page-root rule, which ignored
+# EXPLAINER_SERVE_ROOT while brief-compose.py's `served_root` honoured it. `--print-out` prints the path a run with no
+# `--out` writes (EXPLAINER_SERVE_ROOT when set, else ~/explainers) and builds nothing; MEASURED 0.19-0.20 s a call on
+# 2026-12-20, paid on every tool call this hook sees. A root `served_root` refuses (the variable names a file, or a
+# missing directory) is that refusal, on stderr, exit 2 — the same channel as every failure below (backlog #493).
+# The old `${HOME:-}` guard (PM-2) went with the line: nothing here reads $HOME any more.
+PAGE=$(python3 "$REPO/scripts/gen-backlog-page.py" --print-out 2>&1)
+PORC=$?
+if [ "$PORC" -ne 0 ] || [ -z "$PAGE" ]; then
+  {
+    echo "⚠  regen-backlog-page: the generator could not say where the backlog page goes, so it was NOT regenerated:"
+    echo "$PAGE" | tail -4
+  } >&2
+  exit 2
 fi
-PAGE="$HOME/explainers/backlog-table.html"
 SRC="$REPO/docs/backlog.md"
 # ⚠ THE GENERATOR IS A SOURCE OF THE PAGE TOO (PM-3). The group titles, their descriptions, the
 # framing prose, the dependency map, the CSS and the layout all live in the script — so an edit

@@ -1609,5 +1609,44 @@
     "expect": [
       "explain wave 2 Task 10 r1 CL-M2: a dangling symlink at the data file's path is refused as a directory is — ONE refusal line naming the file, rc 2, and no page written; it is not an absent file"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 11: DEFAULT_OUT restored — main writes to <HOME>/explainers whatever EXPLAINER_SERVE_ROOT names",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        out = args.out if args.out is not None else default_out()\n",
+        "        out = args.out if args.out is not None else pathlib.Path.home() / \"explainers\" / PAGE_NAME\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 11 behaviour 1: EXPLAINER_SERVE_ROOT set — the page is written under it and nothing under <HOME>/explainers"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 11: main drops its mkdir, so the one root served_root returns missing is never made",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    out.parent.mkdir(parents=True, exist_ok=True)\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 11 behaviour 4b: EXPLAINER_SERVE_ROOT names the project's own docs/explainers, not yet made — served_root's exception; the generator makes it after the page has built and writes there, rc 0; a build the generator refuses makes nothing"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 11: --print-out prints <HOME>/explainers, not the path a run with no --out writes",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        print(out)\n        return 0\n",
+        "        print(pathlib.Path.home() / \"explainers\" / PAGE_NAME)\n        return 0\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 11 behaviour 6, the generator's half: --print-out prints the path a run with no --out writes — under EXPLAINER_SERVE_ROOT when set, under <HOME>/explainers when not — and writes nothing"
+    ]
   }
 ]

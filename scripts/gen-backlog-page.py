@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
-    python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 315 cases
+    python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
+    python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
+    python3 scripts/gen-backlog-page.py --self-test  # 325 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -19,7 +20,8 @@ brief is written. Hence a separate page at a fixed address that a bookmark can h
 
 THE FILENAME IS THE URL CONTRACT
 --------------------------------
-Written to `~/explainers/backlog-table.html` — no date prefix, deliberately. `explainer-serve.py`
+Written to `backlog-table.html` in the page root — `EXPLAINER_SERVE_ROOT` when set, else `~/explainers`, the ONE rule
+`brief-compose.py` → `served_root` holds (explain wave 2 Task 11) — no date prefix, deliberately. `explainer-serve.py`
 serves `/backlog-table` from it and, because the name is undated, EXCLUDES it from `/latest`, so
 regenerating this page never steals the bookmark that points at the newest brief. Regeneration also
 lands in place, which means the server's live-reload poller refreshes any open tab by itself.
@@ -91,10 +93,36 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 BACKLOG = REPO / "docs/backlog.md"
-DEFAULT_OUT = pathlib.Path.home() / "explainers" / "backlog-table.html"
+PAGE_NAME = "backlog-table.html"
 # backlog #475: the explain pages a row links back to. The directory of the tree this script RUNS in (on the normal
 # path a fresh clone of origin/master, `regen-pages.py`), never the directory `--out` writes into.
 EXPLAINERS = REPO / "docs/explainers"
+
+
+@functools.cache
+def _brief_compose():
+    """`brief-compose.py`, loaded by path (its name has a hyphen) the first time the page root is asked for — never at
+    import, so importing this module reads no environment and loads no composer."""
+    spec = importlib.util.spec_from_file_location("brief_compose", REPO / "scripts/brief-compose.py")
+    if spec is None or spec.loader is None:                       # pragma: no cover - unreachable
+        raise RuntimeError("cannot load scripts/brief-compose.py — refusing to guess the page root")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def default_out(env=os.environ) -> pathlib.Path:
+    """Where a run with no `--out` writes: `served_root(env) / "backlog-table.html"` (explain wave 2 Task 11, cut G).
+
+    The page root is `brief-compose.py` → `served_root`'s, the ONE rule, read when `main` runs: `EXPLAINER_SERVE_ROOT`
+    when set, else `~/explainers`. This adds NO second rule: a variable naming a file or a missing directory is
+    refused by `served_root` (it raises `SystemExit` with its message, which `main` prints as rc 2), and its one
+    exception — the variable naming this project's own `docs/explainers`, not yet made — is returned missing, and
+    `main` makes it only after the page has built. Until Task 11 the path was `DEFAULT_OUT`, `Path.home()` resolved at
+    import, so a set variable was ignored and the page went to `$HOME/explainers` (spec §4 finding 4)."""
+    return _brief_compose().served_root(env) / PAGE_NAME
+
+
 # explain wave 2, cut E: a card draws a row's `epic:` as plain marked text with this title, never as a link — the page
 # does not read the node tree, so the name is shown as written and judged by the side that owns the node names.
 EPIC_TITLE = "an epic, as written: this page does not check that it names a node of the features tree"
@@ -3339,9 +3367,10 @@ def _self_test_body() -> int:
                 # `write_text` on another, and its name said neither. Redirected, it is always the
                 # no-Ask-tray arm; the tray arm is covered by the source-shape proxy below, which
                 # is now a statement about a KNOWN gap rather than an unknown one. It is also the
-                # insurance this project has already paid for once: `DEFAULT_OUT` resolves
-                # `Path.home()` at import, so only the explicit `--out` keeps the reader's live
-                # page out of this.
+                # insurance this project has already paid for once: until explain wave 2 Task 11 the
+                # default destination resolved `Path.home()` at import, so only the explicit `--out`
+                # kept the reader's live page out of this. `default_out` now reads the root when
+                # `main` runs, and the explicit `--out` still wins over it.
                 os.environ["HOME"] = tmp
                 with contextlib.redirect_stdout(buf):
                     main()
@@ -5030,6 +5059,126 @@ def _self_test_body() -> int:
          "is made or printed; with this repository's data each is there",
          lambda: (_handed(_real), _handed(PageData())) == ((True,) * 6, (False,) * 6))
 
+    # ─── explain wave 2 Task 11 (cut G): the page goes under the ONE page root, `brief-compose.py` → `served_root` ────
+    # Each run is the generator as a CHILD in a fresh world (Task 7's files plus `brief-compose.py`, whose `served_root`
+    # is the rule), cwd the world, HOME `<world>/home`, and `EXPLAINER_SERVE_ROOT` set to `<world>/<serve>` — or unset
+    # when `serve` is None. `prep` lays out what the trigger needs. `made` lists every path the run left that was not
+    # there before it (`__pycache__` aside), relative to the world — so "nothing written" and "nothing created" are
+    # read off the disk, never off the child's word. Every path the child prints is rewritten `<w>/…`.
+    def _root_run(serve: str | None, argv: tuple = (), prep=None, backlog: str | None = None) -> dict:
+        import shutil as _sh
+        here = pathlib.Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as _td:
+            root = pathlib.Path(os.path.realpath(_td))
+            (root / "scripts").mkdir()
+            (root / "docs").mkdir()
+            (root / "home").mkdir()
+            for name in (pathlib.Path(__file__).name, "page_chrome.py", "page_markup.py", "ask_answerer.py",
+                         "backlog_vocab.py", "check-docs.py", "brief-compose.py"):
+                _sh.copy2(here / name, root / "scripts" / name)
+            (root / "docs" / "backlog.md").write_text(
+                backlog if backlog is not None
+                else _wh + "| 3 | **Lantern** fit a wick ⟦kind: task⟧ | wick | S | (garden) | open |\n",
+                encoding="utf-8")
+            if prep is not None:
+                prep(root)
+            before = set(root.rglob("*"))
+            env = {k: v for k, v in os.environ.items() if k != "EXPLAINER_SERVE_ROOT"}
+            env["HOME"] = str(root / "home")
+            if serve is not None:
+                env["EXPLAINER_SERVE_ROOT"] = str(root / serve)
+            r = subprocess.run([sys.executable, str(root / "scripts" / pathlib.Path(__file__).name),
+                                *[a.replace("<w>", str(root)) for a in argv]],
+                               capture_output=True, text=True, cwd=root, env=env, timeout=120)
+            made = sorted(str(q.relative_to(root)) for q in set(root.rglob("*")) - before
+                          if "__pycache__" not in q.parts)
+            wrote = re.search(r"^wrote (\S+)", r.stdout, re.M)
+            return {"rc": r.returncode, "out": r.stdout.replace(str(root), "<w>"),
+                    "err": r.stderr.replace(str(root), "<w>"), "made": made,
+                    "wrote": None if wrote is None else wrote.group(1).replace(str(root), "<w>")}
+
+    def _compose_refusal(serve: str) -> str:
+        """What `brief-compose.py` itself prints for EXPLAINER_SERVE_ROOT=`<w>/<serve>` (missing) in an empty world:
+        the refusal the generator must give unchanged (behaviour 4 — one rule, so one message)."""
+        with tempfile.TemporaryDirectory() as _td:
+            root = pathlib.Path(os.path.realpath(_td))
+            r = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve().with_name("brief-compose.py")),
+                                "--content", str(root / "x.html"), "--slug", "x"], capture_output=True, text=True,
+                               cwd=root, env={**os.environ, "HOME": str(root), "EXPLAINER_SERVE_ROOT": str(root / serve)},
+                               timeout=120)
+            return r.stderr.replace(str(root), "<w>").strip()
+
+    def _file_at(rel: str):
+        return lambda root: (root / rel).write_text("not a directory\n")
+
+    def _dir_at(rel: str):
+        return lambda root: (root / rel).mkdir(parents=True)
+
+    _HOME_PAGE = "home/explainers/backlog-table.html"
+    case("explain wave 2 Task 11 behaviour 1: EXPLAINER_SERVE_ROOT set — the page is written under it and nothing "
+         "under <HOME>/explainers",
+         lambda: (lambda w: (w["rc"], w["wrote"], w["made"]))(_root_run("pages", prep=_dir_at("pages")))
+         == (0, "<w>/pages/backlog-table.html", ["pages/backlog-table.html"]))
+    case("explain wave 2 Task 11 behaviour 2: EXPLAINER_SERVE_ROOT unset — the page goes where it always did, "
+         "<HOME>/explainers/backlog-table.html, in a staged HOME; default_out says the same in-process",
+         lambda: ((lambda w: (w["rc"], w["wrote"], w["made"]))(_root_run(None)),
+                  default_out({}) == pathlib.Path.home() / "explainers" / "backlog-table.html")
+         == ((0, "<w>/" + _HOME_PAGE, ["home/explainers", _HOME_PAGE]), True))
+    case("explain wave 2 Task 11: default_out reads the variable it is HANDED — a set EXPLAINER_SERVE_ROOT naming a "
+         "directory is the page's directory",
+         lambda: (lambda d: default_out({"EXPLAINER_SERVE_ROOT": d}) == pathlib.Path(d) / "backlog-table.html")(
+             tempfile.mkdtemp(prefix="w2-t11-root-")))
+    case("explain wave 2 Task 11 behaviour 3: EXPLAINER_SERVE_ROOT names a FILE — served_root's refusal is the one "
+         "stderr line, rc 2, nothing written anywhere",
+         lambda: (lambda w: (w["rc"], len(w["err"].strip().splitlines()),
+                             "EXPLAINER_SERVE_ROOT names a file, not a directory: <w>/afile" in w["err"], w["made"]))(
+             _root_run("afile", prep=_file_at("afile")))
+         == (2, 1, True, []))
+    case("explain wave 2 Task 11 behaviour 4: EXPLAINER_SERVE_ROOT names a missing directory that is not the "
+         "project's own — the very refusal brief-compose.py gives, rc 2, nothing created",
+         lambda: (lambda w, said: (w["rc"], w["err"].strip() == said, "names no directory" in said, w["made"]))(
+             _root_run("other-pages"), _compose_refusal("other-pages"))
+         == (2, True, True, []))
+    case("explain wave 2 Task 11 behaviour 4b: EXPLAINER_SERVE_ROOT names the project's own docs/explainers, not yet "
+         "made — served_root's exception; the generator makes it after the page has built and writes there, rc 0; a "
+         "build the generator refuses makes nothing",
+         lambda: ((lambda w: (w["rc"], w["wrote"], w["made"]))(_root_run("docs/explainers")),
+                  (lambda w: (w["rc"], w["made"]))(_root_run(
+                      "docs/explainers", backlog=_wh + "| 5 | **Kettle** boil it ⟦kind: task · part of: backlog #5⟧ "
+                                                       "| pot | S | (garden) | open |\n")))
+         == ((0, "<w>/docs/explainers/backlog-table.html",
+              ["docs/explainers", "docs/explainers/backlog-table.html"]), (1, [])))
+    case("explain wave 2 Task 11 behaviour 5: an explicit --out wins over EXPLAINER_SERVE_ROOT and over HOME",
+         lambda: (lambda w: (w["rc"], w["made"]))(_root_run("pages", ("--out", "<w>/elsewhere/p.html"),
+                                                           prep=_dir_at("pages")))
+         == (0, ["elsewhere", "elsewhere/p.html"]))
+    case("explain wave 2 Task 11 behaviour 6, the generator's half: --print-out prints the path a run with no --out "
+         "writes — under EXPLAINER_SERVE_ROOT when set, under <HOME>/explainers when not — and writes nothing",
+         lambda: [(lambda p: (p["rc"], p["out"].strip(), p["made"]))(_root_run(s, ("--print-out",), prep=m))
+                  for s, m in (("pages", _dir_at("pages")), (None, None))]
+         == [(0, _root_run("pages", prep=_dir_at("pages"))["wrote"], []), (0, "<w>/" + _HOME_PAGE, [])])
+    case("explain wave 2 Task 11 behaviour 6: --print-out over a refused root is the refusal and rc 2 — the hook that "
+         "asks is told, never handed a path",
+         lambda: (lambda w: (w["rc"], w["out"], "names a file, not a directory" in w["err"], w["made"]))(
+             _root_run("afile", ("--print-out",), prep=_file_at("afile")))
+         == (2, "", True, []))
+
+    def _import_with(serve_rel: str) -> tuple[int, str]:
+        """Import the module (no `main`) with EXPLAINER_SERVE_ROOT naming `<tmp>/<serve_rel>`, a FILE."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / serve_rel).write_text("x")
+            probe = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('g', sys.argv[1]); "
+                     "m = importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                     "print(hasattr(m, 'DEFAULT_OUT'), callable(getattr(m, 'default_out', None)))")
+            p = subprocess.run([sys.executable, "-c", probe, str(pathlib.Path(__file__).resolve())],
+                               capture_output=True, text=True, cwd=tmp,
+                               env={**os.environ, "EXPLAINER_SERVE_ROOT": str(pathlib.Path(tmp) / serve_rel)})
+            return p.returncode, (p.stdout.strip() or p.stderr.strip()[-300:])
+
+    case("explain wave 2 Task 11 behaviour 7: importing the module with EXPLAINER_SERVE_ROOT naming a file raises "
+         "nothing — the root is read when main runs; DEFAULT_OUT is gone, default_out is there",
+         lambda: _import_with("a-file") == (0, "False True"))
+
     for name, fn in cases:
         why = ""
         try:
@@ -5099,13 +5248,27 @@ def publish_rows(root: pathlib.Path = REPO) -> str | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT,
-                    help=f"where to write (default: {DEFAULT_OUT})")
+    ap.add_argument("--out", type=pathlib.Path, default=None,
+                    help=f"where to write (default: <EXPLAINER_SERVE_ROOT, else ~/explainers>/{PAGE_NAME} — "
+                         "brief-compose.py's served_root, read when this runs)")
+    ap.add_argument("--print-out", action="store_true",
+                    help="print the path this run would write to and exit, writing nothing (the regen hook asks "
+                         "this instead of holding a copy of the rule)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
+    # explain wave 2 Task 11 (cut G): the page root is resolved HERE, before anything is built, so a root
+    # `served_root` refuses writes nothing — its message, rc 2. `--out` wins and never asks for the root.
+    try:
+        out = args.out if args.out is not None else default_out()
+    except SystemExit as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if args.print_out:
+        print(out)
+        return 0
     # Every `PR #N` this page renders links to GitHub (backlog #470); no GitHub remote -> plain text.
     page_markup.use_repo(page_markup.origin_repo(REPO))
 
@@ -5165,7 +5328,9 @@ def main() -> int:
         print("Nothing was written; the existing page is left as it was.", file=sys.stderr)
         return 1
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
+    # explain wave 2 Task 11: the root is made only HERE, after the page has built — so a refused build makes nothing,
+    # and the one root `served_root` returns missing (this project's own docs/explainers) is made, then written.
+    out.parent.mkdir(parents=True, exist_ok=True)
     open_n = sum(1 for r in rows if not r["closed"])
     if data_absent:
         print(f"no {DATA.relative_to(REPO) if DATA.is_relative_to(REPO) else DATA} — the page was built without its "
@@ -5183,7 +5348,7 @@ def main() -> int:
         composed = subprocess.run(
             [sys.executable, str(REPO / "scripts/brief-compose.py"), "--content", frag_path,
              "--slug", "backlog-table", "--title", "Backlog — every item, in plain sight",
-             "--out", str(args.out)], capture_output=True, text=True)
+             "--out", str(out)], capture_output=True, text=True)
     finally:
         pathlib.Path(frag_path).unlink(missing_ok=True)
 
@@ -5191,8 +5356,8 @@ def main() -> int:
         # NOT silent, and NOT fatal. A fresh clone has no explainer to lift a tray from, and a
         # backlog view without the Ask button is still worth having — a page that cannot be written
         # at all is not. What must never happen is losing the tray without saying so.
-        args.out.write_text(fragment)
-        print(f"wrote {args.out}  ({len(rows)} rows, {open_n} open)")
+        out.write_text(fragment)
+        print(f"wrote {out}  ({len(rows)} rows, {open_n} open)")
         print("⚠  WITHOUT the Ask tray — brief-compose.py could not lift one:")
         # ⚠ THE WHOLE MESSAGE, not `.splitlines()[0]` (r2 finding R2-9). brief-compose puts its
         # headline on line 1 and the ACTIONABLE part — which tokens are missing — on line 2, so
@@ -5206,7 +5371,7 @@ def main() -> int:
         report_explainers(explain_notes)
         return 0
 
-    print(f"wrote {args.out}  ({len(rows)} rows, {open_n} open, Ask tray lifted)")
+    print(f"wrote {out}  ({len(rows)} rows, {open_n} open, Ask tray lifted)")
     # ⚠ SAME PURE FUNCTION `build` used, called again rather than threaded through its
     # return — `build` is the renderer and its signature belongs to rendering. This is a
     # second CALL SITE of one implementation, not a second implementation, which is the
