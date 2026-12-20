@@ -783,6 +783,17 @@ Both of the spec's observations are kept, and W-5 still requires five guards. Th
 Moving the whole guard to red-before was rejected, because it would drop clause 1's protection during Tasks 8 and 9,
 when the data moves. Narrowing the FAILS IF was rejected, because it would edit the approved spec.
 
+⟳ **Amended 2026-12-19 by the coordinator, at the build (a second builder stopped and reported it):
+`w2-home-page-unchanged` reads the old backlog by the pre-#760 rule.** The status-word rule (backlog #471, PR #760,
+merged 2026-12-16, after the spec) makes today's generator refuse `git show 1b995b75:docs/backlog.md`: rc 1,
+`REFUSED: backlog #31: its Status cell starts with `*(was`…`, because 6 of its 741 rows have no status word. The
+generator's five literals (`SUMMARIES`, `GROUPS`, `ANSWERS`, `ROOTS`, `DEPENDS`) are equal at `1b995b75` and at
+`a68e18ce7`, so the refusal is about reading the old file, not about content. The guard's "after" side therefore
+runs today's generator inside `backlog_vocab.bound_pending(backlog_vocab.EVERY_ROW)`, the module's own mode for
+reading every row by the rule from before the migration (measured: rc 0, 741 rows). The spec's comparison and its FAILS IF
+are unchanged. Comparing over today's backlog was rejected, because it changes the spec's words. Moving the guard to
+red-before was rejected, because it would drop its protection during Tasks 8–10.
+
 **FAILS IF** a red-before target is MET before its cut lands, or a required target reports rc 4 or CANNOT RUN.
 
 ### Task 7: Cut E — the generator stops naming the features checker
