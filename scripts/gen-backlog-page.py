@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 312 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 315 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -26,16 +26,18 @@ lands in place, which means the server's live-reload poller refreshes any open t
 
 WHAT IS DERIVED AND WHAT IS WRITTEN BY HAND
 -------------------------------------------
-Everything except `GROUPS` is parsed from `docs/backlog.md` in this run — counts, statuses, sizes,
-the full text of every entry. Nothing is summarised from recall; this project has measured what that
-costs (`docs/backlog.md` #49, and the five-row cost table where four rows were unsupported).
+Everything except the page content in `docs/backlog-page.json` is parsed from `docs/backlog.md` in this
+run — counts, statuses, sizes, the full text of every entry. Nothing is summarised from recall; this project
+has measured what that costs (`docs/backlog.md` #49, and the five-row cost table where four rows were
+unsupported). (Until explain wave 2 Task 10 that content was five literals in this script; `main` now reads
+the data file once and hands it to `build`. An absent file is empty content, and `main` says so in one line.)
 
-`GROUPS` is the exception and is honest about it: a plain-English line per open item, grouped by
-what the item IS rather than by how loud its severity marker is. Severity ordering actively hides
+The data file's `groups` are the exception and are honest about it: a plain-English line per open item,
+grouped by what the item IS rather than by how loud its severity marker is. Severity ordering actively hides
 the most important fact in the list — that six of the high-severity items are ONE problem wearing
 six numbers.
 
-Its COMPLETENESS is not at stake, because GROUPS is not how an item reaches the reader — every
+Their COMPLETENESS is not at stake, because the groups are not how an item reaches the reader — every
 row gets its own card from the table regardless. Measured 2026-09-11 by deleting a group and
 re-rendering: the member kept its card and the count did not move. That is what made backlog
 #90's clause 0 possible — grouping is OPT-IN, an ungrouped open item is NORMAL rather than a
@@ -43,8 +45,8 @@ debt, and anything no group names is enumerated under "The rest, one line each".
 
 ⛔ THIS NO LONGER REFUSES, AND THAT REVERSES THE ORIGINAL TRADE (user's decision, 2026-09-09:
 *"refusing refresh is not appropriate"*). The old contract said "a loud stop beats a quiet
-omission". MEASURED: the stop was not loud. GROUPS named three items that closed on 2026-09-01/04,
-the build raised, and — because NOTHING CALLS THIS GENERATOR — the page simply stayed at its
+omission". MEASURED: the stop was not loud. The grouping (then the `GROUPS` literal) named three
+items that closed on 2026-09-01/04, the build raised, and — because NOTHING CALLS THIS GENERATOR — the page simply stayed at its
 2026-09-04 12:38 state through 21 commits, looking exactly like a current one. A stale grouping now
 costs a ⚠ line and an on-page notice; the view is always rebuilt.
 
@@ -204,7 +206,10 @@ def load_page_data(path: pathlib.Path) -> PageData:
     """`path` read as a data file. Absent: an empty `PageData`. Anything else wrong — unreadable, a directory, not JSON,
     a key repeated in any object, nesting too deep to parse, a string that is not UTF-8 text, not an object, a key
     unknown or missing, an unsupported `version`, a row key or group member that is not a row number (`ROW_KEY`), an
-    inner value of the wrong shape, a relation outside `RELATIONS` — raises `PageDataError` naming `path` and the key."""
+    inner value of the wrong shape, a relation outside `RELATIONS` — raises `PageDataError` naming `path` and the key.
+    A symlink to nothing is refused, as a directory is (r1 CL-M2): it is a file someone meant to be there, not absent."""
+    if path.is_symlink() and not path.exists():
+        raise PageDataError(f"{path}: a symlink to nothing ({os.readlink(path)}) — not an absent file")
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -1488,8 +1493,8 @@ def malformed_tag_errors(rows: list[dict]) -> list[str]:
 def bundle_options(rows: list[dict]) -> list[tuple[str, int, int]]:
     """PURE. `(tag, open_count, total_count)`, commonest first then alphabetical.
 
-    DERIVED FROM THE ROWS, never a hand-kept list — the mistake `GROUPS` makes, and the one that
-    froze this page for five days. A tag that stops being used disappears from the control by
+    DERIVED FROM THE ROWS, never a hand-kept list — the mistake a hand-kept grouping makes (the data file's
+    `groups`, once the `GROUPS` literal), and the one that froze this page for five days. A tag that stops being used disappears from the control by
     itself; a new one appears the first time it is written in the table.
 
     ⚠ BOTH COUNTS, and that is not padding. The list defaults to showing OPEN items, so a label
@@ -2765,7 +2770,32 @@ def _self_test_body() -> int:
 
     # plan Task 10: this repository's page content, read once the way `main` reads it. Every case that drove the real
     # page through the five literals hands `build`, `card` and the rest this instead, so each asserts what it did.
-    _real = load_page_data(DATA)
+    # r1 CL-M1: with no data file (or one that will not load) the suite still reaches its tally. `_real` is then a
+    # stand-in whose every use raises naming the file, and each value derived from it at body level goes through
+    # `_from_real`, which hands back that same stand-in. So each case that reads this repository's content FAILS inside
+    # its case, naming the file, and nothing raises before the first case runs (it was a StopIteration traceback).
+    class _NoRealData:
+        def __init__(self, why: str) -> None:
+            self._why = f"{why} — this case reads this repository's page content from that file"
+
+        def _refuse(self, *_args, **_kwargs):
+            raise FileNotFoundError(self.__dict__["_why"])
+
+        __getattr__ = __iter__ = __contains__ = __getitem__ = __len__ = __bool__ = __str__ = _refuse
+        __eq__ = __ne__ = __lt__ = __gt__ = __le__ = __ge__ = __hash__ = _refuse
+
+    def _from(real, fn):
+        """`fn()`, a value derived from `real`; `real` itself when it is the stand-in."""
+        return real if isinstance(real, _NoRealData) else fn()
+
+    try:
+        _real = (load_page_data(DATA) if DATA.exists() or DATA.is_symlink()
+                 else _NoRealData(f"{DATA}: absent"))
+    except PageDataError as exc:
+        _real = _NoRealData(" ".join(str(exc).split()))
+
+    def _from_real(fn):
+        return _from(_real, fn)
 
     # backlog #471 Task 6: every read of the REAL backlog in this suite goes through here. A refusal is recorded and
     # the file re-read with a vocabulary that admits any word, so collection goes on and every case still reports;
@@ -2799,6 +2829,15 @@ def _self_test_body() -> int:
         except Exception as exc:                   # noqa: BLE001 - the message is the subject
             return str(exc)
         return ""
+
+    case("explain wave 2 Task 10 r1 CL-M1: with no data file the suite's stand-in for this repository's content "
+         "raises naming the file on every use (an attribute, iteration, membership, indexing, a comparison), and a "
+         "value derived from it is that stand-in, so a real-content case fails inside its case, never before the tally",
+         lambda: (lambda s: ([("w2-absent/backlog-page.json" in _msg_of(f)) for f in (
+             lambda: s.depends, lambda: list(s), lambda: 1 in s, lambda: s[0], lambda: 3 != s, lambda: s.count("x"))],
+             _from(s, lambda: 1 / 0) is s, _from(PageData(), lambda: 7)))(
+             _NoRealData("/x/w2-absent/backlog-page.json: absent"))
+         == ([True] * 6, True, 7))
 
     def _unread_of(src: Sequence[str]) -> list[str]:
         """Parse `src` for its DROPPED lines only. Called inside a lambda, never above one."""
@@ -2886,7 +2925,7 @@ def _self_test_body() -> int:
     # former-slug and the empty-vocabulary assertions moved to the features checker's own suite; the proposed-node
     # one it already held ("F3: an epic naming a proposed node FAILS the gate").
     case("#394: valid parents raise nothing", lambda: parent_errors(list(_kr.values()), {"feature-map"}) == [])
-    _kc = card(dict(_kr[19], hist=None), _real)
+    _kc = _from_real(lambda: card(dict(_kr[19], hist=None), _real))
     case("#394: the card SHOWS the kind, LINKS a backlog parent and draws an epic as plain marked text (cut E)",
          lambda: ('data-kind="task"' in _kc, '<b>kind </b>task' in _kc,
                   '<a href="#i17">backlog #17</a>' in _kc,
@@ -3171,7 +3210,7 @@ def _self_test_body() -> int:
         return [dict(r, hist=None) for r in _real_parse()
                 if r["num"] != num]
 
-    _dep = next(iter(_real.depends))
+    _dep = _from_real(lambda: next(iter(_real.depends)))
 
     # ⚠ r4 L-5. `contradiction_errors(rows)` is [] on the real file, so folding it into
     # `drift_notes_for` was unverified in either channel — `notes = []` survived. A synthetic row
@@ -3219,7 +3258,7 @@ def _self_test_body() -> int:
     # 17, which is also a DEPENDS key, so forcing it closed produced BOTH notes and every
     # GROUPS-side assertion was satisfied by the DEPENDS one. Deleting the whole GROUPS family from
     # the drift channel survived 152/152.
-    _gnum = next(n for *_, its in _real.groups for n in its if n not in _real.depends)
+    _gnum = _from_real(lambda: next(n for *_, its in _real.groups for n in its if n not in _real.depends))
 
     def _drifted_rows(_unread: list[str]) -> list[dict]:
         return [dict(r, hist=None, closed=True) if r["num"] == _gnum else dict(r, hist=None)
@@ -3710,11 +3749,12 @@ def _self_test_body() -> int:
     # page". It did: the global map and the per-group panel each carried the root's full statement.
     # Duplication is invisible to the author — you write the second copy on purpose — so it needs a
     # count, not a convention.
-    _page = build([dict(r, hist=None) for r in _real_parse()],
-                  "sha", "2026-01-01 00:00", "stamp", data=_real)
-    for _rk, _root in _real.roots.items():
+    _page = _from_real(lambda: build([dict(r, hist=None) for r in _real_parse()],
+                                     "sha", "2026-01-01 00:00", "stamp", data=_real))
+    # r1 CL-M1: with no data file there are no roots to name, so ONE case stands for them and fails naming the file.
+    for _rk, _root in [("(each)", None)] if isinstance(_real, _NoRealData) else list(_real.roots.items()):
         case(f"the full statement of root {_rk!r} appears exactly once",
-             lambda d=_root["detail"]: _page.count(d) == 1)
+             lambda r=_root: _page.count(r["detail"]) == 1)
     case("the dependency map is drawn exactly once", lambda: _page.count("<figure class=\"depmap\"") == 1)
 
     # ── AN ITEM IN NO GROUP STILL REACHES THE READER — re-aimed 2026-09-11 ─────────────────────
@@ -3730,10 +3770,10 @@ def _self_test_body() -> int:
     # SURVIVING group — #17, which is group 1's first member — and asks whether it still reaches
     # the page, with its summary intact.
     # plan Task 10: the altered grouping is a COPY of the content handed to `build`, where it swapped a global before.
-    _short = [(g[0], g[1], g[2], [n for n in g[3] if n != 17]) for g in _real.groups]
+    _short = _from_real(lambda: [(g[0], g[1], g[2], [n for n in g[3] if n != 17]) for g in _real.groups])
     _rows17 = [dict(r, hist=None) for r in _real_parse()]
-    _ungrouped_page = build(_rows17, "sha", "2026-01-01 00:00", "stamp",
-                            data=PageData(_real.summaries, _short, _real.answers, _real.roots, _real.depends))
+    _ungrouped_page = _from_real(lambda: build(_rows17, "sha", "2026-01-01 00:00", "stamp", data=PageData(
+        _real.summaries, _short, _real.answers, _real.roots, _real.depends)))
     # ⚠ THE HEADING MARKUP, not the bare phrase — and the suite caught this the moment the page
     # gained a paragraph explaining the index BY NAME. A phrase in prose and a rendered section
     # are different claims; greping the phrase made "the section exists" true whenever the page
@@ -3749,8 +3789,8 @@ def _self_test_body() -> int:
     _allrows = [dict(r, hist=None) for r in _real_parse()]
     _every = [("all of it", "one group claims every open item", "x",
                [r["num"] for r in _allrows if not r["closed"]])]
-    _full_page = build(_allrows, "sha", "2026-01-01 00:00", "stamp",
-                       data=PageData(_real.summaries, _every, _real.answers, _real.roots, _real.depends))
+    _full_page = _from_real(lambda: build(_allrows, "sha", "2026-01-01 00:00", "stamp", data=PageData(
+        _real.summaries, _every, _real.answers, _real.roots, _real.depends)))
     case("...and the index is ABSENT when every open item is grouped",
          lambda: "<h3>The rest, one line each</h3>" not in _full_page)
     case("the page is built either way, never refused",
@@ -3758,7 +3798,7 @@ def _self_test_body() -> int:
 
     # ── links are READABLE, in every palette this page can be rendered under ────────────────────
     case("every link colour clears WCAG AA on every surface it lands on, all four palettes",
-         lambda: link_contrast_errors(_page) == [])
+         lambda: link_contrast_errors(str(_page)) == [])
     # ⟲ Round 2. The case above measures a HAND-WRITTEN model of which colour lands on which
     # surface; this one asserts the page still matches that model. Without it the model silently
     # stops describing the page — which is exactly how `.num a`'s 70 links went unmeasured.
@@ -3830,7 +3870,7 @@ def _self_test_body() -> int:
 
     # ── the mermaid export ──────────────────────────────────────────────────────────────────────
     _rows = {r["num"]: r for r in _real_parse()}
-    _mmd = dependency_mermaid(_rows, _real)
+    _mmd = _from_real(lambda: dependency_mermaid(_rows, _real))
     case("mermaid export declares a flowchart", lambda: _mmd.startswith("flowchart LR"))
     case("mermaid has one edge per dependency",
          lambda: _mmd.count("-->") == len(_real.depends))
@@ -3885,19 +3925,19 @@ def _self_test_body() -> int:
     # "a case that cannot fail". So the second half is parsed back out of the HTML the index
     # actually produced, which fails the moment the section stops rendering what it claims.
     _open_real = {r["num"] for r in real if not r["closed"]}
-    _san, _ = sanitise_groups(_real.groups, _open_real)
-    _placed = [n for *_, its in _san for n in its]
+    _san = _from_real(lambda: sanitise_groups(_real.groups, _open_real)[0])
+    _placed = _from_real(lambda: [n for *_, its in _san for n in its])
     _real_rows = [dict(r, hist=None) for r in real]
-    _real_page = build(_real_rows, "sha", "2026-01-01 00:00", "stamp", data=_real)
+    _real_page = _from_real(lambda: build(_real_rows, "sha", "2026-01-01 00:00", "stamp", data=_real))
     # ⛔ BOUNDED AT THE NEXT HEADING, and the unbounded version is why this comment exists. The
     # first draft was `split(...)[-1]`, which keeps everything AFTER the heading — including the
     # full "Every row, as filed" table below it, where every open item appears. `_indexed` then
     # collapsed to "all unplaced items" and the invariant became the tautology the paragraph
     # above warns about. Written, then committed three lines later; caught by MEASURING the
     # section and getting 113 items in a 27-item index.
-    _idx = (_real_page.split("<h3>The rest, one line each</h3>", 1)[-1].split("<h2", 1)[0]
-            if "<h3>The rest, one line each</h3>" in _real_page else "")
-    _indexed = {n for n in _open_real - set(_placed) if f'#i{n}">#{n}</a>' in _idx}
+    _idx = _from_real(lambda: _real_page.split("<h3>The rest, one line each</h3>", 1)[-1].split("<h2", 1)[0]
+                      if "<h3>The rest, one line each</h3>" in _real_page else "")
+    _indexed = _from_real(lambda: {n for n in _open_real - set(_placed) if f'#i{n}">#{n}</a>' in _idx})
     case("every open item reaches the page exactly once — in a group, or in the index",
          lambda: len(_placed) == len(set(_placed))
          and set(_placed).isdisjoint(_indexed)
@@ -3939,8 +3979,8 @@ def _self_test_body() -> int:
          lambda: malformed_tag_errors(real) == [])
     # ⛔ THE FAILS-IF, card half: a two-tag row DRAWS both chips and its `data-tags` carries both
     # families, which is what the filter's `split('|')` reads.
-    _two = card(dict(real[0], bundle="(cloud/money) (tooling)", hist=None), _real)
-    _one = card(dict(real[-1], bundle="(tooling)", hist=None), _real)
+    _two = _from_real(lambda: card(dict(real[0], bundle="(cloud/money) (tooling)", hist=None), _real))
+    _one = _from_real(lambda: card(dict(real[-1], bundle="(tooling)", hist=None), _real))
     case("a two-tag card draws a chip per tag and carries every filter tag",
          lambda: _two.count('class="tag"') == 2
          and 'data-tags="cloud|cloud / money|tooling"' in _two
@@ -4690,7 +4730,7 @@ def _self_test_body() -> int:
                 == [(k, list(v.items())) for k, v in doc["roots"].items()],
                 list(d.depends.items()) == [(int(k), tuple(v)) for k, v in doc["depends"].items()])
 
-    _doc_real = json.loads(DATA.read_text(encoding="utf-8"))
+    _doc_real = _from_real(lambda: json.loads(DATA.read_text(encoding="utf-8")))
 
     def _permuted(doc: dict) -> str:
         """The real file's text with these orders reversed: the `summaries` and `depends` keys, the `groups` list,
@@ -4721,7 +4761,7 @@ def _self_test_body() -> int:
          == (True, {}, [], {}, {}, {}))
     case("explain wave 2 Task 8 behaviour 3: the real file loads to the declared types — int row keys, tuples, a "
          "list of int members — and no field is empty",
-         lambda: (lambda d: all(d.__dict__[f] for f in ("summaries", "groups", "answers", "roots", "depends"))
+         lambda: (lambda d: all(getattr(d, f) for f in ("summaries", "groups", "answers", "roots", "depends"))
                   and all(type(k) is int and type(v) is str for k, v in d.summaries.items())
                   and all(type(g) is tuple and len(g) == 4 and all(type(s) is str for s in g[:3])
                           and type(g[3]) is list and all(type(m) is int for m in g[3]) for g in d.groups)
@@ -4729,7 +4769,7 @@ def _self_test_body() -> int:
                           for k, v in d.answers.items())
                   and all(type(v) is dict and sorted(v) == ["detail", "label"] for v in d.roots.values())
                   and all(type(k) is int and type(v) is tuple and len(v) == 3 for k, v in d.depends.items()))(
-             load_page_data(DATA)))
+             _from_real(lambda: load_page_data(DATA))))
     case("explain wave 2 Task 8 behaviour 4: a file that is not JSON raises PageDataError naming the file",
          lambda: (lambda o: (o[0], o[2] in o[1]))(_loaded(lambda p: p.write_text("{")))
          == ("PageDataError", True))
@@ -4888,12 +4928,23 @@ def _self_test_body() -> int:
             _t10_cache[key] = (rc, buf.getvalue(), err.getvalue(), out.read_text() if out.exists() else None)
         return _t10_cache[key]
 
+    def _real_text() -> str:
+        """This repository's data file's text; with no data file, the stand-in's refusal naming it (r1 CL-M1)."""
+        if isinstance(_real, _NoRealData):
+            _real._refuse()
+        return DATA.read_text(encoding="utf-8")
+
+    def _open_num() -> int:
+        """An open row of the real backlog: behaviour 3 is about a world with NO data file, so it names no row the
+        data file chose (it named `_dep`, a `depends` key, and failed with the file gone for that reason alone)."""
+        return next(r["num"] for r in _real_parse() if not r["closed"])
+
     def _grp_titles(page: str) -> list[str]:
         return re.findall(r'<section class="grp"><div class="grphead"><span class="gn">\d+</span><h3>(.*?)</h3>', page)
 
     case("explain wave 2 Task 10 behaviour 3: no data file — main exits 0 and writes a page with the backlog's rows, "
          "no group but the index of open rows, and no dependency section (no order heading, no map, no root note)",
-         lambda: (lambda o: (o[0], o[3] is not None and f'id="i{_dep}"' in o[3],
+         lambda: (lambda o: (o[0], o[3] is not None and f'id="i{_open_num()}"' in o[3],
                              o[3] is not None and _grp_titles(o[3]) == [INDEX_TITLE],
                              o[3] is not None and 'id="order"' not in o[3] and 'class="depmap"' not in o[3]
                              and 'class="rootref"' not in o[3] and 'class="dep d-' not in o[3]))(
@@ -4902,18 +4953,36 @@ def _self_test_body() -> int:
     case("explain wave 2 Task 10 behaviour 3, the control: this repository's data file through the same run — its "
          "groups and its order section are on the page, so behaviour 3's absences are the file's, not the harness's",
          lambda: (lambda o: (o[0], len(_grp_titles(o[3] or "")), 'id="order"' in (o[3] or "")))(
-             _main_with_data("real", lambda p: p.write_bytes(DATA.read_bytes())))
+             _main_with_data("real", lambda p: p.write_text(_real_text(), encoding="utf-8")))
          == (0, len(load_page_data(DATA).groups) + 1, True))
     case("explain wave 2 Task 10 behaviour 4: a bad data file (a key repeated) through main is ONE refusal line naming "
          "the file, rc 2, and no page written",
          lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3]))(
-             _main_with_data("bad", lambda p: p.write_text(DATA.read_text().replace(
+             _main_with_data("bad", lambda p: p.write_text(_real_text().replace(
                  '"version": 1', '"version": 1, "version": 1', 1))))
          == (2, 1, True, None))
     case("explain wave 2 Task 10 behaviour 4, a second defect: a file that is not JSON is the same one line and rc 2",
          lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), o[3]))(
              _main_with_data("notjson", lambda p: p.write_text("{")))
          == (2, 1, None))
+
+    def _absent_notes(o: tuple[int, str, str, str | None]) -> list[str]:
+        return [ln for ln in o[1].splitlines() if "backlog-page.json" in ln]
+
+    case("explain wave 2 Task 10 r1 CL-M2: with no data file main still exits 0 and says so in ONE stdout line naming "
+         "the file and that the page was built without its groups and dependencies; with this repository's file, no "
+         "such line",
+         lambda: ((lambda o: (o[0], len(_absent_notes(o)),
+                              all("built without its groups and dependencies" in ln for ln in _absent_notes(o))))(
+             _main_with_data("absent", None)), _absent_notes(_main_with_data("real", lambda p: p.write_text(
+                 _real_text(), encoding="utf-8"))))
+         == ((0, 1, True), []))
+    case("explain wave 2 Task 10 r1 CL-M2: a dangling symlink at the data file's path is refused as a directory is — "
+         "ONE refusal line naming the file, rc 2, and no page written; it is not an absent file",
+         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3],
+                             _absent_notes(o)))(
+             _main_with_data("dangling", lambda p: p.symlink_to(p.parent / "w2-t10-nowhere.json")))
+         == (2, 1, True, None, []))
 
     def _import_alone() -> tuple[int, str]:
         # A tree holding ONLY this script and the modules it imports — no docs/, so no data file and no backlog.
@@ -5057,6 +5126,8 @@ def main() -> int:
     # there and is not a page's content is the project's defect, not a backlog edit: ONE line naming the file and the
     # key, rc 2, and no page — never a traceback, and never a page built from half a file. An ABSENT file is an empty
     # page's content (`load_page_data`), so a project without one still gets its rows.
+    # r1 CL-M2: absent is still empty (spec Q2-A, rc 0), but no longer silent — one stdout line says so below.
+    data_absent = not (DATA.exists() or DATA.is_symlink())
     try:
         data = load_page_data(DATA)
     except PageDataError as exc:
@@ -5096,6 +5167,9 @@ def main() -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     open_n = sum(1 for r in rows if not r["closed"])
+    if data_absent:
+        print(f"no {DATA.relative_to(REPO) if DATA.is_relative_to(REPO) else DATA} — the page was built without its "
+              "groups and dependencies (absent means empty)")
 
     # The Ask tray is LIFTED from a page where it already works, never retyped — `brief-compose.py`
     # owns that, and its docstring records the four rounds of shipped defects that bought the rule.

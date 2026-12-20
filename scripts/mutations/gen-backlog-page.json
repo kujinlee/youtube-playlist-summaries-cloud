@@ -1583,5 +1583,31 @@
     "expect": [
       "explain wave 2 Task 10: every helper reads the content it is HANDED — with an empty PageData the dependency rank is 0, the map and its mermaid hold no edge, a card has no dependency box, and no drift note is made or printed; with this repository's data each is there"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 10 r1 CL-M2: main drops the one line that says the data file was absent",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    if data_absent:\n        print(",
+        "    if False:\n        print("
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10 r1 CL-M2: with no data file main still exits 0 and says so in ONE stdout line naming the file and that the page was built without its groups and dependencies; with this repository's file, no such line"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10 r1 CL-M2: the loader skips its dangling-symlink check, so a link to nothing reads as absent",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    if path.is_symlink() and not path.exists():\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 10 r1 CL-M2: a dangling symlink at the data file's path is refused as a directory is — ONE refusal line naming the file, rc 2, and no page written; it is not an absent file"
+    ]
   }
 ]

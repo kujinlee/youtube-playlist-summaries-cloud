@@ -141,7 +141,7 @@
    ]
   ],
   "expect": [
-   "r1 CL-L3: the verdict reflects the data file it is pointed at, whose group the generator's literal lacks"
+   "r1 CL-L3: the verdict takes its group from the data file it is handed: a planted group this repository's file lacks"
   ]
  },
  {

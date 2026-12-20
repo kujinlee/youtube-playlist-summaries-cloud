@@ -87,7 +87,7 @@
       ]
     ],
     "expect": [
-      "r1 CL-L3: G3 judges the roots of the file it is pointed at, which the generator's literal lacks"
+      "r1 CL-L3: G3 takes its roots from the data file it is handed: a planted root this repository's file lacks is judged"
     ]
   },
   {

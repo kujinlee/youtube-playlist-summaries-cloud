@@ -669,7 +669,9 @@ EXPECTED_MUTATIONS = {
     # import, killed by behaviour 5; dep_rank, a card's dependency box and the drift notes each reading the data
     # file instead of the content handed to them, all three killed by the "reads the content it is HANDED" case.
     # No entry deleted: three expects follow two renamed Task 8 cases.
-    "scripts/gen-backlog-page.py": 130,
+    # ⟳ 2026-12-20, its r1 fold: 130 -> 132. main dropping the one line that says the data file was absent, and the
+    # loader skipping its dangling-symlink check, each killed by its r1 CL-M2 case.
+    "scripts/gen-backlog-page.py": 132,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
