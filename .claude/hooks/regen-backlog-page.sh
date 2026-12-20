@@ -85,14 +85,24 @@ DATA="$REPO/docs/backlog-page.json"
 # so a real edit always gets a fresh attempt.
 MARK="$PAGE.failed-for"
 
+# mtime of each named file, one per line. `stat -c %Y` is GNU, `stat -f %m` is BSD/macOS; the hook runs wherever
+# the human is, and in CI on Linux. ⚠ The flavour is PROBED ONCE, never chosen by a failed first try: GNU
+# `stat -f %m` SUCCEEDS (it prints filesystem status), so "BSD, else GNU" never reached GNU and fed `[ -gt ]` words
+# (CI red on PR #786, explain-w2-t10).
+if stat -c %Y / >/dev/null 2>&1; then
+  mtimes() { stat -c %Y "$@" 2>/dev/null; }
+else
+  mtimes() { stat -f %m "$@" 2>/dev/null; }
+fi
+
 sources_sig() {
-  # mtimes of the sources. `stat -f` is BSD/macOS, `-c` is GNU; the hook runs wherever the human is.
-  # ⚠ The data file is named ONLY WHEN IT EXISTS (or is a link, which the generator refuses when dangling): BSD
-  # `stat -f` on a missing file exits nonzero AFTER printing the others, which would fall into the GNU branch and
-  # print them twice, or nothing.
+  # mtimes of the sources.
+  # ⚠ The data file is named ONLY WHEN IT EXISTS (or is a link, which the generator refuses when dangling):
+  # `stat` on a missing file exits nonzero after printing the others, and the missing one would also be a silent
+  # gap in the list.
   set -- "$SRC" "$GEN"
   if [ -e "$DATA" ] || [ -L "$DATA" ]; then set -- "$@" "$DATA"; fi
-  stat -f %m "$@" 2>/dev/null || stat -c %Y "$@" 2>/dev/null
+  mtimes "$@"
 }
 
 stale() {
@@ -104,7 +114,7 @@ stale() {
   [ -f "$PAGE" ] || return 0            # no page yet is the stalest case there is
   # ⚠ `-ge`, not `-nt`: `-nt` is FALSE on equal mtimes, so an edit and a rebuild landing in the same
   # second read as fresh (PM-5). Numeric comparison also lets the newest of the sources decide.
-  page_m=$(stat -f %m "$PAGE" 2>/dev/null || stat -c %Y "$PAGE" 2>/dev/null)
+  page_m=$(mtimes "$PAGE")
   newest=0
   for m in $(sources_sig); do [ "$m" -gt "$newest" ] && newest=$m; done
   [ -n "$page_m" ] && [ "$newest" -ge "$page_m" ]
