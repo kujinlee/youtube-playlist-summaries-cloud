@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 231 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 232 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -1607,18 +1607,25 @@ def home_unchanged_rule(obs):
 def planted_refused_rule(what: str):
     """A guard: the control run (nothing planted) is rc 0, and the planted run is rc non-zero naming `obs["name"]`.
     A plant that reached no location (`obs["where"]` empty) is NOT MET: no run can show what was never planted. A
-    decoy (stage "data", r2 R7) named by the planted run is NOT MET: the reader went back to the literal."""
+    decoy (stage "data", r2 R7) named by the planted run is NOT MET: the reader went back to the literal.
+    r4 R13: `obs["name"]` may be a dict {label: text} of SEVERAL observations (G3's stale ROOTS key and stale DEPENDS
+    root); each must be named by the planted run and none by the control, and `obs["decoy"]` may be a tuple."""
     def rule(obs):
         if not obs["where"]:
             return False, obs.get("why") or NOTHING_TO_PLANT
         (crc, cout), (prc, pout) = obs["control"], obs["planted"]
-        named = obs["name"] in pout
+        names = obs["name"] if isinstance(obs["name"], dict) else {what: obs["name"]}
         decoy = obs.get("decoy")
-        if decoy and decoy in pout:
-            return False, f"{STILL_READS_LITERAL}: the planted run names the decoy `{decoy}` — {_tail(pout)}"
-        ok = crc == 0 and prc != 0 and named
-        return ok, (f"control rc {crc}" + ("" if crc == 0 else f" ({_tail(cout)})") + f", planted {what} rc {prc}"
-                    + (f", named `{obs['name']}`" if named else f", `{obs['name']}` NOT named") + f" — {_tail(pout)}")
+        for d in (decoy,) if isinstance(decoy, str) else decoy or ():
+            if d in pout:
+                return False, f"{STILL_READS_LITERAL}: the planted run names the decoy `{d}` — {_tail(pout)}"
+        missed = [f"{lb} `{t}`" for lb, t in names.items() if t not in pout]
+        early = [f"{lb} `{t}`" for lb, t in names.items() if t in cout]
+        ok = crc == 0 and prc != 0 and not missed and not early
+        return ok, (f"control rc {crc}" + ("" if crc == 0 else f" ({_tail(cout)})")
+                    + (f", control already names {', '.join(early)}" if early else "") + f", planted {what} rc {prc}"
+                    + (f", {', '.join(missed)} NOT named" if missed
+                       else f", named {', '.join('`' + t + '`' for t in names.values())}") + f" — {_tail(pout)}")
     return rule
 
 
@@ -1980,18 +1987,34 @@ def fetch_epic(ctx):
 
 W2_ROOT = "w2-stale-root"
 W2_DECOY_ROOT = "w2-decoy-root"
+# r4 R13: G3 judges ROOTS and DEPENDS in two independent loops (check-anchors.py's two `# G3` loops), so the guard
+# observes each — a stale slug as the root of a DEPENDS entry, distinct from the stale ROOTS key.
+W2_DEP_ROOT = "w2-stale-dep-root"
+W2_DECOY_DEP_ROOT = "w2-decoy-dep-root"
+G3_NAMES = {"ROOTS key": W2_ROOT, "DEPENDS root": W2_DEP_ROOT}
 
 
 def _root_line(slug: str):
     return _after_line(r"^ROOTS\b.*= \{$", f'    "{slug}": dict(label="w2", detail="w2"),', GENERATOR)
 
 
+def _dep_line(row: int, root: str):
+    return _after_line(r"^DEPENDS\b.*= \{$", f'    {row}: ("survives", "{root}", "w2"),', GENERATOR)
+
+
 def g3_sites(tree: Path, stage) -> Sites:
-    """A stale root slug planted as a ROOTS key where the roots are read (r1 R1, r2 R7); in stage "data" a second stale
-    slug, the decoy, goes into the literal."""
-    return plant_sites(tree, ("ROOTS",), _root_line(W2_ROOT),
-                       lambda d: d["roots"].__setitem__(W2_ROOT, {"label": "w2", "detail": "w2"}),
-                       decoy=(W2_DECOY_ROOT, _root_line(W2_DECOY_ROOT)), stage=stage)
+    """A stale root slug planted as a ROOTS key AND a DEPENDS entry (row `W2_ROW`) whose root is a second stale slug,
+    where both are read (r1 R1, r2 R7, r4 R13); in stage "data" the decoys — a third stale ROOTS key and a DEPENDS entry
+    (row `W2_DECOY_ROW`) onto a fourth — go into the literals."""
+    def literal(root, row, dep_root):
+        return lambda t: _dep_line(row, dep_root)(_root_line(root)(t))
+
+    def data(d):
+        d["roots"][W2_ROOT] = {"label": "w2", "detail": "w2"}
+        d["depends"][str(W2_ROW)] = ["survives", W2_DEP_ROOT, "w2"]
+    return plant_sites(tree, ("ROOTS", "DEPENDS"), literal(W2_ROOT, W2_ROW, W2_DEP_ROOT), data,
+                       decoy=((W2_DECOY_ROOT, W2_DECOY_DEP_ROOT), literal(W2_DECOY_ROOT, W2_DECOY_ROW, W2_DECOY_DEP_ROOT)),
+                       stage=stage)
 
 
 def _planted_run(tree, sites: Sites, argv):
@@ -2010,7 +2033,7 @@ def fetch_g3(ctx):
     tree = here_tree(ctx)
     control = run_child(tree, ["scripts/check-anchors.py"], timeout=240)
     sites = g3_sites(tree, ctx.readers_stage)
-    return {"control": control, "planted": _planted_run(tree, sites, ["scripts/check-anchors.py"]), "name": W2_ROOT,
+    return {"control": control, "planted": _planted_run(tree, sites, ["scripts/check-anchors.py"]), "name": G3_NAMES,
             **_sites_obs(sites)}
 
 
@@ -2204,7 +2227,7 @@ WAVE2_TARGETS: list = [
     Target("w2-goals-refuses-missing", fetch_goals_refuses, goals_refuses_rule),
     Target("w2-home-page-unchanged", fetch_home_unchanged, home_unchanged_rule),
     Target("w2-epic-still-refused", fetch_epic, planted_refused_rule("epic row")),
-    Target("w2-g3-still-reads", fetch_g3, planted_refused_rule("ROOTS key")),
+    Target("w2-g3-still-reads", fetch_g3, planted_refused_rule("ROOTS key + DEPENDS root")),
     Target("w2-goals-still-reads", fetch_goals_reads, goals_reads_rule),
     Target("w2-group-claims-still-reads", fetch_group_claims, planted_refused_rule("group")),
 ]
@@ -2730,7 +2753,8 @@ def _plant_location_cases(case):
     the stage it MEANS, passed explicitly (r3 R9): Task 8's two states at "literals", Task 10's file-only at "data"."""
     guards = (
         ("w2-g3-still-reads", g3_sites,
-         lambda ns: W2_ROOT in ns["ROOTS"], lambda d: W2_ROOT in d["roots"]),
+         lambda ns: W2_ROOT in ns["ROOTS"] and ns["DEPENDS"].get(W2_ROW) == ("survives", W2_DEP_ROOT, "w2"),
+         lambda d: W2_ROOT in d["roots"] and d["depends"].get(str(W2_ROW)) == ["survives", W2_DEP_ROOT, "w2"]),
         ("w2-goals-still-reads", lambda t, stage: goals_sites(t, "a-node", stage),
          lambda ns: "a-node" in ns["ROOTS"] and ns["DEPENDS"].get(W2_ROW) == ("survives", "a-node", "w2"),
          lambda d: "a-node" in d["roots"] and d["depends"].get(str(W2_ROW)) == ["survives", "a-node", "w2"]),
@@ -2786,8 +2810,11 @@ def _stage_cases(case):
     """r2 R7: in stage "data" each data guard's plant goes into the data file only, and the decoy into the literal while
     it exists. Each reader is simulated over the planted stand-in tree — a literal reader reads the generator's
     namespace, a file reader `json.load`s the file — and its output fed to the guard's own rule."""
-    def g3_out(roots):
+    def g3_out(roots, depends=None):
+        """check-anchors G3 over (ROOTS, DEPENDS): a refusal per stale ROOTS key and per stale DEPENDS root."""
         bad = sorted(r for r in roots if r.startswith("w2-"))
+        bad += sorted(f"DEPENDS #{k} root {tuple(v)[1]}" for k, v in (depends or {}).items()
+                      if tuple(v)[1].startswith("w2-"))
         return (1, "G3: stale root " + ", ".join(bad)) if bad else (0, "ok")
 
     def group_out(titles):
@@ -2798,8 +2825,9 @@ def _stage_cases(case):
         chips = "".join(f"<i>{goals_chip(int(r))}</i>" for r, v in depends.items() if tuple(v)[1] == "a-node")
         return (0, "", f'<article id="goal-a-node">{chips}</article>')
     guards = (
-        ("w2-g3-still-reads", g3_sites, planted_refused_rule("ROOTS key"), {"name": W2_ROOT, "control": (0, "ok")},
-         lambda ns: g3_out(ns["ROOTS"]), lambda d: g3_out(d["roots"])),
+        ("w2-g3-still-reads", g3_sites, planted_refused_rule("ROOTS key + DEPENDS root"),
+         {"name": G3_NAMES, "control": (0, "ok")},
+         lambda ns: g3_out(ns["ROOTS"], ns["DEPENDS"]), lambda d: g3_out(d["roots"], d["depends"])),
         ("w2-goals-still-reads", lambda t, stage: goals_sites(t, "a-node", stage), goals_reads_rule,
          {"chip": goals_chip(W2_ROW), "card": "goal-a-node", "control": (0, "", '<article id="goal-a-node"></article>')},
          lambda ns: goals_out(ns["DEPENDS"]), lambda d: goals_out(d["depends"])),
@@ -2863,6 +2891,32 @@ def _stage_cases(case):
     case("r3 R12: w2-goals-still-reads at stage data — a gen-goals-page reading DEPENDS from the file and ROOTS from the "
          "literal prints the decoy root (no goal node) in its stray warning, and is NOT MET",
          mixed, (False, STILL_READS_LITERAL, True))
+    def g3_reader(stage, read):
+        """`read(ns, d)` -> (roots, depends): the G3 a Task 9 might leave, run over the planted stand-in tree and its
+        output fed to the G3 guard's own rule. Returns (MET?, the rule's why)."""
+        tree = _stand_tree("both")
+        try:
+            sites = g3_sites(tree, stage)
+            with planted(tree, sites.edits):
+                got = g3_out(*read(*_readers(tree)))
+            return guards[0][2]({**guards[0][3], "planted": got, "where": sites.where, "decoy": sites.decoy})
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+
+    def g3_both():
+        roots_only = g3_reader("literals", lambda ns, d: (ns["ROOTS"], {}))
+        both = g3_reader("literals", lambda ns, d: (ns["ROOTS"], ns["DEPENDS"]))
+        dep_lit = g3_reader("data", lambda ns, d: (d["roots"], ns["DEPENDS"]))
+        return [(roots_only[0], f"DEPENDS root `{W2_DEP_ROOT}` NOT named" in roots_only[1]),
+                (both[0], W2_ROOT in both[1] and W2_DEP_ROOT in both[1]),
+                (dep_lit[0], dep_lit[1].startswith(f"{STILL_READS_LITERAL}: the planted run names the decoy "
+                                                   f"`{W2_DECOY_DEP_ROOT}`")),
+                guards[0][2]({**guards[0][3], "control": (0, f"warning: {W2_DEP_ROOT}"), "where": ["x"],
+                              "planted": (1, f"{W2_ROOT} {W2_DEP_ROOT}")})[0]]
+    case("r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS "
+         "root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT "
+         "MET; a control that already names a planted slug is NOT MET",
+         g3_both, [(False, True), (True, True), (False, True), False])
     case("r3 R9: the stage is a REQUIRED argument of plant_sites, g3_sites, goals_sites and group_sites — no default to "
          "inherit READERS_STAGE from",
          lambda: [inspect.signature(f).parameters["stage"].default is inspect.Parameter.empty

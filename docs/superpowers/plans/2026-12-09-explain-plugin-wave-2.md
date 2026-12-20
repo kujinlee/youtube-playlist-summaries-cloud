@@ -822,6 +822,15 @@ literals gone the three guards are NOT MET naming the missed flip (Task 10's not
 node (`w2-decoy-goal-root`), so a reader taking ROOTS from the literal prints it in its stray warning; and the goals
 refusal rule is the one Task 9's note states.
 
+⟳ **Amended 2026-12-19 by the coordinator (round 4, a design review): `w2-g3-still-reads` makes TWO observations.**
+What failed: the guard planted only a stale `ROOTS` key, but `check-anchors.py` judges G3's `ROOTS` and `DEPENDS` in
+two independent loops, so a Task 9 that moved `ROOTS` and left `DEPENDS` on the literal kept the guard green, and at
+Task 10 `_depends_roots` returns `[]` — the vacuity the spec's §4 finding 8 names (round 4, Codex BLOCKER; present
+since this task's build). What changed: the guard also plants a `DEPENDS` entry (row `W2_ROW`) whose root is a second
+stale slug, `w2-stale-dep-root`, by the same stage rules — at `"data"` into the data file only, with a decoy
+`DEPENDS` entry onto `w2-decoy-dep-root` in the literal while it exists. MET needs both slugs named by the planted run,
+neither by the control, and no decoy named.
+
 **FAILS IF** a red-before target is MET before its cut lands, or a required target reports rc 4 or CANNOT RUN.
 
 ### Task 7: Cut E — the generator stops naming the features checker
@@ -946,7 +955,7 @@ step after implementation re-measures them.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | G3 still judges | a stale root slug planted in a data copy | `check-anchors.py` refuses it |
+| 1 | G3 still judges | a stale root slug planted in a data copy as a `roots` key, and a stale slug as the root of a `depends` entry (⟳ 2026-12-19, Task 6 round 4) | `check-anchors.py` refuses each, by name |
 | 2 | G3, key missing | a data copy without `depends` or without `roots` | rc 2 `CANNOT RUN` naming the key; never vacuous |
 | 3 | G3, file missing | no data file | rc 2 `CANNOT RUN` |
 | 4 | goals bands still drawn | a root planted in a data copy | it reaches the backlog bands |
@@ -956,7 +965,7 @@ step after implementation re-measures them.
 | 8 | group claims, key missing or file missing | each | rc 2 `CANNOT RUN` naming it |
 | 9 | none reads the generator for content | the three files' text | no read of `ROOTS`, `DEPENDS` or `GROUPS` out of `gen-backlog-page.py` (by text or by import); the uses the table above keeps are the only remaining ones |
 | 10 | suites keep their counts | each `--self-test` | not below 27, 94 and 31 (measured by running each) minus named moves |
-| 11 | the three guards judge the new location | `READERS_STAGE = "data"`, then `--wave 2 --run --require` `w2-g3-still-reads`, `w2-goals-still-reads`, `w2-group-claims-still-reads` (⟳ 2026-12-19, Task 6 round 2) | each MET: the plant in the data file reached, the decoy in the literal not reached |
+| 11 | the three guards judge the new location | `READERS_STAGE = "data"`, then `--wave 2 --run --require` `w2-g3-still-reads`, `w2-goals-still-reads`, `w2-group-claims-still-reads` (⟳ 2026-12-19, Task 6 round 2) | each MET: the plant in the data file reached, the decoy in the literal not reached (for G3, both its observations: the stale `roots` key and the stale `depends` root, each with its own decoy — ⟳ 2026-12-19, Task 6 round 4) |
 
 - [ ] Behaviours review. Write cases; see 2, 5, 8 fail for the right reason (the spec's point: two of three go
       silently empty today). Implement. Mutations: the spec's "point … at the old location", one per reader.

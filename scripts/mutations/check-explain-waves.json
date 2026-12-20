@@ -1564,8 +1564,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "prc != 0 and named",
-        "prc != 0"
+        "and prc != 0 and not missed and",
+        "and prc != 0 and"
       ]
     ],
     "expect": "the planted-refusal guards (epic, G3, group claims): a clean control and a refusal naming the planted item is MET; behaviour 5: the planted item removed (rc 0, nothing named), a refusal of something else, and a red control are each NOT MET"
@@ -1740,8 +1740,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "decoy=(W2_DECOY_ROOT, _root_line(W2_DECOY_ROOT)), stage=stage)",
-        "decoy=(W2_DECOY_ROOT, _root_line(W2_DECOY_ROOT)), stage=READERS_STAGE)"
+        "literal(W2_DECOY_ROOT, W2_DECOY_ROW, W2_DECOY_DEP_ROOT)),\n                       stage=stage)",
+        "literal(W2_DECOY_ROOT, W2_DECOY_ROW, W2_DECOY_DEP_ROOT)),\n                       stage=READERS_STAGE)"
       ]
     ],
     "expect": "r2 R7: w2-g3-still-reads by READERS_STAGE — stage data: a reader of the literal reaches the decoy (NOT MET), a reader of the file is MET, the literals gone is MET with no decoy, no data file is NOT MET saying so; stage literals: a reader of the literal is MET in both world states"
@@ -1778,5 +1778,60 @@
       ]
     ],
     "expect": "r3 R12: w2-goals-still-reads at stage data — a gen-goals-page reading DEPENDS from the file and ROOTS from the literal prints the decoy root (no goal node) in its stray warning, and is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: the G3 guard requires only the stale ROOTS key named, so a G3 that stopped judging DEPENDS stays green",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "G3_NAMES = {\"ROOTS key\": W2_ROOT, \"DEPENDS root\": W2_DEP_ROOT}",
+        "G3_NAMES = {\"ROOTS key\": W2_ROOT}"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: a planted-refusal guard with several observations is MET when any one is named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ok = crc == 0 and prc != 0 and not missed and not early",
+        "ok = crc == 0 and prc != 0 and len(missed) < len(names) and not early"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: a planted-refusal guard looks for the first decoy text only, so a DEPENDS read from the literal goes unseen",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "else decoy or ():\n            if d in pout:\n",
+        "else (decoy or ())[:1]:\n            if d in pout:\n"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: at stage data the G3 decoy plants no DEPENDS entry in the literal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "decoy=((W2_DECOY_ROOT, W2_DECOY_DEP_ROOT), literal(W2_DECOY_ROOT, W2_DECOY_ROW, W2_DECOY_DEP_ROOT)),",
+        "decoy=((W2_DECOY_ROOT, W2_DECOY_DEP_ROOT), _root_line(W2_DECOY_ROOT)),"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r4 R13: a planted-refusal guard accepts a control that already names a planted slug",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "early = [f\"{lb} `{t}`\" for lb, t in names.items() if t in cout]",
+        "early = []"
+      ]
+    ],
+    "expect": "r4 R13: w2-g3-still-reads observes ROOTS AND DEPENDS — a G3 judging only ROOTS is NOT MET naming the DEPENDS root; judging both is MET; at stage data a G3 taking DEPENDS from the literal reaches the DEPENDS decoy, NOT MET; a control that already names a planted slug is NOT MET"
   }
 ]
