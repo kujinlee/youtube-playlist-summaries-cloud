@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 233 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 243 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2481,6 +2481,10 @@ def _wave2_cases(case, met):
          lambda: (met(wave2_closed_rule, {"rc": 0, "lines": ["0 gaps"]}, {"rc": 1, "lines": [gap, "1 gaps"]}),
                   wave2_closed_rule({"rc": 0, "lines": ["REFUSED: an invented refusal", "0 gaps"]})[0]),
          ((True, False), False))
+    case("w2-closure, called directly: the rule judges the observation it is GIVEN — rc 0 with `0 gaps` is MET, the "
+         "check-features gap under rc 0 is NOT MET",
+         lambda: (wave2_closed_rule({"rc": 0, "lines": ["0 gaps"]})[0],
+                  wave2_closed_rule({"rc": 0, "lines": [gap, "1 gaps"]})[0]), (True, False))
     tb = "Traceback (most recent call last):\n  File \"x\"\nFileNotFoundError: [Errno 2] No such file: 'scripts/check-features.py'"
     refusal = f"REFUSED: {BACKLOG} is missing — start one from {TEMPLATE}"
     case("w2-no-backlog-refusal: the named rc and one line naming both paths is MET; a traceback (alone, or beside the "
@@ -2579,6 +2583,11 @@ def _wave2_cases(case, met):
          "pages report none",
          lambda: (len(facts_diff(base, page_facts(_stand_page(summary3="Changed.", members=(1,), edge_row=2)))),
                   facts_diff(base, page_facts(_stand_page()))), (3, []))
+    changed = page_facts(_stand_page(summary3="Changed.", members=(1,), edge_row=2))
+    case("behaviour 4, the changed page on the FIRST side: against the stand-in it reports the three differences, "
+         "against itself none",
+         lambda: (facts_diff(changed, base), facts_diff(changed, changed)),
+         (["2 summaries differ (#2 first)", "1 groups differ ('An invented group' first)", "2 edges differ"], []))
     ran = (0, "wrote x")
     home = {"before_run": ran, "after_run": ran, "before": base, "after": page_facts(_stand_page())}
     case("w2-home-page-unchanged: equal non-empty facts are MET; behaviour 5: both pages read from an empty loader, "
@@ -2593,6 +2602,14 @@ def _wave2_cases(case, met):
     case("behaviour 3: w2-home-page-unchanged in a tree without the base commit is NotRun naming it, never MET",
          lambda: (lambda e: (type(e).__name__, BASE_COMMIT in str(e)))(
              _raised_by(lambda: fetch_home_unchanged(tray_ctx, present=lambda _s: False))), ("NotRun", True))
+
+    def home_asks_own_src():
+        asked, elsewhere = [], Ctx(Path(tempfile.gettempdir()) / "w2-no-such-src", Path(tempfile.gettempdir()))
+        e = _raised_by(lambda: fetch_home_unchanged(elsewhere, present=lambda s: asked.append(s) or False))
+        return type(e).__name__, asked == [elsewhere.src]
+    case("behaviour 3: fetch_home_unchanged asks the `present` it is given about the given ctx's OWN source tree, and "
+         "its no is NotRun before anything is archived",
+         home_asks_own_src, ("NotRun", True))
     refused = planted_refused_rule("x")
     pr = {"control": (0, "ok"), "planted": (1, f"REFUSED: `{W2_EPIC}` is no node"), "name": W2_EPIC,
           "where": [BACKLOG]}
@@ -2628,6 +2645,12 @@ def _wave2_cases(case, met):
                   insert_before_main(gen, "Y = 2\n", "g.py").index("Y = 2") < insert_before_main(gen, "Y = 2\n", "g.py")
                   .index("if __name__")),
          ("| 10 | **new** | t.ts | S | (x) | open |", "ROOTS: dict = {}", True))
+    case("insert_before_main places the code it is given before the main guard of the text it is given, and a text "
+         "with no main guard is NotRun naming the file it is given",
+         lambda: (insert_before_main('A = 1\nif __name__ == "__main__":\n    m()\n', "B = 3\n", "x.py"),
+                  str(_raised_by(lambda: insert_before_main("A = 1\n", "B = 3\n", "scripts/h.py")))),
+         ('A = 1\nB = 3\n\nif __name__ == "__main__":\n    m()\n',
+          'scripts/h.py has no `if __name__ == "__main__":` line to plant before'))
 
     def planted_restores():
         d = Path(tempfile.mkdtemp())
@@ -2664,6 +2687,13 @@ def _wave2_cases(case, met):
               "depends": {"1": ["survives", "r", "n"]}, "notes": {}}),
          (list(CONTENT_KEYS), f"s {W2_MARK}SUMMARIES", f"t {W2_MARK}GROUPS", [1],
           [f"q {W2_MARK}ANSWERS", f"a {W2_MARK}ANSWERS"], f"l {W2_MARK}ROOTS", ["survives", "r", f"n {W2_MARK}DEPENDS"]))
+
+    def plant_sparse():
+        sparse = {"summaries": {"1": "s"}, "roots": "not a table"}
+        return plant_data(sparse), sparse
+    case("plant_data plants only what the data it is given holds: a key that is no table, or is absent, is left alone "
+         "and not named",
+         plant_sparse, (["SUMMARIES"], {"summaries": {"1": f"s {W2_MARK}SUMMARIES"}, "roots": "not a table"}))
     case("r1 R3: w2-no-foreign-content with fewer than five keys planted is NOT MET naming the unplanted ones — an "
          "empty planted list (the literals gone, no data file) is NOT MET, never the vacuous pass",
          lambda: (foreign_rule({**good, "planted": []}),
@@ -2809,6 +2839,41 @@ def _plant_location_cases(case):
          "location, and its rule is NOT MET saying so",
          zero, ([[], [], []], (False, NOTHING_TO_PLANT), (False, NOTHING_TO_PLANT)))
 
+    def other_slug(state):
+        tree = _stand_tree(state)
+        try:
+            with planted(tree, goals_sites(tree, "b-node", STATE_STAGE[state]).edits):
+                lit, data = _readers(tree)
+                return (None if lit is None else ("b-node" in lit["ROOTS"], lit["DEPENDS"].get(W2_ROW)),
+                        None if data is None else ("b-node" in data["roots"], data["depends"].get(str(W2_ROW))))
+        finally:
+            shutil.rmtree(tree, ignore_errors=True)
+    case("r1 R1: w2-goals-still-reads plants the slug it is GIVEN (`b-node`, not the other cases' `a-node`) as a root "
+         "with its DEPENDS row, in the literal and in the data file",
+         lambda: [other_slug(st) for st in ("literals only", "file only")],
+         [((True, ("survives", "b-node", "w2")), None), (None, (True, ["survives", "b-node", "w2"]))])
+
+    def group_given():
+        lit_tree, both_tree = _stand_tree("literals only"), _stand_tree("both")
+        try:
+            out = []
+            for tree, sites in ((lit_tree, group_sites(lit_tree, 7, "literals")),
+                                (both_tree, group_sites(both_tree, 7, "data"))):
+                with planted(tree, sites.edits):
+                    lit, data = _readers(tree)
+                    out.append((sites.decoy, None if lit is None else sorted((g[0], g[3]) for g in lit["GROUPS"]),
+                                None if data is None else sorted((g["title"], g["members"]) for g in data["groups"])))
+            return out
+        finally:
+            shutil.rmtree(lit_tree, ignore_errors=True)
+            shutil.rmtree(both_tree, ignore_errors=True)
+    case("r1 R1 / r2 R7: w2-group-claims-still-reads plants a group over the member it is GIVEN, in the tree it is "
+         "given, by the stage it is given — stage literals over a literals-only tree: the literal, no decoy; stage data "
+         "over both: the file, and the decoy over that member in the literal",
+         group_given,
+         [(None, [(W2_GROUP, [7]), ("t", [1])], None),
+          (W2_DECOY_GROUP, [(W2_DECOY_GROUP, [7]), ("t", [1])], [(W2_GROUP, [7]), ("t", [1])])])
+
     def refuses(state, drop):
         tree = _stand_tree(state)
         try:
@@ -2828,6 +2893,35 @@ def _plant_location_cases(case):
            ((({}, lit_d), sorted(others + ["depends"])), True), ((None, others), False)],
           [(((lit_r, {}), others), False), ((None, sorted(others + ["roots"])), True),
            (((lit_r, {}), sorted(others + ["roots"])), True), ((None, others), False)]])
+
+    def refuses_given():
+        lit_tree, bare_tree = _stand_tree("literals only"), _stand_tree("neither")
+        whole = json.dumps({"roots": 1, "depends": 2, "notes": 3})
+        try:
+            on_lit, on_bare = refuses_edits(lit_tree, "depends"), refuses_edits(bare_tree, "roots")
+            emptied = on_lit[GENERATOR](STAND_GEN_LITERALS)
+            return (sorted(on_lit), json.loads(on_lit[DATA_FILE](whole)),
+                    "DEPENDS: dict = {}" in emptied and '"r": dict(label="l"' in emptied,
+                    sorted(on_bare), json.loads(on_bare[DATA_FILE](whole)))
+        finally:
+            shutil.rmtree(lit_tree, ignore_errors=True)
+            shutil.rmtree(bare_tree, ignore_errors=True)
+    case("r4b R15: refuses_edits drops the key it is GIVEN from the data file and empties THAT literal, in the tree it "
+         "is given — depends over a literals-only tree: both files, ROOTS kept; roots over a tree with neither: the "
+         "data file only",
+         refuses_given,
+         ([DATA_FILE, GENERATOR], {"roots": 1, "notes": 3}, True, [DATA_FILE], {"depends": 2, "notes": 3}))
+
+    def runs_given():
+        lit_tree = _stand_tree("literals only")
+        try:
+            return refuses_runs(lit_tree, lambda t: (len(_readers(t)[0]["ROOTS"]), ",".join(sorted(_readers(t)[1]))))
+        finally:
+            shutil.rmtree(lit_tree, ignore_errors=True)
+    kept = ",".join(sorted(DATA_WITHOUT_ROOTS))
+    case("r4b R15: refuses_runs calls the run it is GIVEN once per input, over the tree it is given — a literals-only "
+         "tree: ROOTS emptied for the roots input and kept for the depends one, the written data file holding neither",
+         runs_given, {"roots": {"rc": 0, "out": kept}, "depends": {"rc": 1, "out": kept}})
 
     def reader_run(refuses_when):
         """A simulated gen-goals-page over the stand-in tree's data file (Task 10's state): rc 2 and a refusal line
@@ -2854,6 +2948,15 @@ def _plant_location_cases(case):
          "is NOT MET naming each single-key input; one refusing only a missing roots is NOT MET naming the depends "
          "input alone; one refusing each is MET",
          r15, (False, True, True, False, True, False, True))
+
+    def each_given():
+        refused = {d: {"rc": 2, "out": f"REFUSED: {DATA_FILE} has no {d}"} for d in REFUSES_DROPS}
+        ok, why = goals_refuses_each_rule({"runs": {**refused, "roots": {"rc": 0, "out": "wrote fragment f.html"}}})
+        return ok, why.startswith("without `roots` (depends kept): rc 0"), "without `depends`" in why, \
+            goals_refuses_each_rule({"runs": refused})[0]
+    case("r4b R15, the rule called directly: runs refusing only the depends input are NOT MET naming the roots input "
+         "alone; runs refusing both are MET",
+         each_given, (False, True, False, True))
 
 
 def _stage_cases(case):
