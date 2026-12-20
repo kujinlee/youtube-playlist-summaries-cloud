@@ -2,7 +2,7 @@
 """Every living spec and plan declares the GOAL it belongs to, by a name that survives renames.
 
     python3 scripts/check-anchors.py             # audit the repo
-    python3 scripts/check-anchors.py --self-test # 27 cases against synthetic trees
+    python3 scripts/check-anchors.py --self-test # 33 cases against synthetic trees
 
 WHY THIS EXISTS
 ---------------
@@ -34,8 +34,9 @@ G1  Any declared anchor — in a spec or plan of ANY date, or in an ADR — is a
         ADRs are read for G1 only: never required to carry a header, never counted toward the floor.
 R3  Any declared ADR number in a spec/plan resolves to a file in docs/adr/.
         A dangling decision reference is the failure the anchor exists to prevent, one level down.
-G3  `ROOTS` keys in scripts/gen-backlog-page.py are current node slugs, and every `DEPENDS` root is a
-        row number or a current node slug. The backlog had an anchor mechanism before this one; two
+G3  The `roots` keys of docs/backlog-page.json are current node slugs, and every `depends` root is a
+        row number or a current node slug. The data file is read with `json.load` for those two keys and
+        nothing else; no generator is read (explain wave 2, plan Task 9, cut F′). The backlog had an anchor mechanism before this one; two
         vocabularies for one concern is what `check-vocabulary-collisions.py` exists to catch.
 R6  At least FLOOR specs/plans carry a valid header.
         R1 only guards NEW files, so without this the 2026-08-24 backfill could be deleted wholesale
@@ -44,13 +45,14 @@ R6  At least FLOOR specs/plans carry a valid header.
 FAILS IF
 --------
 any of R1, G1, R3, G3, R6 is violated; or `docs/features.md` is missing, malformed or declares no node,
-or the repo layout moved such that the check cannot reach what it measures (exit 2, and treat that as
+or `docs/backlog-page.json` is missing, is not JSON or lacks `roots` or `depends`, or the repo layout moved such that the check cannot reach what it measures (exit 2, and treat that as
 NOT RUN).
 """
 from __future__ import annotations
 
 import bisect
 import importlib.util
+import json
 import pathlib
 import re
 import sys
@@ -59,6 +61,7 @@ from typing import NamedTuple
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
+DATA = DOCS / "backlog-page.json"
 FEATURES_REL = "features.md"
 SUBDIRS = ("superpowers/specs", "superpowers/plans")
 ADR_SUB = "adr"
@@ -83,9 +86,35 @@ GOAL = re.compile(r"^>\s*\*\*Goal:\*\*\s*(\S.*)$")
 # claim on a line `ANCHOR` matches inside the strict window is marked `well_formed`.
 ANCHOR_CLAIM = re.compile(r"\*\*Anchor:\*\*\s*`([^`]+)`")
 CLAIM_HEAD_LINES = 18
-ROOTS_KEY = re.compile(r'^\s{4}"([a-z0-9-]+)":\s*dict\(', re.M)
-# A DEPENDS entry: `    19: ("survives", "stable-blob-addressing",` — the root is the second string.
-DEPENDS_ROOT = re.compile(r'^\s{4}(\d+):\s*\(\s*"[a-z-]+",\s*"([^"]*)"', re.M)
+G3_KEYS = ("roots", "depends")
+
+
+class DataUnreadable(Exception):
+    """docs/backlog-page.json is missing, is not JSON, or lacks a key G3 reads: G3 cannot be checked."""
+
+
+def read_data(path: pathlib.Path) -> dict:
+    """The two keys G3 reads from the data file at `path` — `roots` (slug → object) and `depends` (row → a list of
+    three strings, the root second) — and nothing else of it. Raises `DataUnreadable` naming the file, and the key
+    when a key is what is missing or malformed."""
+    if not path.is_file():
+        raise DataUnreadable(f"{path} is missing")
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise DataUnreadable(f"{path} is not readable JSON: {e}") from e
+    if not isinstance(data, dict):
+        raise DataUnreadable(f"{path} is not a JSON object")
+    for key in G3_KEYS:
+        if key not in data:
+            raise DataUnreadable(f"{path} lacks {key}")
+        if not isinstance(data[key], dict):
+            raise DataUnreadable(f"{path}: {key} is not an object")
+    if not all(isinstance(v, list) and len(v) == 3 and all(isinstance(s, str) for s in v)
+               for v in data["depends"].values()):
+        raise DataUnreadable(f"{path}: a depends value is not a list of three strings")
+    return {key: data[key] for key in G3_KEYS}
 
 
 def _load(stem: str):
@@ -218,14 +247,9 @@ def name_problem(nodes: list, slug: str) -> str | None:
     return f"`{slug}` is not a node in docs/{FEATURES_REL}"
 
 
-def _depends_roots(roots_text: str) -> list[tuple[str, str]]:
-    """(item, root) for every DEPENDS entry, read only inside the `DEPENDS` literal. PURE."""
-    start = roots_text.find("\nDEPENDS")
-    if start < 0:
-        return []
-    end = roots_text.find("\n}\n", start)
-    block = roots_text[start:end if end >= 0 else len(roots_text)]
-    return DEPENDS_ROOT.findall(block)
+def _depends_roots(data: dict) -> list[tuple[str, str]]:
+    """(item, root) for every entry of the data file's `depends` — the root is the value's second string. PURE."""
+    return [(item, v[1]) for item, v in data["depends"].items()]
 
 
 def audit(
@@ -234,7 +258,7 @@ def audit(
     subdirs: tuple[str, ...] = SUBDIRS,
     cutoff: str = CUTOFF,
     floor: int = FLOOR,
-    roots_text: str = "",
+    data: dict | None = None,
 ) -> list[str]:
     """Findings; empty means the constraint holds. PURE apart from reading `docs`."""
     problems: list[str] = []
@@ -272,13 +296,14 @@ def audit(
             if n not in known_adrs:
                 problems.append(f"{rel} cites ADR-{n}, which has no file in docs/adr/")
 
-    for key in ROOTS_KEY.findall(roots_text):  # G3
+    data = data or {"roots": {}, "depends": {}}
+    for key in data["roots"]:  # G3
         if why := name_problem(nodes, key):
-            problems.append(f"gen-backlog-page.py ROOTS key {why} — one vocabulary, not two")
+            problems.append(f"docs/backlog-page.json roots key {why} — one vocabulary, not two")
 
-    for item, root in _depends_roots(roots_text):  # G3
+    for item, root in _depends_roots(data):  # G3
         if not root.isdigit() and (why := name_problem(nodes, root)):
-            problems.append(f"gen-backlog-page.py DEPENDS #{item} root {why} — a root is a row "
+            problems.append(f"docs/backlog-page.json depends #{item} root {why} — a root is a row "
                             f"number or a current node slug")
 
     if with_header < floor:  # R6
@@ -463,22 +488,58 @@ def _self_test_body() -> int:
         d = _tree(tmp / "i", {f"{S}/2026-09-01-x.md": HDR.replace("**ADR:** 0001", "**ADR:** none")})
         check("R3 'none' is legal", audit(d, N, floor=1), False)
 
-        # G3
+        # G3 — over the data file's `roots` and `depends` (plan Task 9, cut F′)
         d = _tree(tmp / "k", {f"{S}/2026-09-01-x.md": HDR})
         check("G3: a ROOTS key must be a current slug",
-              audit(d, N, floor=1, roots_text='    "old-alpha": dict(\n'), True, "renamed to `alpha`")
+              audit(d, N, floor=1, data={"roots": {"old-alpha": {}}, "depends": {}}), True, "renamed to `alpha`")
         check("G3: a ROOTS key that is a current slug passes",
-              audit(d, N, floor=1, roots_text='    "alpha": dict(\n'), False)
-        dep = ('DEPENDS: dict[int, tuple[str, str, str]] = {{\n'
-               '    19: ("survives", "alpha",\n         "x"),\n'
-               '    20: ("blocked-by", "19", ""),\n'
-               '    21: ("dissolved-by", "{}", ""),\n}}\n')
+              audit(d, N, floor=1, data={"roots": {"alpha": {}}, "depends": {}}), False)
+
+        def dep(root):
+            return {"roots": {}, "depends": {"19": ["survives", "alpha", "x"], "20": ["blocked-by", "19", ""],
+                                             "21": ["dissolved-by", root, ""]}}
         tail = " — a root is a row number or a current node slug"
         check_eq("G3: a DEPENDS root must be a row or a current slug",
-                 [audit(d, N, floor=1, roots_text="x\n" + dep.format(r)) for r in ("alpha", "old-alpha", "beta")],
-                 [[], ["gen-backlog-page.py DEPENDS #21 root `old-alpha` is a former name — it was renamed "
+                 [audit(d, N, floor=1, data=dep(r)) for r in ("alpha", "old-alpha", "beta")],
+                 [[], ["docs/backlog-page.json depends #21 root `old-alpha` is a former name — it was renamed "
                        "to `alpha` in docs/features.md" + tail],
-                  ["gen-backlog-page.py DEPENDS #21 root `beta` is not a node in docs/features.md" + tail]])
+                  ["docs/backlog-page.json depends #21 root `beta` is not a node in docs/features.md" + tail]])
+
+        # G3 through `main`, over a tree and a data file written here (plan Task 9 behaviours 1-3).
+        def run_main(data_obj, write=True):
+            import contextlib
+            import io
+            import json
+            docs = _tree(tmp / f"m{len(list(tmp.iterdir()))}", {"features.md": TREE, f"{S}/2026-09-01-x.md": HDR})
+            data = docs / "backlog-page.json"
+            if write:
+                data.write_text(json.dumps(data_obj))
+            g, saved = globals(), (globals()["DOCS"], globals().get("DATA"), sys.argv)
+            g["DOCS"], g["DATA"], sys.argv = docs, data, sys.argv[:1]   # argv[0] only: main reads no flag
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                    rc = main()
+            finally:
+                g["DOCS"], g["DATA"], sys.argv = saved
+            return rc, out.getvalue()
+
+        def g3_named():
+            rc, out = run_main({"roots": {"alpha": {}, "w2-stale-root": {}},
+                                "depends": {"19": ["survives", "alpha", ""], "21": ["survives", "w2-stale-dep", ""]}})
+            return rc, "`w2-stale-root`" in out, "`w2-stale-dep`" in out
+        check_eq("behaviour 1: a stale roots key and a stale depends root planted in the data file are each refused "
+                 "by name through main", g3_named(), (1, True, True))
+
+        def cannot_run(data_obj, needle, write=True):
+            rc, out = run_main(data_obj, write)
+            line = next((ln for ln in out.splitlines() if ln.startswith("CANNOT RUN")), "")
+            return rc, "backlog-page.json" in line and needle in line
+        check_eq("behaviour 2: a data file without depends, or without roots, is rc 2 CANNOT RUN naming the key",
+                 [cannot_run({"roots": {"alpha": {}}}, "depends"), cannot_run({"depends": {}}, "roots")],
+                 [(2, True), (2, True)])
+        check_eq("behaviour 3: no data file is rc 2 CANNOT RUN naming it as missing",
+                 cannot_run(None, "missing", write=False), (2, True))
 
         # R6
         d = _tree(tmp / "l", {f"{S}/2026-09-01-x.md": HDR, f"{A}/0002-b.md": _adr(8, "alpha")})
@@ -499,6 +560,32 @@ def _self_test_body() -> int:
                 pass
         check_eq("the tree unreadable is CANNOT RUN", readable, ["good"])
 
+        # plan Task 9: G3's data file, read with json.load
+        bad = {"not JSON": "{", "a list": "[]", "a depends value of length 2": '{"roots": {}, "depends": {"1": ["a", "b"]}}',
+               "roots a list": '{"roots": [], "depends": {}}', "good": '{"roots": {"alpha": {}}, "depends": {}, "x": 1}'}
+        read = {}
+        for name, body in bad.items():
+            p = tmp / "data.json"
+            p.write_text(body)
+            try:
+                read[name] = sorted(read_data(p))
+            except DataUnreadable as e:
+                read[name] = "data.json" in str(e)
+        check_eq("read_data: each malformed file is DataUnreadable naming the file; a good one yields only its two keys",
+                 read, {"not JSON": True, "a list": True, "a depends value of length 2": True, "roots a list": True,
+                        "good": ["depends", "roots"]})
+    def _shipped():
+        try:
+            return DATA.relative_to(ROOT).as_posix(), sorted(read_data(DATA))
+        except (DataUnreadable, ValueError) as e:  # a raise is this case's `got`, never the suite's end
+            return f"RAISED {type(e).__name__}: {e}"
+    check_eq("G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends",
+             _shipped(), ("docs/backlog-page.json", ["depends", "roots"]))
+    _src = pathlib.Path(__file__).read_text()
+    _body = _src[:_src.index("\ndef self_test()")] + _src[_src.index("\ndef main()"):]
+    check_eq("behaviour 9: outside the suite nothing names gen-backlog-page or a literal parser — G3 needs no generator",
+             ("gen-backlog-page" in _body, "ROOTS_KEY" in _body, "DEPENDS_ROOT" in _body), (False, False, False))
+
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
@@ -511,10 +598,10 @@ def main() -> int:
         print(f"CANNOT RUN — no docs directory at {DOCS}. Treat this as NOT RUN.", file=sys.stderr)
         return 2
 
-    gen = ROOT / "scripts" / "gen-backlog-page.py"
-    if not gen.is_file():
-        print(f"CANNOT RUN — {gen} is missing, so G3 cannot be checked. Treat as NOT RUN.",
-              file=sys.stderr)
+    try:
+        data = read_data(DATA)
+    except DataUnreadable as e:
+        print(f"CANNOT RUN — {e}, so G3 cannot be checked. Treat this as NOT RUN.", file=sys.stderr)
         return 2
 
     try:
@@ -523,7 +610,7 @@ def main() -> int:
         print(f"CANNOT RUN — {e}, so no anchor can be judged. Treat this as NOT RUN.", file=sys.stderr)
         return 2
 
-    problems = audit(DOCS, nodes, roots_text=gen.read_text())
+    problems = audit(DOCS, nodes, data=data)
     if problems:
         print(f"FAILED — {len(problems)} anchor problem(s):\n")
         for p in problems:

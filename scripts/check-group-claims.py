@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Every grouping on the backlog page is a CLAIM, and a claim has to be able to be wrong.
 
-    python3 scripts/check-group-claims.py            # check the shipped GROUPS
-    python3 scripts/check-group-claims.py --self-test  # 33 cases
+    python3 scripts/check-group-claims.py            # check the groups in docs/backlog-page.json
+    python3 scripts/check-group-claims.py --self-test  # 40 cases
 
 WHY THIS EXISTS, and it is a policy guard rather than a defect guard. Adopted from
 `docs/backlog.md` row #90 on 2026-09-11. A backlog page carries three things that all look like
@@ -33,8 +33,8 @@ paid for repeatedly. ⭐ ITS TRIGGER IS EXPLICIT: the first falsifier written in
 `<column> <op> <value>`. Add the evaluator then, with that group as its first case.
 
 THE INDEX, AND AN OVERCLAIM THIS PARAGRAPH USED TO MAKE. `build()` appends a section — "The
-rest, one line each" — for items no group names. It carries an EMPTY falsifier and is not in
-`GROUPS`, so rule 1 never reaches it.
+rest, one line each" — for items no group names. It carries an EMPTY falsifier and is not among
+the data file's `groups` (`docs/backlog-page.json`), so rule 1 never reaches it.
 
 ⛔ THAT IS NOT, BY ITSELF, A BARRIER AGAINST THE RETIRED BIN COMING BACK AS FRAMED PROSE, and the
 first version of this docstring said it was. The r1 reviewer refuted it by measurement: rewriting
@@ -74,12 +74,14 @@ from __future__ import annotations
 import argparse
 import functools
 import importlib.util
+import json
 import pathlib
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 GEN = REPO / "scripts" / "gen-backlog-page.py"
 BACKLOG = REPO / "docs" / "backlog.md"
+DATA = REPO / "docs" / "backlog-page.json"
 
 MIN_OPEN = 2
 
@@ -188,13 +190,31 @@ def duplicate_errors(groups: list) -> list[str]:
 
 
 # ── the fetch. Separated from the rules so the rules are testable without the repo. ───────────
-def load_groups() -> list:
-    spec = importlib.util.spec_from_file_location("_gbp", GEN)
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"cannot import {GEN}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return list(mod.GROUPS)
+GROUP_FIELDS = ("title", "framing", "falsifier", "members")
+
+
+class DataUnreadable(Exception):
+    """The data file is missing, is not JSON, or holds no readable `groups`: no claim can be judged."""
+
+
+def load_groups(path: pathlib.Path) -> list:
+    """The `groups` of the data file at `path` (plan Task 9, cut F′), read with `json.load` and nothing else of it,
+    each as the tuple `(title, framing, falsifier, members)` the rules take. A group object missing a field reads as
+    a shorter tuple, which `claim_errors` reports as a shape error rather than this loader guessing a value. Raises
+    `DataUnreadable` naming the file, and the key when `groups` is what is missing."""
+    if not path.is_file():
+        raise DataUnreadable(f"{path} not found, so there are no groups to judge")
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise DataUnreadable(f"{path} is not readable JSON: {e}") from e
+    if not isinstance(data, dict) or "groups" not in data:
+        raise DataUnreadable(f"{path} lacks groups")
+    groups = data["groups"]
+    if not isinstance(groups, list) or not all(isinstance(g, dict) for g in groups):
+        raise DataUnreadable(f"{path}: groups is not a list of objects")
+    return [tuple(g[k] for k in GROUP_FIELDS if k in g) for g in groups]
 
 
 @functools.lru_cache(maxsize=1)
@@ -227,26 +247,30 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
+    return check(BACKLOG, DATA)
 
-    if not BACKLOG.is_file():
-        print(f"CANNOT RUN: {BACKLOG} not found — treat this as NOT RUN, not as a pass")
+
+def check(backlog: pathlib.Path, data: pathlib.Path) -> int:
+    """The audit of the groups in `data` against the rows of `backlog`: 0 clean, 1 a finding, 2 CANNOT RUN."""
+    if not backlog.is_file():
+        print(f"CANNOT RUN: {backlog} not found — treat this as NOT RUN, not as a pass")
         return 2
     try:
-        groups = load_groups()
-    except Exception as e:                                    # noqa: BLE001
-        print(f"CANNOT RUN: could not import GROUPS from {GEN}: {e}")
+        groups = load_groups(data)
+    except DataUnreadable as e:
+        print(f"CANNOT RUN: {e} — treat this as NOT RUN, not as a pass")
         return 2
     if not groups:
-        print("CANNOT RUN: GROUPS is empty — a zero over an unread population is not a finding")
+        print(f"CANNOT RUN: {data} holds no group — a zero over an unread population is not a finding")
         return 2
 
     try:
-        all_nums, open_nums = load_rows(BACKLOG.read_text(encoding="utf-8"))
+        all_nums, open_nums = load_rows(backlog.read_text(encoding="utf-8"))
     except Exception as e:                                    # noqa: BLE001
-        print(f"CANNOT RUN: {BACKLOG} could not be parsed: {e} — treat this as NOT RUN, not as a pass")
+        print(f"CANNOT RUN: {backlog} could not be parsed: {e} — treat this as NOT RUN, not as a pass")
         return 2
     if not all_nums:
-        print(f"CANNOT RUN: parsed 0 rows from {BACKLOG} — the format moved")
+        print(f"CANNOT RUN: parsed 0 rows from {backlog} — the format moved")
         return 2
 
     problems = (claim_errors(groups, open_nums, all_nums) + duplicate_errors(groups)
@@ -442,9 +466,78 @@ def _self_test_body() -> int:
     case("group claims read rows through the one parser", _two_sizes,
          ({21, 22, 23}, {21, 22, 23}, [], []))
 
+    # ── plan Task 9 (explain wave 2, cut F′): the groups are read from the data file ─────────────
+    # `check(backlog, data)` over a temporary backlog (rows 21-23 open, `TWO_TABLES`) and a data file written here.
+    import contextlib
+    import io
+    import re
+    import tempfile
+
+    def _audit(data_obj, *, write=True):
+        with tempfile.TemporaryDirectory() as td:
+            bl, data = pathlib.Path(td) / "backlog.md", pathlib.Path(td) / "backlog-page.json"
+            bl.write_text(TWO_TABLES, encoding="utf-8")
+            if write:
+                data.write_text(json.dumps(data_obj), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = check(bl, data)
+            return rc, out.getvalue()
+
+    def _data(groups):
+        return {"version": 1, "summaries": {}, "groups": groups, "answers": {}, "roots": {}, "depends": {},
+                "notes": {}}
+
+    def _grp(title, members):
+        return {"title": title, "framing": "invented framing", "falsifier": "fails if invented", "members": members}
+
+    def _planted():
+        (crc, _c), (prc, pout) = (_audit(_data([_grp("Kept", [21, 22])])),
+                                  _audit(_data([_grp("Kept", [21, 22]), _grp("Planted", [23])])))
+        return crc, prc, "'Planted': 1 open member(s)" in pout
+    case("behaviour 7: a group with one open member planted in the data file is refused, its control passes",
+         _planted, (0, 1, True))
+
+    def _refused(data_obj, write=True):
+        rc, out = _audit(data_obj, write=write)
+        line = next((ln for ln in out.splitlines() if ln.startswith("CANNOT RUN")), "")
+        return rc, "backlog-page.json" in line, ("groups" in line) if write else ("not found" in line)
+    case("behaviour 8: a data file without `groups` is CANNOT RUN, rc 2, naming the file and the key",
+         lambda: _refused({k: v for k, v in _data([]).items() if k != "groups"}), (2, True, True))
+    case("behaviour 8: no data file is CANNOT RUN, rc 2, naming the file as not found",
+         lambda: _refused(None, write=False), (2, True, True))
+
+    def _no_backlog():
+        with tempfile.TemporaryDirectory() as td:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = check(pathlib.Path(td) / "no-backlog.md", DATA)
+        return rc, "no-backlog.md not found" in out.getvalue()
+    case("no backlog file is CANNOT RUN, rc 2, before the data file is judged", _no_backlog, (2, True))
+
+    def _shape():
+        with tempfile.TemporaryDirectory() as td:
+            data = pathlib.Path(td) / "d.json"
+            data.write_text(json.dumps(_data([{"title": "t", "framing": "f", "members": [21, 22]}])),
+                            encoding="utf-8")
+            groups = load_groups(data)
+        return groups, claim_errors(groups, {21, 22}, {21, 22})[0].split(":")[0]
+    case("load_groups: a group object missing a field reads as a short tuple, which rule 1's shape check reports",
+         _shape, ([("t", "f", [21, 22])], "'t'"))
+    case("load_groups reads the shipped data file at docs/backlog-page.json: four-field groups, at least one",
+         lambda: (DATA.relative_to(REPO).as_posix(), {len(g) for g in load_groups(DATA)}, bool(load_groups(DATA))),
+         ("docs/backlog-page.json", {4}, True))
+
+    def _reads_generator():
+        src = pathlib.Path(__file__).read_text(encoding="utf-8")
+        body = src[:src.index("def _self_test_body")]
+        return re.search(r"\.\s*GROUPS\b", body) is not None, '"_gbp"' in body
+    case("behaviour 9: nothing outside the suite reads GROUPS out of gen-backlog-page.py (by import or by text)",
+         _reads_generator, (False, False))
+
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 33:
-        print(f"  [DRIFT] the docstring declares 33 cases; the suite ran {ok + fail}")
+    if ok + fail != 40:
+        print(f"  [DRIFT] the docstring declares 40 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

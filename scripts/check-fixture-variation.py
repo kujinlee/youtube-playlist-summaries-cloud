@@ -1336,8 +1336,9 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     'build-m4-schema.py': (
         'apply_edits.s03', 'apply_edits.s04', 'assert_end_state.sql',
         'strip_comments.sql',),
+    # ⟳ explain wave 2 plan Task 9 (cut F′): `audit.roots_text` -> `audit.data` (G3 reads docs/backlog-page.json).
     'check-anchors.py': (
-        'audit.cutoff', 'audit.docs', 'audit.floor', 'audit.roots_text', 'audit.subdirs',),
+        'audit.cutoff', 'audit.data', 'audit.docs', 'audit.floor', 'audit.subdirs',),
     'check-anon-exposure.py': (
         'derive_no_session_access.relations', 'derive_no_session_access.spec_text',
         'evaluate.allow', 'evaluate.baseline', 'evaluate.funcs', 'evaluate.money',
@@ -1566,7 +1567,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
         'word_diff.after', 'word_diff.before',),
     'gen-goals-page.py': (
         'parse_adr.text', 'parse_header.head_lines', 'parse_header.text',
-        'parse_milestones.text', 'parse_roots.text',),
+        # ⟳ explain wave 2 plan Task 9 (cut F′): `parse_roots.text` -> `parse_roots.data` (the data file's keys).
+        'parse_milestones.text', 'parse_roots.data',),
     'gen-m4-manifest.py': (
         'derive.source', 'has_m4.catalog', 'has_m4.manifest', 'psql.db', 'psql.sql',),
     'page_chrome.py': (

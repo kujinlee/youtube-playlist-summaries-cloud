@@ -130,5 +130,18 @@
    ]
   ],
   "expect": "a row closed by its item tick alone is closed"
+ },
+ {
+  "name": "load_groups is pointed back at the old location, scripts/gen-backlog-page.py, instead of the data file (plan Task 9)",
+  "file": "scripts/check-group-claims.py",
+  "edits": [
+   [
+    "DATA = REPO / \"docs\" / \"backlog-page.json\"\n",
+    "DATA = GEN\n"
+   ]
+  ],
+  "expect": [
+   "load_groups reads the shipped data file at docs/backlog-page.json: four-field groups, at least one"
+  ]
  }
 ]

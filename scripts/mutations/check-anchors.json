@@ -76,5 +76,18 @@
     "file": "scripts/check-anchors.py",
     "edits": [["    well_formed = [c for c in anchor_claims(text, head_lines) if c.well_formed]", "    well_formed = [c for c in anchor_claims(text, head_lines)]"]],
     "expect": ["parse_header is STRICT: a bare line or one on lines 11-18 is no header, unless the window is widened"]
+  },
+  {
+    "name": "G3 is pointed back at the old location, scripts/gen-backlog-page.py, instead of the data file (plan Task 9)",
+    "file": "scripts/check-anchors.py",
+    "edits": [
+      [
+        "DATA = DOCS / \"backlog-page.json\"\n",
+        "DATA = ROOT / \"scripts\" / \"gen-backlog-page.py\"\n"
+      ]
+    ],
+    "expect": [
+      "G3 reads the shipped data file at docs/backlog-page.json, and it holds roots and depends"
+    ]
   }
 ]

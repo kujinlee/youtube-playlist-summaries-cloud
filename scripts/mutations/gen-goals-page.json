@@ -537,5 +537,18 @@
       ]
     ],
     "expect": "4.1: no subject page — the built goals page holds no element of class explained and no .explained rule (DOCS is the case's own fixture)"
+  },
+  {
+    "name": "parse_roots is pointed back at the old location, scripts/gen-backlog-page.py, instead of the data file (plan Task 9)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "DATA = DOCS / \"backlog-page.json\"   #",
+        "DATA = ROOT / \"scripts\" / \"gen-backlog-page.py\"   #"
+      ]
+    ],
+    "expect": [
+      "parse_roots reads the shipped data file at docs/backlog-page.json, and it names at least one root"
+    ]
   }
 ]
