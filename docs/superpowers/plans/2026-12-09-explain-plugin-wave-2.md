@@ -811,6 +811,17 @@ the readers still correctly read the literals; (c) inferring the stage from the 
 another script is a SHAPE check that a rename defeats. In the same round `w2-goals-refuses-missing` stopped accepting
 a `CANNOT RUN` line or a line that names `ROOTS` without the data file or a missing-word (round 2, Codex MEDIUM).
 
+⟳ **Amended 2026-12-19 by the coordinator (round 3, a REDESIGN of the stage's plumbing — thrashing armed in
+`wave2-data-guards`).** What failed: round 2's stage was a module DEFAULT, and round 1's plant-location cases inherited
+it without saying so, so Task 9's one-line flip turned seven cases red that the plan never predicted (round 3, Claude
+MEDIUM). What changed: the stage is a REQUIRED argument of every function that plants or judges by it, and only `main`
+reads `READERS_STAGE`, handing it to the fetches; every self-test case passes the stage it means (Task 8's two states
+at `"literals"`, Task 10's file-only state at `"data"`). Measured: flipping the constant in memory turns exactly one
+case red, the one that pins it (Task 9 updates the two together). Also from round 3: at stage `"literals"` with the
+literals gone the three guards are NOT MET naming the missed flip (Task 10's note); the goals decoy's root is no goal
+node (`w2-decoy-goal-root`), so a reader taking ROOTS from the literal prints it in its stray warning; and the goals
+refusal rule is the one Task 9's note states.
+
 **FAILS IF** a red-before target is MET before its cut lands, or a required target reports rc 4 or CANNOT RUN.
 
 ### Task 7: Cut E — the generator stops naming the features checker
@@ -905,7 +916,10 @@ never rendered.
 
 **Files:** Modify `scripts/check-anchors.py`, `scripts/gen-goals-page.py`, `scripts/check-group-claims.py`,
 their manifests; `scripts/check-explain-waves.py`'s `READERS_STAGE = "data"` (⟳ 2026-12-19, round 2 of Task 6: the
-one edit that moves the three data guards to plant into the data file only, with a decoy in the literals); and
+one edit that moves the three data guards to plant into the data file only, with a decoy in the literals — ⟳ 2026-12-19,
+Task 6 round 3: together with the ONE self-test case that pins the constant, the case named `r2 R7: READERS_STAGE is
+"literals" until plan Task 9 sets it to "data", …`, whose expected value becomes `("data", "NotRun")`; every other case
+passes its stage explicitly, so the flip turns that case red and no other, measured); and
 `scripts/check-explain-waves.py` (+ manifest) **only if** the re-measure step below finds a
 closure set that moved (round 3, Claude L2). Each reads the file with `json.load` and takes only its own keys; **none imports or reads the
 generator for content** afterwards, and none calls `load_page_data`. The generator's other uses by these readers
@@ -957,12 +971,16 @@ step after implementation re-measures them.
       Task 3 Step 3's literal 20 …"). Name the change in the PR (round 3, Claude L2).
 - [ ] W-5 already requires the three guards; confirm MET. Commit. **Footer.**
 
-⟳ **Amended 2026-12-19 by the coordinator (Task 6 round 2): behaviour 5's "printed refusal" is read by
-`w2-goals-refuses-missing`,** which since that round needs rc non-zero, no traceback, no `CANNOT RUN` line, and a line
-naming `roots` or `depends` together with the data file or a missing-word (`missing`, `lacks`, `no `, `absent`) — for
-example `REFUSED: docs/backlog-page.json lacks roots`, which it reads as MET. A `CANNOT RUN` line says the program
-could not run, not that the input lacks a key, so behaviour 5 is not written as one (behaviours 2 and 8, the other two
-readers, keep their `CANNOT RUN`; no guard reads them).
+⟳ **Amended 2026-12-19 by the coordinator (Task 6 round 2; the rule replaced in round 3): behaviour 5's "printed
+refusal" is read by `w2-goals-refuses-missing`,** which needs rc non-zero, no traceback, and ONE line that names
+`roots` or `depends` (any case) AND the data file (`backlog-page.json`, or the words "data file") AND a negation
+(`missing`, `lacks`, `no `, `absent`, `not found`, `neither`) — for example `REFUSED: docs/backlog-page.json lacks
+roots` or `REFUSED: key 'roots' not found in the data file`, each MET. A `CANNOT RUN` line counts when it meets the
+same line test, so behaviours 2, 5 and 8 may share one loader in the `CANNOT RUN` idiom (`CANNOT RUN —
+docs/backlog-page.json lacks roots` is MET); one that names no data file (`CANNOT RUN — cannot load ROOTS parser:
+missing dependency`) is not. Round 3 replaced round 2's rule, which refused every `CANNOT RUN` line and accepted a
+line naming roots with either the data file or a missing-word — so `reading roots from docs/backlog-page.json` before
+an unrelated failure passed, and `… not found in the data file` did not (round 3, Claude L2, L3).
 
 **FAILS IF** any reader exits 0 on a data file lacking its key.
 
@@ -994,6 +1012,12 @@ message names the data file, not `GROUPS` in the script), `.github/workflows/ci.
       loader at an empty file; drop one group).
 - [ ] Case count: state the count before and after in the PR, each removed or moved case named (done item 8).
 - [ ] Commit. **Footer.**
+
+⟳ **Amended 2026-12-19 by the coordinator (Task 6 round 3): this task is what catches a Task 9 that skipped its
+flip.** With the literals deleted and `READERS_STAGE` still `"literals"`, each of `w2-g3-still-reads`,
+`w2-goals-still-reads` and `w2-group-claims-still-reads` is NOT MET `READERS_STAGE is still 'literals' but the
+generator's literals are gone — plan Task 9 sets it to 'data'`, and W-5 requires all three. Before this round a
+skipped flip stayed green through Task 10, the plant going into the file.
 
 **FAILS IF** `w2-home-page-unchanged` or `w2-no-foreign-content` is NOT MET, or the suite counts fewer cases than
 253 minus the moves this plan names (Tasks 7, 13, 14).

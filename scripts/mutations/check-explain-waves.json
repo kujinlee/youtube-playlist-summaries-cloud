@@ -1586,7 +1586,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    named = any(NAMES_ROOTS.search(ln) and NAMES_ABSENCE.search(ln) and not CRASH_LINE.match(ln)\n                for ln in out.splitlines())",
+        "    named = any(NAMES_ROOTS.search(ln) and NAMES_DATA_FILE.search(ln) and NAMES_NEGATION.search(ln)\n                and not CRASH_LINE.match(ln) for ln in out.splitlines())",
         "    named = True"
       ]
     ],
@@ -1623,7 +1623,7 @@
         "    if text is not None and stage == \"literals\":\n        edits[GENERATOR]"
       ]
     ],
-    "expect": "r1 R1: w2-group-claims-still-reads's plant, file only: it lands in every location a reader reads, creates none, and the tree is restored"
+    "expect": "r1 R1: with neither the literal nor the data file there is nothing to plant into: each guard's plant names no location, and its rule is NOT MET saying so"
   },
   {
     "name": "explain-w2-t6 r1 R1: a planted-refusal guard with nothing to plant into is judged on its runs",
@@ -1674,8 +1674,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    return rc != 0 and named and not crash and not cannot, (",
-        "    return rc != 0 and named and not cannot, ("
+        "    return rc != 0 and named and not crash, (",
+        "    return rc != 0 and named, ("
       ]
     ],
     "expect": "r1 R5: w2-goals-refuses-missing — a crash naming ROOTS (a KeyError traceback whose source line names roots, or the exception line alone) is NOT MET; a refusal line naming roots under rc 2 is MET"
@@ -1703,25 +1703,80 @@
     "expect": "r2 R7: w2-g3-still-reads by READERS_STAGE — stage data: a reader of the literal reaches the decoy (NOT MET), a reader of the file is MET, the literals gone is MET with no decoy, no data file is NOT MET saying so; stage literals: a reader of the literal is MET in both world states"
   },
   {
-    "name": "explain-w2-t6 r2 R8: w2-goals-refuses-missing reads a CANNOT RUN line naming ROOTS as a refusal",
+    "name": "explain-w2-t6 r3 R11: w2-goals-refuses-missing takes a line naming roots and a negation without the data file",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    cannot = CANNOT_RUN in out",
-        "    cannot = False"
-      ]
-    ],
-    "expect": "r2 R8: w2-goals-refuses-missing — Codex's `CANNOT RUN — cannot load ROOTS parser: missing dependency` under rc 2, and a warning naming ROOTS then an unrelated rc 1 line, are NOT MET; `REFUSED: docs/backlog-page.json lacks roots` under rc 2 is MET"
-  },
-  {
-    "name": "explain-w2-t6 r2 R8: w2-goals-refuses-missing takes any line naming ROOTS, without the data file or a missing-word",
-    "file": "scripts/check-explain-waves.py",
-    "edits": [
-      [
-        "NAMES_ROOTS.search(ln) and NAMES_ABSENCE.search(ln) and",
+        "NAMES_ROOTS.search(ln) and NAMES_DATA_FILE.search(ln) and",
         "NAMES_ROOTS.search(ln) and"
       ]
     ],
-    "expect": "r2 R8: w2-goals-refuses-missing — Codex's `CANNOT RUN — cannot load ROOTS parser: missing dependency` under rc 2, and a warning naming ROOTS then an unrelated rc 1 line, are NOT MET; `REFUSED: docs/backlog-page.json lacks roots` under rc 2 is MET"
+    "expect": "r3 R11: w2-goals-refuses-missing is MET only by ONE line naming roots/depends, the data file and a negation (a CANNOT RUN line too, when it meets that test): the reviewer's four, r2's two, Codex's CANNOT RUN and a CANNOT RUN that does name the data file"
+  },
+  {
+    "name": "explain-w2-t6 r3 R11: w2-goals-refuses-missing takes a line naming roots and the data file with no negation",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "NAMES_DATA_FILE.search(ln) and NAMES_NEGATION.search(ln)",
+        "NAMES_DATA_FILE.search(ln)"
+      ]
+    ],
+    "expect": "r3 R11: w2-goals-refuses-missing is MET only by ONE line naming roots/depends, the data file and a negation (a CANNOT RUN line too, when it meets that test): the reviewer's four, r2's two, Codex's CANNOT RUN and a CANNOT RUN that does name the data file"
+  },
+  {
+    "name": "explain-w2-t6 r3 R9: plant_sites defaults its stage to READERS_STAGE again, so a case may inherit it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "decoy, *, stage) -> Sites:",
+        "decoy, *, stage=READERS_STAGE) -> Sites:"
+      ]
+    ],
+    "expect": "r3 R9: the stage is a REQUIRED argument of plant_sites, g3_sites, goals_sites and group_sites — no default to inherit READERS_STAGE from"
+  },
+  {
+    "name": "explain-w2-t6 r3 R9: g3_sites plants by READERS_STAGE, not by the stage it is given",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "decoy=(W2_DECOY_ROOT, _root_line(W2_DECOY_ROOT)), stage=stage)",
+        "decoy=(W2_DECOY_ROOT, _root_line(W2_DECOY_ROOT)), stage=READERS_STAGE)"
+      ]
+    ],
+    "expect": "r2 R7: w2-g3-still-reads by READERS_STAGE — stage data: a reader of the literal reaches the decoy (NOT MET), a reader of the file is MET, the literals gone is MET with no decoy, no data file is NOT MET saying so; stage literals: a reader of the literal is MET in both world states"
+  },
+  {
+    "name": "explain-w2-t6 r3 R10: at stage literals with the literals gone the plant goes into the data file, so a skipped Task 9 flip stays green",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if stage == \"literals\" and not literal and data_file:\n        return Sites({}, [], None, FORGOTTEN_FLIP)",
+        "    if False:\n        return Sites({}, [], None, FORGOTTEN_FLIP)"
+      ]
+    ],
+    "expect": "r3 R10: w2-g3-still-reads at stage literals with the generator's literals gone (Task 10's state) is NOT MET: READERS_STAGE was never flipped"
+  },
+  {
+    "name": "explain-w2-t6 r3 R12: the goals decoy reuses the planted root, so a reader taking ROOTS from the literal goes unseen",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "literal(W2_DECOY_ROW, W2_DECOY_GOAL)),",
+        "literal(W2_DECOY_ROW)),"
+      ]
+    ],
+    "expect": "r3 R12: w2-goals-still-reads at stage data — a gen-goals-page reading DEPENDS from the file and ROOTS from the literal prints the decoy root (no goal node) in its stray warning, and is NOT MET"
+  },
+  {
+    "name": "explain-w2-t6 r3 R12: w2-goals-still-reads looks for the decoy in the fragment only, not in the run's output",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if d in pfrag or d in pout:",
+        "        if d in pfrag:"
+      ]
+    ],
+    "expect": "r3 R12: w2-goals-still-reads at stage data — a gen-goals-page reading DEPENDS from the file and ROOTS from the literal prints the decoy root (no goal node) in its stray warning, and is NOT MET"
   }
 ]
