@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 286 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 296 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -657,6 +657,140 @@ DEPENDS: dict[int, tuple[str, str, str]] = {
     21: ("dissolved-by", "stable-blob-addressing", ""),
     22: ("dissolved-by", "stable-blob-addressing", ""),
 }
+
+
+# ─── THE DATA FILE — a project's page content, read by ONE loader (explain wave 2, plan Task 8; spec §8 Q2-A) ─────
+# `docs/backlog-page.json` holds what the five literals above hold, plus `notes`: the commentary beside them, which
+# JSON cannot carry as comments — shape-checked here and never rendered. `RELATIONS` stays in this script: it is
+# vocabulary, not content (spec §4 finding 3). An ABSENT file is an empty page's content; every other defect is a
+# `PageDataError` naming the file and the key. In Task 8 the literals stay and nothing but the self-test reads this.
+DATA = REPO / "docs" / "backlog-page.json"
+DATA_VERSION = 1
+DATA_KEYS = ("version", "summaries", "groups", "answers", "roots", "depends", "notes")
+NOTE_NAMES = ("SUMMARIES", "GROUPS", "ANSWERS", "ROOTS", "DEPENDS")
+GROUP_FIELDS = ("title", "framing", "falsifier", "members")
+ROOT_FIELDS = ("label", "detail")
+
+
+class PageDataError(ValueError):
+    """The data file exists and is not a page's content: the message names the file and the key."""
+
+
+class PageData:
+    """A project's page content, as `load_page_data` read it; `PageData()` is the empty content of an absent file.
+    A plain class, not a `dataclasses.dataclass`: under `from __future__ import annotations` a dataclass looks its
+    module up in `sys.modules`, and the scripts that load this file by path (`check-group-claims.py` among them) do
+    not register it there, so the decorator would raise at their import (measured: an AttributeError at import)."""
+    FIELDS = ("summaries", "groups", "answers", "roots", "depends")
+
+    def __init__(self, summaries: dict[int, str] | None = None,
+                 groups: list[tuple[str, str, str, list[int]]] | None = None,
+                 answers: dict[int, list[tuple[str, str]]] | None = None,
+                 roots: dict[str, dict[str, str]] | None = None,
+                 depends: dict[int, tuple[str, str, str]] | None = None) -> None:
+        self.summaries = {} if summaries is None else summaries
+        self.groups = [] if groups is None else groups
+        self.answers = {} if answers is None else answers
+        self.roots = {} if roots is None else roots
+        self.depends = {} if depends is None else depends
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, PageData) and all(getattr(self, f) == getattr(other, f) for f in self.FIELDS)
+
+    def __repr__(self) -> str:
+        return "PageData(" + ", ".join(f"{f}={getattr(self, f)!r}" for f in self.FIELDS) + ")"
+
+
+def load_page_data(path: pathlib.Path) -> PageData:
+    """`path` read as a data file. Absent: an empty `PageData`. Anything else wrong — unreadable, a directory, not JSON,
+    not an object, a key unknown or missing, an unsupported `version`, a row key that is not a decimal string, an inner
+    value of the wrong shape, a relation outside `RELATIONS` — raises `PageDataError` naming `path` and the key."""
+    def bad(key: str, why: str) -> PageDataError:
+        return PageDataError(f"{path}: key {key!r}: {why}")
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return PageData()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise PageDataError(f"{path}: cannot be read: {exc}") from exc
+    try:
+        doc = json.loads(text)
+    except ValueError as exc:
+        raise PageDataError(f"{path}: not JSON: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise PageDataError(f"{path}: the top level is a {type(doc).__name__}, not an object")
+    unknown = sorted(set(doc) - set(DATA_KEYS))
+    if unknown:
+        raise bad(unknown[0], f"unknown key (the keys are {', '.join(DATA_KEYS)})")
+    missing = [k for k in DATA_KEYS if k not in doc]
+    if missing:
+        raise bad(missing[0], "missing")
+    if type(doc["version"]) is not int or doc["version"] != DATA_VERSION:
+        raise bad("version", f"unsupported version {doc['version']!r} (this script reads version {DATA_VERSION})")
+
+    def text_of(key: str, value, what: str) -> str:
+        if not isinstance(value, str):
+            raise bad(key, f"{what} is a {type(value).__name__}, not a string")
+        return value
+
+    def obj(key: str, value, what: str) -> dict:
+        if not isinstance(value, dict):
+            raise bad(key, f"{what} is a {type(value).__name__}, not an object")
+        return value
+
+    def rows(key: str) -> dict[int, object]:
+        out = {}
+        for k, v in obj(key, doc[key], "the value").items():
+            if re.fullmatch(r"[0-9]+", k) is None:
+                raise bad(key, f"row key {k!r} is not a decimal string")
+            out[int(k)] = v
+        return out
+
+    def fixed(key: str, value, fields: tuple, what: str) -> dict:
+        got = obj(key, value, what)
+        if sorted(got) != sorted(fields):
+            raise bad(key, f"{what} has fields {sorted(got)}, not {list(fields)}")
+        return got
+
+    def seq(key: str, value, length: int, what: str) -> list:
+        if not isinstance(value, list) or len(value) != length:
+            raise bad(key, f"{what} is not a list of {length}")
+        return value
+
+    summaries = {n: text_of("summaries", v, f"row {n}") for n, v in rows("summaries").items()}
+    if not isinstance(doc["groups"], list):
+        raise bad("groups", "the value is not a list")
+    groups = []
+    for i, g in enumerate(doc["groups"]):
+        g = fixed("groups", g, GROUP_FIELDS, f"group {i}")
+        members = g["members"]
+        if not isinstance(members, list) or any(type(m) is not int for m in members):
+            raise bad("groups", f"group {i}'s members are not a list of integers: {members!r}")
+        groups.append((text_of("groups", g["title"], f"group {i}'s title"),
+                       text_of("groups", g["framing"], f"group {i}'s framing"),
+                       text_of("groups", g["falsifier"], f"group {i}'s falsifier"), list(members)))
+    answers = {}
+    for n, pairs in rows("answers").items():
+        if not isinstance(pairs, list):
+            raise bad("answers", f"row {n} is not a list of pairs")
+        answers[n] = [tuple(text_of("answers", s, f"row {n}'s pair") for s in seq("answers", p, 2, f"row {n}'s pair"))
+                      for p in pairs]
+    roots = {slug: {f: text_of("roots", r[f], f"root {slug!r}'s {f}") for f in ROOT_FIELDS}
+             for slug, r in ((s, fixed("roots", v, ROOT_FIELDS, f"root {s!r}"))
+                             for s, v in obj("roots", doc["roots"], "the value").items())}
+    depends = {}
+    for n, v in rows("depends").items():
+        rel, root, note = (text_of("depends", s, f"row {n}'s entry") for s in seq("depends", v, 3, f"row {n}"))
+        if rel not in RELATIONS:
+            raise bad("depends", f"row {n}'s relation {rel!r} is none of {', '.join(RELATIONS)}")
+        depends[n] = (rel, root, note)
+    for name, lines in obj("notes", doc["notes"], "the value").items():
+        if name not in NOTE_NAMES:
+            raise bad("notes", f"{name!r} names no literal (the names are {', '.join(NOTE_NAMES)})")
+        if not isinstance(lines, list) or any(not isinstance(s, str) for s in lines):
+            raise bad("notes", f"{name!r} is not a list of strings")
+    return PageData(summaries, groups, answers, roots, depends)
 
 
 def depends_errors(depends: dict, roots: dict, open_nums: set[int]) -> list[str]:
@@ -4937,6 +5071,79 @@ def _self_test_body() -> int:
                                        "backlog #61⟧ | pot | M | (garden) | open |\n")))
          == (["row 19 names ITSELF as its parent", "row 19: `part of: backlog #71` names a row that does not exist"],
              1, True, True, ""))
+
+    # explain wave 2 Task 8: the data file and its one loader. Behaviour 1 and 3 read the REAL file; 2 and 4-10 a
+    # temporary path each, prepared by `make`. In this task the literals stay and nothing else reads the loader.
+    def _loaded(make) -> tuple:
+        """(outcome, message, the path) of `load_page_data` over a fresh temporary path `make(path)` prepares: the
+        outcome is the raised class's name, or "PageData" with the message "" when it returns."""
+        with tempfile.TemporaryDirectory() as td:
+            where = pathlib.Path(td) / "backlog-page.json"
+            make(where)
+            try:
+                got = load_page_data(where)
+            except Exception as exc:                   # noqa: BLE001 - the class and message are the subject
+                return type(exc).__name__, str(exc), str(where)
+            return ("PageData" if isinstance(got, PageData) else type(got).__name__), "", str(where)
+
+    def _doc_text(over: dict, drop: tuple) -> str:
+        """A data file that loads, every key present and one entry each, with `over` merged in and `drop` removed."""
+        doc = {"version": 1, "summaries": {"3": "s"},
+               "groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [3]}],
+               "answers": {"1": [["q", "a"]]}, "roots": {"r": {"label": "l", "detail": "d"}},
+               "depends": {"3": ["survives", "r", "n"]}, "notes": {"GROUPS": ["a note"]}}
+        doc.update(over)
+        return json.dumps({k: v for k, v in doc.items() if k not in drop})
+
+    case("explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field",
+         lambda: (lambda d: (d.summaries == SUMMARIES, d.groups == GROUPS, d.answers == ANSWERS, d.roots == ROOTS,
+                             d.depends == DEPENDS))(load_page_data(DATA)) == (True, True, True, True, True))
+    case("explain wave 2 Task 8 behaviour 2: an absent file is an empty PageData, every field empty",
+         lambda: (lambda d: (d == PageData(), d.summaries, d.groups, d.answers, d.roots, d.depends))(
+             load_page_data(pathlib.Path(tempfile.gettempdir()) / "w2-t8-no-such-dir" / "backlog-page.json"))
+         == (True, {}, [], {}, {}, {}))
+    case("explain wave 2 Task 8 behaviour 3: the real file loads to the declared types — int row keys, tuples, a "
+         "list of int members — and no field is empty",
+         lambda: (lambda d: all(d.__dict__[f] for f in ("summaries", "groups", "answers", "roots", "depends"))
+                  and all(type(k) is int and type(v) is str for k, v in d.summaries.items())
+                  and all(type(g) is tuple and len(g) == 4 and all(type(s) is str for s in g[:3])
+                          and type(g[3]) is list and all(type(m) is int for m in g[3]) for g in d.groups)
+                  and all(type(k) is int and type(v) is list and all(type(p) is tuple and len(p) == 2 for p in v)
+                          for k, v in d.answers.items())
+                  and all(type(v) is dict and sorted(v) == ["detail", "label"] for v in d.roots.values())
+                  and all(type(k) is int and type(v) is tuple and len(v) == 3 for k, v in d.depends.items()))(
+             load_page_data(DATA)))
+    case("explain wave 2 Task 8 behaviour 4: a file that is not JSON raises PageDataError naming the file",
+         lambda: (lambda o: (o[0], o[2] in o[1]))(_loaded(lambda p: p.write_text("{")))
+         == ("PageDataError", True))
+    case("explain wave 2 Task 8 behaviour 5: a top level that is not an object raises PageDataError",
+         lambda: _loaded(lambda p: p.write_text("[]"))[0] == "PageDataError")
+    case("explain wave 2 Task 8 behaviour 6: an unknown or a missing top-level key raises PageDataError naming the "
+         "key — the plan's input, an extra key beside every real one, and one real key dropped (the control loads)",
+         lambda: [(lambda o: (o[0], word in o[1]))(_loaded(lambda p, t=text: p.write_text(t))) for text, word in (
+             ('{"version": 1, "sumaries": {}}', "sumaries"),
+             (_doc_text({"extra": {}}, ()), "extra"),
+             (_doc_text({}, ("notes",)), "notes"),
+             (_doc_text({}, ()), ""))]
+         == [("PageDataError", True), ("PageDataError", True), ("PageDataError", True), ("PageData", True)])
+    case("explain wave 2 Task 8 behaviour 7: a row key that is not a decimal string raises PageDataError naming it",
+         lambda: (lambda o: (o[0], "'1a'" in o[1], "summaries" in o[1]))(
+             _loaded(lambda p: p.write_text(_doc_text({"summaries": {"1a": "x"}}, ()))))
+         == ("PageDataError", True, True))
+    case("explain wave 2 Task 8 behaviour 8: a wrong inner shape raises PageDataError each — a member \"3\", a "
+         "`depends` value of length 2, a relation not in RELATIONS (the unchanged control loads)",
+         lambda: [_loaded(lambda p, t=text: p.write_text(t))[0] for text in (
+             _doc_text({"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": ["3"]}]}, ()),
+             _doc_text({"depends": {"3": ["survives", "r"]}}, ()),
+             _doc_text({"depends": {"3": ["outlives", "r", "n"]}}, ()),
+             _doc_text({}, ()))]
+         == ["PageDataError", "PageDataError", "PageDataError", "PageData"])
+    case("explain wave 2 Task 8 behaviour 9: an unsupported version raises PageDataError naming the version",
+         lambda: (lambda o: (o[0], "version" in o[1] and "2" in o[1].replace(o[2], "")))(
+             _loaded(lambda p: p.write_text(_doc_text({"version": 2}, ()))))
+         == ("PageDataError", True))
+    case("explain wave 2 Task 8 behaviour 10: a directory at the path raises PageDataError — it is not \"absent\"",
+         lambda: (lambda o: (o[0], o[2] in o[1]))(_loaded(lambda p: p.mkdir())) == ("PageDataError", True))
 
     for name, fn in cases:
         why = ""

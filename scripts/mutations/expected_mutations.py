@@ -645,7 +645,10 @@ EXPECTED_MUTATIONS = {
     # moved to the features checker's manifest, the proposed-node one already held there); +2: the features checker's
     # load restored (spec w2-closure), killed by behaviours 1 and 2; the epic clause run with no anchor set, killed by
     # behaviours 2 and 4.
-    "scripts/gen-backlog-page.py": 108,
+    # ⟳ 2026-12-20, explain wave 2 Task 8: 108 -> 111. The data file's loader: a parse error read as empty content,
+    # killed by behaviour 4; the version check skipped, killed by behaviour 9; an unknown key accepted, killed by
+    # behaviour 6.
+    "scripts/gen-backlog-page.py": 111,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and

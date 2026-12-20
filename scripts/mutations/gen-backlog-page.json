@@ -1297,5 +1297,44 @@
       "explain wave 2 Task 7 behaviour 2: an unknown `epic:` in a world with no features tree — rc 0, and the slug is drawn as plain marked text, never a link",
       "explain wave 2 Task 7 behaviour 4: backlog parents are still judged by the generator — a row naming itself and a row naming a missing row are both refused, here and in a world with no features tree"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 8: a data file that is not JSON reads as an empty page's content, not a refusal",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        raise PageDataError(f\"{path}: not JSON: {exc}\") from exc",
+        "        return PageData()"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 behaviour 4: a file that is not JSON raises PageDataError naming the file"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8: the version check is skipped, so a version-2 file loads as if it were version 1",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    if type(doc[\"version\"]) is not int or doc[\"version\"] != DATA_VERSION:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 behaviour 9: an unsupported version raises PageDataError naming the version"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 8: an unknown top-level key is accepted",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    unknown = sorted(set(doc) - set(DATA_KEYS))",
+        "    unknown = []"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 8 behaviour 6: an unknown or a missing top-level key raises PageDataError naming the key — the plan's input, an extra key beside every real one, and one real key dropped (the control loads)"
+    ]
   }
 ]

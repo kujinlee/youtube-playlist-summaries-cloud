@@ -1,0 +1,298 @@
+{
+ "version": 1,
+ "summaries": {
+  "17": "The background worker and the sync process can write at the same time with nothing stopping them. On one path that destroys paid content, not just a pointer.",
+  "19": "When a video moves between playlists, a worker finishing late can overwrite the winner's content with stale content.",
+  "20": "Renaming a video orphans all of its dig-deeper documents — only half the address is protected.",
+  "21": "Dig-deeper writes have the same stale-address exposure but write somewhere else, so they need their own fix.",
+  "22": "When a video is re-addressed, the “this was paid for” status does not reliably follow it — the database row carries no stable identity to hang it on.",
+  "25": "Rendered pages and PDFs have no identity of their own either. Two designs for one have already been refuted, so this needs a fresh pass.",
+  "60": "Corrections you type never reach a summary the background worker regenerates on its own — and the row claims they were applied. Fixing it is blocked by the same overwrite problem as the items above: the corrected version can be thrown away while the record still says it exists.",
+  "30": "TRUNCATE — delete everything in a table — is granted to the anonymous and signed-in roles on all five money tables. Row-level security does not cover that verb.",
+  "33": "Anonymous callers hold EXECUTE on nearly every database function. Each migration says <code>revoke … from public</code>, which reads like “anonymous excluded” and is not.",
+  "54": "The durable fix. The detector half shipped on 2026-08-21; the half that revokes the default changes production grants and is waiting on your go-ahead.",
+  "26": "Two different retry ceilings could govern a paid job — one attempt, or five. The function that used to decide was deleted; nothing decides now.",
+  "27": "A summary that a paid dig was built from is currently pinned for the life of the workspace. Decide whether cleanup is ever allowed to release it.",
+  "28": "If reserving budget times out, 6¢ is stranded permanently and an attempt is burned. Introduced by the serve-path work this month.",
+  "61": "Cloud corrections will record what they spent <em>after</em> the call rather than reserving it first — a deliberate choice to keep the first slice shippable. This adds the reservation, and a check that the spending bound still covers everything the job pays for once corrections run inside it.",
+  "62": "A correction that FAILS still pays Gemini, and nothing records it — so neither the per-person daily limit nor the overall spending cap ever sees that money. Measured in production: the spend table was empty after a real failed press. Corrections can be made to fail on purpose, so this is a way to spend past a limit rather than an accounting rounding error.",
+  "63": "When a correction fails, the person who was just charged sees the internal error text rather than anything they can act on. The friendly-message mechanism already exists a few lines away in the same function.",
+  "32": "Each local folder records which cloud it last synced with. Point it at a different cloud and sync uploads nothing, forever, without complaining.",
+  "1": "Deep-dives serve a stale cached copy and silently always regenerate, with no progress indicator. Bring them level with summaries.",
+  "2": "Re-summarising leaves the PDF stale. Decide: keep generating PDFs, or make the HTML printable and drop them.",
+  "3": "Clickable timestamps inside deep-dives, jumping to the right moment in the video.",
+  "8": "Reframe the deep-dive from a separate document into an expandable detail view under each summary section. Large, and explicitly “someday”.",
+  "12": "Share links currently carry the summary only — a dig-deeper cannot be shared.",
+  "15": "Generate the magazine-style rendering when a video is ingested rather than on first view, so the first view is not slow and sharing always works.",
+  "23": "Corrections you write are handed to the model as free-form instructions, and a fresh summarise can silently drop them while reporting success. Make them exact find-and-replace pairs instead.",
+  "24": "Slide placeholders in cloud dig-deepers render as captions with no link. Make them clickable timestamps.",
+  "51": "Feasibility study: summarise a single video without having to create a playlist first.",
+  "52": "Split a large playlist into focused smaller ones, with the same video allowed in several — and decide whether they can share one paid summary.",
+  "4": "A markdown edge case: a closing code fence carrying a language name is accepted.",
+  "5": "The colour palette is copy-pasted between two renderers; extract it once.",
+  "6": "The gold “lead” line is over-emphasised and competes with the section heading.",
+  "7": "Bold bullet labels usually just repeat the first words of the sentence. Drop them.",
+  "18": "32 of the 42 installed skills have never once been used. Audit, trim, and find out why the wanted ones never fire.",
+  "40": "Package the explainer tooling as an installable plugin so a new project gets it without copying files.",
+  "47": "A knowledge graph over document fragments, so prior work is found rather than remembered.",
+  "49": "A checker that resolves every <code>file:line</code> a spec cites — eight were wrong in a single document.",
+  "50": "Refine the <code>/brief</code> skill — the page this one is a sibling of.",
+  "56": "Render the launch roadmap as a standing page like this one, deriving its ticks from git rather than trusting them, so “where are we overall” stops being a hand reconciliation.",
+  "57": "A page over the 690 review documents, surfacing the one number that predicts a runaway review — how much of each round was caused by the last round's fixes — while it can still change a decision.",
+  "58": "Every gate in one place: what it is, what it last returned, and which have never failed — because a gate that cannot fail is the one to distrust.",
+  "89": "These pages exist so you can see what is going on, but building one costs the main conversation dearly — nearly a megabyte of single-use scaffolding for one page, all of it worthless once the link exists. Building them in a forked side-conversation instead is the idea. What is undecided is who delivers the link, how a reader's question gets back to the session that wrote the page, and what happens when the inherited context goes stale mid-build. Only the four agent-written pages are candidates — the three rebuilt by hooks already cost nothing.",
+  "103": "Ask a question on one of these pages and the answer comes from whichever session is running now, not the one that wrote the page. The listener outlives the session it belonged to, so a reader can be answered by a stranger.",
+  "105": "The dark-theme fallback in the page builder describes itself as supplying only what nobody else supplied. That is true of any one colour and misleading about the set: declaring some of them and not the rest gives a page a half-working theme switch, which measured as dark text on a dark background — worse than declaring none at all. Declare the whole palette or none of it, and the comment should say so rather than let the next author find out by shipping it.",
+  "101": "A pull request based on another branch runs no checks at all, and the answer it gives — “no checks reported” — sits in exactly the place a green tick would. Two such requests were one keystroke from merging with nothing behind them; only the habit of treating “cannot run” as a failure caught it.",
+  "111": "The hook that protects the session handoff decides whether to act by reading what an interpreter prints. An interpreter that fails to start, or that prints a greeting first, yields neither expected answer — and the hook then does nothing at all, silently, for the rest of the session. Its sibling was repaired exactly this way ten days ago; this is the copy that was left behind.",
+  "112": "569 files in the review folder carry no round number and sit outside the check that audits review rounds, which says so on every single run, under whatever verdict it reached. Nobody can currently say what fraction of the corpus it covers. Silencing the warning is a legitimate outcome — the work is to classify the 569 and then decide, not to assume they all need covering.",
+  "16": "After a deploy, a browser tab left open keeps running the old JavaScript with no “refresh available” prompt.",
+  "29": "A guard-coverage checker only inspects the parked schema, so the guards in real migrations are invisible to it.",
+  "38": "Extract the sidebar's load/refresh state machine into a hook — a reviewer, asked directly, said the current version was not worth its complexity.",
+  "39": "Roadmap items are identified by their position, so renumbering silently changes what an old reference means.",
+  "41": "The prod read-only smoke. Built and green on 2026-08-21 — this row has simply not been closed yet.",
+  "42": "Next.js says <code>middleware</code> is deprecated on every startup. It is the authentication gate, so this is read-the-guide-first work.",
+  "45": "Leftover medium and low findings from a review round, presented for your decision rather than fixed.",
+  "46": "Normalise unusual Unicode in titles before building a filename, so characters that fold into path syntax never reach the address.",
+  "53": "You can verify which release is live, but not which commit it was built from. Deliberately dormant until its trigger fires.",
+  "66": "Ninety-two written notes from past work sessions exist on one machine, are excluded from git, and have no backup. Nobody has decided whether they are worth keeping. The expensive part of that folder was already reclaimed; this is the residue, and the decision is yours.",
+  "67": "Two helpers working at the same time can corrupt each other's results — measured twice, once producing a false alarm that was filed as a blocking defect before anyone traced it, and once nearly swallowing uncommitted work. Most of the danger has since been engineered out. What is left is that the warning about it sits in a comment inside one script, names two scripts that no longer exist, and is absent from the document where the decision to run two helpers is actually made.",
+  "72": "The inventory that polices our safety checks cannot see one that is not NAMED like one. It says in writing that it catches a check even before anyone wires it up; that second route is unreachable, and was measured to be.",
+  "73": "A superseded piece of that same inventory is still in the file, and the only thing that still runs it is its own test — so part of its reported coverage is of machinery nothing uses. Waiting on the decision above.",
+  "85": "Three separate pieces of that same machinery each work out for themselves what a code block is, and only one of them is the shared version. Nothing is broken today and the part the page uses is the correct one — but these copies have already disagreed twice, once in a way that made a real question invisible.",
+  "86": "The repair to the branch-cleanup command sits in files that a plugin update will quietly stop reading, so one day the command goes back to reporting “nothing to clean up” on a repository full of dead branches — and reads as success. The durable copy now lives in this repository; what is left is confirming whether it actually takes precedence over the plugin's own version.",
+  "90": "One table holds goals, defects and one-line chores at once, and its grouping column has decayed into values that are not groupings at all — single letters, and a bare dash. The deeper cost is measured rather than argued: several reasonable ways of counting the same rows disagree about how many items are open, because a status cell is append-only with its verdict at the END, so a reader taking the first marker it meets gets the original filing rather than the current state. Every headline count of open work is a range until that is settled.",
+  "94": "A guard that stops a session mid-plan promises in writing that it can block at most once. It relaxes only when the turn it interrupted was one it caused itself, so a turn beginning after a background notification is blocked again — three times in one session, while legitimately waiting on dispatched work. The behaviour is correct; the description of it is not, and no escape is offered for the case that actually arose.",
+  "92": "The reviewer wrapper watches a folder for changes during a run and attributes whatever appears to the reviewer it launched. It can see that the folder changed, never who changed it — so when both review halves run at once, which is the documented way to run them, it accuses one of writing the other's file. The false accusation is then written into the verdict file the build reads. Note the direction: this is a check reporting a failure that is not real, which is why it does not belong with the ones whose failures look like passes.",
+  "93": "Two checkers look near-identical and differ on purpose. Merging them — the obvious tidy-up — silently reinstates a defect that was already fixed, and every gate still passes, so the trap is laid for whoever cleans up next.",
+  "104": "The gate that holds work until a plan has been reviewed can only be cleared by that review converging. A plan that instead ships by a better route leaves the gate armed indefinitely, blocking unrelated work and directing whoever trips it to go and review a document that has explicitly disclaimed its own authority. Note the direction: this repo's usual failure is a gate claiming success it has not earned, and this is a gate reporting a failure it cannot withdraw. Decide first whether it is item 100 in this same group wearing a second number.",
+  "100": "The small file recording which plan is running is written by one program and read by three others, each carrying its own idea of the grammar, and nothing anywhere lists which combinations of its fields are legal. Nothing is broken today — all three known failures are fixed — but they were one cause wearing three faces, so this wants a design pass rather than an edit.",
+  "107": "One message covers two different reasons the mutation harness withholds a coverage figure, so a reader cannot tell which of them happened. The obvious way to separate them re-adds the exact thing an earlier slice spent three rounds removing, so any proposal has to say how it avoids that.",
+  "108": "The mutation harness required a piece of code to be split in two so it could be measured. That split was an improvement, but next time it may not be, and “the tool needed it” will read as a reason. Write down which of the two should yield.",
+  "109": "A test that guards a line of code is attached to that line BY ITS TEXT, so improving the wording detaches it. The test still exists, still passes, and no longer guards anything. Only a full sweep finds these; it has happened five times.",
+  "113": "The program that builds this page has five mutation tests to its sibling's sixty-four, and that number came from what one branch happened to fix rather than from the file. What the gap cost has been counted: four review rounds turned up 1, then 9, then 8, then 15 fresh tests that could never fail — every one of them found by a person reading, none by a machine."
+ },
+ "groups": [
+  {
+   "title": "Paid work can be lost when a video's address changes",
+   "framing": "Every summary is filed under a name built from the video's title, so changing the title changes the address — and not everything pointing at the old one follows. Summaries cost real money, so losing one loses money. Six items, one root cause; they were split apart during the addressing work when a single fix kept failing review.",
+   "falsifier": "a member whose root cause is not the address changing under paid work",
+   "members": [
+    17,
+    19,
+    20,
+    21,
+    22,
+    25,
+    60
+   ]
+  },
+  {
+   "title": "Anonymous users hold more database access than intended",
+   "framing": "All measured in production, and none of it currently reachable through the web API — but the grants are real, and the third item is about the next one arriving by accident.",
+   "falsifier": "a member that was not measured in production, or one reachable through the web API today",
+   "members": [
+    30,
+    33,
+    54
+   ]
+  },
+  {
+   "title": "Money-path edge cases",
+   "framing": "Small, well understood, and each needs one decision before the code can be written.",
+   "falsifier": "a member that needs no decision before its code can be written",
+   "members": [
+    26,
+    27,
+    28,
+    61,
+    62,
+    63
+   ]
+  },
+  {
+   "title": "Product features you might actually want",
+   "framing": "Nothing here is broken; this is the work that makes the product better.",
+   "falsifier": "a member that is a defect rather than an improvement",
+   "members": [
+    1,
+    2,
+    3,
+    8,
+    12,
+    15,
+    23,
+    24,
+    51,
+    52
+   ]
+  },
+  {
+   "title": "The reusable toolkit — the second deliverable",
+   "framing": "Not about the product: about the development harness being reusable on a new project.",
+   "falsifier": "a member about the product rather than about the development harness",
+   "members": [
+    18,
+    40,
+    47,
+    49,
+    50,
+    56,
+    57,
+    58,
+    89,
+    103,
+    105
+   ]
+  },
+  {
+   "title": "Checks that can be wrong without looking wrong",
+   "framing": "Three items, one shape: a signal that does not do its job. Two are failures indistinguishable from a pass; the third is a warning printed on every single run that nobody acts on. This is the class that lets a gap sit for a week in plain sight — including, until today, the missing descriptions on this page.",
+   "falsifier": "a member whose failure is plainly visible AS a failure",
+   "members": [
+    101,
+    111,
+    112
+   ]
+  }
+ ],
+ "answers": {
+  "1": [
+   [
+    "Once a stable blob address is used — the YouTube videoId, say — doesn't a title change become a simple property change, with no summary or dig blob lost?",
+    "<p>Yes, and that is already the decided design — but the videoId <em>alone</em> is not enough, and the ADR rejects that exact narrower form in its own list of options.</p><p><b>Today</b> a summary's key is built from <code>&lt;serial&gt;_&lt;slug&gt;</code>: a per-replica serial number and a title-derived slug, both mutable. That is the cause rather than a symptom — <code>lib/serial-filename.ts</code> builds the base, and <code>lib/cloud-sync/reconcile-serial.ts</code> exists only to repair the divergence it creates.</p><p><b>ADR-0006</b> replaces it with <code>&lt;workspaceId&gt;/videos/&lt;videoId&gt;/&lt;generationId&gt;/…</code> — built only from values that never change. A title change then updates a display attribute and moves nothing; <code>serialNumber</code> and <code>slug</code> are demoted to display attributes, with a manifest mapping each logical slot to the blob currently authoritative.</p><p><b>Why not videoId on its own.</b> ADR-0006 considered it and rejected it: without the generation dimension a regeneration still overwrites in place, so two concurrent writers can still destroy each other's paid work, and there is nothing to compensate <em>from</em> after a failed interleaving. That is item <a href=\"#i19\">#19</a> — the one thing stable naming does not fix.</p><p><b>So the six split.</b> The orphaning half of <a href=\"#i17\">#17</a>, <a href=\"#i20\">#20</a> and <a href=\"#i21\">#21</a> dissolves under a stable address. <a href=\"#i19\">#19</a> and <a href=\"#i22\">#22</a> need the generation dimension and the manifest, not just a stable name.</p><p><b>Why it is still open.</b> Not a missing idea — ADR-0006 is still <code>status: proposed</code>, and the schema slice was <b>parked on 2026-08-11</b> to return to the launch roadmap. The price it names is garbage collection: immutable generations accumulate, and the manifest is what makes a mark-and-sweep possible at all.</p>"
+   ],
+   [
+    "So we need a proper order of fixes — some of these become obsolete once the main ones are fixed?",
+    "<p>Yes, and the backlog already knows it: <b>16 of the 55 rows</b> carry dependency language — <em>supersedes, dissolves, moot, blocked by, folds into</em> — but only in prose, where no ordering is visible and nothing can act on it.</p><p><b>Quoted, not paraphrased.</b> <a href=\"#i20\">#20</a> and <a href=\"#i21\">#21</a> each say: <em>“let ADR-0006's manifest dissolve it … check the third option first; this may be work the stable-blob-addressing slice deletes rather than work to do.”</em> <a href=\"#i22\">#22</a>: <em>“When the manifest slice dissolves this, these go red — that is the signal to close #22.”</em> <a href=\"#i52\">#52</a>: <em>“Blocked on unparking blob addressing.”</em> <a href=\"#i15\">#15</a>: <em>“Supersedes the need for #14's lazy-warm once shipped.”</em></p><p><b>It has already happened once.</b> ADR-0006 turned most of a five-round conditional-write spec into work that was <em>moot rather than deferred</em> — that phrase is in <a href=\"#i17\">#17</a>'s own status cell. Twelve review rounds of a design that the next decision deleted.</p><p><b>So for group 1 the order is not a preference, it is a fact.</b> Do the addressing slice first: <a href=\"#i20\">#20</a>, <a href=\"#i21\">#21</a> and most of <a href=\"#i17\">#17</a> are then <em>deleted</em> rather than done. Only <a href=\"#i19\">#19</a> and <a href=\"#i22\">#22</a> survive it. Fixing #20 or #21 first means writing a guard for an address that is about to stop existing.</p><p><b>What is missing is structure, not knowledge.</b> The Size cell records the <em>gate</em> — design, decision — and this page derives the \"waiting on\" column from it. Nothing records <em>dissolved by</em> or <em>blocked by</em>, so no view can order the list or grey out an item whose prerequisite is unstarted. <b>Proposed, not done:</b> a <code>Depends</code> field per row, which this page would render as an ordering and as a \"do not start yet\" marker. That changes the canonical table, so it is your call.</p>"
+   ],
+   [
+    "Express the dependencies between groups, so work starts at the root-cause items.",
+    "<p>Agreed. Two places it can live, and they differ in blast radius rather than in what you would see on this page. <b>Neither is built — this is the decision, written down.</b></p><p><b>A — a <code>DEPENDS</code> map in the generator.</b> Same contract as the grouping above: hand-written prose, mechanically complete. Each entry is <code>item → (blocker, relation)</code> where the relation is <em>dissolved-by</em>, <em>blocked-by</em> or <em>folds-into</em>. The build refuses if a referenced item does not exist, is already closed, or forms a cycle. Renders as a <em>“#20 — do not start: the addressing slice deletes this”</em> marker, and sorts roots above the work they gate. <b>Touches nothing outside this page</b>, and is deleted by deleting a dict.</p><p><b>B — a <code>Depends</code> column in <code>docs/backlog.md</code>.</b> The data lives with the data, so GitHub readers and every future instrument see it too, not just this page. Costs a change to the canonical table. <b>Checked, not assumed:</b> a seventh column inserted before <em>Status</em> was driven through both backlog ratchets — the shape check passes and the marker check still reads the true Status cell, correctly flagging a synthetic closed-but-still-red row. So it is safe; it is just wider.</p><p><b>Recommendation: A first, then promote to B.</b> The vocabulary is the part most likely to be wrong — whether <em>dissolved-by</em> and <em>blocked-by</em> are really different relations, and whether a relation belongs to an item or to a whole group. Getting that wrong in the generator costs one commit; getting it wrong in the canonical table costs a migration of every row plus whatever has started reading the column. The grouping above started the same way and has held.</p><p><b>One thing A cannot do</b>, and it is the reason B exists: a dependency that only this page knows is invisible to anyone reading <code>docs/backlog.md</code> on GitHub — which is where the backlog is normally read. Treat A as the prototype, not the destination.</p>"
+   ]
+  ]
+ },
+ "roots": {
+  "stable-blob-addressing": {
+   "label": "The stable-addressing slice",
+   "detail": "ADR-0006 — <code>status: proposed</code>, and the schema slice was parked on 2026-08-11 to return to the launch roadmap. Not a backlog row: a decision waiting to be unparked. Blob keys stop being built from a mutable serial and slug."
+  }
+ },
+ "depends": {
+  "19": [
+   "survives",
+   "stable-blob-addressing",
+   "needs the generation dimension, not just a stable name"
+  ],
+  "17": [
+   "partly-dissolved-by",
+   "stable-blob-addressing",
+   "residue: <code>persist_summary</code> merge semantics"
+  ],
+  "52": [
+   "blocked-by",
+   "stable-blob-addressing",
+   "blocked on unparking, per its own status cell"
+  ],
+  "20": [
+   "dissolved-by",
+   "stable-blob-addressing",
+   ""
+  ],
+  "21": [
+   "dissolved-by",
+   "stable-blob-addressing",
+   ""
+  ],
+  "22": [
+   "dissolved-by",
+   "stable-blob-addressing",
+   ""
+  ]
+ },
+ "notes": {
+  "SUMMARIES": [
+   "─── THE GROUPING — interpretation, checked for completeness but not for truth ───────────────────",
+   "⚠ \"on every run\", NOT \"beneath a green verdict\" — r2 finding. The gate DOES exit 1 when",
+   "a round is genuinely incomplete (the reviewer demonstrated it), so tying the warning to",
+   "a green verdict states something false on the runs that matter most. The durable claim",
+   "is that the line prints every time and nobody acts on it.",
+   "⚠ NO COUNTS IN THIS SENTENCE, ON PURPOSE. The first draft copied the row's dated",
+   "measurement — \"25 values including a bare question mark\" — into prose that reads as",
+   "present tense. Re-measured 2026-09-11: 27 values, and the question mark is gone. A",
+   "number in prose has no owner and goes stale silently; a SHAPE claim (\"letters are",
+   "still being used as groupings\") stays true until someone fixes it and is visibly",
+   "false the moment they do.",
+   "⚠ \"item 100\", not \"the problem above\". The first draft said ABOVE and it was measured",
+   "FALSE: `ordered` sorts by `dep_rank` before the number, so #104 renders ahead of #100.",
+   "A spatial word in a description is a claim about a layout the description does not",
+   "control — reference the item by number, which the renderer cannot reorder away."
+  ],
+  "GROUPS": [
+   "⭐ FOUR FIELDS NOW: title, framing, FALSIFIER, members — the policy on backlog row #90,",
+   "adopted 2026-09-11. The falsifier is a FIELD rather than a sentence buried in the prose so a",
+   "script can check it exists and, where it names a column, evaluate it. The repo already uses",
+   "this grammar (`NO-CALLER:`, `NO-ENTRY:`, `REVIEW GAP:`).",
+   "",
+   "⛔ A GROUP IS A CLAIM, A TAG IS A LABEL. A tag (\"what is this about?\") is derived from the",
+   "Bundle column and cannot be wrong, only useless. A group asserts something about a SET and",
+   "CAN be wrong — that is the whole difference, and it is why groups are hand-written and",
+   "OPT-IN. An item needs no group. It needs no summary either.",
+   "",
+   "⚠ ANSWERS IS KEYED BY GROUP POSITION, so retiring a group above one that has answers moves",
+   "them onto the wrong group in silence. Backlog #39's class exactly. Only position 1 carries",
+   "answers today and it is still position 1; check this before reordering.",
+   "⚠ THIS GROUP'S FRAMING IS ITS OWN FALSIFIER, AND IT FIRED TWICE ON THE DAY IT WAS WRITTEN.",
+   "The first draft listed SIX items. #104 — a gate reporting a failure it cannot RETRACT — is",
+   "neither thing this sentence claims, and #94 is a docstring that overclaims while the guard",
+   "behaves correctly, which is also neither. Both moved to the bookkeeping group; #104 sits",
+   "beside #100, which its own row names as the likelier home. ⛔ THE SECOND ONE WAS FOUND BY",
+   "THE r1 REVIEWER, NOT BY ME, after I had already \"fixed\" the first and believed the group",
+   "sound — instance, not class, exactly as this repo keeps recording.",
+   "⚠ The tempting repair was to WIDEN the sentence until all six fitted. That is refused on",
+   "purpose: under the create/retire policy filed on backlog row #90, a framing widened to",
+   "admit a member has stopped being a claim and become a bin with a better name. The sentence",
+   "stayed narrow and the membership moved.",
+   "⛔ THREE GROUPS RETIRED 2026-09-11 under row #90's policy, each by a NAMED trigger, and their",
+   "members did not lose their summaries — that is what splitting SUMMARIES out bought:",
+   "  * `Sync` — trigger (2), fewer than two open members. One item is an item, not a group.",
+   "  * `Small visual polish` — triggers (1) AND (3). Its framing claimed \"extra-small items\" while",
+   "    #7 is sized S; and after the bundle cleanup its membership {4,5,6,7} became EXACTLY the tag",
+   "    `product / renderer`, so the tag already selects it and the group added only a false clause.",
+   "  * `Process, tooling and bookkeeping` — the CREATE test. 22 items across 13 tags framed as",
+   "    \"Instruments and habits. Cheap individually\", which nothing could make false. A bin."
+  ],
+  "ANSWERS": [
+   "─── ANSWERS to questions asked FROM the page, keyed by group number ────────────────────────────",
+   "",
+   "The Ask tray means a reader can question this page and have the session answer. An answer that",
+   "lives only in the chat transcript has the problem the page was built to solve — it is gone by",
+   "tomorrow, and the next reader asks the same thing. So answers land HERE, beside the claim that",
+   "prompted them, and survive every regeneration."
+  ],
+  "ROOTS": [
+   "─── DEPENDENCIES — what has to happen before what ──────────────────────────────────────────────",
+   "",
+   "Asked for 2026-08-22: \"express dependencies among groups of backlogs so that work starts at the",
+   "root-cause items.\" Three things came out of deriving it, and each shaped what is below.",
+   "",
+   "1. THE ROOT OF GROUP 1 IS NOT A BACKLOG ITEM. #20 and #21 both say the stable-addressing slice",
+   "   \"may delete this rather than leave work to do\" — and that slice is a PARKED DECISION",
+   "   (ADR-0006, status: proposed), not a row. A dependency field restricted to `#NN` could not",
+   "   express the single most important ordering fact in the list. Hence named roots.",
+   "",
+   "2. A BARE `#47` IS AMBIGUOUS. #52 says \"Blocked on unparking blob addressing (task #47)\" — that is",
+   "   TASK 47. BACKLOG 47 is the knowledge graph, unrelated. Encoding a bare number would have",
+   "   recorded a false edge. This is backlog #39 (\"the identifier IS the position\") biting early, so",
+   "   roots are namespaced strings and item references are validated against the open set.",
+   "",
+   "3. REGEX EXTRACTION IS NOT VIABLE. A sweep for dependency words hit 13 rows, about half of them",
+   "   false: #4's \"fold into any markdown-touching bundle\" is a batching hint, #46's \"fold into path",
+   "   syntax\" is about characters, #27's \"superseded\" is about blob generations. So this map is",
+   "   hand-written and mechanically validated — the same contract as GROUPS."
+  ],
+  "DEPENDS": [
+   "item → (relation, root key, optional note)"
+  ]
+ }
+}
