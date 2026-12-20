@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PostToolUse hook — regenerate the backlog HTML view whenever docs/backlog.md is written.
+# PostToolUse hook — regenerate the backlog HTML view whenever one of its three sources is written:
+# docs/backlog.md, scripts/gen-backlog-page.py and docs/backlog-page.json (see PM-3 below).
 #
 # WHY A HOOK. The page is a build artifact: it shows docs/backlog.md as of the last time the
 # generator ran, and NOTHING on the page says "the source has moved on since". Measured
@@ -68,6 +69,15 @@ SRC="$REPO/docs/backlog.md"
 # the two contents is how a content-shaped trigger ends up as narrow as the tool-shaped one it
 # replaced.
 GEN="$REPO/scripts/gen-backlog-page.py"
+# ⚠ AND THE DATA FILE IS THE THIRD SOURCE — the same lesson again (explain wave 2 plan Task 10, review r2 Codex
+# CX2-M1). Task 10 moved the group titles and descriptions, the framing prose and the dependency map OUT of the
+# generator into docs/backlog-page.json, so an edit there leaves the page as stale as an edit to either source above.
+# MEASURED at f64cd4603: an invalid data file written while the page was newer than backlog.md and the generator —
+# the hook exited 0 without output, and the edit was never validated.
+# ⚠ ABSENT MEANS EMPTY (spec Q2-A): the generator builds without it, so an absent data file is no source at all —
+# it adds no mtime, and is never a reason to call the page stale. A deleted data file is NOT noticed by the mtime
+# arm (a removal leaves no newer mtime); the next edit to any source validates against its absence.
+DATA="$REPO/docs/backlog-page.json"
 # A failure marker. Without it the "no page yet" arm is self-sustaining on the failure path: nothing
 # is written, so the next tool call is stale again, and EVERY Edit/Write anywhere in the repo pays a
 # full generator run and prints "docs/backlog.md changed" about a file that did not change (PM-4).
@@ -76,8 +86,13 @@ GEN="$REPO/scripts/gen-backlog-page.py"
 MARK="$PAGE.failed-for"
 
 sources_sig() {
-  # mtimes of both sources. `stat -f` is BSD/macOS, `-c` is GNU; the hook runs wherever the human is.
-  stat -f %m "$SRC" "$GEN" 2>/dev/null || stat -c %Y "$SRC" "$GEN" 2>/dev/null
+  # mtimes of the sources. `stat -f` is BSD/macOS, `-c` is GNU; the hook runs wherever the human is.
+  # ⚠ The data file is named ONLY WHEN IT EXISTS (or is a link, which the generator refuses when dangling): BSD
+  # `stat -f` on a missing file exits nonzero AFTER printing the others, which would fall into the GNU branch and
+  # print them twice, or nothing.
+  set -- "$SRC" "$GEN"
+  if [ -e "$DATA" ] || [ -L "$DATA" ]; then set -- "$@" "$DATA"; fi
+  stat -f %m "$@" 2>/dev/null || stat -c %Y "$@" 2>/dev/null
 }
 
 stale() {
@@ -88,7 +103,7 @@ stale() {
   fi
   [ -f "$PAGE" ] || return 0            # no page yet is the stalest case there is
   # ⚠ `-ge`, not `-nt`: `-nt` is FALSE on equal mtimes, so an edit and a rebuild landing in the same
-  # second read as fresh (PM-5). Numeric comparison also lets the newest of the TWO sources decide.
+  # second read as fresh (PM-5). Numeric comparison also lets the newest of the sources decide.
   page_m=$(stat -f %m "$PAGE" 2>/dev/null || stat -c %Y "$PAGE" 2>/dev/null)
   newest=0
   for m in $(sources_sig); do [ "$m" -gt "$newest" ] && newest=$m; done
@@ -97,6 +112,7 @@ stale() {
 
 case "$FILE_PATH" in
   */docs/backlog.md|docs/backlog.md|*/scripts/gen-backlog-page.py|scripts/gen-backlog-page.py) ;;
+  */docs/backlog-page.json|docs/backlog-page.json) ;;
   *) stale || exit 0 ;;
 esac
 
