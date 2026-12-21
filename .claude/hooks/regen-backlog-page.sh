@@ -56,19 +56,27 @@ print(d.get('tool_input', {}).get('file_path', '') or '')
 # ⛔ explain wave 2 Task 11: THE PAGE'S PATH IS ASKED OF THE GENERATOR, never held here. This line used to be
 # `PAGE="$HOME/explainers/backlog-table.html"` — a second copy of the page-root rule, which ignored
 # EXPLAINER_SERVE_ROOT while brief-compose.py's `served_root` honoured it. `--print-out` prints the path a run with no
-# `--out` writes (EXPLAINER_SERVE_ROOT when set, else ~/explainers) and builds nothing; MEASURED 0.19-0.20 s a call on
-# 2026-12-20, paid on every tool call this hook sees. A root `served_root` refuses (the variable names a file, or a
-# missing directory) is that refusal, on stderr, exit 2 — the same channel as every failure below (backlog #493).
-# The old `${HOME:-}` guard (PM-2) went with the line: nothing here reads $HOME any more.
-PAGE=$(python3 "$REPO/scripts/gen-backlog-page.py" --print-out 2>&1)
-PORC=$?
-if [ "$PORC" -ne 0 ] || [ -z "$PAGE" ]; then
-  {
-    echo "⚠  regen-backlog-page: the generator could not say where the backlog page goes, so it was NOT regenerated:"
-    echo "$PAGE" | tail -4
-  } >&2
-  exit 2
-fi
+# `--out` writes (EXPLAINER_SERVE_ROOT when set, else ~/explainers) and builds nothing. A root `served_root` refuses
+# (the variable names a file, or a missing directory) is that refusal, on stderr, exit 2 — the same channel as every
+# failure below (backlog #493). The old `${HOME:-}` guard (PM-2) went with the line: nothing here reads $HOME any more.
+# ⟳ Task 11 r1 (Claude L2): STDOUT ONLY is the path. stderr is not captured into it — a warning the interpreter or the
+# generator prints there (a DeprecationWarning) would otherwise become part of "the path", and the page would read
+# as missing on every call. It goes to this hook's own stderr, which the exit-2 message below is read beside.
+# ⟳ Task 11 r1 (Claude L3): ASKED ONLY WHEN NEEDED — after a named arm matches, or inside `stale` once a backlog is
+# known to exist — never before the trigger check. A project with no docs/backlog.md pays nothing. ⚠ The mtime arm
+# still asks on EVERY tool call where a backlog exists (it needs the page's mtime), and that is its cost: MEASURED
+# 2026-12-20 on an unloaded M-series Mac, `--print-out` 0.20-0.21 s a call against 0.03 s for a bare `python3 -c ''`;
+# Claude's r1 review measured 0.40-0.45 s under load.
+ask_page() {
+  PAGE=$(python3 "$REPO/scripts/gen-backlog-page.py" --print-out)
+  PORC=$?
+  if [ "$PORC" -ne 0 ] || [ -z "$PAGE" ]; then
+    echo "⚠  regen-backlog-page: the generator could not say where the backlog page goes (exit $PORC, its message" \
+         "above), so it was NOT regenerated" >&2
+    exit 2
+  fi
+  MARK="$PAGE.failed-for"
+}
 SRC="$REPO/docs/backlog.md"
 # ⚠ THE GENERATOR IS A SOURCE OF THE PAGE TOO (PM-3). The group titles, their descriptions, the
 # framing prose, the dependency map, the CSS and the layout all live in the script — so an edit
@@ -90,8 +98,7 @@ DATA="$REPO/docs/backlog-page.json"
 # is written, so the next tool call is stale again, and EVERY Edit/Write anywhere in the repo pays a
 # full generator run and prints "docs/backlog.md changed" about a file that did not change (PM-4).
 # The marker records which source versions were already tried and failed; it is removed on success,
-# so a real edit always gets a fresh attempt.
-MARK="$PAGE.failed-for"
+# so a real edit always gets a fresh attempt. It sits beside the page: `ask_page` sets MARK="$PAGE.failed-for".
 
 # mtime of each named file, one per line. `stat -c %Y` is GNU, `stat -f %m` is BSD/macOS; the hook runs wherever
 # the human is, and in CI on Linux. ⚠ The flavour is PROBED ONCE, never chosen by a failed first try: GNU
@@ -115,6 +122,7 @@ sources_sig() {
 
 stale() {
   [ -f "$SRC" ] || return 1
+  ask_page
   # ⚠ Do not retry a combination that already failed.
   if [ -f "$MARK" ] && [ "$(cat "$MARK" 2>/dev/null)" = "$(sources_sig)" ]; then
     return 1
@@ -129,8 +137,8 @@ stale() {
 }
 
 case "$FILE_PATH" in
-  */docs/backlog.md|docs/backlog.md|*/scripts/gen-backlog-page.py|scripts/gen-backlog-page.py) ;;
-  */docs/backlog-page.json|docs/backlog-page.json) ;;
+  */docs/backlog.md|docs/backlog.md|*/scripts/gen-backlog-page.py|scripts/gen-backlog-page.py) ask_page ;;
+  */docs/backlog-page.json|docs/backlog-page.json) ask_page ;;
   *) stale || exit 0 ;;
 esac
 

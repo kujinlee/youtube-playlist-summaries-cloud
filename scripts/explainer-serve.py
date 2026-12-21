@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 572 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 573 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -166,6 +166,7 @@ PORT, PORT_ERROR = port_from(os.environ.get("EXPLAINER_SERVE_PORT", ""))
 HOST = "127.0.0.1"
 ROOT = (pathlib.Path(os.environ["EXPLAINER_SERVE_ROOT"].strip()).expanduser()
         if os.environ.get("EXPLAINER_SERVE_ROOT", "").strip() else pathlib.Path.home() / "explainers")
+_IMPORT_ROOT = ROOT      # as this process found it: regen-pages' suite never writes a marker here (Task 11 r1)
 # ⟳ backlog #631 r1 X6: the pidfile is keyed by PORT, not only by root. One root served on two ports (which the
 # exit-3 advice, `EXPLAINER_SERVE_PORT=<other>`, makes an ordinary state) used to share ONE pidfile, so the second
 # start overwrote the first's and neither server could be stopped. It still holds a bare pid, so the gone-checkout
@@ -525,19 +526,30 @@ STALE_EXEMPT: dict[str, str] = {}
 # the page to say it is behind. A marker OLDER than its page is ignored: something rebuilt the page after it.
 REGEN_FAILED_SUFFIX = ".regen-failed"
 # ⛔ fix-493 r1 (Codex M1, Claude L6): THE MARKER SITS BESIDE THE FILE THE GENERATOR WRITES — never beside "the
-# served root". Every REGENERABLE generator writes a hard-coded `DEFAULT_OUT = pathlib.Path.home() / "explainers" /
-# "<page>.html"` (regen-pages' suite holds each one to this literal), whatever `EXPLAINER_SERVE_ROOT` says. So the
-# WRITERS (regen-pages.py's `mark_pages`, the Refresh timeout below) put it beside `generated_page(name)`, and the
-# READER (`/_stale`) looks beside the file it serves. When the two are the same file (the default root) the banner
-# describes that page; when a custom root serves some other file, no marker sits beside it — and none should, since
-# no rebuild of it was attempted. ONE rule, "beside the page", and the writer and the reader each apply it to the
-# page they hold.
+# served root" as such. The WRITERS (regen-pages.py's `mark_pages`, the Refresh timeout below) put it beside
+# `generated_page(name)`, and the READER (`/_stale`) looks beside the file it serves. When the two are the same file
+# the banner describes that page; when a custom root serves some other file, no marker sits beside it — and none
+# should, since no rebuild of it was attempted. ONE rule, "beside the page", and the writer and the reader each apply
+# it to the page they hold.
+# ⟳ explain wave 2 Task 11 r1 (Codex CX-M2, Claude L4): WHICH file a generator writes is no longer one directory.
+# The goals, features and goal-tree generators still write a hard-coded `DEFAULT_OUT = pathlib.Path.home() /
+# "explainers" / "<page>.html"` whatever `EXPLAINER_SERVE_ROOT` says (GENERATED_DIR). gen-backlog-page, since Task 11,
+# writes under brief-compose's `served_root` — the root this server serves, `ROOT` — so its page is
+# `ROOT / "backlog-table.html"`, absolute in this process's cwd, and its marker goes there, where `/_stale` reads.
+# regen-pages' suite holds every generator to `generated_page` by ASKING it (the case "every generator writes its
+# page where generated_page says"), with the variable unset and set.
 GENERATED_DIR = pathlib.Path.home() / "explainers"
 _HOME_GENERATED = GENERATED_DIR      # the real one: the suite redirects GENERATED_DIR and never writes here
+# The REGENERABLE pages whose generator writes under the SERVED root (`ROOT`), not GENERATED_DIR. A literal, held to
+# each generator's own answer by regen-pages' suite — so a generator that moves its output turns that case red.
+SERVED_ROOT_PAGES = frozenset({"backlog-table"})
 
 
 def generated_page(name: str) -> pathlib.Path:
-    """The file a REGENERABLE page's generator writes: GENERATED_DIR / `<name>.html`."""
+    """The file a REGENERABLE page's generator writes: `ROOT / <name>.html` (absolute) for a page in
+    SERVED_ROOT_PAGES, else GENERATED_DIR / `<name>.html`."""
+    if name in SERVED_ROOT_PAGES:
+        return pathlib.Path(os.path.abspath(ROOT)) / f"{name}.html"
     return GENERATED_DIR / f"{name}.html"
 
 
@@ -1499,8 +1511,9 @@ def index_html(root: pathlib.Path, pages: list[tuple[str, float]] | None = None,
     neither table (`is_standing` and not registered) — an archive or a one-off page (`dashboard-archive`,
     `work-lines-archive`) that no runner rewrites, so it is NOT put in the block, whose promise is a page kept current
     at a fixed address.
-    ⚠ BOUND (Claude I5): times come from `listed`, the SERVED root's pages. Generators write to `GENERATED_DIR`, so
-    under an `EXPLAINER_SERVE_ROOT` elsewhere every registered page reads "not built yet" and its link 404s there."""
+    ⚠ BOUND (Claude I5): times come from `listed`, the SERVED root's pages. Generators write to `generated_page`,
+    which is GENERATED_DIR for every page but SERVED_ROOT_PAGES, so under an `EXPLAINER_SERVE_ROOT` elsewhere those
+    other pages read "not built yet" and their links 404 there."""
     listed = pages if pages is not None else [(p.name, p.stat().st_mtime) for p in explainers(root)]
     mtimes = dict(listed)
     standing = [_index_row(f"/{key}.html", key, mtimes.get(f"{key}.html")) for key in REGENERABLE]
@@ -9008,6 +9021,31 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: [(p.parent == GENERATED_DIR, p.name) for p in (generated_page("zz-alpha"),
                                                                    generated_page("zz-beta"))]
              == [(True, "zz-alpha.html"), (True, "zz-beta.html")])
+        # ⛔ explain wave 2 Task 11 r1 (Codex CX-M2): gen-backlog-page writes its page under the SERVED root, so a
+        # failed rebuild's marker must sit beside THAT page — where `/_stale` reads — and never in GENERATED_DIR.
+        # The world is built: ROOT and GENERATED_DIR are two distinct sandboxes, the page is under ROOT, and a page of
+        # another name (zz-other) still answers GENERATED_DIR, so a body that sends every page to ROOT fails too.
+        def _served_root_marker():
+            d = pathlib.Path(tempfile.mkdtemp(dir=root))
+            _r, _g = d / "served", d / "gen"
+            _r.mkdir(); _g.mkdir()
+            (_r / "backlog-table.html").write_text("<p>page</p>")
+            os.utime(_r / "backlog-table.html", (100, 100))
+            _sav = (globals()["ROOT"], globals()["GENERATED_DIR"])
+            try:
+                globals()["ROOT"], globals()["GENERATED_DIR"] = _r, _g
+                mark_failed(generated_page("backlog-table"), "exit 1")
+                got = [_drive_get("/_stale?p=/backlog-table")[1], sorted(p.name for p in _g.iterdir()),
+                       generated_page("zz-other") == _g / "zz-other.html"]
+                # a RELATIVE root is made absolute in this process's cwd, as regen-pages hands it to the generator
+                globals()["ROOT"] = pathlib.Path("zz-rel-root")
+                return got + [generated_page("backlog-table") == pathlib.Path.cwd() / "zz-rel-root" / "backlog-table.html"]
+            finally:
+                globals()["ROOT"], globals()["GENERATED_DIR"] = _sav
+        case("⛔ explain wave 2 Task 11 r1 (Codex CX-M2): backlog-table's failed-rebuild marker is written beside the "
+             "page under the served root, so /_stale answers `failed` there; nothing lands in GENERATED_DIR, and "
+             "another page still answers GENERATED_DIR; a relative root is answered absolute in the cwd",
+             lambda: _served_root_marker() == [b"failed", [], True, True])
         case("a regenerate TIMEOUT is 504 NOT REBUILT, never a reported success",
              lambda: _drive_regen({"page": _page}, _timeout_runner)[0] == 504)
 

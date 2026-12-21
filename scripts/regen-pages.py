@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 159 cases
+    python3 scripts/regen-pages.py --self-test             # 165 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -493,6 +493,14 @@ def launch(script: str, timeout: float, tree: pathlib.Path) -> tuple[int, str]:
     env = _env()
     if str(tree) in _TREE_MAIN:
         env[MAIN_CHECKOUT_ENV] = _TREE_MAIN[str(tree)]
+    # ⛔ explain wave 2 Task 11 r1 (Codex CX-M1 = Claude L1): the generator's cwd is the FRESH TREE, removed straight
+    # after — a RELATIVE served root resolved there writes the page into the clone, and it is deleted with it. So the
+    # root is handed over ABSOLUTE, resolved in THIS process's cwd: the server's `ROOT`, the same value its
+    # `generated_page` puts the markers beside. The VARIABLE, not `--out`: the generator's `served_root` still refuses
+    # a root that names a file or a missing directory, where an explicit `--out` would bypass it and create the typo.
+    # Only when the caller set one: an unset root is the generator's own default, ~/explainers, already absolute.
+    if env.get("EXPLAINER_SERVE_ROOT", "").strip():
+        env["EXPLAINER_SERVE_ROOT"] = os.path.abspath(_server().ROOT)
     p = subprocess.Popen([sys.executable, str(tree / "scripts" / script)], cwd=tree, stdout=subprocess.PIPE,
                          stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, env=env,
                          errors="replace", start_new_session=True, pass_fds=tuple(_HELD_FDS))
@@ -585,17 +593,19 @@ def mark_pages(results: list[dict], pages_dir: pathlib.Path | None = None, since
     """backlog #493: leave the server's failed-rebuild marker beside every page that was NOT rebuilt, and remove it
     beside every page that was, so `/_stale` raises a banner on the stale page itself without the failing generator
     running again. ⟳ fix-493 r1 (Codex M1, Claude L6): "beside the page" means beside the file the GENERATOR writes —
-    the server's `generated_page` (GENERATED_DIR, every generator's hard-coded DEFAULT_OUT directory), NEVER the
-    served ROOT, which `EXPLAINER_SERVE_ROOT` can move away from the pages. `pages_dir` replaces that directory (the
-    suite). `since_ns`: back-date each failure marker — for a caller that no longer holds the tree lock (see
-    `mark_failed`). ⛔ Inside this suite, the real directory is REFUSED: a case that forgets `pages_dir` is told so,
-    never writes beside the owner's pages (Claude L4). NEVER RAISES: a marker that cannot be written or removed is
-    RETURNED as a ⚠ line for the caller to print, and so is the list of pages that now carry the FAILED banner."""
+    the server's `generated_page`. ⟳ explain wave 2 Task 11 r1 (Codex CX-M2, Claude L4): that is GENERATED_DIR (the
+    hard-coded DEFAULT_OUT directory) for every generator but gen-backlog-page, which writes under the SERVED root
+    (`SERVED_ROOT_PAGES`) — so its marker goes beside the served page, where `/_stale` reads. `pages_dir` replaces
+    both (the suite). `since_ns`: back-date each failure marker — for a caller that no longer holds the tree lock (see
+    `mark_failed`). ⛔ Inside this suite, the real directories are REFUSED — GENERATED_DIR's and the served root's
+    as this process found them: a case that forgets `pages_dir` is told so, never writes beside the owner's pages
+    (Claude L4). NEVER RAISES: a marker that cannot be written or removed is RETURNED as a ⚠ line for the caller to
+    print, and so is the list of pages that now carry the FAILED banner."""
     srv = _server()
     said, raised = [], []
     for r in results:
         page = pages_dir / f"{r['page']}.html" if pages_dir is not None else srv.generated_page(r["page"])
-        if _IN_SUITE and page.parent.resolve() == srv._HOME_GENERATED.resolve():   # r2: a link to it is refused too
+        if _IN_SUITE and page.parent.resolve() in (srv._HOME_GENERATED.resolve(), srv._IMPORT_ROOT.resolve()):  # r2: a link too
             said.append(f"⚠  the self-test never writes beside a real page: {r['page']}'s marker NOT updated")
             continue
         mark = srv.failed_marker(page)
@@ -1067,15 +1077,29 @@ def _self_test_cases() -> int:
     case("⛔ fix-493 r1 (Codex M1): a marker is written beside the generator's page (GENERATED_DIR), not in the "
          "server's ROOT, which EXPLAINER_SERVE_ROOT can point elsewhere",
          ((_gd / "p493.html.regen-failed").is_file(), sorted(p.name for p in _rd.iterdir())), (True, []))
+    # ⛔ explain wave 2 Task 11 r1 (Codex CX-M2): gen-backlog-page writes under the SERVED root, so ITS marker goes
+    # beside the page there — where `/_stale` reads — and nothing goes to GENERATED_DIR. Same two scratch dirs.
+    _gd2, _rd2 = pathlib.Path(tempfile.mkdtemp()), pathlib.Path(tempfile.mkdtemp())
+    (_rd2 / "backlog-table.html").write_text("<p>old</p>")
+    os.utime(_rd2 / "backlog-table.html", (100, 100))
+    try:
+        _srv.GENERATED_DIR, _srv.ROOT = _gd2, _rd2
+        mark_pages([{"page": "backlog-table", "rc": 1, "tail": "boom"}])
+        _t11_failed = _srv.rebuild_failed(_rd2 / "backlog-table.html")
+    finally:
+        _srv.GENERATED_DIR, _srv.ROOT = _saved_dirs
+    case("⛔ explain wave 2 Task 11 r1 (Codex CX-M2): backlog-table's marker is written beside its page under the "
+         "served ROOT, so the served page reads FAILED; GENERATED_DIR is untouched",
+         (_t11_failed, sorted(p.name for p in _gd2.iterdir())), (True, []))
 
     # ⛔ ...and the rule's premise, from an INDEPENDENT literal: every generator's default destination, and the
     # server's GENERATED_DIR, are `pathlib.Path.home() / "explainers"` — if a generator moves its output, the marker
     # would be written beside a page nothing serves, and this goes red.
     # ⟳ explain wave 2 Task 11: gen-backlog-page has no DEFAULT_OUT any more — its destination is `default_out()`,
     # brief-compose's `served_root`, read when it runs. So it is ASKED (`--print-out`, EXPLAINER_SERVE_ROOT removed,
-    # this process's HOME), and must answer the same literal. ⚠ BOUND: with EXPLAINER_SERVE_ROOT SET the backlog page
-    # now goes to that root while GENERATED_DIR (and so this runner's markers) stays at ~/explainers — the premise
-    # holds only with the variable unset, which is the one configuration this case reads.
+    # this process's HOME), and must answer the same literal. ⟳ Task 11 r1 (Codex CX-M2): with EXPLAINER_SERVE_ROOT SET
+    # it writes under that root, and the server's `generated_page` (SERVED_ROOT_PAGES) says so — held by the next case,
+    # which asks it with the variable set.
     def _assigned(path, name):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         return [ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
@@ -1095,6 +1119,23 @@ def _self_test_cases() -> int:
          ({pg: [_home_lit] if pg == "backlog-table" else [f"pathlib.Path.home() / 'explainers' / '{pg}.html'"]
            for pg in sorted(REGENERABLE)},
           ["pathlib.Path.home() / 'explainers'"]))
+    # ⛔ explain wave 2 Task 11 r1 (Codex CX-M2): the marker writer's answer and the generator's own, with the variable
+    # SET to a scratch root — they must name ONE file. (A generator that stops honouring the root, or a server that
+    # sends backlog-table's marker to GENERATED_DIR, turns this red.) Unset is the case above.
+    _t11_root = pathlib.Path(tempfile.mkdtemp()).resolve()
+    _t11_gen = subprocess.run([sys.executable, str(SCRIPTS / "gen-backlog-page.py"), "--print-out"],
+                              capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "EXPLAINER_SERVE_ROOT": str(_t11_root)})
+    _saved_root = _srv.ROOT
+    try:
+        _srv.ROOT = _t11_root
+        _t11_marker_page = str(_srv.generated_page("backlog-table"))
+    finally:
+        _srv.ROOT = _saved_root
+    case("⛔ explain wave 2 Task 11 r1 (Codex CX-M2): with EXPLAINER_SERVE_ROOT set, the server's generated_page for "
+         "backlog-table and gen-backlog-page --print-out name the SAME file, under that root",
+         (_t11_gen.returncode, _t11_gen.stdout.strip(), _t11_marker_page),
+         (0, str(_t11_root / "backlog-table.html"), str(_t11_root / "backlog-table.html")))
 
     # ⛔ fix-493 r1 (Claude L4): a self-test call that names no `pages_dir` is REFUSED beside the real pages — said,
     # and nothing is written there. The "real" directory is itself a scratch dir for the case, so a mutant that drops
@@ -1109,6 +1150,21 @@ def _self_test_cases() -> int:
     case("⛔ fix-493 r1 (Claude L4): inside the self-test, mark_pages refuses the REAL generated directory — it says so "
          "and writes nothing beside the owner's pages",
          (any("never writes beside a real page" in ln for ln in _said_l4), sorted(p.name for p in _hd.iterdir())),
+         (True, []))
+    # ⛔ explain wave 2 Task 11 r1: backlog-table's marker now goes beside the SERVED root, so the served root this
+    # process found (`_IMPORT_ROOT`, the owner's EXPLAINER_SERVE_ROOT when set) is refused in the suite as well. Both
+    # "real" directories are scratch here; GENERATED_DIR is a third, so only the served-root refusal can say it.
+    _srv, _ir, _ig = _server(), pathlib.Path(tempfile.mkdtemp()), pathlib.Path(tempfile.mkdtemp())
+    _saved_ir = (_srv.ROOT, _srv._IMPORT_ROOT, _srv.GENERATED_DIR)
+    try:
+        _srv.ROOT = _srv._IMPORT_ROOT = _ir
+        _srv.GENERATED_DIR = _ig
+        _said_ir = mark_pages([{"page": "backlog-table", "rc": 1, "tail": ""}])
+    finally:
+        _srv.ROOT, _srv._IMPORT_ROOT, _srv.GENERATED_DIR = _saved_ir
+    case("⛔ explain wave 2 Task 11 r1: inside the self-test, mark_pages refuses the REAL served root too — the "
+         "backlog page's marker is said NOT updated and nothing is written there",
+         (any("never writes beside a real page" in ln for ln in _said_ir), sorted(p.name for p in _ir.iterdir())),
          (True, []))
 
     # ⛔ fix-493 r2 (Codex note): the refusal compares RESOLVED paths — a GENERATED_DIR that is a symlink to the real
@@ -1298,7 +1354,10 @@ def _self_test_cases() -> int:
     # root, newer than every source. Returns (rc, gen-ran?, every file left under home/ and pages/, stderr).
     # FAILS IF the hook reads its page anywhere but where the generator writes: a fresh page under a set root reads as
     # stale, a failed validation's marker lands under <HOME>/explainers, or a refused root is not said with exit 2.
-    def run_backlog_hook_t11(serve, page_present, val_rc):
+    def run_backlog_hook_t11(serve, page_present, val_rc, noise=False, backlog=True):
+        """`noise`: the generator's --print-out also writes a line to STDERR (Task 11 r1, Claude L2). `backlog=False`:
+        the project has no docs/backlog.md (Claude L3). The result gains the count of --print-out calls when either
+        is asked for."""
         src = ROOT / ".claude" / "hooks" / "regen-backlog-page.sh"
         real = ROOT / "scripts" / "gen-backlog-page.py"
         if not (src.is_file() and real.is_file()):
@@ -1310,17 +1369,21 @@ def _self_test_cases() -> int:
             for d in ("scripts", "docs", "home/explainers", "pages"):   # both roots exist: only the path decides
                 (w / d).mkdir(parents=True)
             (w / "afile").write_text("not a directory\n")
-            (w / "docs" / "backlog.md").write_text("# backlog\n")
+            if backlog:
+                (w / "docs" / "backlog.md").write_text("# backlog\n")
             (w / "scripts" / "regen-pages.py").write_text("print('fake regen-pages.py: ok')\n")
             (w / "scripts" / "gen-backlog-page.py").write_text(
                 "import os, pathlib, subprocess, sys\n"
                 "if '--print-out' in sys.argv:\n"
-                f"    sys.exit(subprocess.run([sys.executable, {str(real)!r}, '--print-out']).returncode)\n"
+                "    with open(pathlib.Path(__file__).resolve().parent.parent / 'asked', 'a') as f: f.write('1')\n"
+                + (f"    print('DeprecationWarning: noise on stderr', file=sys.stderr, flush=True)\n" if noise else "")
+                + f"    sys.exit(subprocess.run([sys.executable, {str(real)!r}, '--print-out']).returncode)\n"
                 "(pathlib.Path(__file__).resolve().parent.parent / 'gen-ran').write_text('1')\n"
                 f"print('fake validation: ' + ('REFUSED' if {val_rc} else 'ok'))\nsys.exit({val_rc})\n")
             t0 = 1_000_000_000
             for f in (w / "docs" / "backlog.md", w / "scripts" / "gen-backlog-page.py"):
-                os.utime(f, (t0, t0))
+                if f.exists():
+                    os.utime(f, (t0, t0))
             if page_present:
                 page = (w / serve if serve else w / "home" / "explainers") / "backlog-table.html"
                 page.write_text("<html></html>")
@@ -1336,7 +1399,10 @@ def _self_test_cases() -> int:
                                capture_output=True, text=True, timeout=60, cwd=w, env=env)
             left = sorted(str(q.relative_to(w)) for q in set(w.rglob("*")) - before
                           if q.parts[len(w.parts)] in ("home", "pages") and "__pycache__" not in q.parts)
-            return p.returncode, (w / "gen-ran").exists(), left, p.stderr.replace(str(w), "<w>")
+            got = (p.returncode, (w / "gen-ran").exists(), left, p.stderr.replace(str(w), "<w>"))
+            if noise or not backlog:
+                got += (len((w / "asked").read_text()) if (w / "asked").exists() else 0,)
+            return got
         finally:
             shutil.rmtree(w, ignore_errors=True)
 
@@ -1355,6 +1421,20 @@ def _self_test_cases() -> int:
          "refusal on stderr and exits 2; nothing is validated, nothing written",
          (_t11_bad[:3], "EXPLAINER_SERVE_ROOT names a file, not a directory: <w>/afile" in _t11_bad[-1]),
          ((2, False, []), True))
+    # ⛔ explain wave 2 Task 11 r1 (Claude L2): the path is the generator's STDOUT. A warning it prints on stderr
+    # (a DeprecationWarning) no longer becomes part of the path — before, "the page" was "<warning>\n<path>", never a
+    # file, so a fresh page read as missing and every tool call ran the validation. Fresh, as _t11_fresh, plus noise.
+    _t11_noise = run_backlog_hook_t11("pages", True, 0, noise=True)
+    case("⛔ explain wave 2 Task 11 r1 (Claude L2): a generator that also writes to stderr while answering --print-out "
+         "does not corrupt the page path — the fresh page is still fresh, nothing runs, nothing is written",
+         _t11_noise[:3] + _t11_noise[4:], (0, False, [], 1))
+    # ⛔ explain wave 2 Task 11 r1 (Claude L3): the path is asked only AFTER the trigger check — a project with no
+    # docs/backlog.md (the mtime arm's first test) never calls the generator, where before every tool call did.
+    # The control is the case above: with a backlog, the mtime arm asks exactly once.
+    _t11_nobl = run_backlog_hook_t11("pages", True, 0, backlog=False)
+    case("⛔ explain wave 2 Task 11 r1 (Claude L3): with no docs/backlog.md the hook never asks the generator for the "
+         "page path (0 calls), runs nothing and exits 0",
+         _t11_nobl[:3] + _t11_nobl[4:], (0, False, [], 0))
     # ⟳ dashboard-retire S3: the dashboard page retired, so the real table is the four live pages.
     # ⟳ explain wave 1 plan Task 4 review r1 (Codex Medium, Claude H1): THIS case is the one check of the runner's
     # REAL tables — the server's suite now registers a fixture of its own, so its coverage cases read that. Before
@@ -1916,6 +1996,36 @@ def _self_test_cases() -> int:
     case("⛔ review r3 R3-F2: an INHERITED REGEN_MAIN_CHECKOUT never reaches a generator out of a clone, or git; one "
          "in a clone gets this run's value, not the inherited one",
          (_inh_in, _inh_out, _inh_env), ((0, "/the/main/checkout"), (0, "UNSET"), False))
+    # ⛔ explain wave 2 Task 11 r1 (Codex CX-M1 = Claude L1): the generator runs with cwd = the FRESH TREE, which is
+    # removed right after. A RELATIVE `EXPLAINER_SERVE_ROOT` was resolved there, so the page went into the clone and
+    # was deleted with it. The runner now hands it the served root made absolute in the CALLER's cwd. The world: a
+    # caller directory holding `served/`, the variable set to the relative "served", and a probe generator that writes
+    # its page where the variable points, from its own cwd. Driven at two inputs in one case: relative, and unset
+    # (the variable is not invented when the caller has none).
+    (tmp / "gt2" / "scripts" / "rootprobe.py").write_text(
+        "import os, pathlib\nv = os.environ.get('EXPLAINER_SERVE_ROOT')\nprint(v is None or os.path.isabs(v))\n"
+        "if v: (pathlib.Path(v) / 'backlog-table.html').parent.mkdir(parents=True, exist_ok=True); "
+        "(pathlib.Path(v) / 'backlog-table.html').write_text('page')\n")
+    (tmp / "rootcaller" / "served").mkdir(parents=True)
+    _srv_t11, _cwd_t11 = _server(), os.getcwd()
+    _saved_t11 = (os.environ.get("EXPLAINER_SERVE_ROOT"), _srv_t11.ROOT)
+    try:
+        os.chdir(tmp / "rootcaller")
+        os.environ["EXPLAINER_SERVE_ROOT"], _srv_t11.ROOT = "served", pathlib.Path("served")
+        _rel_t11 = launch("rootprobe.py", 30, tmp / "gt2")
+        os.environ.pop("EXPLAINER_SERVE_ROOT")
+        _unset_t11 = launch("rootprobe.py", 30, tmp / "gt2")
+    finally:
+        os.chdir(_cwd_t11)
+        os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+        if _saved_t11[0] is not None:
+            os.environ["EXPLAINER_SERVE_ROOT"] = _saved_t11[0]
+        _srv_t11.ROOT = _saved_t11[1]
+    case("⛔ explain wave 2 Task 11 r1 (Codex CX-M1): a RELATIVE EXPLAINER_SERVE_ROOT reaches the generator ABSOLUTE in "
+         "the caller's cwd, so the page lands there and never in the fresh tree; an unset one stays unset",
+         (_rel_t11, (tmp / "rootcaller" / "served" / "backlog-table.html").is_file(),
+          (tmp / "gt2" / "served" / "backlog-table.html").exists(), _unset_t11),
+         ((0, "True"), True, False, (0, "True")))
     (tmp / "gt2" / "scripts" / "fds.py").write_text(
         "import os, sys\nfor fd in map(int, sys.argv[1:] or os.environ['FDS'].split()):\n"
         "    os.fstat(fd)\nprint('held')\n")
