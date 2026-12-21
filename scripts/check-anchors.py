@@ -614,7 +614,7 @@ def _self_test_body() -> int:
                  [len(audit(d, N, floor=1, data={"roots": {}, "depends": {"19": ["blocked-by", r, ""]}}))
                   for r in ("19", "\u00b2", "\u0663")], [0, 1, 1])
 
-        # r1 CL-L3: the verdict comes from the data file G3 is pointed at, never from the generator's literal.
+        # r1 CL-L3: the verdict comes from the data file G3 is handed, never from this repository's own file.
         def reflects(root):
             """The G3 findings `main` prints over a data file whose one roots key is `root` (by output: the
             one-document tree is below R6's floor, so rc is 1 either way). A raise inside `main` is the result."""
@@ -622,7 +622,8 @@ def _self_test_body() -> int:
             if isinstance(rc, str):
                 return rc
             return [ln.strip() for ln in out.splitlines() if "roots key" in ln]
-        check_eq("r1 CL-L3: G3 judges the roots of the file it is pointed at, which the generator's literal lacks",
+        check_eq("r1 CL-L3: G3 takes its roots from the data file it is handed: a planted root this repository's file "
+                 "lacks is judged",
                  [reflects("alpha"), reflects("w2-temp-only-root")],
                  [[], ["✗ docs/backlog-page.json roots key `w2-temp-only-root` is not a node in docs/features.md — "
                        "one vocabulary, not two"]])

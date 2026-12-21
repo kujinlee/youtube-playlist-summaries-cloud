@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 304 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 315 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -26,16 +26,18 @@ lands in place, which means the server's live-reload poller refreshes any open t
 
 WHAT IS DERIVED AND WHAT IS WRITTEN BY HAND
 -------------------------------------------
-Everything except `GROUPS` is parsed from `docs/backlog.md` in this run — counts, statuses, sizes,
-the full text of every entry. Nothing is summarised from recall; this project has measured what that
-costs (`docs/backlog.md` #49, and the five-row cost table where four rows were unsupported).
+Everything except the page content in `docs/backlog-page.json` is parsed from `docs/backlog.md` in this
+run — counts, statuses, sizes, the full text of every entry. Nothing is summarised from recall; this project
+has measured what that costs (`docs/backlog.md` #49, and the five-row cost table where four rows were
+unsupported). (Until explain wave 2 Task 10 that content was five literals in this script; `main` now reads
+the data file once and hands it to `build`. An absent file is empty content, and `main` says so in one line.)
 
-`GROUPS` is the exception and is honest about it: a plain-English line per open item, grouped by
-what the item IS rather than by how loud its severity marker is. Severity ordering actively hides
+The data file's `groups` are the exception and are honest about it: a plain-English line per open item,
+grouped by what the item IS rather than by how loud its severity marker is. Severity ordering actively hides
 the most important fact in the list — that six of the high-severity items are ONE problem wearing
 six numbers.
 
-Its COMPLETENESS is not at stake, because GROUPS is not how an item reaches the reader — every
+Their COMPLETENESS is not at stake, because the groups are not how an item reaches the reader — every
 row gets its own card from the table regardless. Measured 2026-09-11 by deleting a group and
 re-rendering: the member kept its card and the count did not move. That is what made backlog
 #90's clause 0 possible — grouping is OPT-IN, an ungrouped open item is NORMAL rather than a
@@ -43,8 +45,8 @@ debt, and anything no group names is enumerated under "The rest, one line each".
 
 ⛔ THIS NO LONGER REFUSES, AND THAT REVERSES THE ORIGINAL TRADE (user's decision, 2026-09-09:
 *"refusing refresh is not appropriate"*). The old contract said "a loud stop beats a quiet
-omission". MEASURED: the stop was not loud. GROUPS named three items that closed on 2026-09-01/04,
-the build raised, and — because NOTHING CALLS THIS GENERATOR — the page simply stayed at its
+omission". MEASURED: the stop was not loud. The grouping (then the `GROUPS` literal) named three
+items that closed on 2026-09-01/04, the build raised, and — because NOTHING CALLS THIS GENERATOR — the page simply stayed at its
 2026-09-04 12:38 state through 21 commits, looking exactly like a current one. A stale grouping now
 costs a ⚠ line and an on-page notice; the view is always rebuilt.
 
@@ -121,294 +123,6 @@ SEV_NAME = {"crit": "critical", "high": "high", "med": "medium", "low": "low",
             "done": "closed", "none": "unmarked"}
 
 
-# ─── THE GROUPING — interpretation, checked for completeness but not for truth ───────────────────
-SUMMARIES: dict[int, str] = {
-    17:
-        'The background worker and the sync process can write at the same time with nothing '
-        'stopping them. On one path that destroys paid content, not just a pointer.',
-    19:
-        "When a video moves between playlists, a worker finishing late can overwrite the winner's "
-        'content with stale content.',
-    20:
-        'Renaming a video orphans all of its dig-deeper documents — only half the address is '
-        'protected.',
-    21:
-        'Dig-deeper writes have the same stale-address exposure but write somewhere else, so they '
-        'need their own fix.',
-    22:
-        'When a video is re-addressed, the “this was paid for” status does not reliably follow it — '
-        'the database row carries no stable identity to hang it on.',
-    25:
-        'Rendered pages and PDFs have no identity of their own either. Two designs for one have '
-        'already been refuted, so this needs a fresh pass.',
-    60:
-        'Corrections you type never reach a summary the background worker regenerates on its own — '
-        'and the row claims they were applied. Fixing it is blocked by the same overwrite problem '
-        'as the items above: the corrected version can be thrown away while the record still says '
-        'it exists.',
-    30:
-        'TRUNCATE — delete everything in a table — is granted to the anonymous and signed-in roles '
-        'on all five money tables. Row-level security does not cover that verb.',
-    33:
-        'Anonymous callers hold EXECUTE on nearly every database function. Each migration says '
-        '<code>revoke … from public</code>, which reads like “anonymous excluded” and is not.',
-    54:
-        'The durable fix. The detector half shipped on 2026-08-21; the half that revokes the '
-        'default changes production grants and is waiting on your go-ahead.',
-    26:
-        'Two different retry ceilings could govern a paid job — one attempt, or five. The function '
-        'that used to decide was deleted; nothing decides now.',
-    27:
-        'A summary that a paid dig was built from is currently pinned for the life of the '
-        'workspace. Decide whether cleanup is ever allowed to release it.',
-    28:
-        'If reserving budget times out, 6¢ is stranded permanently and an attempt is burned. '
-        'Introduced by the serve-path work this month.',
-    61:
-        'Cloud corrections will record what they spent <em>after</em> the call rather than '
-        'reserving it first — a deliberate choice to keep the first slice shippable. This adds the '
-        'reservation, and a check that the spending bound still covers everything the job pays for '
-        'once corrections run inside it.',
-    62:
-        'A correction that FAILS still pays Gemini, and nothing records it — so neither the '
-        'per-person daily limit nor the overall spending cap ever sees that money. Measured in '
-        'production: the spend table was empty after a real failed press. Corrections can be made '
-        'to fail on purpose, so this is a way to spend past a limit rather than an accounting '
-        'rounding error.',
-    63:
-        'When a correction fails, the person who was just charged sees the internal error text '
-        'rather than anything they can act on. The friendly-message mechanism already exists a few '
-        'lines away in the same function.',
-    32:
-        'Each local folder records which cloud it last synced with. Point it at a different cloud '
-        'and sync uploads nothing, forever, without complaining.',
-    1:
-        'Deep-dives serve a stale cached copy and silently always regenerate, with no progress '
-        'indicator. Bring them level with summaries.',
-    2:
-        'Re-summarising leaves the PDF stale. Decide: keep generating PDFs, or make the HTML '
-        'printable and drop them.',
-    3:
-        'Clickable timestamps inside deep-dives, jumping to the right moment in the video.',
-    8:
-        'Reframe the deep-dive from a separate document into an expandable detail view under each '
-        'summary section. Large, and explicitly “someday”.',
-    12:
-        'Share links currently carry the summary only — a dig-deeper cannot be shared.',
-    15:
-        'Generate the magazine-style rendering when a video is ingested rather than on first view, '
-        'so the first view is not slow and sharing always works.',
-    23:
-        'Corrections you write are handed to the model as free-form instructions, and a fresh '
-        'summarise can silently drop them while reporting success. Make them exact find-and-replace '
-        'pairs instead.',
-    24:
-        'Slide placeholders in cloud dig-deepers render as captions with no link. Make them '
-        'clickable timestamps.',
-    51:
-        'Feasibility study: summarise a single video without having to create a playlist first.',
-    52:
-        'Split a large playlist into focused smaller ones, with the same video allowed in several — '
-        'and decide whether they can share one paid summary.',
-    4:
-        'A markdown edge case: a closing code fence carrying a language name is accepted.',
-    5:
-        'The colour palette is copy-pasted between two renderers; extract it once.',
-    6:
-        'The gold “lead” line is over-emphasised and competes with the section heading.',
-    7:
-        'Bold bullet labels usually just repeat the first words of the sentence. Drop them.',
-    18:
-        '32 of the 42 installed skills have never once been used. Audit, trim, and find out why the '
-        'wanted ones never fire.',
-    40:
-        'Package the explainer tooling as an installable plugin so a new project gets it without '
-        'copying files.',
-    47:
-        'A knowledge graph over document fragments, so prior work is found rather than remembered.',
-    49:
-        'A checker that resolves every <code>file:line</code> a spec cites — eight were wrong in a '
-        'single document.',
-    50:
-        'Refine the <code>/brief</code> skill — the page this one is a sibling of.',
-    56:
-        'Render the launch roadmap as a standing page like this one, deriving its ticks from git '
-        'rather than trusting them, so “where are we overall” stops being a hand reconciliation.',
-    57:
-        'A page over the 690 review documents, surfacing the one number that predicts a runaway '
-        "review — how much of each round was caused by the last round's fixes — while it can still "
-        'change a decision.',
-    58:
-        'Every gate in one place: what it is, what it last returned, and which have never failed — '
-        'because a gate that cannot fail is the one to distrust.',
-    89:
-        'These pages exist so you can see what is going on, but building one costs the main '
-        'conversation dearly — nearly a megabyte of single-use scaffolding for one page, all of it '
-        'worthless once the link exists. Building them in a forked side-conversation instead is the '
-        "idea. What is undecided is who delivers the link, how a reader's question gets back to the "
-        'session that wrote the page, and what happens when the inherited context goes stale '
-        'mid-build. Only the four agent-written pages are candidates — the three rebuilt by hooks '
-        'already cost nothing.',
-    103:
-        'Ask a question on one of these pages and the answer comes from whichever session is '
-        'running now, not the one that wrote the page. The listener outlives the session it '
-        'belonged to, so a reader can be answered by a stranger.',
-    105:
-        'The dark-theme fallback in the page builder describes itself as supplying only what nobody '
-        'else supplied. That is true of any one colour and misleading about the set: declaring some '
-        'of them and not the rest gives a page a half-working theme switch, which measured as dark '
-        'text on a dark background — worse than declaring none at all. Declare the whole palette or '
-        'none of it, and the comment should say so rather than let the next author find out by '
-        'shipping it.',
-    101:
-        'A pull request based on another branch runs no checks at all, and the answer it gives — '
-        '“no checks reported” — sits in exactly the place a green tick would. Two such requests '
-        'were one keystroke from merging with nothing behind them; only the habit of treating '
-        '“cannot run” as a failure caught it.',
-    111:
-        'The hook that protects the session handoff decides whether to act by reading what an '
-        'interpreter prints. An interpreter that fails to start, or that prints a greeting first, '
-        'yields neither expected answer — and the hook then does nothing at all, silently, for the '
-        'rest of the session. Its sibling was repaired exactly this way ten days ago; this is the '
-        'copy that was left behind.',
-    # ⚠ "on every run", NOT "beneath a green verdict" — r2 finding. The gate DOES exit 1 when
-    # a round is genuinely incomplete (the reviewer demonstrated it), so tying the warning to
-    # a green verdict states something false on the runs that matter most. The durable claim
-    # is that the line prints every time and nobody acts on it.
-    112:
-        '569 files in the review folder carry no round number and sit outside the check that audits '
-        'review rounds, which says so on every single run, under whatever verdict it reached. '
-        'Nobody can currently say what fraction of the corpus it covers. Silencing the warning is a '
-        'legitimate outcome — the work is to classify the 569 and then decide, not to assume they '
-        'all need covering.',
-    16:
-        'After a deploy, a browser tab left open keeps running the old JavaScript with no “refresh '
-        'available” prompt.',
-    29:
-        'A guard-coverage checker only inspects the parked schema, so the guards in real migrations '
-        'are invisible to it.',
-    38:
-        "Extract the sidebar's load/refresh state machine into a hook — a reviewer, asked directly, "
-        'said the current version was not worth its complexity.',
-    39:
-        'Roadmap items are identified by their position, so renumbering silently changes what an '
-        'old reference means.',
-    41:
-        'The prod read-only smoke. Built and green on 2026-08-21 — this row has simply not been '
-        'closed yet.',
-    42:
-        'Next.js says <code>middleware</code> is deprecated on every startup. It is the '
-        'authentication gate, so this is read-the-guide-first work.',
-    45:
-        'Leftover medium and low findings from a review round, presented for your decision rather '
-        'than fixed.',
-    46:
-        'Normalise unusual Unicode in titles before building a filename, so characters that fold '
-        'into path syntax never reach the address.',
-    53:
-        'You can verify which release is live, but not which commit it was built from. Deliberately '
-        'dormant until its trigger fires.',
-    66:
-        'Ninety-two written notes from past work sessions exist on one machine, are excluded from '
-        'git, and have no backup. Nobody has decided whether they are worth keeping. The expensive '
-        'part of that folder was already reclaimed; this is the residue, and the decision is yours.',
-    67:
-        "Two helpers working at the same time can corrupt each other's results — measured twice, "
-        'once producing a false alarm that was filed as a blocking defect before anyone traced it, '
-        'and once nearly swallowing uncommitted work. Most of the danger has since been engineered '
-        'out. What is left is that the warning about it sits in a comment inside one script, names '
-        'two scripts that no longer exist, and is absent from the document where the decision to '
-        'run two helpers is actually made.',
-    72:
-        'The inventory that polices our safety checks cannot see one that is not NAMED like one. It '
-        'says in writing that it catches a check even before anyone wires it up; that second route '
-        'is unreachable, and was measured to be.',
-    73:
-        'A superseded piece of that same inventory is still in the file, and the only thing that '
-        'still runs it is its own test — so part of its reported coverage is of machinery nothing '
-        'uses. Waiting on the decision above.',
-    85:
-        'Three separate pieces of that same machinery each work out for themselves what a code '
-        'block is, and only one of them is the shared version. Nothing is broken today and the part '
-        'the page uses is the correct one — but these copies have already disagreed twice, once in '
-        'a way that made a real question invisible.',
-    86:
-        'The repair to the branch-cleanup command sits in files that a plugin update will quietly '
-        'stop reading, so one day the command goes back to reporting “nothing to clean up” on a '
-        'repository full of dead branches — and reads as success. The durable copy now lives in '
-        'this repository; what is left is confirming whether it actually takes precedence over the '
-        "plugin's own version.",
-    # ⚠ NO COUNTS IN THIS SENTENCE, ON PURPOSE. The first draft copied the row's dated
-    # measurement — "25 values including a bare question mark" — into prose that reads as
-    # present tense. Re-measured 2026-09-11: 27 values, and the question mark is gone. A
-    # number in prose has no owner and goes stale silently; a SHAPE claim ("letters are
-    # still being used as groupings") stays true until someone fixes it and is visibly
-    # false the moment they do.
-    90:
-        'One table holds goals, defects and one-line chores at once, and its grouping column has '
-        'decayed into values that are not groupings at all — single letters, and a bare dash. The '
-        'deeper cost is measured rather than argued: several reasonable ways of counting the same '
-        'rows disagree about how many items are open, because a status cell is append-only with its '
-        'verdict at the END, so a reader taking the first marker it meets gets the original filing '
-        'rather than the current state. Every headline count of open work is a range until that is '
-        'settled.',
-    94:
-        'A guard that stops a session mid-plan promises in writing that it can block at most once. '
-        'It relaxes only when the turn it interrupted was one it caused itself, so a turn beginning '
-        'after a background notification is blocked again — three times in one session, while '
-        'legitimately waiting on dispatched work. The behaviour is correct; the description of it '
-        'is not, and no escape is offered for the case that actually arose.',
-    92:
-        'The reviewer wrapper watches a folder for changes during a run and attributes whatever '
-        'appears to the reviewer it launched. It can see that the folder changed, never who changed '
-        'it — so when both review halves run at once, which is the documented way to run them, it '
-        "accuses one of writing the other's file. The false accusation is then written into the "
-        'verdict file the build reads. Note the direction: this is a check reporting a failure that '
-        'is not real, which is why it does not belong with the ones whose failures look like '
-        'passes.',
-    93:
-        'Two checkers look near-identical and differ on purpose. Merging them — the obvious tidy-up '
-        '— silently reinstates a defect that was already fixed, and every gate still passes, so the '
-        'trap is laid for whoever cleans up next.',
-    # ⚠ "item 100", not "the problem above". The first draft said ABOVE and it was measured
-    # FALSE: `ordered` sorts by `dep_rank` before the number, so #104 renders ahead of #100.
-    # A spatial word in a description is a claim about a layout the description does not
-    # control — reference the item by number, which the renderer cannot reorder away.
-    104:
-        'The gate that holds work until a plan has been reviewed can only be cleared by that review '
-        'converging. A plan that instead ships by a better route leaves the gate armed '
-        'indefinitely, blocking unrelated work and directing whoever trips it to go and review a '
-        "document that has explicitly disclaimed its own authority. Note the direction: this repo's "
-        'usual failure is a gate claiming success it has not earned, and this is a gate reporting a '
-        'failure it cannot withdraw. Decide first whether it is item 100 in this same group wearing '
-        'a second number.',
-    100:
-        'The small file recording which plan is running is written by one program and read by three '
-        'others, each carrying its own idea of the grammar, and nothing anywhere lists which '
-        'combinations of its fields are legal. Nothing is broken today — all three known failures '
-        'are fixed — but they were one cause wearing three faces, so this wants a design pass '
-        'rather than an edit.',
-    107:
-        'One message covers two different reasons the mutation harness withholds a coverage figure, '
-        'so a reader cannot tell which of them happened. The obvious way to separate them re-adds '
-        'the exact thing an earlier slice spent three rounds removing, so any proposal has to say '
-        'how it avoids that.',
-    108:
-        'The mutation harness required a piece of code to be split in two so it could be measured. '
-        'That split was an improvement, but next time it may not be, and “the tool needed it” will '
-        'read as a reason. Write down which of the two should yield.',
-    109:
-        'A test that guards a line of code is attached to that line BY ITS TEXT, so improving the '
-        'wording detaches it. The test still exists, still passes, and no longer guards anything. '
-        'Only a full sweep finds these; it has happened five times.',
-    113:
-        "The program that builds this page has five mutation tests to its sibling's sixty-four, and "
-        'that number came from what one branch happened to fix rather than from the file. What the '
-        'gap cost has been counted: four review rounds turned up 1, then 9, then 8, then 15 fresh '
-        'tests that could never fail — every one of them found by a person reading, none by a '
-        'machine.',
-}
-
 # ⛔ THE INDEX'S WORDS ARE PINNED, IN TWO FILES THAT MUST AGREE — and r1's High is why. The first
 # version of this claimed that keeping the index OUT of `GROUPS` was a mechanical barrier against
 # the retired bin returning as framed prose. The reviewer refuted it by measurement: rewriting this
@@ -428,213 +142,6 @@ INDEX_DEK = ("No claim here — these open items simply belong to no group, whic
              "case. Anything with a summary shows it; anything without shows just the row. Both "
              "are fine.")
 
-GROUPS: list[tuple[str, str, str, list[int]]] = [
-    # ⭐ FOUR FIELDS NOW: title, framing, FALSIFIER, members — the policy on backlog row #90,
-    # adopted 2026-09-11. The falsifier is a FIELD rather than a sentence buried in the prose so a
-    # script can check it exists and, where it names a column, evaluate it. The repo already uses
-    # this grammar (`NO-CALLER:`, `NO-ENTRY:`, `REVIEW GAP:`).
-    #
-    # ⛔ A GROUP IS A CLAIM, A TAG IS A LABEL. A tag ("what is this about?") is derived from the
-    # Bundle column and cannot be wrong, only useless. A group asserts something about a SET and
-    # CAN be wrong — that is the whole difference, and it is why groups are hand-written and
-    # OPT-IN. An item needs no group. It needs no summary either.
-    #
-    # ⚠ ANSWERS IS KEYED BY GROUP POSITION, so retiring a group above one that has answers moves
-    # them onto the wrong group in silence. Backlog #39's class exactly. Only position 1 carries
-    # answers today and it is still position 1; check this before reordering.
-    ("Paid work can be lost when a video's address changes",
-     "Every summary is filed under a name built from the video's title, so changing the title "
-     'changes the address — and not everything pointing at the old one follows. Summaries cost real '
-     'money, so losing one loses money. Six items, one root cause; they were split apart during the '
-     'addressing work when a single fix kept failing review.',
-     'a member whose root cause is not the address changing under paid work',
-     [17, 19, 20, 21, 22, 25, 60]),
-    ('Anonymous users hold more database access than intended',
-     'All measured in production, and none of it currently reachable through the web API — but the '
-     'grants are real, and the third item is about the next one arriving by accident.',
-     'a member that was not measured in production, or one reachable through the web API today',
-     [30, 33, 54]),
-    ('Money-path edge cases',
-     'Small, well understood, and each needs one decision before the code can be written.',
-     'a member that needs no decision before its code can be written',
-     [26, 27, 28, 61, 62, 63]),
-    ('Product features you might actually want',
-     'Nothing here is broken; this is the work that makes the product better.',
-     'a member that is a defect rather than an improvement',
-     [1, 2, 3, 8, 12, 15, 23, 24, 51, 52]),
-    ('The reusable toolkit — the second deliverable',
-     'Not about the product: about the development harness being reusable on a new project.',
-     'a member about the product rather than about the development harness',
-     [18, 40, 47, 49, 50, 56, 57, 58, 89, 103, 105]),
-
-    # ⚠ THIS GROUP'S FRAMING IS ITS OWN FALSIFIER, AND IT FIRED TWICE ON THE DAY IT WAS WRITTEN.
-    # The first draft listed SIX items. #104 — a gate reporting a failure it cannot RETRACT — is
-    # neither thing this sentence claims, and #94 is a docstring that overclaims while the guard
-    # behaves correctly, which is also neither. Both moved to the bookkeeping group; #104 sits
-    # beside #100, which its own row names as the likelier home. ⛔ THE SECOND ONE WAS FOUND BY
-    # THE r1 REVIEWER, NOT BY ME, after I had already "fixed" the first and believed the group
-    # sound — instance, not class, exactly as this repo keeps recording.
-    # ⚠ The tempting repair was to WIDEN the sentence until all six fitted. That is refused on
-    # purpose: under the create/retire policy filed on backlog row #90, a framing widened to
-    # admit a member has stopped being a claim and become a bin with a better name. The sentence
-    # stayed narrow and the membership moved.
-    ('Checks that can be wrong without looking wrong',
-     'Three items, one shape: a signal that does not do its job. Two are failures indistinguishable '
-     'from a pass; the third is a warning printed on every single run that nobody acts on. This is '
-     'the class that lets a gap sit for a week in plain sight — including, until today, the missing '
-     'descriptions on this page.',
-     'a member whose failure is plainly visible AS a failure',
-     [101, 111, 112]),
-]
-
-# ⛔ THREE GROUPS RETIRED 2026-09-11 under row #90's policy, each by a NAMED trigger, and their
-# members did not lose their summaries — that is what splitting SUMMARIES out bought:
-#   * `Sync` — trigger (2), fewer than two open members. One item is an item, not a group.
-#   * `Small visual polish` — triggers (1) AND (3). Its framing claimed "extra-small items" while
-#     #7 is sized S; and after the bundle cleanup its membership {4,5,6,7} became EXACTLY the tag
-#     `product / renderer`, so the tag already selects it and the group added only a false clause.
-#   * `Process, tooling and bookkeeping` — the CREATE test. 22 items across 13 tags framed as
-#     "Instruments and habits. Cheap individually", which nothing could make false. A bin.
-
-
-
-# ─── ANSWERS to questions asked FROM the page, keyed by group number ────────────────────────────
-#
-# The Ask tray means a reader can question this page and have the session answer. An answer that
-# lives only in the chat transcript has the problem the page was built to solve — it is gone by
-# tomorrow, and the next reader asks the same thing. So answers land HERE, beside the claim that
-# prompted them, and survive every regeneration.
-ANSWERS: dict[int, list[tuple[str, str]]] = {
-    1: [(
-        "Once a stable blob address is used — the YouTube videoId, say — doesn't a title change "
-        "become a simple property change, with no summary or dig blob lost?",
-
-        "<p>Yes, and that is already the decided design — but the videoId <em>alone</em> is not "
-        "enough, and the ADR rejects that exact narrower form in its own list of options.</p>"
-
-        "<p><b>Today</b> a summary's key is built from <code>&lt;serial&gt;_&lt;slug&gt;</code>: a "
-        "per-replica serial number and a title-derived slug, both mutable. That is the cause rather "
-        "than a symptom — <code>lib/serial-filename.ts</code> builds the base, and "
-        "<code>lib/cloud-sync/reconcile-serial.ts</code> exists only to repair the divergence it "
-        "creates.</p>"
-
-        "<p><b>ADR-0006</b> replaces it with "
-        "<code>&lt;workspaceId&gt;/videos/&lt;videoId&gt;/&lt;generationId&gt;/…</code> — built only "
-        "from values that never change. A title change then updates a display attribute and moves "
-        "nothing; <code>serialNumber</code> and <code>slug</code> are demoted to display attributes, "
-        "with a manifest mapping each logical slot to the blob currently authoritative.</p>"
-
-        "<p><b>Why not videoId on its own.</b> ADR-0006 considered it and rejected it: without the "
-        "generation dimension a regeneration still overwrites in place, so two concurrent writers "
-        "can still destroy each other's paid work, and there is nothing to compensate <em>from</em> "
-        "after a failed interleaving. That is item <a href=\"#i19\">#19</a> — the one thing stable "
-        "naming does not fix.</p>"
-
-        "<p><b>So the six split.</b> The orphaning half of <a href=\"#i17\">#17</a>, "
-        "<a href=\"#i20\">#20</a> and <a href=\"#i21\">#21</a> dissolves under a stable address. "
-        "<a href=\"#i19\">#19</a> and <a href=\"#i22\">#22</a> need the generation dimension and the "
-        "manifest, not just a stable name.</p>"
-
-        "<p><b>Why it is still open.</b> Not a missing idea — ADR-0006 is still "
-        "<code>status: proposed</code>, and the schema slice was <b>parked on 2026-08-11</b> to "
-        "return to the launch roadmap. The price it names is garbage collection: immutable "
-        "generations accumulate, and the manifest is what makes a mark-and-sweep possible at all.</p>"
-    ), (
-        "So we need a proper order of fixes — some of these become obsolete once the main ones are "
-        "fixed?",
-
-        "<p>Yes, and the backlog already knows it: <b>16 of the 55 rows</b> carry dependency "
-        "language — <em>supersedes, dissolves, moot, blocked by, folds into</em> — but only in "
-        "prose, where no ordering is visible and nothing can act on it.</p>"
-
-        "<p><b>Quoted, not paraphrased.</b> <a href=\"#i20\">#20</a> and <a href=\"#i21\">#21</a> "
-        "each say: <em>“let ADR-0006's manifest dissolve it … check the third option first; this "
-        "may be work the stable-blob-addressing slice deletes rather than work to do.”</em> "
-        "<a href=\"#i22\">#22</a>: <em>“When the manifest slice dissolves this, these go red — that "
-        "is the signal to close #22.”</em> <a href=\"#i52\">#52</a>: <em>“Blocked on unparking blob "
-        "addressing.”</em> <a href=\"#i15\">#15</a>: <em>“Supersedes the need for #14's lazy-warm "
-        "once shipped.”</em></p>"
-
-        "<p><b>It has already happened once.</b> ADR-0006 turned most of a five-round conditional-"
-        "write spec into work that was <em>moot rather than deferred</em> — that phrase is in "
-        "<a href=\"#i17\">#17</a>'s own status cell. Twelve review rounds of a design that the next "
-        "decision deleted.</p>"
-
-        "<p><b>So for group 1 the order is not a preference, it is a fact.</b> Do the addressing "
-        "slice first: <a href=\"#i20\">#20</a>, <a href=\"#i21\">#21</a> and most of "
-        "<a href=\"#i17\">#17</a> are then <em>deleted</em> rather than done. Only "
-        "<a href=\"#i19\">#19</a> and <a href=\"#i22\">#22</a> survive it. Fixing #20 or #21 first "
-        "means writing a guard for an address that is about to stop existing.</p>"
-
-        "<p><b>What is missing is structure, not knowledge.</b> The Size cell records the "
-        "<em>gate</em> — design, decision — and this page derives the \"waiting on\" column from it. "
-        "Nothing records <em>dissolved by</em> or <em>blocked by</em>, so no view can order the list "
-        "or grey out an item whose prerequisite is unstarted. <b>Proposed, not done:</b> a "
-        "<code>Depends</code> field per row, which this page would render as an ordering and as a "
-        "\"do not start yet\" marker. That changes the canonical table, so it is your call.</p>"
-    ), (
-        "Express the dependencies between groups, so work starts at the root-cause items.",
-
-        "<p>Agreed. Two places it can live, and they differ in blast radius rather than in what you "
-        "would see on this page. <b>Neither is built — this is the decision, written down.</b></p>"
-
-        "<p><b>A — a <code>DEPENDS</code> map in the generator.</b> Same contract as the grouping "
-        "above: hand-written prose, mechanically complete. Each entry is "
-        "<code>item → (blocker, relation)</code> where the relation is <em>dissolved-by</em>, "
-        "<em>blocked-by</em> or <em>folds-into</em>. The build refuses if a referenced item does "
-        "not exist, is already closed, or forms a cycle. Renders as a <em>“#20 — do not start: the "
-        "addressing slice deletes this”</em> marker, and sorts roots above the work they gate. "
-        "<b>Touches nothing outside this page</b>, and is deleted by deleting a dict.</p>"
-
-        "<p><b>B — a <code>Depends</code> column in <code>docs/backlog.md</code>.</b> The data lives "
-        "with the data, so GitHub readers and every future instrument see it too, not just this "
-        "page. Costs a change to the canonical table. <b>Checked, not assumed:</b> a seventh column "
-        "inserted before <em>Status</em> was driven through both backlog ratchets — the shape check "
-        "passes and the marker check still reads the true Status cell, correctly flagging a "
-        "synthetic closed-but-still-red row. So it is safe; it is just wider.</p>"
-
-        "<p><b>Recommendation: A first, then promote to B.</b> The vocabulary is the part most "
-        "likely to be wrong — whether <em>dissolved-by</em> and <em>blocked-by</em> are really "
-        "different relations, and whether a relation belongs to an item or to a whole group. Getting "
-        "that wrong in the generator costs one commit; getting it wrong in the canonical table costs "
-        "a migration of every row plus whatever has started reading the column. The grouping above "
-        "started the same way and has held.</p>"
-
-        "<p><b>One thing A cannot do</b>, and it is the reason B exists: a dependency that only this "
-        "page knows is invisible to anyone reading <code>docs/backlog.md</code> on GitHub — which is "
-        "where the backlog is normally read. Treat A as the prototype, not the destination.</p>"
-    )],
-}
-
-
-# ─── DEPENDENCIES — what has to happen before what ──────────────────────────────────────────────
-#
-# Asked for 2026-08-22: "express dependencies among groups of backlogs so that work starts at the
-# root-cause items." Three things came out of deriving it, and each shaped what is below.
-#
-# 1. THE ROOT OF GROUP 1 IS NOT A BACKLOG ITEM. #20 and #21 both say the stable-addressing slice
-#    "may delete this rather than leave work to do" — and that slice is a PARKED DECISION
-#    (ADR-0006, status: proposed), not a row. A dependency field restricted to `#NN` could not
-#    express the single most important ordering fact in the list. Hence named roots.
-#
-# 2. A BARE `#47` IS AMBIGUOUS. #52 says "Blocked on unparking blob addressing (task #47)" — that is
-#    TASK 47. BACKLOG 47 is the knowledge graph, unrelated. Encoding a bare number would have
-#    recorded a false edge. This is backlog #39 ("the identifier IS the position") biting early, so
-#    roots are namespaced strings and item references are validated against the open set.
-#
-# 3. REGEX EXTRACTION IS NOT VIABLE. A sweep for dependency words hit 13 rows, about half of them
-#    false: #4's "fold into any markdown-touching bundle" is a batching hint, #46's "fold into path
-#    syntax" is about characters, #27's "superseded" is about blob generations. So this map is
-#    hand-written and mechanically validated — the same contract as GROUPS.
-ROOTS: dict[str, dict[str, str]] = {
-    "stable-blob-addressing": dict(
-        label="The stable-addressing slice",
-        detail="ADR-0006 — <code>status: proposed</code>, and the schema slice was parked on "
-               "2026-08-11 to return to the launch roadmap. Not a backlog row: a decision waiting "
-               "to be unparked. Blob keys stop being built from a mutable serial and slug.",
-    ),
-}
-
 # label, what it means for the reader, css class, sort rank (lower starts sooner)
 RELATIONS: dict[str, tuple[str, str, str, int]] = {
     "survives": ("survives it", "The root does not fix this. Real work either way — safe to start "
@@ -646,24 +153,14 @@ RELATIONS: dict[str, tuple[str, str, str, int]] = {
                      "building a guard for an address that is about to stop existing.", "kill", 4),
 }
 
-# item → (relation, root key, optional note)
-DEPENDS: dict[int, tuple[str, str, str]] = {
-    19: ("survives", "stable-blob-addressing",
-         "needs the generation dimension, not just a stable name"),
-    17: ("partly-dissolved-by", "stable-blob-addressing",
-         "residue: <code>persist_summary</code> merge semantics"),
-    52: ("blocked-by", "stable-blob-addressing", "blocked on unparking, per its own status cell"),
-    20: ("dissolved-by", "stable-blob-addressing", ""),
-    21: ("dissolved-by", "stable-blob-addressing", ""),
-    22: ("dissolved-by", "stable-blob-addressing", ""),
-}
-
 
 # ─── THE DATA FILE — a project's page content, read by ONE loader (explain wave 2, plan Task 8; spec §8 Q2-A) ─────
-# `docs/backlog-page.json` holds what the five literals above hold, plus `notes`: the commentary beside them, which
-# JSON cannot carry as comments — shape-checked here and never rendered. `RELATIONS` stays in this script: it is
-# vocabulary, not content (spec §4 finding 3). An ABSENT file is an empty page's content; every other defect is a
-# `PageDataError` naming the file and the key. In Task 8 the literals stay and nothing but the self-test reads this.
+# `docs/backlog-page.json` holds a project's summaries, groups, answers, roots and dependencies — the five literals this
+# script carried until plan Task 10 — plus `notes`: the commentary that stood beside them, which JSON cannot carry as
+# comments — shape-checked here and never rendered. `RELATIONS` stays in this script: it is vocabulary, not content
+# (spec §4 finding 3). An ABSENT file is an empty page's content; every other defect is a `PageDataError` naming the
+# file and the key. `main` loads it ONCE and hands the `PageData` to `build`, which threads it to every helper that
+# renders content; nothing reads it at import, so a tree with no data file imports this module (plan Task 10).
 DATA = REPO / "docs" / "backlog-page.json"
 DATA_VERSION = 1
 DATA_KEYS = ("version", "summaries", "groups", "answers", "roots", "depends", "notes")
@@ -709,7 +206,10 @@ def load_page_data(path: pathlib.Path) -> PageData:
     """`path` read as a data file. Absent: an empty `PageData`. Anything else wrong — unreadable, a directory, not JSON,
     a key repeated in any object, nesting too deep to parse, a string that is not UTF-8 text, not an object, a key
     unknown or missing, an unsupported `version`, a row key or group member that is not a row number (`ROW_KEY`), an
-    inner value of the wrong shape, a relation outside `RELATIONS` — raises `PageDataError` naming `path` and the key."""
+    inner value of the wrong shape, a relation outside `RELATIONS` — raises `PageDataError` naming `path` and the key.
+    A symlink to nothing is refused, as a directory is (r1 CL-M2): it is a file someone meant to be there, not absent."""
+    if path.is_symlink() and not path.exists():
+        raise PageDataError(f"{path}: a symlink to nothing ({os.readlink(path)}) — not an absent file")
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -904,8 +404,8 @@ def depends_errors(depends: dict, roots: dict, open_nums: set[int]) -> list[str]
     return sorted(set(errors))
 
 
-def dependency_svg(by_num: dict) -> str:
-    """The dependency graph as INLINE SVG, laid out from DEPENDS so it cannot disagree with the
+def dependency_svg(by_num: dict, data: PageData) -> str:
+    """The dependency graph as INLINE SVG, laid out from `data.depends` so it cannot disagree with the
     markers beside each item.
 
     WHY NOT MERMAID HERE. Mermaid needs a renderer, and this page inherits the explain-diff rule —
@@ -916,7 +416,7 @@ def dependency_svg(by_num: dict) -> str:
     already does."""
     ROW, PAD, RX, RW, IX, IW = 46, 26, 14, 200, 392, 290
     out = []
-    for rk, root in ROOTS.items():
+    for rk, root in data.roots.items():
         # ⚠ `n in by_num` — PRE-EXISTING, found 2026-09-10 while verifying backlog #110 end to end,
         # and reproduced identically on master. A number DEPENDS names that is not among the rows
         # crashed here with a bare `KeyError` inside `build`, so the page was not written at all and
@@ -925,15 +425,15 @@ def dependency_svg(by_num: dict) -> str:
         # filed about, and it silently made #110's own promise ("the page still builds and tells
         # you") false for the three highest-severity items on it. Nothing goes unsaid by skipping:
         # `depends_errors` already reports "#N has a dependency but is not an open item".
-        kids = sorted((n for n, (_, r, _) in DEPENDS.items() if r == rk and n in by_num),
-                      key=lambda n: (dep_rank(n), n))
+        kids = sorted((n for n, (_, r, _) in data.depends.items() if r == rk and n in by_num),
+                      key=lambda n: (dep_rank(n, data), n))
         if not kids:
             continue
         h = max(140, len(kids) * ROW + PAD * 2)
         mid = h / 2
         rows = []
         for i, n in enumerate(kids):
-            rel = DEPENDS[n][0]
+            rel = data.depends[n][0]
             lbl, _why, css, _ = RELATIONS[rel]
             y = PAD + i * ROW + ROW / 2
             # Strip markdown before it reaches an SVG label too — `transferClassA` in #19's title
@@ -972,14 +472,14 @@ def dependency_svg(by_num: dict) -> str:
     return "".join(out)
 
 
-def dependency_mermaid(by_num: dict) -> str:
+def dependency_mermaid(by_num: dict, data: PageData) -> str:
     """The same graph as mermaid source, for pasting where mermaid renders.
 
     ⚠ NOT RENDERED HERE — mermaid is not installed and this page cannot fetch it, so this string is
     emitted from the same data as the SVG above but its rendering is unverified. `#` is kept out of
     node labels on purpose: mermaid reads `#nnn;` as an entity, and a label is not worth the risk."""
     lines = ["flowchart LR"]
-    for rk, root in ROOTS.items():
+    for rk, root in data.roots.items():
         # ⚠ `n in by_num` — PRE-EXISTING, found 2026-09-10 while verifying backlog #110 end to end,
         # and reproduced identically on master. A number DEPENDS names that is not among the rows
         # crashed here with a bare `KeyError` inside `build`, so the page was not written at all and
@@ -988,21 +488,21 @@ def dependency_mermaid(by_num: dict) -> str:
         # filed about, and it silently made #110's own promise ("the page still builds and tells
         # you") false for the three highest-severity items on it. Nothing goes unsaid by skipping:
         # `depends_errors` already reports "#N has a dependency but is not an open item".
-        kids = sorted((n for n, (_, r, _) in DEPENDS.items() if r == rk and n in by_num),
-                      key=lambda n: (dep_rank(n), n))
+        kids = sorted((n for n, (_, r, _) in data.depends.items() if r == rk and n in by_num),
+                      key=lambda n: (dep_rank(n, data), n))
         if not kids:
             continue
         rid = re.sub(r"[^a-zA-Z0-9]", "_", rk)
         lines.append(f'  {rid}(["{root["label"]} — start here"])')
         for n in kids:
-            rel = DEPENDS[n][0]
+            rel = data.depends[n][0]
             # Strip markdown before it reaches a mermaid label: a backtick opens a markdown-string
             # in mermaid, and `transferClassA` in #19's title leaked one through. Quotes too.
             raw = re.sub(r"[*`]", "", by_num[n]["title"]).replace('"', "'")
             title = raw[:44] + ("…" if len(raw) > 44 else "")
             lines.append(f'  {rid} -->|{RELATIONS[rel][0]}| item{n}["item {n} · {title}"]')
         for n in kids:
-            lines.append(f'  class item{n} {DEPENDS[n][0].replace("-", "_")};')
+            lines.append(f'  class item{n} {data.depends[n][0].replace("-", "_")};')
     lines += [
         "  classDef survives fill:#0f7268,stroke:#0f7268,color:#fff;",
         "  classDef partly_dissolved_by fill:#a8690b,stroke:#a8690b,color:#fff;",
@@ -1012,10 +512,10 @@ def dependency_mermaid(by_num: dict) -> str:
     return "\n".join(lines)
 
 
-def dep_rank(num: int) -> int:
+def dep_rank(num: int, data: PageData) -> int:
     """Sort key inside a group: no dependency first, then survives, …, deleted-by last. The whole
     point of the ordering is that what may evaporate sinks below what has to be done regardless."""
-    d = DEPENDS.get(num)
+    d = data.depends.get(num)
     return RELATIONS[d[0]][3] if d else 0
 
 
@@ -1631,7 +1131,7 @@ def row_ish(line: str) -> bool:
     return 0 <= i <= 3
 
 
-def report_run(rows: list[dict], unread: Sequence[str]) -> None:
+def report_run(rows: list[dict], unread: Sequence[str], data: PageData) -> None:
     """Everything a completed run says on the terminal, in one place, for BOTH success arms.
 
     ⛔ IT EXISTS BECAUSE THE ARMS DISAGREED, and the case that caught it is in this file's own
@@ -1645,7 +1145,7 @@ def report_run(rows: list[dict], unread: Sequence[str]) -> None:
     the Refresh button's warning, and `.claude/hooks/regen-backlog-page.sh` keeps each ⚠ line with
     its three-space continuations."""
     report_unread(unread)
-    for note in drift_notes_for(rows, unread):
+    for note in drift_notes_for(rows, unread, data=data):
         print(f"⚠  {note}")
 
 
@@ -1993,8 +1493,8 @@ def malformed_tag_errors(rows: list[dict]) -> list[str]:
 def bundle_options(rows: list[dict]) -> list[tuple[str, int, int]]:
     """PURE. `(tag, open_count, total_count)`, commonest first then alphabetical.
 
-    DERIVED FROM THE ROWS, never a hand-kept list — the mistake `GROUPS` makes, and the one that
-    froze this page for five days. A tag that stops being used disappears from the control by
+    DERIVED FROM THE ROWS, never a hand-kept list — the mistake a hand-kept grouping makes (the data file's
+    `groups`, once the `GROUPS` literal), and the one that froze this page for five days. A tag that stops being used disappears from the control by
     itself; a new one appears the first time it is written in the table.
 
     ⚠ BOTH COUNTS, and that is not padding. The list defaults to showing OPEN items, so a label
@@ -2115,7 +1615,7 @@ def contradiction_errors(rows: list[dict]) -> list[str]:
 
 # ─── rendering ──────────────────────────────────────────────────────────────────────────────────
 
-def drift_notes_for(rows: list[dict], unread: Sequence[str] = ()) -> list[str]:
+def drift_notes_for(rows: list[dict], unread: Sequence[str] = (), *, data: PageData) -> list[str]:
     """Everything the page and the terminal both say about drift — ONE list, built once.
 
     ⛔ IT EXISTS BECAUSE THE TWO CHANNELS DISAGREED (r3 finding H-3). `build` post-processed
@@ -2134,8 +1634,8 @@ def drift_notes_for(rows: list[dict], unread: Sequence[str] = ()) -> list[str]:
     notes = contradiction_errors(rows)
     notes += malformed_tag_errors(rows)
     notes += missing_kind_notes(rows)
-    notes += sanitise_groups(GROUPS, open_nums)[1]
-    notes += [f"DEPENDS: {e}" for e in depends_errors(DEPENDS, ROOTS, open_nums)]
+    notes += sanitise_groups(data.groups, open_nums)[1]
+    notes += [f"DEPENDS: {e}" for e in depends_errors(data.depends, data.roots, open_nums)]
     if not unread:
         return notes
     return [n + " — or could not be READ this run; see the incomplete-view box"
@@ -2164,7 +1664,7 @@ def attach_explainers(rows: list[dict], found: dict) -> list[str]:
     return unplaced
 
 
-def card(r: dict) -> str:
+def card(r: dict, data: PageData) -> str:
     sev = "done" if r["closed"] else r["sev"]
     flag = ('<span class="flag" title="This row&#39;s own Status cell carries a warning — read it '
             'before trusting any summary of this item">&#9888; see status</span>') if r["warned"] else ""
@@ -2207,10 +1707,10 @@ def card(r: dict) -> str:
     # The same dependency marker rides on the card, not only in the group table — a deep link
     # (#i20) lands here, and "do not start this" is the one thing that must not be left behind.
     dep = ""
-    if r["num"] in DEPENDS:
-        rel, root, note = DEPENDS[r["num"]]
+    if r["num"] in data.depends:
+        rel, root, note = data.depends[r["num"]]
         lbl, why, css, _ = RELATIONS[rel]
-        rootname = ROOTS[root]["label"] if root in ROOTS else f"#{root}"
+        rootname = data.roots[root]["label"] if root in data.roots else f"#{root}"
         dep = (f'<div class="depbox d-{css}"><b>{lbl} {html.escape(rootname.lower())}</b>'
                f'<span>{html.escape(why)}</span>' + (f'<span>{note}</span>' if note else "")
                + '</div>')
@@ -2259,7 +1759,7 @@ def _ago(ts: int, now: int | None = None) -> str:
 
 
 def build(rows: list[dict], sha: str, edited: str, stamp: str,
-          generated_at: str = "", unread: Sequence[str] = ()) -> str:
+          generated_at: str = "", unread: Sequence[str] = (), *, data: PageData) -> str:
     open_rows = [r for r in rows if not r["closed"]]
     closed_rows = [r for r in rows if r["closed"]]
     by_sev = {k: sum(1 for r in open_rows if r["sev"] == k)
@@ -2287,8 +1787,8 @@ def build(rows: list[dict], sha: str, edited: str, stamp: str,
     # ⚠ ONE BUILDER, called here and by `main` — see `drift_notes_for`. The comment that used to
     # stand at `main`'s copy said "a second call cannot disagree with the one `build` made"; it was
     # true until this branch added post-processing on one side only (r3 finding H-3).
-    drift_notes = drift_notes_for(rows, unread)
-    groups_ok, _ = sanitise_groups(GROUPS, open_nums)
+    drift_notes = drift_notes_for(rows, unread, data=data)
+    groups_ok, _ = sanitise_groups(data.groups, open_nums)
     # ⚠ backlog #110's note is NOT folded in here — r1 finding H-2. This box is headed "built from
     # a grouping that has drifted" and closes with "every row on this page was read from
     # docs/backlog.md in this run", pointing the reader at the generator. All three sentences are
@@ -2329,17 +1829,17 @@ def build(rows: list[dict], sha: str, edited: str, stamp: str,
     for gi, (title, framing, _falsifier, items) in enumerate(groups_for_page, 1):
         # ORDERED, not as listed. Items that survive the root — or have no root — come first;
         # anything the root deletes sinks to the bottom, because that is work you should not start.
-        ordered = sorted(items, key=lambda n: (dep_rank(n), n))
+        ordered = sorted(items, key=lambda n: (dep_rank(n, data), n))
 
-        used_roots = {DEPENDS[n][1] for n in ordered if n in DEPENDS}
+        used_roots = {data.depends[n][1] for n in ordered if n in data.depends}
         starthere = ""
         for rk in sorted(used_roots):
-            if rk not in ROOTS:
+            if rk not in data.roots:
                 continue
             tally = {}
             for n in ordered:
-                if n in DEPENDS and DEPENDS[n][1] == rk:
-                    tally.setdefault(DEPENDS[n][0], []).append(n)
+                if n in data.depends and data.depends[n][1] == rk:
+                    tally.setdefault(data.depends[n][0], []).append(n)
             bits = " · ".join(
                 f'<b>{len(v)}</b> {RELATIONS[k][0]}'
                 + " (" + ", ".join(f'<a href="#i{n}">#{n}</a>' for n in sorted(v)) + ")"
@@ -2362,26 +1862,26 @@ def build(rows: list[dict], sha: str, edited: str, stamp: str,
             # framing that asserted nothing — measured at 27 items before the split. Separated,
             # a summary outlives any grouping and an ungrouped item can still have one.
             # `.get`, not `[]`: a summary is OPTIONAL, which is the whole of clause 0.
-            line = SUMMARIES.get(n, "")
+            line = data.summaries.get(n, "")
             r = by_num[n]
             cls, label = waiting_on(r["size"])
             gate_of[n] = cls
             mark = ""
-            if n in DEPENDS:
-                rel, root, note = DEPENDS[n]
+            if n in data.depends:
+                rel, root, note = data.depends[n]
                 lbl, why, css, _ = RELATIONS[rel]
-                rootname = ROOTS[root]["label"] if root in ROOTS else f"#{root}"
+                rootname = data.roots[root]["label"] if root in data.roots else f"#{root}"
                 mark = (f'<span class="dep d-{css}" title="{html.escape(why)}">{lbl} '
                         f'{html.escape(rootname.lower())}</span>'
                         + (f'<span class="depnote">{note}</span>' if note else ""))
-            trs += (f'<tr class="{"dep-row" if n in DEPENDS else ""}">'
+            trs += (f'<tr class="{"dep-row" if n in data.depends else ""}">'
                     f'<td class="mono"><a href="#i{n}">#{n}</a>'
                     f'<span class="dot s-{r["sev"]}" title="filed as {SEV_NAME[r["sev"]]} severity">'
                     f'</span></td><td>{line}{mark}</td>'
                     f'<td class="gate g-{cls}">{label}</td></tr>')
         qa = "".join(
             f'<details class="qa"><summary><span class="qmark">asked</span>{q}</summary>'
-            f'<div class="qabody">{a}</div></details>' for q, a in ANSWERS.get(gi, []))
+            f'<div class="qabody">{a}</div></details>' for q, a in data.answers.get(gi, []))
         # ⚠ The number and the count are SIBLINGS of the h3, not children — for the same reason
         # the item badge is. MEASURED: a question asked from this heading arrived tagged
         # "1Paid work can be lost when a video's address changes6". Third instance of one defect
@@ -2392,12 +1892,20 @@ def build(rows: list[dict], sha: str, edited: str, stamp: str,
                         f'<p class="framing">{framing}</p>{starthere}{qa}'
                         f'<div class="tw"><table class="glist"><tbody>{trs}</tbody></table></div>'
                         f'</section>')
-    depmap = (dependency_svg(by_num) +
+    depsvg = dependency_svg(by_num, data)
+    depmap = (depsvg +
               '<details class="mmd"><summary>the same graph as mermaid source</summary>'
               '<p>For pasting where mermaid already renders — GitHub, an ADR, a PR body. This page '
               'draws its own diagram instead: it may not fetch a renderer, and vendoring one would '
               'add about a megabyte to draw seven nodes.</p>'
-              f'<pre><code>{html.escape(dependency_mermaid(by_num))}</code></pre></details>')
+              f'<pre><code>{html.escape(dependency_mermaid(by_num, data))}</code></pre></details>')
+
+    # plan Task 10: the order section is the dependency map's, so a project whose data file draws no edge gets none
+    # of it — no heading over nothing, and no mermaid source for an empty graph. This repository's page keeps it.
+    order_html = ('<h3 class="mapo" id="order">The order to start in</h3>\n'
+                  '<p class="framing">Every dependency recorded, drawn from the same data as the markers beside each\n'
+                  'item. A root is not always a backlog row — the one below is a parked decision, which is why it\n'
+                  f'could not be expressed by pointing at an item number.</p>\n{depmap}\n') if depsvg else ""
 
     gates = {k: sum(1 for n in gate_of if gate_of[n] == k)
              for k in ("design", "decision", "study", "work")}
@@ -2827,12 +2335,7 @@ which bucket an item sits in but whether it still exists after the slice lands. 
 both answer <em>which items?</em>; a slice answers <em>in what order, and does this survive?</em>
 See the map below.</p>
 
-<h3 class="mapo" id="order">The order to start in</h3>
-<p class="framing">Every dependency recorded, drawn from the same data as the markers beside each
-item. A root is not always a backlog row — the one below is a parked decision, which is why it
-could not be expressed by pointing at an item number.</p>
-{depmap}
-
+{order_html}
 {groups_html}
 
 <h2>Every row, as filed</h2>
@@ -2875,8 +2378,8 @@ could not be expressed by pointing at an item number.</p>
 {unread_box}{drift}
 
 <div id="list">
-{''.join(card(r) for r in open_rows)}
-{''.join(card(r) for r in closed_rows)}
+{''.join(card(r, data) for r in open_rows)}
+{''.join(card(r, data) for r in closed_rows)}
 </div>
 <p class="empty" id="none" hidden>Nothing matches that combination.</p>
 
@@ -3265,6 +2768,35 @@ def _self_test_body() -> int:
     def case(name, fn):
         cases.append((name, fn))
 
+    # plan Task 10: this repository's page content, read once the way `main` reads it. Every case that drove the real
+    # page through the five literals hands `build`, `card` and the rest this instead, so each asserts what it did.
+    # r1 CL-M1: with no data file (or one that will not load) the suite still reaches its tally. `_real` is then a
+    # stand-in whose every use raises naming the file, and each value derived from it at body level goes through
+    # `_from_real`, which hands back that same stand-in. So each case that reads this repository's content FAILS inside
+    # its case, naming the file, and nothing raises before the first case runs (it was a StopIteration traceback).
+    class _NoRealData:
+        def __init__(self, why: str) -> None:
+            self._why = f"{why} — this case reads this repository's page content from that file"
+
+        def _refuse(self, *_args, **_kwargs):
+            raise FileNotFoundError(self.__dict__["_why"])
+
+        __getattr__ = __iter__ = __contains__ = __getitem__ = __len__ = __bool__ = __str__ = _refuse
+        __eq__ = __ne__ = __lt__ = __gt__ = __le__ = __ge__ = __hash__ = _refuse
+
+    def _from(real, fn):
+        """`fn()`, a value derived from `real`; `real` itself when it is the stand-in."""
+        return real if isinstance(real, _NoRealData) else fn()
+
+    try:
+        _real = (load_page_data(DATA) if DATA.exists() or DATA.is_symlink()
+                 else _NoRealData(f"{DATA}: absent"))
+    except PageDataError as exc:
+        _real = _NoRealData(" ".join(str(exc).split()))
+
+    def _from_real(fn):
+        return _from(_real, fn)
+
     # backlog #471 Task 6: every read of the REAL backlog in this suite goes through here. A refusal is recorded and
     # the file re-read with a vocabulary that admits any word, so collection goes on and every case still reports;
     # the case below is what fails on it. (Each read is eager, so one refusal raised before any case could print a
@@ -3297,6 +2829,15 @@ def _self_test_body() -> int:
         except Exception as exc:                   # noqa: BLE001 - the message is the subject
             return str(exc)
         return ""
+
+    case("explain wave 2 Task 10 r1 CL-M1: with no data file the suite's stand-in for this repository's content "
+         "raises naming the file on every use (an attribute, iteration, membership, indexing, a comparison), and a "
+         "value derived from it is that stand-in, so a real-content case fails inside its case, never before the tally",
+         lambda: (lambda s: ([("w2-absent/backlog-page.json" in _msg_of(f)) for f in (
+             lambda: s.depends, lambda: list(s), lambda: 1 in s, lambda: s[0], lambda: 3 != s, lambda: s.count("x"))],
+             _from(s, lambda: 1 / 0) is s, _from(PageData(), lambda: 7)))(
+             _NoRealData("/x/w2-absent/backlog-page.json: absent"))
+         == ([True] * 6, True, 7))
 
     def _unread_of(src: Sequence[str]) -> list[str]:
         """Parse `src` for its DROPPED lines only. Called inside a lambda, never above one."""
@@ -3384,7 +2925,7 @@ def _self_test_body() -> int:
     # former-slug and the empty-vocabulary assertions moved to the features checker's own suite; the proposed-node
     # one it already held ("F3: an epic naming a proposed node FAILS the gate").
     case("#394: valid parents raise nothing", lambda: parent_errors(list(_kr.values()), {"feature-map"}) == [])
-    _kc = card(dict(_kr[19], hist=None))
+    _kc = _from_real(lambda: card(dict(_kr[19], hist=None), _real))
     case("#394: the card SHOWS the kind, LINKS a backlog parent and draws an epic as plain marked text (cut E)",
          lambda: ('data-kind="task"' in _kc, '<b>kind </b>task' in _kc,
                   '<a href="#i17">backlog #17</a>' in _kc,
@@ -3392,7 +2933,7 @@ def _self_test_body() -> int:
                   '<a href="/goals">' in _kc)
          == (True, True, True, True, False))
     case("#394: a kind-less card says so in its data attribute, not a guess",
-         lambda: 'data-kind="none"' in card(dict(_kr[20], hist=None)))
+         lambda: 'data-kind="none"' in card(dict(_kr[20], hist=None), _real))
 
     # ── backlog #110 — a line inside a table that is NOT read must be REPORTED ──────────────────
     # The sibling branch (a row whose width disagrees with its header) has raised since day one.
@@ -3637,7 +3178,7 @@ def _self_test_body() -> int:
         if tuple(unread) not in _built_cache:
             _built_cache[tuple(unread)] = build(
                 [dict(r, hist=None) for r in _real_parse()],
-                "sha", "2026-01-01 00:00", "stamp", unread=list(unread))
+                "sha", "2026-01-01 00:00", "stamp", unread=list(unread), data=_real)
         return _built_cache[tuple(unread)]
 
     def _box(page: str, opener: str) -> str:
@@ -3653,23 +3194,23 @@ def _self_test_body() -> int:
     # `by_num[n]` for every number DEPENDS names; an unread row that is a dependency child took the
     # whole build down with a KeyError before any warning could print. Reproduced on master.
     def _without_dep_row() -> list[dict]:
-        gone = next(iter(DEPENDS))
+        gone = next(iter(_real.depends))
         return [dict(r, hist=None) for r in _real_parse()
                 if r["num"] != gone]
 
     case("the dependency map survives a number DEPENDS names but the file does not carry",
-         lambda: isinstance(dependency_svg({r["num"]: r for r in _without_dep_row()}), str)
-         and isinstance(dependency_mermaid({r["num"]: r for r in _without_dep_row()}), str))
+         lambda: isinstance(dependency_svg({r["num"]: r for r in _without_dep_row()}, _real), str)
+         and isinstance(dependency_mermaid({r["num"]: r for r in _without_dep_row()}, _real), str))
     case("and so does the whole page — an unread dependency row does not take the build down",
          lambda: "&#9888; this view is INCOMPLETE" in build(
-             _without_dep_row(), "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐17 | x | y |"]))
+             _without_dep_row(), "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐17 | x | y |"], data=_real))
 
     # ── r3 H-1 / H-3 (Claude) and M3 (Codex): ONE drift list, both channels, both note families ──
     def _rows_missing(num: int) -> list[dict]:
         return [dict(r, hist=None) for r in _real_parse()
                 if r["num"] != num]
 
-    _dep = next(iter(DEPENDS))
+    _dep = _from_real(lambda: next(iter(_real.depends)))
 
     # ⚠ r4 L-5. `contradiction_errors(rows)` is [] on the real file, so folding it into
     # `drift_notes_for` was unverified in either channel — `notes = []` survived. A synthetic row
@@ -3679,23 +3220,23 @@ def _self_test_body() -> int:
                      for n in drift_notes_for([dict(num=1, sev="done", closed=False, title="t",
                                                     body="b", section="Items", was="", touches="",
                                                     size="S", bundle="A", status="pending",
-                                                    warned=False, hist=None, pending=True)], [])))
+                                                    warned=False, hist=None, pending=True)], [], data=_real)))
     case("the GROUPS family reaches the drift channel at all",
-         lambda: any("no longer open" in n for n in drift_notes_for(_drifted_rows([]), [])))
+         lambda: any("no longer open" in n for n in drift_notes_for(_drifted_rows([]), [], data=_real)))
     case("a GROUPS note is qualified while something is unread",
          lambda: any("no longer open" in n and "could not be READ this run" in n
-                     for n in drift_notes_for(_drifted_rows([]), ["| ⭐2 | x |"])))
+                     for n in drift_notes_for(_drifted_rows([]), ["| ⭐2 | x |"], data=_real)))
     case("a DEPENDS note is qualified too, not just a GROUPS one",
          lambda: any("is not an open item" in n and "could not be READ this run" in n
-                     for n in drift_notes_for(_rows_missing(_dep), ["| ⭐%d | x |" % _dep])))
+                     for n in drift_notes_for(_rows_missing(_dep), ["| ⭐%d | x |" % _dep], data=_real)))
     case("and neither is qualified when nothing is unread",
          lambda: not any("could not be READ this run" in n
-                         for n in drift_notes_for(_rows_missing(_dep), [])))
+                         for n in drift_notes_for(_rows_missing(_dep), [], data=_real)))
     case("the page renders exactly the notes the builder produced",
          lambda: sorted(re.findall(r"<li>([^<]*)</li>",
                                    _box(_drifted(["| ⭐2 | x |"]), _DRIFT)))
          == sorted(html.escape(n) for n in drift_notes_for(_drifted_rows(["| ⭐2 | x |"]),
-                                                           ["| ⭐2 | x |"])))
+                                                           ["| ⭐2 | x |"], data=_real)))
 
     case("the page carries an INCOMPLETE box when a row could not be read",
          lambda: _INC in _built(["| ⭐2 | x | y |"]))
@@ -3717,7 +3258,7 @@ def _self_test_body() -> int:
     # 17, which is also a DEPENDS key, so forcing it closed produced BOTH notes and every
     # GROUPS-side assertion was satisfied by the DEPENDS one. Deleting the whole GROUPS family from
     # the drift channel survived 152/152.
-    _gnum = next(n for *_, its in GROUPS for n in its if n not in DEPENDS)
+    _gnum = _from_real(lambda: next(n for *_, its in _real.groups for n in its if n not in _real.depends))
 
     def _drifted_rows(_unread: list[str]) -> list[dict]:
         return [dict(r, hist=None, closed=True) if r["num"] == _gnum else dict(r, hist=None)
@@ -3729,7 +3270,7 @@ def _self_test_body() -> int:
     def _drifted(unread: list[str]) -> str:
         if tuple(unread) not in _drifted_cache:
             _drifted_cache[tuple(unread)] = build(_drifted_rows(unread), "sha", "2026-01-01 00:00",
-                                                  "stamp", unread=unread)
+                                                  "stamp", unread=unread, data=_real)
         return _drifted_cache[tuple(unread)]
 
     case("the drift box exists to be asserted about (the fixture is not vacuous)",
@@ -3834,7 +3375,7 @@ def _self_test_body() -> int:
     # end-to-end case did not happen to take (with or without the Ask tray), which no in-process
     # run can force without adding a test-only branch to `main`.
     case("both of main's success paths report — neither arm is silent",
-         lambda: inspect.getsource(main).count("report_run(rows, unread)") == 2)
+         lambda: inspect.getsource(main).count("report_run(rows, unread, data)") == 2)
     case("main hands the unread list to BOTH parse and build — the box is wired",
          lambda: inspect.getsource(main).count("unread=unread") == 2)
 
@@ -3845,7 +3386,7 @@ def _self_test_body() -> int:
     def _run_printed(rows: list[dict], unread: list[str]) -> list[str]:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            report_run(rows, unread)
+            report_run(rows, unread, _real)
         return buf.getvalue().splitlines()
 
     # ⚠ Annotated: `dict(r, hist=None)`'s only typed keyword is `None`, so a checker infers
@@ -3873,7 +3414,7 @@ def _self_test_body() -> int:
     case("every drift note is marked ⚠, which is what the Refresh button collects",
          lambda: all(any(ln.startswith("⚠  ") and note[:40] in ln
                          for ln in _run_printed(_drifted_rows([]), []))
-                     for note in drift_notes_for(_drifted_rows([]), [])))
+                     for note in drift_notes_for(_drifted_rows([]), [], data=_real)))
 
     # ⭐ r3 finding L-4. `.claude/hooks/regen-backlog-page.sh` is shell: no `--self-test`, not a
     # `check-*` guard, in no mutation manifest. It is the channel that reaches the human at the
@@ -4110,7 +3651,7 @@ def _self_test_body() -> int:
          and malformed_tag_errors([{"num": 8, "bundle": "(x) (y)"}]) == [])
     case("drift_notes_for carries the malformed-cell note",
          lambda: any("not a run of `(tag)` groups" in n for n in drift_notes_for(
-             [dict(num=9, sev="high", closed=False, bundle="cloud")])))
+             [dict(num=9, sev="high", closed=False, bundle="cloud")], data=_real)))
     case("the nearest claiming area wins, and an unclaimed leaf falls to its family",
          lambda: (nearest_claim("cloud / money", ["cloud", "cloud / money"]),
                   nearest_claim("cloud / new", ["cloud", "cloud / money"]),
@@ -4166,15 +3707,15 @@ def _self_test_body() -> int:
          lambda: "cycle" in " ".join(depends_errors(
              {1: ("blocked-by", "2", ""), 2: ("blocked-by", "1", "")}, R, {1, 2})))
     case("dep_rank puts un-blocked work before work the root deletes",
-         lambda: dep_rank(19) < dep_rank(17) < dep_rank(52) < dep_rank(20))
+         lambda: dep_rank(19, _real) < dep_rank(17, _real) < dep_rank(52, _real) < dep_rank(20, _real))
     case("an item with no dependency sorts first of all",
-         lambda: dep_rank(999) == 0 and dep_rank(999) < dep_rank(19))
+         lambda: dep_rank(999, _real) == 0 and dep_rank(999, _real) < dep_rank(19, _real))
     # ⭐ measures the SHIPPED graph, not a fixture — same posture as the GROUPS coverage case
     case("DEPENDS is coherent against the REAL backlog", lambda: depends_errors(
-        DEPENDS, ROOTS,
+        _real.depends, _real.roots,
         {r["num"] for r in _real_parse() if not r["closed"]}) == [])
     case("every relation used by DEPENDS is defined",
-         lambda: all(rel in RELATIONS for rel, _, _ in DEPENDS.values()))
+         lambda: all(rel in RELATIONS for rel, _, _ in _real.depends.values()))
 
     # ── change history ──────────────────────────────────────────────────────────────────────────
     V = [("a", 100, "| 1 | alpha |\n| 2 | beta |"),
@@ -4208,11 +3749,12 @@ def _self_test_body() -> int:
     # page". It did: the global map and the per-group panel each carried the root's full statement.
     # Duplication is invisible to the author — you write the second copy on purpose — so it needs a
     # count, not a convention.
-    _page = build([dict(r, hist=None) for r in _real_parse()],
-                  "sha", "2026-01-01 00:00", "stamp")
-    for _rk, _root in ROOTS.items():
+    _page = _from_real(lambda: build([dict(r, hist=None) for r in _real_parse()],
+                                     "sha", "2026-01-01 00:00", "stamp", data=_real))
+    # r1 CL-M1: with no data file there are no roots to name, so ONE case stands for them and fails naming the file.
+    for _rk, _root in [("(each)", None)] if isinstance(_real, _NoRealData) else list(_real.roots.items()):
         case(f"the full statement of root {_rk!r} appears exactly once",
-             lambda d=_root["detail"]: _page.count(d) == 1)
+             lambda r=_root: _page.count(r["detail"]) == 1)
     case("the dependency map is drawn exactly once", lambda: _page.count("<figure class=\"depmap\"") == 1)
 
     # ── AN ITEM IN NO GROUP STILL REACHES THE READER — re-aimed 2026-09-11 ─────────────────────
@@ -4227,13 +3769,11 @@ def _self_test_body() -> int:
     # calls, so this drives the REAL `build` over the REAL backlog with one item pulled out of a
     # SURVIVING group — #17, which is group 1's first member — and asks whether it still reaches
     # the page, with its summary intact.
-    _short = [(g[0], g[1], g[2], [n for n in g[3] if n != 17]) for g in GROUPS]
+    # plan Task 10: the altered grouping is a COPY of the content handed to `build`, where it swapped a global before.
+    _short = _from_real(lambda: [(g[0], g[1], g[2], [n for n in g[3] if n != 17]) for g in _real.groups])
     _rows17 = [dict(r, hist=None) for r in _real_parse()]
-    _saved, globals()["GROUPS"] = GROUPS, _short
-    try:
-        _ungrouped_page = build(_rows17, "sha", "2026-01-01 00:00", "stamp")
-    finally:
-        globals()["GROUPS"] = _saved
+    _ungrouped_page = _from_real(lambda: build(_rows17, "sha", "2026-01-01 00:00", "stamp", data=PageData(
+        _real.summaries, _short, _real.answers, _real.roots, _real.depends)))
     # ⚠ THE HEADING MARKUP, not the bare phrase — and the suite caught this the moment the page
     # gained a paragraph explaining the index BY NAME. A phrase in prose and a rendered section
     # are different claims; greping the phrase made "the section exists" true whenever the page
@@ -4241,7 +3781,7 @@ def _self_test_body() -> int:
     case("an item in no group lands in the index instead of vanishing",
          lambda: "<h3>The rest, one line each</h3>" in _ungrouped_page)
     case("...and it keeps its summary there, rather than rendering as a bare row",
-         lambda: SUMMARIES[17][:40] in _ungrouped_page)
+         lambda: _real.summaries[17][:40] in _ungrouped_page)
     # ⚠ THE NEGATIVE ARM. Without it the case above passes on a page that shows the index
     # ALWAYS — including when every open item is grouped, which is the state the index exists to
     # stay out of. The real GROUPS covers less than every open item, so this drives a fixture
@@ -4249,11 +3789,8 @@ def _self_test_body() -> int:
     _allrows = [dict(r, hist=None) for r in _real_parse()]
     _every = [("all of it", "one group claims every open item", "x",
                [r["num"] for r in _allrows if not r["closed"]])]
-    _saved2, globals()["GROUPS"] = GROUPS, _every
-    try:
-        _full_page = build(_allrows, "sha", "2026-01-01 00:00", "stamp")
-    finally:
-        globals()["GROUPS"] = _saved2
+    _full_page = _from_real(lambda: build(_allrows, "sha", "2026-01-01 00:00", "stamp", data=PageData(
+        _real.summaries, _every, _real.answers, _real.roots, _real.depends)))
     case("...and the index is ABSENT when every open item is grouped",
          lambda: "<h3>The rest, one line each</h3>" not in _full_page)
     case("the page is built either way, never refused",
@@ -4261,7 +3798,7 @@ def _self_test_body() -> int:
 
     # ── links are READABLE, in every palette this page can be rendered under ────────────────────
     case("every link colour clears WCAG AA on every surface it lands on, all four palettes",
-         lambda: link_contrast_errors(_page) == [])
+         lambda: link_contrast_errors(str(_page)) == [])
     # ⟲ Round 2. The case above measures a HAND-WRITTEN model of which colour lands on which
     # surface; this one asserts the page still matches that model. Without it the model silently
     # stops describing the page — which is exactly how `.num a`'s 70 links went unmeasured.
@@ -4333,10 +3870,10 @@ def _self_test_body() -> int:
 
     # ── the mermaid export ──────────────────────────────────────────────────────────────────────
     _rows = {r["num"]: r for r in _real_parse()}
-    _mmd = dependency_mermaid(_rows)
+    _mmd = _from_real(lambda: dependency_mermaid(_rows, _real))
     case("mermaid export declares a flowchart", lambda: _mmd.startswith("flowchart LR"))
     case("mermaid has one edge per dependency",
-         lambda: _mmd.count("-->") == len(DEPENDS))
+         lambda: _mmd.count("-->") == len(_real.depends))
     # ⚠ a backtick opens a markdown-string in mermaid; #19's title contains one
     case("no markdown survives into a mermaid label",
          lambda: all(c not in _mmd.split("classDef")[0] for c in "`*"))
@@ -4345,7 +3882,7 @@ def _self_test_body() -> int:
     case("every mermaid node id is a bare identifier",
          lambda: all(re.match(r"^\s+\w+", ln) for ln in _mmd.splitlines()[1:] if ln.strip()))
     case("the svg and the mermaid describe the SAME edge count",
-         lambda: dependency_svg(_rows).count('class="e e-') == _mmd.count("-->"))
+         lambda: dependency_svg(_rows, _real).count('class="e e-') == _mmd.count("-->"))
 
     case("word_diff marks a deletion and an insertion",
          lambda: "<del>old</del>" in word_diff("the old text", "the new text")
@@ -4388,19 +3925,19 @@ def _self_test_body() -> int:
     # "a case that cannot fail". So the second half is parsed back out of the HTML the index
     # actually produced, which fails the moment the section stops rendering what it claims.
     _open_real = {r["num"] for r in real if not r["closed"]}
-    _san, _ = sanitise_groups(GROUPS, _open_real)
-    _placed = [n for *_, its in _san for n in its]
+    _san = _from_real(lambda: sanitise_groups(_real.groups, _open_real)[0])
+    _placed = _from_real(lambda: [n for *_, its in _san for n in its])
     _real_rows = [dict(r, hist=None) for r in real]
-    _real_page = build(_real_rows, "sha", "2026-01-01 00:00", "stamp")
+    _real_page = _from_real(lambda: build(_real_rows, "sha", "2026-01-01 00:00", "stamp", data=_real))
     # ⛔ BOUNDED AT THE NEXT HEADING, and the unbounded version is why this comment exists. The
     # first draft was `split(...)[-1]`, which keeps everything AFTER the heading — including the
     # full "Every row, as filed" table below it, where every open item appears. `_indexed` then
     # collapsed to "all unplaced items" and the invariant became the tautology the paragraph
     # above warns about. Written, then committed three lines later; caught by MEASURING the
     # section and getting 113 items in a 27-item index.
-    _idx = (_real_page.split("<h3>The rest, one line each</h3>", 1)[-1].split("<h2", 1)[0]
-            if "<h3>The rest, one line each</h3>" in _real_page else "")
-    _indexed = {n for n in _open_real - set(_placed) if f'#i{n}">#{n}</a>' in _idx}
+    _idx = _from_real(lambda: _real_page.split("<h3>The rest, one line each</h3>", 1)[-1].split("<h2", 1)[0]
+                      if "<h3>The rest, one line each</h3>" in _real_page else "")
+    _indexed = _from_real(lambda: {n for n in _open_real - set(_placed) if f'#i{n}">#{n}</a>' in _idx})
     case("every open item reaches the page exactly once — in a group, or in the index",
          lambda: len(_placed) == len(set(_placed))
          and set(_placed).isdisjoint(_indexed)
@@ -4442,8 +3979,8 @@ def _self_test_body() -> int:
          lambda: malformed_tag_errors(real) == [])
     # ⛔ THE FAILS-IF, card half: a two-tag row DRAWS both chips and its `data-tags` carries both
     # families, which is what the filter's `split('|')` reads.
-    _two = card(dict(real[0], bundle="(cloud/money) (tooling)", hist=None))
-    _one = card(dict(real[-1], bundle="(tooling)", hist=None))
+    _two = _from_real(lambda: card(dict(real[0], bundle="(cloud/money) (tooling)", hist=None), _real))
+    _one = _from_real(lambda: card(dict(real[-1], bundle="(tooling)", hist=None), _real))
     case("a two-tag card draws a chip per tag and carries every filter tag",
          lambda: _two.count('class="tag"') == 2
          and 'data-tags="cloud|cloud / money|tooling"' in _two
@@ -4497,7 +4034,7 @@ def _self_test_body() -> int:
     case("the Status cell is laid out by the same rules as the body (owner 2026-11-05, backlog #40)",
          lambda: (lambda c: c[c.index('<div class="status">'):].count('<div class="seg">') >= 2)(
              card(dict(_kr[20], hist=None, status="open — filed x. ⟳ **Decided by the user:** y",
-                       prose="— filed x. ⟳ **Decided by the user:** y"))))   # backlog #471: the card draws `prose`
+                       prose="— filed x. ⟳ **Decided by the user:** y"), _real)))   # backlog #471: the card draws `prose`
     case("⛔ every REAL row of 600+ characters lays out into two or more blocks — add a short bold "
          "label (`**Fix:**`) or an `(a) (b)` run to any row named here (owner, 2026-11-05)",
          lambda: unlaid_rows(real) == [])
@@ -4674,7 +4211,7 @@ def _self_test_body() -> int:
     case("layout: the card renders its body through layout_body",
          lambda: '<div class="seg"><strong>FAILS IF:</strong>' in card(
              dict(next(r for r in _REAL_ROWS if "**FAILS IF:**" in r["body"]),
-                  body="**T** a. **FAILS IF:** b.")))
+                  body="**T** a. **FAILS IF:** b."), _real))
 
     # ── backlog #475 Task 3: a row links to the pages that explain it. Every case reads its own fixture rows (rows 7
     # and 9) and, for 3.4, a directory of real page files; none reads `docs/explainers/`.
@@ -4691,7 +4228,7 @@ def _self_test_body() -> int:
     def _subj_built(found: dict, text: str = _SUBJ_TEXT) -> tuple[list[dict], list[str], str]:
         _rs = _subj_rows(text)
         _left = attach_explainers(_rs, found)
-        return _rs, _left, build(_rs, "sha", "2026-01-01 00:00", "stamp")
+        return _rs, _left, build(_rs, "sha", "2026-01-01 00:00", "stamp", data=_real)
 
     def _explained_elements(page: str) -> list[tuple[list[str], str | None, str]]:
         """Each element of class `explained`: (the tags open around it, the id of its enclosing <article>, its
@@ -4726,7 +4263,7 @@ def _self_test_body() -> int:
     def _case_3_1():
         _sample = parse(SAMPLE.splitlines())
         _left = attach_explainers(_sample, {})
-        _pg = build(_sample, "sha", "2026-01-01 00:00", "stamp")
+        _pg = build(_sample, "sha", "2026-01-01 00:00", "stamp", data=_real)
         return (_explained_elements(_pg), EXPLAINED_RULE in _pg, ".explained" in _pg,
                 [r["explained"] for r in _sample], _left) == ([], False, False, [[]] * len(_sample), [])
     case("3.1: with no subject page the page holds no explained element and no .explained rule", _case_3_1)
@@ -4855,7 +4392,7 @@ def _self_test_body() -> int:
     def _case_5_1() -> tuple:
         rows5 = _parse5([_r5(1, "🟡 **A**", "open — first look"), _r5(2, "🟡 **B**", "parked — later on"),
                          _r5(3, "🟡 **C**", "needs-you — pick one"), _r5(4, "🟡 **D**", "done — merged it")])
-        cards = [card(r) for r in rows5]
+        cards = [card(r, _real) for r in rows5]
         return ([re.search(r'data-state="([^"]*)"', c).group(1) for c in cards],
                 [r["prose"] in c and f"{r['state']} {r['prose']}" not in c for r, c in zip(rows5, cards)])
     case("a card's state is the row's status word",
@@ -4867,7 +4404,7 @@ def _self_test_body() -> int:
     # not this one, see the page run.
     def _case_5_2() -> list:
         import json as _json, shutil as _shutil
-        html_ = build(_parse5([_r5(1, "🟡 **A**", "open")]), "sha", "2026-01-01 00:00", "stamp")
+        html_ = build(_parse5([_r5(1, "🟡 **A**", "open")]), "sha", "2026-01-01 00:00", "stamp", data=_real)
         values = ("open", "parked", "needs-you", "done", "undecided-open", "undecided-closed")   # independent literal
         filters = ("open", "closed", "all")
         literal = {(f, st): (f == "all") or (f == "open") != (st in ("done", "undecided-closed"))
@@ -4905,7 +4442,7 @@ def _self_test_body() -> int:
         saved = _BS.CLOSED
         _BS.CLOSED = frozenset({"done", "parked"})
         try:
-            html_ = build(_parse5([_r5(1, "🟡 **A**", "open")]), "sha", "2026-01-01 00:00", "stamp")
+            html_ = build(_parse5([_r5(1, "🟡 **A**", "open")]), "sha", "2026-01-01 00:00", "stamp", data=_real)
             js = re.search(r"/\*stateShown:begin\*/(.*?)/\*stateShown:end\*/", html_, re.S).group(1)
             return state_shown("closed", "parked"), state_shown("open", "parked"), '"parked"' in js
         finally:
@@ -4924,8 +4461,8 @@ def _self_test_body() -> int:
         pend = _r5(9, "🟢 **P**", "✅ merged PR #1")
         second = _parse5([_r5(1, "🟢 **A**", "open"), _r5(3, "🟢 **C**", "parked"), _r5(4, "🟢 **D**", "parked"),
                           _r5(5, "🟢 **E**", "done"), pend], pins={9: _BS.row_pin(pend)})
-        p1 = build(first, "sha", "2026-01-01 00:00", "stamp")
-        p2 = build(second, "sha", "2026-01-01 00:00", "stamp")
+        p1 = build(first, "sha", "2026-01-01 00:00", "stamp", data=_real)
+        p2 = build(second, "sha", "2026-01-01 00:00", "stamp", data=_real)
         closed_list = [n for n, st in _card_states(p2) if state_shown("closed", st)]
         open_list = [n for n, st in _card_states(p2) if state_shown("open", st)]
         return _counts5(p1), _counts5(p2), closed_list, open_list
@@ -4936,13 +4473,13 @@ def _self_test_body() -> int:
 
     def _case_5_4() -> tuple:
         r = _parse5([_r5(1, "🟡 **T**", "done — merged it")])[0]
-        return r["closed"], r["sev"], re.search(r'data-state="([^"]*)"', card(r)).group(1)
+        return r["closed"], r["sev"], re.search(r'data-state="([^"]*)"', card(r, _real)).group(1)
     case("the item cell no longer carries a state", lambda: _case_5_4() == (True, "med", "done"))
 
     def _case_5_14() -> tuple:
         pc, po = _r5(1, "🟡 **A**", "✅ merged PR #1"), _r5(2, "🟡 **B**", "OPEN — still")
         rows5 = _parse5([pc, po, _r5(3, "🟡 **C**", "open")], pins={1: _BS.row_pin(pc), 2: _BS.row_pin(po)})
-        cards = [card(r) for r in rows5]
+        cards = [card(r, _real) for r in rows5]
         return ([re.search(r'data-state="([^"]*)"', c).group(1) for c in cards],
                 ['class="undecided"' in c for c in cards])
     case("a pending row's card shows today's reading and says it is undecided",
@@ -5181,14 +4718,19 @@ def _self_test_body() -> int:
         where.write_text(text, encoding="utf-8")
         return where
 
-    def _as_literals(d: PageData) -> tuple:
-        """Each field of `d` against its literal, ORDER included (r1 CL-L3: dict `==` is blind to order, and `ROOTS`
-        is iterated in file order): (summaries, groups, answers, roots, depends), True where equal."""
-        return (list(d.summaries.items()) == list(SUMMARIES.items()), d.groups == GROUPS,
-                list(d.answers.items()) == list(ANSWERS.items()),
+    def _as_written(d: PageData, doc: dict) -> tuple:
+        """Each field of `d` against the same field of the parsed document `doc`, ORDER included (r1 CL-L3: dict `==`
+        is blind to order, and the roots are iterated in file order): (summaries, groups, answers, roots, depends),
+        True where equal. Until plan Task 10 the comparison was against the five literals; with the literals gone the
+        file is the authority, so what is asserted is that the loader keeps the order the file was written in."""
+        return (list(d.summaries.items()) == [(int(k), v) for k, v in doc["summaries"].items()],
+                d.groups == [(g["title"], g["framing"], g["falsifier"], list(g["members"])) for g in doc["groups"]],
+                list(d.answers.items()) == [(int(k), [tuple(p) for p in v]) for k, v in doc["answers"].items()],
                 [(k, list(v.items())) for k, v in d.roots.items()]
-                == [(k, list(v.items())) for k, v in ROOTS.items()],
-                list(d.depends.items()) == list(DEPENDS.items()))
+                == [(k, list(v.items())) for k, v in doc["roots"].items()],
+                list(d.depends.items()) == [(int(k), tuple(v)) for k, v in doc["depends"].items()])
+
+    _doc_real = _from_real(lambda: json.loads(DATA.read_text(encoding="utf-8")))
 
     def _permuted(doc: dict) -> str:
         """The real file's text with these orders reversed: the `summaries` and `depends` keys, the `groups` list,
@@ -5205,12 +4747,13 @@ def _self_test_body() -> int:
     def _reversed_copy() -> PageData:
         return load_page_data(_scratch_path(_permuted(json.loads(DATA.read_text(encoding="utf-8")))))
 
-    case("explain wave 2 Task 8 behaviour 1: docs/backlog-page.json equals the five literals, field by field and in "
-         "ORDER — the real file equal on all five; a copy with the summaries and depends keys, the groups list, "
-         "each group's members and answers row 1's pairs reversed is unequal on those four fields, and its members "
-         "differ even with the groups list put back; `roots` and the answers keys hold one entry and cannot move",
-         lambda: (_as_literals(load_page_data(DATA)), _as_literals(_reversed_copy()),
-                  [g[3] for g in reversed(_reversed_copy().groups)] != [g[3] for g in GROUPS])
+    case("explain wave 2 Task 8 behaviour 1 (moved in plan Task 10, from the literals to the file): docs/backlog-page.json "
+         "loads field by field in the ORDER it is written — the real file equal to its own text on all five; a copy "
+         "with the summaries and depends keys, the groups list, each group's members and answers row 1's pairs "
+         "reversed is unequal on those four fields, and its members differ even with the groups list put back; "
+         "`roots` and the answers keys hold one entry and cannot move",
+         lambda: (_as_written(load_page_data(DATA), _doc_real), _as_written(_reversed_copy(), _doc_real),
+                  [g[3] for g in reversed(_reversed_copy().groups)] != [g["members"] for g in _doc_real["groups"]])
          == ((True, True, True, True, True), (False, False, False, True, False), True))
     case("explain wave 2 Task 8 behaviour 2: an absent file is an empty PageData, every field empty",
          lambda: (lambda d: (d == PageData(), d.summaries, d.groups, d.answers, d.roots, d.depends))(
@@ -5218,7 +4761,7 @@ def _self_test_body() -> int:
          == (True, {}, [], {}, {}, {}))
     case("explain wave 2 Task 8 behaviour 3: the real file loads to the declared types — int row keys, tuples, a "
          "list of int members — and no field is empty",
-         lambda: (lambda d: all(d.__dict__[f] for f in ("summaries", "groups", "answers", "roots", "depends"))
+         lambda: (lambda d: all(getattr(d, f) for f in ("summaries", "groups", "answers", "roots", "depends"))
                   and all(type(k) is int and type(v) is str for k, v in d.summaries.items())
                   and all(type(g) is tuple and len(g) == 4 and all(type(s) is str for s in g[:3])
                           and type(g[3]) is list and all(type(m) is int for m in g[3]) for g in d.groups)
@@ -5226,7 +4769,7 @@ def _self_test_body() -> int:
                           for k, v in d.answers.items())
                   and all(type(v) is dict and sorted(v) == ["detail", "label"] for v in d.roots.values())
                   and all(type(k) is int and type(v) is tuple and len(v) == 3 for k, v in d.depends.items()))(
-             load_page_data(DATA)))
+             _from_real(lambda: load_page_data(DATA))))
     case("explain wave 2 Task 8 behaviour 4: a file that is not JSON raises PageDataError naming the file",
          lambda: (lambda o: (o[0], o[2] in o[1]))(_loaded(lambda p: p.write_text("{")))
          == ("PageDataError", True))
@@ -5328,7 +4871,7 @@ def _self_test_body() -> int:
              _doc_text({"summaries": {"1" * 5000: "x"}}, ()))]
          == [("PageDataError", True, True)] * 6)
     case("explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member "
-         "are each refused naming the group and the member; 999999 loads, and the real file still equals the literals",
+         "are each refused naming the group and the member; 999999 loads, and the real file still loads as written",
          lambda: ([(lambda o: (o[0], "group 0" in o[1], f"member {word}" in o[1]))(_loaded(
                        lambda p, m=m: p.write_text(_doc_text(
                            {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [m]}]}, ()))))
@@ -5338,7 +4881,7 @@ def _self_test_body() -> int:
                                 ()))))]
                   + [_loaded(lambda p: p.write_text(_doc_text(
                       {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [999999]}]}, ())))[0]],
-                  _as_literals(load_page_data(DATA)))
+                  _as_written(load_page_data(DATA), _doc_real))
          == ([("PageDataError", True, True)] * 5 + ["PageData"], (True, True, True, True, True)))
     case("explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming "
          "the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load",
@@ -5348,6 +4891,144 @@ def _self_test_body() -> int:
              (_doc_text({"roots": {"\ud800": {"label": "l", "detail": "d"}}}, ()), "\\ud800"),
              (_doc_text({"summaries": {"3": "café \U0001F600"}}, ()), ""))]
          == [("PageDataError", True), ("PageDataError", True), ("PageDataError", True), ("PageData", True)])
+
+    # ─── explain wave 2 Task 10 (cut F): the literals leave the script; `main` reads the data file ONCE ─────────────
+    # Each run is `main` in-process, as `_main_end_to_end` runs it, with `DATA` pointed at a scratch path: the real
+    # backlog, HOME redirected (the no-tray arm), and `attach_history` stubbed (it reads git, and git is not the
+    # subject). `write` makes the data file, or leaves the path absent when it is None.
+    _t10_cache: dict[str, tuple[int, str, str, str | None]] = {}
+
+    def _main_with_data(key: str, write) -> tuple[int, str, str, str | None]:
+        if key in _t10_cache:
+            return _t10_cache[key]
+        with tempfile.TemporaryDirectory() as tmp:
+            data, out = pathlib.Path(tmp) / "backlog-page.json", pathlib.Path(tmp) / "page.html"
+            if write is not None:
+                write(data)
+            saved = {k: globals()[k] for k in ("DATA", "attach_history")}
+            saved_argv, saved_home = sys.argv, os.environ.get("HOME")
+            saved_repo, saved_rows = page_markup.REPO, page_markup.ROWS
+            buf, err = io.StringIO(), io.StringIO()
+            try:
+                globals()["DATA"] = data
+                globals()["attach_history"] = lambda rows, text: None
+                sys.argv = ["gen-backlog-page.py", "--out", str(out)]
+                os.environ["HOME"] = tmp
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+                    rc = main()
+            finally:
+                globals().update(saved)
+                sys.argv = saved_argv
+                page_markup.use_repo(saved_repo)
+                page_markup.use_rows(saved_rows)
+                if saved_home is None:
+                    os.environ.pop("HOME", None)
+                else:
+                    os.environ["HOME"] = saved_home
+            _t10_cache[key] = (rc, buf.getvalue(), err.getvalue(), out.read_text() if out.exists() else None)
+        return _t10_cache[key]
+
+    def _real_text() -> str:
+        """This repository's data file's text; with no data file, the stand-in's refusal naming it (r1 CL-M1)."""
+        if isinstance(_real, _NoRealData):
+            _real._refuse()
+        return DATA.read_text(encoding="utf-8")
+
+    def _open_num() -> int:
+        """An open row of the real backlog: behaviour 3 is about a world with NO data file, so it names no row the
+        data file chose (it named `_dep`, a `depends` key, and failed with the file gone for that reason alone)."""
+        return next(r["num"] for r in _real_parse() if not r["closed"])
+
+    def _grp_titles(page: str) -> list[str]:
+        return re.findall(r'<section class="grp"><div class="grphead"><span class="gn">\d+</span><h3>(.*?)</h3>', page)
+
+    case("explain wave 2 Task 10 behaviour 3: no data file — main exits 0 and writes a page with the backlog's rows, "
+         "no group but the index of open rows, and no dependency section (no order heading, no map, no root note)",
+         lambda: (lambda o: (o[0], o[3] is not None and f'id="i{_open_num()}"' in o[3],
+                             o[3] is not None and _grp_titles(o[3]) == [INDEX_TITLE],
+                             o[3] is not None and 'id="order"' not in o[3] and 'class="depmap"' not in o[3]
+                             and 'class="rootref"' not in o[3] and 'class="dep d-' not in o[3]))(
+             _main_with_data("absent", None))
+         == (0, True, True, True))
+    case("explain wave 2 Task 10 behaviour 3, the control: this repository's data file through the same run — its "
+         "groups and its order section are on the page, so behaviour 3's absences are the file's, not the harness's",
+         lambda: (lambda o: (o[0], len(_grp_titles(o[3] or "")), 'id="order"' in (o[3] or "")))(
+             _main_with_data("real", lambda p: p.write_text(_real_text(), encoding="utf-8")))
+         == (0, len(load_page_data(DATA).groups) + 1, True))
+    case("explain wave 2 Task 10 behaviour 4: a bad data file (a key repeated) through main is ONE refusal line naming "
+         "the file, rc 2, and no page written",
+         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3]))(
+             _main_with_data("bad", lambda p: p.write_text(_real_text().replace(
+                 '"version": 1', '"version": 1, "version": 1', 1))))
+         == (2, 1, True, None))
+    case("explain wave 2 Task 10 behaviour 4, a second defect: a file that is not JSON is the same one line and rc 2",
+         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), o[3]))(
+             _main_with_data("notjson", lambda p: p.write_text("{")))
+         == (2, 1, None))
+
+    def _absent_notes(o: tuple[int, str, str, str | None]) -> list[str]:
+        return [ln for ln in o[1].splitlines() if "backlog-page.json" in ln]
+
+    case("explain wave 2 Task 10 r1 CL-M2: with no data file main still exits 0 and says so in ONE stdout line naming "
+         "the file and that the page was built without its groups and dependencies; with this repository's file, no "
+         "such line",
+         lambda: ((lambda o: (o[0], len(_absent_notes(o)),
+                              all("built without its groups and dependencies" in ln for ln in _absent_notes(o))))(
+             _main_with_data("absent", None)), _absent_notes(_main_with_data("real", lambda p: p.write_text(
+                 _real_text(), encoding="utf-8"))))
+         == ((0, 1, True), []))
+    case("explain wave 2 Task 10 r1 CL-M2: a dangling symlink at the data file's path is refused as a directory is — "
+         "ONE refusal line naming the file, rc 2, and no page written; it is not an absent file",
+         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3],
+                             _absent_notes(o)))(
+             _main_with_data("dangling", lambda p: p.symlink_to(p.parent / "w2-t10-nowhere.json")))
+         == (2, 1, True, None, []))
+
+    def _import_alone() -> tuple[int, str]:
+        # A tree holding ONLY this script and the modules it imports — no docs/, so no data file and no backlog.
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = pathlib.Path(tmp) / "scripts"
+            sd.mkdir()
+            for f in pathlib.Path(__file__).resolve().parent.glob("*.py"):
+                (sd / f.name).write_bytes(f.read_bytes())
+            probe = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('g', sys.argv[1]); "
+                     "m = importlib.util.module_from_spec(s); s.loader.exec_module(m); "
+                     "print(m.DATA.exists(), callable(m.build))")
+            p = subprocess.run([sys.executable, "-c", probe, str(sd / pathlib.Path(__file__).name)],
+                               capture_output=True, text=True, cwd=tmp)
+            return p.returncode, (p.stdout.strip() or p.stderr.strip()[-300:])
+
+    case("explain wave 2 Task 10 behaviour 5: importing the module in a tree with no docs/ succeeds — "
+         "two other checkers import it for rules of their own",
+         lambda: _import_alone() == (0, "False True"))
+    case("explain wave 2 Task 10 behaviour 6: the five data literals are gone from the generator's text — no "
+         "SUMMARIES, GROUPS, ANSWERS, ROOTS or DEPENDS assignment; RELATIONS (vocabulary) and INDEX_TITLE stay",
+         lambda: (lambda src: ([n for n in ("SUMMARIES", "GROUPS", "ANSWERS", "ROOTS", "DEPENDS")
+                                if re.search(rf"^{n}\s*(:[^=\n]*)?=", src, re.M)],
+                               bool(re.search(r"^RELATIONS\s*(:[^=\n]*)?=", src, re.M)),
+                               bool(re.search(r"^INDEX_TITLE\s*(:[^=\n]*)?=", src, re.M))))(
+             pathlib.Path(__file__).read_text(encoding="utf-8"))
+         == ([], True, True))
+    case("explain wave 2 Task 10: build takes the page content as `data`, and main loads DATA exactly once",
+         lambda: ("data" in inspect.signature(build).parameters,
+                  inspect.getsource(main).count("load_page_data(DATA)"))
+         == (True, 1))
+
+    def _handed(d: PageData) -> tuple[bool, ...]:
+        # One drifted row set (a group member closed) through every helper that used to read a literal, with `d`.
+        rows_ = _drifted_rows([])
+        by_ = {r["num"]: r for r in rows_}
+        buf_ = io.StringIO()
+        with contextlib.redirect_stdout(buf_):
+            report_run(rows_, [], d)
+        return (dep_rank(_dep, d) > 0, bool(dependency_svg(by_, d)), "-->" in dependency_mermaid(by_, d),
+                'class="depbox' in card(by_[_dep], d), bool(drift_notes_for(rows_, [], data=d)),
+                "⚠" in buf_.getvalue())
+
+    case("explain wave 2 Task 10: every helper reads the content it is HANDED — with an empty PageData the "
+         "dependency rank is 0, the map and its mermaid hold no edge, a card has no dependency box, and no drift note "
+         "is made or printed; with this repository's data each is there",
+         lambda: (_handed(_real), _handed(PageData())) == ((True,) * 6, (False,) * 6))
 
     for name, fn in cases:
         why = ""
@@ -5441,6 +5122,19 @@ def main() -> int:
     # backlog #475: the explain-page reader's notes and the subjects naming no row, ⚠ lines on BOTH exit paths too.
     explain_notes: list[str] = []
 
+    # plan Task 10: the page's content is read ONCE, here, and handed to `build` and `report_run`. A data file that is
+    # there and is not a page's content is the project's defect, not a backlog edit: ONE line naming the file and the
+    # key, rc 2, and no page — never a traceback, and never a page built from half a file. An ABSENT file is an empty
+    # page's content (`load_page_data`), so a project without one still gets its rows.
+    # r1 CL-M2: absent is still empty (spec Q2-A, rc 0), but no longer silent — one stdout line says so below.
+    data_absent = not (DATA.exists() or DATA.is_symlink())
+    try:
+        data = load_page_data(DATA)
+    except PageDataError as exc:
+        print(f"REFUSED: {' '.join(str(exc).split())} — nothing was written; the existing page is left as it was.",
+              file=sys.stderr)
+        return 2
+
     try:
         text = BACKLOG.read_text()
         rows = parse(text.splitlines(), unread=unread)
@@ -5457,11 +5151,12 @@ def main() -> int:
         fragment = build(rows, git("rev-parse", "--short", "HEAD"),
                          git("log", "-1", "--format=%cI", "--",
                              "docs/backlog.md")[:16].replace("T", " "),
-                         subprocess.run(["date", "+%Y-%m-%d %H:%M %Z"],
-                                        capture_output=True, text=True).stdout.strip(),
+                         # plan Task 10: the stamp is Python's clock, not the `date` binary — a staged world
+                         # whose PATH holds only python3, git, node and sh raised FileNotFoundError here.
+                         _dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z"),
                          page_chrome.provenance(
                              _dt.datetime.now().strftime("%Y-%m-%d %H:%M"), REPO),
-                         unread=unread)
+                         unread=unread, data=data)
         # Every key left as TEXT by whichever path rendered it becomes a link (backlog #470).
         fragment = page_markup.link_html(fragment, page_markup.REPO)
         page_chrome.assert_wired(fragment, "gen-backlog-page.py")
@@ -5472,6 +5167,9 @@ def main() -> int:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     open_n = sum(1 for r in rows if not r["closed"])
+    if data_absent:
+        print(f"no {DATA.relative_to(REPO) if DATA.is_relative_to(REPO) else DATA} — the page was built without its "
+              "groups and dependencies (absent means empty)")
 
     # The Ask tray is LIFTED from a page where it already works, never retyped — `brief-compose.py`
     # owns that, and its docstring records the four rounds of shipped defects that bought the rule.
@@ -5504,7 +5202,7 @@ def main() -> int:
         for _line in _msg.splitlines():
             print("   " + _line)
         print("   The page renders and reloads; only the ask-a-question button is missing.")
-        report_run(rows, unread)
+        report_run(rows, unread, data)
         report_explainers(explain_notes)
         return 0
 
@@ -5525,7 +5223,7 @@ def main() -> int:
     # SITE of one implementation is safe; a second implementation is what this repo keeps paying
     # for. The ⚠ prefix is the existing channel: `_regenerate` collects those lines into the
     # Refresh button's warning.
-    report_run(rows, unread)
+    report_run(rows, unread, data)
     report_explainers(explain_notes)
     print("     http://127.0.0.1:7391/backlog-table   (start: python3 scripts/explainer-serve.py)")
     return 0

@@ -11,7 +11,8 @@
 #
 # WHY IT MATTERS MORE HERE THAN FOR THE BACKLOG. The backlog page has ONE source. This page has
 # five — the node tree (docs/features.md), every spec/plan header, every ADR, the milestone spines,
-# and ROOTS/DEPENDS in gen-backlog-page.py — so the number of ways for it to go quietly stale is
+# and the roots/depends in docs/backlog-page.json (in gen-backlog-page.py's ROOTS/DEPENDS until explain
+# wave 2 plan Task 9) — so the number of ways for it to go quietly stale is
 # five times larger, and a stale page looks exactly like a current one.
 # ⚠ docs/features.md is a source with NO arm below, by the goal-node-tree spec §5.1.1: an edit to it
 # alone leaves /goals stale until another trigger or the merge-time regen-pages.sh rebuild. That
@@ -46,6 +47,8 @@ case "$FILE_PATH" in
   */docs/superpowers/specs/*.md|docs/superpowers/specs/*.md) ;;
   */docs/superpowers/plans/*.md|docs/superpowers/plans/*.md) ;;
   */scripts/gen-backlog-page.py|scripts/gen-backlog-page.py) ;;
+  # explain-w2-t10 r2 (class search for Codex CX2-M1): the roots and depends moved here in plan Task 9.
+  */docs/backlog-page.json|docs/backlog-page.json) ;;
   *) exit 0 ;;
 esac
 

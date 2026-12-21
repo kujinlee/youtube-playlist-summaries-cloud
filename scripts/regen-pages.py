@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 150 cases
+    python3 scripts/regen-pages.py --self-test             # 156 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -161,9 +161,12 @@ REGENERABLE = {
 # git, the output is a file in ~/explainers, and conflating those is how `/_rev` once resolved a standing page
 # two different ways.
 PAGE_SOURCES = {
-    "backlog-table": ["docs/backlog.md"],
+    # explain-w2-t10 r2 (class search for Codex CX2-M1): docs/backlog-page.json holds the groups, framing and
+    # dependency map since explain wave 2 plan Task 10, and /goals' roots and depends since Task 9. Absent means empty
+    # (spec Q2-A): `watchable` skips a missing file, so its absence neither crashes `/_stale` nor lights the banner.
+    "backlog-table": ["docs/backlog.md", "docs/backlog-page.json"],
     # comp-suite S1 r1: gen-goals-page.py cannot run without goal-threads.md (every node's owner requests).
-    "goals": ["docs/features.md", "docs/goal-threads.md"],
+    "goals": ["docs/features.md", "docs/goal-threads.md", "docs/backlog-page.json"],
     # ⛔ WHOLE FILES, NOT DIRECTORIES: this suite's real-table case asserts every declared source is a real FILE
     # (or a directory named in the server's DIR_SOURCES). `/_stale` raises a BANNER over these two; the regen hook
     # rebuilds on the wider set (specs, ADRs, reviews), which is the half that matters.
@@ -1145,7 +1148,7 @@ def _self_test_cases() -> int:
     _HOOKS_493 = {"regen-backlog-page.sh": "docs/backlog.md", "regen-goals-page.sh": "docs/adr/0001-x.md",
                   "regen-features-page.sh": "docs/features.md", "regen-pages.sh": "docs/goal-threads.md"}
 
-    def run_hook_493(name, regen_rc, val_rc=0):
+    def run_hook_493(name, regen_rc, val_rc=0, rel=None):
         src = ROOT / ".claude" / "hooks" / name
         if not src.is_file():
             return ("CANNOT RUN", f"{src} is absent from this tree")
@@ -1161,7 +1164,7 @@ def _self_test_cases() -> int:
                 f"import sys\nsys.stdin.close()\nprint('fake {script}: the generator raised' if {code} else "
                 f"'fake {script}: ok')\nsys.exit({code})\n")
         payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
-                              "tool_input": {"file_path": str(w / _HOOKS_493[name]),
+                              "tool_input": {"file_path": str(w / (rel or _HOOKS_493[name])),
                                              "command": "gh pr merge 9"}})
         p = subprocess.run(["bash", str(w / ".claude" / "hooks" / name)], input=payload, capture_output=True,
                            text=True, timeout=60, cwd=w, env={**os.environ, "HOME": str(w / "home")})
@@ -1184,6 +1187,88 @@ def _self_test_cases() -> int:
          "could NOT be checked and is unchanged — never \"now STALE\"",
          {n: (r[0], "could NOT be checked" in r[-1], "STALE" in r[-1]) for n, r in _check_493.items()},
          {n: (2, True, False) for n in _edit_hooks_493})
+
+    # ⛔ explain-w2-t10 r2 (Codex CX2-M1): docs/backlog-page.json IS A SOURCE OF THE BACKLOG PAGE (plan Task 10 moved
+    # the groups, framing and dependency map into it), so regen-backlog-page.sh must fire on it by NAME and by MTIME,
+    # exactly as on docs/backlog.md and the generator (the hook's PM-3). MEASURED at f64cd4603: an invalid data file
+    # written while the page was newer than backlog.md and the generator — rc 0, silent, never validated.
+    # A scratch repository as above. Its FAKE generator leaves a `gen-ran` file, refuses (rc 2, one line) a data file
+    # that is not JSON, and prints an absent-file note like the real one; the fake publisher succeeds. Mtimes are
+    # SET: backlog.md and the generator at T0, the page at T1 > T0, the data file at T2 > T1 when `data_newer`, else T0.
+    # FAILS IF the data file's NAME (case arm) or its MTIME (sources_sig) stops reaching the hook, if an invalid edit
+    # is not warned on stderr with exit 2, or if an ABSENT data file breaks the mtime read or reads as stale forever.
+    def run_backlog_hook_t10(file_rel, data, data_newer=True, backlog_newer=False):
+        src = ROOT / ".claude" / "hooks" / "regen-backlog-page.sh"
+        if not src.is_file():
+            return ("CANNOT RUN", f"{src} is absent from this tree")
+        w = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="regen-hook-t10-")))
+        try:
+            (w / ".claude" / "hooks").mkdir(parents=True)
+            shutil.copy2(src, w / ".claude" / "hooks" / src.name)
+            (w / "scripts").mkdir()
+            (w / "docs").mkdir()
+            (w / "home" / "explainers").mkdir(parents=True)
+            (w / "docs" / "backlog.md").write_text("# backlog\n")
+            (w / "scripts" / "regen-pages.py").write_text("import sys\nprint('fake regen-pages.py: ok')\n")
+            (w / "scripts" / "gen-backlog-page.py").write_text(
+                "import json, pathlib, sys\n"
+                "root = pathlib.Path(__file__).resolve().parent.parent\n"
+                "(root / 'gen-ran').write_text('1')\n"
+                "p = root / 'docs' / 'backlog-page.json'\n"
+                "if not p.exists():\n"
+                "    print('no docs/backlog-page.json — the page was built without its groups and dependencies "
+                "(absent means empty)')\n"
+                "    sys.exit(0)\n"
+                "try:\n"
+                "    json.loads(p.read_text())\n"
+                "except ValueError as e:\n"
+                "    print(f'gen-backlog-page: REFUSED — docs/backlog-page.json is not valid JSON ({e})')\n"
+                "    sys.exit(2)\n")
+            page = w / "home" / "explainers" / "backlog-table.html"
+            page.write_text("<html></html>")
+            if data is not None:
+                (w / "docs" / "backlog-page.json").write_text(data)
+            t0, t1, t2 = 1_000_000_000, 2_000_000_000, 3_000_000_000
+            os.utime(w / "docs" / "backlog.md", (t2 if backlog_newer else t0,) * 2)
+            os.utime(w / "scripts" / "gen-backlog-page.py", (t0, t0))
+            os.utime(page, (t1, t1))
+            if data is not None:
+                os.utime(w / "docs" / "backlog-page.json", (t2 if data_newer else t0,) * 2)
+            payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                                  "tool_input": {"file_path": str(w / file_rel)}})
+            p = subprocess.run(["bash", str(w / ".claude" / "hooks" / src.name)], input=payload,
+                               capture_output=True, text=True, timeout=60, cwd=w,
+                               env={**os.environ, "HOME": str(w / "home")})
+            return p.returncode, (w / "gen-ran").exists(), p.stdout, p.stderr
+        finally:
+            shutil.rmtree(w, ignore_errors=True)
+
+    _t10_bad = run_backlog_hook_t10("docs/backlog-page.json", "{not json")
+    case("⛔ explain-w2-t10 r2 CX2-M1: an INVALID docs/backlog-page.json written while the page is newer than backlog.md "
+         "and the generator is validated: exit 2, the generator's refusal line relayed on stderr",
+         (_t10_bad[0], _t10_bad[1:2], "FAILS the backlog generator" in _t10_bad[-1],
+          "REFUSED — docs/backlog-page.json is not valid JSON" in _t10_bad[-1]),
+         (2, (True,), True, True))
+    _t10_arm = run_backlog_hook_t10("docs/backlog-page.json", "{}", data_newer=False)
+    case("⛔ explain-w2-t10 r2 CX2-M1: a VALID edit NAMING docs/backlog-page.json regenerates even when no source is "
+         "newer than the page (the case arm, alone)",
+         (_t10_arm[0], _t10_arm[1:2], "rebuilt from origin/master" in _t10_arm[2], _t10_arm[-1]),
+         (0, (True,), True, ""))
+    _t10_sig = run_backlog_hook_t10("docs/notes.md", "{}", data_newer=True)
+    case("⛔ explain-w2-t10 r2 CX2-M1: docs/backlog-page.json NEWER than the page makes any tool call regenerate (the "
+         "mtime arm, alone: an edit through Bash names no file)",
+         (_t10_sig[0], _t10_sig[1:2], "rebuilt from origin/master" in _t10_sig[2], _t10_sig[-1]),
+         (0, (True,), True, ""))
+    _t10_absent = [run_backlog_hook_t10("docs/notes.md", None)[:2],
+                   run_backlog_hook_t10("docs/notes.md", None, backlog_newer=True)[:2]]
+    case("⛔ explain-w2-t10 r2 CX2-M1: an ABSENT docs/backlog-page.json (absent means empty) neither makes every tool "
+         "call regenerate nor breaks the mtime read: page newer -> nothing runs; backlog.md newer -> it regenerates",
+         _t10_absent, [(0, False), (0, True)])
+    # The goals page reads its roots and depends from the same file since plan Task 9, so its hook fires on it too.
+    _t10_goals = run_hook_493("regen-goals-page.sh", 0, rel="docs/backlog-page.json")
+    case("⛔ explain-w2-t10 r2 (class search): an edit NAMING docs/backlog-page.json rebuilds /goals — its roots and "
+         "depends live there since plan Task 9, as they once lived in gen-backlog-page.py, which the hook names",
+         (_t10_goals[0], "goals rebuilt from origin/master" in _t10_goals[1]), (0, True))
     # ⟳ dashboard-retire S3: the dashboard page retired, so the real table is the four live pages.
     # ⟳ explain wave 1 plan Task 4 review r1 (Codex Medium, Claude H1): THIS case is the one check of the runner's
     # REAL tables — the server's suite now registers a fixture of its own, so its coverage cases read that. Before
@@ -1253,6 +1338,39 @@ def _self_test_cases() -> int:
         shutil.rmtree(_sw, ignore_errors=True)
     case("⛔ /goals is STALE when docs/goal-threads.md is newer than the page and docs/features.md older (and fresh "
          "when both are older)", _gv, ["stale docs/goal-threads.md", "fresh"])
+
+    # ⛔ explain-w2-t10 r2 (class search for Codex CX2-M1): docs/backlog-page.json is a source of /backlog-table (plan
+    # Task 10) and of /goals (plan Task 9), so a data file newer than either page lights its `/_stale` banner. A FIXTURE
+    # WORLD with every file written (an independent literal), every other source older than the page, and the two
+    # controls in the same case: the data file older is "fresh", and the data file ABSENT is "fresh" (absent means
+    # empty, spec Q2-A) rather than a crash. Same verdict path, and the same BOUND, as the /goals case above.
+    _dw = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="regen-data-stale-")))
+    try:
+        (_dw / "docs").mkdir()
+        for _n in ("docs/backlog.md", "docs/features.md", "docs/goal-threads.md", "page.html"):
+            (_dw / _n).write_text("x", encoding="utf-8")
+            os.utime(_dw / _n, ns=(100_000_000_000, 100_000_000_000))
+        os.utime(_dw / "page.html", ns=(200_000_000_000, 200_000_000_000))
+
+        def _data_verdict(key: str, data_ns: int | None) -> str:
+            d = _dw / "docs" / "backlog-page.json"
+            d.unlink(missing_ok=True)
+            if data_ns is not None:
+                d.write_text("{}", encoding="utf-8")
+                os.utime(d, ns=(data_ns, data_ns))
+            newest, src = max(_server().source_mtime(_dw / s, s) for s in PAGE_SOURCES[key]
+                              if _server().watchable(_dw, s))
+            v = _server().stale_verdict((_dw / "page.html").stat().st_mtime_ns, newest)
+            return v if v == "fresh" else f"{v} {src}"
+        _dv = {k: [_data_verdict(k, 300_000_000_000), _data_verdict(k, 100_000_000_000), _data_verdict(k, None)]
+               for k in ("backlog-table", "goals")}
+    except (OSError, ValueError, KeyError) as e:
+        _dv = {"CANNOT RUN": str(e)}
+    finally:
+        shutil.rmtree(_dw, ignore_errors=True)
+    case("⛔ explain-w2-t10 r2: /backlog-table and /goals are STALE when docs/backlog-page.json is newer than the page "
+         "and every other source older; fresh when it is older, and fresh (no crash) when it is ABSENT",
+         _dv, {k: ["stale docs/backlog-page.json", "fresh", "fresh"] for k in ("backlog-table", "goals")})
 
     # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): MOVED here, under their names, from the server's suite, which
     # now builds its own archive records and ships. These two read THIS repository's tracked archive records, so

@@ -1143,7 +1143,9 @@ start (`FileNotFoundError` on `docs/backlog.md`).
   returns `suite_rc(passed, ran, k)` — an int, as `suite_rc(passed: int, ran: int, not_run: int)` requires
   (round 1: `not_run_names()` returns a tuple, and `() > 0` raises `TypeError`); the names come from
   `not_run_names()` only where they are printed. The 11 real-content cases call
-  `not_run(name, why)` when `is_source_repository(ROOT)` is false, and run unchanged here. The 4 `main RUN` cases
+  (⟳ 2026-12-20, Task 10 r1 CL-M1: MEASURED 78, not 11 — with `docs/backlog-page.json` removed from a copy of
+  the r1 fold's tree, parent 8381dcbdb, the self-test reached its tally `237/315 passed`, rc 1, no traceback,
+  and all 78 failing cases named that file) `not_run(name, why)` when `is_source_repository(ROOT)` is false, and run unchanged here. The 4 `main RUN` cases
   and the `layout` case build their own world from `SAMPLE` and run everywhere.
 
 | # | Behavior | Trigger | Expected |

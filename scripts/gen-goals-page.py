@@ -1662,8 +1662,8 @@ def _self_test_body() -> int:
                 return f"RAISED {type(e).__name__}: {e}"
     check_("r1 CX-M2: a canonical depends key, \"3\", is still read as row 3",
            _loads('{"roots": {}, "depends": {"3": ["survives", "r", ""]}}'), (set(), [(3, "survives", "r")]))
-    check_("r1 CL-L3: the roots and depends come from the file the reader is pointed at, which the generator's "
-           "literal lacks", _loads('{"roots": {"w2-temp-root": {"label": "t", "detail": ""}}, '
+    check_("r1 CL-L3: the roots and depends come from the data file the reader is handed: a planted root and row "
+           "this repository's file lacks", _loads('{"roots": {"w2-temp-root": {"label": "t", "detail": ""}}, '
                                    '"depends": {"987654": ["survives", "w2-temp-root", "t"]}}'),
            ({"w2-temp-root"}, [(987654, "survives", "w2-temp-root")]))
     def _raise_in_loader():

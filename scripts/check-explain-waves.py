@@ -631,7 +631,7 @@ TARGETS: list = [
     Target("closure-runner", functools.partial(closure_target, "regen-pages", "--expect", _expect(
         "agent-watchdog,ask-answerer,backlog-status,brief-compose,check-anchors,check-dashboard-entry,check-docs,check-features,"
         "check-goal-status,check-reference-namespace,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,gen-goals-page,gen-status-ask-page,backlog-vocab,"
-        "gen-work-lines,goal-tree,hook-regen-backlog-page,page-chrome,page-markup,regen-pages,session-state,"
+        "gen-work-lines,goal-tree,hook-regen-backlog-page,hook-regen-goals-page,page-chrome,page-markup,regen-pages,session-state,"
         "suite-stop")),
         # ⟳ 2026-12-07 backlog #862: goal-tree.py imports suite_stop.py (the mutation early stop), 19 -> 20 components.
         # ⟳ 2026-12-11 backlog #493: regen-pages.py's self-test copies the four regen hooks and RUNS them, 20 -> 21.
@@ -645,7 +645,10 @@ TARGETS: list = [
         # backlog-status stays reached through the runner's other members, 25 -> 26 (MEASURED locally).
         # ⟳ 2026-12-19 explain wave 2 Task 5c: gen-backlog-page no longer loads check-page-links.py, and no other member
         # reaches it, 26 -> 25 (MEASURED locally).
-        closure_rule("regen-pages: 25 components, 16.25 h next-project")),
+        # ⟳ 2026-12-20 explain wave 2 Task 10 r2 fold: regen-pages.py's CX2-M1 case runs
+        # run_hook_493("regen-goals-page.sh", ...) by its literal name, so the edge reader now sees the goals hook the
+        # self-test always ran, 25 -> 26 (MEASURED locally at 322936bd0; master 35f8b7c48 reads 25).
+        closure_rule("regen-pages: 26 components, 16.75 h next-project")),
     Target("get-root", fetch_get_root, get_root_rule),
     Target("refresh-no-registration", functools.partial(fetch_refresh, name="no-reg", body={"page": "goals"}),
            no_registration_rule),
@@ -2258,7 +2261,11 @@ W2_CUT_E = ("w2-closure", "w2-closure-generator")
 # Task 9 (cut F′) turns `w2-goals-refuses-missing` MET (behaviour 5), and an unrequired MET target makes the run rc 1,
 # so W-5 gains it in the same task, as Task 7 extended W-5 with the targets its cut turned MET.
 W2_CUT_F_PRIME = ("w2-goals-refuses-missing",)
-W5 = "python3 scripts/check-explain-waves.py --wave 2 --run --require " + ",".join(W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME)
+# Task 10 (cut F) turns `w2-no-foreign-content` MET (the five data literals leave the generator), so W-5 gains it in
+# the same task, as Tasks 7 and 9 did.
+W2_CUT_F = ("w2-no-foreign-content",)
+W5 = ("python3 scripts/check-explain-waves.py --wave 2 --run --require "
+      + ",".join(W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F))
 # W-7 (Task 7): the subset closure over wave 2's components — a load of a package file the subset does not carry is a
 # gap here, as the explain-wave-1 step is for wave 1.
 W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
@@ -2746,18 +2753,19 @@ def _wave2_cases(case, met):
          lambda: (facts_diff(base, page_facts(relabelled)), home_unchanged_rule({**home, "after": page_facts(relabelled)})[0]),
          (["2 edges differ"], False))
     case("behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its "
-         "two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, and from "
-         "Task 9 w2-goals-refuses-missing",
+         "two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from "
+         "Task 9 w2-goals-refuses-missing, and from Task 10 w2-no-foreign-content",
          lambda: (WAVES[2].subset, [t.id for t in WAVES[2].targets], W5.split("--require ")[1].split(",")),
          (WAVE2, ["w2-closure", "w2-closure-generator", "w2-no-backlog-refusal", "w2-page-under-project-root",
                   "w2-no-foreign-content", "w2-tray-on-first-page", "w2-suites-fresh", "w2-goals-refuses-missing",
                   "w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
                   "w2-group-claims-still-reads"],
           ["w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
-           "w2-group-claims-still-reads", "w2-closure", "w2-closure-generator", "w2-goals-refuses-missing"]))
+           "w2-group-claims-still-reads", "w2-closure", "w2-closure-generator", "w2-goals-refuses-missing",
+           "w2-no-foreign-content"]))
     w5_wf = (REPO / ".github" / "workflows" / "ci.yml").read_text()
-    case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards, the two closure targets and "
-         "w2-goals-refuses-missing>`; "
+    case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards, the two closure targets, "
+         "w2-goals-refuses-missing and w2-no-foreign-content>`; "
          "with that step's command only in a comment, the pin is red",
          lambda: (pin_red(w5_wf, W5), pin_red(re.sub(rf"^( *)run: {re.escape(W5)}$",
                                                      lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W5}', w5_wf, flags=re.M),
@@ -3357,14 +3365,16 @@ def _self_test_body() -> int:
          "plus backlog-status (backlog #471 S2: gen-backlog-page imports it), plus check-reference-namespace "
          "(backlog #471 S2a: backlog_status loads it), plus gen-status-ask-page (backlog #994: a backlog_status case loads it), "
          "plus backlog-vocab (explain wave 2 Task 5b: the vocabulary's own module), minus check-page-links again "
-         "(explain wave 2 Task 5c: case 3.7's rules half moved to the checker's own suite)",
+         "(explain wave 2 Task 5c: case 3.7's rules half moved to the checker's own suite), plus hook-regen-goals-page "
+         "(explain wave 2 Task 10 r2: a regen-pages case runs that hook by name)",
          lambda: by_id["closure-runner"].fetch.args[2].split(","),
          sorted(set("agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,"
                     "check-features,check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,"
                     "gen-goals-page,gen-work-lines,goal-tree,hook-regen-features-page,page-chrome,page-markup,"
                     "regen-pages,session-state".split(",")) - {"hook-regen-features-page"} | {"suite-stop", "hook-regen-backlog-page",
                                                                          "backlog-status", "check-reference-namespace",
-                                                                         "gen-status-ask-page", "backlog-vocab"}))
+                                                                         "gen-status-ask-page", "backlog-vocab",
+                                                                         "hook-regen-goals-page"}))
 
     # --- the fetches, over a fixture source tree with the stand-in server ----------------------------------------
     work = Path(tempfile.mkdtemp(prefix="explain-wave1-")).resolve()

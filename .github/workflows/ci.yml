@@ -1039,12 +1039,13 @@ jobs:
         run: python3 scripts/check-explain-waves.py --wave 1 --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires,server-suite-wave1-only,page-root-per-project
       - name: explain wave-2 regression guards hold (W-5)
         # Wave-2 plan Task 6, pin W-5: the five regression guards are required, and from Task 7 (cut E) the two closure
-        # targets w2-closure and w2-closure-generator, and from Task 9 (cut F′) w2-goals-refuses-missing; the other red-before targets read NOT MET (rc unaffected) until
-        # their cuts land, and a MET one outside --require exits 1 (the ratchet). Measured
+        # targets w2-closure and w2-closure-generator, and from Task 9 (cut F′) w2-goals-refuses-missing, and from Task 10
+        # (cut F: the five data literals leave gen-backlog-page, whose stamp no longer runs `date`) w2-no-foreign-content;
+        # the other red-before targets read NOT MET (rc unaffected) until their cuts land, and a MET one outside --require exits 1 (the ratchet). Measured
         # locally 2026-12-19: 81 s for all thirteen. Each child has a 240 s inner bound, so ONE early hang is named
         # inside the cap: 240 s + ~100 s -> 8 min. Needs the full history (fetch-depth: 0 above) for 1b995b75.
         timeout-minutes: 8
-        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing
+        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing,w2-no-foreign-content
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
@@ -1416,7 +1417,10 @@ jobs:
     # ⟳ 2026-12-07, backlog #863 (PR #720): the schedule 130 -> 135. master fitted with 20 s to spare; this PR's 29
     # explainer-serve mutations (the self-test teardown) took `--fit` to 7,759 s against 7,680, and it named 132 min.
     # The limit moves rather than N, for the runner-wave reason above; 135 is the next round number.
-    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 135 || 70 }}
+    # ⟳ 2026-12-20, explain wave 2 Task 10 (PR #786): the schedule 135 -> 140. master fitted with 5 s to spare; this PR's 13
+    # gen-backlog-page and check-explain-waves mutations took `--fit` to 8,004 s against 7,980, and it named 136 min.
+    # The limit moves rather than N, for the runner-wave reason above; 140 is the next round number.
+    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 140 || 70 }}
     strategy:
       # ⛔ NOT fail-fast. A surviving mutation in shard 3 says nothing about shards 4-8, and
       # cancelling them turns one finding into an unknown — the reader needs every survivor
@@ -1435,7 +1439,7 @@ jobs:
       # slowest, 1,043 s; not re-measured at 63); the schedule runs TWO seeds (`--seeds`, backlog #506), so a shard is
       # up to ~2x that and the run nearer 6 x ~35-50 ≈ 210-300 min (5 waves through 60 shards) — an estimate, not a measurement. The cap changes the RUN's wall
       # time, not a job's: queued time is not charged to `timeout-minutes`, and each shard keeps its 60 min
-      # (`&sweep-limit`; ~2 x 1,043 s ≈ 35 min fits — ⟳ backlog #754: 125 min since 2026-11-30, 130 since 2026-12-04 (backlog #811), 135 since 2026-12-07 (backlog #863), the fit checked by
+      # (`&sweep-limit`; ~2 x 1,043 s ≈ 35 min fits — ⟳ backlog #754: 125 min since 2026-11-30, 130 since 2026-12-04 (backlog #811), 135 since 2026-12-07 (backlog #863), 140 since 2026-12-20 (PR #786), the fit checked by
       # `sweep-costs.py --fit`; the wave arithmetic above is from a lighter manifest). Every other event keeps today's behaviour: 256 is GitHub's
       # matrix maximum, so it caps nothing. `strategy` accepts the `github` context (GitHub's documented context
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).

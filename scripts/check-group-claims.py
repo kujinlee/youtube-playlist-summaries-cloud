@@ -565,11 +565,13 @@ def _self_test_body() -> int:
          lambda: [_malformed("falsifier", 7), _malformed("framing", ["x"])], [(2, True, True)] * 2)
 
     def _reflects_file(members):
-        """`check` over a data file whose ONE group differs from every group in the generator's literal: (rc, the
-        group's title is in the finding). The verdict must come from the file, never the literal (r1 CL-L3)."""
+        """`check` over a data file whose ONE group differs from every group in this repository's file: (rc, the
+        group's title is in the finding). The verdict must come from the file handed, never the repository's own
+        (r1 CL-L3)."""
         rc, out = _audit(_data([_grp("W2 temp-only group", members)]))
         return rc, "'W2 temp-only group'" in out
-    case("r1 CL-L3: the verdict reflects the data file it is pointed at, whose group the generator's literal lacks",
+    case("r1 CL-L3: the verdict takes its group from the data file it is handed: a planted group this repository's "
+         "file lacks",
          lambda: [_reflects_file([21, 22]), _reflects_file([23])], [(0, False), (1, True)])
     case("load_groups reads the shipped data file at docs/backlog-page.json: four-field groups, at least one",
          lambda: (DATA.relative_to(REPO).as_posix(), {len(g) for g in load_groups(DATA)}, bool(load_groups(DATA))),

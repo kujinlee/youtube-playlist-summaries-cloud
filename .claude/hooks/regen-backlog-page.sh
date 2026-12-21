@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# PostToolUse hook — regenerate the backlog HTML view whenever docs/backlog.md is written.
+# PostToolUse hook — regenerate the backlog HTML view whenever one of its three sources is written:
+# docs/backlog.md, scripts/gen-backlog-page.py and docs/backlog-page.json (see PM-3 below).
 #
 # WHY A HOOK. The page is a build artifact: it shows docs/backlog.md as of the last time the
 # generator ran, and NOTHING on the page says "the source has moved on since". Measured
@@ -16,14 +17,16 @@
 # work. What must not happen is the edit landing and the view silently keeping the old numbers.
 #
 # NEVER BLOCKS, NEVER FAILS THE TURN (a PostToolUse hook cannot: the edit already landed). A missing
-# ~/explainers, a python that is not there, a generator that refuses because GROUPS is out of date —
+# ~/explainers, a python that is not there, a generator that refuses because the groups in
+# docs/backlog-page.json are out of date (until explain wave 2 plan Task 10, the GROUPS literal in the script) —
 # none of those stops someone editing a markdown file. The refusal case in particular is EXPECTED:
 # filing a new item makes the generator exit nonzero until the item is grouped, and the message below
 # is how that is surfaced at the moment it happens rather than the next time someone opens the page.
 # Both failures below — this checkout's generator refusing the edit, and the page not being rebuilt
 # from master — exit 2 with their message on stderr.
 # ⟳ backlog #493: A FAILURE EXITS 2 WITH ITS MESSAGE ON STDERR. Before, it printed "NOT regenerated … STALE" on
-# stdout and exited 0 — and PostToolUse stdout at exit 0 reaches nobody (measured 2026-09-11, the GROUPS refusal:
+# stdout and exited 0 — and PostToolUse stdout at exit 0 reaches nobody (measured 2026-09-11, the refusal over the
+# then GROUPS literal, now docs/backlog-page.json's groups:
 # docs/memory/a-gates-channel-can-be-weaker-than-the-gate.md). Claude Code's hook reference, PostToolUse at exit 2:
 # "Shows stderr to Claude; the tool already ran" — so it reaches the model and still cannot fail the tool call.
 # The page itself says so too: regen-pages.py leaves `<page>.html.regen-failed` beside it, and the server's
@@ -66,6 +69,15 @@ SRC="$REPO/docs/backlog.md"
 # the two contents is how a content-shaped trigger ends up as narrow as the tool-shaped one it
 # replaced.
 GEN="$REPO/scripts/gen-backlog-page.py"
+# ⚠ AND THE DATA FILE IS THE THIRD SOURCE — the same lesson again (explain wave 2 plan Task 10, review r2 Codex
+# CX2-M1). Task 10 moved the group titles and descriptions, the framing prose and the dependency map OUT of the
+# generator into docs/backlog-page.json, so an edit there leaves the page as stale as an edit to either source above.
+# MEASURED at f64cd4603: an invalid data file written while the page was newer than backlog.md and the generator —
+# the hook exited 0 without output, and the edit was never validated.
+# ⚠ ABSENT MEANS EMPTY (spec Q2-A): the generator builds without it, so an absent data file is no source at all —
+# it adds no mtime, and is never a reason to call the page stale. A deleted data file is NOT noticed by the mtime
+# arm (a removal leaves no newer mtime); the next edit to any source validates against its absence.
+DATA="$REPO/docs/backlog-page.json"
 # A failure marker. Without it the "no page yet" arm is self-sustaining on the failure path: nothing
 # is written, so the next tool call is stale again, and EVERY Edit/Write anywhere in the repo pays a
 # full generator run and prints "docs/backlog.md changed" about a file that did not change (PM-4).
@@ -73,9 +85,24 @@ GEN="$REPO/scripts/gen-backlog-page.py"
 # so a real edit always gets a fresh attempt.
 MARK="$PAGE.failed-for"
 
+# mtime of each named file, one per line. `stat -c %Y` is GNU, `stat -f %m` is BSD/macOS; the hook runs wherever
+# the human is, and in CI on Linux. ⚠ The flavour is PROBED ONCE, never chosen by a failed first try: GNU
+# `stat -f %m` SUCCEEDS (it prints filesystem status), so "BSD, else GNU" never reached GNU and fed `[ -gt ]` words
+# (CI red on PR #786, explain-w2-t10).
+if stat -c %Y / >/dev/null 2>&1; then
+  mtimes() { stat -c %Y "$@" 2>/dev/null; }
+else
+  mtimes() { stat -f %m "$@" 2>/dev/null; }
+fi
+
 sources_sig() {
-  # mtimes of both sources. `stat -f` is BSD/macOS, `-c` is GNU; the hook runs wherever the human is.
-  stat -f %m "$SRC" "$GEN" 2>/dev/null || stat -c %Y "$SRC" "$GEN" 2>/dev/null
+  # mtimes of the sources.
+  # ⚠ The data file is named ONLY WHEN IT EXISTS (or is a link, which the generator refuses when dangling):
+  # `stat` on a missing file exits nonzero after printing the others, and the missing one would also be a silent
+  # gap in the list.
+  set -- "$SRC" "$GEN"
+  if [ -e "$DATA" ] || [ -L "$DATA" ]; then set -- "$@" "$DATA"; fi
+  mtimes "$@"
 }
 
 stale() {
@@ -86,8 +113,8 @@ stale() {
   fi
   [ -f "$PAGE" ] || return 0            # no page yet is the stalest case there is
   # ⚠ `-ge`, not `-nt`: `-nt` is FALSE on equal mtimes, so an edit and a rebuild landing in the same
-  # second read as fresh (PM-5). Numeric comparison also lets the newest of the TWO sources decide.
-  page_m=$(stat -f %m "$PAGE" 2>/dev/null || stat -c %Y "$PAGE" 2>/dev/null)
+  # second read as fresh (PM-5). Numeric comparison also lets the newest of the sources decide.
+  page_m=$(mtimes "$PAGE")
   newest=0
   for m in $(sources_sig); do [ "$m" -gt "$newest" ] && newest=$m; done
   [ -n "$page_m" ] && [ "$newest" -ge "$page_m" ]
@@ -95,6 +122,7 @@ stale() {
 
 case "$FILE_PATH" in
   */docs/backlog.md|docs/backlog.md|*/scripts/gen-backlog-page.py|scripts/gen-backlog-page.py) ;;
+  */docs/backlog-page.json|docs/backlog-page.json) ;;
   *) stale || exit 0 ;;
 esac
 
@@ -118,7 +146,7 @@ if [ "$VRC" -ne 0 ]; then
   {
     echo "⚠  your edit of the backlog FAILS the backlog generator — the page will refuse it once it merges:"
     echo "$VAL" | tail -4
-    echo "   If this is a coverage refusal, add the item to GROUPS in scripts/gen-backlog-page.py."
+    echo "   If this is a coverage refusal, add the item to a group in docs/backlog-page.json."
   } >&2
 fi
 

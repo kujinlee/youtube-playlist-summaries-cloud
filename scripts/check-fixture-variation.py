@@ -256,9 +256,12 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
         # not paid is what `widened_debt_drift` refuses in the other direction two files over.
         'revision.p',),
     'gen-backlog-page.py': (
+        # ⟳ 2026-12-20 — `report_run.rows` and `report_run.unread` LEAVE this pin, each asked for by name: explain
+        # wave 2 plan Task 10's case "every helper reads the content it is HANDED" calls `report_run(rows_, [], d)`
+        # beside the existing `report_run(rows, unread, ...)` call.
         'build.edited', 'build.generated_at', 'build.sha', 'build.stamp',
-        'link_contrast_errors.minimum', 'plain.text', 'report_run.rows',
-        'report_run.unread', 'report_unread.unread', 'rows_of.text',),
+        'link_contrast_errors.minimum', 'plain.text',
+        'report_unread.unread', 'rows_of.text',),
     'gen-goals-page.py': (
         # ⟳ goal node tree Task 9: `parse_roots.text` left — Task 8's world case reads the real ROOTS.
         'parse_header.head_lines',),

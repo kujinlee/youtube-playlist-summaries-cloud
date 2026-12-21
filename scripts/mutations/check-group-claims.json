@@ -132,16 +132,16 @@
   "expect": "a row closed by its item tick alone is closed"
  },
  {
-  "name": "load_groups returns the generator's GROUPS literal, ignoring the data file it is pointed at (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string)",
+  "name": "load_groups returns this repository's own docs/backlog-page.json groups, ignoring the data file it is pointed at — the content the generator's GROUPS literal held until plan Task 10 (plan Task 9; r1 CL-L3: killed by behaviour, not by the DATA path string; re-pointed in plan Task 10)",
   "file": "scripts/check-group-claims.py",
   "edits": [
    [
     "    return [tuple(g[k] for k in GROUP_FIELDS if k in g) for g in groups]",
-    "    return list(_gen_rows().GROUPS)"
+    "    _d = json.loads((REPO / \"docs\" / \"backlog-page.json\").read_text(encoding=\"utf-8\"))\n    return [tuple(g[k] for k in GROUP_FIELDS if k in g) for g in _d[\"groups\"]]"
    ]
   ],
   "expect": [
-   "r1 CL-L3: the verdict reflects the data file it is pointed at, whose group the generator's literal lacks"
+   "r1 CL-L3: the verdict takes its group from the data file it is handed: a planted group this repository's file lacks"
   ]
  },
  {

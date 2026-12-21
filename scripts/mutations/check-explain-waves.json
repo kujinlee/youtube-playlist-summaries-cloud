@@ -1874,12 +1874,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME)",
-        "W2_GUARDS + W2_CUT_F_PRIME)"
+        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F)",
+        "W2_GUARDS + W2_CUT_F_PRIME + W2_CUT_F)"
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, and from Task 9 w2-goals-refuses-missing"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, and from Task 10 w2-no-foreign-content"
     ]
   },
   {
@@ -1892,7 +1892,20 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, and from Task 9 w2-goals-refuses-missing"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, and from Task 10 w2-no-foreign-content"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 10: W-5 drops w2-no-foreign-content, which cut F turned MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W2_CUT_F = (\"w2-no-foreign-content\",)\n",
+        "W2_CUT_F = ()\n"
+      ]
+    ],
+    "expect": [
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, and from Task 10 w2-no-foreign-content"
     ]
   }
 ]
