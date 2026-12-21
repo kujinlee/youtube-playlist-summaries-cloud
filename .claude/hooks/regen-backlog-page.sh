@@ -99,6 +99,13 @@ DATA="$REPO/docs/backlog-page.json"
 # full generator run and prints "docs/backlog.md changed" about a file that did not change (PM-4).
 # The marker records which source versions were already tried and failed; it is removed on success,
 # so a real edit always gets a fresh attempt. It sits beside the page: `ask_page` sets MARK="$PAGE.failed-for".
+# ⛔ explain wave 2 Task 11 r3 (Claude M1): A MARKER WITH NO DIRECTORY. The page's directory can be missing — the
+# project's own docs/explainers, which served_root returns before anything made it — when the publish fails before
+# regen-pages made it (offline, CANNOT RUN). Then MARK cannot be written, and the "no page yet" arm rebuilt on EVERY
+# tool call (MEASURED in the r3 review: ~43 s and an exit 2 each). So a marker that cannot go beside the page goes to
+# ALT, which always exists (this hook lives in its directory), holding the page path then the signature — a different
+# root never matches it — and the hook SAYS so on stderr, once: the next tool call short-circuits. Success removes both.
+ALT="$REPO/.claude/backlog-table.failed-for"
 
 # mtime of each named file, one per line. `stat -c %Y` is GNU, `stat -f %m` is BSD/macOS; the hook runs wherever
 # the human is, and in CI on Linux. ⚠ The flavour is PROBED ONCE, never chosen by a failed first try: GNU
@@ -109,6 +116,19 @@ if stat -c %Y / >/dev/null 2>&1; then
 else
   mtimes() { stat -f %m "$@" 2>/dev/null; }
 fi
+
+alt_sig() { printf '%s\n' "$PAGE"; sources_sig; }
+
+note_failed() {
+  if sources_sig > "$MARK" 2>/dev/null; then rm -f "$ALT"; return; fi
+  if alt_sig > "$ALT" 2>/dev/null; then
+    echo "⚠  the failed-rebuild marker could not be written beside the page ($MARK: no such directory) — recorded" \
+         "in $ALT instead, so later tool calls do not retry until a source changes" >&2
+  else
+    echo "⚠  the failed-rebuild marker could be written neither at $MARK nor at $ALT — EVERY later tool call will" \
+         "retry this rebuild until one of them can be" >&2
+  fi
+}
 
 sources_sig() {
   # mtimes of the sources.
@@ -125,6 +145,9 @@ stale() {
   ask_page
   # ⚠ Do not retry a combination that already failed.
   if [ -f "$MARK" ] && [ "$(cat "$MARK" 2>/dev/null)" = "$(sources_sig)" ]; then
+    return 1
+  fi
+  if [ -f "$ALT" ] && [ "$(cat "$ALT" 2>/dev/null)" = "$(alt_sig)" ]; then
     return 1
   fi
   [ -f "$PAGE" ] || return 0            # no page yet is the stalest case there is
@@ -158,7 +181,7 @@ else
 fi
 # ⛔ review r2 F5: the validation's verdict is said BEFORE publishing, like its warnings below.
 if [ "$VRC" -ne 0 ]; then
-  sources_sig > "$MARK" 2>/dev/null || true
+  note_failed
   {
     echo "⚠  your edit of the backlog FAILS the backlog generator — the page will refuse it once it merges:"
     echo "$VAL" | tail -4
@@ -199,7 +222,7 @@ PRC=$?
 
 # fix-493 r1 (Claude L2): exit 75 is regen-pages' CANNOT_CHECK — see regen-features-page.sh.
 if [ "$PRC" -eq 75 ]; then
-  sources_sig > "$MARK" 2>/dev/null || true
+  note_failed
   {
     echo "⚠  the backlog view could NOT be checked against origin/master:"
     echo "$OUT" | tail -4
@@ -207,7 +230,7 @@ if [ "$PRC" -eq 75 ]; then
   } >&2
   exit 2
 elif [ "$PRC" -ne 0 ]; then
-  sources_sig > "$MARK" 2>/dev/null || true
+  note_failed
   {
     echo "⚠  the backlog view was NOT rebuilt from origin/master:"
     echo "$OUT" | tail -4
@@ -216,7 +239,7 @@ elif [ "$PRC" -ne 0 ]; then
   exit 2
 fi
 
-[ "$VRC" -eq 0 ] && rm -f "$MARK"
+[ "$VRC" -eq 0 ] && rm -f "$MARK" "$ALT"
 echo "$OUT" | grep 'this edit appears after it merges' || echo "↻ backlog-table rebuilt from origin/master"
 echo "   http://127.0.0.1:7391/backlog-table"
 # backlog #493: the edit's own refusal (said on stderr above) is a failure even though the page published.
