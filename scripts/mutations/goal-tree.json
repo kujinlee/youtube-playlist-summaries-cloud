@@ -372,8 +372,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.insert(6, needs_html(live if live is not None else newest))",
-        "    parts.insert(6, needs_html(newest))"
+        "    parts.insert(6, needs_html(live if live is not None else newest, built))",
+        "    parts.insert(6, needs_html(newest, built))"
       ]
     ],
     "expect": [
@@ -515,8 +515,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ n.get(\"kind\", \"decision\") + \" · \" + _item_line(n))",
-        "+ \"decision\" + \" · \" + _item_line(n))"
+        "out.append((\"└─ \" if last else \"├─ \") + n.get(\"kind\", \"decision\") + \" · \"",
+        "out.append((\"└─ \" if last else \"├─ \") + \"decision\" + \" · \""
       ]
     ],
     "expect": [
@@ -766,8 +766,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "open answers)' if a.get(\"multi\") is not None else \"\"))",
-        "open answers)' if a.get(\"multi\") else \"\"))"
+        "+ (f' (stands for {a[\"multi\"]} open answers)' if a.get(\"multi\") is not None else \"\")",
+        "+ (f' (stands for {a[\"multi\"]} open answers)' if a.get(\"multi\") else \"\")"
       ]
     ],
     "expect": [
@@ -779,8 +779,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                             if a.get(\"multi\") is not None else \"\"))",
-        "                             if a.get(\"multi\") else \"\"))"
+        "                             if a.get(\"multi\") is not None else \"\")\n                          + (dw_html(",
+        "                             if a.get(\"multi\") else \"\")\n                          + (dw_html("
       ]
     ],
     "expect": [
@@ -11015,6 +11015,141 @@
     ],
     "expect": [
       "⭐ backlog #996 T3 rows 1+2: a met entry on a thread is annotated IN PLACE — still in `entries`, the thread still `inflight`, its in-flight clause `<what> (DONE?)`, `done_note` the DONE? sentence; its open twin has `open` and no (DONE?)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: a thread's in-flight clause prints its entries without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ \"\".join(f\" · {i}: {note}\" for i, note in entry_notes(t.get(\"entries\"), now)))",
+        ")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: an entry placed under its goal prints without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "else f'{u[\"id\"]} · {u[\"what\"]} — placed by its goal field')\n                         + f\" · {done_note(u, at)}\")",
+        "else f'{u[\"id\"]} · {u[\"what\"]} — placed by its goal field'))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: IN FLIGHT, UNDER NO GOAL prints an entry without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_undeclared_goal_flag(u) + f\" · {done_note(u, at)}\")",
+        "_undeclared_goal_flag(u))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the parked group prints an entry without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if u.get(\"landed\") else \"\")\n                         + f\" · {done_note(u, at)}\")",
+        "if u.get(\"landed\") else \"\"))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the agenda's items carry no entry sentence (_notes returns nothing)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return {\"notes\": got} if got else {}",
+        "    return {}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: a NEEDS YOU ledger item prints without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        bits.append(done_note(n, now))\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: dw_html drops html.escape on the sentence",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(str(i))}: {html.escape(note)}</span>",
+        "{html.escape(str(i))}: {note}</span>"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 4: each page holding a DONE? sentence is well formed — an explicit tag stack, every non-void tag closed in order — and the evidence `<x> & y` is escaped, never markup (r1 Codex 8)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: dw_html leaves the DONE? annotation's span unclosed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(note)}</span>' for i, note in notes or [])",
+        "{html.escape(note)}' for i, note in notes or [])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 4: each page holding a DONE? sentence is well formed — an explicit tag stack, every non-void tag closed in order — and the evidence `<x> & y` is escaped, never markup (r1 Codex 8)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the recap's look-done clause counts per item, not per id",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return len(set(met))",
+        "    return len(met)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 6: two met entries, one placed and one on a thread AND in NEEDS YOU (one id at two sites) — the recap says `2 look done — close or re-declare them`; their open twins say no such clause"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the page's legend lines removed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ [f'<p class=\"lede legend\">{html.escape(ln)}</p>' for ln in DW_LEGEND]",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 5: --print and the page each carry ONE line defining DONE? and ONE defining NOT VERIFIED"
     ]
   }
 ]
