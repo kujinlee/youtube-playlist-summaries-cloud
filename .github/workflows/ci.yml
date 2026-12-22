@@ -1047,7 +1047,8 @@ jobs:
         # fresh repository, its main RUN and layout cases run there) w2-suites-fresh; and from Task 15 (the tray driver:
         # the first page served by the world's wave-1 server, its own `send` driven in jsdom from node_modules, which
         # is why this step sits after `npm ci`) w2-tray-on-first-page — all thirteen targets are now required, and a MET one outside --require exits 1 (the ratchet). Measured
-        # locally 2026-12-19: 81 s for all thirteen. Each child has a 240 s inner bound, so ONE early hang is named
+        # locally 2026-12-19: 81 s for all thirteen, BEFORE the tray target ran (it was NOT RUN then: no driver); it now
+        # adds a generator run, a server start and stop and a jsdom drive bounded at 60 s. Each child has a 240 s inner bound, so ONE early hang is named
         # inside the cap: 240 s + ~100 s -> 8 min. Needs the full history (fetch-depth: 0 above) for 1b995b75.
         timeout-minutes: 8
         run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing,w2-no-foreign-content,w2-page-under-project-root,w2-no-backlog-refusal,w2-suites-fresh,w2-tray-on-first-page

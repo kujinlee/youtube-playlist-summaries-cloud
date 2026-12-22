@@ -17,6 +17,10 @@
 // Exit 0 when it could drive the page (whatever it observed — the judging is not done here); 2 when it could not
 // start: bad arguments, jsdom does not load, or the page was not fetched (a network error or a non-2xx status).
 // rc 2 is CANNOT RUN — treat it as NOT RUN, never as a pass.
+//
+// jsdom is reached TRANSITIVELY: package.json declares `jest-environment-jsdom`, and `import("jsdom")` resolves to
+// the copy hoisted to node_modules/jsdom (pinned by the lock file). A dependency change that stops hoisting it makes
+// this script exit 2 (jsdom does not load) — loud, never a pass.
 
 const WAIT_MS = 15000;   // the bound on waiting for #sentnote after the click
 const TICK_MS = 25;
