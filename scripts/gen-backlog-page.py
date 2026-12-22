@@ -3364,6 +3364,7 @@ def _self_test_body() -> int:
             src.write_text(doctored)
             out = pathlib.Path(tmp) / "page.html"
             saved_backlog, saved_hist = globals()["BACKLOG"], globals()["attach_history"]
+            saved_seed = globals()["_seed_names"]
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
             saved_repo = page_markup.REPO      # `main` sets it (backlog #470); later cases expect None
             saved_rows = page_markup.ROWS      # ...and the rows that exist, the same way
@@ -3371,6 +3372,12 @@ def _self_test_body() -> int:
             try:
                 globals()["BACKLOG"] = src
                 globals()["attach_history"] = lambda rows, text: None
+                # explain wave 2 Task 12 (speed): no first-page seed retry. The composer still runs ONCE and refuses
+                # (no page to lift a tray from), so this stays the no-Ask-tray arm the HOME note below names. Without
+                # the stub `main` re-ran the composer with the seed page over this full-size page, a second compose
+                # that took the suite from ~65 s to ~129 s and that no case here asserts on (the retry is behaviour
+                # 8-10's subject, in a small world).
+                globals()["_seed_names"] = lambda: None
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
                 # ⚠ HOME REDIRECTED (r4 L-7). Without it, WHICH of `main`'s two success arms this
                 # exercises is decided by whether the developer happens to have `~/explainers/` —
@@ -3388,6 +3395,7 @@ def _self_test_body() -> int:
             finally:
                 globals()["BACKLOG"] = saved_backlog
                 globals()["attach_history"] = saved_hist
+                globals()["_seed_names"] = saved_seed
                 sys.argv = saved_argv
                 page_markup.use_repo(saved_repo)
                 page_markup.use_rows(saved_rows)
@@ -4945,13 +4953,14 @@ def _self_test_body() -> int:
             data, out = pathlib.Path(tmp) / "backlog-page.json", pathlib.Path(tmp) / "page.html"
             if write is not None:
                 write(data)
-            saved = {k: globals()[k] for k in ("DATA", "attach_history")}
+            saved = {k: globals()[k] for k in ("DATA", "attach_history", "_seed_names")}
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
             saved_repo, saved_rows = page_markup.REPO, page_markup.ROWS
             buf, err = io.StringIO(), io.StringIO()
             try:
                 globals()["DATA"] = data
                 globals()["attach_history"] = lambda rows, text: None
+                globals()["_seed_names"] = lambda: None   # the no-tray arm, one compose: see `_main_end_to_end`
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
                 os.environ["HOME"] = tmp
                 with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
