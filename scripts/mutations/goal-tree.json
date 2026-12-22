@@ -372,8 +372,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.insert(6, needs_html(live if live is not None else newest))",
-        "    parts.insert(6, needs_html(newest))"
+        "    parts.insert(6, needs_html(live if live is not None else newest, built))",
+        "    parts.insert(6, needs_html(newest, built))"
       ]
     ],
     "expect": [
@@ -515,8 +515,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ n.get(\"kind\", \"decision\") + \" · \" + _item_line(n))",
-        "+ \"decision\" + \" · \" + _item_line(n))"
+        "out.append((\"└─ \" if last else \"├─ \") + n.get(\"kind\", \"decision\") + \" · \"",
+        "out.append((\"└─ \" if last else \"├─ \") + \"decision\" + \" · \""
       ]
     ],
     "expect": [
@@ -766,8 +766,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "open answers)' if a.get(\"multi\") is not None else \"\"))",
-        "open answers)' if a.get(\"multi\") else \"\"))"
+        "+ (f' (stands for {a[\"multi\"]} open answers)' if a.get(\"multi\") is not None else \"\")",
+        "+ (f' (stands for {a[\"multi\"]} open answers)' if a.get(\"multi\") else \"\")"
       ]
     ],
     "expect": [
@@ -779,8 +779,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                             if a.get(\"multi\") is not None else \"\"))",
-        "                             if a.get(\"multi\") else \"\"))"
+        "                             if a.get(\"multi\") is not None else \"\")\n                          + (dw_html(",
+        "                             if a.get(\"multi\") else \"\")\n                          + (dw_html("
       ]
     ],
     "expect": [
@@ -1547,8 +1547,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    flying = [_SS.clean(e.get(\"what\", \"\"), 160) for e in naming if not is_parked(e)]",
-        "    flying = [_SS.clean(e.get(\"what\", \"\"), 160) for e in naming]"
+        "    flying = [_SS.clean(e.get(\"what\", \"\"), 160) + (\" (DONE?)\" if eval_done_when(e, src)[0] == DW_MET else \"\")\n              for e in naming if not is_parked(e)]",
+        "    flying = [_SS.clean(e.get(\"what\", \"\"), 160) + (\" (DONE?)\" if eval_done_when(e, src)[0] == DW_MET else \"\")\n              for e in naming]"
       ]
     ],
     "expect": [
@@ -5117,8 +5117,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if state == \"merged\":\n            return {\"ref\": ref, \"state\": \"done\"",
-        "if state == \"never\":\n            return {\"ref\": ref, \"state\": \"done\""
+        "if state == \"merged\":\n            return ({\"ref\": ref, \"state\": \"done\"",
+        "if state == \"never\":\n            return ({\"ref\": ref, \"state\": \"done\""
       ]
     ],
     "expect": [
@@ -5281,8 +5281,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "| _ledger_waits(e)\n                                                    | _ledger_owed(e, src) | _ledger_worktree(e, src))",
-        "| _ledger_waits(e)\n                                                    | _ledger_worktree(e, src))"
+        "| _ledger_waits(e)\n                                                    | _ledger_owed(e, src) | _ledger_worktree(e, src)\n                                                    | _ledger_dw(e, src))",
+        "| _ledger_waits(e)\n                                                    | _ledger_worktree(e, src)\n                                                    | _ledger_dw(e, src))"
       ]
     ],
     "expect": [
@@ -5294,8 +5294,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "             | _ledger_owed(e, src) | _ledger_worktree(e, src)\n             for e in unnamed if not is_parked(e)]",
-        "             | _ledger_worktree(e, src)\n             for e in unnamed if not is_parked(e)]"
+        "             | _ledger_owed(e, src) | _ledger_worktree(e, src) | _ledger_dw(e, src)\n             for e in unnamed if not is_parked(e)]",
+        "             | _ledger_worktree(e, src) | _ledger_dw(e, src)\n             for e in unnamed if not is_parked(e)]"
       ]
     ],
     "expect": [
@@ -5785,8 +5785,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "| _ledger_owed(e, src) | _ledger_worktree(e, src))",
-        "| _ledger_owed(e, src))"
+        "| _ledger_owed(e, src) | _ledger_worktree(e, src)\n                                                    | _ledger_dw(e, src))",
+        "| _ledger_owed(e, src)\n                                                    | _ledger_dw(e, src))"
       ]
     ],
     "expect": [
@@ -8128,7 +8128,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        " | ({\"declared\": ids} if ids else {}))",
+        "| ({\"declared\": [x[\"id\"] for x in items], \"declared_items\": items} if items else {}))",
         ")"
       ]
     ],
@@ -10682,6 +10682,513 @@
     ],
     "expect": [
       "⭐ backlog #982 r3 CX-H1: a checkout registered at a recorded archive path is skipped only at the HEAD the move recorded — a different worktree at that path (another HEAD) is listed"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: `unread` maps to DW_OPEN",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"unread\": DW_UNREAD, \"abandoned\"",
+        "\"unread\": DW_OPEN, \"abandoned\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 8: the merged log AND the PR list both unread is DW_UNREAD for a PR, never met"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the final loop tries DW_OPEN first",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    for verdict in (DW_UNREAD, DW_DEAD, DW_OPEN):\n",
+        "    for verdict in (DW_OPEN, DW_UNREAD, DW_DEAD):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 12: unread beats dead beats open beats met — one ref of each is DW_UNREAD"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: `abandoned` maps to DW_MET",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"abandoned\": DW_DEAD}",
+        "\"abandoned\": DW_MET}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 4: a fated row (superseded, then withdrawn) is DW_DEAD as of this build; the evidence is `backlog #N <fate word>`, never `done`, never `never`"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the loop returns at the first met ref",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        by[_DW_OF[state]].append(text)\n",
+        "        by[_DW_OF[state]].append(text)\n        if _DW_OF[state] == DW_MET:\n            return DW_MET, text\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 3: one ref still open is DW_OPEN; the evidence names ONLY the open one"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: eval_done_when reads a row in fates as met, bypassing _blocker (round 0's copy)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ref, state = b[\"ref\"], b[\"state\"]\n",
+        "        if b[\"ref\"].startswith(\"backlog #\") and int(b[\"ref\"][9:]) in (src.get(\"fates\") or {}):\n            b = {\"ref\": b[\"ref\"], \"state\": \"done\"}\n        ref, state = b[\"ref\"], b[\"state\"]\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 13: an OPEN row (in fates as None, not in closed_rows) is DW_OPEN"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the _declared_blockers call is replaced by a bare (kind, n) unpacking",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    for b in _declared_blockers([{\"after\": entry[\"done_when\"]}], src):\n",
+        "    for b in [_blocker(k, int(n), src) for k, n in (r.split(\" #\") for r in entry[\"done_when\"])]:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 15: a damaged value never crashes — a string, a list holding a list, a list holding a number — DW_UNREAD each, the evidence naming the cleaned value"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the DW_NONE guard is `if not entry.get(\"done_when\")` (round 0's and round 1's)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if \"done_when\" not in entry or entry[\"done_when\"] == []:   # absent, or the writer said `none`\n",
+        "    if not entry.get(\"done_when\"):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 16: a FALSY damaged value (null, false, 0, \"\", {}) is DW_UNREAD — damaged, not undeclared; the absent key and `[]` are DW_NONE"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: _ledger_dw returns {} for DW_MET",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return {} if verdict == DW_NONE else {\"dw\": [verdict, evidence]}\n",
+        "    return {} if verdict in (DW_NONE, DW_MET) else {\"dw\": [verdict, evidence]}\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 rows 1+2: a met entry on a thread is annotated IN PLACE — still in `entries`, the thread still `inflight`, its in-flight clause `<what> (DONE?)`, `done_note` the DONE? sentence; its open twin has `open` and no (DONE?)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: derive_thread's entries builder drops _ledger_dw",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "               | _ledger_dw(e, src)         # backlog #996 Task 3: the done-when verdict, an annotation\n",
+        "               | {}\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 rows 1+2: a met entry on a thread is annotated IN PLACE — still in `entries`, the thread still `inflight`, its in-flight clause `<what> (DONE?)`, `done_note` the DONE? sentence; its open twin has `open` and no (DONE?)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: the in-flight clause omits (DONE?)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\" (DONE?)\" if eval_done_when(e, src)[0] == DW_MET else \"\")",
+        "(\"\" if eval_done_when(e, src)[0] == DW_MET else \"\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 rows 1+2: a met entry on a thread is annotated IN PLACE — still in `entries`, the thread still `inflight`, its in-flight clause `<what> (DONE?)`, `done_note` the DONE? sentence; its open twin has `open` and no (DONE?)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: _ledger_dw evaluates against a severed src (merged unread: every PR ref reads unread)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    verdict, evidence = eval_done_when(entry, src)\n",
+        "    verdict, evidence = eval_done_when(entry, dict(src, errors=dict(src.get(\"errors\") or {}, merged=\"severed\"), merged_by_pr=None))\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 rows 1+2: a met entry on a thread is annotated IN PLACE — still in `entries`, the thread still `inflight`, its in-flight clause `<what> (DONE?)`, `done_note` the DONE? sentence; its open twin has `open` and no (DONE?)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: placed's builder drops _ledger_dw",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                                                    | _ledger_dw(e, src))\n",
+        "                                                    )\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 3: a met entry under a declared goal stays in `placed`, one under no goal in `inflight_loose` — each annotated `met`; the open twin's lists hold the same ids"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: inflight_loose's builder drops _ledger_dw",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "| _ledger_worktree(e, src) | _ledger_dw(e, src)\n             for e in unnamed",
+        "| _ledger_worktree(e, src)\n             for e in unnamed"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 3: a met entry under a declared goal stays in `placed`, one under no goal in `inflight_loose` — each annotated `met`; the open twin's lists hold the same ids"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: a met unparked entry is skipped by inflight_loose's builder (a placement edit)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for e in unnamed if not is_parked(e)]",
+        "for e in unnamed if not is_parked(e) and eval_done_when(e, src)[0] != DW_MET]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 3: a met entry under a declared goal stays in `placed`, one under no goal in `inflight_loose` — each annotated `met`; the open twin's lists hold the same ids"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: a met entry is skipped by derive_thread's flying list (a placement edit)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for e in naming if not is_parked(e)]",
+        "for e in naming if not is_parked(e) and eval_done_when(e, src)[0] != DW_MET]"
+      ]
+    ],
+    "expect": [
+      "⭐⭐ backlog #996 T3 row 9 — THE TWIN: a world of met entries (A on a thread with a wait, an until, an after and a building worktree; M under a goal; parked P; owner-wait W) and its twin with each met done-when open derive EQUAL once the literal removal list (`dw`, ` (DONE?)`) is applied — the tree, the agenda step and the digest; and the world really is annotated (not vacuous)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: derive does not call mark_needs",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"needs\": mark_needs(list(src.get(\"needs\") or []), src[\"ledger\"], src),",
+        "\"needs\": list(src.get(\"needs\") or []),"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 4: a met WAITS-ON-OWNER entry is still in NEEDS YOU, with `dw`; its text and identity equal its undeclared twin's (P7)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: mark_needs skips also sub-items",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            m = dict(m, also=[mark(a) for a in m[\"also\"]])\n",
+        "            m = dict(m)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 4b: a met entry consolidated into a backlog row's item — its `also` sub-item carries `dw`"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: mark_needs matches the raw id, not _entry_ref",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "by.setdefault(_entry_ref(e), []).append(e)",
+        "by.setdefault(str(e.get(\"id\", \"\")), []).append(e)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 4c: an id `clean` changes (a doubled space; 70 characters) still gets its `dw`; two entries whose ids clean to ONE ref, one met and one open, give that ref NO `dw` (r3 L1)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: mark_needs attaches since only where it attaches dw",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for part in (_ledger_since, lambda e: _ledger_dw(e, src)):",
+        "for part in ((lambda e: _ledger_since(e) if _ledger_dw(e, src) else {}), lambda e: _ledger_dw(e, src)):"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 10b: at a parked `placed` item, both `parked_loose` appends, a NEEDS YOU item and a NEEDS YOU `also` sub-item, an entry with `at` prints its age in days and one without prints `age NOT READ` (r2 Codex 5)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: parked_loose's items drop _ledger_since (both appends)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                    | _ledger_since(e) | _ledger_dw(e, src)\n",
+        "                    | _ledger_dw(e, src)\n"
+      ],
+      [
+        "\"landed\": [t[\"key\"] for t in hits]} | _ledger_since(e) | _ledger_dw(e, src))",
+        "\"landed\": [t[\"key\"] for t in hits]} | _ledger_dw(e, src))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 10b: at a parked `placed` item, both `parked_loose` appends, a NEEDS YOU item and a NEEDS YOU `also` sub-item, an entry with `at` prints its age in days and one without prints `age NOT READ` (r2 Codex 5)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: a parked, met, goal-declared entry is moved to parked_loose",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if isinstance(e.get(\"goal\"), str) and e[\"goal\"] in slugs:\n            placed.setdefault(",
+        "        if isinstance(e.get(\"goal\"), str) and e[\"goal\"] in slugs and not (is_parked(e) and eval_done_when(e, src)[0] == DW_MET):\n            placed.setdefault("
+      ],
+      [
+        "    unnamed = [e for e in unnamed if not (isinstance(e.get(\"goal\"), str) and e[\"goal\"] in slugs)]\n",
+        "    unnamed = [e for e in unnamed if not (isinstance(e.get(\"goal\"), str) and e[\"goal\"] in slugs and not (is_parked(e) and eval_done_when(e, src)[0] == DW_MET))]\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 7: parked AND met — goal-declared in `placed` (parked), unnamed in `parked_loose`, thread-named in that thread's `entries` — each with `dw` and `since`; none is flying (r2 Codex 6)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: _ledger_dw sets dw for DW_NONE too",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{} if verdict == DW_NONE else {\"dw\"",
+        "{\"dw\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 8: an undeclared tree has no `dw` and no (DONE?) anywhere; with the `since` exception removed its fingerprint equals the one recorded before Task 3, and the exception is really there"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: the age is stored in the snapshot evidence (derive_thread's entries)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "| _ledger_dw(e, src)         # backlog #996 Task 3",
+        "| {k: [v[0], v[1] + \" · \" + age_text(e.get(\"at\"), now)] for k, v in _ledger_dw(e, src).items()}         # backlog #996 Task 3"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 8b: a tree with every verdict, derived a day apart, fingerprints the same — no age is stored"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: done_note returns the NOT VERIFIED sentence for a met item",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if verdict == DW_MET:\n",
+        "    if verdict == DW_MET and False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 row 6b: row 3's met entries print DONE? and never NOT VERIFIED (r1 Codex 8)"
+    ]
+  },
+  {
+    "name": "backlog #996 T3: done_note's DW_MET sentence drops '⏳ in flight · '",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return f\"⏳ in flight · DONE? ({evidence})",
+        "        return f\"DONE? ({evidence})"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T3 rows 1+2: a met entry on a thread is annotated IN PLACE — still in `entries`, the thread still `inflight`, its in-flight clause `<what> (DONE?)`, `done_note` the DONE? sentence; its open twin has `open` and no (DONE?)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: a thread's in-flight clause prints its entries without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ \"\".join(f\" · {i}: {note}\" for i, note in entry_notes(t.get(\"entries\"), now)))",
+        ")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: an entry placed under its goal prints without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "else f'{u[\"id\"]} · {u[\"what\"]} — placed by its goal field')\n                         + f\" · {done_note(u, at)}\")",
+        "else f'{u[\"id\"]} · {u[\"what\"]} — placed by its goal field'))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: IN FLIGHT, UNDER NO GOAL prints an entry without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_undeclared_goal_flag(u) + f\" · {done_note(u, at)}\")",
+        "_undeclared_goal_flag(u))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the parked group prints an entry without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if u.get(\"landed\") else \"\")\n                         + f\" · {done_note(u, at)}\")",
+        "if u.get(\"landed\") else \"\"))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the agenda's items carry no entry sentence (_notes returns nothing)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return {\"notes\": got} if got else {}",
+        "    return {}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)",
+      "⭐ backlog #996 T4 row 1 (HTML): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: a NEEDS YOU ledger item prints without done_note",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        bits.append(done_note(n, now))\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 1 (text): every site, every verdict and no done-when — each prints that verdict's sentence beside the entry's id (a parked item included, at two sites)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: dw_html drops html.escape on the sentence",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(str(i))}: {html.escape(note)}</span>",
+        "{html.escape(str(i))}: {note}</span>"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 4: each page holding a DONE? sentence is well formed — an explicit tag stack, every non-void tag closed in order — and the evidence `<x> & y` is escaped, never markup (r1 Codex 8)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: dw_html leaves the DONE? annotation's span unclosed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(note)}</span>' for i, note in notes or [])",
+        "{html.escape(note)}' for i, note in notes or [])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 4: each page holding a DONE? sentence is well formed — an explicit tag stack, every non-void tag closed in order — and the evidence `<x> & y` is escaped, never markup (r1 Codex 8)"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the recap's look-done clause counts per item, not per id",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return len(set(met))",
+        "    return len(met)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 6: two met entries, one placed and one on a thread AND in NEEDS YOU (one id at two sites) — the recap says `2 look done — close or re-declare them`; their open twins say no such clause"
+    ]
+  },
+  {
+    "name": "backlog #996 T4: the page's legend lines removed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ [f'<p class=\"lede legend\">{html.escape(ln)}</p>' for ln in DW_LEGEND]",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T4 row 5: --print and the page each carry ONE line defining DONE? and ONE defining NOT VERIFIED"
+    ]
+  },
+  {
+    "name": "backlog #996 T5: eval_done_when returns DW_MET whenever any ref is met",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if by[verdict]:\n",
+        "        if by[verdict] and not by[DW_MET]:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 replay row 2 (the adjacent negative): each declared entry's LAST ref one step short — replay-1 … replay-6 read `⏳ in flight · checked:`, none reads DONE?"
+    ]
+  },
+  {
+    "name": "backlog #996 r1 CX-M1: the stray-checkout row drops its declaring entries' done-when sentences",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"builds\": [b]} | _notes(c.get(\"declared_items\") or [], judge))",
+        "\"builds\": [b]})"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 r1 CX-M1: a Running-now checkout row declared by a ledger entry listed nowhere else carries that entry's sentence beside its id — `DONE? (PR #20 done …)` for a met done-when, NOT VERIFIED for none"
+    ]
+  },
+  {
+    "name": "backlog #996 r1 CL-M1: _blocker drops `off_master`, so a PR merged into another branch reads met",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "({\"off_master\": True} if detail.endswith(NOT_ON_MASTER) else {})",
+        "{}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 17 (r1 CL-M1): a PR merged into ANOTHER branch (gh says MERGED, master's log does not name it) is DW_OPEN, its evidence `not on master's log`; the SAME PR on master's log is DW_MET, in one case"
     ]
   }
 ]
