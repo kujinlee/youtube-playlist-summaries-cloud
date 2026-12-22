@@ -128,6 +128,11 @@ the product.
   (`session-state.py --add --after 'PR #N'`, or `--after none`; `--set-after` later). Its state is read live: open, done
   (merged, ✅) or abandoned (closed unmerged, withdrawn, superseded). A prerequisite is never read from prose — decided
   2026-11-15 after three review rounds of a sentence matcher (architecture-review-2026-11-15-goal-wait-derive).
+- **Done-when** — the PRs and backlog rows whose landing means a ledger entry's work is FINISHED, DECLARED as
+  `done_when` (`session-state.py --add … --done-when 'PR #N'`, or `--done-when none`; `--set-done-when` later), never
+  inferred from prose. The goal tree checks it on every build: a met one marks the entry `DONE?` with its evidence and
+  the closing command, beside its in-flight claim — evidence, not a verdict; an entry with none reads NOT VERIFIED
+  (backlog #996). Distinguished from a prerequisite, which is what the work waits on to START.
 - **Wait** — a recorded reason in prose: the ledger's `waits` field or a thread line's `· waits on`. Shown as written,
   never parsed, and it never expires. Distinguished from a prerequisite, which is a ref with a state.
 - **Node** — a named heading in `docs/features.md` with a purpose sentence: a slug, its place in the tree (its

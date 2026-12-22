@@ -2111,8 +2111,8 @@
     "file": "scripts/session-state.py",
     "edits": [
       [
-        "                       | ({\"until\": until} if until else {}))",
-        "                       )"
+        "                       | ({\"until\": until} if until else {})\n",
+        ""
       ]
     ],
     "expect": [
@@ -2340,6 +2340,97 @@
     ],
     "expect": [
       "also: a repeated --also is stored once, in first-written order"
+    ]
+  },
+  {
+    "name": "backlog #996 T1: --add treats a missing --done-when as none",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            if args.done_when is None:   # backlog #996: refused before the tree read and before the lock\n                print(f\"CANNOT RUN — {ADD_NEEDS_DONE_WHEN}; nothing was added\", file=sys.stderr)\n                return 2\n",
+        "            if args.done_when is None:   # backlog #996: refused before the tree read and before the lock\n                args.done_when = DONE_WHEN_NONE\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T1 row 1: `--add` REQUIRES --done-when — missing is CANNOT RUN (exit 2), the refusal text on stderr, nothing written"
+    ]
+  },
+  {
+    "name": "backlog #996 T1: parse_done_when returns [] for any text that fails the grammar",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "        raise ValueError(f\"--done-when {text!r} is not a list of refs. {ADD_NEEDS_DONE_WHEN}\") from None",
+        "        return []"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T1 row 4: prose, a bare `#N` and a `,` without its space are refused (exit 2), nothing written"
+    ]
+  },
+  {
+    "name": "backlog #996 T1: the plan-task test is removed",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "    if isinstance(text, str) and _PLAN_TASK_RE.search(text):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #996 T1 row 5: a plan task is refused BY NAME — exit 2, the text names backlog #999"
+    ]
+  },
+  {
+    "name": "backlog #996 T1: ledger_set_done_when rewrites `at`",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "            e[\"done_when\"] = declared\n",
+        "            e[\"done_when\"] = declared\n            e[\"at\"] = time.strftime(\"%m-%d %H:%M\")\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T1 row 6: --set-done-when rewrites `done_when` and keeps every other key, `at` byte-identical — two values over ONE entry"
+    ]
+  },
+  {
+    "name": "backlog #996 T1: ledger_add drops the key when the list is empty",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "({\"done_when\": finish} if finish is not None else {})",
+        "({\"done_when\": finish} if finish else {})"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T1 row 3: `--done-when none` is stored as an EMPTY LIST, the key present"
+    ]
+  },
+  {
+    "name": "backlog #996 T1: _ref_strings's duplicate test is removed",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "        raise ValueError(f\"{flag} names a ref twice: {', '.join(f'{k} #{n}' for k, n in pairs)}\")\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T1 row 10: a ref given twice is refused (exit 2), nothing written"
+    ]
+  },
+  {
+    "name": "backlog #996 r1 CL-L2: the plan-task pattern is case-sensitive again",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "_PLAN_TASK_RE = re.compile(r\"\\bTask\\s*\\d+\", re.I)",
+        "_PLAN_TASK_RE = re.compile(r\"\\bTask\\s*\\d+\")"
+      ]
+    ],
+    "expect": [
+      "backlog #996 r1 CL-L2: the plan-task refusal is case-blind — `task 3` and `TASK3` are refused BY NAME too (exit 2, the text names backlog #999), nothing written"
     ]
   }
 ]
