@@ -3685,13 +3685,32 @@ def _tray_accept_cases(case):
         every = fetch_every_suite(Ctx(REPO, d), suites=lambda s: ["scripts/a.py", "scripts/b.py"],
                                   world=lambda c, n, allow: (worlds.append(tuple(allow)) or "W", "T"),
                                   child=lambda w, tr, argv, timeout: (ran.append((w, tr, argv)) or (0, "1/1 passed")))
-        listed = _shipped_suites(REPO)
+        def shipped_fixture() -> list:
+            """r3 CL-1: `_shipped_suites` over a git-inited copy of the map (cut to the two subsets' components, so
+            no other component's files must exist) and those components' files — never over `REPO` itself: a tree
+            with no `.git` (the mutation harness's copy) must still run this case."""
+            t = Path(tempfile.mkdtemp(prefix="shipped-", dir=d))
+            m = json.loads((REPO / MAP).read_text(encoding="utf-8"))
+            keep = {cid for s in (WAVE2, SUBSET) for cid in m["subsets"][s]["components"]}
+            m["components"] = [c for c in m["components"] if c["id"] in keep]
+            (t / MAP).parent.mkdir(parents=True)
+            (t / MAP).write_text(json.dumps(m), encoding="utf-8")
+            for rel in {f for c in m["components"] for f in c["files"]}:
+                srcs = [p for p in (REPO / rel).rglob("*") if p.is_file()] if rel.endswith("/") else [REPO / rel]
+                for p in srcs:
+                    (t / p.relative_to(REPO)).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(p, t / p.relative_to(REPO))
+            for argv in (["git", "init", "-q"], ["git", "add", "-A"],
+                         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "s"]):
+                subprocess.run(argv, cwd=t, capture_output=True, check=True)
+            return _shipped_suites(t)
         case("r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is "
              "the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with "
              "--self-test in ONE world allowing wave 1's programs",
-             lambda: (set(STEP1_SUITES) <= set(listed), GENERATOR in listed, "scripts/backlog_vocab.py" in listed,
+             lambda: (lambda listed: (
+                      set(STEP1_SUITES) <= set(listed), GENERATOR in listed, "scripts/backlog_vocab.py" in listed,
                       dict((n, f) for n, f, _ in WAVE2_OTHERS)[6] is fetch_every_suite, sorted(every["suites"]),
-                      ran, worlds, set(ACCEPT_ALLOW) <= set(worlds[0])),
+                      ran, worlds, set(ACCEPT_ALLOW) <= set(worlds[0])))(shipped_fixture()),
              (True, True, True, True, ["scripts/a.py", "scripts/b.py"],
               [("W", "T", ["scripts/a.py", "--self-test"]), ("W", "T", ["scripts/b.py", "--self-test"])],
               [tuple(ACCEPT_ALLOW)], True))
