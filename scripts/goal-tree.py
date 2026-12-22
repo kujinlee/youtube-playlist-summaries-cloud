@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 921 cases
+    python3 scripts/goal-tree.py --self-test                 # 923 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1906,10 +1906,13 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     out += [f"needs you, cleared: {r} ({s})" for s, r in sorted(pn - cn)]
     pp = {_plan_id(p): p for p in prev.get("plans") or []}
     cp = {_plan_id(p): p for p in cur.get("plans") or []}
-    out += [f"plan not ticked closed, new: {cp[k]['plan']} ({cp[k]['ticked']}/{cp[k]['total']})"
+    # backlog #1000 r3 CL-2: a plan's ticked count is hand-written ("plan ticked count") — the tree's words, marked
+    out += [f"plan not ticked closed, new: {cp[k]['plan']} ({cp[k]['ticked']}/{cp[k]['total']} ticked by hand · "
+            f"{NOT_VERIFIED})"
             for k in sorted(set(cp) - set(pp))]
     out += [f"plan no longer owing: {pp[k]['plan']}" for k in sorted(set(pp) - set(cp))]
     out += [f"plan progress: {cp[k]['plan']} {pp[k]['ticked']}/{pp[k]['total']} → {cp[k]['ticked']}/{cp[k]['total']}"
+            f" (ticked by hand · {NOT_VERIFIED})"
             for k in sorted(set(pp) & set(cp)) if pp[k]["ticked"] != cp[k]["ticked"]]
     pq, cq = set(prev.get("ledger_problems") or []), set(cur.get("ledger_problems") or [])
     out += [f"ledger problem, new: {q}" for q in sorted(cq - pq)]
@@ -1943,7 +1946,9 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
         out.append(f"agenda recorded: set {ca['at']}, {len(ca.get('steps') or [])} step(s)")
     elif ck == "ok" and pk == "ok":
         was = {st["n"]: st["state"] for st in pa["steps"]}
+        # backlog #1000 r3 CL-2: a hand tick is marked through free_step_hand, the ONE reader of the stored stamp
         out += [f"agenda step {st['n']}: {was[st['n']]} → {step_glyph(st['state'])} {st['state']} — {st['text']}"
+                + (f" · ticked by hand · {NOT_VERIFIED}" if (free_step_hand(st) or {}).get("ticked") else "")
                 for st in ca["steps"] if st["n"] in was and was[st["n"]] != st["state"]]
     return out or [NO_READER_CHANGE]
 
@@ -3731,7 +3736,7 @@ def record_agenda(path: pathlib.Path, ag: dict, now: str, src: dict | None, thre
             else:
                 # r1 CL-1: a free step ticked by hand is frozen `ticked`, so the history can say so (never a merged PR)
                 states = [{"n": s["n"], "state": s["state"]}
-                          | ({"ticked": True} if isinstance(s.get("hand"), dict) and s["hand"].get("ticked") else {})
+                          | ({"ticked": True} if (free_step_hand(s) or {}).get("ticked") else {})   # r3 CL-4
                           for s in derive_agenda(prev, src, threads, now)["steps"]]
             lines.append({"kind": "replaced", "at": now, "of": prev["id"], "states": states})
         lines.append(dict(ag, kind="agenda", at=now, id=len(cur) + 1))
@@ -4258,6 +4263,7 @@ def agenda_history(cur: list[dict]) -> list[dict]:
             continue
         frozen = {x.get("n"): x.get("state") for x in ag["replaced"]["states"] if isinstance(x, dict)}
         ticked = {x.get("n") for x in ag["replaced"]["states"] if isinstance(x, dict) and x.get("ticked") is True}
+        ticked |= set(ag.get("ticked") or [])   # r3 CL-3: a record replaced before Task 6 froze no flag; its tick did
         out.append({"id": ag["id"], "at": ag["at"], "replaced_at": ag["replaced"]["at"], "window": ag["window"],
                     "steps": [dict(st, n=n, state=frozen.get(n) or "cannot") | ({"ticked": True} if n in ticked else {})
                               for n, st in enumerate(ag["steps"], 1)]})
@@ -7706,6 +7712,48 @@ def _cases_1000_t6(case) -> None:
          [[[u.split("every step is done", 1)[1].startswith(" (1 of them ticked by hand · NOT VERIFIED)")
             for u in f(sn) if "every step is done" in u] for f in (text_of, html_of)] for sn in (old_hand, old_pr)],
          [[[True], [True]], [[False], [False]]])
+
+    # ── round 3 (r3 CL-2, CL-3) ──
+    # r3 CL-2: the Timeline and --since (changes()) mark a hand tick through free_step_hand, and the plan's ticked count
+    # with the tree's words. Two snapshots of ONE agenda: step 1 (PR #442) moves open → merged, step 2 (free) is ticked
+    # by hand; the plan's count moves 2/5 → 3/5. The same pair with the after-snapshot logged before Task 6 (no stamp)
+    tl_b = world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n")
+    tl_a = copy.deepcopy(tl_b)
+    tl_a["agenda"]["steps"][0].update(state="open")
+    tl_a["agenda"]["steps"][1].update(state=FREE, hand={"ticked": False, "at": tl_a["agenda"]["at"]})
+    tl_a["plans"] = [dict(tl_a["plans"][0], ticked=2)]
+    tl_b["plans"] = [dict(tl_b["plans"][0], ticked=3)]
+    tl_c = dict(tl_b, plans=tl_b["plans"] + [dict(tl_b["plans"][0], plan="p-beta.md", ticked=1, total=4)])
+
+    def tl_units(a, b):
+        txt = [c for c in changes(a, b) if c.startswith(("agenda step", "plan"))]
+        page = [u for u in html_of_log([a, b]) if u.startswith(("agenda step", "plan "))]
+        return txt, page
+
+    def html_of_log(lg):
+        return [strip(u).strip() for u in re.split(r"\n|<li[ >]|</li>", render_page(lg, NOW))]
+    tl_want = sorted([f"agenda step 1: open → ✅ merged — PR #442 · ship",
+                      f"agenda step 2: free → ✅ merged — restart it · ticked by hand · {NOT_VERIFIED}",
+                      f"plan not ticked closed, new: p-beta.md (1/4 ticked by hand · {NOT_VERIFIED})",
+                      f"plan progress: p-alpha.md 2/5 → 3/5 (ticked by hand · {NOT_VERIFIED})"])
+    case("⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a "
+         "PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's "
+         "Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)",
+         [sorted(u) for sn in (tl_c, pre_t6(tl_c)) for u in tl_units(tl_a, sn)], [tl_want] * 4)
+    # r3 CL-3: an agenda replaced BEFORE Task 6 froze no `ticked` flag; its tick record (folded by agendas()) still marks it
+    HIST_OLD = [dict(parse_agenda(OLD_AGT), kind="agenda", id=1, at="2026-10-20 09:00"),
+                {"kind": "tick", "at": "2026-10-22 09:00", "of": 1, "step": 2},
+                {"kind": "replaced", "at": "2026-10-25 09:00", "of": 1,
+                 "states": [{"n": 1, "state": "merged"}, {"n": 2, "state": "merged"}]},
+                dict(parse_agenda(AGT), kind="agenda", id=2, at="2026-10-25 09:00")]
+    wh = dict(w, agenda_history=agenda_history(agendas(HIST_OLD)))
+    case("⭐ backlog #1000 T6 r3 CL-3: an agenda replaced before Task 6 (no frozen `ticked`) still counts and marks its "
+         "hand tick from the tick record, in text and HTML; its PR-merged step carries no mark",
+         ([h.split("done by then", 1)[1].startswith(" (1 of them ticked by hand · NOT VERIFIED)")
+           for h in text_of(wh) if "agenda #1 · set" in h],
+          [NOT_VERIFIED in u for u in html_of(wh) if "water the plants" in u][:1],
+          [NOT_VERIFIED in u.split("✅ PR #442 · ship it", 1)[-1] for u in html_of(wh) if "PR #442 · ship it" in u]),
+         ([True], [True], [False]))
 
 
 def _cases_650(case) -> None:
@@ -11637,8 +11685,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _ps2 = dict(_ps, plans=[dict(_op[0], ticked=2), {**_op[1], "plan": "new-one", "id": "new-one"}])
     case("#389: the timeline reports a plan's progress, a new owing plan, and one no longer owing",
          sorted(c for c in changes(_ps, _ps2) if c.startswith("plan")),
-         ["plan no longer owing: bare", "plan not ticked closed, new: new-one (0/3)",
-          "plan progress: kid 1/2 → 2/2"])
+         ["plan no longer owing: bare", "plan not ticked closed, new: new-one (0/3 ticked by hand · NOT VERIFIED)",
+          "plan progress: kid 1/2 → 2/2 (ticked by hand · NOT VERIFIED)"])
     # ⟳ r1 X4 (Codex's collision): `kid` held in main AND a worktree, beside a literal `kid @ main.md` in
     # main. Two records display as `kid @ main`; ticking the LITERAL file must still read as progress.
     _c1 = {**_wl.parse_plan("kid", "- [ ] a\n- [ ] b", "2026-10-01"), "key": ("/m", "kid"), "where": "main"}
@@ -11654,7 +11702,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          (["kid @ main", "kid @ main", "kid @ wt"], 3))
     case("⭐ #389 r1 X4: ticking one of two alike-labelled plans IS progress in the timeline, not a wording change",
          [c for c in changes(dict(_ps, plans=_before), dict(_ps, plans=_after)) if c.startswith("plan")],
-         ["plan progress: kid @ main 0/2 → 1/2"])
+         ["plan progress: kid @ main 0/2 → 1/2 (ticked by hand · NOT VERIFIED)"])
     case("⭐ #389: the page links the FROZEN work-lines archive",
          f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a>' in render_page([_ps], "t"), True)
 

@@ -11247,17 +11247,16 @@
     ]
   },
   {
-    "name": "backlog #1000 T6: a free step not ticked carries no stored hand stamp, so no mark",
+    "name": "backlog #1000 T6 r3 CL-1 (replaces the equivalent `hand=None`): a free step's stored hand stamp drops the agenda's time, so its age reads NOT READ",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
         "hand={\"ticked\": False, \"at\": ag[\"at\"]}",
-        "hand=None"
+        "hand={\"ticked\": False, \"at\": None}"
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
-      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+      "⭐ backlog #1000 T6 row 4: a free step ticked says when it was ticked; one not ticked says it is hand-written and nothing checks it — ages from the tick record and the agenda record"
     ]
   },
   {
@@ -11449,7 +11448,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                          | ({\"ticked\": True} if isinstance(s.get(\"hand\"), dict) and s[\"hand\"].get(\"ticked\") else {})\n",
+        "                          | ({\"ticked\": True} if (free_step_hand(s) or {}).get(\"ticked\") else {})   # r3 CL-4\n",
         ""
       ]
     ],
@@ -11533,6 +11532,71 @@
     ],
     "expect": [
       "⭐ backlog #1000 T6 r2 CX-1: an OLD snapshot (no stored hand stamp) whose done steps are one hand tick and one merged PR counts the hand tick, marked, in text and HTML; one whose done steps are all merged PRs carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: the Timeline's agenda-step line drops the hand-tick mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (f\" · ticked by hand · {NOT_VERIFIED}\" if (free_step_hand(st) or {}).get(\"ticked\") else \"\")",
+        "+ \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: the Timeline's hand-tick mark reads only a STORED stamp, so a step logged before Task 6 goes unmarked",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if (free_step_hand(st) or {}).get(\"ticked\") else \"\")\n                for st",
+        "if (st.get(\"hand\") or {}).get(\"ticked\") else \"\")\n                for st"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: a newly owing plan's ticked count in the Timeline drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "({cp[k]['ticked']}/{cp[k]['total']} ticked by hand · \"\n            f\"{NOT_VERIFIED})\"",
+        "({cp[k]['ticked']}/{cp[k]['total']})\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: plan progress in the Timeline drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            f\" (ticked by hand · {NOT_VERIFIED})\"\n            for k",
+        "            for k"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-3: agenda_history ignores the tick records, so a record replaced before Task 6 loses its hand tick",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ticked |= set(ag.get(\"ticked\") or [])",
+        "        ticked |= set()"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-3: an agenda replaced before Task 6 (no frozen `ticked`) still counts and marks its hand tick from the tick record, in text and HTML; its PR-merged step carries no mark"
     ]
   }
 ]
