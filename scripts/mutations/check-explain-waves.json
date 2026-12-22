@@ -2209,7 +2209,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "\"made\": page is not None and Path(page).is_file(),\n        \"home_page\"",
+        "\"made\": need(page) is not None and Path(need(page)).is_file(),\n        \"home_page\"",
         "\"made\": True,\n        \"home_page\""
       ]
     ],
@@ -2242,11 +2242,11 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "item(2, lambda: _not_run(gen_err) if gen_err else under_root_rule({",
-        "item(2, lambda: under_root_rule({"
+        "\"rc\": need(ran)[0], \"out\": need(ran)[1], \"page\": need(page),",
+        "\"rc\": (ran if not isinstance(ran, Failed) else (None, \"\"))[0], \"out\": (ran if not isinstance(ran, Failed) else (None, \"\"))[1], \"page\": None if isinstance(page, Failed) else page,"
       ]
     ],
-    "expect": "r1 CX-5: a generator that did not finish is items 2 and 3 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
+    "expect": "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
   },
   {
     "name": "w2 Task 15 r1 CX-6: #sentnote is a bare prefix again ('✓ Sent failed' reads as sent)",
@@ -2297,11 +2297,14 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "except OSError as e:    # r1 CL-3: the instrument",
-        "except ZeroDivisionError as e:    # r1 CL-3: the instrument"
+        "    except OSError as e:    # r1 CL-3 / r2 CX-4: the instrument",
+        "    except ZeroDivisionError as e:    # r1 CL-3 / r2 CX-4: the instrument"
       ]
     ],
-    "expect": "r1 CL-3: an OSError in setup is CANNOT RUN rc 2, and in an item's fetch that item NOT RUN, rc 2 — never the NOT MET rc 1 with a traceback"
+    "expect": [
+      "r1 CL-3: an OSError in setup is CANNOT RUN rc 2, and in an item's fetch that item NOT RUN, rc 2 — never the NOT MET rc 1 with a traceback",
+      "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+    ]
   },
   {
     "name": "w2 Task 15 r1 CL-3: an OSError in the acceptance setup escapes as a traceback",
@@ -2333,8 +2336,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "else tray_rule({**obs, \"gen\": (rc, out)}))",
-        "else tray_rule({**obs, \"gen\": None}))"
+        "tray_rule({**need(obs), \"gen\": need(ran)})",
+        "tray_rule({**need(obs), \"gen\": None})"
       ]
     ],
     "expect": "r1 CL-4: a generator that wrote the page but exited 1 is item 3 NOT MET naming the generator, although the page was served and its tray worked"
@@ -2399,8 +2402,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "functools.partial(tray_drive, src=src), page=page or \"\")",
-        "functools.partial(tray_drive, src=src))"
+        "page=need(page) or \"\"), \"the page could not be served: \")",
+        "), \"the page could not be served: \")"
       ]
     ],
     "expect": "r2 CX-3: item 7 judges the page item 2 accepted — a reported w2-other-page.html beside a stray backlog-table.html is item 2 MET and item 7 NOT MET, naming it; a generator that names no page is item 7 NOT MET too"
@@ -2410,8 +2413,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    except OSError as e:        # r2 CX-4: the generator could not be run or its output read\n",
-        "    except ValueError as e:\n"
+        "    ran = attempt(lambda: (gen or",
+        "    ran = need(attempt(lambda: (gen or"
+      ],
+      [
+        "\"the generator could not be run: \")",
+        "\"the generator could not be run: \"))"
       ]
     ],
     "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
@@ -2421,8 +2428,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    except OSError as e:        # r2 CX-4: serving or reading the page failed",
-        "    except ValueError as e:        # serving or reading the page failed"
+        "    obs = attempt(lambda: serve_and_drive(",
+        "    obs = need(attempt(lambda: serve_and_drive("
+      ],
+      [
+        "or \"\"), \"the page could not be served: \")\n",
+        "or \"\"), \"the page could not be served: \"))\n"
       ]
     ],
     "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
@@ -2432,8 +2443,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    except OSError as e:        # r2 CX-4: items 1, 4, 5 and 6 build their worlds there",
-        "    except ValueError as e:        # items 1, 4, 5 and 6 build their worlds there"
+        "made = attempt(scratch.mkdir, f\"the items' scratch directory {scratch} could not be made: \")",
+        "made = need(attempt(scratch.mkdir, f\"the items' scratch directory {scratch} could not be made: \"))"
       ]
     ],
     "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
@@ -2553,5 +2564,69 @@
       ]
     ],
     "expect": "step 5: a run launched with SIGINT ignored (backgrounded) still hands its start a default SIGINT — the timeout's SIGINT ends it, never the SIGKILL escalation"
+  },
+  {
+    "name": "w2 Task 15 step 8: need hands an item the carried failure instead of raising it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        raise NotRun(x.why)\n    return x\n",
+        "        return x\n    return x\n"
+      ]
+    ],
+    "expect": "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure"
+  },
+  {
+    "name": "w2 Task 15 step 8: attempt carries no NotRun",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except NotRun as e:\n        return Failed(str(e))\n",
+        "    except ZeroDivisionError as e:\n        return Failed(str(e))\n"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+      "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 8 (r3 CL-2): item 7 is served over a generator that did not finish",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "WROTE.search(need(ran)[1])",
+        "WROTE.search(ran[1] if not isinstance(ran, Failed) else \"\")"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+      "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 8: a tray that could not be driven is judged by item 3's rule",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if \"not_run\" not in need(obs)\n",
+        "if True\n"
+      ]
+    ],
+    "expect": "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure"
+  },
+  {
+    "name": "w2 Task 15 step 8: a scratch that could not be made leaves items 1, 4, 5 and 6 judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "need(made) or rule(fetch(ctx))",
+        "rule(fetch(ctx))"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+      "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+    ]
   }
 ]

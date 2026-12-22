@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 288 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 289 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2595,6 +2595,37 @@ def _not_run(why):
     raise NotRun(why)
 
 
+class Failed(tuple):
+    """An observation that could not be made, carrying why (architecture review 2026-12-22 §3.2): `attempt` returns
+    it in place of a result, and `need` turns it back into the NotRun at the moment an item reads it."""
+    def __new__(cls, why):
+        return tuple.__new__(cls, (why,))
+
+    @property
+    def why(self):
+        return self[0]
+
+
+def attempt(fn, what=""):
+    """`fn()`'s result, or a `Failed` carrying why it could not be had: a NotRun's own message, or an OSError named by
+    its class after `what` (the boundary it crossed). The ONE catch of an observation's NotRun and OSError — every
+    other exception is a defect and escapes to `accept_main`'s seam."""
+    try:
+        return fn()
+    except NotRun as e:
+        return Failed(str(e))
+    except OSError as e:    # r1 CL-3 / r2 CX-4: the instrument could not read, write or run; never rc 1's NOT MET
+        return Failed(f"{what}{type(e).__name__}: {e}")
+
+
+def need(x):
+    """`x`, or — when it is a `Failed` — the NotRun it carries, raised where an item reads it: every item that depends
+    on an observation that could not be made is NOT RUN by construction, naming why."""
+    if isinstance(x, Failed):
+        raise NotRun(x.why)
+    return x
+
+
 def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
                  others=WAVE2_OTHERS, tree=None, src=REPO, ps="ps") -> Accepted:
     """Wave 2's acceptance run (plan Task 15, the spec's done items 1-7): refused as wave 1 refuses (`world_refusal`);
@@ -2607,13 +2638,12 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     verdicts, lines = {}, []
 
     def item(n, judged):
-        try:
-            ok, text = judged()
+        got = attempt(judged)
+        if isinstance(got, Failed):
+            word, text = "NOT RUN", got.why
+        else:
+            ok, text = got
             word = "MET" if ok else "NOT MET"
-        except NotRun as e:
-            word, text = "NOT RUN", str(e)
-        except OSError as e:    # r1 CL-3: the instrument could not read or write; never rc 1's NOT MET
-            word, text = "NOT RUN", f"{type(e).__name__}: {e}"
         verdicts[n] = word
         lines.append((n, f"ITEM {n} {WAVE2_ITEMS[n]}: {word} — {text}"))
     try:
@@ -2636,37 +2666,26 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
         return Accepted(2, [_printable(f"CANNOT RUN: {type(e).__name__}: {e}")], [])
     except getattr(iso, "CannotRun", NotRun) as e:
         return Accepted(2, [_printable(f"CANNOT RUN: the wave-2 world cannot be built: {e}")], [])
-    gen_err = None
-    try:        # r1 CX-5: a generator that did not finish is items 2 and 3 NOT RUN, named — never a traceback
-        rc, out = (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree)
-    except NotRun as e:
-        gen_err, rc, out = str(e), None, ""
-    except OSError as e:        # r2 CX-4: the generator could not be run or its output read
-        gen_err, rc, out = f"the generator could not be run: {type(e).__name__}: {e}", None, ""
-    m = WROTE.search(out)
-    page = None if m is None else str(tree / m.group(1))      # an absolute path stays itself: `tree / "/x"` is "/x"
-    item(2, lambda: _not_run(gen_err) if gen_err else under_root_rule({
-        "rc": rc, "out": out, "page": page, "root": str(tree / PAGE_ROOT),
-        "made": page is not None and Path(page).is_file(),
+    # Each observation is a value carrying its own NOT RUN (§3.2): an item `need`s what it reads, so a generator that
+    # did not finish is items 2, 3 AND 7 NOT RUN (r1 CX-5, r3 CL-2), a page that could not be served items 7 and 3,
+    # a scratch that could not be made items 1, 4, 5 and 6 (r2 CX-4) — each named, never a traceback.
+    ran = attempt(lambda: (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree),
+                  "the generator could not be run: ")
+    page = attempt(lambda: (lambda m: None if m is None else str(tree / m.group(1)))(WROTE.search(need(ran)[1])))
+    item(2, lambda: under_root_rule({      # an absolute page stays itself: `tree / "/x"` is "/x"
+        "rc": need(ran)[0], "out": need(ran)[1], "page": need(page), "root": str(tree / PAGE_ROOT),
+        "made": need(page) is not None and Path(need(page)).is_file(),
         "home_page": (world.home / "explainers" / f"{PAGE_SLUG}.html").exists()}))
-    try:
-        obs = serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src), page=page or "")
-    except NotRun as e:
-        obs = {"not_run": str(e), "no_server": True}
-    except OSError as e:        # r2 CX-4: serving or reading the page failed; the server was torn down on the way out
-        obs = {"not_run": f"the page could not be served: {type(e).__name__}: {e}", "no_server": True}
-    item(7, lambda: _not_run(obs["not_run"]) if obs.get("no_server") else served_rule(obs))
-    item(3, lambda: _not_run(gen_err or obs["not_run"]) if gen_err or "not_run" in obs
-         else tray_rule({**obs, "gen": (rc, out)}))
+    obs = attempt(lambda: serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src),
+                                          page=need(page) or ""), "the page could not be served: ")
+    item(7, lambda: served_rule(need(obs)))
+    item(3, lambda: tray_rule({**need(obs), "gen": need(ran)}) if "not_run" not in need(obs)
+         else _not_run(need(obs)["not_run"]))
     scratch = wd / "items"
-    try:
-        scratch.mkdir()
-        no_scratch = None
-    except OSError as e:        # r2 CX-4: items 1, 4, 5 and 6 build their worlds there; each is NOT RUN, named
-        no_scratch = f"the items' scratch directory {scratch} could not be made: {type(e).__name__}: {e}"
+    made = attempt(scratch.mkdir, f"the items' scratch directory {scratch} could not be made: ")
     ctx = Ctx(src, scratch)
     for n, fetch, rule in others:
-        item(n, lambda fetch=fetch, rule=rule: _not_run(no_scratch) if no_scratch else rule(fetch(ctx)))
+        item(n, lambda fetch=fetch, rule=rule: need(made) or rule(fetch(ctx)))
     said = [ln for _, ln in sorted(lines)]
     words = [verdicts.get(n, "NOT RUN") for n in WAVE2_ITEMS]
     rc = 2 if "NOT RUN" in words else 1 if "NOT MET" in words else 0
@@ -3947,11 +3966,11 @@ def _tray_accept_cases(case):
              (("NOT MET", True), ("NOT MET", True)))
         timed = f"`{GENERATOR}` did not finish within 120 s in the wave-2 world"
         a_to = acc("gen-timeout", gen=lambda w, tr: _not_run(timed))
-        case("r1 CX-5: a generator that did not finish is items 2 and 3 NOT RUN naming it, the other items still "
-             "judged, rc 2 — never a traceback",
+        case("r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other "
+             "items still judged, rc 2 — never a traceback",
              lambda: (a_to.rc, a_to.lines[1], a_to.lines[2], item_word(a_to, 1), a_to.lines[-1]),
              (2, f"ITEM 2 {WAVE2_ITEMS[2]}: NOT RUN — {timed}", f"ITEM 3 {WAVE2_ITEMS[3]}: NOT RUN — {timed}", "MET",
-              "acceptance: rc 2 — NOT RUN: item 2, 3; NOT MET: item 7"))
+              "acceptance: rc 2 — NOT RUN: item 2, 3, 7"))
 
         def gen_failed(world, tree):    # writes the page and says so, then exits 1
             said = gen_at("root")(world, tree)[1]
@@ -4011,6 +4030,24 @@ def _tray_accept_cases(case):
                  acc("os-gen", gen=gen_oserror), acc("os-serve", drive=drive_oserror),
                  acc("os-scratch", gen=gen_blocks_scratch)),
              ((2, True, "NOT RUN"), (2, "NOT RUN", True, "NOT RUN"), (2, ["NOT RUN"] * 4, True)))
+
+        # step 8 (§3.2): every failed observation is NOT RUN on exactly the items that read it, named, rc 2 — the
+        # one `attempt` driven at five inputs: the generator raising NotRun and OSError, the serve raising NotRun (its
+        # start could not claim the child) and OSError, the scratch an OSError.
+        def not_run_items(a):
+            return a.rc, [n for n in WAVE2_ITEMS if item_word(a, n) == "NOT RUN"]
+        case("step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising "
+             "NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that "
+             "could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+             lambda: [(not_run_items(a), len({a.lines[n - 1].split(" — ", 1)[1] for n in not_run_items(a)[1]}))
+                      for a in (acc("s8-gen-notrun", gen=lambda w, tr: _not_run(timed)),
+                                acc("s8-gen-os", gen=gen_oserror),
+                                acc("s8-serve-notrun", ps="no-such-program-for-the-claim"),
+                                acc("s8-serve-os", drive=drive_oserror),
+                                acc("s8-scratch-os", gen=gen_blocks_scratch),
+                                acc("s8-tray", drive=lambda url, marker: _not_run("the tray driver could not start")))],
+             [((2, [2, 3, 7]), 1), ((2, [2, 3, 7]), 1), ((2, [3, 7]), 1), ((2, [3, 7]), 1), ((2, [1, 4, 5, 6]), 1),
+              ((2, [3]), 1)])
 
         def os_tree(dst, world):
             raise PermissionError(13, "Permission denied", str(dst))
