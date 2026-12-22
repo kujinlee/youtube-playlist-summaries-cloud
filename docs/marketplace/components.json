@@ -192,7 +192,8 @@
       "phase": "1",
       "package": "comprehensibility",
       "files": [
-        "scripts/gen-backlog-page.py"
+        "scripts/gen-backlog-page.py",
+        "scripts/backlog-template.md"
       ]
     },
     {

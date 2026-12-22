@@ -1648,5 +1648,57 @@
     "expect": [
       "explain wave 2 Task 11 behaviour 6, the generator's half: --print-out prints the path a run with no --out writes — under EXPLAINER_SERVE_ROOT when set, under <HOME>/explainers when not — and writes nothing"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the no-backlog refusal is deleted — a missing backlog is read and raises again",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    refusal = backlog_refusal()\n    if refusal is not None:\n",
+        "    refusal = None\n    if refusal is not None:\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 1: no docs/backlog.md — rc 2, ONE line naming the missing path and the shipped template, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the refusal names the missing backlog but not the shipped template",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "copy the shipped template {TEMPLATE} there to start a backlog",
+        "copy the shipped template there to start a backlog"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 1: no docs/backlog.md — rc 2, ONE line naming the missing path and the shipped template, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the seed remedy is dropped — a first page's composer refusal is not retried with the seed page",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "                composed = _compose(frag_path, out, \"--source\", str(seed))\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 8: a first page in a fresh world, no explainer directory — the generator re-runs the composer once with the seed page, and the page holds the tray (#qbox, #sendbtn, #sentnote)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the template gains a warning — its first row loses its kind marker (applied to the copy behaviour 6 stages, since a mutation edits this file only)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "lambda root: (root / \"docs\" / \"backlog.md\").write_bytes(\n                                            (root / _tpl_rel).read_bytes()))))",
+        "lambda root: (root / \"docs\" / \"backlog.md\").write_bytes(\n                                            (root / _tpl_rel).read_bytes().replace(\" ⟦kind: story⟧\".encode(), b\"\", 1)))))"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 6: a world whose backlog is a copy of the shipped template builds clean — rc 0, a page written, and no ⚠ line on either stream"
+    ]
   }
 ]
