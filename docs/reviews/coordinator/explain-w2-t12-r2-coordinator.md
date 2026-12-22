@@ -33,9 +33,9 @@ A CONVERGED with open checks is not taken on trust.
 
 Codex answered all 12 flagged ids `not a loosening`; none was answered `finding`. The coordinator agrees. Eleven are
 the same ids round 1 answered (Task 9-11's reader, hook and generator changes, seen through a diff against
-origin/master while the stack below this branch is unmerged). The new one, `3057c5a93416`, is the r1 fold's hook line
-that keys the coverage hint on the generator's exit 1: it changes which advice is printed beside a refusal, not whether
-the hook fails (every nonzero exit still exits the hook nonzero).
+origin/master while the stack below this branch is unmerged). The new one, `3057c5a93416`, first appears at the r1 fold's head; the coordinator did NOT trace which line it
+names. The fold's only gate-shaped change is the hook keying its coverage hint on the generator's exit 1, which changes
+which advice is printed beside a refusal, not whether the hook fails (every nonzero exit still exits the hook nonzero).
 
 ## Next
 
