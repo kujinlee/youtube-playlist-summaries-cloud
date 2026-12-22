@@ -48,8 +48,8 @@
     "file": "scripts/check-regen-backlog-hook.py",
     "edits": [
       [
-        "    if _present(hook) and awk_program(hook) is None:",
-        "    if False:"
+        "        if prog is None:\n            print(f\"CANNOT RUN: {_rel(hook)} is present but {why}",
+        "        if False:\n            print(f\"CANNOT RUN: {_rel(hook)} is present but {why}"
       ]
     ],
     "expect": "the hook this suite reads is present — a missing one is CANNOT RUN, not a pass"
@@ -97,5 +97,60 @@
       ]
     ],
     "expect": "an indented line after ordinary prose belongs to nothing and is dropped"
+  },
+  {
+    "name": "an undecodable hook is read with its bad bytes replaced — the awk line is found and the cases are judged, not refused",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "text = hook.read_bytes().decode(\"utf-8\")",
+        "text = hook.read_bytes().decode(\"utf-8\", \"replace\")"
+      ]
+    ],
+    "expect": "a present hook that is not valid UTF-8 is CANNOT RUN (rc 2) saying so, never a traceback"
+  },
+  {
+    "name": "an unreadable hook is reported as missing its awk line — the r1 L3 misreport returns",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "return None, f\"cannot be read ({type(e).__name__}: {e.strerror or e})\"",
+        "return None, f\"holds no line starting `{AWK_LINE}`\""
+      ]
+    ],
+    "expect": "a present hook that cannot be read is CANNOT RUN (rc 2) saying so, not that its awk line is missing"
+  },
+  {
+    "name": "an awk line with nothing after `awk` hands awk an empty program — judged case by case instead of refused",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "            if not prog:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "an awk line with no program after it is CANNOT RUN (rc 2) saying so, never an IndexError; a tab before the program still reads it"
+  },
+  {
+    "name": "the program is split off at `awk ` with a space, as before the fold — a bare line raises IndexError and a tab hides the program",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "prog = ln.lstrip()[len(AWK_LINE):].strip().strip(\"'\")",
+        "prog = ln.split(\"awk \", 1)[1].strip().strip(\"'\")"
+      ]
+    ],
+    "expect": "an awk line with no program after it is CANNOT RUN (rc 2) saying so, never an IndexError; a tab before the program still reads it"
+  },
+  {
+    "name": "awk's exit status and stderr are ignored — the two negative cases pass over the empty output of an awk that never ran",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "    if r.returncode != 0 or r.stderr:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "a hook whose awk program does not compile fails all four awk cases naming awk's error, the negative two included"
   }
 ]
