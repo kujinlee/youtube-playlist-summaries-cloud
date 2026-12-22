@@ -420,8 +420,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        reasons = iso.preflight(world, port)\n",
-        "        world.env[\"EXPLAINER_SERVE_ROOT\"] = str(world.root / \"repo\" / PAGE_ROOT)\n        reasons = iso.preflight(world, port)\n"
+        "        world = iso.build_world(wd / \"world\", list(ACCEPT_ALLOW))\n        reasons = iso.preflight(world, port)\n",
+        "        world = iso.build_world(wd / \"world\", list(ACCEPT_ALLOW))\n        world.env[\"EXPLAINER_SERVE_ROOT\"] = str(world.root / \"repo\" / PAGE_ROOT)\n        reasons = iso.preflight(world, port)\n"
       ]
     ],
     "expect": [
@@ -434,12 +434,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if wd == REPO or REPO in wd.parents:\n",
-        "        if False:\n"
+        "    if wd == REPO or REPO in wd.parents:\n",
+        "    if False:\n"
       ],
       [
-        "        if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):\n",
-        "        if False:\n"
+        "    if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
@@ -733,8 +733,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        why = iso.port_reason(port) ",
-        "        why = None "
+        "    why = iso.port_reason(port) ",
+        "    why = None "
       ]
     ],
     "expect": "backlog #789 r1 CL1-L1: a refused --port builds no world (case 5's --world is never created), so the corrected re-run in that same directory is rc 0, not refused as a non-empty directory"
@@ -1074,8 +1074,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if socket_answers(port):        #",
-        "        if False:                       #"
+        "    if socket_answers(port):        #",
+        "    if False:                       #"
       ]
     ],
     "expect": "backlog #789 r2 CL2-L4: a port already in use is refused before the world is built, so the re-run on a free port in the same directory is rc 0"
@@ -1874,12 +1874,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I)",
-        "W2_GUARDS + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I)"
+        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I + W2_TRAY)",
+        "W2_GUARDS + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I + W2_TRAY)"
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1892,7 +1892,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1905,7 +1905,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1918,7 +1918,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1931,7 +1931,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1944,7 +1944,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1958,6 +1958,239 @@
     ],
     "expect": [
       "explain wave 2 Task 13 behaviours 3-4: w2-suites-fresh needs gen-backlog-page's main RUN and layout card cases to RUN in the world — all `ok` is MET; one of them NOT RUN, or one absent, is NOT MET, naming it"
+    ]
+  },
+  {
+    "name": "w2 Task 15: the tray rule compares #sentnote for EQUALITY with ✓ Sent, not as a prefix (the defect the brief named)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "note.startswith(SENT)",
+        "note == SENT"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: #sentnote is a PREFIX test — the page's real full sentence is MET; its adjacent neighbours 'Sending…', 'Send failed (…)' and a #sentnote never written are NOT MET, named"
+  },
+  {
+    "name": "w2 Task 15: any #sentnote text reads as sent ('Sending…', 'Send failed …' too)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "isinstance(note, str) and note.startswith(SENT)",
+        "isinstance(note, str)"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: #sentnote is a PREFIX test — the page's real full sentence is MET; its adjacent neighbours 'Sending…', 'Send failed (…)' and a #sentnote never written are NOT MET, named"
+  },
+  {
+    "name": "w2 Task 15: a page the server did not answer with 200 is judged as if driven",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if \"status\" in obs and obs[\"status\"] != 200:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: a page the server answered with 404 is NOT MET — the tray was not driven"
+  },
+  {
+    "name": "w2 Task 15 (spec mutation, the seed remedy dropped): the tray rule no longer asks for #qbox",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said = [] if obs[\"qbox\"] else ['no id=\"qbox\"']",
+        "    said = []"
+      ]
+    ],
+    "expect": "behaviour 2: a served page with no #qbox is tray NOT MET naming qbox, and the driver is never run"
+  },
+  {
+    "name": "w2 Task 15 (spec mutation, the page's script removed): the tray rule no longer asks for a POST to /questions",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if posts else [\"no POST to /questions\"]",
+        "said += []"
+      ]
+    ],
+    "expect": "behaviour 3: the page's script removed (only its polls, #sentnote unchanged) is NOT MET naming the missing POST"
+  },
+  {
+    "name": "w2 Task 15 (spec mutation, send returns early): the tray rule no longer reads questions.md for the marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if obs.get(\"marker_in_questions\") else [\"the marker is absent from questions.md\"]",
+        "said += []"
+      ]
+    ],
+    "expect": "behaviours 4-5: a send that returns early, the page's own POST /_stale poll firing, is NOT MET naming the POST, #sentnote and questions.md — a poll is never counted as the send"
+  },
+  {
+    "name": "w2 Task 15: tray_drive reads the driver's rc 2 (could not start) as an ordinary non-zero exit",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if r.returncode == 2:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "tray_drive: rc 2's reason is the driver's own error text"
+  },
+  {
+    "name": "w2 Task 15: tray_drive accepts any rc",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if r.returncode != 0:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: tray_drive returns an object of any shape",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if bad:\n        raise NotRun(f\"the tray driver printed",
+        "    if False:\n        raise NotRun(f\"the tray driver printed"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: the driver's object need not carry a boolean qbox",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if not isinstance(got.get(\"qbox\"), bool):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: a driver that times out is read as an empty observation",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        raise NotRun(f\"the tray driver did not finish within {timeout} s\") from None",
+        "        return {}"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: tray_drive runs the driver from the current directory, not from src (jsdom resolves from src)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "url, marker], cwd=src,",
+        "url, marker], cwd=None,"
+      ]
+    ],
+    "expect": "tray_drive: runs `node <src>/scripts/explain-tray-drive.mjs <url> <marker>` from src and returns the driver's one object"
+  },
+  {
+    "name": "w2 Task 15: serve_and_drive drives a page that has no tray, or that was not served",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if obs[\"qbox\"]:\n            try:",
+        "        if True:\n            try:"
+      ]
+    ],
+    "expect": "behaviour 2: a served page with no #qbox is tray NOT MET naming qbox, and the driver is never run"
+  },
+  {
+    "name": "w2 Task 15: item 7 reads any 200 as the built page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "status == 200 and body is not None and text.startswith(body),",
+        "status == 200,"
+      ]
+    ],
+    "expect": "behaviour 7: a body that does not open with the built file is served NOT MET; a 404 is served NOT MET and the tray is not driven"
+  },
+  {
+    "name": "w2 Task 15: a tray that could not be driven leaves no reason behind",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                obs[\"not_run\"] = str(e)",
+        "                pass"
+      ]
+    ],
+    "expect": "behaviour 7: a tray that could not be driven keeps the served observation (MET) and records why"
+  },
+  {
+    "name": "w2 Task 15: a world's tree with no server file is not refused before the server is run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if not (tree / SERVER).is_file():\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "behaviour 8: a world's tree with no server file is NotRun 'no server file'"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 10): wave 2's acceptance skips wave 1's --world and --port refusals",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        wd = world_refusal(world_dir, port, iso)\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))",
+        "        wd = Path(world_dir).resolve()\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))"
+      ]
+    ],
+    "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and nothing is made"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 9): the world's HOME and page root need not be disjoint",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if root.is_relative_to(home) or home.is_relative_to(root):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "behaviour 9: a tree whose page root lies under the world's HOME is CANNOT RUN, rc 2, before anything runs"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 11): an item NOT RUN no longer makes the acceptance run rc 2",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "rc = 2 if outlived or \"NOT RUN\" in words else",
+        "rc = 2 if outlived else"
+      ]
+    ],
+    "expect": "behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes the run rc 2"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 11): the item lines are printed in the order they were judged, not by item number",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said = [ln for _, ln in sorted(lines)]\n",
+        "    said = [ln for _, ln in lines]\n"
+      ]
+    ],
+    "expect": "behaviour 11: a run where every item holds prints seven ITEM lines, each MET with its reason, and 'acceptance: rc 0 — every item MET'; the server is gone when it returns"
+  },
+  {
+    "name": "w2 Task 15: W-5 drops w2-tray-on-first-page, which the tray driver turned MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "+ W2_CUT_I + W2_TRAY))",
+        "+ W2_CUT_I))"
+      ]
+    ],
+    "expect": [
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   }
 ]

@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 246 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 264 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -253,15 +253,18 @@ def socket_answers(port: int) -> bool:
 
 
 @contextlib.contextmanager
-def served(tree: Path, root=None):
-    """The tree's server started on a free port, and stopped on every exit path (`--stop`, then SIGTERM)."""
-    port = port_finder()
-    rc, out = run_child(tree, [SERVER], port, root=root)
+def served(tree: Path, root=None, child=None, find_port=None):
+    """The tree's server started on a free port, and stopped on every exit path (`--stop`, then SIGTERM). `child`
+    is `(argv, port, timeout) -> (rc, out)`, the way the server is run: `run_child` in the tree by default; wave 2's
+    acceptance passes the world's (`world_child`), so ONE teardown serves both."""
+    child = child or (lambda argv, p, timeout: run_child(tree, argv, p, timeout=timeout, root=root))
+    port = (find_port or port_finder)()
+    rc, out = child([SERVER], port, 120)
     try:
         yield Started(port, rc, out)
     finally:
         try:
-            run_child(tree, [SERVER, "--stop"], port, timeout=30, root=root)
+            child([SERVER, "--stop"], port, 30)
         except NotRun:
             pass
         if socket_answers(port):
@@ -1141,6 +1144,26 @@ def _same_dir(path, known: os.stat_result) -> bool:
         return False
 
 
+def world_refusal(world_dir, port, iso) -> Path:
+    """The `--world` and `--port` refusals EVERY wave's acceptance makes before it builds anything (wave 2 Task 15
+    behaviour 10: "refused, as wave 1 refuses it" — one rule, called by both). Returns the resolved world directory;
+    raises NotRun naming the refusal."""
+    if port == LIVE_PORT:
+        raise NotRun(f"port {LIVE_PORT} is the live server's; the acceptance run never uses it")
+    wd = Path(world_dir).resolve()
+    if wd == REPO or REPO in wd.parents:
+        raise NotRun(f"--world {wd} is inside this repository; the world must lie outside it")
+    if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):
+        raise NotRun(f"--world {wd} is not an empty directory")
+    why = iso.port_reason(port)     # r1 CL1-L1: BEFORE the world is built, so a corrected re-run finds it empty
+    if why:
+        raise NotRun(f"the world's preflight refused it: {why}")
+    if socket_answers(port):        # r2 CL2-L4: likewise. `preflight` asks again once the world is there
+        raise NotRun(f"the world's preflight refused it: port {port} is already listening: a server this run did "
+                     f"not start would answer")
+    return wd
+
+
 def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isolate, find_port=None,
                timeout=900, lsof="lsof") -> Accepted:
     """The acceptance run (wave-1 plan Task 11; spec §6). `tree(dst)` writes the repository at `dst` and returns it;
@@ -1178,19 +1201,7 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
     refused = False
     try:
         port = (find_port or port_finder)() if port is None else port
-        if port == LIVE_PORT:
-            raise NotRun(f"port {LIVE_PORT} is the live server's; the acceptance run never uses it")
-        wd = Path(world_dir).resolve()
-        if wd == REPO or REPO in wd.parents:
-            raise NotRun(f"--world {wd} is inside this repository; the world must lie outside it")
-        if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):
-            raise NotRun(f"--world {wd} is not an empty directory")
-        why = iso.port_reason(port)     # r1 CL1-L1: BEFORE the world is built, so a corrected re-run finds it empty
-        if why:
-            raise NotRun(f"the world's preflight refused it: {why}")
-        if socket_answers(port):        # r2 CL2-L4: likewise. `preflight` asks again once the world is there
-            raise NotRun(f"the world's preflight refused it: port {port} is already listening: a server this run did "
-                         f"not start would answer")
+        wd = world_refusal(world_dir, port, iso)
         world = iso.build_world(wd / "world", list(ACCEPT_ALLOW))
         reasons = iso.preflight(world, port)
         if reasons:
@@ -1376,6 +1387,7 @@ BACKLOG = "docs/backlog.md"
 TEMPLATE = "scripts/backlog-template.md"      # Task 12's shipped template
 REFUSED_NO_BACKLOG = 2                        # Task 12's named refusal rc
 TRAY_DRIVER = "scripts/explain-tray-drive.mjs"  # Task 15's
+PAGE_SLUG = "backlog-table"                     # the path the wave-1 server serves the page at (Task 11)
 WAVE2_ALLOW = ("python3", "git", "node", "sh")
 # Until Task 7 (cut E) every generator run in a wave-2 world dies loading the features checker, which the subset does
 # not carry. A target that fails for that reason says so by name, never with the raw traceback (the brief, point 6).
@@ -1508,20 +1520,27 @@ def foreign_rule(obs):
                                           f"page holds its own rows, the row sets differ")
 
 
+SENT = "✓ Sent"   # how the page's `send` opens #sentnote on success; the sentence after it is the page's to word
+
+
 def tray_rule(obs):
     """`w2-tray-on-first-page` (done item 3): the first page holds `id="qbox"`, the click sends a POST to `/questions`
-    (the page's own `/_rev` and `/_stale` polls are not counted), `#sentnote` reads `✓ Sent`, and the marker is in the
-    world's `questions.md`."""
+    (the page's own `/_rev` and `/_stale` polls are not counted), `#sentnote` reads `✓ Sent` (a PREFIX: the page writes
+    "✓ Sent. The session is watching questions.md — …"), and the marker is in the world's `questions.md`. A page the
+    server did not answer with 200 was never driven, and says so."""
     if obs.get("gen") is not None:
         rc, out = obs["gen"]
         if rc != 0:
             return False, f"the generator did not write the first page: {_said_out(rc, out)}"
+    if "status" in obs and obs["status"] != 200:
+        return False, f"GET /{PAGE_SLUG} answered {obs['status']}: the tray was not driven"
+    note = obs.get("sentnote")
     posts = [p for p in obs.get("posts") or [] if p.get("method") == "POST" and
              urllib.parse.urlsplit(p.get("url", "")).path == "/questions"]
     said = [] if obs["qbox"] else ['no id="qbox"']
     if obs["qbox"]:
         said += [] if posts else ["no POST to /questions"]
-        said += [] if obs.get("sentnote") == "✓ Sent" else [f"#sentnote reads {obs.get('sentnote')!r}"]
+        said += [] if isinstance(note, str) and note.startswith(SENT) else [f"#sentnote reads {note!r}"]
         said += [] if obs.get("marker_in_questions") else ["the marker is absent from questions.md"]
     return not said, "; ".join(said) or "qbox, one POST to /questions, ✓ Sent, the marker in questions.md"
 
@@ -1711,10 +1730,12 @@ def wave2_world(ctx, name, files=None):
     return world, wave_tree(2, ctx.src, base / "tree", files=files)
 
 
-def world_child(world, tree, argv, timeout=120):
+def world_child(world, tree, argv, timeout=120, port=None):
     """(rc, output) of the world's `python3 <argv>` in the tree, under the world's own env, with
-    `EXPLAINER_SERVE_ROOT` the tree's page root (never under the world's HOME)."""
-    env = {**world.env, "EXPLAINER_SERVE_ROOT": str(tree / PAGE_ROOT)}
+    `EXPLAINER_SERVE_ROOT` the tree's page root (never under the world's HOME); with a port, `EXPLAINER_SERVE_PORT`
+    too (the wave-1 server, Task 15)."""
+    env = {**world.env, "EXPLAINER_SERVE_ROOT": str(tree / PAGE_ROOT),
+           **({} if port is None else {"EXPLAINER_SERVE_PORT": str(port)})}
     with tempfile.TemporaryFile("w+") as out:
         try:
             rc = subprocess.run([str(world.bindir / "python3"), *argv], cwd=tree, env=env, stdin=subprocess.DEVNULL,
@@ -1779,14 +1800,108 @@ def _jsdom_present(src: Path) -> bool:
     return (src / "node_modules" / "jsdom" / "package.json").is_file()
 
 
-def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None):
-    """The first page, written in a wave-2 world; then the page's own `send` handler driven in jsdom by Task 15's
-    driver. No Node, no jsdom or no driver is NOT RUN, named."""
+TRAY_TIMEOUT = 60       # s: the driver waits up to 15 s for #sentnote; the rest is jsdom's start and the page's load
+
+
+def _drive_shape(got) -> str:
+    """'' when `got` is the driver's one object, `{qbox, posts: [{url, method, body}], sentnote, error}`, else what is
+    wrong with it."""
+    if not isinstance(got, dict):
+        return "no JSON object"
+    if not isinstance(got.get("qbox"), bool):
+        return "no boolean qbox"
+    posts = got.get("posts")
+    if not isinstance(posts, list) or not all(isinstance(p, dict) and isinstance(p.get("url"), str)
+                                              and isinstance(p.get("method"), str) for p in posts):
+        return "posts that are not a list of {url, method, body}"
+    bad = [k for k in ("sentnote", "error") if got.get(k) is not None and not isinstance(got[k], str)]
+    return f"a {bad[0]} that is neither text nor null" if bad else ""
+
+
+def tray_drive(url: str, marker: str, timeout: float = TRAY_TIMEOUT, *, run=subprocess.run, node="node",
+               src=REPO) -> dict:
+    """Task 15's driver, `node scripts/explain-tray-drive.mjs <url> <marker>`, run from `src` (jsdom resolves from its
+    `node_modules`) and OUTSIDE any staged world, as the instrument's liveness probes are. Returns its one JSON object,
+    validated. The driver not starting (rc 2: no jsdom, the page not fetched), no Node, a timeout, any other rc, or an
+    object of another shape is NotRun, named — never an observation. `run` is a case's stand-in."""
+    try:
+        r = run([node, str(src / TRAY_DRIVER), url, marker], cwd=src, capture_output=True, text=True,
+                timeout=timeout, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise NotRun(f"{node} is not installed: the tray is driven in jsdom") from None
+    except subprocess.TimeoutExpired:
+        raise NotRun(f"the tray driver did not finish within {timeout} s") from None
+    said = (r.stdout or "").strip().splitlines()
+    try:
+        got = json.loads(said[-1]) if said else None
+    except ValueError:
+        got = None
+    if r.returncode == 2:
+        why = got.get("error") if isinstance(got, dict) else None
+        raise NotRun(f"the tray driver could not start: {why or _tail((r.stdout or '') + (r.stderr or ''))}")
+    if r.returncode != 0:
+        raise NotRun(f"the tray driver exited {r.returncode}: {_tail((r.stdout or '') + (r.stderr or ''))}")
+    bad = _drive_shape(got)
+    if bad:
+        raise NotRun(f"the tray driver printed {bad}: {_tail(r.stdout or '')}")
+    return got
+
+
+def world_served(world, tree, find_port=None):
+    """The wave-1 server of the world's tree, run by the world's python3 under the world's env, serving the tree's
+    page root on a free port (`find_port`, else `port_finder`); `served`'s teardown. No server file is NotRun (done
+    item 7: CANNOT RUN, rc 2)."""
+    if not (tree / SERVER).is_file():
+        raise NotRun(f"no server file: the world's tree has no {SERVER}")
+    return served(tree, child=lambda argv, p, timeout: world_child(world, tree, argv, timeout=timeout, port=p),
+                  find_port=find_port)
+
+
+def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None) -> dict:
+    """Done items 7 and 3 over ONE started server: `serve` is a context manager yielding `Started` and stopping the
+    server on every exit path; `root` is the page root it serves. `GET /backlog-table` (its status, and whether the
+    body OPENS with the built file's bytes — the server appends its Ask panel, footer and live-reload client after
+    them, `page_body`), then — only when that GET answered 200 with a tray — the tray driven at that URL
+    with a fresh marker, then `<root>/questions.md` read for the marker."""
+    marker = marker or f"w2-tray-{os.urandom(8).hex()}"
+    built = root / f"{PAGE_SLUG}.html"
+    with serve as st:
+        status, text = request(st.port, "GET", f"/{PAGE_SLUG}")
+        body = built.read_bytes().decode("utf-8", "replace") if built.is_file() else None
+        obs = {"start": (st.rc, st.out), "status": status, "said": "" if status == 200 else text,
+               "body_is_file": status == 200 and body is not None and text.startswith(body), "qbox": status == 200 and 'id="qbox"' in text}
+        if obs["qbox"]:
+            try:
+                obs.update(drive(f"http://127.0.0.1:{st.port}/{PAGE_SLUG}", marker))
+            except NotRun as e:     # item 7's observation survives a tray that could not be driven
+                obs["not_run"] = str(e)
+        q = root / "questions.md"
+        obs["marker_in_questions"] = q.is_file() and marker in q.read_text(encoding="utf-8", errors="replace")
+    return obs
+
+
+def served_rule(obs):
+    """Done item 7: the wave-1 server answers `/backlog-table` with 200, its body opening with the bytes of the page
+    item 2 built (what the server appends after them is its own)."""
+    st, same = obs["status"], obs["body_is_file"]
+    start_rc, start_out = obs.get("start") or (0, "")
+    text = (f"GET /{PAGE_SLUG}: {st}" + (", the body opens with the built file" if same else ", the body does NOT open with the built file")
+            + ("" if st == 200 else f" — {_tail(obs.get('said') or '')}")
+            + ("" if start_rc == 0 else f"; the server's start: {_said_out(start_rc, start_out)}"))
+    return st == 200 and same, text
+
+
+def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None, drive=None):
+    """The first page, written in a wave-2 world to the generator's own default destination (`default_out`, Task 11:
+    the world's page root); then served by the wave-1 server started IN the world, and the page's own `send` handler
+    driven in jsdom by Task 15's driver at that URL (`serve_and_drive`). No Node, no jsdom or no driver is NOT RUN,
+    named. `first_page` ((rc, out), html) and `drive` are a case's stand-ins."""
+    world = tree = None
     if first_page is None:
         world, tree = wave2_world(ctx, "tray", files={BACKLOG: fixture_backlog(*FOREIGN_SETS[0])})
-        page = tree / "w2-first.html"
-        rc, out = world_child(world, tree, [GENERATOR, "--out", str(page)])
-        html = page.read_text() if page.is_file() else ""
+        rc, out = world_child(world, tree, [GENERATOR])
+        page = tree / PAGE_ROOT / f"{PAGE_SLUG}.html"
+        html = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
     else:
         (rc, out), html = first_page
     obs = {"gen": (rc, out), "qbox": 'id="qbox"' in html}
@@ -1796,10 +1911,14 @@ def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None):
         raise NotRun("node is not installed: the tray is driven in jsdom")
     if not jsdom(ctx.src):
         raise NotRun("jsdom is not installed (node_modules/jsdom)")
-    drive = globals().get("tray_drive")
-    if not (ctx.src / TRAY_DRIVER).is_file() or drive is None:
-        raise NotRun(f"the tray driver {TRAY_DRIVER} and tray_drive are plan Task 15's, not yet built")
-    return {**obs, **drive(ctx, html)}
+    if not (ctx.src / TRAY_DRIVER).is_file():
+        raise NotRun(f"the tray driver {TRAY_DRIVER} is not in {ctx.src}")
+    if world is None:
+        raise NotRun("a stand-in first page has no world to serve it from")
+    got = serve_and_drive(world_served(world, tree), tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=ctx.src))
+    if "not_run" in got:
+        raise NotRun(got["not_run"])
+    return {**obs, **got}
 
 
 def _subset_scripts(src: Path, subset: str) -> set:
@@ -2287,8 +2406,11 @@ W2_CUT_H = ("w2-no-backlog-refusal",)
 # Task 13 (cut I) turns `w2-suites-fresh` MET (gen-backlog-page's real-content cases are NOT RUN by name in a fresh
 # repository, and its main RUN and layout cases run there), so W-5 gains it in the same task, as Tasks 7, 9-12 did.
 W2_CUT_I = ("w2-suites-fresh",)
+# Task 15 (the tray driver) turns `w2-tray-on-first-page` MET (the first page is served by the world's wave-1 server
+# and its own `send` driven in jsdom), so W-5 gains it in the same task and requires all thirteen targets.
+W2_TRAY = ("w2-tray-on-first-page",)
 W5 = ("python3 scripts/check-explain-waves.py --wave 2 --run --require "
-      + ",".join(W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I))
+      + ",".join(W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I + W2_TRAY))
 # W-7 (Task 7): the subset closure over wave 2's components — a load of a package file the subset does not carry is a
 # gap here, as the explain-wave-1 step is for wave 1.
 W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
@@ -2298,9 +2420,87 @@ W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shippin
 W6 = "python3 scripts/check-regen-backlog-hook.py --self-test"
 
 
+WAVE2_ITEMS = {1: "the set is closed", 2: "a fresh repository builds a page under its own root",
+               3: "the page has a working tray", 4: "no foreign content, and each page shows its own",
+               5: "a missing input is a named refusal", 6: "the shipped suites answer for themselves",
+               7: "the wave-1 server serves the page"}
+# Items 1, 4, 5 and 6 are the wave's own targets, each building its own world under `<world>/items`; items 2, 3 and 7
+# are observed over ONE world and ONE served page, the shape an adopter meets.
+WAVE2_OTHERS = ((1, fetch_closure2, wave2_closed_rule), (4, fetch_foreign, foreign_rule),
+                (5, fetch_no_backlog, no_backlog_rule), (6, fetch_suites_fresh, suites_fresh_rule))
+
+
+def _not_run(why):
+    raise NotRun(why)
+
+
+def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
+                 others=WAVE2_OTHERS, tree=None, src=REPO) -> Accepted:
+    """Wave 2's acceptance run (plan Task 15, the spec's done items 1-7): refused as wave 1 refuses (`world_refusal`);
+    then a `build_world` world, a wave-2 tree holding only the shipped template as its backlog, the generator run in
+    the world (item 2), the page served by the world's wave-1 server on `port` and its tray driven at that URL (items 7
+    and 3), and the wave's other targets (items 1, 4-6). One `ITEM n <name>: MET|NOT MET|NOT RUN — <reason>` line per
+    item, then `acceptance: rc N`: 2 when anything could not run or the server outlived the run, 1 when an item is NOT
+    MET, 0 when all seven are MET. `drive`, `gen` ((world, tree) -> (rc, out)), `tree` ((dst, world) -> Path) and
+    `others` are a case's stand-ins."""
+    verdicts, lines = {}, []
+
+    def item(n, judged):
+        try:
+            ok, text = judged()
+            word = "MET" if ok else "NOT MET"
+        except NotRun as e:
+            word, text = "NOT RUN", str(e)
+        verdicts[n] = word
+        lines.append((n, f"ITEM {n} {WAVE2_ITEMS[n]}: {word} — {text}"))
+    try:
+        iso = load() if iso is None else iso
+        port = (find_port or port_finder)() if port is None else port
+        wd = world_refusal(world_dir, port, iso)
+        world = iso.build_world(wd / "world", list(WAVE2_ALLOW))
+        reasons = iso.preflight(world, port)
+        if reasons:
+            raise NotRun("the world's preflight refused it: " + "; ".join(reasons))
+        tree = (tree or (lambda dst, _w: wave_tree(2, src, dst, files={
+            BACKLOG: (src / TEMPLATE).read_text(encoding="utf-8")})))(wd / "tree", world)
+        root, home = Path(os.path.realpath(tree / PAGE_ROOT)), Path(os.path.realpath(world.home))
+        if root.is_relative_to(home) or home.is_relative_to(root):
+            raise NotRun(f"the world's HOME {home} and its page root {root} are not disjoint")
+        serve = world_served(world, tree, find_port=lambda: port)
+    except NotRun as e:
+        return Accepted(2, [_printable(f"CANNOT RUN: {e}")], [])
+    except getattr(iso, "CannotRun", NotRun) as e:
+        return Accepted(2, [_printable(f"CANNOT RUN: the wave-2 world cannot be built: {e}")], [])
+    rc, out = (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree)
+    m = WROTE.search(out)
+    page = None if m is None else str(tree / m.group(1))
+    item(2, lambda: under_root_rule({"rc": rc, "out": out, "page": page, "root": str(tree / PAGE_ROOT),
+                                     "home_page": (world.home / "explainers" / f"{PAGE_SLUG}.html").exists()}))
+    try:
+        obs = serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src))
+    except NotRun as e:
+        obs = {"not_run": str(e), "no_server": True}
+    item(7, lambda: _not_run(obs["not_run"]) if obs.get("no_server") else served_rule(obs))
+    item(3, lambda: _not_run(obs["not_run"]) if "not_run" in obs else tray_rule({**obs, "gen": (rc, out)}))
+    outlived = socket_answers(port)
+    scratch = wd / "items"
+    scratch.mkdir()
+    ctx = Ctx(src, scratch)
+    for n, fetch, rule in others:
+        item(n, lambda fetch=fetch, rule=rule: rule(fetch(ctx)))
+    said = [ln for _, ln in sorted(lines)]
+    if outlived:
+        said.append(f"CANNOT RUN: the teardown — port {port} still answers after the server was stopped")
+    words = [verdicts.get(n, "NOT RUN") for n in WAVE2_ITEMS]
+    rc = 2 if outlived or "NOT RUN" in words else 1 if "NOT MET" in words else 0
+    ends = [f"{w}: item {', '.join(str(n) for n in WAVE2_ITEMS if verdicts.get(n, 'NOT RUN') == w)}"
+            for w in ("NOT RUN", "NOT MET") if w in words] + (["CANNOT RUN: the teardown"] if outlived else [])
+    said.append(f"acceptance: rc {rc} — " + ("; ".join(ends) or "every item MET"))
+    return Accepted(rc, [_printable(ln) for ln in said], [])
+
+
 def _accept_wave2(world_dir, port) -> Accepted:
-    """Wave 2's acceptance run is plan Task 15's; until then it cannot run, and says so."""
-    return Accepted(2, ["CANNOT RUN: wave 2's acceptance run is plan Task 15's, not yet built"], [])
+    return accept_wave2(world_dir, port)
 
 
 WAVES: dict[int, Wave] = {
@@ -2794,7 +2994,8 @@ def _wave2_cases(case, met):
     case("behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its "
          "two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from "
          "Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 "
-         "w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh",
+         "w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from "
+         "Task 15 w2-tray-on-first-page — all thirteen",
          lambda: (WAVES[2].subset, [t.id for t in WAVES[2].targets], W5.split("--require ")[1].split(",")),
          (WAVE2, ["w2-closure", "w2-closure-generator", "w2-no-backlog-refusal", "w2-page-under-project-root",
                   "w2-no-foreign-content", "w2-tray-on-first-page", "w2-suites-fresh", "w2-goals-refuses-missing",
@@ -2802,11 +3003,12 @@ def _wave2_cases(case, met):
                   "w2-group-claims-still-reads"],
           ["w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
            "w2-group-claims-still-reads", "w2-closure", "w2-closure-generator", "w2-goals-refuses-missing",
-           "w2-no-foreign-content", "w2-page-under-project-root", "w2-no-backlog-refusal", "w2-suites-fresh"]))
+           "w2-no-foreign-content", "w2-page-under-project-root", "w2-no-backlog-refusal", "w2-suites-fresh",
+           "w2-tray-on-first-page"]))
     w5_wf = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards, the two closure targets, "
-         "w2-goals-refuses-missing, w2-no-foreign-content, w2-page-under-project-root, w2-no-backlog-refusal and "
-         "w2-suites-fresh>`; "
+         "w2-goals-refuses-missing, w2-no-foreign-content, w2-page-under-project-root, w2-no-backlog-refusal, "
+         "w2-suites-fresh and w2-tray-on-first-page>`; "
          "with that step's command only in a comment, the pin is red",
          lambda: (pin_red(w5_wf, W5), pin_red(re.sub(rf"^( *)run: {re.escape(W5)}$",
                                                      lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W5}', w5_wf, flags=re.M),
@@ -3144,6 +3346,259 @@ def _stage_cases(case):
          "inherit READERS_STAGE from",
          lambda: [inspect.signature(f).parameters["stage"].default is inspect.Parameter.empty
                   for f in (plant_sites, g3_sites, goals_sites, group_sites)], [True] * 4)
+
+
+SENT_FULL = "✓ Sent. The session is watching questions.md — if nothing comes back, say “read my questions”."
+QBOX_PAGE = '<html><body><div id="tray"><textarea id="qbox"></textarea></div></body></html>\n'
+
+
+@contextlib.contextmanager
+def _standin_serve(root: Path, status=200, alter=False):
+    """A case's stand-in for the wave-1 server: `GET /backlog-table` answers `status` with the built file's bytes (or
+    other bytes when `alter`), `POST /questions` appends the JSON's `text` to `<root>/questions.md`. In-thread, on a
+    free port, shut down on every exit path."""
+    import http.server
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            f = root / f"{PAGE_SLUG}.html"
+            body = b"<p>other bytes</p>" if alter or not f.is_file() else f.read_bytes() + b"<script>appended</script>"
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):  # noqa: N802
+            got = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            with open(root / "questions.md", "a", encoding="utf-8") as q:
+                q.write(got["text"] + "\n")
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        yield Started(srv.server_address[1], 0, "")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _standin_drive(sentnote=SENT_FULL, post=True, polls=(), calls=None):
+    """A case's stand-in for `tray_drive`: records each call, POSTs the marker to `/questions` the way the page's own
+    `send` does (when `post`), and returns the driver's object with `sentnote` and the given poll requests."""
+    def drive(url, marker):
+        if calls is not None:
+            calls.append((url, marker))
+        port = urllib.parse.urlsplit(url).port
+        posts = [{"url": f"http://127.0.0.1:{port}{p}", "method": m, "body": None} for m, p in polls]
+        if post:
+            request(port, "POST", "/questions", {"doc": f"{PAGE_SLUG}.html", "text": marker})
+            posts.append({"url": f"http://127.0.0.1:{port}/questions", "method": "POST", "body": marker})
+        return {"qbox": True, "posts": posts, "sentnote": sentnote, "error": None}
+    return drive
+
+
+def _tray_accept_cases(case):
+    """Plan Task 15 step 4's behaviours 1-11, over stand-ins: the tray rule's prefix, `tray_drive`'s refusals,
+    `serve_and_drive` over a stand-in server, and `accept_wave2` over a stand-in world, tree, generator and drive."""
+    full = {"gen": (0, "wrote x"), "qbox": True, "posts": [{"url": "http://127.0.0.1:1/questions", "method": "POST"}],
+            "sentnote": SENT_FULL, "marker_in_questions": True}
+    case("w2-tray-on-first-page: #sentnote is a PREFIX test — the page's real full sentence is MET; its adjacent "
+         "neighbours 'Sending…', 'Send failed (…)' and a #sentnote never written are NOT MET, named",
+         lambda: (tray_rule(full)[0],
+                  [(tray_rule({**full, "sentnote": n})[0], f"#sentnote reads {n!r}" in tray_rule({**full, "sentnote": n})[1])
+                   for n in ("Sending…", "Send failed (HTTP 500). Is the server still running? "
+                             "python3 scripts/explainer-serve.py", None)]),
+         (True, [(False, True)] * 3))
+    case("w2-tray-on-first-page: a page the server answered with 404 is NOT MET — the tray was not driven",
+         lambda: tray_rule({**full, "status": 404}), (False, f"GET /{PAGE_SLUG} answered 404: the tray was not driven"))
+
+    def drive_with(rc=0, out="", err="", raises=None):
+        seen = []
+
+        def run(argv, **kw):
+            seen.append((argv, kw.get("cwd")))
+            if raises is not None:
+                raise raises
+            return subprocess.CompletedProcess(argv, rc, out, err)
+        try:
+            return ("ok", tray_drive("http://x/backlog-table", "m1", run=run, src=Path("/src")), seen)
+        except NotRun as e:
+            return ("NotRun", str(e), seen)
+    good = json.dumps({"qbox": True, "posts": [{"url": "http://x/questions", "method": "POST", "body": "m1"}],
+                       "sentnote": SENT_FULL, "error": None})
+    case("tray_drive: runs `node <src>/scripts/explain-tray-drive.mjs <url> <marker>` from src and returns the "
+         "driver's one object",
+         lambda: drive_with(out="log line\n" + good + "\n"),
+         ("ok", json.loads(good), [(["node", f"/src/{TRAY_DRIVER}", "http://x/backlog-table", "m1"], Path("/src"))]))
+    case("tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, "
+         "and objects of another shape are each NotRun, named — never an observation",
+         lambda: [(lambda g: (g[0], g[1].split(":")[0]))(drive_with(**kw)) for kw in (
+             {"rc": 2, "out": json.dumps({"qbox": False, "posts": [], "sentnote": None, "error": "jsdom missing"})},
+             {"rc": 1, "err": "boom"},
+             {"raises": subprocess.TimeoutExpired("node", 60)},
+             {"raises": FileNotFoundError("node")},
+             {"out": json.dumps({"qbox": "yes", "posts": [], "sentnote": None, "error": None})},
+             {"out": json.dumps({"qbox": True, "posts": {}, "sentnote": None, "error": None})},
+             {"out": json.dumps({"qbox": True, "posts": [], "sentnote": 5, "error": None})},
+             {"out": "not json"})],
+         [("NotRun", "the tray driver could not start"), ("NotRun", "the tray driver exited 1"),
+          ("NotRun", "the tray driver did not finish within 60 s"), ("NotRun", "node is not installed"),
+          ("NotRun", "the tray driver printed no boolean qbox"),
+          ("NotRun", "the tray driver printed posts that are not a list of {url, method, body}"),
+          ("NotRun", "the tray driver printed a sentnote that is neither text nor null"),
+          ("NotRun", "the tray driver printed no JSON object")])
+    case("tray_drive: rc 2's reason is the driver's own error text",
+         lambda: drive_with(rc=2, out=json.dumps({"qbox": False, "posts": [], "sentnote": None,
+                                                  "error": "jsdom missing"}))[1],
+         "the tray driver could not start: jsdom missing")
+
+    d = Path(tempfile.mkdtemp(prefix="w2-tray-"))
+    try:
+        def page_root(html=QBOX_PAGE):
+            r = Path(tempfile.mkdtemp(dir=d))
+            if html is not None:
+                (r / f"{PAGE_SLUG}.html").write_text(html, encoding="utf-8")
+            return r
+
+        def sd(html=QBOX_PAGE, status=200, alter=False, **dkw):
+            r = page_root(html)
+            calls = []
+            drive = dkw.pop("drive", None) or _standin_drive(calls=calls, **dkw)
+            obs = serve_and_drive(_standin_serve(r, status, alter), r, drive)
+            return obs, calls
+        o1, c1 = sd()
+        case("behaviour 1: a served page whose tray POSTs the marker and reads ✓ Sent… is tray MET and served MET, "
+             "driven once at the served URL with the marker that reached questions.md",
+             lambda: (tray_rule({**o1, "gen": (0, "wrote x")})[0], served_rule(o1)[0], len(c1),
+                      c1[0][0].endswith(f"/{PAGE_SLUG}"), o1["marker_in_questions"]),
+             (True, True, 1, True, True))
+        o2, c2 = sd(html="<html><body><p>no tray</p></body></html>")
+        case("behaviour 2: a served page with no #qbox is tray NOT MET naming qbox, and the driver is never run",
+             lambda: (tray_rule({**o2, "gen": (0, "wrote x")}), c2),
+             ((False, 'no id="qbox"'), []))
+        o3, _ = sd(sentnote="", post=False, polls=(("GET", "/_rev"), ("GET", "/_approval")))
+        case("behaviour 3: the page's script removed (only its polls, #sentnote unchanged) is NOT MET naming the "
+             "missing POST",
+             lambda: (lambda r: (r[0], "no POST to /questions" in r[1]))(tray_rule({**o3, "gen": (0, "wrote x")})),
+             (False, True))
+        o4, _ = sd(sentnote="Type a question first.", post=False, polls=(("POST", "/_stale"), ("GET", "/_rev")))
+        case("behaviours 4-5: a send that returns early, the page's own POST /_stale poll firing, is NOT MET naming "
+             "the POST, #sentnote and questions.md — a poll is never counted as the send",
+             lambda: (lambda r: (r[0], "no POST to /questions" in r[1], "#sentnote reads 'Type a question first.'"
+                                 in r[1], "questions.md" in r[1]))(tray_rule({**o4, "gen": (0, "wrote x")})),
+             (False, True, True, True))
+        o7a, _ = sd(alter=True)
+        o7b, c7b = sd(status=404)
+        case("behaviour 7: a body that does not open with the built file is served NOT MET; a 404 is served NOT MET "
+             "and the tray is not driven",
+             lambda: (served_rule(o7a), served_rule(o7b)[0], c7b, tray_rule({**o7b, "gen": (0, "wrote x")})[0]),
+             ((False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"), False, [], False))
+        o7c, _ = sd(drive=lambda url, marker: _not_run("the tray driver could not start: jsdom missing"))
+        case("behaviour 7: a tray that could not be driven keeps the served observation (MET) and records why",
+             lambda: (served_rule(o7c)[0], o7c.get("not_run")), (True, "the tray driver could not start: jsdom missing"))
+        case("behaviour 8: a world's tree with no server file is NotRun 'no server file'",
+             lambda: str(_raised_by(lambda: world_served(None, page_root()))).startswith("no server file"), True)
+
+        class Iso:
+            class CannotRun(Exception):
+                pass
+            ALWAYS = []
+
+            @staticmethod
+            def port_reason(port):
+                return None
+
+            @staticmethod
+            def build_world(root, allow):
+                (root / "home").mkdir(parents=True)
+                (root / "bin").mkdir()
+                os.symlink(sys.executable, root / "bin" / "python3")
+                return types.SimpleNamespace(root=root, home=root / "home", bindir=root / "bin",
+                                             env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
+                                                  "LANG": "C.UTF-8"})
+
+            @staticmethod
+            def preflight(world, port):
+                return []
+
+        def stub_tree(server=True, under_home=False):
+            def build(dst, world):
+                dst.mkdir(parents=True)
+                if server:      # the wave-1 server and the three modules it imports, nothing else
+                    (dst / "scripts").mkdir()
+                    for f in (SERVER, "scripts/ask_answerer.py", "scripts/page_chrome.py", "scripts/page_markup.py"):
+                        shutil.copy(REPO / f, dst / f)
+                if under_home:
+                    os.symlink(world.home, dst / "docs")
+                return dst
+            return build
+
+        def gen_at(where):
+            def gen(world, tree):
+                out = (world.home / "explainers") if where == "home" else tree / PAGE_ROOT
+                out.mkdir(parents=True, exist_ok=True)
+                (out / f"{PAGE_SLUG}.html").write_text(QBOX_PAGE, encoding="utf-8")
+                return 0, f"wrote {out / f'{PAGE_SLUG}.html'}  (0 rows)"
+            return gen
+        met_item = lambda o: (True, "met")      # noqa: E731
+        all_met = tuple((n, lambda c: {}, met_item) for n in (1, 4, 5, 6))
+        mixed = ((1, lambda c: {}, met_item), (4, lambda c: {}, lambda o: (False, "a planted marker leaked")),
+                 (5, lambda c: _not_run("no world for it"), met_item), (6, lambda c: {}, met_item))
+
+        def acc(name, **kw):
+            kw.setdefault("tree", stub_tree())
+            kw.setdefault("gen", gen_at("root"))
+            kw.setdefault("drive", _standin_drive())
+            kw.setdefault("others", all_met)
+            return accept_wave2(d / name, iso=Iso(), **kw)
+        a0 = acc("all-met")
+        case("behaviour 11: a run where every item holds prints seven ITEM lines, each MET with its reason, and "
+             "'acceptance: rc 0 — every item MET'; the server is gone when it returns",
+             lambda: (a0.rc, [ln.split(":")[0] for ln in a0.lines[:7]], [ln.split(": ")[1].startswith("MET — ") for ln in a0.lines[:7]],
+                      a0.lines[-1]),
+             (0, [f"ITEM {n} {WAVE2_ITEMS[n]}" for n in range(1, 8)], [True] * 7, "acceptance: rc 0 — every item MET"))
+        am = acc("mixed", others=mixed)
+        case("behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes "
+             "the run rc 2",
+             lambda: (am.rc, am.lines[3], am.lines[4], am.lines[-1]),
+             (2, f"ITEM 4 {WAVE2_ITEMS[4]}: NOT MET — a planted marker leaked",
+              f"ITEM 5 {WAVE2_ITEMS[5]}: NOT RUN — no world for it", "acceptance: rc 2 — NOT RUN: item 5; NOT MET: item 4"))
+        ah = acc("home", gen=gen_at("home"))
+        case("behaviour 9: a generator that writes to <HOME>/explainers is item 2 NOT MET naming the old destination, "
+             "and items 3 and 7 NOT MET (nothing was served); the run is rc 1",
+             lambda: (ah.rc, [ln.split(": ")[1].split(" — ")[0] for ln in ah.lines[:7]],
+                      "explainers/backlog-table.html" in ah.lines[1]),
+             (1, ["MET", "NOT MET", "NOT MET", "MET", "MET", "MET", "NOT MET"], True))
+        case("behaviour 9: a tree whose page root lies under the world's HOME is CANNOT RUN, rc 2, before anything runs",
+             lambda: (lambda g: (g.rc, g.lines[0].startswith("CANNOT RUN: the world's HOME "),
+                                 g.lines[0].endswith("are not disjoint")))(acc("disjoint", tree=stub_tree(under_home=True))),
+             (2, True, True))
+        case("behaviour 8: a tree with no server file is CANNOT RUN, rc 2, naming it; a port finder that cannot find a "
+             "port is CANNOT RUN, rc 2",
+             lambda: ((lambda g: (g.rc, g.lines))(acc("no-server", tree=stub_tree(server=False))),
+                      (lambda g: (g.rc, g.lines))(acc("no-port", find_port=lambda: _not_run("no free port")))),
+             ((2, [f"CANNOT RUN: no server file: the world's tree has no {SERVER}"]), (2, ["CANNOT RUN: no free port"])))
+        busy = d / "busy"
+        busy.mkdir()
+        (busy / "x").write_text("x")
+        inside = REPO / "scripts" / "never-made-by-wave-2"
+        case("behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the "
+             "same words — and nothing is made",
+             lambda: (accept_wave2(busy, iso=Iso(), tree=stub_tree()).lines,
+                      accept_wave2(inside, iso=Iso(), tree=stub_tree()).lines, inside.exists(),
+                      sorted(p.name for p in busy.iterdir())),
+             ([f"CANNOT RUN: --world {busy.resolve()} is not an empty directory"],
+              [f"CANNOT RUN: --world {inside} is inside this repository; the world must lie outside it"], False, ["x"]))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def _self_test_body() -> int:
@@ -4919,6 +5374,7 @@ sock.serve_forever()
     finally:
         shutil.rmtree(work, ignore_errors=True)
     _wave2_cases(case, met)
+    _tray_accept_cases(case)
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
