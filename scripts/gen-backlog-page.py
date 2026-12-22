@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 343 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 346 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -2802,10 +2802,21 @@ def self_test() -> int:
 
 
 def _self_test_body() -> int:
-    cases: list[tuple[str, "Callable[[], object]"]] = []
+    cases: list[tuple[str, "Callable[[], object]", bool]] = []
 
     def case(name, fn):
-        cases.append((name, fn))
+        cases.append((name, fn, False))
+
+    # explain wave 2 Task 13 (cut I; spec §8 Q5 carrying wave-1 Q7-A and Q8-A): a REAL-CONTENT case reads this
+    # repository's own content — docs/backlog.md, docs/backlog-page.json, or the backlog hook. It runs where those are
+    # this repository's (`fixture_git.is_source_repository`), and anywhere else it is NOT RUN by name, never failed and
+    # never passed. Every other case builds its own world and runs everywhere: a `case` that reads the real backlog
+    # fails in a fresh repository, which is what `check-explain-waves.py`'s `w2-suites-fresh` reads.
+    def real_case(name, fn):
+        cases.append((name, fn, True))
+
+    import fixture_git
+    _here = fixture_git.is_source_repository(REPO)
 
     # plan Task 10: this repository's page content, read once the way `main` reads it. Every case that drove the real
     # page through the five literals hands `build`, `card` and the rest this instead, so each asserts what it did.
@@ -2859,8 +2870,18 @@ def _self_test_body() -> int:
             finally:
                 _BS.STATUSES = saved
 
-    case("the real backlog parses: every row outside the pending set carries one of the four words",
-         lambda: bool(_real_parse()) and not _real_refused)
+    def _from_backlog(fn):
+        """`fn()`, a value derived at body level from the real backlog; with no backlog, the stand-in that raises naming
+        it (explain wave 2 Task 13: such a value was read eagerly, so a fresh repository raised before the first case)."""
+        return fn() if BACKLOG.is_file() else _NoRealData(f"{BACKLOG}: absent")
+
+    def _from_content(fn):
+        """`fn()`, a value derived at body level from the real backlog AND the real data file; the first absent one's
+        stand-in otherwise."""
+        return _from_real(lambda: _from_backlog(fn))
+
+    real_case("the real backlog parses: every row outside the pending set carries one of the four words",
+              lambda: bool(_real_parse()) and not _real_refused)
 
     def _msg_of(fn) -> str:
         try:
@@ -2965,14 +2986,14 @@ def _self_test_body() -> int:
     # one it already held ("F3: an epic naming a proposed node FAILS the gate").
     case("#394: valid parents raise nothing", lambda: parent_errors(list(_kr.values()), {"feature-map"}) == [])
     _kc = _from_real(lambda: card(dict(_kr[19], hist=None), _real))
-    case("#394: the card SHOWS the kind, LINKS a backlog parent and draws an epic as plain marked text (cut E)",
-         lambda: ('data-kind="task"' in _kc, '<b>kind </b>task' in _kc,
-                  '<a href="#i17">backlog #17</a>' in _kc,
-                  f'<b>epic </b><span class="epic-slug" title="{EPIC_TITLE}">feature-map</span>' in _kc,
-                  '<a href="/goals">' in _kc)
-         == (True, True, True, True, False))
-    case("#394: a kind-less card says so in its data attribute, not a guess",
-         lambda: 'data-kind="none"' in card(dict(_kr[20], hist=None), _real))
+    real_case("#394: the card SHOWS the kind, LINKS a backlog parent and draws an epic as plain marked text (cut E)",
+              lambda: ('data-kind="task"' in _kc, '<b>kind </b>task' in _kc,
+                       '<a href="#i17">backlog #17</a>' in _kc,
+                       f'<b>epic </b><span class="epic-slug" title="{EPIC_TITLE}">feature-map</span>' in _kc,
+                       '<a href="/goals">' in _kc)
+              == (True, True, True, True, False))
+    real_case("#394: a kind-less card says so in its data attribute, not a guess",
+              lambda: 'data-kind="none"' in card(dict(_kr[20], hist=None), _real))
 
     # ── backlog #110 — a line inside a table that is NOT read must be REPORTED ──────────────────
     # The sibling branch (a row whose width disagrees with its header) has raised since day one.
@@ -3237,12 +3258,12 @@ def _self_test_body() -> int:
         return [dict(r, hist=None) for r in _real_parse()
                 if r["num"] != gone]
 
-    case("the dependency map survives a number DEPENDS names but the file does not carry",
-         lambda: isinstance(dependency_svg({r["num"]: r for r in _without_dep_row()}, _real), str)
-         and isinstance(dependency_mermaid({r["num"]: r for r in _without_dep_row()}, _real), str))
-    case("and so does the whole page — an unread dependency row does not take the build down",
-         lambda: "&#9888; this view is INCOMPLETE" in build(
-             _without_dep_row(), "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐17 | x | y |"], data=_real))
+    real_case("the dependency map survives a number DEPENDS names but the file does not carry",
+              lambda: isinstance(dependency_svg({r["num"]: r for r in _without_dep_row()}, _real), str)
+              and isinstance(dependency_mermaid({r["num"]: r for r in _without_dep_row()}, _real), str))
+    real_case("and so does the whole page — an unread dependency row does not take the build down",
+              lambda: "&#9888; this view is INCOMPLETE" in build(
+                  _without_dep_row(), "sha", "2026-01-01 00:00", "stamp", unread=["| ⭐17 | x | y |"], data=_real))
 
     # ── r3 H-1 / H-3 (Claude) and M3 (Codex): ONE drift list, both channels, both note families ──
     def _rows_missing(num: int) -> list[dict]:
@@ -3254,39 +3275,39 @@ def _self_test_body() -> int:
     # ⚠ r4 L-5. `contradiction_errors(rows)` is [] on the real file, so folding it into
     # `drift_notes_for` was unverified in either channel — `notes = []` survived. A synthetic row
     # that says ✅ in its marker and stays open is the input that gives the family a population.
-    case("the contradiction family reaches the drift channel too",
-         lambda: any("contradict" in n.lower() or "✅" in n
-                     for n in drift_notes_for([dict(num=1, sev="done", closed=False, title="t",
-                                                    body="b", section="Items", was="", touches="",
-                                                    size="S", bundle="A", status="pending",
-                                                    warned=False, hist=None, pending=True)], [], data=_real)))
-    case("the GROUPS family reaches the drift channel at all",
-         lambda: any("no longer open" in n for n in drift_notes_for(_drifted_rows([]), [], data=_real)))
-    case("a GROUPS note is qualified while something is unread",
-         lambda: any("no longer open" in n and "could not be READ this run" in n
-                     for n in drift_notes_for(_drifted_rows([]), ["| ⭐2 | x |"], data=_real)))
-    case("a DEPENDS note is qualified too, not just a GROUPS one",
-         lambda: any("is not an open item" in n and "could not be READ this run" in n
-                     for n in drift_notes_for(_rows_missing(_dep), ["| ⭐%d | x |" % _dep], data=_real)))
-    case("and neither is qualified when nothing is unread",
-         lambda: not any("could not be READ this run" in n
-                         for n in drift_notes_for(_rows_missing(_dep), [], data=_real)))
-    case("the page renders exactly the notes the builder produced",
-         lambda: sorted(re.findall(r"<li>([^<]*)</li>",
-                                   _box(_drifted(["| ⭐2 | x |"]), _DRIFT)))
-         == sorted(html.escape(n) for n in drift_notes_for(_drifted_rows(["| ⭐2 | x |"]),
-                                                           ["| ⭐2 | x |"], data=_real)))
+    real_case("the contradiction family reaches the drift channel too",
+              lambda: any("contradict" in n.lower() or "✅" in n
+                          for n in drift_notes_for([dict(num=1, sev="done", closed=False, title="t",
+                                                         body="b", section="Items", was="", touches="",
+                                                         size="S", bundle="A", status="pending",
+                                                         warned=False, hist=None, pending=True)], [], data=_real)))
+    real_case("the GROUPS family reaches the drift channel at all",
+              lambda: any("no longer open" in n for n in drift_notes_for(_drifted_rows([]), [], data=_real)))
+    real_case("a GROUPS note is qualified while something is unread",
+              lambda: any("no longer open" in n and "could not be READ this run" in n
+                          for n in drift_notes_for(_drifted_rows([]), ["| ⭐2 | x |"], data=_real)))
+    real_case("a DEPENDS note is qualified too, not just a GROUPS one",
+              lambda: any("is not an open item" in n and "could not be READ this run" in n
+                          for n in drift_notes_for(_rows_missing(_dep), ["| ⭐%d | x |" % _dep], data=_real)))
+    real_case("and neither is qualified when nothing is unread",
+              lambda: not any("could not be READ this run" in n
+                              for n in drift_notes_for(_rows_missing(_dep), [], data=_real)))
+    real_case("the page renders exactly the notes the builder produced",
+              lambda: sorted(re.findall(r"<li>([^<]*)</li>",
+                                        _box(_drifted(["| ⭐2 | x |"]), _DRIFT)))
+              == sorted(html.escape(n) for n in drift_notes_for(_drifted_rows(["| ⭐2 | x |"]),
+                                                                ["| ⭐2 | x |"], data=_real)))
 
-    case("the page carries an INCOMPLETE box when a row could not be read",
-         lambda: _INC in _built(["| ⭐2 | x | y |"]))
-    case("and carries none when every row was read",
-         lambda: _INC not in _built([]))
-    case("the box quotes the line, so the reader can find it",
-         lambda: "⭐2" in _box(_built(["| ⭐2 | x | y |"]), _INC))
+    real_case("the page carries an INCOMPLETE box when a row could not be read",
+              lambda: _INC in _built(["| ⭐2 | x | y |"]))
+    real_case("and carries none when every row was read",
+              lambda: _INC not in _built([]))
+    real_case("the box quotes the line, so the reader can find it",
+              lambda: "⭐2" in _box(_built(["| ⭐2 | x | y |"]), _INC))
     # ⚠ r2 finding L-3. Arbitrary file text reaches a rendered page here.
-    case("the box escapes the line it quotes",
-         lambda: "&lt;script&gt;" in _box(_built(["| <script> | x |"]), _INC)
-         and "<script>" not in _box(_built(["| <script> | x |"]), _INC))
+    real_case("the box escapes the line it quotes",
+              lambda: "&lt;script&gt;" in _box(_built(["| <script> | x |"]), _INC)
+              and "<script>" not in _box(_built(["| <script> | x |"]), _INC))
 
     # ⚠ r1 finding H-2 named this case and r2 found it had not been written: the drift box's
     # closing sentence reassured the reader that every row had been read, printed directly under a
@@ -3312,17 +3333,17 @@ def _self_test_body() -> int:
                                                   "stamp", unread=unread, data=_real)
         return _drifted_cache[tuple(unread)]
 
-    case("the drift box exists to be asserted about (the fixture is not vacuous)",
-         lambda: _DRIFT in _drifted([]) and _DRIFT in _drifted(["| ⭐2 | x |"]))
-    case("the page does not claim every row was read while one was not",
-         lambda: "every row on this page was read" in _box(_drifted([]), _DRIFT)
-         and "every row on this page was read" not in _box(_drifted(["| ⭐2 | x |"]), _DRIFT))
+    real_case("the drift box exists to be asserted about (the fixture is not vacuous)",
+              lambda: _DRIFT in _drifted([]) and _DRIFT in _drifted(["| ⭐2 | x |"]))
+    real_case("the page does not claim every row was read while one was not",
+              lambda: "every row on this page was read" in _box(_drifted([]), _DRIFT)
+              and "every row on this page was read" not in _box(_drifted(["| ⭐2 | x |"]), _DRIFT))
     # ⚠ r2 finding H-1's other half: with a row unread, "no longer open" is a guess made from an
     # absence the unread row itself caused, and it was measured announcing that two OPEN items had
     # closed.
-    case("a `no longer open` note is qualified while anything is unread",
-         lambda: "could not be READ this run" in _box(_drifted(["| ⭐2 | x |"]), _DRIFT)
-         and "could not be READ this run" not in _box(_drifted([]), _DRIFT))
+    real_case("a `no longer open` note is qualified while anything is unread",
+              lambda: "could not be READ this run" in _box(_drifted(["| ⭐2 | x |"]), _DRIFT)
+              and "could not be READ this run" not in _box(_drifted([]), _DRIFT))
 
     def _printed(unread: list[str]) -> list[str]:
         buf = io.StringIO()
@@ -3350,19 +3371,34 @@ def _self_test_body() -> int:
     # which is unlinked in its own `finally` — named here because r4 read the previous wording as
     # claiming otherwise.
     _e2e_cache: dict[int, tuple[str, str]] = {}
+    _E2E_ROW = 3                                 # an open row of SAMPLE
+    _E2E_DATA = {"version": 1, "summaries": {str(_E2E_ROW): "Gamma, one line"},
+                 "groups": [{"title": "One group", "framing": "f", "falsifier": "x", "members": [1, _E2E_ROW]}],
+                 "answers": {}, "roots": {"r": {"label": "The root", "detail": "d"}},
+                 "depends": {str(_E2E_ROW): ["survives", "r", "n"]}, "notes": {}}
+
+    def _e2e_cards() -> list[int]:
+        return sorted(int(n) for n in re.findall(r'<article class="item"[^>]* id="i(\d+)">', _main_end_to_end()[1]))
 
     def _main_end_to_end() -> tuple[str, str]:
         if 0 in _e2e_cache:                      # ⚠ r4 L-8: called seven times, and each call
             return _e2e_cache[0]                 # re-rendered the page and spawned brief-compose.
         # ⚠ THE ROW MATTERS. Decorating an item nothing else mentions leaves `main`'s drift notes
         # identical whether or not they were told about the unread list, so `drift_notes_for(rows,
-        # ())` passed 150/150 — r3 finding H-3 reopening itself. `_dep` is named by DEPENDS, so its
-        # absence changes what the other notes say.
-        doctored = BACKLOG.read_text().replace(f"\n| {_dep} |", f"\n| ⭐{_dep} |", 1)
+        # ())` passed 150/150 — r3 finding H-3 reopening itself. `_E2E_ROW` is named by the world's
+        # DEPENDS and is a member of its one group, so its absence changes what the other notes say.
+        # explain wave 2 Task 13 (cut I): the world is the suite's OWN — `SAMPLE` as the backlog and a data
+        # file written here — so these cases run in any repository. Until then they doctored a copy of this
+        # repository's backlog by a row its DEPENDS names; in a fresh repository that row is absent, the
+        # replace changed nothing, and four of them failed with no unread row (measured in the wave-2 world).
+        doctored = SAMPLE.replace(f"\n| {_E2E_ROW} |", f"\n| ⭐{_E2E_ROW} |", 1)
         with tempfile.TemporaryDirectory() as tmp:
             src = pathlib.Path(tmp) / "backlog.md"
             src.write_text(doctored)
+            data_file = pathlib.Path(tmp) / "backlog-page.json"
+            data_file.write_text(json.dumps(_E2E_DATA), encoding="utf-8")
             out = pathlib.Path(tmp) / "page.html"
+            saved_data = globals()["DATA"]
             saved_backlog, saved_hist = globals()["BACKLOG"], globals()["attach_history"]
             saved_seed = globals()["_seed_names"]
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
@@ -3372,6 +3408,7 @@ def _self_test_body() -> int:
             buf = io.StringIO()
             try:
                 globals()["BACKLOG"] = src
+                globals()["DATA"] = data_file
                 globals()["attach_history"] = lambda rows, text: None
                 # explain wave 2 Task 12 (speed): no first-page seed retry. The composer still runs ONCE and refuses
                 # (no page to lift a tray from), so this stays the no-Ask-tray arm the HOME note below names. Without
@@ -3398,6 +3435,7 @@ def _self_test_body() -> int:
                     main()
             finally:
                 globals()["BACKLOG"] = saved_backlog
+                globals()["DATA"] = saved_data
                 globals()["attach_history"] = saved_hist
                 globals()["_seed_names"] = saved_seed
                 sys.argv = saved_argv
@@ -3422,9 +3460,15 @@ def _self_test_body() -> int:
          lambda: any(ln.startswith("⚠  UNREAD: 1 line(s)") for ln in _main_end_to_end()[0].splitlines()))
     case("…and the page it wrote carries the INCOMPLETE box naming that row",
          lambda: "&#9888; this view is INCOMPLETE" in _main_end_to_end()[1]
-         and f"⭐{_dep}" in _main_end_to_end()[1])
+         and f"⭐{_E2E_ROW}" in _main_end_to_end()[1])
     case("…and the page was written at all — an unread row does not stop the build",
-         lambda: len(_main_end_to_end()[1]) > 100_000)
+         lambda: _e2e_cards() == [1, 2, 9])
+    # explain wave 2 Task 13 (the spec's mutation): the card set IS SAMPLE's, read rows only — so a harness that reads
+    # this repository's backlog again (where these cases would also pass, on its rows) goes red HERE, not only in a fresh
+    # repository, where that read raises.
+    case("explain wave 2 Task 13: main RUN end to end reads the suite's OWN backlog — its page's cards are exactly "
+         "SAMPLE's rows less the unread one, and no other repository's",
+         lambda: _e2e_cards() == sorted(r["num"] for r in parse(SAMPLE.splitlines()) if r["num"] != _E2E_ROW))
     # ⭐ r3 finding H-3, end to end. The terminal is the channel the hook surfaces at the moment
     # someone types the row; it was printing the flat, FALSE "no longer open" while the page — which
     # they may never open — got the qualified, true one.
@@ -3452,7 +3496,7 @@ def _self_test_body() -> int:
     # ⚠ Annotated: `dict(r, hist=None)`'s only typed keyword is `None`, so a checker infers
     # `dict[str, None]` and then calls every `r["num"]` a `None`. The annotation says what the row
     # actually is rather than what one keyword happens to look like.
-    _REAL_ROWS: list[dict] = [dict(r, hist=None) for r in _real_parse()]
+    _REAL_ROWS: list[dict] = _from_backlog(lambda: [dict(r, hist=None) for r in _real_parse()])
 
     # ⛔ FOUR CASES RETIRED WITH THEIR SUBJECT, 2026-09-11 — the ONE sanctioned kind of coverage
     # fall, recorded here with the count and the reason rather than left as a silent drop.
@@ -3471,10 +3515,10 @@ def _self_test_body() -> int:
     # ⚠ r4 finding M-3. The ⚠ PREFIX is the delivery mechanism — `explainer-serve` collects only
     # lines that start with it — and replacing it with three spaces survived 152/152 under both
     # HOMEs. Every drift note must carry it.
-    case("every drift note is marked ⚠, which is what the Refresh button collects",
-         lambda: all(any(ln.startswith("⚠  ") and note[:40] in ln
-                         for ln in _run_printed(_drifted_rows([]), []))
-                     for note in drift_notes_for(_drifted_rows([]), [], data=_real)))
+    real_case("every drift note is marked ⚠, which is what the Refresh button collects",
+              lambda: all(any(ln.startswith("⚠  ") and note[:40] in ln
+                              for ln in _run_printed(_drifted_rows([]), []))
+                          for note in drift_notes_for(_drifted_rows([]), [], data=_real)))
 
     # ⭐ r3 finding L-4. `.claude/hooks/regen-backlog-page.sh` is shell: no `--self-test`, not a
     # `check-*` guard, in no mutation manifest. It is the channel that reaches the human at the
@@ -3487,8 +3531,8 @@ def _self_test_body() -> int:
     # code when it was a red CONTROL in the briefing. Now the missing file is one NAMED failure
     # saying what to stage, and the four cases below degrade to a readable mismatch.
     _HOOK = REPO / ".claude/hooks/regen-backlog-page.sh"
-    case("the hook this suite reads is present — a missing one is CANNOT RUN, not a pass",
-         lambda: _HOOK.is_file())
+    real_case("the hook this suite reads is present — a missing one is CANNOT RUN, not a pass",
+              lambda: _HOOK.is_file())
 
     def _hook_awk(sample: str) -> str:
         if not _HOOK.is_file():
@@ -3511,16 +3555,18 @@ def _self_test_body() -> int:
                    "⚠  WITHOUT the Ask tray:\n   missing token: --paper\n"
                    "     http://127.0.0.1:7391/backlog-table\n")
 
-    case("the hook keeps every ⚠ line",
-         lambda: _hook_awk(_SAMPLE_OUT).count("⚠") == 2)
-    case("the hook keeps the indented detail of BOTH warnings, not just UNREAD's",
-         lambda: "UNREAD: remedy" in _hook_awk(_SAMPLE_OUT)
-         and "missing token: --paper" in _hook_awk(_SAMPLE_OUT))
-    case("the hook drops the ordinary output lines",
-         lambda: "110 rows" not in _hook_awk(_SAMPLE_OUT)
-         and "7391" not in _hook_awk(_SAMPLE_OUT))
-    case("an indented line after ordinary prose belongs to nothing and is dropped",
-         lambda: "belongs to NOTHING" not in _hook_awk(_SAMPLE_OUT))
+    real_case("the hook keeps every ⚠ line",
+              lambda: _hook_awk(_SAMPLE_OUT).count("⚠") == 2)
+    real_case("the hook keeps the indented detail of BOTH warnings, not just UNREAD's",
+              lambda: "UNREAD: remedy" in _hook_awk(_SAMPLE_OUT)
+              and "missing token: --paper" in _hook_awk(_SAMPLE_OUT))
+    # explain wave 2 Task 13: these two PASSED with no hook (the CANNOT RUN text holds neither string) — a vacuous pass;
+    # all five read this repository's hook, which no other repository has, so all five are real-content cases.
+    real_case("the hook drops the ordinary output lines",
+              lambda: "110 rows" not in _hook_awk(_SAMPLE_OUT)
+              and "7391" not in _hook_awk(_SAMPLE_OUT))
+    real_case("an indented line after ordinary prose belongs to nothing and is dropped",
+              lambda: "belongs to NOTHING" not in _hook_awk(_SAMPLE_OUT))
 
     # ── THE NOTE ────────────────────────────────────────────────────────────────────────────────
     # ⚠ It NAMES the line. A bare count says a row is missing and not which one, and this file has
@@ -3535,18 +3581,18 @@ def _self_test_body() -> int:
     case("the note's total is the number of unread lines",
          lambda: unread_note(["| ⭐2 | x |", "| ⭐3 | x |"])[0].startswith("2 line(s)")
          and unread_note(["| ⭐2 | x |"])[0].startswith("1 line(s)"))
-    case("the box's heading carries the same total",
-         lambda: "INCOMPLETE — 2 line(s)" in _box(_built(["| ⭐2 | x |", "| ⭐3 | x |"]), _INC))
+    real_case("the box's heading carries the same total",
+              lambda: "INCOMPLETE — 2 line(s)" in _box(_built(["| ⭐2 | x |", "| ⭐3 | x |"]), _INC))
     # ⭐ r3 finding L-1. `[1:]` — dropping the duplicate summary from the box, which has a heading
     # already — was reverted to `[0:]` at 127/127 green, and the box then said it twice.
-    case("the box lists the detail lines only, not its own heading again",
-         lambda: len(re.findall(r"<li>", _box(_built(["| ⭐2 | x |"]), _INC)))
-         == len(unread_note(["| ⭐2 | x |"])) - 1)
+    real_case("the box lists the detail lines only, not its own heading again",
+              lambda: len(re.findall(r"<li>", _box(_built(["| ⭐2 | x |"]), _INC)))
+              == len(unread_note(["| ⭐2 | x |"])) - 1)
     # ⭐ r3 finding L-2. Deleting the box's whole remedy paragraph passed 127/127 — the case that
     # looked like it covered this tests `unread_note`, and the box's remedy is a separate literal.
-    case("the box says what to do, in the file the reader must edit",
-         lambda: "bare integer" in _box(_built(["| ⭐2 | x |"]), _INC)
-         and "docs/backlog.md" in _box(_built(["| ⭐2 | x |"]), _INC))
+    real_case("the box says what to do, in the file the reader must edit",
+              lambda: "bare integer" in _box(_built(["| ⭐2 | x |"]), _INC)
+              and "docs/backlog.md" in _box(_built(["| ⭐2 | x |"]), _INC))
     # ⭐ r1 finding M-2 (Claude). `explainer-serve` joins every ⚠ line and cuts at 400 characters,
     # so an uncapped note spends the whole budget and pushes the other warnings out of the button.
     # ⚠ FOUR, not nine (r4 L-4). With nine the tail reads "… and 6 more", which `extra > 1` also
@@ -3709,9 +3755,9 @@ def _self_test_body() -> int:
          lambda: malformed_tag_errors([{"num": 7, "bundle": "cloud"}, {"num": 8, "bundle": "(x)"}])
          and "[7]" in malformed_tag_errors([{"num": 7, "bundle": "cloud"}])[0]
          and malformed_tag_errors([{"num": 8, "bundle": "(x) (y)"}]) == [])
-    case("drift_notes_for carries the malformed-cell note",
-         lambda: any("not a run of `(tag)` groups" in n for n in drift_notes_for(
-             [dict(num=9, sev="high", closed=False, bundle="cloud")], data=_real)))
+    real_case("drift_notes_for carries the malformed-cell note",
+              lambda: any("not a run of `(tag)` groups" in n for n in drift_notes_for(
+                  [dict(num=9, sev="high", closed=False, bundle="cloud")], data=_real)))
     case("the nearest claiming area wins, and an unclaimed leaf falls to its family",
          lambda: (nearest_claim("cloud / money", ["cloud", "cloud / money"]),
                   nearest_claim("cloud / new", ["cloud", "cloud / money"]),
@@ -3766,16 +3812,16 @@ def _self_test_body() -> int:
     case("a two-item cycle is caught",
          lambda: "cycle" in " ".join(depends_errors(
              {1: ("blocked-by", "2", ""), 2: ("blocked-by", "1", "")}, R, {1, 2})))
-    case("dep_rank puts un-blocked work before work the root deletes",
-         lambda: dep_rank(19, _real) < dep_rank(17, _real) < dep_rank(52, _real) < dep_rank(20, _real))
-    case("an item with no dependency sorts first of all",
-         lambda: dep_rank(999, _real) == 0 and dep_rank(999, _real) < dep_rank(19, _real))
+    real_case("dep_rank puts un-blocked work before work the root deletes",
+              lambda: dep_rank(19, _real) < dep_rank(17, _real) < dep_rank(52, _real) < dep_rank(20, _real))
+    real_case("an item with no dependency sorts first of all",
+              lambda: dep_rank(999, _real) == 0 and dep_rank(999, _real) < dep_rank(19, _real))
     # ⭐ measures the SHIPPED graph, not a fixture — same posture as the GROUPS coverage case
-    case("DEPENDS is coherent against the REAL backlog", lambda: depends_errors(
-        _real.depends, _real.roots,
-        {r["num"] for r in _real_parse() if not r["closed"]}) == [])
-    case("every relation used by DEPENDS is defined",
-         lambda: all(rel in RELATIONS for rel, _, _ in _real.depends.values()))
+    real_case("DEPENDS is coherent against the REAL backlog", lambda: depends_errors(
+             _real.depends, _real.roots,
+             {r["num"] for r in _real_parse() if not r["closed"]}) == [])
+    real_case("every relation used by DEPENDS is defined",
+              lambda: all(rel in RELATIONS for rel, _, _ in _real.depends.values()))
 
     # ── change history ──────────────────────────────────────────────────────────────────────────
     V = [("a", 100, "| 1 | alpha |\n| 2 | beta |"),
@@ -3809,13 +3855,13 @@ def _self_test_body() -> int:
     # page". It did: the global map and the per-group panel each carried the root's full statement.
     # Duplication is invisible to the author — you write the second copy on purpose — so it needs a
     # count, not a convention.
-    _page = _from_real(lambda: build([dict(r, hist=None) for r in _real_parse()],
-                                     "sha", "2026-01-01 00:00", "stamp", data=_real))
+    _page = _from_content(lambda: build([dict(r, hist=None) for r in _real_parse()],
+                                        "sha", "2026-01-01 00:00", "stamp", data=_real))
     # r1 CL-M1: with no data file there are no roots to name, so ONE case stands for them and fails naming the file.
     for _rk, _root in [("(each)", None)] if isinstance(_real, _NoRealData) else list(_real.roots.items()):
-        case(f"the full statement of root {_rk!r} appears exactly once",
-             lambda r=_root: _page.count(r["detail"]) == 1)
-    case("the dependency map is drawn exactly once", lambda: _page.count("<figure class=\"depmap\"") == 1)
+        real_case(f"the full statement of root {_rk!r} appears exactly once",
+                  lambda r=_root: _page.count(r["detail"]) == 1)
+    real_case("the dependency map is drawn exactly once", lambda: _page.count("<figure class=\"depmap\"") == 1)
 
     # ── AN ITEM IN NO GROUP STILL REACHES THE READER — re-aimed 2026-09-11 ─────────────────────
     # ⛔ THE DEFECT THIS LINE OF CASES REPLACES, and the user hit it twice. First the generator
@@ -3831,39 +3877,39 @@ def _self_test_body() -> int:
     # the page, with its summary intact.
     # plan Task 10: the altered grouping is a COPY of the content handed to `build`, where it swapped a global before.
     _short = _from_real(lambda: [(g[0], g[1], g[2], [n for n in g[3] if n != 17]) for g in _real.groups])
-    _rows17 = [dict(r, hist=None) for r in _real_parse()]
-    _ungrouped_page = _from_real(lambda: build(_rows17, "sha", "2026-01-01 00:00", "stamp", data=PageData(
+    _rows17 = _from_backlog(lambda: [dict(r, hist=None) for r in _real_parse()])
+    _ungrouped_page = _from_content(lambda: build(_rows17, "sha", "2026-01-01 00:00", "stamp", data=PageData(
         _real.summaries, _short, _real.answers, _real.roots, _real.depends)))
     # ⚠ THE HEADING MARKUP, not the bare phrase — and the suite caught this the moment the page
     # gained a paragraph explaining the index BY NAME. A phrase in prose and a rendered section
     # are different claims; greping the phrase made "the section exists" true whenever the page
     # merely mentioned it, and the negative arm below went red rather than silently passing.
-    case("an item in no group lands in the index instead of vanishing",
-         lambda: "<h3>The rest, one line each</h3>" in _ungrouped_page)
-    case("...and it keeps its summary there, rather than rendering as a bare row",
-         lambda: _real.summaries[17][:40] in _ungrouped_page)
+    real_case("an item in no group lands in the index instead of vanishing",
+              lambda: "<h3>The rest, one line each</h3>" in _ungrouped_page)
+    real_case("...and it keeps its summary there, rather than rendering as a bare row",
+              lambda: _real.summaries[17][:40] in _ungrouped_page)
     # ⚠ THE NEGATIVE ARM. Without it the case above passes on a page that shows the index
     # ALWAYS — including when every open item is grouped, which is the state the index exists to
     # stay out of. The real GROUPS covers less than every open item, so this drives a fixture
     # where one group claims them all.
-    _allrows = [dict(r, hist=None) for r in _real_parse()]
-    _every = [("all of it", "one group claims every open item", "x",
-               [r["num"] for r in _allrows if not r["closed"]])]
-    _full_page = _from_real(lambda: build(_allrows, "sha", "2026-01-01 00:00", "stamp", data=PageData(
+    _allrows = _from_backlog(lambda: [dict(r, hist=None) for r in _real_parse()])
+    _every = _from(_allrows, lambda: [("all of it", "one group claims every open item", "x",
+                                       [r["num"] for r in _allrows if not r["closed"]])])
+    _full_page = _from_content(lambda: build(_allrows, "sha", "2026-01-01 00:00", "stamp", data=PageData(
         _real.summaries, _every, _real.answers, _real.roots, _real.depends)))
-    case("...and the index is ABSENT when every open item is grouped",
-         lambda: "<h3>The rest, one line each</h3>" not in _full_page)
-    case("the page is built either way, never refused",
-         lambda: len(_ungrouped_page) > 1000 and len(_full_page) > 1000)
+    real_case("...and the index is ABSENT when every open item is grouped",
+              lambda: "<h3>The rest, one line each</h3>" not in _full_page)
+    real_case("the page is built either way, never refused",
+              lambda: len(_ungrouped_page) > 1000 and len(_full_page) > 1000)
 
     # ── links are READABLE, in every palette this page can be rendered under ────────────────────
-    case("every link colour clears WCAG AA on every surface it lands on, all four palettes",
-         lambda: link_contrast_errors(str(_page)) == [])
+    real_case("every link colour clears WCAG AA on every surface it lands on, all four palettes",
+              lambda: link_contrast_errors(str(_page)) == [])
     # ⟲ Round 2. The case above measures a HAND-WRITTEN model of which colour lands on which
     # surface; this one asserts the page still matches that model. Without it the model silently
     # stops describing the page — which is exactly how `.num a`'s 70 links went unmeasured.
-    case("the page's link rules still match the model that LINK_PAIRS is built from",
-         lambda: link_rule_drift(_page) == [])
+    real_case("the page's link rules still match the model that LINK_PAIRS is built from",
+              lambda: link_rule_drift(_page) == [])
     # ⟲ The threshold, pinned EXPLICITLY. `LINK_MIN = 4.5 -> 0.0` is currently caught, but only
     # incidentally — by a positive-assertion case that happens to need a non-empty result. Luck is
     # not a guard: state it. (`CONTRAST_MIN` in gen-dashboard.py had the same hole and was NOT
@@ -3871,32 +3917,32 @@ def _self_test_body() -> int:
     case("the contrast floor is WCAG AA, not a number someone lowered", lambda: LINK_MIN == 4.5)
     case("...and every modelled link colour is actually paired with a surface",
          lambda: {fg for fg, _ in LINK_PAIRS} == {"--structural", "--ink-3", "--ink"})
-    case("a NEW link rule the model has not heard of is reported, not ignored",
-         lambda: any("UNMODELLED" in e for e in link_rule_drift(
-             _page.replace("</style>", ".newthing a{color:var(--problem)}</style>", 1))))
-    case("a link rule that CHANGES colour is reported",
-         lambda: any("colour changed" in e for e in link_rule_drift(
-             _page.replace(".rootref a{color:var(--structural)}",
-                           ".rootref a{color:var(--line)}", 1))))
+    real_case("a NEW link rule the model has not heard of is reported, not ignored",
+              lambda: any("UNMODELLED" in e for e in link_rule_drift(
+                  _page.replace("</style>", ".newthing a{color:var(--problem)}</style>", 1))))
+    real_case("a link rule that CHANGES colour is reported",
+              lambda: any("colour changed" in e for e in link_rule_drift(
+                  _page.replace(".rootref a{color:var(--structural)}",
+                                ".rootref a{color:var(--line)}", 1))))
     case("a scan that matches no link rules RAISES rather than reporting no drift",
          lambda: _raises(lambda: link_rule_drift("<style>body{color:red}</style>"), ShapeError))
     # ⟲ The round-2 survivor, exactly as the reviewer wrote it: repoint the PARENT of an
     # inherited link colour. `.num a` is untouched, so the first version of this guard saw
     # nothing and the contrast check kept measuring a variable the links no longer use.
-    case("repointing .num's colour is CAUGHT — the parent is where an inherited colour drifts",
-         lambda: any("inherits from" in e for e in link_rule_drift(
-             _page.replace(".num{font-family:var(--mono);font-size:.9rem;color:var(--ink-3);",
-                           ".num{font-family:var(--mono);font-size:.9rem;color:var(--line);", 1))))
-    case("...and deleting the parent rule entirely is also caught",
-         lambda: any("no longer emits" in e for e in link_rule_drift(
-             _page.replace(".num{font-family:var(--mono);font-size:.9rem;color:var(--ink-3);",
-                           ".numGONE{font-family:var(--mono);font-size:.9rem;color:var(--ink-3);", 1))))
+    real_case("repointing .num's colour is CAUGHT — the parent is where an inherited colour drifts",
+              lambda: any("inherits from" in e for e in link_rule_drift(
+                  _page.replace(".num{font-family:var(--mono);font-size:.9rem;color:var(--ink-3);",
+                                ".num{font-family:var(--mono);font-size:.9rem;color:var(--line);", 1))))
+    real_case("...and deleting the parent rule entirely is also caught",
+              lambda: any("no longer emits" in e for e in link_rule_drift(
+                  _page.replace(".num{font-family:var(--mono);font-size:.9rem;color:var(--ink-3);",
+                                ".numGONE{font-family:var(--mono);font-size:.9rem;color:var(--ink-3);", 1))))
     # The round-2 survivor itself, pinned: .num's colour is what .num a inherits, and it is
     # measured against --card because .item — the only place .num renders — is --card.
-    case("breaking .num's colour is now CAUGHT (it was the round-2 survivor at 1.37:1)",
-         lambda: link_contrast_errors(
-             _page.replace("--ink-3:#6b7686", "--ink-3:#dfdcd5")
-                  .replace("--ink-3:#7a8494", "--ink-3:#2a3039")) != [])
+    real_case("breaking .num's colour is now CAUGHT (it was the round-2 survivor at 1.37:1)",
+              lambda: link_contrast_errors(
+                  _page.replace("--ink-3:#6b7686", "--ink-3:#dfdcd5")
+                       .replace("--ink-3:#7a8494", "--ink-3:#2a3039")) != [])
     # The instrument's own falsifiers. It returns a LIST, so a stylesheet it could not parse
     # would otherwise report "no failures" and be indistinguishable from a readable page.
     case("a page with no palette RAISES rather than reporting no failures",
@@ -3925,24 +3971,24 @@ def _self_test_body() -> int:
     case("the defect this fixed measures what the comment claims: 1.98 on --ground",
          lambda: round(_ratio("#0000EE", "#101318"), 2) == 1.98)
     case("...and 1.84 on --card", lambda: round(_ratio("#0000EE", "#171b22"), 2) == 1.84)
-    case("every group's root reference links to the map, which exists",
-         lambda: 'id="order"' in _page and _page.count('href="#order"') >= 1)
+    real_case("every group's root reference links to the map, which exists",
+              lambda: 'id="order"' in _page and _page.count('href="#order"') >= 1)
 
     # ── the mermaid export ──────────────────────────────────────────────────────────────────────
-    _rows = {r["num"]: r for r in _real_parse()}
-    _mmd = _from_real(lambda: dependency_mermaid(_rows, _real))
-    case("mermaid export declares a flowchart", lambda: _mmd.startswith("flowchart LR"))
-    case("mermaid has one edge per dependency",
-         lambda: _mmd.count("-->") == len(_real.depends))
+    _rows = _from_backlog(lambda: {r["num"]: r for r in _real_parse()})
+    _mmd = _from_content(lambda: dependency_mermaid(_rows, _real))
+    real_case("mermaid export declares a flowchart", lambda: _mmd.startswith("flowchart LR"))
+    real_case("mermaid has one edge per dependency",
+              lambda: _mmd.count("-->") == len(_real.depends))
     # ⚠ a backtick opens a markdown-string in mermaid; #19's title contains one
-    case("no markdown survives into a mermaid label",
-         lambda: all(c not in _mmd.split("classDef")[0] for c in "`*"))
-    case("no unescaped quote can close a mermaid label early",
-         lambda: all(ln.count('"') % 2 == 0 for ln in _mmd.splitlines()))
-    case("every mermaid node id is a bare identifier",
-         lambda: all(re.match(r"^\s+\w+", ln) for ln in _mmd.splitlines()[1:] if ln.strip()))
-    case("the svg and the mermaid describe the SAME edge count",
-         lambda: dependency_svg(_rows, _real).count('class="e e-') == _mmd.count("-->"))
+    real_case("no markdown survives into a mermaid label",
+              lambda: all(c not in _mmd.split("classDef")[0] for c in "`*"))
+    real_case("no unescaped quote can close a mermaid label early",
+              lambda: all(ln.count('"') % 2 == 0 for ln in _mmd.splitlines()))
+    real_case("every mermaid node id is a bare identifier",
+              lambda: all(re.match(r"^\s+\w+", ln) for ln in _mmd.splitlines()[1:] if ln.strip()))
+    real_case("the svg and the mermaid describe the SAME edge count",
+              lambda: dependency_svg(_rows, _real).count('class="e e-') == _mmd.count("-->"))
 
     case("word_diff marks a deletion and an insertion",
          lambda: "<del>old</del>" in word_diff("the old text", "the new text")
@@ -3973,7 +4019,7 @@ def _self_test_body() -> int:
 
     # ⭐ The one case that measures the SHIPPED grouping rather than a fixture. If an item is filed
     # or closed and GROUPS is not updated, this fails here — before anyone opens the page.
-    real = _real_parse()
+    real = _from_backlog(_real_parse)
     # ⭐ THE INVARIANT THAT MUST HOLD WHATEVER THE GROUPING HAS DRIFTED TO: every open item in the
     # REAL backlog reaches the page exactly once — inside a group, or in the index. Asserting that
     # GROUPS is pristine would re-create the coupling that froze the page for five days, because
@@ -3984,30 +4030,30 @@ def _self_test_body() -> int:
     # index section deleted outright. This repo has shipped that shape before under the name
     # "a case that cannot fail". So the second half is parsed back out of the HTML the index
     # actually produced, which fails the moment the section stops rendering what it claims.
-    _open_real = {r["num"] for r in real if not r["closed"]}
-    _san = _from_real(lambda: sanitise_groups(_real.groups, _open_real)[0])
-    _placed = _from_real(lambda: [n for *_, its in _san for n in its])
-    _real_rows = [dict(r, hist=None) for r in real]
-    _real_page = _from_real(lambda: build(_real_rows, "sha", "2026-01-01 00:00", "stamp", data=_real))
+    _open_real = _from_backlog(lambda: {r["num"] for r in real if not r["closed"]})
+    _san = _from_content(lambda: sanitise_groups(_real.groups, _open_real)[0])
+    _placed = _from_content(lambda: [n for *_, its in _san for n in its])
+    _real_rows = _from_backlog(lambda: [dict(r, hist=None) for r in real])
+    _real_page = _from_content(lambda: build(_real_rows, "sha", "2026-01-01 00:00", "stamp", data=_real))
     # ⛔ BOUNDED AT THE NEXT HEADING, and the unbounded version is why this comment exists. The
     # first draft was `split(...)[-1]`, which keeps everything AFTER the heading — including the
     # full "Every row, as filed" table below it, where every open item appears. `_indexed` then
     # collapsed to "all unplaced items" and the invariant became the tautology the paragraph
     # above warns about. Written, then committed three lines later; caught by MEASURING the
     # section and getting 113 items in a 27-item index.
-    _idx = _from_real(lambda: _real_page.split("<h3>The rest, one line each</h3>", 1)[-1].split("<h2", 1)[0]
+    _idx = _from_content(lambda: _real_page.split("<h3>The rest, one line each</h3>", 1)[-1].split("<h2", 1)[0]
                       if "<h3>The rest, one line each</h3>" in _real_page else "")
-    _indexed = _from_real(lambda: {n for n in _open_real - set(_placed) if f'#i{n}">#{n}</a>' in _idx})
-    case("every open item reaches the page exactly once — in a group, or in the index",
-         lambda: len(_placed) == len(set(_placed))
-         and set(_placed).isdisjoint(_indexed)
-         and set(_placed) | _indexed == _open_real)
-    case("the real file parses at all (fail-closed on a restructure)", lambda: len(real) > 20)
+    _indexed = _from_content(lambda: {n for n in _open_real - set(_placed) if f'#i{n}">#{n}</a>' in _idx})
+    real_case("every open item reaches the page exactly once — in a group, or in the index",
+              lambda: len(_placed) == len(set(_placed))
+              and set(_placed).isdisjoint(_indexed)
+              and set(_placed) | _indexed == _open_real)
+    real_case("the real file parses at all (fail-closed on a restructure)", lambda: len(real) > 20)
     # ⟳ backlog #381 r4: with every block required to open on a declared header, the real file must
     # still give one row per item line — relative to the file, never a constant (337 today).
-    case("the REAL backlog yields one row per `| <number> |` line under the block-header rule",
-         lambda: len(real) == sum(bool(re.match(r"^\|\s*\d+\s*\|", ln))
-                                  for ln in BACKLOG.read_text().splitlines()) > 0)
+    real_case("the REAL backlog yields one row per `| <number> |` line under the block-header rule",
+              lambda: len(real) == sum(bool(re.match(r"^\|\s*\d+\s*\|", ln))
+                                       for ln in BACKLOG.read_text().splitlines()) > 0)
     # ⛔ backlog #381: EVERY CELL PARSES TO EXACTLY WHAT THE PRE-#381 RULE GIVES IT, GROUP BY GROUP.
     # `_legacy` is the pre-#381 `bundle_tags`, copied VERBATIM and frozen here, so the comparison is
     # against an independent copy rather than the code under test. A multi-tag cell has no pre-#381
@@ -4032,38 +4078,38 @@ def _self_test_body() -> int:
             return _legacy(raw)
         out = [t for g in groups for t in _legacy(g) if t != "untagged"]
         return list(dict.fromkeys(out)) or ["untagged"]
-    case("every REAL row parses to exactly the tags the pre-#381 rule gives each of its groups",
-         lambda: bool(real)
-         and [r["num"] for r in real if bundle_tags(r["bundle"]) != _oracle(r["bundle"])] == [])
-    case("the REAL backlog has no malformed Bundle cell",
-         lambda: malformed_tag_errors(real) == [])
+    real_case("every REAL row parses to exactly the tags the pre-#381 rule gives each of its groups",
+              lambda: bool(real)
+              and [r["num"] for r in real if bundle_tags(r["bundle"]) != _oracle(r["bundle"])] == [])
+    real_case("the REAL backlog has no malformed Bundle cell",
+              lambda: malformed_tag_errors(real) == [])
     # ⛔ THE FAILS-IF, card half: a two-tag row DRAWS both chips and its `data-tags` carries both
     # families, which is what the filter's `split('|')` reads.
-    _two = _from_real(lambda: card(dict(real[0], bundle="(cloud/money) (tooling)", hist=None), _real))
-    _one = _from_real(lambda: card(dict(real[-1], bundle="(tooling)", hist=None), _real))
-    case("a two-tag card draws a chip per tag and carries every filter tag",
-         lambda: _two.count('class="tag"') == 2
-         and 'data-tags="cloud|cloud / money|tooling"' in _two
-         and _one.count('class="tag"') == 1 and 'data-tags="tooling"' in _one)
+    _two = _from_content(lambda: card(dict(real[0], bundle="(cloud/money) (tooling)", hist=None), _real))
+    _one = _from_content(lambda: card(dict(real[-1], bundle="(tooling)", hist=None), _real))
+    real_case("a two-tag card draws a chip per tag and carries every filter tag",
+              lambda: _two.count('class="tag"') == 2
+              and 'data-tags="cloud|cloud / money|tooling"' in _two
+              and _one.count('class="tag"') == 1 and 'data-tags="tooling"' in _one)
     # ⭐ THE RATCHET the floor above only pretends to be. `> 20` tolerates losing 88 of 110 rows;
     # this fails on the FIRST row the parser cannot read, and names it. Anchored to the file's own
     # lines rather than to `parse`'s output, which is the whole of backlog #110.
-    case("the REAL backlog has no row the parser silently skips",
-         lambda: _unread_of(BACKLOG.read_text().splitlines()) == [])
+    real_case("the REAL backlog has no row the parser silently skips",
+              lambda: _unread_of(BACKLOG.read_text().splitlines()) == [])
     # PR #442 r1 (both halves) re-decided four rows by the owner's rulings; pinned so a re-tag that
     # undoes a reviewed decision goes red here rather than silently.
-    _re = {r["num"]: r for r in real}
-    case("#394: the REAL backlog keeps the kinds and parents round 1 re-decided (PR #442 r1 X1, m1, m2)",
-         lambda: [(_re[n]["kind"], _re[n]["parents"]) for n in (222, 195, 53, 107)]
-         == [("task", []), ("task", []), ("task", []), ("defect", [])])
+    _re = _from_backlog(lambda: {r["num"]: r for r in real})
+    real_case("#394: the REAL backlog keeps the kinds and parents round 1 re-decided (PR #442 r1 X1, m1, m2)",
+              lambda: [(_re[n]["kind"], _re[n]["parents"]) for n in (222, 195, 53, 107)]
+              == [("task", []), ("task", []), ("task", []), ("defect", [])])
     case("#394: an Item cell cannot QUOTE the marker, even in inline code — the stated restriction (PR #442 r1 m3)",
          lambda: "a second" in _msg_of(lambda: kind_mark("x `⟦kind: task⟧` prose ⟦kind: task⟧", "9")))
-    case("#394: the REAL backlog — every row declares a kind, and every parent link resolves",
-         lambda: (missing_kind_notes(real), parent_errors(real, None)) == ([], []))
+    real_case("#394: the REAL backlog — every row declares a kind, and every parent link resolves",
+              lambda: (missing_kind_notes(real), parent_errors(real, None)) == ([], []))
     # ⭐ The live counterpart: the REAL backlog must not state closed-ness two ways at once.
     # This is what a bare KeyError looked like on 2026-09-09 (rows 81, 82, 98, 99).
-    case("the REAL backlog does not contradict itself about what is closed",
-         lambda: contradiction_errors(real) == [])
+    real_case("the REAL backlog does not contradict itself about what is closed",
+              lambda: contradiction_errors(real) == [])
 
     # ── body layout (owner, 2026-11-02): the SAME words, laid out. `layout_body` may only INSERT
     # block tags. The falsifier is the visible text, over fixtures AND every real row.
@@ -4091,13 +4137,13 @@ def _self_test_body() -> int:
          lambda: '<ol class="enum">' in layout_body(md(_lw)) and unlaid_rows([{"num": 6, "body": _lw}]) == [6])
     case("unlaid_rows: the threshold is a parameter — the short row is named once it is lowered",
          lambda: unlaid_rows([{"num": 9, "body": _short}], min_chars=len(_short)) == [9])
-    case("the Status cell is laid out by the same rules as the body (owner 2026-11-05, backlog #40)",
-         lambda: (lambda c: c[c.index('<div class="status">'):].count('<div class="seg">') >= 2)(
-             card(dict(_kr[20], hist=None, status="open — filed x. ⟳ **Decided by the user:** y",
-                       prose="— filed x. ⟳ **Decided by the user:** y"), _real)))   # backlog #471: the card draws `prose`
-    case("⛔ every REAL row of 600+ characters lays out into two or more blocks — add a short bold "
-         "label (`**Fix:**`) or an `(a) (b)` run to any row named here (owner, 2026-11-05)",
-         lambda: unlaid_rows(real) == [])
+    real_case("the Status cell is laid out by the same rules as the body (owner 2026-11-05, backlog #40)",
+              lambda: (lambda c: c[c.index('<div class="status">'):].count('<div class="seg">') >= 2)(
+                  card(dict(_kr[20], hist=None, status="open — filed x. ⟳ **Decided by the user:** y",
+                            prose="— filed x. ⟳ **Decided by the user:** y"), _real)))   # backlog #471: the card draws `prose`
+    real_case("⛔ every REAL row of 600+ characters lays out into two or more blocks — add a short bold "
+              "label (`**Fix:**`) or an `(a) (b)` run to any row named here (owner, 2026-11-05)",
+              lambda: unlaid_rows(real) == [])
 
     def _same_words_html(old: str, new: str) -> bool:
         # The new rendering must be the ORIGINAL HTML with only the layout wrappers inserted:
@@ -4217,11 +4263,11 @@ def _self_test_body() -> int:
     case("layout: an enumeration marker travels with the bold label it opens (r1 Claude F1)",
          lambda: '<div class="seg">(1) <strong>A:</strong> the first one. </div>'
                  '<div class="seg">(2) <strong>B:</strong> the second one.</div>' in _lay(_LAY_FIX[15]))
-    case("layout: no real row has a block whose visible text ends in a bare marker (r1 Claude F1)",
-         lambda: not any(re.search(r"\((?:[a-z]|[1-9])\)$", visible_text(b))
-                         for r in _REAL_ROWS
-                         for b in re.findall(r'<div class="(?:seg|prov)">(.*?)</div>', _lay(r["body"]),
-                                             re.S)))
+    real_case("layout: no real row has a block whose visible text ends in a bare marker (r1 Claude F1)",
+              lambda: not any(re.search(r"\((?:[a-z]|[1-9])\)$", visible_text(b))
+                              for r in _REAL_ROWS
+                              for b in re.findall(r'<div class="(?:seg|prov)">(.*?)</div>', _lay(r["body"]),
+                                                  re.S)))
     case("layout: a run whose item opens with or/and is a sentence, not a list (r1 Codex M1, row 378)",
          lambda: "<ol" not in _lay(_LAY_FIX[16]) and "<ol" not in _lay(_LAY_FIX[17])
          and "<ol" not in _lay(_LAY_FIX[27]))
@@ -4239,10 +4285,10 @@ def _self_test_body() -> int:
          lambda: 'class="prov"' not in _lay(_LAY_FIX[25]))
     case("layout: a sentence end inside a code span does not end the provenance",
          lambda: '<div class="prov">— filed <code>a. b</code> here.</div>' in _lay(_LAY_FIX[26]))
-    case("layout: no real row has a muted line over 40 words or holding ⭐/⛔ (r1 Claude F2)",
-         lambda: not any(len(visible_text(p).split()) > 40 or "⭐" in p or "⛔" in p
-                         for r in _REAL_ROWS
-                         for p in re.findall(r'<div class="prov">(.*?)</div>', _lay(r["body"]), re.S)))
+    real_case("layout: no real row has a muted line over 40 words or holding ⭐/⛔ (r1 Claude F2)",
+              lambda: not any(len(visible_text(p).split()) > 40 or "⭐" in p or "⛔" in p
+                              for r in _REAL_ROWS
+                              for p in re.findall(r'<div class="prov">(.*?)</div>', _lay(r["body"]), re.S)))
     case("layout: the same-words check refuses a block break where the source had no space (r1 Claude F4)",
          lambda: not _same_words_html(md("see (x)**Fix:** y"),
                                       '<div class="seg">see (x)</div>'
@@ -4263,15 +4309,17 @@ def _self_test_body() -> int:
          and _same_words_html("x y", '<div class="seg"><ol class="enum"><li>x y</li></ol></div>'))
     case("layout: same words, same order, over every fixture",
          lambda: all(_same_words(s) for s in _LAY_FIX))
-    case("layout: same words, same order, over EVERY real backlog row",
-         lambda: len(_REAL_ROWS) > 0 and all(_same_words(r["body"]) for r in _REAL_ROWS))
-    case("layout: no real row renders a whitespace-only block",
-         lambda: not any(re.search(r'<div class="(?:seg|prov)">\s*</div>', _lay(r["body"]))
-                         for r in _REAL_ROWS))
+    real_case("layout: same words, same order, over EVERY real backlog row",
+              lambda: len(_REAL_ROWS) > 0 and all(_same_words(r["body"]) for r in _REAL_ROWS))
+    real_case("layout: no real row renders a whitespace-only block",
+              lambda: not any(re.search(r'<div class="(?:seg|prov)">\s*</div>', _lay(r["body"]))
+                              for r in _REAL_ROWS))
+    # explain wave 2 Task 13 (cut I): the row is SAMPLE's and the content empty, so this runs in any repository. It took
+    # the first real row whose body held `**FAILS IF:**` (then replaced that body), and the real data; in a fresh
+    # repository no row held it and `next` raised `StopIteration` (measured in the wave-2 world).
     case("layout: the card renders its body through layout_body",
          lambda: '<div class="seg"><strong>FAILS IF:</strong>' in card(
-             dict(next(r for r in _REAL_ROWS if "**FAILS IF:**" in r["body"]),
-                  body="**T** a. **FAILS IF:** b."), _real))
+             dict(parse(SAMPLE.splitlines())[0], hist=None, body="**T** a. **FAILS IF:** b."), PageData()))
 
     # ── backlog #475 Task 3: a row links to the pages that explain it. Every case reads its own fixture rows (rows 7
     # and 9) and, for 3.4, a directory of real page files; none reads `docs/explainers/`.
@@ -4326,18 +4374,18 @@ def _self_test_body() -> int:
         _pg = build(_sample, "sha", "2026-01-01 00:00", "stamp", data=_real)
         return (_explained_elements(_pg), EXPLAINED_RULE in _pg, ".explained" in _pg,
                 [r["explained"] for r in _sample], _left) == ([], False, False, [[]] * len(_sample), [])
-    case("3.1: with no subject page the page holds no explained element and no .explained rule", _case_3_1)
+    real_case("3.1: with no subject page the page holds no explained element and no .explained rule", _case_3_1)
 
     def _case_3_2():
         _els = _explained_elements(_subj_built(_ONE)[2])
         return [(art, _hrefs(el)) for _t, art, el in _els] == [("i7", ["/a.html"])]
-    case("3.2: a row's card links its page, and no other card holds an explained element", _case_3_2)
+    real_case("3.2: a row's card links its page, and no other card holds an explained element", _case_3_2)
 
     def _case_3_3():
         _els = _explained_elements(_subj_built({("backlog", "7"): ["a.html"],
                                                 ("backlog", "9"): ["c.html", "b.html"]})[2])
         return [(art, _hrefs(el)) for _t, art, el in _els] == [("i7", ["/a.html"]), ("i9", ["/b.html", "/c.html"])]
-    case("3.3: two rows, two pages: row 7 links A only, row 9 links B and C in name order", _case_3_3)
+    real_case("3.3: two rows, two pages: row 7 links A only, row 9 links B and C in name order", _case_3_3)
 
     def _case_3_4():
         def _pg(subj: str, title: str) -> str:
@@ -4353,23 +4401,23 @@ def _self_test_body() -> int:
         _els = _explained_elements(page)
         return (page.count("/a.html"), [(art, _hrefs(el)) for _t, art, el in _els],
                 [p for p in ("/d.html", "/e.html", "/c.html") if p in page]) == (1, [("i7", ["/a.html"])], [])
-    case("3.4: a PR #7 page, a concept page and a node page draw nothing; the backlog #7 page links once, in row 7",
-         _case_3_4)
+    real_case("3.4: a PR #7 page, a concept page and a node page draw nothing; the backlog #7 page links once, in row 7",
+              _case_3_4)
 
     def _case_3_5():
         _rs, _left, page = _subj_built(_ONE, _SUBJ_CLOSED)
         _seven = next(r for r in _rs if r["num"] == 7)
         return _seven["closed"] and [(art, _hrefs(el)) for _t, art, el in _explained_elements(page)] == [
             ("i7", ["/a.html"])]
-    case("3.5: a closed row keeps its link", _case_3_5)
+    real_case("3.5: a closed row keeps its link", _case_3_5)
 
     def _case_3_6():
         _rs, left, page = _subj_built({("backlog", "999"): ["z.html"]})
         _base = _subj_built({})[2]
         return (page == _base, len(left), bool(left) and "z.html" in left[0] and "backlog #999" in left[0]) == (
             True, 1, True)
-    case("3.6: a subject naming no row changes no card, and the returned sentence names the page and backlog #999",
-         _case_3_6)
+    real_case("3.6: a subject naming no row changes no card, and the returned sentence names the page and backlog #999",
+              _case_3_6)
 
     def _case_3_7():
         # The three link rules over this page are asserted by the link checker's own suite (explain wave 2
@@ -4378,12 +4426,12 @@ def _self_test_body() -> int:
         linked = page_markup.link_html(page, page_markup.REPO)
         before, after = _explained_elements(page), _explained_elements(linked)
         return len(before) == 1 and [el for *_x, el in before] == [el for *_x, el in after]
-    case("3.7: the final link pass leaves the explained element byte-equal", _case_3_7)
+    real_case("3.7: the final link pass leaves the explained element byte-equal", _case_3_7)
 
     def _case_3_8():
         _els = _explained_elements(_subj_built(_ONE)[2])
         return len(_els) == 1 and "article" in _els[0][0] and "details" not in _els[0][0]
-    case("3.8: the explained element sits on the card, not inside the folded <details> entry", _case_3_8)
+    real_case("3.8: the explained element sits on the card, not inside the folded <details> entry", _case_3_8)
 
     def _case_3_9():
         _rows9 = _subj_rows()
@@ -4400,8 +4448,8 @@ def _self_test_body() -> int:
         style = page[page.index("<style>"):page.index("</style>")]
         return ([art for _t, art, _e in _els], page.count(EXPLAINED_RULE), EXPLAINED_RULE in style) == (
             ["i7"], 1, True)
-    case("3.10: one subject page: exactly one explained element, in row 7's card, and EXPLAINED_RULE once in <style>",
-         _case_3_10)
+    real_case("3.10: one subject page: exactly one explained element, in row 7's card, and EXPLAINED_RULE once in <style>",
+              _case_3_10)
 
     # ⟳ backlog #475 S2 r4 — the pre-committed retreat (architecture-review-2026-12-12-page-title.md, *Stop condition*
     # (4)): no title is read. A page whose <title> says "Title X", written in the composer's own frame, is linked from
@@ -4416,7 +4464,7 @@ def _self_test_body() -> int:
         _els = _explained_elements(_subj_built(found)[2])
         return ([(art, _hrefs(el)) for _t, art, el in _els], [">a.html</a>" in el for *_x, el in _els],
                 ["Title X" in el for *_x, el in _els], notes) == ([("i7", ["/a.html"])], [True], [False], [])
-    case("3.11: a page whose <title> says X is linked from its row by its file name, never X", _case_3_11)
+    real_case("3.11: a page whose <title> says X is linked from its row by its file name, never X", _case_3_11)
 
     # backlog #471 Task 3 (case 3.25): with no migration record (`EVERY_ROW`) every row is read by today's rule, and
     # `state` is None; a record binding rows 1 and 3 reads row 2 strictly (an unbound row with no word is refused under
@@ -4455,8 +4503,8 @@ def _self_test_body() -> int:
         cards = [card(r, _real) for r in rows5]
         return ([re.search(r'data-state="([^"]*)"', c).group(1) for c in cards],
                 [r["prose"] in c and f"{r['state']} {r['prose']}" not in c for r, c in zip(rows5, cards)])
-    case("a card's state is the row's status word",
-         lambda: _case_5_1() == (["open", "parked", "needs-you", "done"], [True] * 4))
+    real_case("a card's state is the row's status word",
+              lambda: _case_5_1() == (["open", "parked", "needs-you", "done"], [True] * 4))
 
     # Case 5.2 (the plan's harness, with the real `build` output in place of a model page). BOUND: `stateShown` is
     # executed under `node`; its one call site inside `apply` is asserted as TEXT, not executed — a call written any
@@ -4494,7 +4542,7 @@ def _self_test_body() -> int:
         if "st === f.state" in html_:
             errs.append("old expression present")
         return errs
-    case("the open filter shows open, parked and needs-you", lambda: _case_5_2() == [])
+    real_case("the open filter shows open, parked and needs-you", lambda: _case_5_2() == [])
 
     # status-s2 r1 (Claude L4): the closed set is read from `_BS.CLOSED` at CALL time (Decision 1), never bound at
     # import — both the Python filter and the page's copy follow a rebinding.
@@ -4507,7 +4555,7 @@ def _self_test_body() -> int:
             return state_shown("closed", "parked"), state_shown("open", "parked"), '"parked"' in js
         finally:
             _BS.CLOSED = saved
-    case("the state filter reads the closed set at call time", lambda: _case_5_2b() == (True, False, True))
+    real_case("the state filter reads the closed set at call time", lambda: _case_5_2b() == (True, False, True))
 
     def _counts5(page_) -> tuple:
         fn = dict(re.findall(r'data-v="(open|closed|all)" aria-pressed="[a-z]+">\w+ <span class="fn">(\d+)</span>', page_))
@@ -4526,15 +4574,15 @@ def _self_test_body() -> int:
         closed_list = [n for n, st in _card_states(p2) if state_shown("closed", st)]
         open_list = [n for n, st in _card_states(p2) if state_shown("open", st)]
         return _counts5(p1), _counts5(p2), closed_list, open_list
-    case("the counts on the page are counted from the status word",
-         lambda: _case_5_3() == (({"open": 4, "closed": 3, "all": 7}, "open 2, parked 1, needs-you 1, done 3; undecided 0"),
-                                 ({"open": 3, "closed": 2, "all": 5}, "open 1, parked 2, needs-you 0, done 1; undecided 1"),
-                                 [5, 9], [1, 3, 4]))
+    real_case("the counts on the page are counted from the status word",
+              lambda: _case_5_3() == (({"open": 4, "closed": 3, "all": 7}, "open 2, parked 1, needs-you 1, done 3; undecided 0"),
+                                      ({"open": 3, "closed": 2, "all": 5}, "open 1, parked 2, needs-you 0, done 1; undecided 1"),
+                                      [5, 9], [1, 3, 4]))
 
     def _case_5_4() -> tuple:
         r = _parse5([_r5(1, "🟡 **T**", "done — merged it")])[0]
         return r["closed"], r["sev"], re.search(r'data-state="([^"]*)"', card(r, _real)).group(1)
-    case("the item cell no longer carries a state", lambda: _case_5_4() == (True, "med", "done"))
+    real_case("the item cell no longer carries a state", lambda: _case_5_4() == (True, "med", "done"))
 
     def _case_5_14() -> tuple:
         pc, po = _r5(1, "🟡 **A**", "✅ merged PR #1"), _r5(2, "🟡 **B**", "OPEN — still")
@@ -4542,8 +4590,8 @@ def _self_test_body() -> int:
         cards = [card(r, _real) for r in rows5]
         return ([re.search(r'data-state="([^"]*)"', c).group(1) for c in cards],
                 ['class="undecided"' in c for c in cards])
-    case("a pending row's card shows today's reading and says it is undecided",
-         lambda: _case_5_14() == (["undecided-closed", "undecided-open", "open"], [True, True, False]))
+    real_case("a pending row's card shows today's reading and says it is undecided",
+              lambda: _case_5_14() == (["undecided-closed", "undecided-open", "open"], [True, True, False]))
 
     # ── backlog #471 Task 6: the parser reads one of four words and refuses anything else outside the pending set.
     # Each case binds its own pending set (`_parse5` binds none unless given pins); the four values below are an
@@ -4688,9 +4736,9 @@ def _self_test_body() -> int:
         _bf = page_markup.link_html(_built([]), page_markup.REPO)
         return (ask_answerer.regenerated_by(_bf), ask_answerer.composer_calls(_bf)[0],
                 ask_answerer.composer_calls(_bf.replace(ask_answerer.regenerated_mark("gen-backlog-page.py"), ""))[0])
-    case("⛔ backlog #886: an ask on the backlog-table page never reaches the composer — its fragment names "
-         "gen-backlog-page.py as its generator — while the same fragment without the mark is recomposed as before",
-         lambda: _ask_seen() == ("gen-backlog-page.py", 0, 1))
+    real_case("⛔ backlog #886: an ask on the backlog-table page never reaches the composer — its fragment names "
+              "gen-backlog-page.py as its generator — while the same fragment without the mark is recomposed as before",
+              lambda: _ask_seen() == ("gen-backlog-page.py", 0, 1))
 
     # Explain wave 2, Task 5b behaviour 8: this file ships, and the status vocabulary it reads is `backlog_vocab`.
     # The old module's name, ASSEMBLED here so this case does not hold it, is in no line of this file — the import,
@@ -4807,29 +4855,29 @@ def _self_test_body() -> int:
     def _reversed_copy() -> PageData:
         return load_page_data(_scratch_path(_permuted(json.loads(DATA.read_text(encoding="utf-8")))))
 
-    case("explain wave 2 Task 8 behaviour 1 (moved in plan Task 10, from the literals to the file): docs/backlog-page.json "
-         "loads field by field in the ORDER it is written — the real file equal to its own text on all five; a copy "
-         "with the summaries and depends keys, the groups list, each group's members and answers row 1's pairs "
-         "reversed is unequal on those four fields, and its members differ even with the groups list put back; "
-         "`roots` and the answers keys hold one entry and cannot move",
-         lambda: (_as_written(load_page_data(DATA), _doc_real), _as_written(_reversed_copy(), _doc_real),
-                  [g[3] for g in reversed(_reversed_copy().groups)] != [g["members"] for g in _doc_real["groups"]])
-         == ((True, True, True, True, True), (False, False, False, True, False), True))
+    real_case("explain wave 2 Task 8 behaviour 1 (moved in plan Task 10, from the literals to the file): docs/backlog-page.json "
+              "loads field by field in the ORDER it is written — the real file equal to its own text on all five; a copy "
+              "with the summaries and depends keys, the groups list, each group's members and answers row 1's pairs "
+              "reversed is unequal on those four fields, and its members differ even with the groups list put back; "
+              "`roots` and the answers keys hold one entry and cannot move",
+              lambda: (_as_written(load_page_data(DATA), _doc_real), _as_written(_reversed_copy(), _doc_real),
+                       [g[3] for g in reversed(_reversed_copy().groups)] != [g["members"] for g in _doc_real["groups"]])
+              == ((True, True, True, True, True), (False, False, False, True, False), True))
     case("explain wave 2 Task 8 behaviour 2: an absent file is an empty PageData, every field empty",
          lambda: (lambda d: (d == PageData(), d.summaries, d.groups, d.answers, d.roots, d.depends))(
              load_page_data(pathlib.Path(tempfile.gettempdir()) / "w2-t8-no-such-dir" / "backlog-page.json"))
          == (True, {}, [], {}, {}, {}))
-    case("explain wave 2 Task 8 behaviour 3: the real file loads to the declared types — int row keys, tuples, a "
-         "list of int members — and no field is empty",
-         lambda: (lambda d: all(getattr(d, f) for f in ("summaries", "groups", "answers", "roots", "depends"))
-                  and all(type(k) is int and type(v) is str for k, v in d.summaries.items())
-                  and all(type(g) is tuple and len(g) == 4 and all(type(s) is str for s in g[:3])
-                          and type(g[3]) is list and all(type(m) is int for m in g[3]) for g in d.groups)
-                  and all(type(k) is int and type(v) is list and all(type(p) is tuple and len(p) == 2 for p in v)
-                          for k, v in d.answers.items())
-                  and all(type(v) is dict and sorted(v) == ["detail", "label"] for v in d.roots.values())
-                  and all(type(k) is int and type(v) is tuple and len(v) == 3 for k, v in d.depends.items()))(
-             _from_real(lambda: load_page_data(DATA))))
+    real_case("explain wave 2 Task 8 behaviour 3: the real file loads to the declared types — int row keys, tuples, a "
+              "list of int members — and no field is empty",
+              lambda: (lambda d: all(getattr(d, f) for f in ("summaries", "groups", "answers", "roots", "depends"))
+                       and all(type(k) is int and type(v) is str for k, v in d.summaries.items())
+                       and all(type(g) is tuple and len(g) == 4 and all(type(s) is str for s in g[:3])
+                               and type(g[3]) is list and all(type(m) is int for m in g[3]) for g in d.groups)
+                       and all(type(k) is int and type(v) is list and all(type(p) is tuple and len(p) == 2 for p in v)
+                               for k, v in d.answers.items())
+                       and all(type(v) is dict and sorted(v) == ["detail", "label"] for v in d.roots.values())
+                       and all(type(k) is int and type(v) is tuple and len(v) == 3 for k, v in d.depends.items()))(
+                  _from_real(lambda: load_page_data(DATA))))
     case("explain wave 2 Task 8 behaviour 4: a file that is not JSON raises PageDataError naming the file",
          lambda: (lambda o: (o[0], o[2] in o[1]))(_loaded(lambda p: p.write_text("{")))
          == ("PageDataError", True))
@@ -4930,19 +4978,19 @@ def _self_test_body() -> int:
              _doc_text({"depends": {"3": [_long, "r", "n"]}}, ()),
              _doc_text({"summaries": {"1" * 5000: "x"}}, ()))]
          == [("PageDataError", True, True)] * 6)
-    case("explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member "
-         "are each refused naming the group and the member; 999999 loads, and the real file still loads as written",
-         lambda: ([(lambda o: (o[0], "group 0" in o[1], f"member {word}" in o[1]))(_loaded(
-                       lambda p, m=m: p.write_text(_doc_text(
-                           {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [m]}]}, ()))))
-                   for m, word in ((0, "0"), (-1, "-1"), (10**7, "10000000"), (True, "True"))]
-                  + [(lambda o: (o[0], "group 0" in o[1], "member 3" in o[1]))(_loaded(lambda p: p.write_text(
-                      _doc_text({"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [3, 3]}]},
-                                ()))))]
-                  + [_loaded(lambda p: p.write_text(_doc_text(
-                      {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [999999]}]}, ())))[0]],
-                  _as_written(load_page_data(DATA), _doc_real))
-         == ([("PageDataError", True, True)] * 5 + ["PageData"], (True, True, True, True, True)))
+    real_case("explain wave 2 Task 8 r3 R4: a group member obeys the row rule — 0, -1, 10**7, true and a repeated member "
+              "are each refused naming the group and the member; 999999 loads, and the real file still loads as written",
+              lambda: ([(lambda o: (o[0], "group 0" in o[1], f"member {word}" in o[1]))(_loaded(
+                            lambda p, m=m: p.write_text(_doc_text(
+                                {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [m]}]}, ()))))
+                        for m, word in ((0, "0"), (-1, "-1"), (10**7, "10000000"), (True, "True"))]
+                       + [(lambda o: (o[0], "group 0" in o[1], "member 3" in o[1]))(_loaded(lambda p: p.write_text(
+                           _doc_text({"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [3, 3]}]},
+                                     ()))))]
+                       + [_loaded(lambda p: p.write_text(_doc_text(
+                           {"groups": [{"title": "t", "framing": "f", "falsifier": "x", "members": [999999]}]}, ())))[0]],
+                       _as_written(load_page_data(DATA), _doc_real))
+              == ([("PageDataError", True, True)] * 5 + ["PageData"], (True, True, True, True, True)))
     case("explain wave 2 Task 8 r3 R5: a string that does not encode as UTF-8 (a lone surrogate) is refused naming "
          "the field — in a summary, in a `notes` line, and as a root's key; non-ASCII text and a surrogate PAIR load",
          lambda: [(lambda o: (o[0], word in o[1]))(_loaded(lambda p, t=text: p.write_text(t))) for text, word in (
@@ -5009,25 +5057,25 @@ def _self_test_body() -> int:
     def _grp_titles(page: str) -> list[str]:
         return re.findall(r'<section class="grp"><div class="grphead"><span class="gn">\d+</span><h3>(.*?)</h3>', page)
 
-    case("explain wave 2 Task 10 behaviour 3: no data file — main exits 0 and writes a page with the backlog's rows, "
-         "no group but the index of open rows, and no dependency section (no order heading, no map, no root note)",
-         lambda: (lambda o: (o[0], o[3] is not None and f'id="i{_open_num()}"' in o[3],
-                             o[3] is not None and _grp_titles(o[3]) == [INDEX_TITLE],
-                             o[3] is not None and 'id="order"' not in o[3] and 'class="depmap"' not in o[3]
-                             and 'class="rootref"' not in o[3] and 'class="dep d-' not in o[3]))(
-             _main_with_data("absent", None))
-         == (0, True, True, True))
-    case("explain wave 2 Task 10 behaviour 3, the control: this repository's data file through the same run — its "
-         "groups and its order section are on the page, so behaviour 3's absences are the file's, not the harness's",
-         lambda: (lambda o: (o[0], len(_grp_titles(o[3] or "")), 'id="order"' in (o[3] or "")))(
-             _main_with_data("real", lambda p: p.write_text(_real_text(), encoding="utf-8")))
-         == (0, len(load_page_data(DATA).groups) + 1, True))
-    case("explain wave 2 Task 10 behaviour 4: a bad data file (a key repeated) through main is ONE refusal line naming "
-         "the file, rc 2, and no page written",
-         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3]))(
-             _main_with_data("bad", lambda p: p.write_text(_real_text().replace(
-                 '"version": 1', '"version": 1, "version": 1', 1))))
-         == (2, 1, True, None))
+    real_case("explain wave 2 Task 10 behaviour 3: no data file — main exits 0 and writes a page with the backlog's rows, "
+              "no group but the index of open rows, and no dependency section (no order heading, no map, no root note)",
+              lambda: (lambda o: (o[0], o[3] is not None and f'id="i{_open_num()}"' in o[3],
+                                  o[3] is not None and _grp_titles(o[3]) == [INDEX_TITLE],
+                                  o[3] is not None and 'id="order"' not in o[3] and 'class="depmap"' not in o[3]
+                                  and 'class="rootref"' not in o[3] and 'class="dep d-' not in o[3]))(
+                  _main_with_data("absent", None))
+              == (0, True, True, True))
+    real_case("explain wave 2 Task 10 behaviour 3, the control: this repository's data file through the same run — its "
+              "groups and its order section are on the page, so behaviour 3's absences are the file's, not the harness's",
+              lambda: (lambda o: (o[0], len(_grp_titles(o[3] or "")), 'id="order"' in (o[3] or "")))(
+                  _main_with_data("real", lambda p: p.write_text(_real_text(), encoding="utf-8")))
+              == (0, len(load_page_data(DATA).groups) + 1, True))
+    real_case("explain wave 2 Task 10 behaviour 4: a bad data file (a key repeated) through main is ONE refusal line naming "
+              "the file, rc 2, and no page written",
+              lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3]))(
+                  _main_with_data("bad", lambda p: p.write_text(_real_text().replace(
+                      '"version": 1', '"version": 1, "version": 1', 1))))
+              == (2, 1, True, None))
     case("explain wave 2 Task 10 behaviour 4, a second defect: a file that is not JSON is the same one line and rc 2",
          lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), o[3]))(
              _main_with_data("notjson", lambda p: p.write_text("{")))
@@ -5036,20 +5084,20 @@ def _self_test_body() -> int:
     def _absent_notes(o: tuple[int, str, str, str | None]) -> list[str]:
         return [ln for ln in o[1].splitlines() if "backlog-page.json" in ln]
 
-    case("explain wave 2 Task 10 r1 CL-M2: with no data file main still exits 0 and says so in ONE stdout line naming "
-         "the file and that the page was built without its groups and dependencies; with this repository's file, no "
-         "such line",
-         lambda: ((lambda o: (o[0], len(_absent_notes(o)),
-                              all("built without its groups and dependencies" in ln for ln in _absent_notes(o))))(
-             _main_with_data("absent", None)), _absent_notes(_main_with_data("real", lambda p: p.write_text(
-                 _real_text(), encoding="utf-8"))))
-         == ((0, 1, True), []))
-    case("explain wave 2 Task 10 r1 CL-M2: a dangling symlink at the data file's path is refused as a directory is — "
-         "ONE refusal line naming the file, rc 2, and no page written; it is not an absent file",
-         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3],
-                             _absent_notes(o)))(
-             _main_with_data("dangling", lambda p: p.symlink_to(p.parent / "w2-t10-nowhere.json")))
-         == (2, 1, True, None, []))
+    real_case("explain wave 2 Task 10 r1 CL-M2: with no data file main still exits 0 and says so in ONE stdout line naming "
+              "the file and that the page was built without its groups and dependencies; with this repository's file, no "
+              "such line",
+              lambda: ((lambda o: (o[0], len(_absent_notes(o)),
+                                   all("built without its groups and dependencies" in ln for ln in _absent_notes(o))))(
+                  _main_with_data("absent", None)), _absent_notes(_main_with_data("real", lambda p: p.write_text(
+                      _real_text(), encoding="utf-8"))))
+              == ((0, 1, True), []))
+    real_case("explain wave 2 Task 10 r1 CL-M2: a dangling symlink at the data file's path is refused as a directory is — "
+              "ONE refusal line naming the file, rc 2, and no page written; it is not an absent file",
+              lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3],
+                                  _absent_notes(o)))(
+                  _main_with_data("dangling", lambda p: p.symlink_to(p.parent / "w2-t10-nowhere.json")))
+              == (2, 1, True, None, []))
 
     def _import_alone() -> tuple[int, str]:
         # A tree holding ONLY this script and the modules it imports — no docs/, so no data file and no backlog.
@@ -5092,10 +5140,10 @@ def _self_test_body() -> int:
                 'class="depbox' in card(by_[_dep], d), bool(drift_notes_for(rows_, [], data=d)),
                 "⚠" in buf_.getvalue())
 
-    case("explain wave 2 Task 10: every helper reads the content it is HANDED — with an empty PageData the "
-         "dependency rank is 0, the map and its mermaid hold no edge, a card has no dependency box, and no drift note "
-         "is made or printed; with this repository's data each is there",
-         lambda: (_handed(_real), _handed(PageData())) == ((True,) * 6, (False,) * 6))
+    real_case("explain wave 2 Task 10: every helper reads the content it is HANDED — with an empty PageData the "
+              "dependency rank is 0, the map and its mermaid hold no edge, a card has no dependency box, and no drift note "
+              "is made or printed; with this repository's data each is there",
+              lambda: (_handed(_real), _handed(PageData())) == ((True,) * 6, (False,) * 6))
 
     # ─── explain wave 2 Task 11 (cut G): the page goes under the ONE page root, `brief-compose.py` → `served_root` ────
     # Each run is the generator as a CHILD in a fresh world (Task 7's files plus `brief-compose.py`, whose `served_root`
@@ -5287,9 +5335,9 @@ def _self_test_body() -> int:
         ours = BACKLOG.read_text(encoding="utf-8")
         return len(rows_), [r["title"] for r in rows_ if r["title"] in ours]
 
-    case("explain wave 2 Task 12 behaviour 7: the template is new text, not this repository's — it has rows, and no "
-         "row title of it appears in this repository's docs/backlog.md",
-         lambda: (lambda n, hits: (n > 0, hits))(*_template_titles()) == (True, []))
+    real_case("explain wave 2 Task 12 behaviour 7: the template is new text, not this repository's — it has rows, and no "
+              "row title of it appears in this repository's docs/backlog.md",
+              lambda: (lambda n, hits: (n > 0, hits))(*_template_titles()) == (True, []))
     case("explain wave 2 Task 12 behaviour 8: a first page in a fresh world, no explainer directory — the generator "
          "re-runs the composer once with the seed page, and the page holds the tray (#qbox, #sendbtn, #sentnote)",
          lambda: (lambda w: (w["rc"], "Ask tray lifted" in w["out"], _tray(w)))(
@@ -5385,7 +5433,33 @@ def _self_test_body() -> int:
          lambda: (TEMPLATE == pathlib.Path(__file__).with_name("backlog-template.md"), REFUSED_NO_BACKLOG)
          == (True, 2))
 
-    for name, fn in cases:
+    # explain wave 2 Task 13 behaviour 8: the rc is computed from a COUNT. `_tally` is the one place the summary line
+    # and the rc are made; this case drives it here, where nothing is NOT RUN (r1 of the plan: a tuple of names
+    # reaching `suite_rc` raised `TypeError` on `() > 0`).
+    def _tally_of(passed: int, ran: int) -> tuple[int, str]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = _tally(passed, ran)
+        return rc, buf.getvalue()
+
+    case("explain wave 2 Task 13 behaviour 8: the suite's rc is computed from the NOT RUN count — 2 of 2 passed is 0 "
+         "here (4 where cases were NOT RUN), 1 of 2 is 1, and the summary line keeps its `N/M passed` form",
+         lambda: (_tally_of(2, 2)[0], _tally_of(1, 2)[0], _tally_of(2, 2)[1].rstrip().endswith("\n2/2 passed"))
+         == ((4 if fixture_git.not_run_names() else 0), 1, True))
+
+    # behaviour 1: in this repository every case RUNS — a real-content case NOT RUN here would hide its failure.
+    case("explain wave 2 Task 13 behaviour 1: in this repository no case is NOT RUN (it holds "
+         f"{fixture_git.SOURCE_MARKER}); elsewhere only the real-content cases are",
+         lambda: fixture_git.not_run_names() == () if _here
+         else set(fixture_git.not_run_names()) == {n for n, _, ours in cases if ours})
+
+    ran = 0
+    for name, fn, reads_ours in cases:      # not `real`: a case closes over the body's `real` (the parsed backlog)
+        if reads_ours and not _here:
+            fixture_git.not_run(name, f"it reads this repository's own content, and this is not this repository "
+                                      f"(it holds no {fixture_git.SOURCE_MARKER})")
+            continue
+        ran += 1
         why = ""
         try:
             ok = bool(fn())
@@ -5398,8 +5472,16 @@ def _self_test_body() -> int:
             if why:
                 print(f"    raised: {why}")
         failed += not ok
-    print(f"\n{len(cases) - failed}/{len(cases)} passed")
-    return 1 if failed else 0
+    return _tally(ran - failed, ran)
+
+
+def _tally(passed: int, ran: int) -> int:
+    """The suite's last lines and its rc (explain wave 2 Task 13): `<k> cases NOT RUN` when any were, then `N/M passed`
+    over the cases that RAN; the rc is `fixture_git.suite_rc` over the COUNT `report_not_run` returns, never the names."""
+    import fixture_git
+    k = fixture_git.report_not_run()
+    print(f"\n{passed}/{ran} passed")
+    return fixture_git.suite_rc(passed, ran, k)
 
 
 def _with_legend(fn):
