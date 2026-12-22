@@ -1792,5 +1792,31 @@
     "expect": [
       "explain wave 2 Task 13 behaviour 1: in this repository no case is NOT RUN (it holds docs/marketplace/components.json); elsewhere only the real-content cases are"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 13 r1 CL-M1: `_main_with_data` no longer plants SAMPLE as BACKLOG, so its own_backlog runs read this repository's backlog (and, elsewhere, refuse on its absence before the data file)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "                    globals()[\"BACKLOG\"] = pathlib.Path(tmp) / \"backlog.md\"\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 13 r1 CL-M1: `_main_with_data(own_backlog=True)` builds from SAMPLE, not this repository's backlog — with no data file its page's cards are exactly SAMPLE's rows"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 13 r1 (Codex M, Claude L-1): the trayless page is cut short after its cards (33,000 characters of ~43,000)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        out.write_text(fragment)\n",
+        "        out.write_text(fragment[:33_000])\n"
+      ]
+    ],
+    "expect": [
+      "…and the page was written at all — an unread row does not stop the build"
+    ]
   }
 ]

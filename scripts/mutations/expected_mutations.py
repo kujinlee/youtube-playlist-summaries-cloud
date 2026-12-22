@@ -688,7 +688,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-22, explain-w2-t13 (plan Task 13, cut I): 143 -> 146. The spec's mutation — the main RUN harness
     # reads this repository's backlog again instead of SAMPLE — killed by the own-backlog case; the NOT RUN names
     # (a tuple) reaching suite_rc, killed by behaviour 8; the NOT RUN guard inverted, killed by behaviour 1.
-    "scripts/gen-backlog-page.py": 146,
+    # ⟳ 2026-12-22, its r1 fold: 146 -> 148. `_main_with_data` not planting SAMPLE as BACKLOG, killed by the r1 CL-M1
+    # own-backlog case; the trayless page cut short after its cards, killed by the restored size floor.
+    "scripts/gen-backlog-page.py": 148,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and

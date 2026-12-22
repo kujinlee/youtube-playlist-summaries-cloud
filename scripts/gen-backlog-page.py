@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 346 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 347 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -3461,8 +3461,12 @@ def _self_test_body() -> int:
     case("…and the page it wrote carries the INCOMPLETE box naming that row",
          lambda: "&#9888; this view is INCOMPLETE" in _main_end_to_end()[1]
          and f"⭐{_E2E_ROW}" in _main_end_to_end()[1])
+    # explain wave 2 Task 13 r1 (Codex M = Claude L-1): the size floor comes back, sized to THIS world. The page SAMPLE
+    # builds measured 43,245 characters in the wave-2 world and 42,942 in a copy of this repository, and its last card
+    # opens at about 31,200. 36,000 is far below the whole page and above every card, so a page cut short after its
+    # cards (which the card list alone passes) goes red. Bound: a cut that keeps more than 36,000 characters passes.
     case("…and the page was written at all — an unread row does not stop the build",
-         lambda: _e2e_cards() == [1, 2, 9])
+         lambda: _e2e_cards() == [1, 2, 9] and len(_main_end_to_end()[1]) > 36_000)
     # explain wave 2 Task 13 (the spec's mutation): the card set IS SAMPLE's, read rows only — so a harness that reads
     # this repository's backlog again (where these cases would also pass, on its rows) goes red HERE, not only in a fresh
     # repository, where that read raises.
@@ -5006,20 +5010,26 @@ def _self_test_body() -> int:
     # subject). `write` makes the data file, or leaves the path absent when it is None.
     _t10_cache: dict[str, tuple[int, str, str, str | None]] = {}
 
-    def _main_with_data(key: str, write) -> tuple[int, str, str, str | None]:
+    def _main_with_data(key: str, write, own_backlog: bool = False) -> tuple[int, str, str, str | None]:
+        """`own_backlog`: `BACKLOG` is `SAMPLE`, written here, so the run reaches the data file in a repository with no
+        backlog of its own (explain wave 2 Task 13 r1 CL M-1: without it `main` refused on the missing backlog first,
+        and a case asserting rc 2 and one line passed on THAT refusal). The real-content cases leave it False."""
         if key in _t10_cache:
             return _t10_cache[key]
         with tempfile.TemporaryDirectory() as tmp:
             data, out = pathlib.Path(tmp) / "backlog-page.json", pathlib.Path(tmp) / "page.html"
             if write is not None:
                 write(data)
-            saved = {k: globals()[k] for k in ("DATA", "attach_history", "_seed_names")}
+            saved = {k: globals()[k] for k in ("DATA", "BACKLOG", "attach_history", "_seed_names")}
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
             saved_serve = os.environ.get("EXPLAINER_SERVE_ROOT")
             saved_repo, saved_rows = page_markup.REPO, page_markup.ROWS
             buf, err = io.StringIO(), io.StringIO()
             try:
                 globals()["DATA"] = data
+                if own_backlog:
+                    (pathlib.Path(tmp) / "backlog.md").write_text(SAMPLE, encoding="utf-8")
+                    globals()["BACKLOG"] = pathlib.Path(tmp) / "backlog.md"
                 globals()["attach_history"] = lambda rows, text: None
                 globals()["_seed_names"] = lambda: None   # the no-tray arm, one compose: see `_main_end_to_end`
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
@@ -5076,10 +5086,19 @@ def _self_test_body() -> int:
                   _main_with_data("bad", lambda p: p.write_text(_real_text().replace(
                       '"version": 1', '"version": 1, "version": 1', 1))))
               == (2, 1, True, None))
-    case("explain wave 2 Task 10 behaviour 4, a second defect: a file that is not JSON is the same one line and rc 2",
-         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), o[3]))(
-             _main_with_data("notjson", lambda p: p.write_text("{")))
-         == (2, 1, None))
+    case("explain wave 2 Task 10 behaviour 4, a second defect: a file that is not JSON is the same one line naming the "
+         "file and rc 2",
+         lambda: (lambda o: (o[0], len(o[2].strip().splitlines()), "backlog-page.json" in o[2], o[3]))(
+             _main_with_data("notjson", lambda p: p.write_text("{"), own_backlog=True))
+         == (2, 1, True, None))
+    # ...and the backlog the case above runs on is OBSERVED to be its own: in this repository the real backlog would
+    # reach the same refusal, so without this the harness could read it again and nothing here would go red.
+    case("explain wave 2 Task 13 r1 CL-M1: `_main_with_data(own_backlog=True)` builds from SAMPLE, not this "
+         "repository's backlog — with no data file its page's cards are exactly SAMPLE's rows",
+         lambda: (lambda o: (o[0], sorted(int(n) for n in re.findall(r'<article class="item"[^>]* id="i(\d+)">',
+                                                                    o[3] or ""))))(
+             _main_with_data("own-absent", None, own_backlog=True))
+         == (0, sorted(r["num"] for r in parse(SAMPLE.splitlines()))))
 
     def _absent_notes(o: tuple[int, str, str, str | None]) -> list[str]:
         return [ln for ln in o[1].splitlines() if "backlog-page.json" in ln]
