@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 873 cases
+    python3 scripts/goal-tree.py --self-test                 # 888 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -799,13 +799,108 @@ def eval_done_when(entry, src):
     return DW_MET, "; ".join(by[DW_MET])
 
 
+def _entry_ref(entry: dict) -> str:
+    """The id as every snapshot item carries it — the ONE expression `needs_from_ledger`, the thread `entries` builder
+    and `mark_needs` match by, so the id a reader matches is the id that was written (plan r3 L1)."""
+    return _SS.clean(entry.get("id", ""), 60)
+
+
+def _ledger_since(entry: dict) -> dict:
+    """`{"since": <its at>}` when the entry records one, else `{}` — the rule `_ledger_owed` applied inline, MOVED here so
+    the ledger items that do not go through `_ledger_owed` (`parked_loose`, NEEDS YOU) read the same copy."""
+    at = entry.get("at")
+    return {"since": _SS.clean(at, 20)} if isinstance(at, str) and at.strip() else {}
+
+
+def _ledger_dw(entry: dict, src: dict) -> dict:
+    """backlog #996 Task 3: `{"dw": [verdict, evidence]}`, or `{}` when nothing is declared. CALLS `eval_done_when` each
+    time — no verdict is cached in `src`. An ANNOTATION: no reader decides where an entry goes by it."""
+    verdict, evidence = eval_done_when(entry, src)
+    return {} if verdict == DW_NONE else {"dw": [verdict, evidence]}
+
+
+def mark_needs(needs: list, entries: list, src: dict) -> list:
+    """PURE. A copy of `needs` in which every ledger-sourced item, and every such item inside an `also` list, gains
+    `since` and `dw` from the entry whose `_entry_ref` equals its `ref`. Entries colliding on one ref give a key only
+    when they agree on it (a disagreement reads NOT VERIFIED, which under-claims). No text is touched, so `identity`
+    and the answered-wait mark read what they read today."""
+    by: dict = {}
+    for e in entries:
+        by.setdefault(_entry_ref(e), []).append(e)
+
+    def mark(item: dict) -> dict:
+        es = by.get(item.get("ref")) if item.get("source") == "ledger" else None
+        if not es:
+            return item
+        out = dict(item)
+        for part in (_ledger_since, lambda e: _ledger_dw(e, src)):
+            got = [part(e) for e in es]
+            if all(g == got[0] for g in got):
+                out |= got[0]
+        return out
+    out = []
+    for n in needs:
+        m = mark(n)
+        if m.get("also"):
+            m = dict(m, also=[mark(a) for a in m["also"]])
+        out.append(m)
+    return out
+
+
+NOT_VERIFIED = "NOT VERIFIED"
+
+
+def age_text(since, now) -> str:
+    """PURE. How long ago a ledger entry was recorded, at RENDER time (the snapshot never stores it): `under a day`,
+    `N days`, or `age NOT READ` when `idle_days` cannot read it — never `0`."""
+    days = idle_days(since, now)
+    if days is None:
+        return "age NOT READ"
+    return "under a day" if days == 0 else f"{days} day{'' if days == 1 else 's'}"
+
+
+def not_verified(age: str) -> str:
+    """The sentence for a ledger item that declares no done-when: nothing checks its in-flight claim."""
+    if age == "age NOT READ":
+        return f"{NOT_VERIFIED} — hand-written, age NOT READ, nothing checks it"
+    return f"{NOT_VERIFIED} — hand-written {age} ago, nothing checks it"
+
+
+def done_note(item: dict, now: str) -> str:
+    """PURE. The ONE sentence every renderer prints for a ledger item, from its `dw` (absent → NOT VERIFIED), its `id`
+    and `item.get("since")`."""
+    dw, id_ = item.get("dw"), item.get("id", item.get("ref", ""))
+    age = age_text(item.get("since"), now)
+    verdict, evidence = (dw[0], dw[1]) if isinstance(dw, list) and len(dw) == 2 else (None, "")
+    if verdict == DW_MET:
+        recorded = f"recorded {age} ago" if age != "age NOT READ" else "recorded: age NOT READ"
+        return f"⏳ in flight · DONE? ({evidence}) · {recorded} · close: session-state.py --done {id_}"
+    if verdict == DW_OPEN:
+        return f"⏳ in flight · checked: {evidence}"
+    if verdict == DW_UNREAD:
+        return f"⏳ in flight · done-when NOT READ ({evidence})"
+    if verdict == DW_DEAD:
+        return f"⚠ done-when blocked: {evidence} (as of this build) · re-declare: session-state.py --set-done-when {id_} …"
+    return not_verified(age)
+
+
+def _dw_problems(entries: list, src: dict) -> list:
+    """backlog #996 Task 3 row 5: one `ledger_problems` line per entry whose done-when is blocked as of this build."""
+    out = []
+    for e in entries:
+        verdict, evidence = eval_done_when(e, src)
+        if verdict == DW_DEAD:
+            id_ = _entry_ref(e)
+            out.append(f"entry {id_}: done-when blocked: {evidence} (as of this build) — re-declare: "
+                       f"session-state.py --set-done-when {id_} …")
+    return out
+
+
 def _ledger_owed(entry: dict, src: "dict | None" = None) -> dict:
     """backlog #650: what an in-flight entry adds so the page can say why it is OWED — `since` (its `at`, when it was
     recorded) and, given the sources, the `blockers` it DECLARES (`after`, read by `declared_prerequisites` — never its
     prose). Each key is set only when there is something to say, so a tree with none fingerprints as before."""
-    out: dict = {}
-    if isinstance(entry.get("at"), str) and entry["at"].strip():
-        out["since"] = _SS.clean(entry["at"], 20)
+    out: dict = _ledger_since(entry)
     if "until" in entry:   # backlog #652: a DATED wait, declared (a full `YYYY-MM-DD`, its year settled at WRITE time —
         # r1 F1), with the entry's own recorded wait, which the date bounds: a passed date retires THAT entry's wait,
         # never a text another source still records (r1 F4, `owed_reason`)
@@ -1417,15 +1512,18 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
     # backlog #514 r2 (Codex MAJOR + MINOR 1/2): the entries naming this thread BY ID, with their parked bit and the wait
     # each declares — the timeline matches a handoff by id (never by `what` inside the detail text), and the agenda
     # reads the waits. Set only when an entry names the thread, so a tree with none fingerprints as before.
-    entries = [{"id": _SS.clean(e.get("id", ""), 60), "parked": is_parked(e)} | _ledger_waits(e) | _ledger_owed(e)
+    entries = [{"id": _entry_ref(e), "parked": is_parked(e)} | _ledger_waits(e) | _ledger_owed(e)
                | _ledger_worktree(e, src)   # backlog #672
+               | _ledger_dw(e, src)         # backlog #996 Task 3: the done-when verdict, an annotation
                for e in sorted(naming, key=lambda e: str(e.get("id", "")))]
     # backlog #650 (Phase 6): the prerequisites the entries naming this thread DECLARE (`after`), read live. The
     # thread line's own words contribute nothing: prose is never read for refs. A self-reference is refused at write.
     blockers = _declared_blockers(sorted(naming, key=lambda e: str(e.get("id", ""))), src)
     # backlog #497: a PARKED entry is not work in flight — it is shown as parked, and never turns ⬜ into ⏳.
     parked = [_SS.clean(e.get("what", ""), 160) for e in naming if is_parked(e)]
-    flying = [_SS.clean(e.get("what", ""), 160) for e in naming if not is_parked(e)]
+    # backlog #996 Task 3: a met entry's `what` carries the word ` (DONE?)` — the word only, no time-relative text
+    flying = [_SS.clean(e.get("what", ""), 160) + (" (DONE?)" if eval_done_when(e, src)[0] == DW_MET else "")
+              for e in naming if not is_parked(e)]
     if flying and state in ("next", "notfound", "superseded", "withdrawn"):
         state = "inflight"
     if flying:
@@ -1560,34 +1658,38 @@ def derive(goals: list[dict], src: dict, now: str) -> dict:
     placed: dict = {}
     for e in unnamed:
         if isinstance(e.get("goal"), str) and e["goal"] in slugs:
-            placed.setdefault(e["goal"], []).append({"id": _SS.clean(e.get("id", ""), 60),
+            placed.setdefault(e["goal"], []).append({"id": _entry_ref(e),
                                                      "what": _SS.clean(e.get("what", ""), 160),
                                                      "parked": is_parked(e)} | _ledger_waits(e)
-                                                    | _ledger_owed(e, src) | _ledger_worktree(e, src))
+                                                    | _ledger_owed(e, src) | _ledger_worktree(e, src)
+                                                    | _ledger_dw(e, src))
     out_goals = [dict(g, placed=placed[g["slug"]]) if g["slug"] in placed else g for g in out_goals]
     unnamed = [e for e in unnamed if not (isinstance(e.get("goal"), str) and e["goal"] in slugs)]
     # r1 Claude F6: the undeclared goal is kept RAW (cut, never cleaned): `clean` trims, so `' g'` read as the declared
     # `g`. It is shown only through repr, which escapes what `clean` would have removed.
-    loose = [{"id": _SS.clean(e.get("id", ""), 60), "what": _SS.clean(e.get("what", ""), 160)}
+    loose = [{"id": _entry_ref(e), "what": _SS.clean(e.get("what", ""), 160)}
              | ({"goal_undeclared": str(e["goal"])[:60]} if e.get("goal") else {}) | _ledger_waits(e)
-             | _ledger_owed(e, src) | _ledger_worktree(e, src)
+             | _ledger_owed(e, src) | _ledger_worktree(e, src) | _ledger_dw(e, src)
              for e in unnamed if not is_parked(e)]
     # backlog #497: a parked entry naming no thread of any goal is its own group — shown, never dropped. So is one
     # whose every named thread has LANDED: its leaves are folded as older, and work that landed is not what is
     # parked (backlog #489). Matching is by (kind, number) since PR #558 r1 E, so `PR #376` no longer reaches a
     # `backlog #376` thread; a landed thread the entry really names still routes it here.
-    parked_loose = [{"id": _SS.clean(e.get("id", ""), 60), "what": _SS.clean(e.get("what", ""), 160)}
+    parked_loose = [{"id": _entry_ref(e), "what": _SS.clean(e.get("what", ""), 160)}
                     | ({"goal_undeclared": str(e["goal"])[:60]} if e.get("goal") else {})
+                    | _ledger_since(e) | _ledger_dw(e, src)
                     for e in unnamed if is_parked(e)]
     for e in src["ledger"]:
         hits = [t for g in out_goals for t in g["threads"] if _ledger_refs(e) & _thread_refs(t)]
         if hits and is_parked(e) and all(t["state"] in LANDED for t in hits):
-            parked_loose.append({"id": _SS.clean(e.get("id", ""), 60), "what": _SS.clean(e.get("what", ""), 160),
-                                 "landed": [t["key"] for t in hits]})
+            parked_loose.append({"id": _entry_ref(e), "what": _SS.clean(e.get("what", ""), 160),
+                                 "landed": [t["key"] for t in hits]} | _ledger_since(e) | _ledger_dw(e, src))
     return {"at": now, "head": src.get("head"), "repo": src.get("repo"), "goals": out_goals,
-            "undeclared": undeclared, **_checkout_facts(src, now), **_open_ci(src), "inflight_loose": loose, "parked_loose": parked_loose, "needs": list(src.get("needs") or []),
+            "undeclared": undeclared, **_checkout_facts(src, now), **_open_ci(src), "inflight_loose": loose, "parked_loose": parked_loose,
+            "needs": mark_needs(list(src.get("needs") or []), src["ledger"], src),
             "needs_not_read": [f"{k}: {src['errors'][k]}" for k in NEEDS_SOURCES if src["errors"].get(k)],
-            "ledger_problems": list(src.get("ledger_problems") or []) + thread_problems + ref_problems,
+            "ledger_problems": list(src.get("ledger_problems") or []) + thread_problems + ref_problems
+            + _dw_problems(src["ledger"], src),
             "plans": list(src.get("plans") or []), "plan_notes": list(src.get("plan_notes") or []),
             "cannot": [f"{k}: {v}" for k, v in sorted(src["errors"].items()) if v]} | _priority_fact(src) \
         | _done_open_fact(out_goals, src.get("nodes")) | _mark_fact(src)
@@ -2307,7 +2409,7 @@ def needs_from_ledger(entries: list[dict]) -> list[dict]:
         ident = identity(rest)
         kind = "action" if rest.startswith(LEDGER_ACTION) else "decision"
         rest = rest[len(LEDGER_ACTION):].strip() if kind == "action" else rest
-        out.append(_item(kind, "ledger", _SS.clean(e.get("id", ""), 60), None,
+        out.append(_item(kind, "ledger", _entry_ref(e), None,
                          _SS.clean(rest, 200), ident, e["what"]))
     return out
 
@@ -6538,6 +6640,304 @@ def _cases_996_t2(case) -> None:
          "undeclared; the absent key and `[]` are DW_NONE",
          ([dw(v)[0] for v in (None, False, 0, "", {})], eval_done_when({"id": "e"}, s())[0], dw([])[0]),
          ([DW_UNREAD] * 5, DW_NONE, DW_NONE))
+
+
+def _cases_996_t3(case) -> None:
+    """backlog #996 Task 3 (goal-tree true status): the done-when verdict on every ledger item, IN PLACE — an
+    annotation, never a placement (the Phase 6 retreat, fired at round 4) — and `done_note`, the one sentence. Its own
+    small world: two goals, `g` with one open row (backlog #12, no PR) and `h` with one merged PR (#442)."""
+    import hashlib
+    NOW, AT = "2026-11-02 10:00", "10-30 08:00"
+    W = _SS.KIND_WAIT
+    G = ('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #12 · split it\n'
+         '## GOAL h\n> 2026-01-01 00:00 "q2"\n- side · PR #442 · old work\n')
+    goals = parse_threads(G)
+
+    def s(**kw):
+        base = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (#442)")],
+                "merged_at": {"cccc333": "2026-10-30 09:00"}, "open": {},
+                "all": {442: "MERGED", 451: "OPEN", 460: "CLOSED"}, "all_merge_sha": {}, "all_merged_at": {},
+                "all_closed_at": {460: "2026-11-02 08:00"}, "ledger": [], "ledger_problems": [],
+                "head": "cccc333", "repo": "o/r", "errors": {}, "fates_error": None,
+                "fates": {n: None for n in range(1, 100)}, "closed_rows": set(), "branch_rows": {}}
+        base.update(kw)
+        return base
+
+    def row12():
+        return dict(_item("decision", "backlog", "backlog #12", None, "pick A or B", (12, "decision")), row=12)
+
+    def world(ledger, rows=(), **kw):
+        """A src as `collect` hands it: NEEDS YOU built from the same ledger, consolidated."""
+        return s(ledger=ledger, needs=consolidate(list(rows) + needs_from_ledger(ledger)), **kw)
+
+    def snap(ledger, rows=(), at=NOW, **kw):
+        return derive(goals, world(ledger, rows, **kw), at)
+
+    def thread(sn, slug="g"):
+        return next(g for g in sn["goals"] if g["slug"] == slug)["threads"][0]
+
+    def placed(sn, slug="h"):
+        return next(g for g in sn["goals"] if g["slug"] == slug).get("placed") or []
+
+    def verdicts(items):
+        return [(u.get("id", u.get("ref")), (u.get("dw") or [None])[0]) for u in items]
+
+    def need(sn, ref):
+        return next((n for n in sn["needs"] if n.get("ref") == ref), {"missing": ref})
+
+    MET, OPEN, DEAD = ["PR #442"], ["backlog #12"], ["PR #460"]   # merged; an open row; closed unmerged
+
+    # rows 1 + 2: ONE case — the same entry, its done-when PR merged, then still open
+    a = {"id": "a-1", "what": "build backlog #12 split", "at": AT}
+    t_met, t_open = thread(snap([dict(a, done_when=MET)])), thread(snap([dict(a, done_when=OPEN)]))
+    case("⭐ backlog #996 T3 rows 1+2: a met entry on a thread is annotated IN PLACE — still in `entries`, the thread still "
+         "`inflight`, its in-flight clause `<what> (DONE?)`, `done_note` the DONE? sentence; its open twin has `open` "
+         "and no (DONE?)",
+         (verdicts(t_met.get("entries") or []), t_met["state"], "in flight: build backlog #12 split (DONE?)" in t_met["detail"],
+          done_note((t_met.get("entries") or [{}])[0], NOW),
+          verdicts(t_open.get("entries") or []), t_open["state"], "(DONE?)" in t_open["detail"],
+          "in flight: build backlog #12 split" in t_open["detail"]),
+         ([("a-1", DW_MET)], "inflight", True,
+          "⏳ in flight · DONE? (PR #442 done 10-30 09:00) · recorded 3 days ago · close: session-state.py --done a-1",
+          [("a-1", DW_OPEN)], "inflight", False, True))
+
+    # row 3: a met unnamed entry stays where it is today
+    m = {"id": "m-3", "what": "tidy the notes", "goal": "h", "at": AT}
+    lo = {"id": "l-3", "what": "loose job", "at": AT}
+    s3, s3t = snap([dict(m, done_when=MET), dict(lo, done_when=MET)]), snap([dict(m, done_when=OPEN), dict(lo, done_when=OPEN)])
+    case("⭐ backlog #996 T3 row 3: a met entry under a declared goal stays in `placed`, one under no goal in "
+         "`inflight_loose` — each annotated `met`; the open twin's lists hold the same ids",
+         (verdicts(placed(s3)), verdicts(s3["inflight_loose"]), verdicts(placed(s3t)), verdicts(s3t["inflight_loose"])),
+         ([("m-3", DW_MET)], [("l-3", DW_MET)], [("m-3", DW_OPEN)], [("l-3", DW_OPEN)]))
+
+    # row 4: a NEEDS YOU entry stays, and reads byte-identical to its undeclared twin
+    w = {"id": "w-4", "what": "WAITS-ON-OWNER: pick a name", "at": AT}
+    n4, n4u = need(snap([dict(w, done_when=MET)]), "w-4"), need(snap([w]), "w-4")
+    case("⭐ backlog #996 T3 row 4: a met WAITS-ON-OWNER entry is still in NEEDS YOU, with `dw`; its text and identity "
+         "equal its undeclared twin's (P7)",
+         ((n4.get("dw") or [None])[0], n4.get("text"), n4.get("identity"), "dw" in n4u),
+         (DW_MET, n4u.get("text"), n4u.get("identity"), False))
+
+    # row 4b: …also when `consolidate` merged it into a backlog row's item
+    w4b = {"id": "w-4b", "what": "WAITS-ON-OWNER: decision: backlog #12 — pick A or B", "at": AT, "done_when": MET}
+    r4b = need(snap([w4b], rows=[row12()]), "backlog #12")
+    case("⭐ backlog #996 T3 row 4b: a met entry consolidated into a backlog row's item — its `also` sub-item carries `dw`",
+         [(x.get("ref"), (x.get("dw") or [None])[0]) for x in r4b.get("also") or []], [("w-4b", DW_MET)])
+
+    # row 4c: the id is matched as it was WRITTEN, through `_entry_ref`; a collision carries no verdict
+    long_id = "w-" + "x" * 68
+    s4c = snap([dict(w, id="w  4c", done_when=MET), dict(w, id=long_id, done_when=MET)])
+    s4k = snap([dict(w, id="w 4k", done_when=MET), dict(w, id="w  4k", done_when=OPEN)])
+    case("⭐ backlog #996 T3 row 4c: an id `clean` changes (a doubled space; 70 characters) still gets its `dw`; two "
+         "entries whose ids clean to ONE ref, one met and one open, give that ref NO `dw` (r3 L1)",
+         (verdicts(n for n in s4c["needs"] if n.get("source") == "ledger"),
+          [(n["ref"], "dw" in n) for n in s4k["needs"] if n.get("source") == "ledger"]),
+         ([("w 4c", DW_MET), (_SS.clean(long_id, 60), DW_MET)], [("w 4k", False), ("w 4k", False)]))
+
+    # row 5: a dead done-when is a problem line, and the entry stays
+    s5 = snap([{"id": "d-5", "what": "build backlog #12 split", "at": AT, "done_when": DEAD}])
+    case("⭐ backlog #996 T3 row 5: a done-when PR closed unmerged is `dead` on the entry, which stays in `entries`; ONE "
+         "ledger_problems line names its id",
+         (verdicts(thread(s5).get("entries") or []),
+          [p for p in s5["ledger_problems"] if "d-5" in p and "done-when blocked" in p and "PR #460 closed unmerged" in p
+           and "--set-done-when d-5" in p].__len__()),
+         ([("d-5", DW_DEAD)], 1))
+
+    # row 6: an old-shape entry (no key) — unchanged, and NOT VERIFIED
+    s6 = snap([a])
+    case("⭐ backlog #996 T3 row 6: an entry with no done_when key carries no `dw`, its thread still `inflight`, and "
+         "`done_note` gives the NOT VERIFIED sentence with its age",
+         ((thread(s6).get("entries") or [{}])[0].get("dw"), thread(s6)["state"],
+          done_note((thread(s6).get("entries") or [{}])[0], NOW)),
+         (None, "inflight", "NOT VERIFIED — hand-written 3 days ago, nothing checks it"))
+
+    # row 6b: a met entry is never NOT VERIFIED
+    notes6b = [done_note(u, NOW) for u in placed(s3) + s3["inflight_loose"]]
+    case("⭐ backlog #996 T3 row 6b: row 3's met entries print DONE? and never NOT VERIFIED (r1 Codex 8)",
+         [("DONE?" in x, NOT_VERIFIED in x) for x in notes6b], [(True, False), (True, False)])
+
+    # row 7: parked and met — each stays where a parked entry goes today
+    p7 = [{"id": "p-7g", "what": "park this", "goal": "h", "kind": W, "at": AT, "done_when": MET},
+          {"id": "p-7n", "what": "later maybe", "kind": W, "at": AT, "done_when": MET},
+          {"id": "p-7t", "what": "after backlog #12 split", "kind": W, "at": AT, "done_when": MET}]
+    s7 = snap(p7)
+    case("⭐ backlog #996 T3 row 7: parked AND met — goal-declared in `placed` (parked), unnamed in `parked_loose`, "
+         "thread-named in that thread's `entries` — each with `dw` and `since`; none is flying (r2 Codex 6)",
+         ([(u["id"], u.get("parked"), (u.get("dw") or [None])[0], u.get("since")) for u in placed(s7)],
+          [(u["id"], (u.get("dw") or [None])[0], u.get("since")) for u in s7["parked_loose"]],
+          [(u["id"], u.get("parked"), (u.get("dw") or [None])[0], u.get("since")) for u in thread(s7).get("entries") or []],
+          "in flight:" in thread(s7)["detail"], thread(s7)["state"]),
+         ([("p-7g", True, DW_MET, AT)], [("p-7n", DW_MET, AT)], [("p-7t", True, DW_MET, AT)], False, "next"))
+
+    # row 8: no declared entry anywhere — today's tree, byte for byte but for the stated `since` exception
+    undeclared = [{"id": "a-0", "what": "build backlog #12 split", "at": AT},
+                  {"id": "m-0", "what": "tidy the notes", "goal": "h", "at": AT},
+                  {"id": "l-0", "what": "loose job", "at": AT},
+                  {"id": "p-0", "what": "later maybe", "kind": W, "at": AT},
+                  {"id": "p-1", "what": "follow-up to PR #442", "kind": W, "at": AT},
+                  {"id": "p-2", "what": "park this", "goal": "h", "kind": W, "at": AT},
+                  {"id": "w-0", "what": "WAITS-ON-OWNER: pick a name", "at": AT},
+                  {"id": "w-1", "what": "WAITS-ON-OWNER: decision: backlog #12 — pick A or B", "at": AT}]
+    s8 = snap(undeclared, rows=[row12()])
+
+    def without_since(sn):
+        """The ONE stated exception removed: `since` on parked_loose items and on NEEDS YOU ledger items (and their
+        `also` sub-items) — the places that carried none before Task 3."""
+        sn = json.loads(json.dumps(sn))
+        for u in sn["parked_loose"]:
+            u.pop("since", None)
+        for n in sn["needs"]:
+            for x in [n] + list(n.get("also") or []):
+                if x.get("source") == "ledger":
+                    x.pop("since", None)
+        return sn
+    _fp8 = fingerprint(s8)
+    # recorded at 336e832f9 (Task 2's commit), BEFORE any Task 3 edit, by `fingerprint` over this same world
+    case("⭐ backlog #996 T3 row 8: an undeclared tree has no `dw` and no (DONE?) anywhere; with the `since` exception "
+         "removed its fingerprint equals the one recorded before Task 3, and the exception is really there",
+         ('"dw"' in _fp8, "(DONE?)" in _fp8,
+          hashlib.sha256(fingerprint(without_since(s8)).encode()).hexdigest(),
+          [u.get("since") for u in s8["parked_loose"]], need(s8, "w-0").get("since"),
+          [x.get("since") for x in need(s8, "backlog #12").get("also") or []]),
+         (False, False, "59d37c463d223dd0e374d560211897a0a61d527b20c362310b126b7913e39ef9", [AT, AT], AT, [AT]))
+
+    # row 8b: no age in the snapshot
+    every = [{"id": "v-met", "what": "build backlog #12 split", "at": AT, "done_when": MET},
+             {"id": "v-open", "what": "loose one", "at": AT, "done_when": OPEN},
+             {"id": "v-dead", "what": "loose two", "at": AT, "done_when": DEAD},
+             {"id": "v-unread", "what": "loose three", "at": AT, "done_when": ["backlog #99999"]},
+             {"id": "v-none", "what": "loose four", "at": AT, "done_when": []},
+             {"id": "v-wait", "what": "WAITS-ON-OWNER: pick", "at": AT, "done_when": MET}]
+    case("⭐ backlog #996 T3 row 8b: a tree with every verdict, derived a day apart, fingerprints the same — no age is "
+         "stored",
+         fingerprint(snap(every)) == fingerprint(snap(every, at="2026-11-03 10:00")), True)
+
+    # row 9: ANNOTATION ONLY — the twin
+    REMOVE_KEYS, REMOVE_WORDS = ("dw",), (" (DONE?)",)   # the WHOLE of what S1 changes about a declared tree
+
+    def removed(x):
+        x = json.loads(json.dumps(x))
+
+        def walk(v):
+            if isinstance(v, dict):
+                return {k: walk(y) for k, y in v.items() if k not in REMOVE_KEYS}
+            if isinstance(v, list):
+                return [walk(y) for y in v]
+            if isinstance(v, str):
+                for word in REMOVE_WORDS:
+                    v = v.replace(word, "")
+            return v
+        return walk(x)
+
+    def nine(done):
+        return [{"id": "a-9", "what": "build backlog #12 split", "at": AT, "waits": "the review", "until": "2026-12-01",
+                 "after": ["PR #442"], "worktree": "/w/a", "done_when": done},
+                {"id": "b-9", "what": "check backlog #12 numbers", "at": AT, "done_when": OPEN},
+                {"id": "m-9", "what": "tidy the notes", "goal": "h", "at": AT, "done_when": done},
+                {"id": "p-9", "what": "park this", "goal": "h", "kind": W, "at": AT, "done_when": done},
+                {"id": "w-9", "what": "WAITS-ON-OWNER: pick a name", "at": AT, "done_when": done}]
+    ag9 = {"at": "2026-11-02 09:00", "id": 1, "window": "w", "change_if": None,
+           "steps": [{"when": "g", "text": "watch it · status: backlog #12", "refs": [["backlog", 12]]}]}
+    declared = [t for g in goals for t in g["threads"]]
+    wt9 = {"checkouts": [{"path": "/w/a", "branch": "a-b"}], "worktrees": {"/w/a": {"changed": "2026-11-02 09:58"}}}
+
+    def twin(done):
+        src9 = world(nine(done), **wt9)
+        sn = derive(goals, src9, NOW)
+        ag = derive_agenda(ag9, src9, declared, NOW)
+        return sn, ag, agenda_digest(sn, ag, NOW)
+    (s9, a9, d9), (s9t, a9t, d9t) = twin(MET), twin(OPEN)
+    case("⭐⭐ backlog #996 T3 row 9 — THE TWIN: a world of met entries (A on a thread with a wait, an until, an after "
+         "and a building worktree; M under a goal; parked P; owner-wait W) and its twin with each met done-when open "
+         "derive EQUAL once the literal removal list (`dw`, ` (DONE?)`) is applied — the tree, the agenda step and the "
+         "digest; and the world really is annotated (not vacuous)",
+         (removed(s9) == removed(s9t), removed(a9) == removed(a9t), removed(d9) == removed(d9t),
+          sorted(i for i, v in verdicts((thread(s9).get("entries") or []) + placed(s9)
+                                        + [n for n in s9["needs"] if n.get("source") == "ledger"]) if v == DW_MET),
+          "build backlog #12 split (DONE?)" in a9["steps"][0]["detail"], "(DONE?)" in json.dumps(s9t)),
+         (True, True, True, ["a-9", "m-9", "p-9", "w-9"], True, False))
+
+    # row 10: an age that cannot be read
+    case("⭐ backlog #996 T3 row 10: an item with no `since` says `age NOT READ` — never 0, never a KeyError — met or "
+         "undeclared",
+         (done_note({"id": "x", "dw": [DW_MET, "PR #1 done"]}, NOW), done_note({"id": "x"}, NOW)),
+         ("⏳ in flight · DONE? (PR #1 done) · recorded: age NOT READ · close: session-state.py --done x",
+          "NOT VERIFIED — hand-written, age NOT READ, nothing checks it"))
+
+    # row 10b: the age reaches every ledger item, at every site that had none
+    s10 = snap([{"id": "pg-at", "what": "park this", "goal": "h", "kind": W, "at": AT},
+                {"id": "pg-no", "what": "park that", "goal": "h", "kind": W},
+                {"id": "pn-at", "what": "later maybe", "kind": W, "at": AT},
+                {"id": "pn-no", "what": "later perhaps", "kind": W},
+                {"id": "pl-at", "what": "follow-up to PR #442", "kind": W, "at": AT},
+                {"id": "pl-no", "what": "follow-on to PR #442", "kind": W},
+                {"id": "wn-at", "what": "WAITS-ON-OWNER: pick a name", "at": AT},
+                {"id": "wn-no", "what": "WAITS-ON-OWNER: pick a colour"},
+                {"id": "wa-at", "what": "WAITS-ON-OWNER: decision: backlog #12 — pick A", "at": AT},
+                {"id": "wa-no", "what": "WAITS-ON-OWNER: decision: backlog #12 — pick B"}], rows=[row12()])
+    items10 = (placed(s10) + s10["parked_loose"] + [n for n in s10["needs"] if n.get("source") == "ledger"]
+               + list(need(s10, "backlog #12").get("also") or []))
+    case("⭐ backlog #996 T3 row 10b: at a parked `placed` item, both `parked_loose` appends, a NEEDS YOU item and a "
+         "NEEDS YOU `also` sub-item, an entry with `at` prints its age in days and one without prints `age NOT READ` "
+         "(r2 Codex 5)",
+         sorted((u.get("id", u.get("ref")), done_note(u, NOW).split(" — ", 1)[-1]) for u in items10),
+         sorted([(f"{k}-at", "hand-written 3 days ago, nothing checks it") for k in ("pg", "pn", "pl", "wn", "wa")]
+                + [(f"{k}-no", "hand-written, age NOT READ, nothing checks it") for k in ("pg", "pn", "pl", "wn", "wa")]))
+
+
+def _cases_996_t3_main(case) -> None:
+    """backlog #996 Task 3 row 13 (r3 F2): end to end through `main` — a real fixture root, an injected `run`, and
+    `--snapshot --print`. `derive_agenda` reaches the in-flight clause through `derive_thread`, handed the same `src`
+    as `derive`."""
+    import tempfile
+
+    def fake(answers):
+        def run(cmd, cwd, timeout):
+            for prefix, ans in answers:
+                if cmd[:len(prefix)] == prefix:
+                    return ans
+            return 1, "unexpected command"
+        return run
+    saved = _git_batch
+    globals()["_git_batch"] = _missing_batch
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            r = pathlib.Path(d)
+            (r / "main" / ".claude").mkdir(parents=True)
+            (r / "main" / ".git").mkdir()
+            (r / "main" / ".claude" / "inflight.jsonl").write_text(json.dumps(
+                {"id": "a-13", "what": "work on backlog #8", "at": "11-04 11:00", "waits": "the review",
+                 "done_when": ["PR #20"]}) + "\n")
+            (r / "docs").mkdir()
+            (r / ASKS_REL).mkdir()
+            (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+            _write_world(r, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+            (r / "agenda.txt").write_text("window: w\n## g\n- watch it · status: backlog #8\n")
+            ok = [(["git", "fetch"], (0, "")), (["git", "refs"], (0, "")), (["git", "for-each-ref"], (0, "")),
+                  (["git", "rev-parse", "--verify"], (0, "0" * 40 + "\n")), (["git", "--no-optional-locks"], (0, "")),
+                  (["git", "worktree"], (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+                  (["git", "rev-list"], (0, "")),
+                  (["git", "log"], (0, "abc1234\t2026-11-03 19:09\tone thing (#20)\n")),
+                  (["gh", "pr", "list", "--state", "open"], (0, "[]")),
+                  (["gh", "pr", "list", "--state", "all"], (0, "[]")),
+                  (["gh", "repo"], (0, '{"nameWithOwner": "o/r"}')),
+                  (["git", "rev-parse"], (0, str(r / "main" / ".git") + "\n"))]
+            before = (r / "main" / ".claude" / "inflight.jsonl").read_bytes()
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc_rec = main(["--record-agenda", str(r / "agenda.txt")], root=r, run=fake(ok), now="2026-11-04 12:00")
+                rc_pr = main(["--snapshot", "--print", "--out", str(r / "p.html")], root=r, run=fake(ok), now="2026-11-04 12:02")
+            said = buf.getvalue().splitlines()
+            tree = [ln for ln in said if "backlog #8" in ln and "split it" in ln]
+            step = [ln for ln in said if ln.strip().startswith("1. ")]
+            case("⭐ backlog #996 T3 row 13: through `main`, a met entry with a declared wait — its tree line holds "
+                 "DONE?, and the printed agenda step's in-flight clause holds its `what` then (DONE?); the ledger's "
+                 "bytes are unchanged",
+                 (rc_rec, rc_pr, any("DONE?" in ln for ln in tree), any("work on backlog #8 (DONE?)" in ln for ln in step),
+                  (r / "main" / ".claude" / "inflight.jsonl").read_bytes() == before),
+                 (0, 0, True, True, True))
+    finally:
+        globals()["_git_batch"] = saved
 
 
 def _cases_650(case) -> None:
@@ -12773,6 +13173,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_392(case)      # backlog #392: changed since T
     _cases_392_r1(case)   # backlog #392 r1 fold: the review's findings
     _cases_996_t2(case)   # backlog #996 Task 2: the done-when evaluator
+    _cases_996_t3(case)   # backlog #996 Task 3: the verdict in place, and done_note
+    _cases_996_t3_main(case)   # backlog #996 Task 3 row 13: end to end through main
 
 
 if __name__ == "__main__":
