@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 347 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 342 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -1181,8 +1181,8 @@ def report_run(rows: list[dict], unread: Sequence[str], data: PageData) -> None:
     M-1's shape a third time; the answer is one function rather than a third copy of the block.
 
     ⚠ The ⚠ prefix is the existing channel: `explainer-serve._regenerate` collects those lines into
-    the Refresh button's warning, and `.claude/hooks/regen-backlog-page.sh` keeps each ⚠ line with
-    its three-space continuations."""
+    the Refresh button's warning, and the backlog regen hook keeps each ⚠ line with its three-space
+    continuations."""
     report_unread(unread)
     for note in drift_notes_for(rows, unread, data=data):
         print(f"⚠  {note}")
@@ -1202,7 +1202,7 @@ def report_unread(unread: Sequence[str]) -> None:
     left the suite at 110/110. `explainer-serve` collects the ⚠ lines and cuts the join at 400
     characters, so marking all of them spends the whole budget and pushes the other warnings out of
     the Refresh button. The indent is the shape the Ask-tray failure above already uses, and
-    `.claude/hooks/regen-backlog-page.sh` keeps an indented line that follows any ⚠ line."""
+    the backlog regen hook keeps an indented line that follows any ⚠ line."""
     for n, line in enumerate(unread_note(unread)):
         print(f"⚠  UNREAD: {line}" if n == 0 else f"   UNREAD: {line}")
 
@@ -1660,7 +1660,7 @@ def drift_notes_for(rows: list[dict], unread: Sequence[str] = (), *, data: PageD
     ⛔ IT EXISTS BECAUSE THE TWO CHANNELS DISAGREED (r3 finding H-3). `build` post-processed
     `sanitise_groups`' output and `main` did not, so the page said *"…or could not be READ this
     run"* and the terminal said the flat, false *"no longer open"* — about an item that is open.
-    The terminal is the channel `.claude/hooks/regen-backlog-page.sh` surfaces at the moment
+    The terminal is the channel the backlog regen hook surfaces at the moment
     someone types the decorated row, so the reader most likely to act got the wrong sentence and
     the reader who may never open the page got the right one. That was exactly backwards.
 
@@ -2808,10 +2808,11 @@ def _self_test_body() -> int:
         cases.append((name, fn, False))
 
     # explain wave 2 Task 13 (cut I; spec §8 Q5 carrying wave-1 Q7-A and Q8-A): a REAL-CONTENT case reads this
-    # repository's own content — docs/backlog.md, docs/backlog-page.json, or the backlog hook. It runs where those are
-    # this repository's (`fixture_git.is_source_repository`), and anywhere else it is NOT RUN by name, never failed and
-    # never passed. Every other case builds its own world and runs everywhere: a `case` that reads the real backlog
-    # fails in a fresh repository, which is what `check-explain-waves.py`'s `w2-suites-fresh` reads.
+    # repository's own content — docs/backlog.md or docs/backlog-page.json (Task 14 moved the regen hook's cases to
+    # the hook's own suite). It runs where those are this repository's (`fixture_git.is_source_repository`), and
+    # anywhere else it is NOT RUN by name, never failed and never passed. Every other case builds its own world and
+    # runs everywhere: a `case` that reads the real backlog fails in a fresh repository, which is what
+    # `check-explain-waves.py`'s `w2-suites-fresh` reads.
     def real_case(name, fn):
         cases.append((name, fn, True))
 
@@ -3524,53 +3525,8 @@ def _self_test_body() -> int:
                               for ln in _run_printed(_drifted_rows([]), []))
                           for note in drift_notes_for(_drifted_rows([]), [], data=_real)))
 
-    # ⭐ r3 finding L-4. `.claude/hooks/regen-backlog-page.sh` is shell: no `--self-test`, not a
-    # `check-*` guard, in no mutation manifest. It is the channel that reaches the human at the
-    # moment they type the decorated row, and its awk was verified by hand and by nothing else.
-    # This RUNS the program out of the hook file, so an edit to that line reddens a case.
-    # ⛔ THE POPULATION IS ASSERTED BEFORE IT IS READ, and three review rounds paid for this line.
-    # `_hook_awk` used to call `.read_text()` straight out, so a tree staged WITHOUT `.claude` —
-    # which is what every reviewer isolating this branch did — raised `FileNotFoundError` and
-    # killed the whole run. A suite that DIES reports nothing; r4 read that as a Blocking in the
-    # code when it was a red CONTROL in the briefing. Now the missing file is one NAMED failure
-    # saying what to stage, and the four cases below degrade to a readable mismatch.
-    _HOOK = REPO / ".claude/hooks/regen-backlog-page.sh"
-    real_case("the hook this suite reads is present — a missing one is CANNOT RUN, not a pass",
-              lambda: _HOOK.is_file())
-
-    def _hook_awk(sample: str) -> str:
-        if not _HOOK.is_file():
-            return ("CANNOT RUN: .claude/hooks/regen-backlog-page.sh is absent from this tree. "
-                    "Four cases read the awk program out of it and RUN it, so a tree staged "
-                    "without .claude is a RED CONTROL — stage scripts, docs AND .claude.")
-        src = _HOOK.read_text()
-        prog = next(ln for ln in src.splitlines() if ln.lstrip().startswith("echo \"$OUT\" | awk"))
-        prog = prog.split("awk ", 1)[1].strip().strip("'")
-        return subprocess.run(["awk", prog], input=sample, capture_output=True,
-                              text=True).stdout
-
-    # ⚠ ORDINARY PROSE SITS BETWEEN A WARNING AND A LATER INDENTED LINE — r4 finding M-4. Without
-    # it the program is byte-identical to a two-pattern grep, so dropping `{p=0}` or the `p &&`
-    # guard (which together are the whole state machine) survived.
-    _SAMPLE_OUT = ("wrote /x  (110 rows)\n"
-                   "⚠  UNREAD: summary\n   UNREAD: detail\n   UNREAD: remedy\n"
-                   "an ordinary line that resets the run\n"
-                   "   an indented line that belongs to NOTHING\n"
-                   "⚠  WITHOUT the Ask tray:\n   missing token: --paper\n"
-                   "     http://127.0.0.1:7391/backlog-table\n")
-
-    real_case("the hook keeps every ⚠ line",
-              lambda: _hook_awk(_SAMPLE_OUT).count("⚠") == 2)
-    real_case("the hook keeps the indented detail of BOTH warnings, not just UNREAD's",
-              lambda: "UNREAD: remedy" in _hook_awk(_SAMPLE_OUT)
-              and "missing token: --paper" in _hook_awk(_SAMPLE_OUT))
-    # explain wave 2 Task 13: these two PASSED with no hook (the CANNOT RUN text holds neither string) — a vacuous pass;
-    # all five read this repository's hook, which no other repository has, so all five are real-content cases.
-    real_case("the hook drops the ordinary output lines",
-              lambda: "110 rows" not in _hook_awk(_SAMPLE_OUT)
-              and "7391" not in _hook_awk(_SAMPLE_OUT))
-    real_case("an indented line after ordinary prose belongs to nothing and is dropped",
-              lambda: "belongs to NOTHING" not in _hook_awk(_SAMPLE_OUT))
+    # explain wave 2 Task 14 (spec §8 Q6-B): the five cases that ran the regen hook's awk program live in
+    # `scripts/check-regen-backlog-hook.py`, shipped with the hook, so this suite names no hook.
 
     # ── THE NOTE ────────────────────────────────────────────────────────────────────────────────
     # ⚠ It NAMES the line. A bare count says a row is missing and not which one, and this file has

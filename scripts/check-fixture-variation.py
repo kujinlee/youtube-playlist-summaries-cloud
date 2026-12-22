@@ -391,6 +391,9 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): the regen hook's cases, pinned in the commit that creates
     # it. DERIVED by running the guard on the delivered source: 0 keys examined (its cases call no fixture builder).
     "check-regen-features-hook.py": (),
+    # 2026-12-22, explain wave 2 plan Task 14 (spec §8 Q6-B): the backlog regen hook's cases, pinned in the commit that
+    # creates it. DERIVED by running the guard on the delivered source: 3 keys; `awk_program.hook` and `main.argv` EXEMPT.
+    "check-regen-backlog-hook.py": ("awk_program.hook", "main.argv", "main.hook"),
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): the wave-1 targets, pinned in the commit that creates it.
     # DERIVED by running `analyse()` on the delivered source: 50 keys; `main.*` and `served.tree` are EXEMPT below.
     "check-explain-waves.py": ("closure_fetch.comp", "closure_fetch.flag", "closure_fetch.src",
@@ -1656,6 +1659,8 @@ EXEMPT: dict[str, str] = {
     "check-plan-code.py:control_parts.trees": "trees is read only when seeds are given (it is forwarded to seed_apply/seed_revert's callers); its ONE suite call site is #481 case 3, an UNSEEDED control asserting no stop is passed, where trees is unread; seeded controls are driven end to end through run_mutations, whose own trees argument the seeded cases vary",
     "check-regen-features-hook.py:main.argv": "main() has ONE call site in the suite, case 1's drive of the whole suite; its only other argv is a usage error (rc 2) that reads no world. A second suite-driving call site would not recurse (only a run over the real hook nests, `if hook == _HOOK`), but it could only pass `--self-test` again: the argv decides nothing but whether the suite runs at all",
     "check-regen-features-hook.py:main.hook": "main() has ONE call site, which hands it a constructed path that does not exist; the real hook is the default every run of the suite uses, and passing it from a case would drive the suite inside itself without end",
+    "check-regen-backlog-hook.py:main.argv": "main() has TWO call sites in the suite, case 1's drives of the whole suite over the absent hook and over the copy without its awk line; its only other argv is a usage error (rc 2) that reads no world. The argv decides nothing but whether the suite runs at all, and what the two drives vary is the hook (`main.hook`, examined)",
+    "check-regen-backlog-hook.py:awk_program.hook": "awk_program's two call sites both pass a parameter named `hook`, which the static read sees as one value; at run time it is varied — the real hook, the four stand-in hooks of `CONTROLS` (through `_run_awk` in `hook_cases`), and the copy without its awk line (the behaviour-4 drive), whose None return is what case 1's (1, 2) reads",
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-waves.py and check-shipping-sets.py's closure.
     # ⟳ 2026-12-18 explain wave 2 plan Task 5: the three `main.*` exemptions retired — main() gained a second suite
     # call site (the `--wave` refusal cases), so its parameters are varied by the cases themselves.

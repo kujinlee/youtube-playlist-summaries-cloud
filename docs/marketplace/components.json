@@ -366,7 +366,8 @@
       "phase": "1",
       "package": "comprehensibility",
       "files": [
-        ".claude/hooks/regen-backlog-page.sh"
+        ".claude/hooks/regen-backlog-page.sh",
+        "scripts/check-regen-backlog-hook.py"
       ]
     },
     {

@@ -3673,7 +3673,11 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-20 explain wave 2 Task 11 r3 fold (explain-w2-t11, Claude CL3-M1): 458 + 1 = 459. Gained:
         # `regen-pages.py` -> `brief-compose.py` (`make_own_root` asks `served_root` itself, in the caller's cwd,
         # rather than copying its rule). Lost: 0.
-        pinned = (459, "f4bbe3d0c54e575b")
+        # ⟳ 2026-12-22 explain wave 2 Task 14 (explain-w2-t14): 459 + 2 = 461. Gained: `check-regen-backlog-hook.py` ->
+        # `fixture_git.py` (the hook's own suite runs isolated) and `check-selftest-counts.py` ->
+        # `check-regen-backlog-hook.py` (its POPULATION runs the new suite). Lost: 0 — the generator never had an edge
+        # to the hook (it read the awk line through a Path, which this reader does not resolve), so none moves.
+        pinned = (461, "91ab84674ac4d4af")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

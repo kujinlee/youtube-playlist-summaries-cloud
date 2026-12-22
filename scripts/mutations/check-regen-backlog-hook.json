@@ -1,0 +1,101 @@
+[
+  {
+    "name": "the presence case passes when the hook is absent — a missing hook reads as present",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "    return hook.is_file()",
+        "    return True"
+      ]
+    ],
+    "expect": "the hook this suite reads is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "the absent branch of _run_awk reads as empty output — the two negative cases pass over a missing hook",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "        return (f\"CANNOT RUN: {_rel(hook)} is absent from this tree. \"",
+        "        return \"\" if True else (f\"CANNOT RUN: {_rel(hook)} is absent from this tree. \""
+      ]
+    ],
+    "expect": "the hook this suite reads is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "hook_cases returns nothing — 'no awk case passes over a missing hook' is true of an empty list",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "        return [(name, (_judge(name, h)",
+        "        return [] and [(name, (_judge(name, h)"
+      ]
+    ],
+    "expect": "the hook this suite reads is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "the drive of main over the absent and the awk-less hook is skipped — neither exit code is observed",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "    if hook == _HOOK:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "the hook this suite reads is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "behaviour 4's refusal is gone — a hook without its awk line is judged case by case, not CANNOT RUN",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "    if _present(hook) and awk_program(hook) is None:",
+        "    if False:"
+      ]
+    ],
+    "expect": "the hook this suite reads is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "the warning-line count accepts fewer than two — a program that drops every ⚠ line passes",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "lambda out: out.count(\"⚠\") == 2,",
+        "lambda out: out.count(\"⚠\") <= 2,"
+      ]
+    ],
+    "expect": "the hook keeps every ⚠ line"
+  },
+  {
+    "name": "the both-warnings case checks only the second warning's detail — a program keeping one detail per warning passes",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "lambda out: \"UNREAD: remedy\" in out and \"missing token: --paper\" in out,",
+        "lambda out: \"missing token: --paper\" in out,"
+      ]
+    ],
+    "expect": "the hook keeps the indented detail of BOTH warnings, not just UNREAD's"
+  },
+  {
+    "name": "the ordinary-lines case looks for strings the sample never holds — a program printing everything passes",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "lambda out: \"110 rows\" not in out and \"7391\" not in out,",
+        "lambda out: \"110 row \" not in out and \"7391 \" not in out,"
+      ]
+    ],
+    "expect": "the hook drops the ordinary output lines"
+  },
+  {
+    "name": "the orphan-indent case looks in the wrong case — the two-pattern grep passes",
+    "file": "scripts/check-regen-backlog-hook.py",
+    "edits": [
+      [
+        "lambda out: \"belongs to NOTHING\" not in out,",
+        "lambda out: \"belongs to nothing\" not in out,"
+      ]
+    ],
+    "expect": "an indented line after ordinary prose belongs to nothing and is dropped"
+  }
+]
