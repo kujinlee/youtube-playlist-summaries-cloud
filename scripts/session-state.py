@@ -1742,7 +1742,7 @@ def _self_test_body() -> int:
             _base = ["--goal", "g", "--thread", "fix · backlog #11 · x"]
             _errs = []
             _rcs650 = []
-            for _argv in (["--add", "noafter", "w", "d", *_base],
+            for _argv in (["--add", "noafter", "w", "d", *_base, "--done-when", "none"],   # lacks ONLY --after
                           ["--add", "prose", "w", "d", *_base, "--after", "waiting for PR #442", "--done-when", "none"],
                           ["--add", "badsep", "w", "d", *_base, "--after", "PR #442,backlog #1", "--done-when", "none"],
                           ["--add", "two", "w", "d", *_base, "--after", "PR #442, backlog #394", "--done-when", "none"],
