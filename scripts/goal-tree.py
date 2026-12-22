@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 946 cases
+    python3 scripts/goal-tree.py --self-test                 # 954 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -785,6 +785,15 @@ DW_MET, DW_OPEN, DW_UNREAD, DW_DEAD, DW_NONE = "met", "open", "unread", "dead", 
 _DW_OF = {"done": DW_MET, "open": DW_OPEN, "unread": DW_UNREAD, "abandoned": DW_DEAD}
 
 
+def _ref_unread_why(ref: str, src: dict) -> str:
+    """PURE (backlog #1000 Task 7, r1 CL-5). Why `_blocker` could not read `ref`: for a PR, the merge log's and gh's
+    errors, joined; for a backlog row, the fates read's error, else the branches read's. "" when none is recorded."""
+    if ref.startswith("PR #"):
+        errs = src.get("errors") or {}
+        return "; ".join(w for w in (errs.get("merged"), errs.get("gh")) if w)
+    return src.get("fates_error") or src.get("branch_rows_error") or ""
+
+
 def eval_done_when(entry, src):
     """PURE. (verdict, evidence). The refs are read by `_declared_blockers`, the one reader `after` uses.
     `DW_NONE` ONLY for an absent key or exactly `[]` (the writer said `none`); any other value, a falsy one included,
@@ -802,9 +811,9 @@ def eval_done_when(entry, src):
             continue
         text = {"done": f"{ref} done {merge_when(b.get('when')) if b.get('when') else ''}".rstrip(),
                 "open": f"{ref} open",
-                # backlog #1000 Task 7: a backlog ref unread because the fates read failed carries that read's reason
-                "unread": f"{ref} state not read"
-                + (f" — {src['fates_error']}" if src.get("fates_error") and ref.startswith("backlog #") else ""),
+                # backlog #1000 Task 7: an unread ref carries the reason of the read that failed (r1 CL-5: the merge
+                # log or gh for a PR, the fates or the branches for a backlog row)
+                "unread": f"{ref} state not read" + (f" — {why}" if (why := _ref_unread_why(ref, src)) else ""),
                 "abandoned": f"{ref} {b.get('why')}"}[state]
         by[_DW_OF[state]].append(text)
     for verdict in (DW_UNREAD, DW_DEAD, DW_OPEN):
@@ -913,18 +922,21 @@ DECLARED_TAG = f"(declared · {NOT_VERIFIED})"
 #   kind  — `errors` (a key of `src["errors"]`, so also of the snapshot's `cannot`), `src` (a `src["<x>_error"]` key)
 #           or `log` (read outside `collect`: the agenda log, checked by its own case, row 5);
 #   scope — `both` (--print text and the page) or `print` (the --print text only; Task 8 adds the first);
-#   the sections are named for the self-test's probes. The text form has no header line, so `header` is the page's.
+#   the sections are named for the self-test's probes. A section only one form draws is probed in that form, and its
+#   case says so (r1 CX-4): `header` and `Owed` are the page's only — the text form has no header line, and its one
+#   `now:` line (probed as `agenda Now`) carries Running now and Owed together. The scope column stays `both`.
 UNREAD_AUDIT: tuple = (
-    ("merged", "errors", "both", ("PR thread lines", "row thread lines", "header")),
+    ("merged", "errors", "both", ("PR thread lines", "row thread lines", "header", "done-when PR refs")),
     ("gh", "errors", "both", ("PR thread lines", "UNDECLARED", "Running now")),
-    ("ledger", "errors", "both", ("IN FLIGHT, UNDER NO GOAL", "PARKED / QUEUED", "agenda Now", "NEEDS YOU")),
+    ("ledger", "errors", "both", ("IN FLIGHT, UNDER NO GOAL", "PARKED / QUEUED", "agenda Now", "Owed", "NEEDS YOU",
+                                  "row thread lines")),
     ("backlog", "errors", "both", ("NEEDS YOU",)),
     ("asks", "errors", "both", ("NEEDS YOU",)),
     ("documents", "errors", "both", ("NEEDS YOU",)),
     ("answered asks", "errors", "both", ("NEEDS YOU",)),
-    ("plans", "errors", "both", ("PLANS NOT TICKED CLOSED",)),
+    ("plans", "errors", "both", ("PLANS NOT TICKED CLOSED", "PLANS heading")),
     ("fates_error", "src", "both", ("row thread lines", "done-when")),
-    ("branch_rows_error", "src", "both", ("row thread lines",)),
+    ("branch_rows_error", "src", "both", ("row thread lines", "done-when")),
     ("checkouts_error", "src", "both", ("Running now",)),
     ("agenda log", "log", "both", ("agenda block",)),
 )
@@ -1514,6 +1526,11 @@ def _pr_state(n: int, src: dict) -> tuple[str, str]:
     return "notfound", f"PR #{n} is not among the {ALL_LIMIT} newest PRs gh listed"
 
 
+# backlog #1000 Task 7 r1 CX-1: the states a live ledger entry turns into ⏳ in flight (`flying` below), and `blocked`,
+# which a thread's own wait makes of `next` — each would read differently with the ledger read
+_LEDGER_FED_STATES = ("next", "notfound", "superseded", "withdrawn", "blocked")
+
+
 def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = False) -> dict:
     """PURE. One declared thread + the read sources -> the thread with `state` and `detail`. `now` (the minute stamp)
     lets a declared `waits on` whose date has passed be FLAGGED expired rather than block (backlog #612); None reads no
@@ -1685,6 +1702,10 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         detail += " · in flight: " + "; ".join(flying)
     if parked:
         detail += " · parked: " + "; ".join(parked)
+    # backlog #1000 Task 7 r1 CX-1 / CL-4: the ledger unread, a state it could have turned into ⏳ in flight (or that a
+    # parked entry would annotate) is never a silent ⬜ queued — the line says the ledger was not read, and why
+    if (lw := (src.get("errors") or {}).get("ledger")) and state in _LEDGER_FED_STATES:
+        detail += f" · NOT READ — the in-flight ledger: {lw} — work in flight here cannot be seen"
     if t.get("ledger"):
         detail += f" · declared in the ledger ({t['ledger']}), not yet on master"
     expired = wait_expired(t.get("waits"), now)
@@ -3641,8 +3662,16 @@ def _agenda_records(text: str, name: str) -> list[dict]:
 
 
 def read_agenda_log(path: pathlib.Path) -> list[dict]:
-    """Every agenda record, oldest first. Missing is empty; an unreadable line is Malformed."""
-    return _agenda_records(path.read_bytes().decode("utf-8"), path.name) if path.exists() else []
+    """Every agenda record, oldest first. Missing is empty; an unreadable line is Malformed — and so (backlog #1000
+    Task 7 r1 CX-2) is a log that cannot be read at all: an OSError (a directory at its path, no permission) or bytes
+    that are not UTF-8 say NOT READ with the error, and every caller's `except Malformed` says it."""
+    try:
+        if not path.exists():
+            return []
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Malformed(f"{path.name} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})") from None
+    return _agenda_records(text, path.name)
 
 
 def agendas(log: list[dict]) -> list[dict]:
@@ -4068,13 +4097,16 @@ def agenda_recap(d: dict) -> str:
     # owner 11-05 15:45: say what is RUNNING apart from what is OWED — never "in flight" for work nobody is doing
     head = (f"{run} running and {sum(not x.get('running') for x in items)} owed across {len(goals_now)} "
             f"goal{'s' if len(goals_now) != 1 else ''}" if items else "Nothing is running or owed")
+    warns = []
     if d.get("checkouts_unread"):   # backlog #815: the checkouts were not read, so "nothing" is never claimed
-        head = (head if items else "No declared work is running or owed") + " (⚠ CANNOT RUN: the checkouts were not read)"
+        warns.append("⚠ CANNOT RUN: the checkouts were not read")
     elif d.get("checkouts_not_read"):   # backlog #953: some checkouts were not read — never "nothing" either
         k = len(d["checkouts_not_read"])
-        head = (head if items else "No declared work is running or owed") + f" (⚠ {k} checkout{'s' if k != 1 else ''} NOT READ)"
-    for line in d.get("sources_unread") or []:   # backlog #1000 Task 7: an unread source is said, never "nothing"
-        head = (head if items else "No declared work is running or owed") + f" (⚠ {line})"
+        warns.append(f"⚠ {k} checkout{'s' if k != 1 else ''} NOT READ")
+    # backlog #1000 Task 7: an unread source is said, never "nothing" — r1 CL-2: EVERY one, never only the last
+    warns += [f"⚠ {line}" for line in d.get("sources_unread") or []]
+    if warns:
+        head = (head if items else "No declared work is running or owed") + "".join(f" ({w})" for w in warns)
     if d.get("look_done"):   # backlog #996 Task 4 row 6: distinct ids, counted by `look_done`
         head += f"; {d['look_done']} look done — close or re-declare them"
     left = d.get("left", 0)   # every step not done, a free one too; a step under two goals counts once
@@ -4627,7 +4659,9 @@ def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
                    for u in snap.get("parked_loose") or []],
                   unread_why(snap, "ledger"))
     plans = snap.get("plans") or []
-    _unread_block(lines, f"PLANS NOT TICKED CLOSED — {len(plans)}, from every checkout's .claude/plans/ "
+    # r1 CL-7: with the plans unread the heading says NOT READ and why in place of its count — a `— 0` would be a count of none
+    _unread_block(lines, f"PLANS NOT TICKED CLOSED — {f'NOT READ ({pw})' if (pw := unread_why(snap, 'plans')) else len(plans)}, "
+                         f"from every checkout's .claude/plans/ "
                          f"(not ticked closed is not abandoned; the date is the file's last touch)",
                   [f'{p["plan"]} · ({p["ticked"]}/{p["total"]} ticked by hand · {NOT_VERIFIED}) · {p["touched"]}'
                    + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
@@ -6874,7 +6908,7 @@ def _cases_996_t2(case) -> None:
          dw(["PR #460"]), (DW_DEAD, "PR #460 closed unmerged"))
     case("⭐ backlog #996 T2 row 8: the merged log AND the PR list both unread is DW_UNREAD for a PR, never met",
          dw(["PR #442"], merged_by_pr=None, errors={"merged": "log not read", "gh": "list not read"}),
-         (DW_UNREAD, "PR #442 state not read"))
+         (DW_UNREAD, "PR #442 state not read — log not read; list not read"))   # backlog #1000 T7 r1 CL-5: and why
     case("⭐ backlog #996 T2 row 8b: only the PR list unread — a PR on master's merged log reads DW_MET; one NOT on it "
          "reads DW_UNREAD, in the same case",
          (dw(["PR #442"], errors={"gh": "list not read"})[0], dw(["PR #451"], errors={"gh": "list not read"})[0]),
@@ -7604,8 +7638,9 @@ def _cases_1000_t7(case) -> None:
         out += itertools.takewhile(lambda u: not any(u.strip().startswith(e) for e in ends), us[s + 1:])
         return ["\n".join(out)]
 
-    # a thread leaf sits under its relation, so it is indented; the UNDECLARED block's PR lines start at column 0
-    leaf = lambda kind: re.compile(r"^[\s│]+[└├]─ (?:[^\w\s#\[]+ )?(?:\[\w+\] )?" + kind + r" #\d+ · ")
+    # a thread leaf sits under its relation, so it is indented; the UNDECLARED block's PR lines start at column 0. r1:
+    # a state word after the glyph (`⬜ queued · `) is allowed, so a ⬜ leaf is probed and not dropped from the section
+    leaf = lambda kind: re.compile(r"^[\s│]+[└├]─ (?:[^\w\s#\[]+ )?(?:[a-z]+ · )?(?:\[\w+\] )?" + kind + r" #\d+ · ")
     note = re.compile(r"checked: [^·\]]*|done-when NOT READ \([^)]*\)|DONE\? \([^)]*\)|done-when blocked: [^·\]]*")
 
     def section(us, form, name):
@@ -7615,14 +7650,18 @@ def _cases_1000_t7(case) -> None:
                 # the page's agenda Now: its recap line, Running now and Owed
                 "agenda Now": lambda: now_line if form == "text" else between(us, "Agenda", ("Focus",)),
                 "Running now": lambda: now_line if form == "text" else between(us, "Running now", ("Owed", "Focus")),
+                # r1 CL-3: the page's Owed list on its own, so a sub-list that goes empty is not hidden by Running now
+                "Owed": lambda: None if form == "text" else between(us, "Owed", ("Focus",)),
                 "header": lambda: None if form == "text" else [u for u in us if u.startswith("Built ")][:1],
                 "PR thread lines": lambda: [u for u in us if leaf("PR").search(u)],
                 "row thread lines": lambda: [u for u in us if leaf("backlog").search(u)],
                 "done-when": lambda: [m.group(0) for u in us for m in note.finditer(u) if "backlog #" in m.group(0)],
+                "done-when PR refs": lambda: [m.group(0) for u in us for m in note.finditer(u) if "PR #" in m.group(0)],
                 "UNDECLARED": lambda: block(us, "UNDECLARED — open PRs"),
                 "IN FLIGHT, UNDER NO GOAL": lambda: block(us, "IN FLIGHT, UNDER NO GOAL"),
                 "PARKED / QUEUED": lambda: block(us, "PARKED / QUEUED"),
                 "PLANS NOT TICKED CLOSED": lambda: block(us, "PLANS NOT TICKED CLOSED"),
+                "PLANS heading": lambda: [u for u in us if u.startswith("PLANS NOT TICKED CLOSED")][:1],   # r1 CL-7
                 "agenda block": lambda: (between(us, "AGENDA", ("GOAL ",)) if form == "text"
                                          else [u for u in us if u.startswith(("AGENDA", "Agenda"))][:1])}[name]()
 
@@ -7643,8 +7682,9 @@ def _cases_1000_t7(case) -> None:
         forms = {"text": text_of(sn), "html": html_of(sn)} if scope == "both" else {"text": text_of(sn)}
         for sec in sections:
             got = {f: says(p, why) for f, us in forms.items() if (p := section(us, f, sec)) is not None}
+            where = "in --print and on the page" if len(got) == 2 else "on the page only (--print draws no such section)"
             case(f"⭐ backlog #1000 T7 row 1: {mark} unread alone — {sec} says NOT READ or CANNOT RUN and the reason, "
-                 f"in --print and on the page", got, {f: True for f in got})
+                 f"{where}", got, {f: True for f in got})
 
     # row 2: never an all-clear — the ledger and the asks unread
     sn2 = world([("errors", "ledger", "LEDGER WENT AWAY"), ("errors", "asks", "ASKS WENT AWAY")])
@@ -7652,53 +7692,114 @@ def _cases_1000_t7(case) -> None:
          [any(w in u.lower() for u in us for w in ("nothing waits on you", "nothing needs you"))
           for us in (text_of(sn2), html_of(sn2), [needs_html(sn2)])], [False, False, False])
 
-    # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`
-    fn = next(n for n in ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8")).body
-              if isinstance(n, ast.FunctionDef) and n.name == "collect")
-    loop: dict[str, set] = {}   # a loop variable -> the constants its literal tuple binds it to
-    for f in ast.walk(fn):
-        if isinstance(f, ast.For) and isinstance(f.iter, (ast.Tuple, ast.List)):
-            names = [f.target] if isinstance(f.target, ast.Name) else list(getattr(f.target, "elts", []))
-            for i, nm in enumerate(names):
-                if isinstance(nm, ast.Name):
-                    for el in f.iter.elts:
-                        v = el.elts[i] if isinstance(el, (ast.Tuple, ast.List)) and len(el.elts) > i else \
-                            (el if len(names) == 1 else None)
-                        if isinstance(v, ast.Constant) and isinstance(v.value, str):
-                            loop.setdefault(nm.id, set()).add(v.value)
-    err_keys, src_keys, other = set(), set(), []
-    for n in ast.walk(fn):
-        targets = (n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.AugAssign,
-                   ast.AnnAssign)) else [])
-        flat = [e for t in targets for e in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t])]
-        for t in flat:
-            if not isinstance(t, ast.Subscript):
-                continue
-            k = t.slice
-            if isinstance(t.value, ast.Name) and t.value.id == "errors":
-                if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                    err_keys.add(k.value)
-                elif isinstance(k, ast.Name) and isinstance(globals().get(k.id), str):
-                    err_keys.add(globals()[k.id])
-                elif isinstance(k, ast.Name) and k.id in loop:
-                    err_keys |= loop[k.id]
-                else:
-                    other.append(f"errors[{ast.unparse(k)}] at collect line {t.lineno}")
-            elif isinstance(t.value, ast.Name) and t.value.id == "src":
-                if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
-                    other.append(f"src[{ast.unparse(k)}] at collect line {t.lineno}")
-                elif k.value.endswith("_error"):
-                    src_keys.add(k.value)
-            elif isinstance(t.value, ast.Subscript) and ast.unparse(t.value) in ('src["errors"]', "src['errors']"):
-                other.append(f"{ast.unparse(t)} at collect line {t.lineno}")
-        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
-                and n.func.value.id == "errors"):
-            other.append(f"errors.{n.func.attr}(…) at collect line {n.lineno}")
+    # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`. r1 CX-3 / CL-1: the walk
+    # descends nested targets, resolves a loop variable by the `for` that ENCLOSES the write (never by its name across
+    # the function), and REFUSES BY NAME every write shape it does not resolve — an augmented assignment, a method call
+    # other than `get` on `errors`, `src` or `src["errors"]`, an alias of either, a rebinding of either. Refusing is the
+    # rule; resolving more shapes is not attempted. ⚠ BOUND: a callee handed `errors` or `src` that writes it is not seen.
+    def walk_marks(fn):
+        parent = {c: n for n in ast.walk(fn) for c in ast.iter_child_nodes(n)}
+        held = lambda e: ast.unparse(e) in ("errors", "src", 'src["errors"]', "src['errors']")
+
+        def flat(t):
+            if isinstance(t, (ast.Tuple, ast.List)):
+                return [x for e in t.elts for x in flat(e)]
+            return flat(t.value) if isinstance(t, ast.Starred) else [t]
+
+        def loop_of(name, node):
+            """The constants the `for` enclosing `node` that binds `name` iterates, or None when it is not a literal."""
+            n = parent.get(node)
+            while n is not None and n is not fn:
+                if isinstance(n, ast.For):
+                    names = flat(n.target)
+                    if any(isinstance(x, ast.Name) and x.id == name for x in names):
+                        if not isinstance(n.iter, (ast.Tuple, ast.List)):
+                            return None
+                        i = next(k for k, x in enumerate(names) if isinstance(x, ast.Name) and x.id == name)
+                        vals = set()
+                        for el in n.iter.elts:
+                            v = flat(el)[i] if len(names) > 1 and isinstance(el, (ast.Tuple, ast.List)) \
+                                and len(flat(el)) == len(names) else (el if len(names) == 1 else None)
+                            if not (isinstance(v, ast.Constant) and isinstance(v.value, str)):
+                                return None
+                            vals.add(v.value)
+                        return vals
+                n = parent.get(n)
+            return None
+
+        err_keys, src_keys, other = set(), set(), []
+        bound = {"errors": 0, "src": 0}
+        for n in ast.walk(fn):
+            targets = (n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(
+                n, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr, ast.For)) else [])
+            if isinstance(n, ast.AugAssign) and (held(n.target) or (isinstance(n.target, ast.Subscript)
+                                                                     and held(n.target.value))):
+                other.append(f"{ast.unparse(n.target)} {type(n.op).__name__}= at collect line {n.lineno}")
+            if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and n.value is not None and held(n.value):
+                other.append(f"an alias of {ast.unparse(n.value)} at collect line {n.lineno}")
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and held(n.func.value) \
+                    and n.func.attr != "get":
+                other.append(f"{ast.unparse(n.func)}(…) at collect line {n.lineno}")
+            for t in (x for tt in targets for x in flat(tt)):
+                if isinstance(t, ast.Name) and t.id in bound:
+                    bound[t.id] += 1
+                    if bound[t.id] > 1 or not isinstance(getattr(n, "value", None), ast.Dict) or isinstance(n, ast.AugAssign):
+                        other.append(f"{t.id} rebound at collect line {t.lineno}")
+                    continue
+                if not isinstance(t, ast.Subscript):
+                    continue
+                k = t.slice
+                if isinstance(t.value, ast.Name) and t.value.id == "errors":
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                        err_keys.add(k.value)
+                    elif isinstance(k, ast.Name) and isinstance(globals().get(k.id), str):
+                        err_keys.add(globals()[k.id])
+                    elif isinstance(k, ast.Name) and (got := loop_of(k.id, t)) is not None:
+                        err_keys |= got
+                    else:
+                        other.append(f"errors[{ast.unparse(k)}] at collect line {t.lineno}")
+                elif isinstance(t.value, ast.Name) and t.value.id == "src":
+                    if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
+                        other.append(f"src[{ast.unparse(k)}] at collect line {t.lineno}")
+                    elif k.value.endswith("_error"):
+                        src_keys.add(k.value)
+                elif isinstance(t.value, ast.Subscript) and held(t.value):
+                    other.append(f"{ast.unparse(t)} at collect line {t.lineno}")
+        return err_keys, src_keys, other
+
+    collect_src = pathlib.Path(__file__).read_text(encoding="utf-8")
+    fn = next(n for n in ast.parse(collect_src).body if isinstance(n, ast.FunctionDef) and n.name == "collect")
+    err_keys, src_keys, other = walk_marks(fn)
     lit_err = {m for m, kind, _s, _x in UNREAD_AUDIT if kind == "errors"}
     lit_src = {m for m, kind, _s, _x in UNREAD_AUDIT if kind == "src"}
     case("⭐ backlog #1000 T7 row 3: UNREAD_AUDIT's errors-key and src-key columns equal collect's assignments "
          "(an AST walk); any other key shape fails by name",
          (sorted(lit_err ^ err_keys), sorted(lit_src ^ src_keys), other), ([], [], []))
+    # r1 CX-3 / CL-1: each write shape below, inserted into a COPY of `collect`, turns the comparison red — a key the
+    # literal does not list, or a refusal by name. The control (the copy unchanged) is the identity case above.
+    at = '    src["fates"], src["fates_error"] = None, None\n'
+    seg = ast.get_source_segment(collect_src, fn) + "\n"
+    shapes = {"a nested tuple target on src": '(_o, (src["new_error"],)) = (1, (None,))',
+              "a nested list target on errors": '(_o, [errors["newkey"]]) = (1, ["x"])',
+              "a reused loop variable, its own literal loop": 'for key in ("newkey",):\n        errors[key] = "x"',
+              "a reused loop variable, a loop over a name": '_ks = ("newkey",)\n    for key in _ks:\n        errors[key] = "x"',
+              "errors |=": 'errors |= {"newkey": "x"}',
+              "src |=": 'src |= {"newsrc_error": None}',
+              "errors.update": 'errors.update(newkey="x")',
+              "errors.setdefault": 'errors.setdefault("newkey", "x")',
+              'src["errors"].update': 'src["errors"].update(newkey="x")',
+              "src.update": 'src.update(newsrc_error=None)',
+              "src.setdefault": 'src.setdefault("newsrc_error", None)',
+              "an alias of errors": '_e = errors\n    _e["newkey"] = "x"',
+              "an alias of src": '_s = src\n    _s["newsrc_error"] = None',
+              "src rebound": 'src = dict(src, newsrc_error=None)'}
+    red = {}
+    for nm, line in shapes.items():
+        got = walk_marks(ast.parse(seg.replace(at, at + "    " + line + "\n", 1)).body[0])
+        red[nm] = (seg.count(at) == 1 and (bool(lit_err ^ got[0]) or bool(lit_src ^ got[1]) or bool(got[2])))
+    case("⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a "
+         "loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red",
+         red, {nm: True for nm in shapes})
 
     # row 4: the read control — nothing unread, no section holds NOT READ (and every section is there)
     sn4 = world()
@@ -7725,6 +7826,76 @@ def _cases_1000_t7(case) -> None:
          (why5 is not None, {f: says(section(us, f, "agenda block"), why5 or "\0")
                              for f, us in (("text", text_of(sn5)), ("html", html_of(sn5)))}),
          (True, {"text": True, "html": True}))
+
+    # r1 CL-2: two or more sources of Now unread — the recap keeps EVERY warning, never only the last one
+    recap = lambda sn: agenda_recap(agenda_digest(sn, sn["agenda"], NOW))
+    rc_lc = recap(world([("errors", "ledger", "LEDGER WENT AWAY"), ("src", "checkouts_error", "CHECKOUTS WENT AWAY")]))
+    rc_lgc = recap(world([("errors", "ledger", "LEDGER WENT AWAY"), ("errors", "gh", "GH WENT AWAY"),
+                          ("src", "checkouts_error", "CHECKOUTS WENT AWAY")]))
+    case("⭐ backlog #1000 T7 r1 CL-2: the ledger and the checkouts unread (and with gh too) — the recap says every one",
+         [("LEDGER WENT AWAY" in rc_lc, "the checkouts were not read" in rc_lc),
+          ("LEDGER WENT AWAY" in rc_lgc, "GH WENT AWAY" in rc_lgc, "the checkouts were not read" in rc_lgc)],
+         [(True, True), (True, True, True)])
+
+
+def _cases_1000_t7_main(case) -> None:
+    """backlog #1000 Task 7 r1 CX-2 / CL-6: through `main`, an agenda log that cannot be READ — a directory at its path,
+    or bytes that are not UTF-8 — says NOT READ with the reader's reason on the agenda block; `main` never raises.
+    FAILS IF: either shape escapes `main`, or the agenda block does not say NOT READ and the error's type."""
+    import tempfile
+
+    def fake(answers):
+        def run(cmd, cwd, timeout):
+            for prefix, ans in answers:
+                if cmd[:len(prefix)] == prefix:
+                    return ans
+            return 1, "unexpected command"
+        return run
+    saved = _git_batch
+    globals()["_git_batch"] = _missing_batch
+    got = {}
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            r = pathlib.Path(d)
+            (r / "main" / ".claude").mkdir(parents=True)
+            (r / "main" / ".git").mkdir()
+            (r / "main" / ".claude" / "inflight.jsonl").write_text("")
+            (r / "docs").mkdir()
+            (r / ASKS_REL).mkdir()
+            (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+            _write_world(r, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+            ok = [(["git", "fetch"], (0, "")), (["git", "refs"], (0, "")), (["git", "for-each-ref"], (0, "")),
+                  (["git", "rev-parse", "--verify"], (0, "0" * 40 + "\n")), (["git", "--no-optional-locks"], (0, "")),
+                  (["git", "worktree"], (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+                  (["git", "rev-list"], (0, "")), (["git", "log"], (0, "")),
+                  (["gh", "pr", "list", "--state", "open"], (0, "[]")),
+                  (["gh", "pr", "list", "--state", "all"], (0, "[]")),
+                  (["gh", "repo"], (0, '{"nameWithOwner": "o/r"}')),
+                  (["git", "rev-parse"], (0, str(r / "main" / ".git") + "\n"))]
+            log = r / "main" / AGENDA_REL
+            for shape, make, err in (("a directory", lambda: log.mkdir(), "IsADirectoryError"),
+                                     ("not UTF-8", lambda: log.write_bytes(b"\xff\xfe not utf-8\n"),
+                                      "UnicodeDecodeError")):
+                if log.is_dir():
+                    log.rmdir()
+                make()
+                buf = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        rc = main(["--snapshot", "--print", "--out", str(r / "p.html")], root=r, run=fake(ok),
+                                  now="2026-11-04 12:02")
+                except Exception as exc:   # noqa: BLE001 - the defect this case exists to see
+                    rc = f"raised {type(exc).__name__}"
+                said = buf.getvalue().splitlines()
+                block = [ln for ln in said if ln.startswith("AGENDA")]
+                # rc: 1 for the agenda alone, 2 when this fake world also leaves a source unread — never a raise, never 0
+                got[shape] = (rc in (1, 2), any(ln.startswith("MALFORMED — ") and err in ln for ln in said),
+                              bool(block) and all("NOT READ" in ln and err in ln for ln in block))
+    finally:
+        globals()["_git_batch"] = saved
+    case("⭐ backlog #1000 T7 r1 CX-2/CL-6: through main, an agenda log that is a directory or not UTF-8 — the agenda "
+         "block says NOT READ and the error, MALFORMED is printed with a non-zero rc, and main does not raise",
+         got, {"a directory": (True, True, True), "not UTF-8": (True, True, True)})
 
 
 def _cases_1000_t6(case) -> None:
@@ -14273,6 +14444,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_996_replay(case)   # backlog #996 Task 5: the replay, S1's acceptance
     _cases_1000_t6(case)   # backlog #1000 Task 6: the provenance table and the mark on hand-written claims
     _cases_1000_t7(case)   # backlog #1000 Task 7: an unread source is said, in every section it feeds
+    _cases_1000_t7_main(case)   # backlog #1000 Task 7 r1 CX-2/CL-6: an unreadable agenda log, through main
 
 
 if __name__ == "__main__":

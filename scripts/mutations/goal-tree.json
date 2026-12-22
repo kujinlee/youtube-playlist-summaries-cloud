@@ -11609,7 +11609,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T7 row 1: merged unread alone — header says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+      "⭐ backlog #1000 T7 row 1: merged unread alone — header says NOT READ or CANNOT RUN and the reason, on the page only (--print draws no such section)"
     ]
   },
   {
@@ -11695,8 +11695,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                + (f\" — {src['fates_error']}\" if src.get(\"fates_error\") and ref.startswith(\"backlog #\") else \"\"),",
-        "                + \"\","
+        "    return src.get(\"fates_error\") or src.get(\"branch_rows_error\") or \"\"",
+        "    return src.get(\"branch_rows_error\") or \"\""
       ]
     ],
     "expect": [
@@ -11727,6 +11727,110 @@
     ],
     "expect": [
       "⭐ backlog #1000 T7 row 2: the ledger and the asks unread — NEEDS YOU never says nothing needs you"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CX-1: with the ledger unread a thread line reads a silent ⬜ queued",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "and state in _LEDGER_FED_STATES:",
+        "and state in ():"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — row thread lines says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CX-2: an agenda log that is a directory raises past main",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except (OSError, UnicodeDecodeError) as exc:\n        raise Malformed(f\"{path.name} NOT READ",
+        "    except UnicodeDecodeError as exc:\n        raise Malformed(f\"{path.name} NOT READ"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r1 CX-2/CL-6: through main, an agenda log that is a directory or not UTF-8 — the agenda block says NOT READ and the error, MALFORMED is printed with a non-zero rc, and main does not raise"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CX-2: an agenda log that is not UTF-8 raises past main",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except (OSError, UnicodeDecodeError) as exc:\n        raise Malformed(f\"{path.name} NOT READ (",
+        "    except OSError as exc:\n        raise Malformed(f\"{path.name} NOT READ ("
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r1 CX-2/CL-6: through main, an agenda log that is a directory or not UTF-8 — the agenda block says NOT READ and the error, MALFORMED is printed with a non-zero rc, and main does not raise"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-2: the recap keeps only the last warning",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"\".join(f\" ({w})\" for w in warns)",
+        "\"\".join(f\" ({w})\" for w in warns[-1:])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r1 CL-2: the ledger and the checkouts unread (and with gh too) — the recap says every one"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-3: the page's Owed list goes empty, with no NOT READ, when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        + (f'<li class=\"warn\">⚠ NOT READ — the in-flight ledger: {html.escape(lw)} — owed work cannot be seen</li>'",
+        "        + (''"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — Owed says NOT READ or CANNOT RUN and the reason, on the page only (--print draws no such section)"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-5: a done-when PR ref unread by the merge log or gh drops the reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"; \".join(w for w in (errs.get(\"merged\"), errs.get(\"gh\")) if w)",
+        "        return \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: merged unread alone — done-when PR refs says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-5: a done-when backlog ref unread by the branches read drops the reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "or src.get(\"branch_rows_error\") or \"\"",
+        "or \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: branch_rows_error unread alone — done-when says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-7: the PLANS heading says `— 0` while the plans were not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{f'NOT READ ({pw})' if (pw := unread_why(snap, 'plans')) else len(plans)}",
+        "{len(plans)}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: plans unread alone — PLANS heading says NOT READ or CANNOT RUN and the reason, in --print and on the page"
     ]
   }
 ]
