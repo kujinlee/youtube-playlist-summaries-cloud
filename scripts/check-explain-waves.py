@@ -3919,19 +3919,22 @@ def _tray_accept_cases(case):
         def gen_blocks_scratch(world, tree):
             (tree.parent / "items").write_text("in the way", encoding="utf-8")
             return gen_at("root")(world, tree)
-        a_go, a_so, a_sc = (acc("os-gen", gen=gen_oserror), acc("os-serve", drive=drive_oserror),
-                            acc("os-scratch", gen=gen_blocks_scratch))
+        # The acceptances run INSIDE the case: a boundary whose catch is gone raises there, a red CASE the mutation
+        # harness can read, never a raise that ends the suite.
         case("r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is "
              "items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming "
              "it — each rc 2",
-             lambda: ((a_go.rc, a_go.lines[1].split(" — ", 1)[1].startswith("the generator could not be run: "
-                                                                             "PermissionError"),
+             lambda: (lambda a_go, a_so, a_sc: (
+                      (a_go.rc, a_go.lines[1].split(" — ", 1)[1].startswith("the generator could not be run: "
+                                                                            "PermissionError"),
                        item_word(a_go, 3)),
                       (a_so.rc, item_word(a_so, 7), a_so.lines[6].endswith("the page could not be served: OSError: "
                                                                            "[Errno 28] No space left on device"),
                        item_word(a_so, 3)),
                       (a_sc.rc, [item_word(a_sc, n) for n in (1, 4, 5, 6)],
-                       "the items' scratch directory" in a_sc.lines[0] and "FileExistsError" in a_sc.lines[0])),
+                       "the items' scratch directory" in a_sc.lines[0] and "FileExistsError" in a_sc.lines[0])))(
+                 acc("os-gen", gen=gen_oserror), acc("os-serve", drive=drive_oserror),
+                 acc("os-scratch", gen=gen_blocks_scratch)),
              ((2, True, "NOT RUN"), (2, "NOT RUN", True, "NOT RUN"), (2, ["NOT RUN"] * 4, True)))
 
         def os_tree(dst, world):
