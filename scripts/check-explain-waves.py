@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 279 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 281 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -250,6 +250,36 @@ def socket_answers(port: int) -> bool:
         return True
     except OSError:
         return False
+
+
+_SERVE = None
+# What the acceptance borrows from the server it starts (architecture review 2026-12-22 §3.1): the claim's env name, its
+# reader and record, the ending of a claimed server, the stamp the claim compares, and the wait a claimed start gets
+# after a SIGINT (D2: the server's own bound, never a second literal here).
+SERVE_BORROWS = ("CLAIM_ENV", "read_claim", "Server", "end_server", "process_stamp", "AFTER_FORK_WAIT")
+
+
+def _serve():
+    """`explainer-serve.py`, loaded once as a module: its claim is read by its own reader, never a copy of it."""
+    global _SERVE
+    if _SERVE is None:
+        spec = importlib.util.spec_from_file_location("explainer_serve_for_waves", SCRIPTS / "explainer-serve.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod        # its NamedTuples resolve their module through sys.modules
+        spec.loader.exec_module(mod)
+        _SERVE = _serve_borrowed(mod)
+    return _SERVE
+
+
+def _serve_borrowed(mod):
+    """`mod`, or a NAMED refusal naming the first borrowed name it lacks — a rename upstream reads "re-point the
+    borrow", never a bare AttributeError deep in a teardown."""
+    for name in SERVE_BORROWS:
+        if not hasattr(mod, name):
+            raise ImportError(f"scripts/explainer-serve.py no longer defines {name} — check-explain-waves.py borrows "
+                              "its claim reader rather than copying it. Re-point the borrow, or no acceptance server is "
+                              "owned")
+    return mod
 
 
 @contextlib.contextmanager
@@ -5774,9 +5804,48 @@ sock.serve_forever()
         shutil.rmtree(work, ignore_errors=True)
     _wave2_cases(case, met)
     _tray_accept_cases(case)
+    _claim_cases(case)
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
+
+
+def _claim_cases(case):
+    """The Phase 6 redesign of Task 15's server ownership (architecture-review-2026-12-22-t15-acceptance-run §3.1):
+    the server is owned by the claim its start's parent writes, read through `explainer-serve.py`'s own reader."""
+    d = Path(tempfile.mkdtemp(prefix="claim-cases-")).resolve()
+    try:
+        def borrow():
+            names = {n: getattr(_serve(), n, None) for n in SERVE_BORROWS}
+            gone = types.SimpleNamespace(**{n: v for n, v in names.items() if n != "read_claim"})
+            return all(v is not None for v in names.values()), str(_raised_by(lambda: _serve_borrowed(gone)))
+        case("step 2: explainer-serve.py is borrowed as a module — every borrowed name is there; a module missing one "
+             "is refused NAMING it",
+             borrow,
+             (True, "scripts/explainer-serve.py no longer defines read_claim — check-explain-waves.py borrows its "
+                    "claim reader rather than copying it. Re-point the borrow, or no acceptance server is owned"))
+
+        def real_claim():
+            t = d / "real"
+            (t / "scripts").mkdir(parents=True)
+            for f in (SERVER, "scripts/ask_answerer.py", "scripts/page_chrome.py", "scripts/page_markup.py"):
+                shutil.copy(REPO / f, t / f)
+            port, claim = free_port(), d / "real.claim"
+            with tempfile.TemporaryFile("w+") as out:
+                rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT, timeout=60,
+                                    env={**_env(t, port, None), _serve().CLAIM_ENV: str(claim)}).returncode
+            got = _serve().read_claim(claim)
+            if got is None:
+                return rc, "no claim"
+            srv = _serve().Server(*got, str(t / "explainers"), port)
+            alive = _serve().process_stamp(srv.pid) == srv.stamp
+            return rc, alive, _serve().end_server(srv, None), socket_answers(port)
+        case("step 2: a real start's claim round-trips through the borrowed reader — it names the live server by its "
+             "stamp, and the borrowed end_server ends it",
+             real_claim, (0, True, ("alive", "gone"), False))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def _serve_get(tree):
