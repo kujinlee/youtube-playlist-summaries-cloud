@@ -57,17 +57,18 @@ oversized ledger with only the new entry and `--done` reported a recorded id as 
 list prints `NO CHECKS`.
 
     python3 scripts/session-state.py                 # print the block (what the hook runs)
-    python3 scripts/session-state.py --add ID WHAT ON_DONE --goal SLUG --thread LINE --after 'PR #N, backlog #M'|none [--waits TEXT] [--kind owner-wait|owner-instruction|routine] [--worktree PATH] [--until MM-DD]
+    python3 scripts/session-state.py --add ID WHAT ON_DONE --goal SLUG --thread LINE --after 'PR #N, backlog #M'|none --done-when 'PR #N, backlog #M'|none [--waits TEXT] [--kind owner-wait|owner-instruction|routine] [--worktree PATH] [--until MM-DD]
     python3 scripts/session-state.py --set-after ID 'PR #N'|none   # change a declared prerequisite, keeping `at`
+    python3 scripts/session-state.py --set-done-when ID 'PR #N'|none   # change a declared finish line, keeping `at` (backlog #996)
     python3 scripts/session-state.py --set-worktree ID PATH|none   # the worktree its agent builds in (backlog #672)
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 184 cases
+    python3 scripts/session-state.py --self-test  # 197 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
-node, an `--also` repeating `--goal`; `--set-after`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger
+node, an `--also` repeating `--goal`; `--set-after`/`--set-done-when`/`--set-until`/`--set-worktree` naming no such id), 2 for a ledger
 command that cannot write.
 """
 
@@ -468,19 +469,51 @@ def parse_until(text: str, today: dt.date) -> str:
     raise ValueError(f"{text!r} is not a date. {UNTIL_FORM}")
 
 
+def _ref_strings(pairs, flag: str) -> list:
+    """The stored form of a declared ref list (`after`, `done_when`): `kind #n` strings, in order. A ref given twice is
+    refused (ValueError naming `flag`) — the ONE duplicate check both fields use (backlog #996)."""
+    pairs = [(k, int(n)) for k, n in (pairs or [])]
+    if len(set(pairs)) != len(pairs):
+        raise ValueError(f"{flag} names a ref twice: {', '.join(f'{k} #{n}' for k, n in pairs)}")
+    return [f"{k} #{n}" for k, n in pairs]
+
+
 def _after_list(after, thread, gt=None) -> list:
     """The stored form of a declared `after`: `kind #n` strings, in order. Refused (ValueError): a ref given twice, and
     one of the entry's OWN thread refs — work never waits on itself (it replaces the matcher's `own=` filter)."""
+    stored = _ref_strings(after, "--after")
     pairs = [(k, int(n)) for k, n in (after or [])]
-    if len(set(pairs)) != len(pairs):
-        raise ValueError(f"--after names a ref twice: {', '.join(f'{k} #{n}' for k, n in pairs)}")
     if pairs and isinstance(thread, str) and thread.strip():
         t, _ = (gt or _goal_tree()).parse_thread_line("- " + thread.removeprefix("- "))
         own = {(k, n) for k, n in t["refs"]} if t else set()
         mine = [f"{k} #{n}" for k, n in pairs if (k, n) in own]
         if mine:
             raise ValueError(f"--after names the entry's own thread ref {', '.join(mine)}: work never waits on itself")
-    return [f"{k} #{n}" for k, n in pairs]
+    return stored
+
+
+# backlog #996 (goal-tree true status, Task 1): a FINISH LINE is DECLARED, once, at --add — the PRs and backlog rows
+# whose landing means the work is done. Never inferred from an old entry's prose (P1: inference measured to miss five
+# of nine and falsely close three). Stored as `after` is stored; the goal tree evaluates it on every build (P8).
+DONE_WHEN_NONE = "none"
+ADD_NEEDS_DONE_WHEN = ("--add needs --done-when: which PRs or backlog rows, once landed, mean this work is finished? "
+                       "`--done-when 'PR #N'` (several: `--done-when 'PR #N, backlog #M'`), or `--done-when none` when "
+                       "nothing checkable marks it done; change it later with `--set-done-when ID REFS`")
+_PLAN_TASK_RE = re.compile(r"\bTask\s*\d+", re.I)   # r1 CL-L2: `task 3` is refused by name too
+
+
+def parse_done_when(text: str, gt=None) -> list:
+    """`none` -> []; otherwise exactly `parse_after`'s grammar, by CALLING it, its error re-worded to name
+    --done-when. A plan task (`Task <n>`) is refused by name: that form waits on backlog #999's subject matcher (P3)."""
+    if text == DONE_WHEN_NONE:
+        return []
+    if isinstance(text, str) and _PLAN_TASK_RE.search(text):
+        raise ValueError(f"--done-when {text!r} names a plan task: a plan task as a finish line is not built yet "
+                         f"(backlog #999). {ADD_NEEDS_DONE_WHEN}")
+    try:
+        return parse_after(text, gt)
+    except ValueError:
+        raise ValueError(f"--done-when {text!r} is not a list of refs. {ADD_NEEDS_DONE_WHEN}") from None
 
 
 def declared_worktree(worktree: str, ledger: "Path | None" = None) -> str:
@@ -504,7 +537,7 @@ def declared_worktree(worktree: str, ledger: "Path | None" = None) -> str:
 def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: str | None = None,
                goal: str | None = None, thread: str | None = None, waits: str | None = None,
                after: list | None = None, worktree: str | None = None, until: str | None = None,
-               today: "dt.date | None" = None, also: list | None = None) -> None:
+               today: "dt.date | None" = None, also: list | None = None, done_when: list | None = None) -> None:
     """`kind` is DECLARED by the caller. Left out, it is `guess_kind` of the entry — the WIDE reading, so an owner entry
     written without `--kind` is stored as the owner entry it looks like and never as `routine` (r3 R3-1: storing the
     strict-prefix answer made every R2-1 phrasing routine again, and the declared field then bypassed the fallback).
@@ -523,6 +556,9 @@ def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: st
     if kind is None:
         kind = guess_kind({"what": what, "on_done": on_done})
     declared = _after_list(after, thread)   # backlog #650: refused BEFORE the lock, so a refusal writes nothing
+    # backlog #996: the finish line, refused BEFORE the lock too. `None` (an in-process caller that declared nothing)
+    # stores no key; `[]` (the writer said `none`) is stored as `[]`. The CLI always passes one (`--done-when` required)
+    finish = _ref_strings(done_when, "--done-when") if done_when is not None else None
     wt = declared_worktree(worktree, path) if worktree is not None else None   # backlog #672: also refused before it
     # backlog #652: also refused before it; the year is settled from `today` (the real day unless a case injects one)
     until = parse_until(until, today or dt.date.today()) if until is not None else None
@@ -537,7 +573,8 @@ def ledger_add(path: Path, id_: str, what: str, on_done: str, now: str, kind: st
                        # first place kept — a CLI flag repeated is a typo, not a second claim, so it is merged, not refused
                        | ({"also": list(dict.fromkeys(also))} if also else {})
                        | ({"worktree": wt} if wt else {})
-                       | ({"until": until} if until else {}))
+                       | ({"until": until} if until else {})
+                       | ({"done_when": finish} if finish is not None else {}))
         _write(path, entries, raw)
 
 
@@ -556,6 +593,25 @@ def ledger_set_after(path: Path, id_: str, after: list) -> bool:
         declared = _after_list(after, hit[-1].get("thread"))
         for e in hit:
             e["after"] = declared
+        _write(path, entries, raw)
+        return True
+
+
+def ledger_set_done_when(path: Path, id_: str, done_when: list) -> bool:
+    """backlog #996: rewrite ONE key, `done_when`, of the entry `id_`, under the lock, keeping every other key and its
+    `at` (a re-add would reset the idle clock). False (nothing written) for an unknown id; a repeated ref is a
+    ValueError, refused before the lock. Unlike `after`, the entry's own thread ref is allowed: its PR is the usual
+    finish line."""
+    if not id_.strip():
+        raise ValueError("an empty id names no job")
+    declared = _ref_strings(done_when, "--done-when")
+    with _locked(path):
+        entries, raw = _for_update(path)
+        hit = [e for e in entries if e.get("id") == id_]
+        if not hit:
+            return False
+        for e in hit:
+            e["done_when"] = declared
         _write(path, entries, raw)
         return True
 
@@ -1229,10 +1285,10 @@ def _self_test_body() -> int:
                "new-lower": "waits-on-owner (card when back): pick A or B"}
         with redirect_stdout(io.StringIO()), _rs(io.StringIO()):
             for id_, what_ in phr.items():
-                main(["--add", id_, what_, "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none"], root=w3, run=_nogit)
-            main(["--add", "plain", "run the nightly job", "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none"], root=w3, run=_nogit)
-            main(["--add", "declared", "WAITS-ON-OWNER: pick", "d", "--kind", "routine", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none"], root=w3, run=_nogit)
-            main(["--add", "new-instr", "OWNER 23:41: do the next thing now (owner: 'when convenient')", "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none"], root=w3, run=_nogit)   # a re-add
+                main(["--add", id_, what_, "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=w3, run=_nogit)
+            main(["--add", "plain", "run the nightly job", "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=w3, run=_nogit)
+            main(["--add", "declared", "WAITS-ON-OWNER: pick", "d", "--kind", "routine", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=w3, run=_nogit)
+            main(["--add", "new-instr", "OWNER 23:41: do the next thing now (owner: 'when convenient')", "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=w3, run=_nogit)   # a re-add
         led3 = {e["id"]: e for e in read_ledger(w3 / LEDGER_REL)[0]}
         blk = render(None, "x", [*led3.values(), *newer], [], "now", compact=True)
         case("⭐ r3 R3-1: `--add` with NO --kind stores the kind the text looks like — the reviewer's three phrasings are owner kinds, "
@@ -1582,12 +1638,12 @@ def _self_test_body() -> int:
         try:
             _e514, _enone = io.StringIO(), io.StringIO()
             with redirect_stdout(io.StringIO()), _rs514(_enone):
-                _rc_none = main(["--add", "nog", "w", "d", "--after", "none"], root=_r514, run=NO_GIT)
+                _rc_none = main(["--add", "nog", "w", "d", "--after", "none", "--done-when", "none"], root=_r514, run=NO_GIT)
             with redirect_stdout(io.StringIO()), _rs514(_e514):
                 _rcs = [_rc_none,
-                        main(["--add", "g-only", "w", "d", "--goal", "g", "--after", "none"], root=_r514, run=NO_GIT),
-                        main(["--add", "t-only", "w", "d", "--thread", "fix · PR #3 · x", "--after", "none"], root=_r514, run=NO_GIT),
-                        main(["--add", "g-thr", "w", "d", "--goal", "h", "--thread", "fix · PR #3 · x", "--after", "none",
+                        main(["--add", "g-only", "w", "d", "--goal", "g", "--after", "none", "--done-when", "none"], root=_r514, run=NO_GIT),
+                        main(["--add", "t-only", "w", "d", "--thread", "fix · PR #3 · x", "--after", "none", "--done-when", "none"], root=_r514, run=NO_GIT),
+                        main(["--add", "g-thr", "w", "d", "--goal", "h", "--thread", "fix · PR #3 · x", "--after", "none", "--done-when", "none",
                               "--waits", "the owner"], root=_r514, run=NO_GIT)]
             _msg = _enone.getvalue()
             case("⭐ backlog #514 (c): `--add` with neither --goal nor --thread is REFUSED (exit 2); one without the other "
@@ -1614,7 +1670,7 @@ def _self_test_body() -> int:
             def _add15(id_, goal, *extra, where=_r15):
                 _e = io.StringIO()
                 with redirect_stdout(io.StringIO()), _rs514(_e):
-                    _rc = main(["--add", id_, "w", "d", "--goal", goal, "--thread", "fix · PR #4 · x", "--after", "none",
+                    _rc = main(["--add", id_, "w", "d", "--goal", goal, "--thread", "fix · PR #4 · x", "--after", "none", "--done-when", "none",
                                 *extra], root=where, run=NO_GIT)
                 return _rc, _e.getvalue()
 
@@ -1686,11 +1742,11 @@ def _self_test_body() -> int:
             _base = ["--goal", "g", "--thread", "fix · backlog #11 · x"]
             _errs = []
             _rcs650 = []
-            for _argv in (["--add", "noafter", "w", "d", *_base],
-                          ["--add", "prose", "w", "d", *_base, "--after", "waiting for PR #442"],
-                          ["--add", "badsep", "w", "d", *_base, "--after", "PR #442,backlog #1"],
-                          ["--add", "two", "w", "d", *_base, "--after", "PR #442, backlog #394"],
-                          ["--add", "none", "w", "d", *_base, "--after", "none"]):
+            for _argv in (["--add", "noafter", "w", "d", *_base, "--done-when", "none"],   # lacks ONLY --after
+                          ["--add", "prose", "w", "d", *_base, "--after", "waiting for PR #442", "--done-when", "none"],
+                          ["--add", "badsep", "w", "d", *_base, "--after", "PR #442,backlog #1", "--done-when", "none"],
+                          ["--add", "two", "w", "d", *_base, "--after", "PR #442, backlog #394", "--done-when", "none"],
+                          ["--add", "none", "w", "d", *_base, "--after", "none", "--done-when", "none"]):
                 _buf = io.StringIO()
                 with redirect_stdout(io.StringIO()), _rs514(_buf):
                     _rcs650.append(main(_argv, root=_r650, run=NO_GIT))
@@ -1728,6 +1784,100 @@ def _self_test_body() -> int:
             shutil.rmtree(_r650, ignore_errors=True)
         case("backlog #650: --after outside --add is a stray flag, CANNOT RUN",
              main(["--after", "none"], root=root, run=NO_GIT), 2)
+        # ── backlog #996 (goal-tree true status, Task 1): a FINISH LINE is DECLARED at --add, never inferred ──
+        _r996 = Path(tempfile.mkdtemp(prefix="ss-996-"))
+        _tree_world(_r996)
+        try:
+            _l996 = _r996 / LEDGER_REL
+            _b996 = ["--goal", "g", "--thread", "fix · backlog #11 · x", "--after", "none"]
+
+            def _run996(argv):
+                """(rc, stderr) of one `main` call in the #996 world."""
+                _e = io.StringIO()
+                with redirect_stdout(io.StringIO()), _rs514(_e):
+                    _rc = main(argv, root=_r996, run=NO_GIT)
+                return _rc, _e.getvalue()
+
+            def _ids996():
+                return [(e["id"], e.get("done_when", "ABSENT")) for e in read_ledger(_l996)[0]] if _l996.exists() else []
+
+            _rc1, _err1 = _run996(["--add", "nodw", "w", "d", *_b996])
+            case("⭐ backlog #996 T1 row 1: `--add` REQUIRES --done-when — missing is CANNOT RUN (exit 2), the refusal "
+                 "text on stderr, nothing written",
+                 (_rc1, ADD_NEEDS_DONE_WHEN in _err1, _ids996()), (2, True, []))
+            _got2 = []
+            for _id, _v in (("two", "PR #7, backlog #9"), ("two", "backlog #3")):
+                _got2.append((_run996(["--add", _id, "w", "d", *_b996, "--done-when", _v])[0], _ids996()))
+            case("⭐ backlog #996 T1 row 2: refs are stored as `kind #n` strings, `after`'s form — two values over ONE id",
+                 _got2, [(0, [("two", ["PR #7", "backlog #9"])]), (0, [("two", ["backlog #3"])])])
+            case("⭐ backlog #996 T1 row 3: `--done-when none` is stored as an EMPTY LIST, the key present",
+                 (_run996(["--add", "nn", "w", "d", *_b996, "--done-when", "none"])[0],
+                  [e.get("done_when", "ABSENT") for e in read_ledger(_l996)[0] if e["id"] == "nn"]), (0, [[]]))
+            _before4 = _l996.read_bytes()
+            case("⭐ backlog #996 T1 row 4: prose, a bare `#N` and a `,` without its space are refused (exit 2), "
+                 "nothing written",
+                 ([_run996(["--add", "p", "w", "d", *_b996, "--done-when", _v])[0]
+                   for _v in ("when PR 7 merges", "#7", "PR #7,backlog #9")], _l996.read_bytes() == _before4),
+                 ([2, 2, 2], True))
+            _rc5, _err5 = _run996(["--add", "p", "w", "d", *_b996, "--done-when", "plan x Task 3"])
+            case("backlog #996 T1 row 5: a plan task is refused BY NAME — exit 2, the text names backlog #999",
+                 (_rc5, "backlog #999" in _err5, _l996.read_bytes() == _before4), (2, True, True))
+            _got5b = [_run996(["--add", "p", "w", "d", *_b996, "--done-when", _v]) for _v in ("plan x task 3", "TASK3")]
+            case("backlog #996 r1 CL-L2: the plan-task refusal is case-blind — `task 3` and `TASK3` are refused BY NAME "
+                 "too (exit 2, the text names backlog #999), nothing written",
+                 ([(_rc, "backlog #999" in _err) for _rc, _err in _got5b], _l996.read_bytes() == _before4),
+                 ([(2, True), (2, True)], True))
+            _l996.write_text(json.dumps({"id": "old", "what": "w", "on_done": "d", "at": "11-05 13:42", "kind": "routine",
+                                         "goal": "g", "thread": "fix · backlog #11 · x", "after": []}) + "\n")
+            _seen6 = []
+            for _v in ("PR #8", "PR #8, backlog #2"):
+                _rc6 = _run996(["--set-done-when", "old", _v])[0]
+                _seen6.append((_rc6, read_ledger(_l996)[0]))
+            _ref6 = {"id": "old", "what": "w", "on_done": "d", "at": "11-05 13:42", "kind": "routine", "goal": "g",
+                     "thread": "fix · backlog #11 · x", "after": []}
+            case("⭐ backlog #996 T1 row 6: --set-done-when rewrites `done_when` and keeps every other key, `at` "
+                 "byte-identical — two values over ONE entry",
+                 _seen6, [(0, [_ref6 | {"done_when": ["PR #8"]}]), (0, [_ref6 | {"done_when": ["PR #8", "backlog #2"]}])])
+            _before7 = _l996.read_bytes()
+            case("backlog #996 T1 row 7: --set-done-when on an unknown id is exit 1, the ledger byte-identical",
+                 (_run996(["--set-done-when", "nope", "PR #8"])[0], _l996.read_bytes() == _before7), (1, True))
+            _lock8 = _l996.with_suffix(_l996.suffix + ".lock")
+            _lock8.touch()
+            _lock8.chmod(0)
+            try:
+                _rc8, _err8 = _run996(["--add", "nodw", "w", "d", *_b996])
+            finally:
+                _lock8.chmod(0o644)
+            case("backlog #996 T1 row 8: the refusal comes BEFORE the lock — an unwritable lock still gives row 1's "
+                 "exit 2 and text, not a lock error",
+                 (_rc8, ADD_NEEDS_DONE_WHEN in _err8, "lock" in _err8), (2, True, False))
+            _old9 = {"id": "pre", "what": "an older job", "on_done": "d", "at": "11-05 13:42", "kind": "routine"}
+            _es9, _pb9, _ = _parse(json.dumps(_old9).encode() + b"\n")
+            case("backlog #996 T1 row 9: an entry written before this plan (no `done_when` key) still parses, and the "
+                 "block prints it exactly as it prints the same entry carrying the key (the block does not change)",
+                 (_es9, _pb9, "[pre] an older job" in render(None, "x", _es9, [], "now"),
+                  render(None, "x", _es9, [], "now") == render(None, "x", [_old9 | {"done_when": ["PR #1"]}], [], "now")),
+                 ([_old9], [], True, True))
+            _before10 = _l996.read_bytes()
+            case("⭐ backlog #996 T1 row 10: a ref given twice is refused (exit 2), nothing written",
+                 (_run996(["--add", "dup", "w", "d", *_b996, "--done-when", "PR #7, PR #7"])[0],
+                  _l996.read_bytes() == _before10), (2, True))
+            case("backlog #996 T1 row 11: the entry's OWN thread ref is ALLOWED as its done-when (its own PR is the usual "
+                 "finish line)",
+                 (_run996(["--add", "own", "w", "d", "--goal", "g", "--thread", "fix · PR #7 · x", "--after", "none",
+                           "--done-when", "PR #7"])[0],
+                  [e.get("done_when") for e in read_ledger(_l996)[0] if e["id"] == "own"]), (0, [["PR #7"]]))
+            # the library call itself, at two distinct values and omitted, so no case reads `done_when` as a constant
+            _d996 = _r996 / "direct.jsonl"
+            ledger_add(_d996, "d1", "w", "d", "T", done_when=[("PR", 8), ("backlog", 4)])
+            ledger_add(_d996, "d2", "w", "d", "T", done_when=[])
+            ledger_add(_d996, "d3", "w", "d", "T")
+            case("backlog #996 T1 row 12: `ledger_add(done_when=…)` stores its `(kind, n)` pairs as `kind #n` strings, an empty list as `[]`, "
+                 "and an omitted one as no key",
+                 [(e["id"], e.get("done_when", "ABSENT")) for e in read_ledger(_d996)[0]],
+                 [("d1", ["PR #8", "backlog #4"]), ("d2", []), ("d3", "ABSENT")])
+        finally:
+            shutil.rmtree(_r996, ignore_errors=True)
         # ── backlog #652: a DATED wait is declared (`--until <mm-dd>`), so the goal tree can see it pass ──
         _r652 = Path(tempfile.mkdtemp(prefix="ss-652-"))
 
@@ -1740,7 +1890,7 @@ def _self_test_body() -> int:
         try:
             _l652 = _r652 / LEDGER_REL
             _tree_world(_r652)
-            _b652 = ["--goal", "g", "--thread", "fix · backlog #11 · x", "--after", "none"]
+            _b652 = ["--goal", "g", "--thread", "fix · backlog #11 · x", "--after", "none", "--done-when", "none"]
             _rcs652, _errs652 = [], []
             for _argv in (["--add", "dated", "w", "d", *_b652, "--until", "11-06"],
                           ["--add", "leap", "w", "d", *_b652, "--until", "02-29"],
@@ -1831,7 +1981,7 @@ def _self_test_body() -> int:
             _wa, _wb = _r672 / "wt-a", _r672 / "wt-b"
             _wa.mkdir()
             _wb.mkdir()
-            _b672 = ["--goal", "g", "--thread", "fix · backlog #11 · x", "--after", "none"]
+            _b672 = ["--goal", "g", "--thread", "fix · backlog #11 · x", "--after", "none", "--done-when", "none"]
             _rcs672 = []
             for _argv in (["--add", "with", "w", "d", *_b672, "--worktree", str(_wa)],
                           ["--add", "gone", "w", "d", *_b672, "--worktree", str(_r672 / "nope")],
@@ -1955,7 +2105,7 @@ def _self_test_body() -> int:
         from contextlib import redirect_stderr
         _tree_world(big.parent.parent)
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            big_rc = main(["--add", "n", "w", "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none"], root=big.parent.parent, run=NO_GIT)
+            big_rc = main(["--add", "n", "w", "d", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=big.parent.parent, run=NO_GIT)
         case("main --add on an oversized ledger exits 2 (CANNOT RUN), file untouched",
              (big_rc, big.read_bytes() == before), (2, True))
         at = root / "at-cap" / LEDGER_REL
@@ -2112,7 +2262,7 @@ def _self_test_body() -> int:
         _tree_world(r2)
         from contextlib import redirect_stderr
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            added = main(["--add", "k", "Codex r1 on PR #1", "record it", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none"], root=r2, run=NO_GIT)
+            added = main(["--add", "k", "Codex r1 on PR #1", "record it", "--goal", "g", "--thread", "fix · PR #1 · x", "--after", "none", "--done-when", "none"], root=r2, run=NO_GIT)
             seen_ids = [e["id"] for e in read_ledger(r2 / LEDGER_REL)[0]]
             removed = main(["--done", "k"], root=r2, run=NO_GIT)
             empty_done = main(["--done", ""], root=r2, run=NO_GIT)
@@ -2162,13 +2312,13 @@ def _self_test_body() -> int:
              [thread_handoff({"id": "j"}, root, _show(_tracked)), thread_handoff(_e("  "), root, _show(_tracked))], [None, None])
         _err = io.StringIO()
         with redirect_stdout(io.StringIO()), redirect_stderr(_err):
-            main(["--add", "t7", "build", "merge", "--goal", "g", "--thread", "fix · PR #30 · x", "--after", "none"], root=r2, run=_show(_tracked))
+            main(["--add", "t7", "build", "merge", "--goal", "g", "--thread", "fix · PR #30 · x", "--after", "none", "--done-when", "none"], root=r2, run=_show(_tracked))
             _rc7 = main(["--done", "t7"], root=r2, run=_show(_tracked))
         case("⭐ backlog #507: main --done on an untracked thread removes the entry AND warns on stderr",
              (_rc7, read_ledger(r2 / LEDGER_REL)[0], "- fix · PR #30 · x" in _err.getvalue()), (0, [], True))
         # r3 Codex MAJOR: a re-add landing between a pre-lock read and the lock — simulated by re-adding as the lock is taken
         with redirect_stdout(io.StringIO()):
-            main(["--add", "t8", "build", "merge", "--goal", "g", "--thread", "fix · backlog #11 · y", "--after", "none"], root=r2, run=_show(_tracked))
+            main(["--add", "t8", "build", "merge", "--goal", "g", "--thread", "fix · backlog #11 · y", "--after", "none", "--done-when", "none"], root=r2, run=_show(_tracked))
         _real_locked, _err8 = _locked, io.StringIO()
 
         @contextmanager
@@ -2258,7 +2408,7 @@ def _self_test_body() -> int:
              "in a linked worktree the real one was NOT READ" in collect(bare, run=NO_GIT, now="T"), True)
         _tree_world(wt)
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            wt_add = main(["--add", "wt-job", "CI watch PR #8", "read gh", "--goal", "g", "--thread", "fix · PR #8 · x", "--after", "none"], root=wt, run=gh_only)
+            wt_add = main(["--add", "wt-job", "CI watch PR #8", "read gh", "--goal", "g", "--thread", "fix · PR #8 · x", "--after", "none", "--done-when", "none"], root=wt, run=gh_only)
             in_main = [e["id"] for e in read_ledger(repo / LEDGER_REL)[0]]
             wt_done = main(["--done", "main-job"], root=wt, run=gh_only)
         case("⭐ --add and --done run from a LINKED WORKTREE write the MAIN checkout's ledger, never the worktree's",
@@ -2301,6 +2451,13 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
     ap.add_argument("--set-after", nargs=2, metavar=("ID", "REFS"),
                     help="rewrite the declared `after` of entry ID (REFS as for --after), keeping every other key and "
                          "its `at` — a re-add would reset the idle clock")
+    ap.add_argument("--done-when", metavar="REFS",
+                    help="REQUIRED with --add (backlog #996): the PRs and backlog rows whose landing means this work is "
+                         "FINISHED, `PR #N` / `backlog #N` joined by `, ` — or `none`. Declared once, never inferred; "
+                         "the goal tree checks it on every build and marks a met entry DONE?")
+    ap.add_argument("--set-done-when", nargs=2, metavar=("ID", "REFS"),
+                    help="rewrite the declared `done_when` of entry ID (REFS as for --done-when), keeping every other key "
+                         "and its `at`")
     ap.add_argument("--worktree", metavar="PATH",
                     help="with --add (backlog #672): the worktree the work's agent builds in. The goal tree reads its "
                          "newest commit or file change (agent-watchdog's measure) and lists the entry under Running now "
@@ -2332,6 +2489,7 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
                                    ("--thread", args.thread is not None and not args.add),
                                    ("--waits", args.waits is not None and not args.add),
                                    ("--after", args.after is not None and not args.add),
+                                   ("--done-when", args.done_when is not None and not args.add),
                                    ("--worktree", args.worktree is not None and not args.add),
                                    ("--until", args.until is not None and not args.add)) if on]
     if stray:   # r3 R3-5: a flag given outside the mode that reads it did nothing and said nothing
@@ -2340,7 +2498,8 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
         return 2
     main, main_err = main_checkout(root, run)
     led = main / LEDGER_REL   # a worktree session's --add goes where every reader looks
-    if main_err and (args.add or args.done is not None or args.set_after or args.set_worktree or args.set_until):
+    if main_err and (args.add or args.done is not None or args.set_after or args.set_done_when or args.set_worktree
+                     or args.set_until):
         print(f"note: {main_err}; using {led}", file=sys.stderr)
     try:
         if args.migrate_kinds:
@@ -2362,6 +2521,9 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
             if args.after is None:
                 print(f"CANNOT RUN — {ADD_NEEDS_AFTER}; nothing was added", file=sys.stderr)
                 return 2
+            if args.done_when is None:   # backlog #996: refused before the tree read and before the lock
+                print(f"CANNOT RUN — {ADD_NEEDS_DONE_WHEN}; nothing was added", file=sys.stderr)
+                return 2
             # G5 (goal node tree Task 15): the goal and every `--also` are CURRENT nodes of the tree, checked at the
             # moment of writing — a former slug names its node, an unknown one says how a name is proposed
             try:
@@ -2378,7 +2540,7 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
                 return 1
             ledger_add(led, args.add[0], args.add[1], args.add[2], time.strftime("%m-%d %H:%M"), args.kind,
                        args.goal, args.thread, args.waits, parse_after(args.after), args.worktree, args.until,
-                       also=args.also)
+                       also=args.also, done_when=parse_done_when(args.done_when))
             print(f"ledger: added {args.add[0]}")
             return 0
         if args.set_after:
@@ -2386,6 +2548,12 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, run=_run) -> int
                 print(f"ledger: no such id {args.set_after[0]}; nothing was written", file=sys.stderr)
                 return 1
             print(f"ledger: {args.set_after[0]} now waits on {args.set_after[1]}")
+            return 0
+        if args.set_done_when:
+            if not ledger_set_done_when(led, args.set_done_when[0], parse_done_when(args.set_done_when[1])):
+                print(f"ledger: no such id {args.set_done_when[0]}; nothing was written", file=sys.stderr)
+                return 1
+            print(f"ledger: {args.set_done_when[0]} is done when {args.set_done_when[1]}")
             return 0
         if args.set_until:
             id_, value = args.set_until
