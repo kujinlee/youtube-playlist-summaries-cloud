@@ -66,7 +66,8 @@ S2 of the 12-18 plan (not on master at `da86da277`) touches `scripts/goal-tree.p
 - **Never written by a task:** `docs/dashboard-entries.md` (frozen), the owner's `.claude/inflight.jsonl`.
 - **No bare number keys in prose:** `backlog #N`, `PR #N`.
 - **Report formats are contracts.** `check-plan-progress.py --status` is parsed by `backfill-work-lines.py`
-  (`_PRIMARY["status"]`, anchored on its FIRST line, and a `^PAUSED: ` search of the tail); Task 10 leaves that
+  (`_PRIMARY["status"]`, anchored per line with `re.M`, `scripts/backfill-work-lines.py:788`, and a `^PAUSED: `
+  search of the tail); Task 10 leaves that
   first line byte-identical and adds one line that does not start `PAUSED: `. `check-page-types.py` reads the
   `<section class="agenda` prefix; it stays a prefix. The first NEEDS YOU line,
   `NEEDS YOU — nothing waits on you (…`, is unchanged whenever no agenda has expired (Task 2 row 10).
@@ -152,6 +153,8 @@ Slice C, not a reason to change the one log every merged-section consumer shares
   (`parse_agenda` has no position rule for `window:`, `scripts/goal-tree.py:3446`; `until:` gets none either).
   `parse_agenda(text) -> dict` returns `{"window", "until", "change_if", "steps"}`; `until` is the string as
   written. `parse_agenda` RAISES `Malformed` when the line is absent, repeated, or not exactly `MINUTE_FMT`.
+  "Exactly" is a round trip: `datetime.strptime(v, MINUTE_FMT).strftime(MINUTE_FMT) == v`. `strptime` alone
+  accepts `2026-1-5 2:00`.
 - Agenda record and snapshot: key `until` (str), present only when declared. `_agenda_records` and `snap_agenda`
   accept a record without it and refuse one whose `until` is not a `MINUTE_FMT` string.
 - `agenda_expiry(ag: dict, now: str | None) -> tuple[str, str | None]` — PURE. Returns one of
@@ -198,7 +201,8 @@ Slice C, not a reason to change the one log every merged-section consumer shares
     in `-<digits>`, so no stem fits two registered slugs.
   - `judge(rc: int, stop: dict, open_stems: list[str], answered_stems: list[str], problems: list[str]) -> tuple[int, str]`
     — PURE. Returns the exit code for this stop and one line.
-  - `main`: `--root DIR` (default the repository), `--self-test`. For each stop: import the declaration by path,
+  - `main(argv: list[str], stops: tuple = STOPS) -> int`: `--root DIR` (default the repository), `--self-test`.
+    Each stop's script path is relative to `--root`; the cases pass their own `stops` (rows 1 to 10). For each stop: import the declaration by path,
     run the script with `--root`, read its rc. ONLY when some stop fired (rc equal to its declared `rc`) read the
     asks, once, through `check-ask-store.read_asks` and `read_answered_asks`; call `judge`. When the asks are read,
     EVERY problem they return makes that stop exit 2: an unreadable file may be the ask, and the guard cannot tell
@@ -219,7 +223,9 @@ Slice C, not a reason to change the one log every merged-section consumer shares
   - `plan_landed(phrase: str, task_ids: list[str], merged_rows: list[tuple]) -> dict` — PURE.
     `merged_rows` is `collect`'s `(sha, pr, subject)` list. Returns
     `{"phrase", "tasks": [id...], "named": [[id, pr]...], "stray": [[id, pr]...]}`: `named` is one entry per task
-    id of the plan that a subject names, with the OLDEST naming pull request; `stray` is ids named under the phrase
+    id of the plan that a subject names, with the OLDEST naming pull request. Oldest is by position: `collect`
+    builds `merged_rows` in `git log` order, NEWEST first (`scripts/goal-tree.py:2725-2733`), so the oldest is the
+    LAST naming row in `merged_rows`; `stray` is ids named under the phrase
     that are not task ids of the plan.
   - `parse_merged_log(out: str) -> tuple[dict, list, dict]` — PURE, extracted unchanged from `collect`
     (`scripts/goal-tree.py:2724-2734`): `(merged_by_pr, merged_rows, merged_at)`. `MERGED_LOG_ARGS` is the one
@@ -280,7 +286,7 @@ Every task ends with these, in this order.
 | 1 | The end is read | `until: 2026-12-25 02:00` among the head lines | `parse_agenda(...)["until"] == "2026-12-25 02:00"` |
 | 2 | Two distinct ends give two distinct values | the same text with `2026-12-25 02:00`, then `2027-01-01 02:00`, in ONE case | the two results differ and each equals its input |
 | 3 | Absent end is refused | no `until:` line | `Malformed`, message contains `until: YYYY-MM-DD HH:MM` |
-| 4 | Wrong shape is refused | `until: Fri 12-25 02:00`; `until: 2026-12-25`; `until: 2026-12-25 02:00:00`; `until: 2026-13-01 02:00` | `Malformed` for each, naming the line number |
+| 4 | Wrong shape is refused | `until: Fri 12-25 02:00`; `until: 2026-12-25`; `until: 2026-12-25 02:00:00`; `until: 2026-13-01 02:00`; `until: 2026-1-5 2:00` (parses under `strptime`, fails the round trip) | `Malformed` for each, naming the line number |
 | 5 | Repeated end is refused | two `until:` lines | `Malformed` |
 | 6 | An old record still reads | an agenda record with no `until` key | `snap_agenda` returns `ok`, and the agenda dict has no `until` key |
 | 7 | A stored bad end is malformed | a record whose `until` is `12` (int), or `"soon"` | `_agenda_records` raises `Malformed`; `snap_agenda` returns `malformed` |
@@ -289,7 +295,8 @@ Every task ends with these, in this order.
 | 10 | Read on any line, like `window:` | `until:` after the last step line | `until` read; the steps are the same as with it at the head |
 
 - [ ] **Step 1:** Add cases 1 to 10 (every row of the table) to the self-test. Every existing agenda fixture that goes through
-      `parse_agenda` gains an `until:` line; record how many fixtures changed in the commit message.
+      `parse_agenda` gains the line `until: 2026-12-25 02:00` (the value Task 2's restated cases below assume);
+      record how many fixtures changed in the commit message.
 - [ ] **Step 2:** Run `python3 scripts/goal-tree.py --self-test`. Expected: the new cases FAIL, nothing else does.
 - [ ] **Step 3:** Implement. `until:` is recognised on any line, exactly as `window:` is (no position rule).
 - [ ] **Step 4:** Run the self-test, then `python3 scripts/check-page-types.py --self-test` (its fixture changed
@@ -300,6 +307,7 @@ Every task ends with these, in this order.
 |---|---|
 | `parse_agenda` no longer refuses an absent `until:` | row 3 |
 | `parse_agenda` accepts any non-empty `until:` text | row 4 |
+| `parse_agenda` checks `until:` with `strptime` alone, without the round trip | row 4 (`2026-1-5 2:00` parses, so no `Malformed`) |
 | `derive_agenda` drops `until` | row 8 |
 | `_agenda_records` stops checking a stored `until` | row 7 |
 
@@ -328,7 +336,7 @@ Every task ends with these, in this order.
 | 6 | No clock | `now=None` and a snapshot with no `at`; `now="yesterday"` | the unread form, `expiry NOT READ (...)`; never current, never expired |
 | 7 | Steps are kept | row 1's agenda | every step line of row 2's output is present in row 1's |
 | 8 | NEEDS YOU, nothing else waiting | row 1's snapshot, no needs items | first line contains `no decision waits on you` and `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`, and does NOT contain `nothing waits on you` |
-| 9 | NEEDS YOU, items waiting, and not read | row 1's snapshot with one open ask; then with `needs_not_read` set | the first line and every group head equal master's; exactly one more line, `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`, follows the last group head, in both worlds |
+| 9 | NEEDS YOU, items waiting, and not read | row 1's snapshot with one open ask; then with `needs_not_read` set | the output equals master's with exactly one line, `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`, inserted immediately before the lines of `mark_lines(snap)`: after the last group's last item and after every `⚠ NOT READ —` line, in both worlds |
 | 10 | NEEDS YOU, agenda current | row 2 | NEEDS YOU's lines equal what master prints |
 | 11 | The page's NEEDS YOU SHOWS it, by the build clock | `needs_html(snap, now)` with `now` after the end, `at` before, in three worlds: no item (none), one open ask (items), a source not read (not-read) | in each, the section's text with EVERY tag removed (a `title="…"` attribute goes with its tag) contains `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`; with `now` before the end it does not. In the none world, ALSO: the quiet paragraph's `title` attribute (on master `heads[0]` of `needs_lines`, `scripts/goal-tree.py:4764`) contains the same clause |
 | 12 | Absent, none, malformed agendas | each `snap_agenda` kind but `ok` | `agenda_note` None; headings as on master |
@@ -336,6 +344,19 @@ Every task ends with these, in this order.
 | 14 | The text render follows its clock | `render_text(snap, at)` with row 1's snapshot and `at = "2026-12-18 03:00"` | the AGENDA line is the expired form |
 
 - [ ] **Step 1:** Add cases 1 to 14 (every row of the table). Rows 1 and 2 are ONE case driving one agenda at two clocks.
+      Restate the three existing cases that assert master's heading exactly, and no others; each keeps every other
+      assertion as it is:
+      - `scripts/goal-tree.py:12615-12620` (`agenda_lines groups by when …`): the call becomes
+        `agenda_lines({...}, now="2026-11-04 10:00")` (an explicit `now`, so no `at` is added to the snapshot and no
+        other line moves); `_txt[0]` becomes
+        `AGENDA — the current plan, set 2026-11-04 09:00 · until 2026-12-25 02:00 · until the reset`.
+      - `:12729` (`owner 11-05 14:37: the agenda heading …`): `_a509` is a hand-built record with no `until`, so it
+        reads the undeclared form. The h2 assertion is unchanged; the meta assertion becomes
+        `<p class="meta">the current plan · set 2026-11-04 09:00 (23 h 15 m before this snapshot) · w · end NOT DECLARED</p>`.
+        This pins the undeclared form's h2 (`Agenda`, as on master) and meta line.
+      - `:13401` (`main records an agenda, ticks it, and --print shows it …`): the `AG` fixture (`:12131`) carries
+        `until: 2026-12-25 02:00` (Task 1) and the snapshot is taken at `2026-11-04 12:02`, so the substring becomes
+        `AGENDA — the current plan, set 2026-11-04 12:00 · until 2026-12-25 02:00 · until the reset`.
 - [ ] **Step 2:** Run the self-test. Expected: the new cases FAIL.
 - [ ] **Step 3:** Implement `agenda_expiry`, `agenda_note` and `agenda_heading`; thread `now` through
       `_agenda_body_lines` and `agenda_lines` (resolved once at the top), and pass `render_text`'s `at`.
@@ -437,7 +458,7 @@ fits exits 0 from the guard.
 | 7 | The script itself failed | the script exits 1, 2, or a code that is neither 0 nor its declared `rc` | exit 2, `treat this as NOT RUN` |
 | 8 | The ask store is unreadable while a stop fired | `docs/asks/` missing; a fitting name that is not UTF-8; an undated `<slug>.md` (`read_asks` reports the name, `scripts/check-ask-store.py:497`); an unrelated malformed name | exit 2 for each; a `read_asks` problem is never read as "no ask" |
 | 9 | The declaration is unreadable | a `STOPS` script with no such name, or one missing `rc`, `step` or `ask`, or an `ask` that is not `[a-z0-9]+(-[a-z0-9]+)*`, or one ending in `-<digits>` (`a-2`) | exit 2 |
-| 10 | 2 outranks 1 | two stops: one fired with no ask, one unreadable | exit 2, both lines printed |
+| 10 | 2 outranks 1 | `stops` holds two entries, IN THIS ORDER: first a stop that fired with no ask (code 1), then an unreadable declaration (code 2) | exit 2, both lines printed |
 | 11 | `ask_fits` is anchored at both ends of the slug | `("2026-12-22-a", "a")`, `("2026-12-22-a-b", "a-b")`, `("2026-12-22-a-b-2", "a-b")`, `("2026-12-22-a-12", "a")` True; `("2026-12-22-ab", "a")`, `("2026-12-22-x-a", "a")`, `("a", "a")`, `("2026-12-22-a-b-c", "a-b")`, `("2026-12-22-a-b", "a")` False | as stated |
 | 12 | No ask fits two registered slugs | slugs `a` and `a-b`, stems `2026-12-22-a-b` and `2026-12-22-a-b-3` | each fits `a-b` and not `a` (the round-0 shadowing check is not needed once the tail is digits and a slug cannot end in digits) |
 | 13 | The live repository | `python3 scripts/check-owner-stop.py` at the task's commit | exit 0 (the checkpoint is answered on master); the line is quoted in the report |
@@ -456,10 +477,10 @@ fits exits 0 from the guard.
 | `ask_fits` uses `in` in place of the anchored match | row 4 |
 | `ask_fits` accepts any tail, not digits only | row 4 (`<slug>-b`) and row 11 |
 | `judge` returns 0 on a script rc that is neither 0 nor the declared `rc` | row 7 |
-| `main` ignores `read_asks`' problems | row 8 |
+| `main` passes `problems=[]` to `judge` (one edit at the call site; dropping only `read_asks`' list would survive, since `read_answered_asks` is `read_asks(want="answered")`, `scripts/check-ask-store.py:475-480`, and returns the same problems) | row 8 (`docs/asks/` missing: no stems and no problems reach `judge`, which returns 1, not 2) |
 | `main` reads the asks when no stop fired | row 6 (the missing `docs/asks/` world exits 2) |
 | the declaration check accepts a slug ending in `-<digits>` | row 9 |
-| the exit is the first stop's code, not the highest | row 10 |
+| the exit is the first stop's code, not the highest | row 10 (its first stop is the code-1 one, so the mutant exits 1) |
 
 ### Task 6: CI runs the guard; the pointer rows; the replay
 
@@ -518,7 +539,7 @@ fits exits 0 from the guard.
 | 2 | Two markers, read apart | ONE case over a fixture holding BOTH `<!-- serving: s-one -->` and `<!-- lands-as: alpha one -->`; then `lands-as` changed to `beta two` alone; then `serving` changed to `s-two` alone | each parse's `lands_as` and `serving` equal their own lines: changing one never moves the other |
 | 3 | Absent is None | neither line | both None; every other key equals master's |
 | 4 | Empty is None | `<!-- lands-as:  -->` | None, not `""` |
-| 5 | Inline text is not a declaration | the words `lands-as: x` inside a step line, not a whole-line comment | None |
+| 5 | Inline text is not a declaration | a step line holding the WHOLE comment inline: `- [ ] mention <!-- lands-as: x --> here` | None (a bare `lands-as: x` without the comment wrapper cannot tell the anchored regex from the unanchored one) |
 | 6 | `begin-plan` writes them | `--lands-as "explain wave 2" --tasks-from docs/superpowers/plans/x.md` | both lines in the new file, under `serving:`; `parse_plan` reads them back |
 | 7 | Refused values | `--lands-as` under 2 words or containing `-->` or a newline; `--tasks-from` absolute, containing `..`, or not ending `.md` | rc 2 naming the flag; no file written |
 | 8 | A re-arm keeps them | re-arm an existing slug without the flags | both lines survive, byte for byte |
@@ -626,7 +647,7 @@ to a positive:
 | 11 | Declared phrase, no task headings | `lands-as` on a file with no `### Task N:` | `landed_why`: `no task headings` |
 | 12 | The merged log was not read | `errors["merged"]` set | `landed_why` starts `merged log NOT READ`; never an empty `named` |
 | 13 | Not declared | no `lands-as` anywhere | neither key on the plan |
-| 14 | The oldest naming merge is kept | two subjects naming Task 5, PR 776 then PR 790 | `named` holds `["5", 776]` once |
+| 14 | The oldest naming merge is kept | two subjects naming Task 5, listed NEWEST FIRST as `collect` emits them: PR 790, then PR 776 | `named` holds `["5", 776]` once |
 | 15 | Null cells | a merged row whose subject is empty | skipped; no exception |
 | 16 | The stated BOUND, pinned | `Explain wave 2 Task 5 and backlog #811 Task 9`, plan ids include `9` | `named` holds `9`: a subject that carries the phrase and another plan's `Task N` over-claims. The case's name says it pins a bound, not a goal; PR #731 mixes two plans in one subject and escaped only because the other was written `S3` |
 | 17 | The extraction moved nothing | `parse_merged_log` over a fixed three-line log | the three values equal what `collect`'s inline code gave for the same text (copied as a literal) |
@@ -643,7 +664,7 @@ to a positive:
 | a range that cannot be expanded names its two endpoints | row 8 (`Tasks 1-30` gives `[1,30]`, not `[]`) |
 | `plan_landed` puts an id that is not a task id under `named` | row 7 |
 | `collect` returns an empty `landed` when the merged log is unread | row 12 |
-| `plan_landed` keeps the newest naming merge | row 14 |
+| `plan_landed` keeps the newest naming merge (the first seen in `merged_rows`) | row 14 (790 is first, so the mutant gives `["5", 790]`) |
 | the `tasks-from` read skips the stays-under-the-checkout test | row 10 |
 
 ### Task 9: The plans block prints it, with the hand count labelled
@@ -714,6 +735,8 @@ Clause forms, exact, each followed by the hand count:
 - Consumes: `goal-tree.py --landed` (Task 9); `gen-work-lines.parse_plan`'s `lands_as` / `tasks_from` (Task 7).
 - Produces: one more `--status` line, after the first: `tasks: <landed_text> — the steps count above is
   hand-ticked, NOT VERIFIED`. `run_status` takes an injectable `landed` callable for its cases.
+- Moves: master's `next: …` line (`scripts/check-plan-progress.py:600-601`) becomes line 3. No reader keys on its
+  position: `grep -rn "next: " scripts .claude/hooks` finds only the `print` itself.
 
 **FAILS IF:** `--status` on a declared plan whose merges name 12 tasks prints no `tasks named in merged subjects`
 line, or its first line differs from master's for the same plan.
