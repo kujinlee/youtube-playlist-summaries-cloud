@@ -683,7 +683,9 @@ EXPECTED_MUTATIONS = {
     # case; the composer load catching only ImportError, killed by both r1 CL-M1 cases. The deleted-refusal mutation
     # was re-anchored onto `read_backlog` (backlog_refusal was renamed). The hook's rc-keyed hint (r1 CL-L3) has its
     # case but no mutation: a manifest here edits only its own script, never `.claude/hooks/`.
-    "scripts/gen-backlog-page.py": 142,
+    # ⟳ 2026-12-21, its r3 fold: 142 -> 143. The end-to-end harness dropping its `_seed_names` stub (it then takes
+    # the tray arm its comments deny), killed by the r3 LOW-1 no-Ask-tray-arm case.
+    "scripts/gen-backlog-page.py": 143,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and

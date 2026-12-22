@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 342 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 343 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -3366,6 +3366,7 @@ def _self_test_body() -> int:
             saved_backlog, saved_hist = globals()["BACKLOG"], globals()["attach_history"]
             saved_seed = globals()["_seed_names"]
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
+            saved_serve = os.environ.get("EXPLAINER_SERVE_ROOT")
             saved_repo = page_markup.REPO      # `main` sets it (backlog #470); later cases expect None
             saved_rows = page_markup.ROWS      # ...and the rows that exist, the same way
             buf = io.StringIO()
@@ -3390,6 +3391,9 @@ def _self_test_body() -> int:
                 # kept the reader's live page out of this. `default_out` now reads the root when
                 # `main` runs, and the explicit `--out` still wins over it.
                 os.environ["HOME"] = tmp
+                # r3 LOW-2: the composer's default root reads EXPLAINER_SERVE_ROOT before HOME
+                # (`brief-compose.served_root`), so a developer's populated root would flip the arm back.
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)
                 with contextlib.redirect_stdout(buf):
                     main()
             finally:
@@ -3403,9 +3407,17 @@ def _self_test_body() -> int:
                     os.environ.pop("HOME", None)
                 else:
                     os.environ["HOME"] = saved_home
+                if saved_serve is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = saved_serve
             _e2e_cache[0] = buf.getvalue(), (out.read_text() if out.exists() else "")
             return _e2e_cache[0]
 
+    # r3 LOW-1: the no-Ask-tray arm the comments above name is ASSERTED, not only claimed. Before the `_seed_names`
+    # stub this harness silently took the tray arm (the seed retry succeeded) and no case went red.
+    case("main RUN end to end takes the no-Ask-tray arm (one compose, it refuses)",
+         lambda: "WITHOUT the Ask tray" in _main_end_to_end()[0])
     case("main RUN end to end reports the unread row on the terminal",
          lambda: any(ln.startswith("⚠  UNREAD: 1 line(s)") for ln in _main_end_to_end()[0].splitlines()))
     case("…and the page it wrote carries the INCOMPLETE box naming that row",
@@ -4955,6 +4967,7 @@ def _self_test_body() -> int:
                 write(data)
             saved = {k: globals()[k] for k in ("DATA", "attach_history", "_seed_names")}
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
+            saved_serve = os.environ.get("EXPLAINER_SERVE_ROOT")
             saved_repo, saved_rows = page_markup.REPO, page_markup.ROWS
             buf, err = io.StringIO(), io.StringIO()
             try:
@@ -4963,6 +4976,7 @@ def _self_test_body() -> int:
                 globals()["_seed_names"] = lambda: None   # the no-tray arm, one compose: see `_main_end_to_end`
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
                 os.environ["HOME"] = tmp
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)   # r3 LOW-2: see `_main_end_to_end`
                 with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
                     rc = main()
             finally:
@@ -4974,6 +4988,10 @@ def _self_test_body() -> int:
                     os.environ.pop("HOME", None)
                 else:
                     os.environ["HOME"] = saved_home
+                if saved_serve is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = saved_serve
             _t10_cache[key] = (rc, buf.getvalue(), err.getvalue(), out.read_text() if out.exists() else None)
         return _t10_cache[key]
 
