@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 902 cases
+    python3 scripts/goal-tree.py --self-test                 # 910 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -877,6 +877,54 @@ def not_verified(age: str) -> str:
     return f"{NOT_VERIFIED} — hand-written {age} ago, nothing checks it"
 
 
+# backlog #1000 Task 6: where each kind of printed line's status comes from. `derived` — read from git, gh or a file
+# by the build; `hand` — written by a person or agent and checked by nothing, so EVERY hand line carries NOT VERIFIED;
+# `label` — a name or a sentence that claims no status. The census of the renderers (tree_blocks, tree_lines,
+# render_text, agenda_digest, agenda_html, needs_html, render_page) found the kinds below; one that fits no class is
+# not added here, it is reported.
+PROVENANCE: dict[str, str] = {
+    "thread state": "derived",        # a leaf's state, from its PR or backlog row (derive_thread)
+    "ledger entry": "derived",        # by its done-when verdict (S1 done_note); one that declares none says NOT VERIFIED
+    "needs item": "derived",          # NEEDS YOU: backlog rows, documents, asks and WAITS-ON-OWNER entries, as read
+    "agenda history": "derived",      # an earlier agenda's states, frozen when it was replaced
+    "thread wait": "hand",            # `waits on …` in the threads file (P11: `(declared · NOT VERIFIED)`)
+    "ledger wait": "hand",            # a ledger entry's `--waits` (and its `--until` dates), said on the leaf
+    "owed wait": "hand",              # an Owed item's recorded wait (owed_reason)
+    "free step ticked": "hand",       # an agenda step naming no status source, ticked by hand
+    "free step open": "hand",         # the same, not ticked
+    "agenda focus": "hand",           # the focus line (text) and the Focus block (page): the agenda's own grouping
+    "agenda recap": "hand",           # the page's recap sentence, read off the hand-recorded agenda
+    "plan ticked count": "hand",      # a plan file's ticked checkboxes
+    "goal node done": "hand",         # a node's `done:` word in features.md (done_open_line)
+    "thread title": "label", "goal name": "label", "ask question": "label", "step text": "label",
+    "priority": "label",              # the owner's order, said as written: an order, not a status claim
+}
+DECLARED_TAG = f"(declared · {NOT_VERIFIED})"
+
+
+def hand_mark(at, now) -> str:
+    """PURE. The mark on a hand-written line recorded at `at` (the agenda's focus and recap, a free step not ticked):
+    `not_verified`'s sentence, its age computed at RENDER time from the stored stamp — `age NOT READ`, never 0."""
+    return not_verified(age_text(at, now))
+
+
+def tick_mark(at, now) -> str:
+    """PURE. The mark on a free step ticked by hand at `at` (the tick record's own stamp)."""
+    age = age_text(at, now)
+    if age == "age NOT READ":
+        return f"{NOT_VERIFIED} — ticked by hand, age NOT READ"
+    return f"{NOT_VERIFIED} — ticked by hand {age} ago"
+
+
+def free_step_mark(st: dict, now) -> str:
+    """PURE. ` · <mark>` for a free step that carries its stored `hand` stamp (derive_agenda); "" for any other step,
+    and for a step logged before backlog #1000 Task 6 (no stamp) — that one renders as stored (the bound)."""
+    h = st.get("hand")
+    if not isinstance(h, dict):
+        return ""
+    return " · " + (tick_mark if h.get("ticked") else hand_mark)(h.get("at"), now)
+
+
 def done_note(item: dict, now: str) -> str:
     """PURE. The ONE sentence every renderer prints for a ledger item, from its `dw` (absent → NOT VERIFIED), its `id`
     and `item.get("since")`."""
@@ -1269,7 +1317,9 @@ def owed_reason(x: dict, now) -> tuple:
             kept |= parts
     recorded = [p for p in (x.get("waits") or "").split("; ") if p and not (p in gone and p not in kept)]
     pending = [b for b in blockers if b["state"] not in ("done", "abandoned")]
-    waits = _join_waits("; ".join(recorded), *live_until,
+    # backlog #1000 T6: the recorded waits are hand-written — tagged once after them, as a leaf's `waits on` is; the
+    # declared prerequisites after them are read from their sources, so they carry no tag
+    waits = _join_waits(f"{'; '.join(recorded)} {DECLARED_TAG}" if recorded else "", *live_until,
                         *(f"{b['ref']} ({'open' if b['state'] == 'open' else 'state not read'})" for b in pending))
     idle = not pending and not recorded and not live_until
     # backlog #672 + PR #606 r1 Claude F2: `not started` is claimed only when NO worktree is declared. A declared one
@@ -1580,10 +1630,10 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
     expired = wait_expired(t.get("waits"), now)
     if t.get("waits") and expired and state in ("next", "inflight"):
         # backlog #612: a declared wait whose latest date has passed is FLAGGED, never shown as a live reason
-        detail += f" · ⚠ wait expired {expired}: {t['waits']} (declared) — re-check it or re-declare it"
+        detail += f" · ⚠ wait expired {expired}: {t['waits']} {DECLARED_TAG} — re-check it or re-declare it"
     elif t.get("waits") and state in ("next", "inflight"):
         state = "blocked" if state == "next" else state
-        detail += f" · waits on {t['waits']} (declared)"
+        detail += f" · waits on {t['waits']} {DECLARED_TAG}"
     # backlog #514 r2: a wait an entry naming this thread declares (`--add --waits`) is said on the leaf in every state,
     # beside the line's own — never hidden by it
     # backlog #652 r1 F5: an entry whose declared date has PASSED says so in place of its wait (the wait is retired,
@@ -1597,7 +1647,7 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
                        + f" (ledger entry {x['id']})")
         elif x.get("waits") or said:
             detail += (" · " + ", ".join(([f"waits on {x['waits']}"] if x.get("waits") else []) + [w for _, w in said])
-                       + f" (ledger entry {x['id']})")
+                       + f" (ledger entry {x['id']} · declared · {NOT_VERIFIED})")
     # The LATEST merge is when the thread landed; one unread minute makes the whole time unread (never a guess).
     merged_at = max(whens) if whens and all(whens) else None
     # running-vs-owed r1 Codex H1/M1: the open PRs this thread's work IS — a named one or the one its row resolved to,
@@ -3551,6 +3601,7 @@ def agendas(log: list[dict]) -> list[dict]:
                             f"agenda ({out[-1]['id'] if out and out[-1]['replaced'] is None else 'none'})")
         if rec["kind"] == "tick":
             out[-1]["ticked"].append(rec["step"])
+            out[-1].setdefault("ticked_at", {})[rec["step"]] = rec.get("at")   # backlog #1000 T6: the tick's age
         else:
             out[-1]["replaced"] = {"at": rec["at"], "states": rec["states"]}
     return out
@@ -3597,9 +3648,11 @@ def derive_agenda(ag: dict | None, src: dict, threads: list[dict] = (), now: "st
                                "waits": waits.get(_refset(source))}, src, now, by_row=True)
             steps.append(dict(st, n=n, state=d["state"], detail=d["detail"]))
         elif n in ag.get("ticked", []):
-            steps.append(dict(st, n=n, state="merged", detail=f"ticked by hand ({why})"))
+            steps.append(dict(st, n=n, state="merged", detail=f"ticked by hand ({why})",
+                              hand={"ticked": True, "at": (ag.get("ticked_at") or {}).get(n)}))
         else:
-            steps.append(dict(st, n=n, state=FREE, detail=f"{why} — ticked by hand"))
+            steps.append(dict(st, n=n, state=FREE, detail=f"{why} — ticked by hand",
+                              hand={"ticked": False, "at": ag["at"]}))
     return {"at": ag["at"], "id": ag.get("id"), "window": ag["window"], "change_if": ag.get("change_if"),
             "steps": steps}
 
@@ -4087,7 +4140,7 @@ def agenda_context(snap: dict, ag: dict) -> list[tuple[str, str]]:
     if d["focus"]:
         out.append(("focus", "focus: " + " · ".join(
             f"{gl} (step{'s' if len(sts) > 1 else ''} {', '.join(str(st['n']) for st in sts)})"
-            for gl, sts in d["focus"].items())))
+            for gl, sts in d["focus"].items()) + " · " + hand_mark(ag.get("at"), snap.get("at"))))
     if d["mins"] is not None:
         out.append(("age", f"age: set {d['mins'] // 60} h {d['mins'] % 60:02d} m before this snapshot ({d['at']})"))
     if d["late"]:
@@ -4109,7 +4162,7 @@ def priority_line(p: dict) -> str:
 
 def done_open_line(d: dict) -> str:
     """PURE. The agenda's flag for a node marked done that has an open thread (spec §6 Q9)."""
-    return f"⚠ {d['slug']} was marked done {d['done']}, and a thread under it is open"
+    return f"⚠ {d['slug']} was marked done {d['done']} {DECLARED_TAG}, and a thread under it is open"
 
 
 def agenda_head_lines(snap: dict) -> list[str]:
@@ -4155,7 +4208,8 @@ def agenda_step_items(snap: dict, ag: dict) -> list[tuple[str, str]]:
             when = st["when"]
             out.append(("when", when))
         goal = (" → " + ", ".join(sg.get(st["n"]) or ["no goal"])) if st["refs"] else ""
-        out.append(("step", f"  {st['n']}. {step_glyph(st['state'])} {st['text']} — {st['detail']}{goal}"))
+        out.append(("step", f"  {st['n']}. {step_glyph(st['state'])} {st['text']} — {st['detail']}{goal}"
+                            + free_step_mark(st, snap.get("at"))))
     return out
 
 
@@ -4481,7 +4535,7 @@ def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
             why = (f'line {p["line"]}: "{p["serving"]}"' if p.get("serving")
                    else f'line {p["line"]}, no objective recorded')
             lines.append(("└─ " if i == len(plans) - 1 else "├─ ")
-                         + f'{p["plan"]} · {p["ticked"]}/{p["total"]} · {p["touched"]}'
+                         + f'{p["plan"]} · ({p["ticked"]}/{p["total"]} ticked by hand · {NOT_VERIFIED}) · {p["touched"]}'
                          + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
                             if p.get("parent") else "")
                          + f' · {why}')
@@ -4932,7 +4986,8 @@ def agenda_html(snap: dict, now=None) -> str:
     if ag.get("change_if"):
         parts.append(f'<p class="meta">changes if: {html.escape(ag.get("change_if") or "")}</p>')
     # …then a recap sentence, what is in flight one per line with its purpose, and the focus by goal (backlog #509)
-    parts.append(f'<p class="recap">{html.escape(agenda_recap(d))}</p>')
+    mark = hand_mark(ag.get("at"), snap.get("at"))   # backlog #1000 T6: the recap and the Focus are hand-written
+    parts.append(f'<p class="recap">{html.escape(agenda_recap(d))} · {html.escape(mark)}</p>')
     chip = lambda g: f'<span class="chip">{html.escape(g)}</span>'
     item = lambda x, tail="": (f'<li>{"".join(chip(g) for g in x["goals"])} {_html_line(x["label"], repo)}'
                                + (f' <span class="what">— {_html_line(x["what"], repo)}</span>' if x["what"] else "")
@@ -4970,7 +5025,8 @@ def agenda_html(snap: dict, now=None) -> str:
           'any other background job or agent is not visible to this page</p>'
         + '<h3>Owed — not being worked</h3><ul>' + "".join(item(x, _owed_html(x, d["at"], repo)) for x in owed)
         + ("" if owed else "<li>nothing owed</li>") + "</ul></div>")
-    parts.append('<div><h3>Focus — the next steps, by goal</h3>' + "".join(
+    parts.append('<div><h3>Focus — the next steps, by goal'
+                 + (f' <span class="what">· {html.escape(mark)}</span>' if d["focus"] else "") + '</h3>' + "".join(
         f'<p class="focus-g">{chip(gl)}</p><ul>' + "".join(
             f'<li><b>{st["n"]}.</b> {_html_line(st["text"], repo)}</li>' for st in sts) + "</ul>"
         for gl, sts in d["focus"].items()) + ("" if d["focus"] else f'<p class="lede">{"no remaining step names a goal" if d["left"] else "no step left"}</p>')
@@ -5281,7 +5337,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              '<p class="lede">Each thread hangs under the owner request it serves. The relation '
              '(fix, blocker, bookkeeping, side) is declared by hand; the state is read from git and gh '
              'when the snapshot is taken. ✅ merged · ⏳ open or in flight · ⬜ next · ❌ waits '
-             '(declared) · ✖ closed, superseded (→ where the goal went) or withdrawn · ⚠ could not be '
+             f'{DECLARED_TAG} · ✖ closed, superseded (→ where the goal went) or withdrawn · ⚠ could not be '
              'read.</p>'] + [f'<p class="lede legend">{html.escape(ln)}</p>' for ln in DW_LEGEND]
     if live is not None and live["cannot"]:
         parts.append('<p class="warn">⚠ The live read at ' + html.escape(live["at"]) + ' could NOT '
@@ -6183,7 +6239,7 @@ def _cases_672(case) -> None:
              "two clocks, and a second item with no reason at all",
              [owed_reason({"since": ["2026-11-10 10:00"]}, n)[1] for n in ("2026-11-20 10:00", "2026-11-12 10:00")]
              + [owed_reason({"waits": "the owner's call"}, "2026-11-20 10:00")[:2]],
-             ["no reason recorded — idle 10 days", "no reason recorded — idle 2 days", ("the owner's call", None)])
+             ["no reason recorded — idle 10 days", "no reason recorded — idle 2 days", ("the owner's call (declared · NOT VERIFIED)", None)])
         # collect() takes the reading: the MAIN checkout's ledger names the worktree, the watchdog measures it
         m = root / "main"
         (m / ".claude").mkdir(parents=True)
@@ -7372,6 +7428,140 @@ def _cases_996_replay(case) -> None:
          (verdicts(t3), verdicts(h3), bare(t3) + bare(h3)), (want3, want3, []))
 
 
+def _cases_1000_t6(case) -> None:
+    """backlog #1000 Task 6 (goal-tree true status S2): every line kind is classed in `PROVENANCE` (derived, hand or
+    label), and every rendered HAND line carries `NOT VERIFIED`, in --print and on the page. Its own world: goal `g`
+    (backlog #12, a declared wait), goal `h` (merged PR #442), a ledger entry that declares a wait, an Owed entry that
+    declares one, an agenda with a step naming backlog #12 and two free steps (one ticked), a plan record and a node
+    marked done. FAILS IF: any rendered hand line lacks NOT VERIFIED."""
+    import copy
+    import html as _h
+    NOW = "2026-11-02 10:00"
+    AT = "10-30 08:00"
+    G = ('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #12 · split it · waits on the owner\n'
+         '## GOAL h\n> 2026-01-01 00:00 "q2"\n- side · PR #442 · old work\n')
+    goals = parse_threads(G)
+
+    def s(**kw):
+        base = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (#442)")],
+                "merged_at": {"cccc333": "2026-10-30 09:00"}, "open": {},
+                "all": {442: "MERGED"}, "all_merge_sha": {}, "all_merged_at": {}, "all_closed_at": {},
+                "ledger": [], "ledger_problems": [], "head": "cccc333", "repo": "o/r", "errors": {},
+                "fates_error": None, "fates": {n: None for n in range(1, 100)}, "closed_rows": set(), "branch_rows": {}}
+        base.update(kw)
+        return base
+    LEDGER = [{"id": "lw-1", "what": "build backlog #12 split", "at": AT, "waits": "the reviewer",
+               "done_when": ["backlog #12"]},
+              {"id": "ow-1", "what": "tidy the side notes", "goal": "h", "at": AT, "waits": "the vendor",
+               "done_when": ["backlog #12"]}]
+    AGT = "window: w\n## today\n- backlog #12 · fix it\n- restart the server\n- tidy the notes\n"
+
+    def agenda_log(at, tick_at):
+        rec = dict(parse_agenda(AGT), kind="agenda", id=1, at=at)
+        return [rec] + ([{"kind": "tick", "at": tick_at, "of": 1, "step": 2}] if tick_at is not None else [])
+
+    def world(ag_at="2026-10-30 09:00", tick_at="2026-11-01 10:00", ledger=LEDGER):
+        src = s(ledger=copy.deepcopy(ledger))
+        sn = derive(goals, src, NOW)
+        ag = agendas(agenda_log(ag_at, tick_at))[-1]
+        return dict(sn, agenda=derive_agenda(ag, src, [t for g in goals for t in g["threads"]], NOW),
+                    plans=[{"plan": "p-alpha.md", "ticked": 2, "total": 5, "touched": "2026-11-01", "line": 3,
+                            "serving": None, "parent": None}],
+                    done_open=[{"slug": "h", "done": "2026-11-01"}])
+
+    def strip(h):
+        return _h.unescape(re.sub(r"<[^>]+>", "", h))
+
+    def text_of(sn):
+        return render_text(sn, NOW).split("\n")
+
+    def html_of(sn):
+        return [strip(u) for u in re.split(r"\n|<li[ >]|<p[ >]|</li>|</p>", render_page([sn], NOW))]
+
+    # ⛔ the hand kinds, an INDEPENDENT literal (never read off PROVENANCE): each with the anchor its line carries, and
+    # its anchor in --print (None: drawn on the page only — the Owed list and the recap) and on the page
+    HAND = {
+        "thread wait": ("waits on the owner", "waits on the owner"),
+        "ledger wait": ("waits on the reviewer", "waits on the reviewer"),
+        "owed wait": (None, "waits for: the vendor"),
+        "free step ticked": ("restart the server", "restart the server"),
+        "free step open": ("tidy the notes", "tidy the notes"),
+        "agenda focus": ("(step 1)", "Focus — the next steps, by goal"),
+        "agenda recap": (None, "the plan's next steps lean on"),
+        "plan ticked count": ("p-alpha.md", "p-alpha.md"),
+        "goal node done": ("was marked done 2026-11-01", "was marked done 2026-11-01"),
+    }
+    # a kind's clause: from its anchor to the next declared wait on the same line — one line can carry a thread's own
+    # wait AND an entry's, and the mark one of them carries must not stand in for the other's (r0 mutants 0 and 1)
+    clause = lambda u, a: u.split(a, 1)[1].split(" · waits ")[0]
+    w = world()
+    for form, units, i in (("text", text_of(w), 0), ("HTML", html_of(w), 1)):
+        got = {k: [u for u in units if a[i] in u] for k, a in HAND.items() if a[i] is not None}
+        case(f"⭐ backlog #1000 T6 row 1 ({form}): every hand kind's line is drawn and carries NOT VERIFIED in that "
+             "kind's OWN clause — the kinds from an independent literal, failing by name",
+             sorted(k for k, ls in got.items() if not ls or not all(NOT_VERIFIED in clause(u, HAND[k][i]) for u in ls)),
+             [])
+    case("backlog #1000 T6 row 3 (identity): the literal hand kinds equal PROVENANCE's hand keys as sets, by name; "
+         "every class is one of derived, hand, label",
+         (sorted(set(HAND) - {k for k, v in PROVENANCE.items() if v == "hand"}),
+          sorted({k for k, v in PROVENANCE.items() if v == "hand"} - set(HAND)),
+          sorted({v for v in PROVENANCE.values()} - {"derived", "hand", "label"})), ([], [], []))
+    # row 2, the adjacent negative: a MERGED thread an entry declares a wait on carries the mark only inside that clause
+    w2 = world(ledger=[{"id": "mw-1", "what": "follow PR #442 up", "at": AT, "waits": "the vendor",
+                        "done_when": ["PR #442"]}])
+    w3 = world(ledger=[])
+    # drawn the day PR #442 merged, so the leaf is recent (never folded to a count) with or without an entry
+    leaf = lambda sn: [u for u in tree_lines(sn, "2026-10-30 12:00") if "PR #442 · old work" in u]
+    l2, l3 = leaf(w2), leaf(w3)
+    case("⭐ backlog #1000 T6 row 2 (adjacent negative): a merged thread is derived — no mark on its line; with an entry "
+         "declaring a wait on it, the mark appears ONCE, inside the wait clause only",
+         (len(l2), "✅" in (l2[0] if l2 else ""), l2[0].count(NOT_VERIFIED) if l2 else None,
+          NOT_VERIFIED in (l2[0].split(" · waits on the vendor")[0] if l2 else NOT_VERIFIED),
+          "waits on the vendor (ledger entry mw-1 · declared · NOT VERIFIED)" in (l2[0] if l2 else ""),
+          len(l3), NOT_VERIFIED in (l3[0] if l3 else NOT_VERIFIED)),
+         (1, True, 1, False, True, 1, False))
+    step = lambda sn, n: next((u for u in agenda_lines(sn) if u.strip().startswith(f"{n}. ")), "")
+    case("⭐ backlog #1000 T6 row 4: a free step ticked says when it was ticked; one not ticked says it is hand-written "
+         "and nothing checks it — ages from the tick record and the agenda record",
+         (step(w, 2).endswith("NOT VERIFIED — ticked by hand 1 day ago"),
+          step(w, 3).endswith("NOT VERIFIED — hand-written 3 days ago, nothing checks it"),
+          NOT_VERIFIED in step(w, 1).split(" (declared")[0]),
+         (True, True, False))
+    w5 = world(ag_at="2026-11-01 09:00", tick_at="2026-10-30 08:00")
+    focus = lambda sn: next((u for u in agenda_lines(sn) if u.strip().startswith("focus:")), "")
+    case("⭐ backlog #1000 T6 row 5: the age is read from the record — the same agenda recorded at two times shows two "
+         "ages, the focus line and the free steps, in one case",
+         ([step(sn, 3).rsplit(" — ", 1)[-1] for sn in (w, w5)], [step(sn, 2).rsplit(" — ", 1)[-1] for sn in (w, w5)],
+          [focus(sn).endswith(not_verified(age_text(a, NOW))) for sn, a in ((w, "2026-10-30 09:00"),
+                                                                            (w5, "2026-11-01 09:00"))],
+          focus(w) != focus(w5)),
+         (["hand-written 3 days ago, nothing checks it", "hand-written 1 day ago, nothing checks it"],
+          ["ticked by hand 1 day ago", "ticked by hand 3 days ago"], [True, True], True))
+    w6 = world(ag_at="(unknown)", tick_at="never")
+    case("⭐ backlog #1000 T6 row 6: an age that cannot be read says age NOT READ — never `0 min ago`, never `0`",
+         (step(w6, 3).endswith("NOT VERIFIED — hand-written, age NOT READ, nothing checks it"),
+          step(w6, 2).endswith("NOT VERIFIED — ticked by hand, age NOT READ"),
+          focus(w6).endswith("NOT VERIFIED — hand-written, age NOT READ, nothing checks it"),
+          any("0 min" in u or " 0 days" in u for u in agenda_lines(w6))),
+         (True, True, True, False))
+    # row 7, the bound: the wait tag is STORED in the leaf's detail, so a snapshot logged before Task 6 renders as stored
+    old = copy.deepcopy(w3)
+    for g in old["goals"]:
+        for t in g["threads"]:
+            if t["detail"].endswith("(declared · NOT VERIFIED)"):
+                t["detail"] = t["detail"][:-len("(declared · NOT VERIFIED)")] + "(declared)"
+    old_ag = copy.deepcopy(old["agenda"])
+    for st in old_ag["steps"]:
+        st.pop("hand", None)
+    old["agenda"] = old_ag
+    olds = [u for u in tree_lines(old, NOW) if "split it" in u]
+    case("backlog #1000 T6 row 7 (the bound): an old snapshot whose wait detail ends `(declared)`, and whose free steps "
+         "carry no stored hand stamp, renders exactly as stored — the tag is stored in `detail`, not built at render",
+         (len(olds), olds[0].endswith("waits on the owner (declared)") if olds else None,
+          NOT_VERIFIED in (olds[0] if olds else ""), step(old, 3).endswith("— names no backlog row or PR — ticked by hand")),
+         (1, True, False, True))
+
+
 def _cases_650(case) -> None:
     """backlog #650 (owner 2026-11-14 21:37: "X is waiting for Y"): what an Owed item waits for is DERIVED from the
     prerequisite its ledger entry DECLARES (`after`, Phase 6 redesign — never read from prose), and one with no reason
@@ -7435,7 +7625,7 @@ def _cases_650(case) -> None:
     text2 = owed([ent("x", after=["PR #442"], waits="the weekly reset")])[0]
     case("⭐ backlog #650: a RECORDED wait is shown first and never hidden by a derived one — beside an open "
          "prerequisite and beside a finished one",
-         ("waits for: the weekly reset; PR #451 (open)" in text,
+         ("waits for: the weekly reset (declared · NOT VERIFIED); PR #451 (open)" in text,
           0 <= text2.find("waits for: the weekly reset") < text2.find("blocker done 10-30 (PR #442), not started"),
           "no reason recorded" in text + text2), (True, True, False))
     case("⭐ backlog #650: a BACKLOG prerequisite is read from the backlog — a closed row (with the day its PR merged), "
@@ -7741,7 +7931,7 @@ def _cases_650(case) -> None:
          [(t, "waits for:" in t) if isinstance(t, str) else t for t in _seen652]
          + ['class="waits warn">wait date passed 11-06' in safe(lambda: owed([_d652()])[1])],
          [("wait date passed 11-06, not started", False),
-          (f"waits for: {_w652}; until 11-06", True), True])
+          (f"waits for: {_w652} (declared · NOT VERIFIED); until 11-06", True), True])
     case("⭐ backlog #652: a PASSED dated wait is listed at session start; the same entry before its date is not",
          [[ln.split(" — ", 1)[1] for ln in safe(idle_of, [_d652()], now=n)] for n in ("2026-11-15 09:00", "2026-11-06 09:00")],
          [["wait date passed 11-06, not started · split the section"], []])
@@ -7784,22 +7974,22 @@ def _cases_650(case) -> None:
     case("⭐ backlog #652: a passed date retires ONLY its own entry's wait — another entry's recorded wait on the same "
          "item still stands, so the alarm shows and the item is NOT listed at session start",
          (safe(tail, _two652), safe(idle_of, _two652)),
-         ("waits for: the owner decides wait date passed 11-06, not started", []))
+         ("waits for: the owner decides (declared · NOT VERIFIED) wait date passed 11-06, not started", []))
     _same652 = [_d652(), ent("y", id="sub2", waits=_w652)]
     case("⭐ backlog #652 r1 F4 (Codex MAJOR): two entries on ONE item waiting on the SAME text, only one of them "
          "passed — the other's wait still stands (a passed date retires by ENTRY, never by text), so the alarm shows "
          "beside the wait and the item is NOT listed at session start",
          (safe(tail, _same652), safe(idle_of, _same652)),
-         (f"waits for: {_w652} wait date passed 11-06, not started", []))
+         (f"waits for: {_w652} (declared · NOT VERIFIED) wait date passed 11-06, not started", []))
     _line652 = "- fix · backlog #11 · split the section · waits on the owner"
     _own652 = [ent("x", waits="the owner", until="2026-11-06")]
     case("backlog #652 r1 F4: the THREAD LINE's own wait is never retired by an entry's passed date on the same text",
          (safe(tail, _own652, line=_line652), safe(idle_of, _own652, line=_line652)),
-         ("waits for: the owner wait date passed 11-06, not started", []))
+         ("waits for: the owner (declared · NOT VERIFIED) wait date passed 11-06, not started", []))
     _same652b = [_d652(), ent("y", id="sub2", waits=_w652, until="2026-11-20")]
     case("backlog #652 r1 F4: …and the same when the other entry's date is still AHEAD — its wait and its date stand",
          (safe(tail, _same652b), safe(idle_of, _same652b)),
-         (f"waits for: {_w652}; until 11-20 wait date passed 11-06, not started", []))
+         (f"waits for: {_w652} (declared · NOT VERIFIED); until 11-20 wait date passed 11-06, not started", []))
     case("backlog #652: an item that declares a worktree makes no `not started` claim for a passed date",
          safe(owed_reason, {"until": [{"date": "2026-11-06", "waits": None}],
                             "builds": [{"state": "quiet", "text": "quiet 90 min"}]}, NOW)[1],
@@ -7810,7 +8000,7 @@ def _cases_650(case) -> None:
          "`wait date passed <mm-dd>, not started`, never its wait as live; before the date it shows the wait and the date",
          [any("wait date passed 11-06, not started (ledger entry sub)" in ln and "waits on the weekly" not in ln
               for ln in _leaf652([_d652()], "2026-11-15 09:00")),
-          any(f"waits on {_w652}, until 11-06 (ledger entry sub)" in ln for ln in _leaf652([_d652()], "2026-11-06 09:00"))],
+          any(f"waits on {_w652}, until 11-06 (ledger entry sub · declared · NOT VERIFIED)" in ln for ln in _leaf652([_d652()], "2026-11-06 09:00"))],
          [True, True])
     case("backlog #652 r1 F5: the `--print` leaf of a passed entry that declares a worktree makes no `not started` claim",
          [ln.split(" (ledger entry", 1)[0].rsplit(" · ", 1)[1] for ln in _leaf652(
@@ -9690,10 +9880,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                '## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00")
     case("agenda: a done node with an open thread is flagged",
          _t20(lambda: (_dd.get("done_open"), agenda_lines(_dd), [g["slug"] for g in _dd["goals"]],
-          "⚠ g was marked done 2026-11-20 12:00, and a thread under it is open" in agenda_html(dict(_dd, agenda=None)),
+          "⚠ g was marked done 2026-11-20 12:00 (declared · NOT VERIFIED), and a thread under it is open" in agenda_html(dict(_dd, agenda=None)),
           "done_open" in derive(parse_threads('## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00"))),
          ([{"slug": "g", "done": "2026-11-20 12:00"}],
-          ["⚠ g was marked done 2026-11-20 12:00, and a thread under it is open"], ["g", "h"], True, False))
+          ["⚠ g was marked done 2026-11-20 12:00 (declared · NOT VERIFIED), and a thread under it is open"], ["g", "h"],
+          True, False))
 
     def one(t, s):
         return derive_thread(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n' + t)[0]["threads"][0], s)
@@ -9861,7 +10052,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          sorted((x["label"], x["goal"], x["waits"]) for x in _pd["now"] if x["label"][0] in "pq"),
          [("p1", "GOAL 2 · h", "PR #123"), ("p2", "GOAL 1 · g", None), ("q1", "no goal", "the weekly reset")])
     case("backlog #514 r1: ...and the page says the declared wait, not 'not recorded', for the placed entry",
-         '<span class="waits">waits for: <a href="https://github.com/o/r/pull/123">PR #123</a></span>' in agenda_html(
+         '<span class="waits">waits for: <a href="https://github.com/o/r/pull/123">PR #123</a> (declared · NOT VERIFIED)</span>' in agenda_html(
              dict(derive(_g2, src(ledger=[{"id": "p1", "what": "pacing work", "goal": "h", "waits": "PR #123"}]),
                          "2026-01-02 00:00"),
                   agenda={"id": 1, "at": "2026-01-02 00:00", "window": "w", "change_if": None, "steps": [
@@ -9913,7 +10104,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          ([("PR #21", False, "PR #77")], [("PR #21", False, "PR #77")], [("PR #21", False, "the owner; PR #77")],
           [("PR #21", True, None)]))
     case("backlog #514 r2: …and the tree's leaf names the entry's wait and whose it is",
-         "waits on PR #77 (ledger entry w)" in derive(_g21, src(ledger=[{"id": "w", "what": "work on PR #21",
+         "waits on PR #77 (ledger entry w · declared · NOT VERIFIED)" in derive(_g21, src(ledger=[{"id": "w", "what": "work on PR #21",
                                                                           "waits": "PR #77"}]), "T")["goals"][0]["threads"][0]["detail"],
          True)
     case("⭐ backlog #514 r2: two items joined into one keep BOTH distinct waits, never only the first",
@@ -9964,7 +10155,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              src(open={}, merged_rows=[("cccc", 5, "y (backlog #100) (#5)")]))["state"], "next")
     b = one("- fix · backlog #12 · f · waits on the owner\n", src())
     case("a declared wait on an unstarted thread is BLOCKED, and says it is declared",
-         (b["state"], b["detail"].endswith("waits on the owner (declared)")), ("blocked", True))
+         (b["state"], b["detail"].endswith("waits on the owner (declared · NOT VERIFIED)")), ("blocked", True))
     case("⛔ a declared wait never overrides a derived MERGED",
          one("- fix · PR #20 · f · waits on the owner\n", src())["state"], "merged")
     # PR #558 r1 E: the entry names its row by KIND (`backlog #12`); an id's `-12` alone names nothing
@@ -10268,7 +10459,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
           "│  ├─ ⏳ PR #21 · open one — PR #21 open · draft · clean · 1 pass",
           "│  └─ ✅ PR #20 · new merge — merged 11-05 08:00 · aaaa111",
           "├─ side",
-          "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared)",
+          "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared · NOT VERIFIED)",
           "│  └─ ⬜ parked · backlog #14 · parked one — no PR names it yet · parked: backlog #14 waits for the owner"
           " · park-14: NOT VERIFIED — hand-written, age NOT READ, nothing checks it",
           "├─ … 2 older merged or closed (collapsed on the page)",
@@ -10282,7 +10473,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("⭐ backlog #497: the bucket moves with the DRAWING time, not the snapshot — the same tree drawn 3 days on",
          tree_lines(_bsnap, "2026-11-08 19:09")[:5],
          ['GOAL 1 · mix (2026-11-01 00:00) "q"', "├─ fix", "│  └─ ⏳ PR #21 · open one — PR #21 open · draft · clean · 1 pass",
-          "├─ side", "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared)"])
+          "├─ side",
+          "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared · NOT VERIFIED)"])
     with tempfile.TemporaryDirectory() as d:
         _lp497 = pathlib.Path(d) / "log.jsonl"
         case("⭐ backlog #497: crossing the 48 h line with nothing else changed is NOT a new snapshot",
@@ -11293,7 +11485,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _pt = tree_lines(_ps)
     case("⭐ #389: the tree draws the plans section, one line per plan, objective included",
          ([ln for ln in _pt if ln.startswith("PLANS NOT TICKED CLOSED")][:1] != [],
-          any(ln.startswith("├─ kid · 1/2 · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
+          any(ln.startswith("├─ kid · (1/2 ticked by hand · NOT VERIFIED) · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
               for ln in _pt),
           "⚠ plans: a checkout could not be read" in _pt), (True, True, True))
     _ps2 = dict(_ps, plans=[dict(_op[0], ticked=2), {**_op[1], "plan": "new-one", "id": "new-one"}])
@@ -12556,7 +12748,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
                          {"id": "park-12", "what": "backlog #12", "kind": _SS.KIND_WAIT})]
         case("⭐ backlog #689 r1 X1: a live (unparked) ledger entry naming a ✅-by-cell leaf keeps it IN FLIGHT, its declared "
              "wait said; a PARKED entry leaves it ✅ by the cell",
-             [(x["state"], x.get("by_cell"), " · waits on the owner's reply (declared)" in x["detail"]) for x in _x1],
+             [(x["state"], x.get("by_cell"), " · waits on the owner's reply (declared · NOT VERIFIED)" in x["detail"])
+              for x in _x1],
              [("inflight", None, True), ("merged", True, False)])
         # backlog #689 r1 M1: a cell-only ✅ has no merge time to age, so it is OLDER; a merged leaf with a time ages
         case("⭐ backlog #689 r1 M1: a ✅-by-cell leaf buckets OLDER at any clock; a leaf merged WITH a time is recent "
@@ -12608,10 +12801,10 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                 [{"key": "k", "refs": [["backlog", 12]], "waits": _w612},
                                  {"key": "j", "refs": [["backlog", 12]], "waits": "the owner"}], now="2026-11-20 10:00")
         case("backlog #612: a step with one live and one expired declared wait still waits on the LIVE one",
-             (_mix612["steps"][0]["state"], "waits on the owner (declared)" in _mix612["steps"][0]["detail"]),
+             (_mix612["steps"][0]["state"], "waits on the owner (declared · NOT VERIFIED)" in _mix612["steps"][0]["detail"]),
              ("blocked", True))
         case("...and EVERY distinct declared wait is said, not only the first (r2 Codex H1)",
-             ("waits on PR #20; the owner (declared)" in _both, _both.count("the owner")), (True, 1))
+             ("waits on PR #20; the owner (declared · NOT VERIFIED)" in _both, _both.count("the owner")), (True, 1))
         _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]), _s1)})
         # ⟳ backlog #509: a NOW line and a focus line now sit between `changes if` and the steps (+2 lines)
         case("agenda_lines groups by when, numbers the steps, and marks a free step ◇ until ticked",
@@ -12663,7 +12856,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
              dict(agenda_context({"agenda": _a509, "goals": [{"slug": "q", "requests": [{"when": "2026-11-01 08:00"}], "threads": []}]}, _a509))["now"],
              "now: nothing in flight")
         case("⭐ #509: focus groups the steps NOT done by goal, a step under each goal it serves; an unclaimed step is `no goal`; a free or done step is not listed",
-             _ctx["focus"], "focus: GOAL 1 · beta (steps 1, 2) · GOAL 2 · alpha (step 1) · no goal (step 5)")
+             _ctx["focus"], "focus: GOAL 1 · beta (steps 1, 2) · GOAL 2 · alpha (step 1) · no goal (step 5) · "
+             + hand_mark(_a509["at"], _sn509["at"]))
         case("⭐ #509 r1 Codex L1: the age line says how old the plan is beside the snapshot's own time; none when the "
              "snapshot is older, or either stamp is not a minute stamp",
              (_ctx.get("age"), "age" in dict(agenda_context(dict(_sn509, at="2026-11-04 08:00"), _a509)),
@@ -12748,7 +12942,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
               if x["goal"] == "no goal"],
              ["a b", "x" * 139 + "…"])
         case("⭐ r2 Codex M2/M3: the page SHOWS the recap sentence and the undeclared-PR count",
-             (f'<p class="recap">{html.escape(agenda_recap(_d509))}</p>' in _h509,
+             (f'<p class="recap">{html.escape(agenda_recap(_d509))} · ' in _h509,
               '<li class="warn">1 of these PRs no goal declares (UNDECLARED, below)</li>' in _h509), (True, True))
         _hf = agenda_html({"goals": [], "repo": "o/r", "agenda": dict(_a509, steps=[_a509["steps"][2]])})
         case("⭐ r2 Codex M1: with only a FREE step open, Focus says no remaining step names a goal — never 'no step left'",
@@ -12813,8 +13007,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
               [n for n in ("PR #61", "PR #62", "backlog #63", "backlog #64", "backlog #66", "PR #88") if n in _owe]),
              (["PR #61", "backlog #64", "PR #88"], ["PR #62", "backlog #63", "backlog #66"]))
         case("⭐ owner 15:45: each owed item says what it WAITS for, and one with no declared wait says so, never a guess",
-             ('<span class="waits">waits for: the owner</span>' in _owe,
-              '<span class="waits">waits for: the weekly reset</span>' in _owe,
+             ('<span class="waits">waits for: the owner (declared · NOT VERIFIED)</span>' in _owe,
+              '<span class="waits">waits for: the weekly reset (declared · NOT VERIFIED)</span>' in _owe,
               _owe.count('<span class="waits warn">no reason recorded — idle ? days</span>'), "waits for" in _run), (True, True, 1, False))
         case("owner 15:45: an open PR no goal declares is listed under Running now BY ITS TITLE — never only counted",
              ("— stray work</span>" in _run, "1 of these PRs no goal declares" in _run), (True, True))
@@ -12837,7 +13031,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                              {"label": "x", "goal": "a", "what": "", "running": True, "waits": None}]}))],
              [(False, "y"), (False, "y")])
         case("owner 15:45: a declared wait's reference LINKS and is escaped",
-             '<span class="waits">waits for: <a href="https://github.com/o/r/pull/9">PR #9</a> &lt;b&gt;</span>' in agenda_html(
+             '<span class="waits">waits for: <a href="https://github.com/o/r/pull/9">PR #9</a> &lt;b&gt; (declared · NOT VERIFIED)'
+             '</span>' in agenda_html(
                  dict(_rs, goals=[dict(_rg[0], threads=[dict(_th("fix · PR #62", "open", [["PR", 62]]), waits="PR #9 <b>")])],
                       undeclared=[])), True)
         # r1 Codex H1/M1: the two derived-state scenarios, through the REAL `derive` over parsed thread lines
@@ -12881,12 +13076,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
              # the third input is the one the owner met (PR #696, 12-04): ONE row under two goals, so both threads have one label
              [_w816(a + t)[:3] for a, t in ((_n816, _two), (_n816, _twow), (_n816.replace("PR #30", "backlog #11"), _two))],
              [(["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
-                "thread PR #30 (GOAL 1 · ga — named) waits for: the <reset>"],
+                "thread PR #30 (GOAL 1 · ga — named) waits for: the <reset> (declared · NOT VERIFIED)"],
                ["nothing owed"], "1 running and 0 owed"),
-              (["nothing running"], ["GOAL 1 · gaGOAL 2 · gb PR #30 — named waits for: the <reset>; the owner"],
+              (["nothing running"], ["GOAL 1 · gaGOAL 2 · gb PR #30 — named waits for: the <reset>; the owner (declared · NOT VERIFIED)"],
                "0 running and 1 owed"),
               (["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
-                "thread backlog #11 (GOAL 1 · ga — named) waits for: the <reset>"],
+                "thread backlog #11 (GOAL 1 · ga — named) waits for: the <reset> (declared · NOT VERIFIED)"],
                ["nothing owed"], "1 running and 0 owed")])
         # r2 X2-M1: the PR numbers under each heading, beside the text — a PR is under its own heading only
         def _h816(body):
@@ -12899,13 +13094,13 @@ def _self_test_cases(st, *, outside: dict) -> None:
              [_h816(t) for t in (_b816 + "- fix · PR #21 · solo\n", _b816 + "- fix · PR #30 · solo\n",
                                  "- fix · PR #21, backlog #11 · both · waits on the owner\n- fix · PR #30 · solo\n",
                                  _b816 + "- fix · PR #21 · solo · waits on the reset\n")],
-             [(["GOAL 1 · ga PR #21 — solo · PR #21 CI: 1 pass thread PR #21 (GOAL 1 · ga — both) waits for: the owner"],
-               ["GOAL 1 · ga PR #30 — both waits for: the owner"], "1 running and 1 owed", ["PR #21"], ["PR #30"]),
-              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread PR #30 (GOAL 1 · ga — both) waits for: the owner"],
-               ["GOAL 1 · ga PR #21 — both waits for: the owner"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
-              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread backlog #11 (GOAL 1 · ga — both) waits for: the owner"],
-               ["GOAL 1 · ga PR #21 — both waits for: the owner"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
-              (["nothing running"], ["GOAL 1 · ga PR #21, PR #30 — both waits for: the owner; the reset"],
+             [(["GOAL 1 · ga PR #21 — solo · PR #21 CI: 1 pass thread PR #21 (GOAL 1 · ga — both) waits for: the owner (declared · NOT VERIFIED)"],
+               ["GOAL 1 · ga PR #30 — both waits for: the owner (declared · NOT VERIFIED)"], "1 running and 1 owed", ["PR #21"], ["PR #30"]),
+              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread PR #30 (GOAL 1 · ga — both) waits for: the owner (declared · NOT VERIFIED)"],
+               ["GOAL 1 · ga PR #21 — both waits for: the owner (declared · NOT VERIFIED)"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
+              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread backlog #11 (GOAL 1 · ga — both) waits for: the owner (declared · NOT VERIFIED)"],
+               ["GOAL 1 · ga PR #21 — both waits for: the owner (declared · NOT VERIFIED)"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
+              (["nothing running"], ["GOAL 1 · ga PR #21, PR #30 — both waits for: the owner; the reset (declared · NOT VERIFIED)"],
                "0 running and 1 owed", [], ["PR #21", "PR #30"])])
         _l816 = [{"id": "w", "what": "held PR #30", "on_done": "d", "at": "11-01 09:00", "waits": "the cut",
                   "until": "2026-11-04"}]
@@ -13405,7 +13600,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ((0, 0, 0), True, True, True, True, True, False))
         _step2 = next((ln for ln in _said.splitlines() if ln.strip().startswith("2. ")), "")
         case("⭐ main lends a step the `waits on` its row's declared thread carries (r1 Codex H1, the call site)",
-             "waits on the owner (declared)" in _step2, True)
+             "waits on the owner (declared · NOT VERIFIED)" in _step2, True)
         case("the logged snapshot carries the agenda, so --page replays it",
              ((read_log(r / "main" / LOG_REL)[-1:] or [{}])[0].get("agenda") or {}).get("at"), "2026-11-04 12:00")
         _af2 = r / "agenda2.txt"
@@ -13616,6 +13811,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_996_t3(case)   # backlog #996 Task 3: the verdict in place, and done_note
     _cases_996_t3_main(case)   # backlog #996 Task 3 row 13: end to end through main
     _cases_996_replay(case)   # backlog #996 Task 5: the replay, S1's acceptance
+    _cases_1000_t6(case)   # backlog #1000 Task 6: the provenance table and the mark on hand-written claims
 
 
 if __name__ == "__main__":

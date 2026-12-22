@@ -3221,7 +3221,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.append(f'<p class=\"recap\">{html.escape(agenda_recap(d))}</p>')",
+        "    parts.append(f'<p class=\"recap\">{html.escape(agenda_recap(d))} · {html.escape(mark)}</p>')",
         "    pass"
       ]
     ],
@@ -5198,7 +5198,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "waits = _join_waits(\"; \".join(recorded), *live_until,",
+        "waits = _join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\", *live_until,",
         "waits = _join_waits(None, *live_until,"
       ]
     ],
@@ -7057,8 +7057,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    waits = _join_waits(\"; \".join(recorded), *live_until,",
-        "    waits = _join_waits(\"; \".join(recorded),"
+        "    waits = _join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\", *live_until,",
+        "    waits = _join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\","
       ]
     ],
     "expect": [
@@ -11189,6 +11189,168 @@
     ],
     "expect": [
       "⭐ backlog #996 T2 row 17 (r1 CL-M1): a PR merged into ANOTHER branch (gh says MERGED, master's log does not name it) is DW_OPEN, its evidence `not on master's log`; the SAME PR on master's log is DW_MET, in one case"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a thread's declared wait drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        detail += f\" · waits on {t['waits']} {DECLARED_TAG}\"",
+        "        detail += f\" · waits on {t['waits']} (declared)\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a ledger entry's declared wait drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " (ledger entry {x['id']} · declared · {NOT_VERIFIED})\")",
+        " (ledger entry {x['id']} · declared)\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the Owed list's recorded wait drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{DECLARED_TAG}\" if recorded else \"\"",
+        "\" if recorded else \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a free step ticked by hand drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return f\"{NOT_VERIFIED} — ticked by hand {age} ago\"",
+        "    return f\"ticked by hand {age} ago\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a free step not ticked carries no stored hand stamp, so no mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "hand={\"ticked\": False, \"at\": ag[\"at\"]}",
+        "hand=None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the text focus line drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " + \" · \" + hand_mark(ag.get(\"at\"), snap.get(\"at\"))))",
+        "))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the page's Focus heading drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(f' <span class=\"what\">· {html.escape(mark)}</span>' if d[\"focus\"] else \"\")",
+        "\"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the page's recap drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(agenda_recap(d))} · {html.escape(mark)}</p>",
+        "{html.escape(agenda_recap(d))}</p>"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a plan's ticked count drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "ticked by hand · {NOT_VERIFIED}) · ",
+        "ticked by hand) · "
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a goal node's done word drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "was marked done {d['done']} {DECLARED_TAG}, and",
+        "was marked done {d['done']}, and"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a derived merged thread line carries the mark it must not",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"merged {merge_when(_merge_time(n, src))} · {merged[n]}\"",
+        "f\"merged {merge_when(_merge_time(n, src))} · {merged[n]} · {NOT_VERIFIED}\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 2 (adjacent negative): a merged thread is derived — no mark on its line; with an entry declaring a wait on it, the mark appears ONCE, inside the wait clause only"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: an unread age prints `0 min` instead of age NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return not_verified(age_text(at, now))",
+        "    return not_verified(\"0 min\" if age_text(at, now) == \"age NOT READ\" else age_text(at, now))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 6: an age that cannot be read says age NOT READ — never `0 min ago`, never `0`"
     ]
   }
 ]
