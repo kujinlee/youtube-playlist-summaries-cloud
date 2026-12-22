@@ -3670,7 +3670,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-20 explain wave 2 Task 10 r2 fold (explain-w2-t10, Codex CX2-M1): 457 + 1 = 458. Gained:
         # `regen-pages.py` -> `.claude/hooks/regen-goals-page.sh` (its #493 harness now runs the goals hook on an edit
         # naming docs/backlog-page.json, the class-search case). Lost: 0.
-        pinned = (458, "fa96baf576e4da67")
+        # ⟳ 2026-12-20 explain wave 2 Task 11 r3 fold (explain-w2-t11, Claude CL3-M1): 458 + 1 = 459. Gained:
+        # `regen-pages.py` -> `brief-compose.py` (`make_own_root` asks `served_root` itself, in the caller's cwd,
+        # rather than copying its rule). Lost: 0.
+        pinned = (459, "f4bbe3d0c54e575b")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

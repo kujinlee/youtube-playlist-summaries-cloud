@@ -83,6 +83,10 @@ playwright/.auth/
 # .claude/hooks/check-plan-gate.sh, cleared at Post-Plan Gate 5/5.
 .claude/plan-gate-pending
 
+# The backlog regen hook's failed-rebuild marker when the page's own directory does not exist yet
+# (.claude/hooks/regen-backlog-page.sh, ALT) — transient, per-working-copy.
+.claude/backlog-table.failed-for
+
 # Session-local execution state, armed by .claude/hooks/block-idle-stop.sh. Names the plan being
 # executed and the last blocked step-count; both are per-machine, per-session. The PLAN's checkboxes
 # are the durable, committed record of progress — these two files only decide when to interrupt.
