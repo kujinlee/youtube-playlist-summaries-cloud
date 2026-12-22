@@ -10683,5 +10683,96 @@
     "expect": [
       "⭐ backlog #982 r3 CX-H1: a checkout registered at a recorded archive path is skipped only at the HEAD the move recorded — a different worktree at that path (another HEAD) is listed"
     ]
+  },
+  {
+    "name": "backlog #996 T2: `unread` maps to DW_OPEN",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"unread\": DW_UNREAD, \"abandoned\"",
+        "\"unread\": DW_OPEN, \"abandoned\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 8: the merged log AND the PR list both unread is DW_UNREAD for a PR, never met"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the final loop tries DW_OPEN first",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    for verdict in (DW_UNREAD, DW_DEAD, DW_OPEN):\n",
+        "    for verdict in (DW_OPEN, DW_UNREAD, DW_DEAD):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 12: unread beats dead beats open beats met — one ref of each is DW_UNREAD"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: `abandoned` maps to DW_MET",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"abandoned\": DW_DEAD}",
+        "\"abandoned\": DW_MET}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 4: a fated row (superseded, then withdrawn) is DW_DEAD as of this build; the evidence is `backlog #N <fate word>`, never `done`, never `never`"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the loop returns at the first met ref",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        by[_DW_OF[state]].append(text)\n",
+        "        by[_DW_OF[state]].append(text)\n        if _DW_OF[state] == DW_MET:\n            return DW_MET, text\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 3: one ref still open is DW_OPEN; the evidence names ONLY the open one"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: eval_done_when reads a row in fates as met, bypassing _blocker (round 0's copy)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ref, state = b[\"ref\"], b[\"state\"]\n",
+        "        if b[\"ref\"].startswith(\"backlog #\") and int(b[\"ref\"][9:]) in (src.get(\"fates\") or {}):\n            b = {\"ref\": b[\"ref\"], \"state\": \"done\"}\n        ref, state = b[\"ref\"], b[\"state\"]\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 13: an OPEN row (in fates as None, not in closed_rows) is DW_OPEN"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the _declared_blockers call is replaced by a bare (kind, n) unpacking",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    for b in _declared_blockers([{\"after\": entry[\"done_when\"]}], src):\n",
+        "    for b in [_blocker(k, int(n), src) for k, n in (r.split(\" #\") for r in entry[\"done_when\"])]:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 15: a damaged value never crashes — a string, a list holding a list, a list holding a number — DW_UNREAD each, the evidence naming the cleaned value"
+    ]
+  },
+  {
+    "name": "backlog #996 T2: the DW_NONE guard is `if not entry.get(\"done_when\")` (round 0's and round 1's)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if \"done_when\" not in entry or entry[\"done_when\"] == []:   # absent, or the writer said `none`\n",
+        "    if not entry.get(\"done_when\"):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 16: a FALSY damaged value (null, false, 0, \"\", {}) is DW_UNREAD — damaged, not undeclared; the absent key and `[]` are DW_NONE"
+    ]
   }
 ]

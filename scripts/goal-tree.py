@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 856 cases
+    python3 scripts/goal-tree.py --self-test                 # 873 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -769,6 +769,34 @@ def _blocker(kind: str, n: int, src: dict) -> dict:
     return {"ref": ref, "state": "done",
             "when": ((src.get("all_merged_at") or {}).get(hit[1]) or (src.get("merged_at") or {}).get(hit[0]))
             if hit else None}
+
+
+# backlog #996 (goal-tree true status): a ledger entry's DECLARED finish line, `done_when` (`session-state.py --add
+# --done-when`, `--set-done-when`), checked on every build. The verdict is evidence beside the entry's in-flight claim,
+# never a placement: no reader decides WHERE an entry goes by it (the Phase 6 retreat, plan r4).
+DW_MET, DW_OPEN, DW_UNREAD, DW_DEAD, DW_NONE = "met", "open", "unread", "dead", "none"
+_DW_OF = {"done": DW_MET, "open": DW_OPEN, "unread": DW_UNREAD, "abandoned": DW_DEAD}
+
+
+def eval_done_when(entry, src):
+    """PURE. (verdict, evidence). The refs are read by `_declared_blockers`, the one reader `after` uses.
+    `DW_NONE` ONLY for an absent key or exactly `[]` (the writer said `none`); any other value, a falsy one included,
+    goes to the reader, so a damaged value is an `unread` blocker — never a crash, never `none`. The order is a
+    decision: unread beats dead beats open beats met — a build that could not read a ref cannot say `DONE?`. A dead
+    ref's evidence is `_blocker`'s own `why`, with no word of permanence added: it is blocked as of THIS build."""
+    if "done_when" not in entry or entry["done_when"] == []:   # absent, or the writer said `none`
+        return DW_NONE, ""
+    by = {v: [] for v in _DW_OF.values()}
+    for b in _declared_blockers([{"after": entry["done_when"]}], src):
+        ref, state = b["ref"], b["state"]
+        text = {"done": f"{ref} done {merge_when(b.get('when')) if b.get('when') else ''}".rstrip(),
+                "open": f"{ref} open", "unread": f"{ref} state not read",
+                "abandoned": f"{ref} {b.get('why')}"}[state]
+        by[_DW_OF[state]].append(text)
+    for verdict in (DW_UNREAD, DW_DEAD, DW_OPEN):
+        if by[verdict]:
+            return verdict, "; ".join(by[verdict])
+    return DW_MET, "; ".join(by[DW_MET])
 
 
 def _ledger_owed(entry: dict, src: "dict | None" = None) -> dict:
@@ -6436,6 +6464,80 @@ def _cases_815(case) -> None:
         shutil.rmtree(root, ignore_errors=True)
         if saved_env is not None:
             os.environ[_SS.MAIN_CHECKOUT_ENV] = saved_env
+
+
+def _cases_996_t2(case) -> None:
+    """backlog #996 Task 2 (goal-tree true status): `eval_done_when`, the evaluator of a ledger entry's DECLARED
+    finish line. Its own small world, so no case here passes for a reason another block's fixture supplies. `fates`
+    holds every Items row in the REAL shape `row_fates` returns (`None` for a live row)."""
+    def s(**kw):
+        base = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (backlog #70) (#442)")],
+                "merged_at": {"cccc333": "2026-10-30 09:00"},
+                "open": {451: {"number": 451, "title": "open work", "isDraft": False}},
+                "all": {442: "MERGED", 451: "OPEN", 460: "CLOSED"}, "all_merge_sha": {}, "all_merged_at": {},
+                "all_closed_at": {460: "2026-11-02 08:00"}, "ledger": [], "ledger_problems": [],
+                "head": "cccc333", "repo": "o/r", "errors": {}, "fates_error": None,
+                "fates": {n: None for n in range(1, 100)}, "closed_rows": {70}, "branch_rows": {}}
+        base.update(kw)
+        return base
+
+    def dw(value, **kw):
+        """The verdict, or the exception it raised — a raise is that case's [FAIL], never the end of the run."""
+        try:
+            return eval_done_when({"id": "e", "done_when": value}, s(**kw))
+        except Exception as exc:  # noqa: BLE001 — reported as the case's got, so it cannot pass
+            return ("raised", type(exc).__name__)
+
+    case("⭐ backlog #996 T2 row 1: no declaration — the key absent, then `[]` (the writer said none) — is DW_NONE both",
+         (eval_done_when({"id": "e"}, s()), dw([])), ((DW_NONE, ""), (DW_NONE, "")))
+    case("⭐ backlog #996 T2 row 2: every ref landed (a merged PR, a closed row) is DW_MET; the evidence names both and "
+         "the PR's merge time",
+         dw(["PR #442", "backlog #70"]), (DW_MET, "PR #442 done 10-30 09:00; backlog #70 done 10-30 09:00"))
+    case("⭐ backlog #996 T2 row 3: one ref still open is DW_OPEN; the evidence names ONLY the open one",
+         dw(["PR #442", "PR #451"]), (DW_OPEN, "PR #451 open"))
+    _f4 = {n: None for n in range(1, 100)}
+    case("⭐ backlog #996 T2 row 4: a fated row (superseded, then withdrawn) is DW_DEAD as of this build; the evidence is "
+         "`backlog #N <fate word>`, never `done`, never `never`",
+         [dw(["backlog #80"], fates={**_f4, 80: (w, "→ backlog #41")}) for w in ("superseded", "withdrawn")],
+         [(DW_DEAD, "backlog #80 superseded"), (DW_DEAD, "backlog #80 withdrawn")])
+    case("⭐ backlog #996 T2 row 5: kind is part of identity — PR #40 declared with backlog row 40 closed and PR 40 open; "
+         "then backlog #40 declared with PR 40 merged and row 40 open — DW_OPEN both ways",
+         (dw(["PR #40"], closed_rows={40}, merged_rows=[("dddd444", 39, "x (backlog #40) (#39)")],
+             open={40: {"number": 40, "title": "t", "isDraft": False}})[0],
+          dw(["backlog #40"], merged_by_pr={40: "eeee555"}, closed_rows=set())[0]),
+         (DW_OPEN, DW_OPEN))
+    case("⭐ backlog #996 T2 row 6: ONE entry driven at two inputs — its PR open, then merged — is DW_OPEN, then DW_MET",
+         (dw(["PR #451"])[0], dw(["PR #451"], merged_by_pr={442: "cccc333", 451: "ffff666"})[0]), (DW_OPEN, DW_MET))
+    case("backlog #996 T2 row 7: a PR closed without merging is DW_DEAD",
+         dw(["PR #460"]), (DW_DEAD, "PR #460 closed unmerged"))
+    case("⭐ backlog #996 T2 row 8: the merged log AND the PR list both unread is DW_UNREAD for a PR, never met",
+         dw(["PR #442"], merged_by_pr=None, errors={"merged": "log not read", "gh": "list not read"}),
+         (DW_UNREAD, "PR #442 state not read"))
+    case("⭐ backlog #996 T2 row 8b: only the PR list unread — a PR on master's merged log reads DW_MET; one NOT on it "
+         "reads DW_UNREAD, in the same case",
+         (dw(["PR #442"], errors={"gh": "list not read"})[0], dw(["PR #451"], errors={"gh": "list not read"})[0]),
+         (DW_MET, DW_UNREAD))
+    case("backlog #996 T2 row 9: the backlog unread (closed_rows and fates None) is DW_UNREAD though a PR beside it merged",
+         dw(["PR #442", "backlog #70"], closed_rows=None, fates=None), (DW_UNREAD, "backlog #70 state not read"))
+    case("backlog #996 T2 row 10: a row number not in Items is DW_UNREAD (`state not read`, as `after` shows it)",
+         dw(["backlog #99999"]), (DW_UNREAD, "backlog #99999 state not read"))
+    case("backlog #996 T2 row 11: a PR past the list limit (notfound) is DW_UNREAD, never DW_DEAD",
+         dw(["PR #777"]), (DW_UNREAD, "PR #777 state not read"))
+    case("⭐ backlog #996 T2 row 12: unread beats dead beats open beats met — one ref of each is DW_UNREAD",
+         dw(["PR #442", "PR #451", "PR #460", "backlog #99999"]), (DW_UNREAD, "backlog #99999 state not read"))
+    case("⭐ backlog #996 T2 row 13: an OPEN row (in fates as None, not in closed_rows) is DW_OPEN",
+         dw(["backlog #12"]), (DW_OPEN, "backlog #12 open"))
+    case("backlog #996 T2 row 14: a row filed on an open branch (branch_rows) is DW_OPEN",
+         dw(["backlog #500"], branch_rows={500: 31}), (DW_OPEN, "backlog #500 open"))
+    case("⭐ backlog #996 T2 row 15: a damaged value never crashes — a string, a list holding a list, a list holding a "
+         "number — DW_UNREAD each, the evidence naming the cleaned value",
+         [dw(v) for v in ("PR #7", [["PR", 7]], [7])],
+         [(DW_UNREAD, "PR #7 state not read"), (DW_UNREAD, "['PR', 7] state not read"),
+          (DW_UNREAD, "7 state not read")])
+    case("⭐ backlog #996 T2 row 16: a FALSY damaged value (null, false, 0, \"\", {}) is DW_UNREAD — damaged, not "
+         "undeclared; the absent key and `[]` are DW_NONE",
+         ([dw(v)[0] for v in (None, False, 0, "", {})], eval_done_when({"id": "e"}, s())[0], dw([])[0]),
+         ([DW_UNREAD] * 5, DW_NONE, DW_NONE))
 
 
 def _cases_650(case) -> None:
@@ -12670,6 +12772,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_862_p6(case)
     _cases_392(case)      # backlog #392: changed since T
     _cases_392_r1(case)   # backlog #392 r1 fold: the review's findings
+    _cases_996_t2(case)   # backlog #996 Task 2: the done-when evaluator
 
 
 if __name__ == "__main__":
