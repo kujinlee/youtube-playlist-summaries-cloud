@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 741 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-22T21:10:28Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d58866c1e02a7db927f33971c5b6307c3850c704",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-plan-997-999-r4-codex.txt",
+  "reason": "741 chars",
+  "refused": false,
+  "review": "plan-997-999-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-22T21:09:52Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-997-999"
+}
