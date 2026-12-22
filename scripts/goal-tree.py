@@ -918,19 +918,26 @@ def tick_mark(at, now) -> str:
     return f"{NOT_VERIFIED} — ticked by hand {age} ago"
 
 
-def free_step_mark(st: dict, now, ag_at=None) -> str:
-    """PURE. ` · <mark>` for a free step: from its stored `hand` stamp (derive_agenda); for a step logged before backlog
-    #1000 Task 6 (no stamp — r1 CX-2), from its stored SHAPE: state `free` is open, aged from the agenda's `ag_at`;
-    `merged` with the detail derive_agenda gives a hand tick is ticked, `age NOT READ` (its tick time was never
-    stored). "" for any other step."""
+def free_step_hand(st: dict, ag_at=None):
+    """PURE. A free step's hand stamp `{"ticked", "at"}`, or None for a derived step: its stored `hand` (derive_agenda);
+    for a step logged before backlog #1000 Task 6 (no stamp — r1 CX-2), from its stored SHAPE: state `free` is open,
+    aged from the agenda's `ag_at`; `merged` with the detail derive_agenda gives a hand tick is ticked, `at` None (its
+    tick time was never stored). The ONE reader of both — the step's mark and the `every step is done` count (r2 CX-1)."""
     h = st.get("hand")
-    if not isinstance(h, dict):
-        if st.get("state") == FREE:
-            h = {"ticked": False, "at": ag_at}
-        elif st.get("state") == "merged" and str(st.get("detail", "")).startswith("ticked by hand ("):
-            h = {"ticked": True, "at": None}
-        else:
-            return ""
+    if isinstance(h, dict):
+        return h
+    if st.get("state") == FREE:
+        return {"ticked": False, "at": ag_at}
+    if st.get("state") == "merged" and str(st.get("detail", "")).startswith("ticked by hand ("):
+        return {"ticked": True, "at": None}
+    return None
+
+
+def free_step_mark(st: dict, now, ag_at=None) -> str:
+    """PURE. ` · <mark>` for a free step, from free_step_hand; "" for any other step."""
+    h = free_step_hand(st, ag_at)
+    if h is None:
+        return ""
     return " · " + (tick_mark if h.get("ticked") else hand_mark)(h.get("at"), now)
 
 
@@ -4167,7 +4174,7 @@ def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
                              "(Refresh does not clear this)."))
     if d["done"]:
         # r1 CL-1: a step ticked by hand is counted done too — how many is said, marked
-        k = sum(1 for st in ag["steps"] if isinstance(st.get("hand"), dict) and st["hand"].get("ticked"))
+        k = sum(1 for st in ag["steps"] if (free_step_hand(st) or {}).get("ticked"))   # r2 CX-1: old snapshots too
         out.append(("stale", "⚠ every step is done" + (f" ({k} of them ticked by hand · {NOT_VERIFIED})" if k else "")
                              + " — the plan is finished. Record the next one."))
     return out
@@ -7685,6 +7692,20 @@ def _cases_1000_t6(case) -> None:
           [NOT_VERIFIED in u for u in done_line(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n",
                                                        tick_at=None))]),
          ([True], [False]))
+
+    def pre_t6(sn):   # a snapshot logged before Task 6: its steps carry no stored `hand` stamp (r2 CX-1)
+        sn = copy.deepcopy(sn)
+        for st in sn["agenda"]["steps"]:
+            st.pop("hand", None)
+        return sn
+    old_hand = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n"))
+    old_pr = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n", tick_at=None))
+    case("⭐ backlog #1000 T6 r2 CX-1: an OLD snapshot (no stored hand stamp) whose done steps are one hand tick and one "
+         "merged PR counts the hand tick, marked, in text and HTML; one whose done steps are all merged PRs carries no "
+         "mark",
+         [[[u.split("every step is done", 1)[1].startswith(" (1 of them ticked by hand · NOT VERIFIED)")
+            for u in f(sn) if "every step is done" in u] for f in (text_of, html_of)] for sn in (old_hand, old_pr)],
+         [[[True], [True]], [[False], [False]]])
 
 
 def _cases_650(case) -> None:

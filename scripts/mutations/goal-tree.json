@@ -11397,8 +11397,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            h = {\"ticked\": False, \"at\": ag_at}",
-        "            return \"\""
+        "        return {\"ticked\": False, \"at\": ag_at}",
+        "        return None"
       ]
     ],
     "expect": [
@@ -11410,8 +11410,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            h = {\"ticked\": True, \"at\": None}",
-        "            return \"\""
+        "        return {\"ticked\": True, \"at\": None}",
+        "        return None"
       ]
     ],
     "expect": [
@@ -11520,6 +11520,19 @@
     ],
     "expect": [
       "⭐ backlog #1000 T6 r1 CL-1: `every step is done` says how many were ticked by hand, marked; when every step is done by its PR, it carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r2 CX-1: `every step is done` counts only a STORED hand stamp, so an old snapshot's hand tick goes uncounted",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(free_step_hand(st) or {}).get(\"ticked\"))   # r2 CX-1",
+        "isinstance(st.get(\"hand\"), dict) and st[\"hand\"].get(\"ticked\"))   # r2 CX-1"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r2 CX-1: an OLD snapshot (no stored hand stamp) whose done steps are one hand tick and one merged PR counts the hand tick, marked, in text and HTML; one whose done steps are all merged PRs carries no mark"
     ]
   }
 ]
