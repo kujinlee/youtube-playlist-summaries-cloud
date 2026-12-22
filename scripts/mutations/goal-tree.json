@@ -2097,8 +2097,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    ag = agenda_lines(snap)\n    return",
-        "    ag = []\n    return"
+        "    ag = agenda_lines(snap, at)   # r1 CX-4",
+        "    ag = []   # r1 CX-4"
       ]
     ],
     "expect": [
@@ -4649,8 +4649,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        for k, ln in agenda_step_items(snap, ag)) + \"</pre>\")",
-        "        for k, ln in agenda_step_items(snap, ag)[1:]) + \"</pre>\")"
+        "        for k, ln in agenda_step_items(snap, ag, now)) + \"</pre>\")",
+        "        for k, ln in agenda_step_items(snap, ag, now)[1:]) + \"</pre>\")"
       ]
     ],
     "expect": [
@@ -5198,8 +5198,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "waits = _join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\", *live_until,",
-        "waits = _join_waits(None, *live_until,"
+        "    hand = _join_waits(*recorded, *live_until)",
+        "    hand = _join_waits(*live_until)"
       ]
     ],
     "expect": [
@@ -6978,8 +6978,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "passed_until.append(words + (\"\" if builds else \", not started\"))",
-        "passed_until.append(words + \", not started\")"
+        "passed_until.append(f\"{words} {DECLARED_TAG}\" + (\"\" if builds else \", not started\"))",
+        "passed_until.append(f\"{words} {DECLARED_TAG}\" + \", not started\")"
       ]
     ],
     "expect": [
@@ -7057,8 +7057,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    waits = _join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\", *live_until,",
-        "    waits = _join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\","
+        "(*recorded, *live_until)",
+        "(*recorded)"
       ]
     ],
     "expect": [
@@ -11210,8 +11210,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        " (ledger entry {x['id']} · declared · {NOT_VERIFIED})\")",
-        " (ledger entry {x['id']} · declared)\")"
+        "+ [w for _, w in said])\n                       + f\" (ledger entry {x['id']} · declared · {NOT_VERIFIED})\")",
+        "+ [w for _, w in said])\n                       + f\" (ledger entry {x['id']} · declared)\")"
       ]
     ],
     "expect": [
@@ -11224,8 +11224,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "{DECLARED_TAG}\" if recorded else \"\"",
-        "\" if recorded else \"\""
+        "    waits = _join_waits(f\"{hand} {DECLARED_TAG}\" if hand else \"\",",
+        "    waits = _join_waits(f\"{hand}\" if hand else \"\","
       ]
     ],
     "expect": [
@@ -11265,7 +11265,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        " + \" · \" + hand_mark(ag.get(\"at\"), snap.get(\"at\"))))",
+        " + \" · \" + hand_mark(ag.get(\"at\"), now or snap.get(\"at\"))))",
         "))"
       ]
     ],
@@ -11351,6 +11351,175 @@
     ],
     "expect": [
       "⭐ backlog #1000 T6 row 6: an age that cannot be read says age NOT READ — never `0 min ago`, never `0`"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-2: a live or unread declared date on an Owed item left out of the tagged hand part",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_join_waits(f\"{hand} {DECLARED_TAG}\" if hand else \"\",",
+        "_join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\", *live_until,"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-2/CX-1: every declared date on an Owed item carries the mark — a live one alone, an unread one alone, beside a recorded wait (ONE tag after the hand part, before the derived prerequisite), and a passed one in the alarm"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-1: a passed declared date in the Owed alarm prints without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"{words} {DECLARED_TAG}\" + (",
+        "words + ("
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-2/CX-1: every declared date on an Owed item carries the mark — a live one alone, an unread one alone, beside a recorded wait (ONE tag after the hand part, before the derived prerequisite), and a passed one in the alarm"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-1: a leaf's passed declared date prints without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ f\" (ledger entry {x['id']} · declared · {NOT_VERIFIED})\")   # r1 CX-1: the date is declared",
+        "+ f\" (ledger entry {x['id']})\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-1: a leaf whose entry's declared date has PASSED marks the date, in text and HTML"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-2: an old snapshot's open free step (no stored stamp) renders without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            h = {\"ticked\": False, \"at\": ag_at}",
+        "            return \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-2: an old snapshot's free steps carry no stored hand stamp, and the mark is BUILT at render — the open one aged from the agenda record, the ticked one `age NOT READ` (its tick time was never stored); the derived step still carries none"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-2: an old snapshot's hand-ticked step (no stored stamp) renders without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            h = {\"ticked\": True, \"at\": None}",
+        "            return \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-2: an old snapshot's free steps carry no stored hand stamp, and the mark is BUILT at render — the open one aged from the agenda record, the ticked one `age NOT READ` (its tick time was never stored); the derived step still carries none"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-4: --print ages the agenda's hand marks at the snapshot's clock, not the render clock",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "agenda_lines(snap, at)",
+        "agenda_lines(snap)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-4: ONE snapshot rendered at two clocks shows two ages — the free step and the focus in --print, the recap on the page: the age is measured at RENDER time, never the snapshot's own"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-4: the page ages the recap's mark at the snapshot's clock, not the build clock",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    mark = hand_mark(ag.get(\"at\"), now or snap.get(\"at\"))   # backlog #1000 T6",
+        "    mark = hand_mark(ag.get(\"at\"), snap.get(\"at\"))   # backlog #1000 T6"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-4: ONE snapshot rendered at two clocks shows two ages — the free step and the focus in --print, the recap on the page: the age is measured at RENDER time, never the snapshot's own"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: a hand-ticked free step frozen without `ticked` when its agenda is replaced",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                          | ({\"ticked\": True} if isinstance(s.get(\"hand\"), dict) and s[\"hand\"].get(\"ticked\") else {})\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: a free step ticked by hand is frozen as TICKED when its agenda is replaced — the derived step and the unticked free step are not"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: agenda_history drops the frozen `ticked` flag",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "dict(st, n=n, state=frozen.get(n) or \"cannot\") | ({\"ticked\": True} if n in ticked else {})",
+        "dict(st, n=n, state=frozen.get(n) or \"cannot\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: the history line says how many of its done steps were ticked by hand, marked; the expanded history marks the ticked step only — the merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: the history line drops its count of hand ticks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            + (f\" ({k} of them ticked by hand · {NOT_VERIFIED})\" if k else \"\") + f\" · {h['window']}\")",
+        "            + f\" · {h['window']}\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: the history line says how many of its done steps were ticked by hand, marked; the expanded history marks the ticked step only — the merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: the page's expanded history drops a ticked step's mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                     + (f\" — ticked by hand · {NOT_VERIFIED}\" if st.get(\"ticked\") is True else \"\")   # r1 CL-1",
+        "                     + \"\"   # r1 CL-1"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1 (adjacent negative): the page's expanded history marks EVERY step, a merged one too",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if st.get(\"ticked\") is True else \"\")   # r1 CL-1",
+        "if True else \"\")   # r1 CL-1"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: the history line says how many of its done steps were ticked by hand, marked; the expanded history marks the ticked step only — the merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: `every step is done` drops its count of hand ticks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"⚠ every step is done\" + (f\" ({k} of them ticked by hand · {NOT_VERIFIED})\" if k else \"\")",
+        "\"⚠ every step is done\" + \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: `every step is done` says how many were ticked by hand, marked; when every step is done by its PR, it carries no mark"
     ]
   }
 ]
