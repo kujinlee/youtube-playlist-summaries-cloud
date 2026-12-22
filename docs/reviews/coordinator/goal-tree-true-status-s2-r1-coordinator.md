@@ -62,8 +62,9 @@ restored CX-6 assertion check more than before. No exit path changes from non-ze
 | goal-tree | 886 → 899 | 13 added, one per fix: CL-2 (live or unread date outside the tagged part), CX-1 ×2 (Owed alarm, leaf), CX-2 ×2 (open, ticked), CX-4 ×2 (`--print`, page), CL-1 ×6 (freeze, history flag, history count, page step mark, page marks every step as the adjacent negative, `every step is done` count). None retired. 8 re-bound to the lines this fold changed, same intent: #499 agenda block, #509 r1 L2 first All-steps line, #650 recorded wait hidden, #652 worktree `not started`, #652 live date, T6 ledger wait mark, T6 Owed recorded-wait mark, T6 text focus mark. Each of the 21 was applied by hand on a `git archive` copy beside a green control, and its named case was confirmed red (results below). |
 
 `check-plan-code.py --anchors .`: `anchors: every mutation anchor resolves exactly once — 121 manifests, 9748 entries read under .`
-`check-sweep-growth.py --base origin/master`: `OK — covered by the allowance.` (growth 154.8 s against the branch's
-existing 155 s row; no row appended).
+`check-sweep-growth.py --base origin/master` reads committed blobs. Run before the commit, it priced the pre-fold
+head (154.8 s, inside the branch's 155 s row). Run on the fold's commit, it refused: growth 322.5 s, 168 s past the
+row, which is the fold's 13 mutations. ONE row (168 s) was appended to `scripts/sweep-growth.jsonl`.
 
 Hand-kill run (script `run.py` over four `git archive` copies of `dfcb187e3` overlaid with this fold's
 `goal-tree.py` and manifests). Each worker's control read `CONTROL rc=0 919/919 self-test cases passed`. For every
