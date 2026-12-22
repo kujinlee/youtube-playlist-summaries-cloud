@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 899 cases
+    python3 scripts/goal-tree.py --self-test                 # 900 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -7044,6 +7044,14 @@ def _cases_996_t4(case) -> None:
                 "fates": {n: None for n in range(1, 100)}, "closed_rows": set(), "branch_rows": {}}
         base.update(kw)
         return base
+    # entry_notes itself, at two distinct entry lists and two distinct clocks, so neither argument reads as a constant
+    _en = [{"id": "replay-1", "since": "11-01 10:00", "dw": [DW_MET, "PR #501 merged"]}, {"id": "replay-2", "since": "11-01 10:00"},
+           "not-a-dict", {"no": "id"}]
+    case("backlog #996 T4: entry_notes gives `[id, done_note]` per dict with an id, in order, at the clock it is "
+         "given; None gives []",
+         (entry_notes(_en, "2026-11-02 10:00"), entry_notes(_en[1:2], "2026-11-04 10:00"), entry_notes(None, NOW)),
+         ([["replay-1", done_note(_en[0], "2026-11-02 10:00")], ["replay-2", done_note(_en[1], "2026-11-02 10:00")]],
+          [["replay-2", done_note(_en[1], "2026-11-04 10:00")]], []))
 
     def snap(ledger, **kw):
         sn = derive(goals, s(ledger=ledger, needs=consolidate(needs_from_ledger(ledger)), **kw), NOW)

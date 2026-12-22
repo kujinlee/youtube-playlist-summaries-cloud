@@ -64,7 +64,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 195 cases
+    python3 scripts/session-state.py --self-test  # 196 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -1862,6 +1862,15 @@ def _self_test_body() -> int:
                  (_run996(["--add", "own", "w", "d", "--goal", "g", "--thread", "fix · PR #7 · x", "--after", "none",
                            "--done-when", "PR #7"])[0],
                   [e.get("done_when") for e in read_ledger(_l996)[0] if e["id"] == "own"]), (0, [["PR #7"]]))
+            # the library call itself, at two distinct values and omitted, so no case reads `done_when` as a constant
+            _d996 = _r996 / "direct.jsonl"
+            ledger_add(_d996, "d1", "w", "d", "T", done_when=[("PR", 8), ("backlog", 4)])
+            ledger_add(_d996, "d2", "w", "d", "T", done_when=[])
+            ledger_add(_d996, "d3", "w", "d", "T")
+            case("backlog #996 T1 row 12: `ledger_add(done_when=…)` stores its `(kind, n)` pairs as `kind #n` strings, an empty list as `[]`, "
+                 "and an omitted one as no key",
+                 [(e["id"], e.get("done_when", "ABSENT")) for e in read_ledger(_d996)[0]],
+                 [("d1", ["PR #8", "backlog #4"]), ("d2", []), ("d3", "ABSENT")])
         finally:
             shutil.rmtree(_r996, ignore_errors=True)
         # ── backlog #652: a DATED wait is declared (`--until <mm-dd>`), so the goal tree can see it pass ──
