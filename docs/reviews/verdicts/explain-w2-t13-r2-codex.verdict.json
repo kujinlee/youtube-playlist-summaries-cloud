@@ -1,0 +1,35 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3088 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-22T12:13:43Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "772542fb7a23bc289c2ccec0fef7278f2df68419",
+  "intrusions": [
+    "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/cx-t13-r2/log.txt: OVERWRITTEN during the run (writer unattributed)"
+  ],
+  "loosening_answers": {
+    "2083888ecbb5": "not a loosening",
+    "3057c5a93416": "finding",
+    "4b2ead3055df": "finding",
+    "571c3a47af31": "finding",
+    "5c3ee8a4ff8a": "finding",
+    "6785b9231b39": "finding",
+    "6b04a8389e53": "finding",
+    "991a64064885": "finding",
+    "c14f3056a72e": "finding",
+    "c4006cb89d61": "finding",
+    "e54e7e6a1ba3": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w2-t13-r2-codex.txt",
+  "reason": "3088 chars",
+  "refused": false,
+  "review": "explain-w2-t13-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-22T12:11:44Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-t13"
+}
