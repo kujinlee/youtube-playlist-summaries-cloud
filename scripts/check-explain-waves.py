@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 282 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 287 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -280,6 +280,58 @@ def _serve_borrowed(mod):
                               "its claim reader rather than copying it. Re-point the borrow, or no acceptance server is "
                               "owned")
     return mod
+
+
+def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> tuple[int, str]:
+    """(rc, output) of a server start run as `cmd` in `cwd` under `env`, with the claim env naming `claim`: the
+    start's parent writes there the server it forked (architecture review 2026-12-22 §3.1). The output goes to a FILE,
+    never a pipe (a daemon inherits it). A start that outlives `timeout` is sent SIGINT — the server reaps an
+    unclaimed child on it; a SIGKILL would leak one — and given `grace` seconds (the server's own `AFTER_FORK_WAIT`,
+    D2); past that it is SIGKILLed and the run is NotRun naming the escalation. A start whose server could not claim
+    its child is NotRun quoting the server's line: the claim is this instrument's, so its failure is never item 7's
+    NOT MET. Any other exit, nonzero included, is returned unchanged."""
+    grace = _serve().AFTER_FORK_WAIT if grace is None else grace
+    with tempfile.TemporaryFile("w+") as out:
+        p = subprocess.Popen(cmd, cwd=cwd, env={**env, _serve().CLAIM_ENV: str(claim)}, stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=subprocess.STDOUT)
+        try:
+            rc = p.wait(timeout)
+        except subprocess.TimeoutExpired:
+            p.send_signal(signal.SIGINT)
+            try:
+                rc = p.wait(grace)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+                raise NotRun(f"`{label}` did not finish within {timeout} s and ignored SIGINT for {grace} s: it was "
+                             "SIGKILLed, so a server it forked may be unclaimed") from None
+            raise NotRun(f"`{label}` did not finish within {timeout} s; it was sent SIGINT and exited (rc {rc})") from None
+        out.seek(0)
+        text = out.read()
+    said = [ln for ln in text.splitlines() if f"could not claim it in {claim}" in ln]
+    if rc != 0 and said:
+        raise NotRun(f"the server could not claim the child it forked: {said[0]}")
+    return rc, text
+
+
+def end_claimed(claim, port: int, root="") -> str:
+    """The one teardown (§3.1): the server `claim` names — read by the server's own `read_claim` — ended by its own
+    `end_server` (its group, each signal sent only on an "alive" observation, and waited for), then `port` looked at
+    as a REPORTER, never a way to find what to end. '' when nothing is left; else why. No claim and a silent port is a
+    start that forked nothing: ''. A claim whose stamp no longer matches is a reused pid: "gone", nobody signalled."""
+    s = _serve()
+    try:
+        got = s.read_claim(claim)
+    except (RuntimeError, OSError) as e:
+        return f"the claim could not be read ({e}): a server may still be running"
+    if got is not None:
+        found, left = s.end_server(s.Server(*got, str(root), port), None)
+        if left != "gone":
+            return f"the claimed server pid {got[0]} is still {left} after its group was ended"
+    if socket_answers(port):
+        return f"port {port} still answers " + ("after its claimed server ended" if got else
+                                                "and no claim names what holds it")
+    return ""
 
 
 @contextlib.contextmanager
@@ -5888,6 +5940,74 @@ def _claim_cases(case):
         case("step 3: the stand-in server writes a claim, in the server's format and from the parent side, that the "
              "borrowed read_claim reads and whose stamp names the live stand-in; with no claim env it writes none",
              lambda: (standin_claim(), standin_claim(env_claim=False)), ((0, True), (0, False)))
+
+        def start(name, body, timeout=30, grace=5.0, label="scripts/x.py"):
+            """(rc, out) of `start_owned` over a `python3 -c body` start, or ("RAISED", message); `body` sees
+            `MARK`, a path it may write, and `CLAIM`, the claim path it was handed."""
+            mark, claim = d / f"{name}.mark", d / f"{name}.claim"
+            src = f"MARK, CLAIM = {str(mark)!r}, {str(claim)!r}\n" + body
+            try:
+                return start_owned([sys.executable, "-c", src], d, dict(os.environ), claim, timeout=timeout,
+                                   grace=grace, label=label)
+            except NotRun as e:
+                return "RAISED", str(e)
+            finally:
+                mark_text = mark.read_text() if mark.exists() else ""
+                start.marks[name] = mark_text
+        start.marks = {}
+        on_int = ("import pathlib, signal, sys, time\n"
+                  "signal.signal(signal.SIGINT, lambda *a: (pathlib.Path(MARK).write_text('INT'), sys.exit(3)))\n"
+                  "time.sleep(60)\n")
+        ignores = "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(60)\n"
+        case("step 5: a start that outlives its timeout is sent SIGINT, never SIGKILL first, and the run says why it "
+             "is NOT RUN",
+             lambda: (start("int", on_int, timeout=0.5), start.marks["int"]),
+             (("RAISED", "`scripts/x.py` did not finish within 0.5 s; it was sent SIGINT and exited (rc 3)"), "INT"))
+        case("step 5: a start that ignores SIGINT past the wait is SIGKILLed, and that is NOT RUN naming the escalation "
+             "— a child it forked may be unclaimed",
+             lambda: start("ign", ignores, timeout=0.3, grace=0.3),
+             ("RAISED", "`scripts/x.py` did not finish within 0.3 s and ignored SIGINT for 0.3 s: it was SIGKILLed, so "
+                        "a server it forked may be unclaimed"))
+        case("step 5: a start that exits nonzero yields its rc and output unchanged; one that exits 0 was handed the "
+             "claim path in the claim env",
+             lambda: (start("rc5", "import sys\nprint('boom')\nsys.exit(5)\n"),
+                      start("env", f"import os\nprint(os.environ[{_serve().CLAIM_ENV!r}] == CLAIM)\n")),
+             ((5, "boom\n"), (0, "True\n")))
+        case("step 4: a start whose server could not claim its child (no `ps` to stamp it) is NOT RUN quoting the "
+             "server's line — never a served page judged NOT MET",
+             lambda: start("noclaim", "import sys\nprint(f'FAIL: forked pid 7 but could not claim it in {CLAIM} (ps "
+                                      "could not stamp it); reaped it. NOT RUNNING.')\nsys.exit(1)\n"),
+             ("RAISED", f"the server could not claim the child it forked: FAIL: forked pid 7 but could not claim it in "
+                        f"{d / 'noclaim.claim'} (ps could not stamp it); reaped it. NOT RUNNING."))
+
+        def stale():
+            p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+            try:
+                claim = d / "stale.claim"
+                claim.write_text(json.dumps({"pid": p.pid, "token": "t" * 32, "stamp": "Mon Jan  1 00:00:00 2001  x"}))
+                return end_claimed(claim, free_port()), p.poll() is None
+            finally:
+                p.kill()
+                p.wait()
+
+        def answering():
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            try:
+                port = s.getsockname()[1]
+                return end_claimed(d / "no-such.claim", port) == f"port {port} still answers and no claim names " \
+                                                                  "what holds it"
+            finally:
+                s.close()
+        bad = d / "bad.claim"
+        bad.write_text("{}")
+        case("step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is "
+             "said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody",
+             lambda: (end_claimed(d / "no-such.claim", free_port()), answering(),
+                      end_claimed(bad, free_port()).startswith("the claim could not be read (backlog #863: the claim"),
+                      stale()),
+             ("", True, True, ("", True)))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
