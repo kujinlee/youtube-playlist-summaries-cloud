@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 287 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 288 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -282,6 +282,14 @@ def _serve_borrowed(mod):
     return mod
 
 
+def _sigint_default():
+    """In the start's child, before its exec: SIGINT back to its default. A run launched in the background (`cmd &`
+    in a non-interactive shell) inherits SIGINT IGNORED, and an ignored disposition survives exec — so the start
+    would never hear the SIGINT that lets the server reap an unclaimed child, and every timeout would escalate to the
+    SIGKILL that leaks one (measured 2026-12-22: the self-test, backgrounded, went red on exactly that)."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> tuple[int, str]:
     """(rc, output) of a server start run as `cmd` in `cwd` under `env`, with the claim env naming `claim`: the
     start's parent writes there the server it forked (architecture review 2026-12-22 §3.1). The output goes to a FILE,
@@ -289,11 +297,12 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     unclaimed child on it; a SIGKILL would leak one — and given `grace` seconds (the server's own `AFTER_FORK_WAIT`,
     D2); past that it is SIGKILLed and the run is NotRun naming the escalation. A start whose server could not claim
     its child is NotRun quoting the server's line: the claim is this instrument's, so its failure is never item 7's
-    NOT MET. Any other exit, nonzero included, is returned unchanged."""
+    NOT MET. Any other exit, nonzero included, is returned unchanged. The start hears SIGINT even when this run
+    was launched with SIGINT ignored (`_sigint_default`)."""
     grace = _serve().AFTER_FORK_WAIT if grace is None else grace
     with tempfile.TemporaryFile("w+") as out:
         p = subprocess.Popen(cmd, cwd=cwd, env={**env, _serve().CLAIM_ENV: str(claim)}, stdin=subprocess.DEVNULL,
-                             stdout=out, stderr=subprocess.STDOUT)
+                             stdout=out, stderr=subprocess.STDOUT, preexec_fn=_sigint_default)
         try:
             rc = p.wait(timeout)
         except subprocess.TimeoutExpired:
@@ -335,103 +344,31 @@ def end_claimed(claim, port: int, root="") -> str:
 
 
 @contextlib.contextmanager
-def served(tree: Path, root=None, child=None, find_port=None):
-    """The tree's server started on a free port, and stopped on every exit path (`--stop`, then SIGTERM). `child`
-    is `(argv, port, timeout) -> (rc, out)`, the way the server is run: `run_child` in the tree by default; wave 2's
-    acceptance passes the world's (`world_child`), so ONE teardown serves both."""
-    child = child or (lambda argv, p, timeout: run_child(tree, argv, p, timeout=timeout, root=root))
+def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
+    """The tree's server started on a free port, and ended on every exit path. `launch` is `(argv, port, start) ->
+    (cmd, cwd, env)`, how the server is run: `python3` in the tree under `_env` by default; wave 2's acceptance passes
+    the world's (`world_launch`), so ONE teardown serves both. The start is `start_owned`, handed a claim path that
+    is this block's own and lies outside the tree and the page root; the end is the signed `--stop`, then
+    `end_claimed` — the server the claim names ended and waited for, the port only a reporter. A start that raised
+    (a timeout) gets the same end: what it claimed before the interrupt is ended. What is left is NotRun."""
+    launch = launch or (lambda argv, p, _start: ([sys.executable, *argv], tree, _env(tree, p, root)))
     port = (find_port or port_finder)()
-    out, started, tree_id = "", False, os.stat(tree)   # r2 CX-2: WHICH directory the tree is, before anything runs
-    try:       # r1 CX-4: a start that raises (a timeout) may have left a daemon listening; the teardown runs for it too
-        rc, out = child([SERVER], port, 120)
-        started = True
-        yield Started(port, rc, out)
-    finally:
-        stopped = False
+    own = Path(tempfile.mkdtemp(prefix="served-claim-"))
+    claim = own / "claim.json"
+    try:
         try:
-            stopped = child([SERVER, "--stop"], port, 30)[0] == 0
-        except NotRun:
-            pass
-        if socket_answers(port):
-            m = re.search(r"\(pid (\d+)\)", out)
-            if m:
-                with contextlib.suppress(OSError):
-                    os.kill(int(m.group(1)), signal.SIGTERM)
-        # r2 CX-2: a start that raised, or a stop that failed, may leave a server this run owns that nothing names: a
-        # child forked before the start was killed, setsid'd, its record not yet written, its bind still to come. The
-        # start's own process is dead (`run_child` / `world_child` kill and reap it on a timeout), so it forks no more;
-        # what it forked keeps its working directory, the tree. Every process working there is ended, and WAITED for.
-        if not (started and stopped):
-            mine = Path(os.path.realpath(tree))
-            left = (f"the tree {mine} holds this instrument's own directory: nothing working in it was ended"
-                    if any(Path(os.path.realpath(p)).is_relative_to(mine) for p in (os.getcwd(), REPO))
-                    else end_owned(tree_id))
+            rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)
+            yield Started(port, rc, out)
+        finally:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                cmd, cwd, env = launch([SERVER, "--stop"], port, False)
+                subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=30)
+            left = end_claimed(claim, port, tree / (root or "explainers"))
             if left:
                 raise NotRun(f"the teardown: {left}")
-
-
-def _cwd_table(lsof="lsof") -> list:
-    """(pid, name, (device, inode)) of every process's working directory, as `lsof` reports it."""
-    rows, pid, dev, ino = [], None, None, None
-    for line in _lsof(lsof, ["-d", "cwd", "-FpDin"], timeout=30).splitlines():
-        tag, val = line[:1], line[1:]
-        if tag == "p":
-            pid, dev, ino = int(val), None, None
-        elif tag == "D":
-            dev = val
-        elif tag == "i":
-            ino = val
-        elif tag == "n" and pid is not None and dev and ino:
-            with contextlib.suppress(ValueError):
-                rows.append((pid, val, (int(dev, 16), int(ino))))
-    return rows
-
-
-def owned_pids(tree_id: os.stat_result, lsof="lsof") -> set:
-    """The pids, this process's aside, whose working directory is the directory `tree_id` or below it — by identity:
-    the directory opened under the reported name must have the reported device and inode (a name that no longer opens
-    is a process gone or a directory deleted, never ours)."""
-    found = set()
-    for pid, name, asked in _cwd_table(lsof):
-        if pid <= 1 or pid == os.getpid():
-            continue
-        try:
-            fd = os.open(name, os.O_DIRECTORY | getattr(os, "O_PATH", os.O_RDONLY))
-        except OSError:
-            continue
-        try:
-            here = os.fstat(fd)
-            if (here.st_dev, here.st_ino) == asked and _within(fd, tree_id):
-                found.add(pid)
-        finally:
-            os.close(fd)
-    return found
-
-
-def end_owned(tree_id: os.stat_result, grace=5.0, rounds=4, owned=None, alive=None) -> str:
-    """End every process working inside the tree (`owned_pids`): SIGTERM, then SIGKILL after `grace` seconds, each
-    WAITED for, until a fresh look finds none (r2 CX-2). '' when none is left; else why — a survivor, or the OS that
-    could not be asked — never a silent pass. `owned` and `alive` are a case's stand-ins."""
-    owned = owned or owned_pids
-    alive = alive or _pid_alive
-    for look in range(rounds + 1):
-        try:
-            pids = owned(tree_id)
-        except (Unasked, OSError) as e:
-            return f"the OS could not be asked which process works in the tree ({e}): a server may still be running"
-        if not pids:
-            return ""
-        if look == rounds:
-            return f"pid {', '.join(map(str, sorted(pids)))} still working in the tree after SIGKILL"
-        for pid in sorted(pids):
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                with contextlib.suppress(OSError):
-                    os.kill(pid, sig)
-                deadline = time.monotonic() + grace
-                while alive(pid) and time.monotonic() < deadline:
-                    time.sleep(0.05)
-                if not alive(pid):
-                    break
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
 
 
 def request(port: int, method: str, path: str, body=None):
@@ -2025,14 +1962,34 @@ def tray_drive(url: str, marker: str, timeout: float = TRAY_TIMEOUT, *, run=subp
     return got
 
 
-def world_served(world, tree, find_port=None):
-    """The wave-1 server of the world's tree, run by the world's python3 under the world's env, serving the tree's
-    page root on a free port (`find_port`, else `port_finder`); `served`'s teardown. No server file is NotRun (done
-    item 7: CANNOT RUN, rc 2)."""
+def world_launch(world, tree, ps="ps"):
+    """`served`'s launch for the world's tree: the world's `python3` under the world's env, `EXPLAINER_SERVE_ROOT` the
+    tree's page root, `EXPLAINER_SERVE_PORT` the port. The START alone runs on a bin of its own — every entry of the
+    world's `bin/` plus `ps` (`ps` found on THIS process's PATH; architecture review 2026-12-22 D1): the server's
+    parent stamps its claim with `ps`, and `WAVE2_ALLOW` is not widened, so items 1-6 reach what they reached. A
+    host with no `ps` (or a case's `ps` naming none) gets no link, and the server says it could not claim."""
+    start_bin = Path(tempfile.mkdtemp(prefix="start-bin-", dir=world.root))
+    for e in sorted(Path(world.bindir).iterdir()):
+        os.symlink(os.readlink(e) if e.is_symlink() else e, start_bin / e.name)
+    found = shutil.which(ps)
+    if found and not (start_bin / "ps").exists():
+        os.symlink(found, start_bin / "ps")
+
+    def launch(argv, port, start):
+        bindir = start_bin if start else Path(world.bindir)
+        env = {**world.env, "EXPLAINER_SERVE_ROOT": str(tree / PAGE_ROOT), "EXPLAINER_SERVE_PORT": str(port),
+               **({"PATH": str(start_bin)} if start else {})}
+        return [str(bindir / "python3"), *argv], tree, env
+    return launch
+
+
+def world_served(world, tree, find_port=None, ps="ps"):
+    """The wave-1 server of the world's tree, run by the world's python3 under the world's env (`world_launch`),
+    serving the tree's page root on a free port (`find_port`, else `port_finder`); `served`'s start and teardown. No
+    server file is NotRun (done item 7: CANNOT RUN, rc 2)."""
     if not (tree / SERVER).is_file():
         raise NotRun(f"no server file: the world's tree has no {SERVER}")
-    return served(tree, child=lambda argv, p, timeout: world_child(world, tree, argv, timeout=timeout, port=p),
-                  find_port=find_port)
+    return served(tree, launch=world_launch(world, tree, ps), find_port=find_port)
 
 
 def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None, page=None) -> dict:
@@ -2639,14 +2596,14 @@ def _not_run(why):
 
 
 def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
-                 others=WAVE2_OTHERS, tree=None, src=REPO) -> Accepted:
+                 others=WAVE2_OTHERS, tree=None, src=REPO, ps="ps") -> Accepted:
     """Wave 2's acceptance run (plan Task 15, the spec's done items 1-7): refused as wave 1 refuses (`world_refusal`);
     then a `build_world` world, a wave-2 tree holding only the shipped template as its backlog, the generator run in
     the world (item 2), the page served by the world's wave-1 server on `port` and its tray driven at that URL (items 7
     and 3), and the wave's other targets (items 1, 4-6). One `ITEM n <name>: MET|NOT MET|NOT RUN — <reason>` line per
-    item, then `acceptance: rc N`: 2 when anything could not run or the server outlived the run, 1 when an item is NOT
-    MET, 0 when all seven are MET. `drive`, `gen` ((world, tree) -> (rc, out)), `tree` ((dst, world) -> Path) and
-    `others` are a case's stand-ins."""
+    item, then `acceptance: rc N`: 2 when anything could not run (a server the teardown could not end is item 7's
+    NOT RUN, `served`), 1 when an item is NOT MET, 0 when all seven are MET. `drive`, `gen` ((world, tree) -> (rc, out)), `tree` ((dst, world) -> Path) and
+    `others` are a case's stand-ins; `ps`, the program the server's start stamps its claim with (`world_launch`)."""
     verdicts, lines = {}, []
 
     def item(n, judged):
@@ -2672,7 +2629,7 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
         root, home = Path(os.path.realpath(tree / PAGE_ROOT)), Path(os.path.realpath(world.home))
         if root.is_relative_to(home) or home.is_relative_to(root):
             raise NotRun(f"the world's HOME {home} and its page root {root} are not disjoint")
-        serve = world_served(world, tree, find_port=lambda: port)
+        serve = world_served(world, tree, find_port=lambda: port, ps=ps)
     except NotRun as e:
         return Accepted(2, [_printable(f"CANNOT RUN: {e}")], [])
     except OSError as e:        # r1 CL-3: as wave 1's `acceptance` takes it
@@ -2701,7 +2658,6 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     item(7, lambda: _not_run(obs["not_run"]) if obs.get("no_server") else served_rule(obs))
     item(3, lambda: _not_run(gen_err or obs["not_run"]) if gen_err or "not_run" in obs
          else tray_rule({**obs, "gen": (rc, out)}))
-    outlived = socket_answers(port)
     scratch = wd / "items"
     try:
         scratch.mkdir()
@@ -2712,12 +2668,10 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     for n, fetch, rule in others:
         item(n, lambda fetch=fetch, rule=rule: _not_run(no_scratch) if no_scratch else rule(fetch(ctx)))
     said = [ln for _, ln in sorted(lines)]
-    if outlived:
-        said.append(f"CANNOT RUN: the teardown — port {port} still answers after the server was stopped")
     words = [verdicts.get(n, "NOT RUN") for n in WAVE2_ITEMS]
-    rc = 2 if outlived or "NOT RUN" in words else 1 if "NOT MET" in words else 0
+    rc = 2 if "NOT RUN" in words else 1 if "NOT MET" in words else 0
     ends = [f"{w}: item {', '.join(str(n) for n in WAVE2_ITEMS if verdicts.get(n, 'NOT RUN') == w)}"
-            for w in ("NOT RUN", "NOT MET") if w in words] + (["CANNOT RUN: the teardown"] if outlived else [])
+            for w in ("NOT RUN", "NOT MET") if w in words]
     said.append(f"acceptance: rc {rc} — " + ("; ".join(ends) or "every item MET"))
     return Accepted(rc, [_printable(ln) for ln in said], [])
 
@@ -3823,72 +3777,60 @@ def _tray_accept_cases(case):
               [tuple(ACCEPT_ALLOW)], True))
         case("r1 CL-8: an EMPTY built file is served NOT MET — every body opens with zero bytes",
              lambda: served_rule(o8e), (False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"))
-        started = []
+        # Step 6 (architecture review 2026-12-22): the server is owned by the claim its start's parent writes. (a) A
+        # start interrupted AFTER its claim — a daemon listening in a session of its own, then a hang — still gets the
+        # teardown; (b) a start that succeeds and a --stop that fails still has its claimed server ended.
+        claimer = ("import json, os, pathlib, socket, subprocess, sys, time\nport = int(sys.argv[1])\n"
+                   "daemon = ('import socket, sys\\ns = socket.socket()\\ns.setsockopt(socket.SOL_SOCKET, "
+                   "socket.SO_REUSEADDR, 1)\\ns.bind((\"127.0.0.1\", int(sys.argv[1])))\\ns.listen()\\n"
+                   "while True:\\n    s.accept()[0].close()\\n')\n"
+                   "d = subprocess.Popen([sys.executable, '-c', daemon, str(port)], start_new_session=True, "
+                   "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                   "while True:\n    try:\n        socket.create_connection(('127.0.0.1', port), 0.2).close()\n"
+                   "        break\n    except OSError:\n        time.sleep(0.02)\n"
+                   "stamp = subprocess.run(['ps', '-o', 'lstart=,args=', '-p', str(d.pid)], capture_output=True, "
+                   "text=True).stdout.strip()\n"
+                   "pathlib.Path(os.environ['EXPLAINER_SERVE_CLAIM']).write_text(json.dumps({'pid': d.pid, "
+                   "'token': 't' * 32, 'stamp': stamp}))\n"
+                   "pathlib.Path(sys.argv[2]).write_text(str(d.pid))\ntime.sleep(60)\n")
 
-        def hung_start(argv, p, timeout):
-            started.append(argv)
-            if argv == [SERVER]:
-                raise NotRun(f"`{SERVER}` did not finish within {timeout} s")
-            return 0, ""
+        def interrupted():
+            port, mark, stopped = free_port(), d / "interrupted.pid", d / "interrupted.stop"
 
-        def enter_served():
-            with served(d, child=hung_start, find_port=lambda: 1):
-                pass
-        case("r1 CX-4: a server start that RAISES (a timeout: a daemon may be listening) still runs the teardown's "
-             "--stop, and the NotRun still reaches the caller",
-             lambda: (str(_raised_by(enter_served)), started),
-             (f"`{SERVER}` did not finish within 120 s", [[SERVER], [SERVER, "--stop"]]))
+            def launch(argv, p, is_start):
+                if is_start:
+                    return [sys.executable, "-c", claimer, str(p), str(mark)], d, dict(os.environ)
+                return [sys.executable, "-c", f"open({str(stopped)!r}, 'w').write('stop')"], d, dict(os.environ)
 
-        # r2 CX-2: the daemon is GONE, not merely asked to stop. Each stand-in start leaves a real process working in
-        # its tree, in a session of its own, that no record names: (a) the start times out and the process binds the
-        # port only AFTER the teardown's look at it (a delayed fork); (b) the start succeeds and `--stop` fails.
-        daemon = ("import socket, sys, time\ntime.sleep(float(sys.argv[2]))\ns = socket.socket()\n"
-                  "s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\ns.bind(('127.0.0.1', int(sys.argv[1])))\n"
-                  "s.listen()\nwhile True:\n    s.accept()[0].close()\n")
+            def enter():
+                with served(d, launch=launch, find_port=lambda: port, timeout=5):
+                    pass
+            said = str(_raised_by(enter))
+            pid = int(mark.read_text())
+            return said.startswith(f"`{SERVER}` did not finish within 5 s; it was sent SIGINT") or said, stopped.exists(), \
+                _pid_alive(pid), socket_answers(port)
+        case("r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the "
+             "teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun "
+             "still reaches the caller",
+             interrupted, (True, True, False, False))
 
-        def owned_start(home, delay, start_raises):
-            procs = []
-
-            def child(argv, p, timeout):
-                if argv == [SERVER]:
-                    procs.append(subprocess.Popen([sys.executable, "-c", daemon, str(p), str(delay)], cwd=home,
-                                                  start_new_session=True, stdin=subprocess.DEVNULL,
-                                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                    if start_raises:
-                        raise NotRun(f"`{SERVER}` did not finish within {timeout} s")
-                    time.sleep(delay + 0.5)
-                    return 0, "started"
-                return 1, "not running"
-            return child, procs
-
-        def daemon_gone(name, delay, start_raises):
-            home = d / name
-            home.mkdir()
+        def failed_stop():
+            t = d / "failed-stop"
+            (t / "scripts").mkdir(parents=True)
+            (t / SERVER).write_text(STANDIN_SERVER)
             port = free_port()
-            child, procs = owned_start(home, delay, start_raises)
-            try:
-                with contextlib.suppress(NotRun):
-                    with served(home, child=child, find_port=lambda: port):
-                        pass
-                ended = procs[0].poll() is not None
-                time.sleep(delay + 0.5)
-                return ended, socket_answers(port)
-            finally:
-                for pr in procs:
-                    with contextlib.suppress(OSError):
-                        pr.kill()
-                    pr.wait()
-        case("r2 CX-2: a start that times out before its daemon binds, and a --stop that fails, each leave NO process "
-             "working in the tree when the teardown returns, and the port does not answer after the delayed bind",
-             lambda: (daemon_gone("delayed-fork", 1.0, True), daemon_gone("failed-stop", 0.0, False)),
-             ((True, False), (True, False)))
-        case("r2 CX-2: end_owned signals each owned pid and waits for it; a pid that outlives SIGKILL, or an OS that "
-             "cannot be asked, is said — never ''",
-             lambda: (end_owned(None, grace=0.01, owned=lambda _i: set(), alive=lambda _p: False),
-                      end_owned(None, grace=0.01, rounds=1, owned=lambda _i: {2 ** 22 + 7}, alive=lambda _p: True),
-                      end_owned(None, owned=lambda _i: (_ for _ in ()).throw(Unasked("lsof rc 2"))).startswith(
-                          "the OS could not be asked which process works in the tree (lsof rc 2)")),
-             ("", f"pid {2 ** 22 + 7} still working in the tree after SIGKILL", True))
+
+            def launch(argv, p, is_start):
+                if is_start:
+                    return [sys.executable, *argv], t, _env(t, p, None)
+                return [sys.executable, "-c", "import sys; sys.exit(1)"], t, dict(os.environ)
+            with served(t, launch=launch, find_port=lambda: port) as s:
+                pid = int(re.search(r"\(pid (\d+)\)", s.out).group(1))
+                up = socket_answers(port)
+            return up, _pid_alive(pid), socket_answers(port)
+        case("step 6: a --stop that fails still ends the claimed server, and waits for it — gone the moment the block "
+             "returns, the port silent",
+             failed_stop, (True, False, False))
         case("behaviour 8: a world's tree with no server file is NotRun 'no server file'",
              lambda: str(_raised_by(lambda: world_served(None, page_root()))).startswith("no server file"), True)
 
@@ -3950,6 +3892,13 @@ def _tray_accept_cases(case):
              lambda: (a0.rc, [ln.split(":")[0] for ln in a0.lines[:7]], [ln.split(": ")[1].startswith("MET — ") for ln in a0.lines[:7]],
                       a0.lines[-1]),
              (0, [f"ITEM {n} {WAVE2_ITEMS[n]}" for n in range(1, 8)], [True] * 7, "acceptance: rc 0 — every item MET"))
+        anp = acc("no-ps", ps="no-such-program-for-the-claim")
+        case("step 4: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc "
+             "2 with item 7 NOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET",
+             lambda: (anp.rc, anp.lines[6].startswith(f"ITEM 7 {WAVE2_ITEMS[7]}: NOT RUN — the server could not claim "
+                                                       "the child it forked: FAIL: forked pid "),
+                      "could not claim it in" in anp.lines[6], anp.lines[-1].startswith("acceptance: rc 2 — NOT RUN: ")),
+             (2, True, True, True))
         am = acc("mixed", others=mixed)
         case("behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes "
              "the run rc 2",
@@ -4098,11 +4047,12 @@ def _tray_accept_cases(case):
         finally:
             for cm in held:
                 cm.__exit__(None, None, None)
-        case("r1 CL-2: a port still answering after the teardown is 'CANNOT RUN: the teardown', rc 2, though every item "
-             "is MET",
-             lambda: (a_out.rc, [item_word(a_out, n) for n in range(1, 8)], a_out.lines[-2], a_out.lines[-1]),
-             (2, ["MET"] * 7, f"CANNOT RUN: the teardown — port {free} still answers after the server was stopped",
-              "acceptance: rc 2 — CANNOT RUN: the teardown"))
+        case("r1 CL-2 / step 6: a port still answering after the teardown, with no claim naming what holds it, is "
+             "item 7 NOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+             lambda: (a_out.rc, [item_word(a_out, n) for n in range(1, 8)],
+                      a_out.lines[6].endswith(f"the teardown: port {free} still answers and no claim names what holds "
+                                              "it"), a_out.lines[-1]),
+             (2, ["MET", "MET", "NOT RUN", "MET", "MET", "MET", "NOT RUN"], True, "acceptance: rc 2 — NOT RUN: item 3, 7"))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -5963,6 +5913,19 @@ def _claim_cases(case):
              "is NOT RUN",
              lambda: (start("int", on_int, timeout=0.5), start.marks["int"]),
              (("RAISED", "`scripts/x.py` did not finish within 0.5 s; it was sent SIGINT and exited (rc 3)"), "INT"))
+
+        def inherited_ignore():
+            was = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            try:
+                got = start("inh", "import time\ntime.sleep(60)\n", timeout=0.5, grace=5.0)
+            finally:
+                signal.signal(signal.SIGINT, was)
+            # rc 1 (KeyboardInterrupt) or -2 (SIGINT before the interpreter's handler): either way SIGINT ended it
+            return got[0], re.fullmatch(r"`scripts/x\.py` did not finish within 0\.5 s; it was sent SIGINT and exited "
+                                        r"\(rc (1|-2)\)", got[1]) is not None
+        case("step 5: a run launched with SIGINT ignored (backgrounded) still hands its start a default SIGINT — the "
+             "timeout's SIGINT ends it, never the SIGKILL escalation",
+             inherited_ignore, ("RAISED", True))
         case("step 5: a start that ignores SIGINT past the wait is SIGKILLed, and that is NOT RUN naming the escalation "
              "— a child it forked may be unclaimed",
              lambda: start("ign", ignores, timeout=0.3, grace=0.3),

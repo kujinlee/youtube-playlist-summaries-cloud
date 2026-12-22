@@ -2163,8 +2163,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "rc = 2 if outlived or \"NOT RUN\" in words else",
-        "rc = 2 if outlived else"
+        "rc = 2 if \"NOT RUN\" in words else",
+        "rc = 2 if False else"
       ]
     ],
     "expect": "behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes the run rc 2"
@@ -2231,11 +2231,11 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    out, started, tree_id = \"\", False, os.stat(tree)   # r2 CX-2: WHICH directory the tree is, before anything runs\n    try:       # r1 CX-4: a start that raises (a timeout) may have left a daemon listening; the teardown runs for it too\n        rc, out = child([SERVER], port, 120)\n",
-        "    out, started, tree_id = \"\", False, os.stat(tree)\n    rc, out = child([SERVER], port, 120)\n    try:\n"
+        "        try:\n            rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n            yield Started(port, rc, out)\n",
+        "        rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n        try:\n            yield Started(port, rc, out)\n"
       ]
     ],
-    "expect": "r1 CX-4: a server start that RAISES (a timeout: a daemon may be listening) still runs the teardown's --stop, and the NotRun still reaches the caller"
+    "expect": "r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun still reaches the caller"
   },
   {
     "name": "w2 Task 15 r1 CX-5: a generator that did not finish is judged as item 2 NOT MET, not NOT RUN",
@@ -2315,15 +2315,18 @@
     "expect": "r1 CL-3: an OSError in setup is CANNOT RUN rc 2, and in an item's fetch that item NOT RUN, rc 2 — never the NOT MET rc 1 with a traceback"
   },
   {
-    "name": "w2 Task 15 r1 CL-2: a server that outlived the teardown no longer makes the run rc 2",
+    "name": "w2 Task 15 r1 CL-2 / step 6: the teardown's port report is dropped, so a listener no claim names outlives the run unsaid",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "2 if outlived or \"NOT RUN\"",
-        "2 if \"NOT RUN\""
+        "    if socket_answers(port):\n        return f\"port {port} still answers \"",
+        "    if False:\n        return f\"port {port} still answers \""
       ]
     ],
-    "expect": "r1 CL-2: a port still answering after the teardown is 'CANNOT RUN: the teardown', rc 2, though every item is MET"
+    "expect": [
+      "r1 CL-2 / step 6: a port still answering after the teardown, with no claim naming what holds it, is item 7 NOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+      "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+    ]
   },
   {
     "name": "w2 Task 15 r1 CL-4: item 3 ignores the generator's rc",
@@ -2381,50 +2384,6 @@
     "expect": "r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with --self-test in ONE world allowing wave 1's programs"
   },
   {
-    "name": "w2 Task 15 r2 CX-2: a failed --stop after a good start ends nothing",
-    "file": "scripts/check-explain-waves.py",
-    "edits": [
-      [
-        "        if not (started and stopped):\n",
-        "        if not started:\n"
-      ]
-    ],
-    "expect": "r2 CX-2: a start that times out before its daemon binds, and a --stop that fails, each leave NO process working in the tree when the teardown returns, and the port does not answer after the delayed bind"
-  },
-  {
-    "name": "w2 Task 15 r2 CX-2: the teardown finds no process working in the tree",
-    "file": "scripts/check-explain-waves.py",
-    "edits": [
-      [
-        "if (here.st_dev, here.st_ino) == asked and _within(fd, tree_id):",
-        "if (here.st_dev, here.st_ino) == asked and False:"
-      ]
-    ],
-    "expect": "r2 CX-2: a start that times out before its daemon binds, and a --stop that fails, each leave NO process working in the tree when the teardown returns, and the port does not answer after the delayed bind"
-  },
-  {
-    "name": "w2 Task 15 r2 CX-2: a pid outliving SIGKILL reads as ended",
-    "file": "scripts/check-explain-waves.py",
-    "edits": [
-      [
-        "            return f\"pid {', '.join(map(str, sorted(pids)))} still working in the tree after SIGKILL\"",
-        "            return \"\""
-      ]
-    ],
-    "expect": "r2 CX-2: end_owned signals each owned pid and waits for it; a pid that outlives SIGKILL, or an OS that cannot be asked, is said — never ''"
-  },
-  {
-    "name": "w2 Task 15 r2 CX-2: an OS that cannot be asked escapes end_owned",
-    "file": "scripts/check-explain-waves.py",
-    "edits": [
-      [
-        "        except (Unasked, OSError) as e:\n            return f\"the OS could not be asked which process works in the tree",
-        "        except OSError as e:\n            return f\"the OS could not be asked which process works in the tree"
-      ]
-    ],
-    "expect": "r2 CX-2: end_owned signals each owned pid and waits for it; a pid that outlives SIGKILL, or an OS that cannot be asked, is said — never ''"
-  },
-  {
     "name": "w2 Task 15 r2 CX-3: item 7 MET over a file item 2 did not accept",
     "file": "scripts/check-explain-waves.py",
     "edits": [
@@ -2478,5 +2437,121 @@
       ]
     ],
     "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+  },
+  {
+    "name": "w2 Task 15 step 6: the teardown never ends the claimed server",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        found, left = s.end_server(s.Server(*got, str(root), port), None)\n",
+        "        found, left = \"alive\", \"gone\"\n"
+      ]
+    ],
+    "expect": [
+      "step 6: a --stop that fails still ends the claimed server, and waits for it — gone the moment the block returns, the port silent",
+      "r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun still reaches the caller"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 6: no claim and a silent port is said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"and no claim names what holds it\")\n    return \"\"\n",
+        "\"and no claim names what holds it\")\n    return \"nothing claimed\"\n"
+      ]
+    ],
+    "expect": "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+  },
+  {
+    "name": "w2 Task 15 step 6: a claim's pid is signalled without its stamp compared",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "s.Server(*got, str(root), port)",
+        "s.Server(got[0], got[1], s.process_stamp(got[0]) or got[2], str(root), port)"
+      ]
+    ],
+    "expect": "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+  },
+  {
+    "name": "w2 Task 15 step 6: a malformed claim escapes the teardown as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except (RuntimeError, OSError) as e:\n        return f\"the claim could not be read",
+        "    except OSError as e:\n        return f\"the claim could not be read"
+      ]
+    ],
+    "expect": "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+  },
+  {
+    "name": "w2 Task 15 step 5: the timeout sends SIGKILL",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            p.send_signal(signal.SIGINT)\n",
+        "            p.send_signal(signal.SIGKILL)\n"
+      ]
+    ],
+    "expect": "step 5: a start that outlives its timeout is sent SIGINT, never SIGKILL first, and the run says why it is NOT RUN"
+  },
+  {
+    "name": "w2 Task 15 step 5: a start that ignores SIGINT escapes as a traceback, never NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except subprocess.TimeoutExpired:\n                p.kill()\n",
+        "            except OSError:\n                p.kill()\n"
+      ]
+    ],
+    "expect": "step 5: a start that ignores SIGINT past the wait is SIGKILLed, and that is NOT RUN naming the escalation — a child it forked may be unclaimed"
+  },
+  {
+    "name": "w2 Task 15 step 5: the claim env is not passed",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "env={**env, _serve().CLAIM_ENV: str(claim)}, stdin=subprocess.DEVNULL",
+        "env=env, stdin=subprocess.DEVNULL"
+      ]
+    ],
+    "expect": "step 5: a start that exits nonzero yields its rc and output unchanged; one that exits 0 was handed the claim path in the claim env"
+  },
+  {
+    "name": "w2 Task 15 step 4: a start that could not claim its child is returned as a served start",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if rc != 0 and said:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "step 4: a start whose server could not claim its child (no `ps` to stamp it) is NOT RUN quoting the server's line — never a served page judged NOT MET",
+      "step 4: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 NOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 4 (D1): the start's bin gets no ps",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if found and not (start_bin / \"ps\").exists():\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "behaviour 11: a run where every item holds prints seven ITEM lines, each MET with its reason, and 'acceptance: rc 0 — every item MET'; the server is gone when it returns"
+  },
+  {
+    "name": "w2 Task 15 step 5: the start inherits a caller's ignored SIGINT",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "stdout=out, stderr=subprocess.STDOUT, preexec_fn=_sigint_default)",
+        "stdout=out, stderr=subprocess.STDOUT)"
+      ]
+    ],
+    "expect": "step 5: a run launched with SIGINT ignored (backgrounded) still hands its start a default SIGINT — the timeout's SIGINT ends it, never the SIGKILL escalation"
   }
 ]
