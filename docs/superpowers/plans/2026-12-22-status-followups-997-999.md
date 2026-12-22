@@ -288,7 +288,7 @@ Every task ends with these, in this order.
 | 9 | Nothing else moved | an agenda with `until:` | `window`, `change_if` and every step equal what the same text gave before, with the line removed |
 | 10 | Read on any line, like `window:` | `until:` after the last step line | `until` read; the steps are the same as with it at the head |
 
-- [ ] **Step 1:** Add cases 1 to 9 to the self-test. Every existing agenda fixture that goes through
+- [ ] **Step 1:** Add cases 1 to 10 (every row of the table) to the self-test. Every existing agenda fixture that goes through
       `parse_agenda` gains an `until:` line; record how many fixtures changed in the commit message.
 - [ ] **Step 2:** Run `python3 scripts/goal-tree.py --self-test`. Expected: the new cases FAIL, nothing else does.
 - [ ] **Step 3:** Implement. `until:` is recognised on any line, exactly as `window:` is (no position rule).
@@ -330,12 +330,12 @@ Every task ends with these, in this order.
 | 8 | NEEDS YOU, nothing else waiting | row 1's snapshot, no needs items | first line contains `no decision waits on you` and `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`, and does NOT contain `nothing waits on you` |
 | 9 | NEEDS YOU, items waiting, and not read | row 1's snapshot with one open ask; then with `needs_not_read` set | the first line and every group head equal master's; exactly one more line, `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`, follows the last group head, in both worlds |
 | 10 | NEEDS YOU, agenda current | row 2 | NEEDS YOU's lines equal what master prints |
-| 11 | The page's NEEDS YOU SHOWS it, by the build clock | `needs_html(snap, now)` with `now` after the end, `at` before, in three worlds: no item (none), one open ask (items), a source not read (not-read) | in each, the section's text with EVERY tag removed (a `title="…"` attribute goes with its tag) contains `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`; with `now` before the end it does not |
+| 11 | The page's NEEDS YOU SHOWS it, by the build clock | `needs_html(snap, now)` with `now` after the end, `at` before, in three worlds: no item (none), one open ask (items), a source not read (not-read) | in each, the section's text with EVERY tag removed (a `title="…"` attribute goes with its tag) contains `the agenda EXPIRED 2026-12-18 02:00 — no current agenda`; with `now` before the end it does not. In the none world, ALSO: the quiet paragraph's `title` attribute (on master `heads[0]` of `needs_lines`, `scripts/goal-tree.py:4764`) contains the same clause |
 | 12 | Absent, none, malformed agendas | each `snap_agenda` kind but `ok` | `agenda_note` None; headings as on master |
 | 13 | The page mark stays | any agenda kind | the section still starts `<section class="agenda` |
 | 14 | The text render follows its clock | `render_text(snap, at)` with row 1's snapshot and `at = "2026-12-18 03:00"` | the AGENDA line is the expired form |
 
-- [ ] **Step 1:** Add cases 1 to 13. Rows 1 and 2 are ONE case driving one agenda at two clocks.
+- [ ] **Step 1:** Add cases 1 to 14 (every row of the table). Rows 1 and 2 are ONE case driving one agenda at two clocks.
 - [ ] **Step 2:** Run the self-test. Expected: the new cases FAIL.
 - [ ] **Step 3:** Implement `agenda_expiry`, `agenda_note` and `agenda_heading`; thread `now` through
       `_agenda_body_lines` and `agenda_lines` (resolved once at the top), and pass `render_text`'s `at`.
@@ -360,7 +360,7 @@ Every task ends with these, in this order.
 | `needs_lines` drops the clause line when items wait | row 9 |
 | `needs_html` puts the clause only in the none state's `title` attribute | row 11 (the none world) |
 | `needs_html` omits the clause element when items wait | row 11 (the items world) |
-| `needs_html` stops passing `now` | row 11 |
+| `needs_html` calls `needs_lines(snap)` without its `now` | row 11 (the none world's `title` half: `needs_lines` then judges by `at`, before the end, or by no clock, so its first line has no clause; the visible text, drawn by `needs_html` with its own `now`, cannot see this edit) |
 
 ### Task 3: Re-record the live agenda with its end — [COORDINATOR], after slice A merges
 
@@ -572,10 +572,11 @@ def tasks_named(subject, phrase):
     ids = []
     for m in TASK_LIST.finditer(subject):
         text = m.group(1)
-        for r in RANGE.finditer(text):
+        for r in RANGE.finditer(m.group(1)):
             lo, hi = int(r.group(1)), int(r.group(2))
-            if lo < hi <= lo + MAX_SPAN:
-                text = text.replace(r.group(0), ", ".join(str(i) for i in range(lo, hi + 1)), 1)
+            # a range that is not ascending, or wider than MAX_SPAN, names NOTHING (not its endpoints)
+            span = ", ".join(str(i) for i in range(lo, hi + 1)) if lo < hi <= lo + MAX_SPAN else ""
+            text = text.replace(r.group(0), span, 1)
         for t in TASK_ID.findall(text):
             if t not in ids:
                 ids.append(t)
@@ -590,6 +591,9 @@ assert tasks_named("Explain wave 2 Task 12: one strict reader (#789)", "explain 
 assert tasks_named("Explain wave 2 (Tasks 13-15): x", "explain wave 2") == ["13", "14", "15"]
 assert tasks_named("Explain wave 2 Tasks 1\u20132: x", "explain wave 2") == ["1", "2"]
 assert tasks_named("Explain wave 2 Tasks 5b-5c: x", "explain wave 2") == ["5b", "5c"]
+assert tasks_named("Explain wave 2 Tasks 1-30: x", "explain wave 2") == []
+assert tasks_named("Explain wave 2 Tasks 9-3: x", "explain wave 2") == []
+assert tasks_named("Explain wave 2 Tasks 2, 9-3: x", "explain wave 2") == ["2"]
 assert tasks_named("Explain wave 2 Task 5 and backlog #811 Task 9", "explain wave 2") == ["5", "9"]  # the BOUND
 ```
 
@@ -616,7 +620,7 @@ to a positive:
 | 5 | No phrase | negatives 3 and 4 | nothing named |
 | 6 | Ids are whole | a subject `… Task 13 …` under the phrase, plan ids `1` and `13` | names `13`, not `1`; `Task 5b` names `5b`, not `5` |
 | 7 | A stray id | negative 6 | `stray == [["21", <pr>]]`, `named` unchanged |
-| 8 | Lists and ranges | `Tasks 3 and 4`, `Tasks 5b/5c`, `Tasks 1, 2 and 3`, `Task 7 (Cut E)`, `Tasks 13-15`, `Tasks 1–2` (en dash), `Tasks 5b-5c` | `[3,4]`, `[5b,5c]`, `[1,2,3]`, `[7]`, `[13,14,15]`, `[1,2]`, `[5b,5c]` (ranges appear in other plans' subjects: `Marketplace slice E (Tasks 13-15)`, `Goal node tree S4 (Tasks 17–21)`) |
+| 8 | Lists and ranges | `Tasks 3 and 4`, `Tasks 5b/5c`, `Tasks 1, 2 and 3`, `Task 7 (Cut E)`, `Tasks 13-15`, `Tasks 1–2` (en dash), `Tasks 5b-5c`, `Tasks 1-30` (wider than `MAX_SPAN`), `Tasks 9-3` (descending), `Tasks 2, 9-3` | `[3,4]`, `[5b,5c]`, `[1,2,3]`, `[7]`, `[13,14,15]`, `[1,2]`, `[5b,5c]`, `[]`, `[]`, `[2]` (ranges appear in other plans' subjects: `Marketplace slice E (Tasks 13-15)`, `Goal node tree S4 (Tasks 17–21)`) |
 | 9 | `tasks-from` is read from the plan's own checkout | a private plan pointing at a committed plan | ids are that file's headings; the phrase is that file's `lands-as`, and a phrase on the private file is ignored with a note |
 | 10 | `tasks-from` cannot be read | the file is gone; the path resolves outside the checkout (a symlink) | `landed_why` names the path; no `landed` key |
 | 11 | Declared phrase, no task headings | `lands-as` on a file with no `### Task N:` | `landed_why`: `no task headings` |
@@ -628,7 +632,7 @@ to a positive:
 | 17 | The extraction moved nothing | `parse_merged_log` over a fixed three-line log | the three values equal what `collect`'s inline code gave for the same text (copied as a literal) |
 
 - [ ] **Step 1:** Extract the fenced block above to a file and run it. Expected: no output, rc 0.
-- [ ] **Step 2:** Add cases 1 to 15. **Step 3:** self-test, new cases FAIL. **Step 4:** implement.
+- [ ] **Step 2:** Add cases 1 to 17 (every row of the table). **Step 3:** self-test, new cases FAIL. **Step 4:** implement.
 - [ ] **Step 5:** self-test rc 0, then the standard footer.
 
 | Edit | Case that must go red |
@@ -636,6 +640,7 @@ to a positive:
 | `tasks_named` stops requiring the phrase | row 5 |
 | `TASK_ID` reads digits only | row 6 (the `5b` half) |
 | ranges are not expanded | row 8 (`Tasks 13-15`) |
+| a range that cannot be expanded names its two endpoints | row 8 (`Tasks 1-30` gives `[1,30]`, not `[]`) |
 | `plan_landed` puts an id that is not a task id under `named` | row 7 |
 | `collect` returns an empty `landed` when the merged log is unread | row 12 |
 | `plan_landed` keeps the newest naming merge | row 14 |
@@ -676,10 +681,10 @@ Clause forms, exact, each followed by the hand count:
 | 6 | An old snapshot | a plan dict with no new keys, replayed with `--snapshot` | row 3's form; no exception |
 | 7 | `changes()` | previous 10 named, current 12 | one line `plan tasks named: <plan> 10 → 12 of 18`; the existing `plan progress:` line is unchanged |
 | 8 | `--landed` | `python3 scripts/goal-tree.py --landed <a fixture plan>` with an injected merged log | prints the path, row 1's clause, then one line per task, then the labelled hand count, rc 0; rc 2 and `treat this as NOT RUN` when the log or the file is unreadable |
-| 10 | Per task | row 1's `landed`, the 18 ids | 18 lines in heading order; `Task 3 — named by PR #731`, `Task 1 — not named`; two plans with different results in ONE case give different lines |
 | 9 | The label uses the one constant | the hand count clause | built from `NOT_VERIFIED` |
+| 10 | Per task | row 1's `landed`, the 18 ids | 18 lines in heading order; `Task 3 — named by PR #731`, `Task 1 — not named`; two plans with different results in ONE case give different lines |
 
-- [ ] **Step 1:** cases 1 to 9. **Step 2:** self-test FAILS on them. **Step 3:** implement; add the one comment
+- [ ] **Step 1:** cases 1 to 10 (every row of the table). **Step 2:** self-test FAILS on them. **Step 3:** implement; add the one comment
       line to the wave-2 plan. **Step 4:** self-test rc 0.
 - [ ] **Step 5:** Evidence, against the real tree, quoted in the pull request body:
       `python3 scripts/goal-tree.py --landed docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`.
@@ -727,7 +732,7 @@ line, or its first line differs from master's for the same plan.
 | Edit | Case that must go red |
 |---|---|
 | the derived line is not printed | row 1 |
-| the derived line is printed BEFORE the first line | row 2 |
+| the derived line is printed BEFORE the first line | row 1 (its line 1 is the derived line, not master's first line; row 2 cannot see it, because `_PRIMARY["status"]` is `re.M` and finds the original line on line 2, `scripts/backfill-work-lines.py:788`) |
 | an unreadable result prints the NOT DECLARED form | row 4 |
 
 ### Task 11: Declare the phrase on the committed plans still open — [COORDINATOR], in slice C's branch
@@ -744,10 +749,14 @@ phrase of two words or more is left without `lands-as:` and without a line in th
 
 - [ ] **Step 1:** List the committed plans under `docs/superpowers/plans/` with at least one unticked step
       (`gen-work-lines.parse_plan`'s `total > ticked`). Record the count and the command in the pull request body.
-- [ ] **Step 2:** For each, read the merged subjects that name its tasks (`git log --first-parent origin/master
-      --format=%s | grep -E '\bTasks? [0-9]'`, then by eye against the plan's title and headings). If ONE literal
-      phrase of two words or more is in every subject that names its tasks and in no subject of another plan that
-      names a task, add the `lands-as:` line and run `--landed` on the plan. Otherwise leave it undeclared.
+- [ ] **Step 2:** For each, read the merged subjects that name its tasks FROM THE CORPUS `--landed` READS — the
+      newest `MERGED_DEPTH` (500) subjects of `origin/master`, not `--first-parent`, kept only when they end in
+      `(#N)` (`SUBJECT_PR_RE`): `git log origin/master -n500 --format=%s | grep -E '\(#[0-9]+\)\s*$' | grep -E
+      '\bTasks? [0-9]'`, then by eye against the plan's title and headings. If ONE literal phrase of two words or
+      more is in every such subject that names its tasks and in no such subject of another plan that names a task,
+      add the `lands-as:` line and run `--landed` on the plan. Keep the line only if `--landed` names at least one
+      task; a phrase that names zero at runtime (its subjects are older than the newest 500, or lack `(#N)`) is
+      removed, and the plan is NOT DECLARED with that reason in Step 3's table. Otherwise leave it undeclared.
 - [ ] **Step 3:** In the pull request body, a table with one row per plan from Step 1: the plan, the phrase or
       `NOT DECLARED`, the `--landed` clause or why no phrase fits (for example, `Marketplace slice F Task 20` and
       `Marketplace Task 16` share only the one word `marketplace`, which row 7 of Task 7 refuses).
@@ -787,7 +796,7 @@ the merge.
   spells the phrase exactly would be counted (PR #778 escapes only by its hyphen). A merge whose subject omits the
   phrase or the word `Task` is not seen: Tasks 1 and 2 of the wave-2 plan read as not named today, and whether
   they landed is not established by this plan. A subject that carries the phrase and ANOTHER plan's `Task N`
-  credits that number to this plan (Task 8 row 16). Only the newest 500 subjects of `origin/master` are read
+  credits that number to this plan (Task 8 row 16). A range that is descending or wider than 20 (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only the newest 500 subjects of `origin/master` are read
   (`MERGED_DEPTH`), and only those ending in a pull-request number; the read is not `--first-parent`, so a future
   non-squash merge would bring its branch's commits in (none in the newest 500 today; the newest merge commit is
   from 2026-07-30). `--landed` reads the local `origin/master` without fetching, so it is as old as the last
