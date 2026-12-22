@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 167 cases
+    python3 scripts/regen-pages.py --self-test             # 168 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -1288,6 +1288,16 @@ def _self_test_cases() -> int:
          "could NOT be checked and is unchanged — never \"now STALE\"",
          {n: (r[0], "could NOT be checked" in r[-1], "STALE" in r[-1]) for n, r in _check_493.items()},
          {n: (2, True, False) for n in _edit_hooks_493})
+    # explain wave 2 Task 12 r1 (Claude L3): the backlog hook's "If this is a coverage refusal" hint is keyed on the
+    # validation run's rc. rc 1 is a shape refusal (a coverage refusal among them), so the hint follows it. rc 2 is the
+    # generator's "refused before building" class (no backlog, an unreadable or non-UTF-8 one, a bad page root), whose
+    # REFUSED line names its own remedy, so the hint must not follow it. Both exit 2 with the refusal on stderr.
+    # The case lives HERE, not in the generator's suite: plan Task 14 takes the hook out of that suite's text.
+    _hint_493 = {v: run_hook_493("regen-backlog-page.sh", 0, val_rc=v) for v in (1, 2)}
+    case("explain wave 2 Task 12 r1 (Claude L3): regen-backlog-page.sh prints the coverage-refusal hint when the "
+         "generator refuses with rc 1, and NOT when it refuses with rc 2; both exit 2 with the refusal on stderr",
+         {v: (r[0], "FAILS the backlog generator" in r[-1], "coverage refusal" in r[-1]) for v, r in _hint_493.items()},
+         {1: (2, True, True), 2: (2, True, False)})
 
     # ⛔ explain-w2-t10 r2 (Codex CX2-M1): docs/backlog-page.json IS A SOURCE OF THE BACKLOG PAGE (plan Task 10 moved
     # the groups, framing and dependency map into it), so regen-backlog-page.sh must fire on it by NAME and by MTIME,

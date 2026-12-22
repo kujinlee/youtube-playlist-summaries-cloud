@@ -678,7 +678,12 @@ EXPECTED_MUTATIONS = {
     # behaviour 1; the refusal naming the path but not the template, killed by behaviour 1; the seed remedy dropped,
     # killed by behaviour 8; the template gaining a warning (on the copy behaviour 6 stages — a mutation edits only
     # this file), killed by behaviour 6. None retired.
-    "scripts/gen-backlog-page.py": 139,
+    # ⟳ 2026-12-21, its r1 fold: 139 -> 142. The backlog's one reader decoding with errors="replace", killed by the
+    # r1 CX-M1 bad-byte-in-a-row case; the reader catching only IsADirectoryError, killed by the r1 CX-M1 mode-000
+    # case; the composer load catching only ImportError, killed by both r1 CL-M1 cases. The deleted-refusal mutation
+    # was re-anchored onto `read_backlog` (backlog_refusal was renamed). The hook's rc-keyed hint (r1 CL-L3) has its
+    # case but no mutation: a manifest here edits only its own script, never `.claude/hooks/`.
+    "scripts/gen-backlog-page.py": 142,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and

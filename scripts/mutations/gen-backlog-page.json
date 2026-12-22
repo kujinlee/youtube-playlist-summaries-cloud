@@ -1654,8 +1654,8 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "    refusal = backlog_refusal()\n    if refusal is not None:\n",
-        "    refusal = None\n    if refusal is not None:\n"
+        "    text, refusal = read_backlog()\n    if refusal is not None:\n",
+        "    text, refusal = BACKLOG.read_text(), None\n    if refusal is not None:\n"
       ]
     ],
     "expect": [
@@ -1699,6 +1699,46 @@
     ],
     "expect": [
       "explain wave 2 Task 12 behaviour 6: a world whose backlog is a copy of the shipped template builds clean — rc 0, a page written, and no ⚠ line on either stream"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12 r1 CX-M1: the backlog's one reader decodes with errors=\"replace\" — a non-UTF-8 byte in a row builds a page instead of being refused",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            text = BACKLOG.read_text(encoding=\"utf-8\")\n",
+        "            text = BACKLOG.read_text(encoding=\"utf-8\", errors=\"replace\")\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 r1 CX-M1: a non-UTF-8 byte inside a row, header fine — rc 2, ONE REFUSED line naming the path and that it is not UTF-8, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12 r1 CX-M1: the reader catches only IsADirectoryError — an unreadable backlog escapes as a PermissionError traceback",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        except OSError as exc:\n            return None, (f\"REFUSED: {BACKLOG} cannot be read",
+        "        except IsADirectoryError as exc:\n            return None, (f\"REFUSED: {BACKLOG} cannot be read"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 r1 CX-M1: a docs/backlog.md that cannot be read (mode 000) — rc 2, ONE REFUSED line naming the path and that it cannot be read, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12 r1 CL-M1: loading the composer for its seed names catches only ImportError — a composer raising at import kills the generator",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    except (Exception, SystemExit) as exc:                         # noqa: BLE001 - reported on the trayless path\n",
+        "    except ImportError as exc:                                     # noqa: BLE001 - reported on the trayless path\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 r1 CL-M1: a composer that raises at IMPORT — the page is written trayless with the warning, rc 0, no top-level Traceback",
+      "explain wave 2 Task 12 r1 CL-M1: a composer that refuses and has NO SEED_REMEDY/SEED_PAGE — the page is written trayless with the warning, rc 0, no top-level Traceback"
     ]
   }
 ]
