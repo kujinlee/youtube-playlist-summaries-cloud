@@ -1648,5 +1648,110 @@
     "expect": [
       "explain wave 2 Task 11 behaviour 6, the generator's half: --print-out prints the path a run with no --out writes — under EXPLAINER_SERVE_ROOT when set, under <HOME>/explainers when not — and writes nothing"
     ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the no-backlog refusal is deleted — a missing backlog is read and raises again",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    text, refusal = read_backlog()\n    if refusal is not None:\n",
+        "    text, refusal = BACKLOG.read_text(), None\n    if refusal is not None:\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 1: no docs/backlog.md — rc 2, ONE line naming the missing path and the shipped template, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the refusal names the missing backlog but not the shipped template",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "copy the shipped template {TEMPLATE} there to start a backlog",
+        "copy the shipped template there to start a backlog"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 1: no docs/backlog.md — rc 2, ONE line naming the missing path and the shipped template, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the seed remedy is dropped — a first page's composer refusal is not retried with the seed page",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "                composed = _compose(frag_path, out, \"--source\", str(seed))\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 8: a first page in a fresh world, no explainer directory — the generator re-runs the composer once with the seed page, and the page holds the tray (#qbox, #sendbtn, #sentnote)"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12: the template gains a warning — its first row loses its kind marker (applied to the copy behaviour 6 stages, since a mutation edits this file only)",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "lambda root: (root / \"docs\" / \"backlog.md\").write_bytes(\n                                            (root / _tpl_rel).read_bytes()))))",
+        "lambda root: (root / \"docs\" / \"backlog.md\").write_bytes(\n                                            (root / _tpl_rel).read_bytes().replace(\" ⟦kind: story⟧\".encode(), b\"\", 1)))))"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 behaviour 6: a world whose backlog is a copy of the shipped template builds clean — rc 0, a page written, and no ⚠ line on either stream"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12 r1 CX-M1: the backlog's one reader decodes with errors=\"replace\" — a non-UTF-8 byte in a row builds a page instead of being refused",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "            text = BACKLOG.read_text(encoding=\"utf-8\")\n",
+        "            text = BACKLOG.read_text(encoding=\"utf-8\", errors=\"replace\")\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 r1 CX-M1: a non-UTF-8 byte inside a row, header fine — rc 2, ONE REFUSED line naming the path and that it is not UTF-8, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12 r1 CX-M1: the reader catches only IsADirectoryError — an unreadable backlog escapes as a PermissionError traceback",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        except OSError as exc:\n            return None, (f\"REFUSED: {BACKLOG} cannot be read",
+        "        except IsADirectoryError as exc:\n            return None, (f\"REFUSED: {BACKLOG} cannot be read"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 r1 CX-M1: a docs/backlog.md that cannot be read (mode 000) — rc 2, ONE REFUSED line naming the path and that it cannot be read, no Traceback, nothing written"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12 r1 CL-M1: loading the composer for its seed names catches only ImportError — a composer raising at import kills the generator",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    except (Exception, SystemExit) as exc:                         # noqa: BLE001 - reported on the trayless path\n",
+        "    except ImportError as exc:                                     # noqa: BLE001 - reported on the trayless path\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 12 r1 CL-M1: a composer that raises at IMPORT — the page is written trayless with the warning, rc 0, no top-level Traceback",
+      "explain wave 2 Task 12 r1 CL-M1: a composer that refuses and has NO SEED_REMEDY/SEED_PAGE — the page is written trayless with the warning, rc 0, no top-level Traceback"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 12 r3 LOW-1: the end-to-end harness drops its `_seed_names` stub — the seed retry succeeds and the harness silently takes the tray arm its comments deny",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "                globals()[\"_seed_names\"] = lambda: None\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "main RUN end to end takes the no-Ask-tray arm (one compose, it refuses)"
+    ]
   }
 ]

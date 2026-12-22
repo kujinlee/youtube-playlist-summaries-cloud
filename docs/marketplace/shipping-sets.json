@@ -189,6 +189,7 @@
     ".claude/hooks/run-hook.sh",
     "scripts/agent-watchdog.py",
     "scripts/ask_answerer.py",
+    "scripts/backlog-template.md",
     "scripts/backlog_status.py",
     "scripts/backlog_vocab.py",
     "scripts/brief-compose.py",
@@ -328,9 +329,10 @@
     },
     "gen-backlog-page": {
      "files": [
+      "scripts/backlog-template.md",
       "scripts/gen-backlog-page.py"
      ],
-     "expected_count": 1
+     "expected_count": 2
     },
     "gen-features-page": {
      "files": [
