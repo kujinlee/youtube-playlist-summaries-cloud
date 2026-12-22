@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 896 cases
+    python3 scripts/goal-tree.py --self-test                 # 899 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -7222,6 +7222,114 @@ def _cases_996_t4(case) -> None:
          ([], False))
 
 
+def _cases_996_replay(case) -> None:
+    """backlog #996 Task 5, S1's acceptance: the replay. Nine invented entries, `replay-1` … `replay-9`, whose
+    `done_when` mirrors P1's MEASURED split of the nine real ones (refs on a thread; under a declared goal; refs only in
+    prose; no checkable ref). backlog #996's own *Fails if* (any of the nine renders `⏳ in flight`) is NOT met by this
+    plan — replay-1 … replay-6 stay in flight, ANNOTATED `DONE?` (the Phase 6 retreat; moving them is backlog #1003).
+    What this case fails on: a BARE ⏳ on any of the nine, replay-1 … replay-6 without `DONE?`, or replay-7 … replay-9
+    without NOT VERIFIED."""
+    import copy
+    NOW = "2026-11-02 10:00"
+    G = ('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #21 · first\n- side · backlog #22 · second\n'
+         '- bookkeeping · backlog #23 · third\n'
+         '## GOAL h\n> 2026-01-01 00:00 "q2"\n- side · PR #442 · old work\n')
+    goals = parse_threads(G)
+    LEDGER = [   # invented wording; each `done_when` is the finish line the record allows (r1 R1-CL-4, Codex 2)
+        {"id": "replay-1", "what": "split backlog #21 into parts", "at": "10-28 08:00", "done_when": ["PR #501"]},
+        {"id": "replay-2", "what": "build backlog #22 reader", "at": "10-28 08:00", "done_when": ["PR #502"]},
+        {"id": "replay-3", "what": "fold backlog #23 review", "at": "10-28 08:00",
+         "done_when": ["PR #503", "backlog #31"]},
+        {"id": "replay-4", "what": "tidy the side notes", "goal": "h", "at": "10-28 08:00", "done_when": ["PR #504"]},
+        {"id": "replay-5", "what": "land PR #505 then tidy", "at": "10-28 08:00", "done_when": ["PR #505"]},
+        {"id": "replay-6", "what": "land PR #506 and PR #507", "at": "10-28 08:00", "done_when": ["PR #506", "PR #507"]},
+        {"id": "replay-7", "what": "think about naming", "at": "10-28 08:00", "done_when": []},
+        {"id": "replay-8", "what": "watch the queue", "at": "10-28 08:00", "done_when": []},
+        {"id": "replay-9", "what": "keep an eye on it", "at": "10-28 08:00", "done_when": []},
+    ]
+    MERGED = (501, 502, 503, 504, 505, 506, 507)
+
+    def s(ledger, open_prs=(), open_rows=()):
+        merged = [n for n in MERGED if n not in open_prs]
+        rows = {21, 22, 23, 31} - set(open_rows) - {21, 22, 23}   # the threads' rows stay open: the threads are live
+        return {"merged_by_pr": {n: f"{n:07d}" for n in merged},
+                "merged_rows": [(f"{n:07d}", n, f"work (#{n})") for n in merged],
+                "merged_at": {f"{n:07d}": "2026-10-30 09:00" for n in merged},
+                "open": {n: {"isDraft": False, "statusCheckRollup": []} for n in open_prs},
+                "all": {**{n: "MERGED" for n in merged}, **{n: "OPEN" for n in open_prs}, 442: "MERGED"},
+                "all_merge_sha": {}, "all_merged_at": {}, "all_closed_at": {}, "ledger": ledger,
+                "ledger_problems": [], "head": "0000501", "repo": "o/r", "errors": {}, "fates_error": None,
+                "fates": {n: None for n in range(1, 100)}, "closed_rows": rows, "branch_rows": {},
+                "needs": consolidate(needs_from_ledger(ledger))}
+
+    def drawn(ledger, **kw):
+        """(text lines, HTML units) holding any replay id — the ledger's bytes read before and after the build."""
+        before = json.dumps(ledger, sort_keys=True)
+        sn = dict(derive(goals, s(ledger, **kw), NOW), agenda=None)
+        text = render_text(sn, NOW).splitlines()
+        page = render_tree_html(sn, at=NOW) + needs_html(sn, NOW)
+        units = [html.unescape(re.sub(r"<[^>]+>", "", u)) for u in re.split(r"\n|<li[ >]|<p[ >]", page)]
+        return text, units, json.dumps(ledger, sort_keys=True) == before
+
+    def lines_of(units, i):
+        return [u for u in units if re.search(rf"\b{i}\b", u)]
+
+    def alone(u):   # the line holds ONE replay id (its own `--done <id>` hint is the same id)
+        return len(set(re.findall(r"\breplay-\d\b", u))) == 1
+
+    def bare(units):
+        """Lines holding a replay id with a ⏳ that is neither one of the three verdict heads nor a thread's state."""
+        out = []
+        for u in units:
+            if re.search(r"\breplay-\d\b", u):
+                rest = re.sub(r"⏳ backlog #\d+", "", u)
+                for ok in ("⏳ in flight · DONE?", "⏳ in flight · checked:", "⏳ in flight · done-when NOT READ"):
+                    rest = rest.replace(ok, "")
+                if "⏳" in rest:
+                    out.append(u[:80])
+        return out
+
+    def verdicts(units):
+        """id -> the sentences it is drawn with: DONE?, checked:, NOT VERIFIED (a line can hold several ids, so the
+        sentence must FOLLOW the id: `<id>: <head>` glued, or the id's own line)."""
+        got = {}
+        for n in range(1, 10):
+            i = f"replay-{n}"
+            ls = lines_of(units, i)
+            got[i] = (bool(ls),
+                      any(f"{i}: ⏳ in flight · DONE?" in u or (alone(u) and "⏳ in flight · DONE?" in u)
+                          for u in ls),
+                      any(f"{i}: ⏳ in flight · checked:" in u or (alone(u) and "⏳ in flight · checked:" in u)
+                          for u in ls),
+                      any(f"{i}: NOT VERIFIED" in u or (alone(u) and "NOT VERIFIED" in u) for u in ls))
+        return got
+
+    led = copy.deepcopy(LEDGER)
+    saved = _SS.ledger_done
+    calls = []
+    globals()["_SS"].ledger_done = lambda *a, **k: calls.append(a) or False
+    try:
+        t1, h1, kept = drawn(led)
+    finally:
+        _SS.ledger_done = saved
+    want1 = {f"replay-{n}": (True, n <= 6, False, n > 6) for n in range(1, 10)}
+    case("⭐ backlog #996 replay row 1 (S1's acceptance): replay-1 … replay-6 read `⏳ in flight · DONE? (…)` and "
+         "replay-7 … replay-9 NOT VERIFIED, in text and in HTML; none of the nine holds a BARE ⏳; `--done` was never "
+         "called and the ledger is unchanged by the build",
+         (verdicts(t1), verdicts(h1), bare(t1) + bare(h1), calls, kept, led == LEDGER), (want1, want1, [], [], True, True))
+    # row 2, the adjacent negative: each declared entry's LAST ref one step short (PR open; row open)
+    t2, h2, _ = drawn(copy.deepcopy(LEDGER), open_prs=(501, 502, 504, 505, 507), open_rows=(31,))
+    want2 = {f"replay-{n}": (True, False, n <= 6, n > 6) for n in range(1, 10)}
+    case("⭐ backlog #996 replay row 2 (the adjacent negative): each declared entry's LAST ref one step short — "
+         "replay-1 … replay-6 read `⏳ in flight · checked:`, none reads DONE?",
+         (verdicts(t2), verdicts(h2), bare(t2) + bare(h2)), (want2, want2, []))
+    # row 3, the undeclared control — what the owner sees on day one: the `done_when` key removed from all nine
+    t3, h3, _ = drawn([{k: v for k, v in e.items() if k != "done_when"} for e in LEDGER])
+    want3 = {f"replay-{n}": (True, False, False, True) for n in range(1, 10)}
+    case("⭐ backlog #996 replay row 3 (the undeclared control, day one): the key removed — all nine read NOT VERIFIED, "
+         "none DONE?, none a bare ⏳",
+         (verdicts(t3), verdicts(h3), bare(t3) + bare(h3)), (want3, want3, []))
+
 
 def _cases_650(case) -> None:
     """backlog #650 (owner 2026-11-14 21:37: "X is waiting for Y"): what an Owed item waits for is DERIVED from the
@@ -13466,6 +13574,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_996_t2(case)   # backlog #996 Task 2: the done-when evaluator
     _cases_996_t3(case)   # backlog #996 Task 3: the verdict in place, and done_note
     _cases_996_t3_main(case)   # backlog #996 Task 3 row 13: end to end through main
+    _cases_996_replay(case)   # backlog #996 Task 5: the replay, S1's acceptance
 
 
 if __name__ == "__main__":

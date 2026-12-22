@@ -11151,5 +11151,18 @@
     "expect": [
       "⭐ backlog #996 T4 row 5: --print and the page each carry ONE line defining DONE? and ONE defining NOT VERIFIED"
     ]
+  },
+  {
+    "name": "backlog #996 T5: eval_done_when returns DW_MET whenever any ref is met",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if by[verdict]:\n",
+        "        if by[verdict] and not by[DW_MET]:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 replay row 2 (the adjacent negative): each declared entry's LAST ref one step short — replay-1 … replay-6 read `⏳ in flight · checked:`, none reads DONE?"
+    ]
   }
 ]
