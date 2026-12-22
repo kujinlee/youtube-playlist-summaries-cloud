@@ -802,8 +802,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "            for sig in (signal.SIGTERM, signal.SIGKILL):\n",
-        "            for sig in ():\n"
+        "            for sig in (signal.SIGTERM, signal.SIGKILL):\n                cwd = _cwd(pid, root_id, lsof)",
+        "            for sig in ():\n                cwd = _cwd(pid, root_id, lsof)"
       ]
     ],
     "expect": [
@@ -944,8 +944,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    except (Unasked, OSError) as e:",
-        "    except Unasked as e:"
+        "    except (Unasked, OSError) as e:\n        return said, signalled,",
+        "    except Unasked as e:\n        return said, signalled,"
       ]
     ],
     "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
@@ -2231,8 +2231,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    out = \"\"\n    try:       # r1 CX-4: a start that raises (a timeout) may have left a daemon listening; the teardown runs for it too\n        rc, out = child([SERVER], port, 120)\n",
-        "    rc, out = child([SERVER], port, 120)\n    try:\n"
+        "    out, started, tree_id = \"\", False, os.stat(tree)   # r2 CX-2: WHICH directory the tree is, before anything runs\n    try:       # r1 CX-4: a start that raises (a timeout) may have left a daemon listening; the teardown runs for it too\n        rc, out = child([SERVER], port, 120)\n",
+        "    out, started, tree_id = \"\", False, os.stat(tree)\n    rc, out = child([SERVER], port, 120)\n    try:\n"
       ]
     ],
     "expect": "r1 CX-4: a server start that RAISES (a timeout: a daemon may be listening) still runs the teardown's --stop, and the NotRun still reaches the caller"
@@ -2346,5 +2346,137 @@
       ]
     ],
     "expect": "r1 CL-8: an EMPTY built file is served NOT MET — every body opens with zero bytes"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-1: item 6 judges only w2-suites-fresh's wave-2-only suites",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(6, fetch_every_suite, suites_fresh_rule))",
+        "(6, fetch_suites_fresh, suites_fresh_rule))"
+      ]
+    ],
+    "expect": "r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with --self-test in ONE world allowing wave 1's programs"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-1: the shipped suites drop wave 1's",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "files = _subset_scripts(src, WAVE2) | _subset_scripts(src, SUBSET)",
+        "files = _subset_scripts(src, WAVE2) - _subset_scripts(src, SUBSET)"
+      ]
+    ],
+    "expect": "r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with --self-test in ONE world allowing wave 1's programs"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-1: item 6's world refuses wave 1's programs",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(world or wave2_world)(ctx, \"every\", allow=ACCEPT_ALLOW)",
+        "(world or wave2_world)(ctx, \"every\", allow=WAVE2_ALLOW)"
+      ]
+    ],
+    "expect": "r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with --self-test in ONE world allowing wave 1's programs"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-2: a failed --stop after a good start ends nothing",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if not (started and stopped):\n",
+        "        if not started:\n"
+      ]
+    ],
+    "expect": "r2 CX-2: a start that times out before its daemon binds, and a --stop that fails, each leave NO process working in the tree when the teardown returns, and the port does not answer after the delayed bind"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-2: the teardown finds no process working in the tree",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if (here.st_dev, here.st_ino) == asked and _within(fd, tree_id):",
+        "if (here.st_dev, here.st_ino) == asked and False:"
+      ]
+    ],
+    "expect": "r2 CX-2: a start that times out before its daemon binds, and a --stop that fails, each leave NO process working in the tree when the teardown returns, and the port does not answer after the delayed bind"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-2: a pid outliving SIGKILL reads as ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            return f\"pid {', '.join(map(str, sorted(pids)))} still working in the tree after SIGKILL\"",
+        "            return \"\""
+      ]
+    ],
+    "expect": "r2 CX-2: end_owned signals each owned pid and waits for it; a pid that outlives SIGKILL, or an OS that cannot be asked, is said — never ''"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-2: an OS that cannot be asked escapes end_owned",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        except (Unasked, OSError) as e:\n            return f\"the OS could not be asked which process works in the tree",
+        "        except OSError as e:\n            return f\"the OS could not be asked which process works in the tree"
+      ]
+    ],
+    "expect": "r2 CX-2: end_owned signals each owned pid and waits for it; a pid that outlives SIGKILL, or an OS that cannot be asked, is said — never ''"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-3: item 7 MET over a file item 2 did not accept",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return st == 200 and same and one, text",
+        "    return st == 200 and same, text"
+      ]
+    ],
+    "expect": "r2 CX-3: item 7 judges the page item 2 accepted — a reported w2-other-page.html beside a stray backlog-table.html is item 2 MET and item 7 NOT MET, naming it; a generator that names no page is item 7 NOT MET too"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-3: accept_wave2 never hands item 2's page to item 7",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "functools.partial(tray_drive, src=src), page=page or \"\")",
+        "functools.partial(tray_drive, src=src))"
+      ]
+    ],
+    "expect": "r2 CX-3: item 7 judges the page item 2 accepted — a reported w2-other-page.html beside a stray backlog-table.html is item 2 MET and item 7 NOT MET, naming it; a generator that names no page is item 7 NOT MET too"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-4: an OSError running the generator escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except OSError as e:        # r2 CX-4: the generator could not be run or its output read\n",
+        "    except ValueError as e:\n"
+      ]
+    ],
+    "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-4: an OSError serving the page escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except OSError as e:        # r2 CX-4: serving or reading the page failed",
+        "    except ValueError as e:        # serving or reading the page failed"
+      ]
+    ],
+    "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-4: an OSError making the items' scratch escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except OSError as e:        # r2 CX-4: items 1, 4, 5 and 6 build their worlds there",
+        "    except ValueError as e:        # items 1, 4, 5 and 6 build their worlds there"
+      ]
+    ],
+    "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
   }
 ]

@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 274 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 279 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -259,13 +259,15 @@ def served(tree: Path, root=None, child=None, find_port=None):
     acceptance passes the world's (`world_child`), so ONE teardown serves both."""
     child = child or (lambda argv, p, timeout: run_child(tree, argv, p, timeout=timeout, root=root))
     port = (find_port or port_finder)()
-    out = ""
+    out, started, tree_id = "", False, os.stat(tree)   # r2 CX-2: WHICH directory the tree is, before anything runs
     try:       # r1 CX-4: a start that raises (a timeout) may have left a daemon listening; the teardown runs for it too
         rc, out = child([SERVER], port, 120)
+        started = True
         yield Started(port, rc, out)
     finally:
+        stopped = False
         try:
-            child([SERVER, "--stop"], port, 30)
+            stopped = child([SERVER, "--stop"], port, 30)[0] == 0
         except NotRun:
             pass
         if socket_answers(port):
@@ -273,6 +275,81 @@ def served(tree: Path, root=None, child=None, find_port=None):
             if m:
                 with contextlib.suppress(OSError):
                     os.kill(int(m.group(1)), signal.SIGTERM)
+        # r2 CX-2: a start that raised, or a stop that failed, may leave a server this run owns that nothing names: a
+        # child forked before the start was killed, setsid'd, its record not yet written, its bind still to come. The
+        # start's own process is dead (`run_child` / `world_child` kill and reap it on a timeout), so it forks no more;
+        # what it forked keeps its working directory, the tree. Every process working there is ended, and WAITED for.
+        if not (started and stopped):
+            mine = Path(os.path.realpath(tree))
+            left = (f"the tree {mine} holds this instrument's own directory: nothing working in it was ended"
+                    if any(Path(os.path.realpath(p)).is_relative_to(mine) for p in (os.getcwd(), REPO))
+                    else end_owned(tree_id))
+            if left:
+                raise NotRun(f"the teardown: {left}")
+
+
+def _cwd_table(lsof="lsof") -> list:
+    """(pid, name, (device, inode)) of every process's working directory, as `lsof` reports it."""
+    rows, pid, dev, ino = [], None, None, None
+    for line in _lsof(lsof, ["-d", "cwd", "-FpDin"], timeout=30).splitlines():
+        tag, val = line[:1], line[1:]
+        if tag == "p":
+            pid, dev, ino = int(val), None, None
+        elif tag == "D":
+            dev = val
+        elif tag == "i":
+            ino = val
+        elif tag == "n" and pid is not None and dev and ino:
+            with contextlib.suppress(ValueError):
+                rows.append((pid, val, (int(dev, 16), int(ino))))
+    return rows
+
+
+def owned_pids(tree_id: os.stat_result, lsof="lsof") -> set:
+    """The pids, this process's aside, whose working directory is the directory `tree_id` or below it — by identity:
+    the directory opened under the reported name must have the reported device and inode (a name that no longer opens
+    is a process gone or a directory deleted, never ours)."""
+    found = set()
+    for pid, name, asked in _cwd_table(lsof):
+        if pid <= 1 or pid == os.getpid():
+            continue
+        try:
+            fd = os.open(name, os.O_DIRECTORY | getattr(os, "O_PATH", os.O_RDONLY))
+        except OSError:
+            continue
+        try:
+            here = os.fstat(fd)
+            if (here.st_dev, here.st_ino) == asked and _within(fd, tree_id):
+                found.add(pid)
+        finally:
+            os.close(fd)
+    return found
+
+
+def end_owned(tree_id: os.stat_result, grace=5.0, rounds=4, owned=None, alive=None) -> str:
+    """End every process working inside the tree (`owned_pids`): SIGTERM, then SIGKILL after `grace` seconds, each
+    WAITED for, until a fresh look finds none (r2 CX-2). '' when none is left; else why — a survivor, or the OS that
+    could not be asked — never a silent pass. `owned` and `alive` are a case's stand-ins."""
+    owned = owned or owned_pids
+    alive = alive or _pid_alive
+    for look in range(rounds + 1):
+        try:
+            pids = owned(tree_id)
+        except (Unasked, OSError) as e:
+            return f"the OS could not be asked which process works in the tree ({e}): a server may still be running"
+        if not pids:
+            return ""
+        if look == rounds:
+            return f"pid {', '.join(map(str, sorted(pids)))} still working in the tree after SIGKILL"
+        for pid in sorted(pids):
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                with contextlib.suppress(OSError):
+                    os.kill(pid, sig)
+                deadline = time.monotonic() + grace
+                while alive(pid) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                if not alive(pid):
+                    break
 
 
 def request(port: int, method: str, path: str, body=None):
@@ -1570,8 +1647,9 @@ MUST_RUN = {"scripts/gen-backlog-page.py": (
 
 
 def suites_fresh_rule(obs):
-    """`w2-suites-fresh`: every shipped suite (the subset's own, beyond wave 1's) exits 0 or 4 in the staged world, and
-    a 4 names its NOT RUN cases (`NOT RUN: <name> — ` lines, as many as its `<k> cases NOT RUN` line says)."""
+    """`w2-suites-fresh` and done item 6: every suite the fetch ran (`fetch_suites_fresh`: the subset's own, beyond
+    wave 1's; `fetch_every_suite`: all of them, r2 CX-1) exits 0 or 4 in the staged world, and a 4 names its NOT RUN
+    cases (`NOT RUN: <name> — ` lines, as many as its `<k> cases NOT RUN` line says)."""
     suites = obs["suites"]
     if not suites:
         return False, "no shipped suite was found"
@@ -1728,12 +1806,13 @@ def goals_refuses_rule(obs):
 
 
 # ------------------------------------------------------------------------------ wave 2's fetches
-def wave2_world(ctx, name, files=None):
-    """(world, tree): a fresh `build_world` world, and beside it a wave-2 tree (the subset's files, plus `files`)."""
+def wave2_world(ctx, name, files=None, allow=WAVE2_ALLOW):
+    """(world, tree): a fresh `build_world` world allowing `allow`, and beside it a wave-2 tree (the subset's files,
+    plus `files`)."""
     iso = _mkt_isolate()
     base = Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch))
     try:
-        world = iso.build_world(base / "world", list(WAVE2_ALLOW))
+        world = iso.build_world(base / "world", list(allow))
     except iso.CannotRun as e:
         raise NotRun(f"the wave-2 world cannot be built: {e}") from e
     return world, wave_tree(2, ctx.src, base / "tree", files=files)
@@ -1874,18 +1953,22 @@ def world_served(world, tree, find_port=None):
                   find_port=find_port)
 
 
-def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None) -> dict:
+def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None, page=None) -> dict:
     """Done items 7 and 3 over ONE started server: `serve` is a context manager yielding `Started` and stopping the
     server on every exit path; `root` is the page root it serves. `GET /backlog-table` (its status, and whether the
     body OPENS with the built file's bytes — the server appends its Ask panel, footer and live-reload client after
     them, `page_body`), then — only when that GET answered 200 with a tray — the tray driven at that URL
-    with a fresh marker, then `<root>/questions.md` read for the marker."""
+    with a fresh marker, then `<root>/questions.md` read for the marker. `page`, when given, is the path item 2
+    accepted ("" when the generator named none): `same_page` says whether it IS the file served at `/backlog-table`
+    (r2 CX-3: items 2 and 7 observe ONE page)."""
     marker = marker or f"w2-tray-{os.urandom(8).hex()}"
     built = root / f"{PAGE_SLUG}.html"
+    same = {} if page is None else {"page": page, "same_page": bool(page) and Path(page).is_file() and built.is_file()
+                                    and os.path.samefile(page, built)}
     with serve as st:
         status, text = request(st.port, "GET", f"/{PAGE_SLUG}")
         body = built.read_bytes().decode("utf-8", "replace") if built.is_file() else None
-        obs = {"start": (st.rc, st.out), "status": status, "said": "" if status == 200 else text,
+        obs = {**same, "start": (st.rc, st.out), "status": status, "said": "" if status == 200 else text,
                "body_is_file": status == 200 and bool(body) and text.startswith(body), "qbox": status == 200 and 'id="qbox"' in text}
         if obs["qbox"]:
             try:
@@ -1900,12 +1983,14 @@ def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None) -> dict:
 def served_rule(obs):
     """Done item 7: the wave-1 server answers `/backlog-table` with 200, its body opening with the bytes of the page
     item 2 built (what the server appends after them is its own)."""
-    st, same = obs["status"], obs["body_is_file"]
+    st, same, one = obs["status"], obs["body_is_file"], obs.get("same_page", True)
     start_rc, start_out = obs.get("start") or (0, "")
     text = (f"GET /{PAGE_SLUG}: {st}" + (", the body opens with the built file" if same else ", the body does NOT open with the built file")
+            + ("" if one else f"; the page item 2 accepted ({obs.get('page') or 'none named'}) is NOT the file served "
+                              f"at /{PAGE_SLUG}")
             + ("" if st == 200 else f" — {_tail(obs.get('said') or '')}")
             + ("" if start_rc == 0 else f"; the server's start: {_said_out(start_rc, start_out)}"))
-    return st == 200 and same, text
+    return st == 200 and same and one, text
 
 
 def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None, drive=None):
@@ -1955,6 +2040,25 @@ def fetch_suites_fresh(ctx):
         raise NotRun(f"the map {MAP} cannot name the wave-2 suites: {e}") from e
     world, tree = wave2_world(ctx, "suites")
     return {"suites": {rel: world_child(world, tree, [rel, "--self-test"], timeout=240) for rel in rels}}
+
+
+def _shipped_suites(src: Path) -> list:
+    """Every suite the wave-2 subset ships, wave 1's included (a `.py` file offering `--self-test`)."""
+    try:
+        files = _subset_scripts(src, WAVE2) | _subset_scripts(src, SUBSET)
+    except (_css().Refused, _css().CannotRun, KeyError) as e:
+        raise NotRun(f"the map {MAP} cannot name the shipped suites: {e}") from e
+    return sorted(r for r in files if r.endswith(".py") and "--self-test" in (src / r).read_text(encoding="utf-8"))
+
+
+def fetch_every_suite(ctx, suites=_shipped_suites, world=None, child=None):
+    """Done item 6 (r2 CX-1: the spec's EVERY shipped suite, not `w2-suites-fresh`'s wave-2-only population): each
+    suite of `suites(src)` run in ONE wave-2 world with no backlog of this repository. The world allows wave 1's
+    acceptance programs (`ACCEPT_ALLOW`): wave 1's suites launch `lsof`, `ps`, `true` and the rest, as they do in wave
+    1's own staged world. `world` and `child` are a case's stand-ins for `wave2_world` and `world_child`."""
+    rels = suites(ctx.src)
+    w, tree = (world or wave2_world)(ctx, "every", allow=ACCEPT_ALLOW)
+    return {"suites": {rel: (child or world_child)(w, tree, [rel, "--self-test"], timeout=240) for rel in rels}}
 
 
 def here_tree(ctx) -> Path:
@@ -2441,10 +2545,11 @@ WAVE2_ITEMS = {1: "the set is closed", 2: "a fresh repository builds a page unde
                3: "the page has a working tray", 4: "no foreign content, and each page shows its own",
                5: "a missing input is a named refusal", 6: "the shipped suites answer for themselves",
                7: "the wave-1 server serves the page"}
-# Items 1, 4, 5 and 6 are the wave's own targets, each building its own world under `<world>/items`; items 2, 3 and 7
+# Items 1, 4 and 5 are the wave's own targets and item 6 runs EVERY shipped suite (r2 CX-1: the spec's done item 6, wider
+# than `w2-suites-fresh`), each building its own world under `<world>/items`; items 2, 3 and 7
 # are observed over ONE world and ONE served page, the shape an adopter meets.
 WAVE2_OTHERS = ((1, fetch_closure2, wave2_closed_rule), (4, fetch_foreign, foreign_rule),
-                (5, fetch_no_backlog, no_backlog_rule), (6, fetch_suites_fresh, suites_fresh_rule))
+                (5, fetch_no_backlog, no_backlog_rule), (6, fetch_every_suite, suites_fresh_rule))
 
 
 def _not_run(why):
@@ -2497,25 +2602,33 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
         rc, out = (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree)
     except NotRun as e:
         gen_err, rc, out = str(e), None, ""
+    except OSError as e:        # r2 CX-4: the generator could not be run or its output read
+        gen_err, rc, out = f"the generator could not be run: {type(e).__name__}: {e}", None, ""
     m = WROTE.search(out)
-    page = None if m is None else str(tree / m.group(1))
+    page = None if m is None else str(tree / m.group(1))      # an absolute path stays itself: `tree / "/x"` is "/x"
     item(2, lambda: _not_run(gen_err) if gen_err else under_root_rule({
         "rc": rc, "out": out, "page": page, "root": str(tree / PAGE_ROOT),
         "made": page is not None and Path(page).is_file(),
         "home_page": (world.home / "explainers" / f"{PAGE_SLUG}.html").exists()}))
     try:
-        obs = serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src))
+        obs = serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src), page=page or "")
     except NotRun as e:
         obs = {"not_run": str(e), "no_server": True}
+    except OSError as e:        # r2 CX-4: serving or reading the page failed; the server was torn down on the way out
+        obs = {"not_run": f"the page could not be served: {type(e).__name__}: {e}", "no_server": True}
     item(7, lambda: _not_run(obs["not_run"]) if obs.get("no_server") else served_rule(obs))
     item(3, lambda: _not_run(gen_err or obs["not_run"]) if gen_err or "not_run" in obs
          else tray_rule({**obs, "gen": (rc, out)}))
     outlived = socket_answers(port)
     scratch = wd / "items"
-    scratch.mkdir()
+    try:
+        scratch.mkdir()
+        no_scratch = None
+    except OSError as e:        # r2 CX-4: items 1, 4, 5 and 6 build their worlds there; each is NOT RUN, named
+        no_scratch = f"the items' scratch directory {scratch} could not be made: {type(e).__name__}: {e}"
     ctx = Ctx(src, scratch)
     for n, fetch, rule in others:
-        item(n, lambda fetch=fetch, rule=rule: rule(fetch(ctx)))
+        item(n, lambda fetch=fetch, rule=rule: _not_run(no_scratch) if no_scratch else rule(fetch(ctx)))
     said = [ln for _, ln in sorted(lines)]
     if outlived:
         said.append(f"CANNOT RUN: the teardown — port {port} still answers after the server was stopped")
@@ -3566,6 +3679,22 @@ def _tray_accept_cases(case):
         case("behaviour 7: a tray that could not be driven keeps the served observation (MET) and records why",
              lambda: (served_rule(o7c)[0], o7c.get("not_run")), (True, "the tray driver could not start: jsdom missing"))
         o8e, _ = sd(html="")
+        # r2 CX-1: done item 6 is EVERY shipped suite (the spec), wave 1's with wave 2's — not `w2-suites-fresh`'s
+        # wave-2-only population — run in a world that allows wave 1's programs.
+        ran, worlds = [], []
+        every = fetch_every_suite(Ctx(REPO, d), suites=lambda s: ["scripts/a.py", "scripts/b.py"],
+                                  world=lambda c, n, allow: (worlds.append(tuple(allow)) or "W", "T"),
+                                  child=lambda w, tr, argv, timeout: (ran.append((w, tr, argv)) or (0, "1/1 passed")))
+        listed = _shipped_suites(REPO)
+        case("r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is "
+             "the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with "
+             "--self-test in ONE world allowing wave 1's programs",
+             lambda: (set(STEP1_SUITES) <= set(listed), GENERATOR in listed, "scripts/backlog_vocab.py" in listed,
+                      dict((n, f) for n, f, _ in WAVE2_OTHERS)[6] is fetch_every_suite, sorted(every["suites"]),
+                      ran, worlds, set(ACCEPT_ALLOW) <= set(worlds[0])),
+             (True, True, True, True, ["scripts/a.py", "scripts/b.py"],
+              [("W", "T", ["scripts/a.py", "--self-test"]), ("W", "T", ["scripts/b.py", "--self-test"])],
+              [tuple(ACCEPT_ALLOW)], True))
         case("r1 CL-8: an EMPTY built file is served NOT MET — every body opens with zero bytes",
              lambda: served_rule(o8e), (False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"))
         started = []
@@ -3583,6 +3712,57 @@ def _tray_accept_cases(case):
              "--stop, and the NotRun still reaches the caller",
              lambda: (str(_raised_by(enter_served)), started),
              (f"`{SERVER}` did not finish within 120 s", [[SERVER], [SERVER, "--stop"]]))
+
+        # r2 CX-2: the daemon is GONE, not merely asked to stop. Each stand-in start leaves a real process working in
+        # its tree, in a session of its own, that no record names: (a) the start times out and the process binds the
+        # port only AFTER the teardown's look at it (a delayed fork); (b) the start succeeds and `--stop` fails.
+        daemon = ("import socket, sys, time\ntime.sleep(float(sys.argv[2]))\ns = socket.socket()\n"
+                  "s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\ns.bind(('127.0.0.1', int(sys.argv[1])))\n"
+                  "s.listen()\nwhile True:\n    s.accept()[0].close()\n")
+
+        def owned_start(home, delay, start_raises):
+            procs = []
+
+            def child(argv, p, timeout):
+                if argv == [SERVER]:
+                    procs.append(subprocess.Popen([sys.executable, "-c", daemon, str(p), str(delay)], cwd=home,
+                                                  start_new_session=True, stdin=subprocess.DEVNULL,
+                                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                    if start_raises:
+                        raise NotRun(f"`{SERVER}` did not finish within {timeout} s")
+                    time.sleep(delay + 0.5)
+                    return 0, "started"
+                return 1, "not running"
+            return child, procs
+
+        def daemon_gone(name, delay, start_raises):
+            home = d / name
+            home.mkdir()
+            port = free_port()
+            child, procs = owned_start(home, delay, start_raises)
+            try:
+                with contextlib.suppress(NotRun):
+                    with served(home, child=child, find_port=lambda: port):
+                        pass
+                ended = procs[0].poll() is not None
+                time.sleep(delay + 0.5)
+                return ended, socket_answers(port)
+            finally:
+                for pr in procs:
+                    with contextlib.suppress(OSError):
+                        pr.kill()
+                    pr.wait()
+        case("r2 CX-2: a start that times out before its daemon binds, and a --stop that fails, each leave NO process "
+             "working in the tree when the teardown returns, and the port does not answer after the delayed bind",
+             lambda: (daemon_gone("delayed-fork", 1.0, True), daemon_gone("failed-stop", 0.0, False)),
+             ((True, False), (True, False)))
+        case("r2 CX-2: end_owned signals each owned pid and waits for it; a pid that outlives SIGKILL, or an OS that "
+             "cannot be asked, is said — never ''",
+             lambda: (end_owned(None, grace=0.01, owned=lambda _i: set(), alive=lambda _p: False),
+                      end_owned(None, grace=0.01, rounds=1, owned=lambda _i: {2 ** 22 + 7}, alive=lambda _p: True),
+                      end_owned(None, owned=lambda _i: (_ for _ in ()).throw(Unasked("lsof rc 2"))).startswith(
+                          "the OS could not be asked which process works in the tree (lsof rc 2)")),
+             ("", f"pid {2 ** 22 + 7} still working in the tree after SIGKILL", True))
         case("behaviour 8: a world's tree with no server file is NotRun 'no server file'",
              lambda: str(_raised_by(lambda: world_served(None, page_root()))).startswith("no server file"), True)
 
@@ -3698,15 +3878,61 @@ def _tray_accept_cases(case):
              (2, f"ITEM 2 {WAVE2_ITEMS[2]}: NOT RUN — {timed}", f"ITEM 3 {WAVE2_ITEMS[3]}: NOT RUN — {timed}", "MET",
               "acceptance: rc 2 — NOT RUN: item 2, 3; NOT MET: item 7"))
 
-        def gen_failed(world, tree):    # writes the page, then exits 1
-            gen_at("root")(world, tree)
-            return 1, "boom"
+        def gen_failed(world, tree):    # writes the page and says so, then exits 1
+            said = gen_at("root")(world, tree)[1]
+            return 1, f"{said}\nboom"
         a_f = acc("gen-failed", gen=gen_failed)
         case("r1 CL-4: a generator that wrote the page but exited 1 is item 3 NOT MET naming the generator, although "
              "the page was served and its tray worked",
              lambda: (item_word(a_f, 7), a_f.lines[2]),
              ("MET", f"ITEM 3 {WAVE2_ITEMS[3]}: NOT MET — the generator did not write the first page: "
                      f"{_said_out(1, 'boom')}"))
+
+        # r2 CX-3: items 2 and 7 observe ONE page. A generator that reports and writes another file while leaving a
+        # backlog-table.html behind satisfies item 2; item 7 must not read MET over the file it did not accept.
+        def gen_two(world, tree):
+            gen_at("root")(world, tree)
+            other = tree / PAGE_ROOT / "w2-other-page.html"
+            other.write_text(QBOX_PAGE, encoding="utf-8")
+            return 0, f"wrote {other}  (0 rows)"
+
+        def gen_unnamed(world, tree):   # writes backlog-table.html, names nothing
+            gen_at("root")(world, tree)
+            return 0, "done"
+        a_two, a_unnamed = acc("two-files", gen=gen_two), acc("unnamed", gen=gen_unnamed)
+        case("r2 CX-3: item 7 judges the page item 2 accepted — a reported w2-other-page.html beside a stray "
+             "backlog-table.html is item 2 MET and item 7 NOT MET, naming it; a generator that names no page is item 7 "
+             "NOT MET too",
+             lambda: (item_word(a_two, 2), item_word(a_two, 7),
+                      a_two.lines[6].endswith(f"w2-other-page.html) is NOT the file served at /{PAGE_SLUG}"),
+                      item_word(a_unnamed, 7), "(none named) is NOT the file served" in a_unnamed.lines[6]),
+             ("MET", "NOT MET", True, "NOT MET", True))
+
+        # r2 CX-4: an OSError at each remaining boundary — running the generator, serving the page, making the items'
+        # scratch — is a named NOT RUN and rc 2, never a traceback.
+        def gen_oserror(world, tree):
+            raise PermissionError(13, "Permission denied", str(tree / GENERATOR))
+
+        def drive_oserror(url, marker):
+            raise OSError(28, "No space left on device")
+
+        def gen_blocks_scratch(world, tree):
+            (tree.parent / "items").write_text("in the way", encoding="utf-8")
+            return gen_at("root")(world, tree)
+        a_go, a_so, a_sc = (acc("os-gen", gen=gen_oserror), acc("os-serve", drive=drive_oserror),
+                            acc("os-scratch", gen=gen_blocks_scratch))
+        case("r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is "
+             "items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming "
+             "it — each rc 2",
+             lambda: ((a_go.rc, a_go.lines[1].split(" — ", 1)[1].startswith("the generator could not be run: "
+                                                                             "PermissionError"),
+                       item_word(a_go, 3)),
+                      (a_so.rc, item_word(a_so, 7), a_so.lines[6].endswith("the page could not be served: OSError: "
+                                                                           "[Errno 28] No space left on device"),
+                       item_word(a_so, 3)),
+                      (a_sc.rc, [item_word(a_sc, n) for n in (1, 4, 5, 6)],
+                       "the items' scratch directory" in a_sc.lines[0] and "FileExistsError" in a_sc.lines[0])),
+             ((2, True, "NOT RUN"), (2, "NOT RUN", True, "NOT RUN"), (2, ["NOT RUN"] * 4, True)))
 
         def os_tree(dst, world):
             raise PermissionError(13, "Permission denied", str(dst))
