@@ -3442,8 +3442,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (\"\" if owed else \"<li>nothing owed</li>\")",
-        "+ \"\""
+        "else \"\" if owed else \"<li>nothing owed</li>\")",
+        "else \"\")"
       ]
     ],
     "expect": [
@@ -7897,8 +7897,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (\"\" if run or unread or d.get(\"checkouts_not_read\") else \"<li>nothing running</li>\")",
-        "+ (\"\" if run or d.get(\"checkouts_not_read\") else \"<li>nothing running</li>\")"
+        "(\"\" if run or unread or d.get(\"checkouts_not_read\") or d.get",
+        "(\"\" if run or d.get(\"checkouts_not_read\") or d.get"
       ]
     ],
     "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
@@ -9642,8 +9642,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (\"\" if run or unread or d.get(\"checkouts_not_read\") else",
-        "+ (\"\" if run or unread else"
+        "unread or d.get(\"checkouts_not_read\") or d.get(\"sources_unread\")\n",
+        "unread or d.get(\"sources_unread\")\n"
       ]
     ],
     "expect": [
@@ -11050,8 +11050,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "_undeclared_goal_flag(u) + f\" · {done_note(u, at)}\")",
-        "_undeclared_goal_flag(u))"
+        "_undeclared_goal_flag(u) + f\" · {done_note(u, at)}\"\n",
+        "_undeclared_goal_flag(u)\n"
       ]
     ],
     "expect": [
@@ -11064,8 +11064,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if u.get(\"landed\") else \"\")\n                         + f\" · {done_note(u, at)}\")",
-        "if u.get(\"landed\") else \"\"))"
+        "+ f\" · {done_note(u, at)}\"   # backlog #996 Task 4",
+        "   # backlog #996 Task 4"
       ]
     ],
     "expect": [
@@ -11597,6 +11597,136 @@
     ],
     "expect": [
       "⭐ backlog #1000 T6 r3 CL-3: an agenda replaced before Task 6 (no frozen `ticked`) still counts and marks its hand tick from the tick record, in text and HTML; its PR-merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the page header says only `unread` when the merged read failed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return f\"NOT READ — {why}\" if why else \"unread\"",
+        "    return \"unread\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: merged unread alone — header says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: UNDECLARED drops its NOT READ row when gh was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                  unread_why(snap, \"gh\"))",
+        "                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: gh unread alone — UNDECLARED says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the agenda's Now never says gh was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        ",\n                (\"gh\", \"the open PRs\", \"an open PR cannot be seen\"))",
+        ",)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: gh unread alone — Running now says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: IN FLIGHT, UNDER NO GOAL drops its NOT READ row when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                   for u in snap[\"inflight_loose\"]],\n                  unread_why(snap, \"ledger\"))",
+        "                   for u in snap[\"inflight_loose\"]],\n                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — IN FLIGHT, UNDER NO GOAL says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: PARKED / QUEUED drops its NOT READ row when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                   for u in snap.get(\"parked_loose\") or []],\n                  unread_why(snap, \"ledger\"))",
+        "                   for u in snap.get(\"parked_loose\") or []],\n                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — PARKED / QUEUED says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the agenda's Now never says the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_NOW_SOURCES = ((\"ledger\", \"the in-flight ledger\",",
+        "_NOW_SOURCES = ((\"ledger (off)\", \"the in-flight ledger\","
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — agenda Now says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: PLANS NOT TICKED CLOSED drops its NOT READ row when the plans were not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                  unread_why(snap, \"plans\"))",
+        "                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: plans unread alone — PLANS NOT TICKED CLOSED says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: a done-when backlog ref unread by a failed fates read drops the read's reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                + (f\" — {src['fates_error']}\" if src.get(\"fates_error\") and ref.startswith(\"backlog #\") else \"\"),",
+        "                + \"\","
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: fates_error unread alone — done-when says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the --print now: line drops the checkouts' CANNOT RUN",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if d.get(\"checkouts_unread\") else [])",
+        "        if False else [])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: checkouts_error unread alone — Running now says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: NEEDS YOU prints the all-clear when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"needs_not_read\": [f\"{k}: {src['errors'][k]}\" for k in NEEDS_SOURCES if src[\"errors\"].get(k)],",
+        "\"needs_not_read\": [] if src[\"errors\"].get(\"ledger\") else [f\"{k}: {src['errors'][k]}\" for k in NEEDS_SOURCES if src[\"errors\"].get(k)],"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 2: the ledger and the asks unread — NEEDS YOU never says nothing needs you"
     ]
   }
 ]

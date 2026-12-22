@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 923 cases
+    python3 scripts/goal-tree.py --self-test                 # 946 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -801,7 +801,10 @@ def eval_done_when(entry, src):
             by[DW_OPEN].append(f"{ref} merged{NOT_ON_MASTER}")
             continue
         text = {"done": f"{ref} done {merge_when(b.get('when')) if b.get('when') else ''}".rstrip(),
-                "open": f"{ref} open", "unread": f"{ref} state not read",
+                "open": f"{ref} open",
+                # backlog #1000 Task 7: a backlog ref unread because the fates read failed carries that read's reason
+                "unread": f"{ref} state not read"
+                + (f" — {src['fates_error']}" if src.get("fates_error") and ref.startswith("backlog #") else ""),
                 "abandoned": f"{ref} {b.get('why')}"}[state]
         by[_DW_OF[state]].append(text)
     for verdict in (DW_UNREAD, DW_DEAD, DW_OPEN):
@@ -902,6 +905,45 @@ PROVENANCE: dict[str, str] = {
     "priority": "label",              # the owner's order, said as written: an order, not a status claim
 }
 DECLARED_TAG = f"(declared · {NOT_VERIFIED})"
+
+# backlog #1000 Task 7: every unread mark `collect` can set, and the sections it feeds — each of which must say NOT READ
+# or CANNOT RUN WITH THE REASON when that source alone is unread, and never `nothing` / `none` / the all-clear. An
+# INDEPENDENT literal: the self-test compares its two mark columns with an AST walk of `collect` (row 3), so a new
+# unread mark that is not listed here is a red case, never a silent section. (mark, kind, scope, sections):
+#   kind  — `errors` (a key of `src["errors"]`, so also of the snapshot's `cannot`), `src` (a `src["<x>_error"]` key)
+#           or `log` (read outside `collect`: the agenda log, checked by its own case, row 5);
+#   scope — `both` (--print text and the page) or `print` (the --print text only; Task 8 adds the first);
+#   the sections are named for the self-test's probes. The text form has no header line, so `header` is the page's.
+UNREAD_AUDIT: tuple = (
+    ("merged", "errors", "both", ("PR thread lines", "row thread lines", "header")),
+    ("gh", "errors", "both", ("PR thread lines", "UNDECLARED", "Running now")),
+    ("ledger", "errors", "both", ("IN FLIGHT, UNDER NO GOAL", "PARKED / QUEUED", "agenda Now", "NEEDS YOU")),
+    ("backlog", "errors", "both", ("NEEDS YOU",)),
+    ("asks", "errors", "both", ("NEEDS YOU",)),
+    ("documents", "errors", "both", ("NEEDS YOU",)),
+    ("answered asks", "errors", "both", ("NEEDS YOU",)),
+    ("plans", "errors", "both", ("PLANS NOT TICKED CLOSED",)),
+    ("fates_error", "src", "both", ("row thread lines", "done-when")),
+    ("branch_rows_error", "src", "both", ("row thread lines",)),
+    ("checkouts_error", "src", "both", ("Running now",)),
+    ("agenda log", "log", "both", ("agenda block",)),
+)
+
+
+def unread_why(snap: dict, key: str) -> "str | None":
+    """PURE (backlog #1000 Task 7). The reason `collect` gave for the unread `errors` key `key`, read off the snapshot's
+    `cannot` lines (`"<key>: <why>"`), or None when it was read. The snapshot carries no second copy of it."""
+    pre = f"{key}: "
+    return next((c[len(pre):] for c in snap.get("cannot") or [] if isinstance(c, str) and c.startswith(pre)), None)
+
+
+def master_head(snap: dict) -> str:
+    """PURE (backlog #1000 Task 7). The page header's master: its sha, `NOT READ — <why>` when the merged read failed,
+    else `unread`."""
+    if snap.get("head"):
+        return str(snap["head"])
+    why = unread_why(snap, "merged")
+    return f"NOT READ — {why}" if why else "unread"
 
 
 def hand_mark(at, now) -> str:
@@ -3831,6 +3873,17 @@ def step_goals(snap: dict, ag: dict) -> dict[int, list[str]]:
     return out
 
 
+_NOW_SOURCES = (("ledger", "the in-flight ledger", "owed or running work it declares cannot be seen"),
+                ("gh", "the open PRs", "an open PR cannot be seen"))
+
+
+def sources_unread(snap: dict) -> list:
+    """PURE (backlog #1000 Task 7). One `NOT READ — <source>: <why> — <what cannot be seen>` line per source the agenda's
+    Now is built from (the ledger, gh) that `collect` could not read, in that order; [] when both were read."""
+    return [f"NOT READ — {name}: {why} — {lost}" for key, name, lost in _NOW_SOURCES
+            if (why := unread_why(snap, key))]
+
+
 def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     """PURE (backlog #509, owner 11-05 14:37). What the agenda block says beyond its steps, as DATA, so the text
     lines (`agenda_context`) and the page's laid-out block read ONE derivation:
@@ -3953,6 +4006,7 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
             "checkouts_unread": snap.get("checkouts_unread"),   # backlog #815: CANNOT RUN, said under Running now
             "checkouts_not_read": not_read,   # backlog #953: its own line under Running now, never a row
             "mins": mins,
+            **({"sources_unread": su} if (su := sources_unread(snap)) else {}),   # backlog #1000 Task 7
             "late": late, "done": bool(ag["steps"]) and all(st["state"] in ("merged", "closed") for st in ag["steps"])}
 
 
@@ -4019,6 +4073,8 @@ def agenda_recap(d: dict) -> str:
     elif d.get("checkouts_not_read"):   # backlog #953: some checkouts were not read — never "nothing" either
         k = len(d["checkouts_not_read"])
         head = (head if items else "No declared work is running or owed") + f" (⚠ {k} checkout{'s' if k != 1 else ''} NOT READ)"
+    for line in d.get("sources_unread") or []:   # backlog #1000 Task 7: an unread source is said, never "nothing"
+        head = (head if items else "No declared work is running or owed") + f" (⚠ {line})"
     if d.get("look_done"):   # backlog #996 Task 4 row 6: distinct ids, counted by `look_done`
         head += f"; {d['look_done']} look done — close or re-declare them"
     left = d.get("left", 0)   # every step not done, a free one too; a step under two goals counts once
@@ -4159,8 +4215,13 @@ def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
     clock the hand marks are aged at (r1 CX-4); absent, the snapshot's own `at`."""
     d, out = agenda_digest(snap, ag), []
     loose = d["undeclared"]
-    out.append(("now", "now: " + (" · ".join(_now_text(x) for x in d["now"]) if d["now"]
-                                   else "nothing in flight")
+    # backlog #1000 Task 7: a source not read (the ledger, gh, the checkouts) is said on this line with its reason, and
+    # then the line never says "nothing in flight"
+    warn = [f"⚠ {w}" for w in d.get("sources_unread") or []] + (
+        [f"⚠ CANNOT RUN — {d['checkouts_unread']}: a checkout no ledger entry declares cannot be seen"]
+        if d.get("checkouts_unread") else [])
+    out.append(("now", "now: " + " · ".join([_now_text(x) for x in d["now"]] + warn
+                                            or ["nothing in flight"])
                 + (f" · + {loose} open PR(s) no goal declares (UNDECLARED, below)" if loose else "")))
     if (nrl := not_read_line(d.get("checkouts_not_read"))):   # backlog #953: the page's line, in --print too
         out.append(("notread", nrl))
@@ -4495,6 +4556,16 @@ def _undeclared_goal_flag(u: dict) -> str:
     return f" · ⚠ its goal {u['goal_undeclared']!r} is not declared in {THREADS_REL}" if u.get("goal_undeclared") else ""
 
 
+def _unread_block(lines: list, head: str, rows: list, why) -> None:
+    """backlog #1000 Task 7: one titled block of `tree_blocks` — its rows, then `⚠ NOT READ — <why>` when its source
+    was not read; drawn when either is there, never when both are empty (an empty READ block says nothing, as before)."""
+    rows = rows + ([f"⚠ NOT READ — {why}"] if why else [])
+    if rows:
+        lines.append(head)
+        lines += [("└─ " if i == len(rows) - 1 else "├─ ") + r for i, r in enumerate(rows)]
+        lines.append("")
+
+
 def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
     """PURE. The tree as blocks: `("pre", lines)` or `("fold", cls, summary, text, blocks)`. The page draws a fold
     as a collapsed `<details>`; the text prints its `text` line instead of its contents, or — when `text` is None
@@ -4540,40 +4611,31 @@ def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
                     [(q, ln) for q in quiet for ln in [orl(q, zero=False) if orl else None] if ln],
                     [(q, was[q]) for q in quiet]), ("pre", [""])]
     lines: list[str] = []
-    if snap["undeclared"]:
-        lines.append("UNDECLARED — open PRs no goal names (shown, never folded in)")
-        for i, u in enumerate(snap["undeclared"]):
-            lines.append(("└─ " if i == len(snap["undeclared"]) - 1 else "├─ ")
-                         + f'PR #{u["pr"]}{" (draft)" if u["draft"] else ""} · {u["title"]}')
-        lines.append("")
-    if snap["inflight_loose"]:
-        lines.append("IN FLIGHT, UNDER NO GOAL (from .claude/inflight.jsonl)")
-        for i, u in enumerate(snap["inflight_loose"]):
-            lines.append(("└─ " if i == len(snap["inflight_loose"]) - 1 else "├─ ")
-                         + f'{u["id"]} · {u["what"]}' + _undeclared_goal_flag(u) + f" · {done_note(u, at)}")
-        lines.append("")
-    parked_loose = snap.get("parked_loose") or []
-    if parked_loose:
-        lines.append("PARKED / QUEUED — NO GOAL (parked ledger entries naming no live thread; shown, never dropped)")
-        for i, u in enumerate(parked_loose):
-            lines.append(("└─ " if i == len(parked_loose) - 1 else "├─ ") + f'{u["id"]} · {u["what"]}'
-                         + _undeclared_goal_flag(u)
-                         + (" · names only LANDED threads: " + "; ".join(u["landed"]) if u.get("landed") else "")
-                         + f" · {done_note(u, at)}")   # backlog #996 Task 4
-        lines.append("")
+    # backlog #1000 Task 7: a block whose source was NOT READ is drawn anyway, its last row saying so with the reason —
+    # never absent, which would read as "none"
+    _unread_block(lines, "UNDECLARED — open PRs no goal names (shown, never folded in)",
+                  [f'PR #{u["pr"]}{" (draft)" if u["draft"] else ""} · {u["title"]}' for u in snap["undeclared"]],
+                  unread_why(snap, "gh"))
+    _unread_block(lines, "IN FLIGHT, UNDER NO GOAL (from .claude/inflight.jsonl)",
+                  [f'{u["id"]} · {u["what"]}' + _undeclared_goal_flag(u) + f" · {done_note(u, at)}"
+                   for u in snap["inflight_loose"]],
+                  unread_why(snap, "ledger"))
+    _unread_block(lines, "PARKED / QUEUED — NO GOAL (parked ledger entries naming no live thread; shown, never dropped)",
+                  [f'{u["id"]} · {u["what"]}' + _undeclared_goal_flag(u)
+                   + (" · names only LANDED threads: " + "; ".join(u["landed"]) if u.get("landed") else "")
+                   + f" · {done_note(u, at)}"   # backlog #996 Task 4
+                   for u in snap.get("parked_loose") or []],
+                  unread_why(snap, "ledger"))
     plans = snap.get("plans") or []
-    if plans:
-        lines.append(f"PLANS NOT TICKED CLOSED — {len(plans)}, from every checkout's .claude/plans/ "
-                     f"(not ticked closed is not abandoned; the date is the file's last touch)")
-        for i, p in enumerate(plans):
-            why = (f'line {p["line"]}: "{p["serving"]}"' if p.get("serving")
-                   else f'line {p["line"]}, no objective recorded')
-            lines.append(("└─ " if i == len(plans) - 1 else "├─ ")
-                         + f'{p["plan"]} · ({p["ticked"]}/{p["total"]} ticked by hand · {NOT_VERIFIED}) · {p["touched"]}'
-                         + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
-                            if p.get("parent") else "")
-                         + f' · {why}')
-        lines.append("")
+    _unread_block(lines, f"PLANS NOT TICKED CLOSED — {len(plans)}, from every checkout's .claude/plans/ "
+                         f"(not ticked closed is not abandoned; the date is the file's last touch)",
+                  [f'{p["plan"]} · ({p["ticked"]}/{p["total"]} ticked by hand · {NOT_VERIFIED}) · {p["touched"]}'
+                   + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
+                      if p.get("parent") else "")
+                   + (f' · line {p["line"]}: "{p["serving"]}"' if p.get("serving")
+                      else f' · line {p["line"]}, no objective recorded')
+                   for p in plans],
+                  unread_why(snap, "plans"))
     for n in snap.get("plan_notes") or []:
         lines.append(f"⚠ plans: {n}")
     for p in snap.get("ledger_problems") or []:
@@ -5048,7 +5110,10 @@ def agenda_html(snap: dict, now=None) -> str:
         # backlog #815: the checkouts unread is CANNOT RUN, and then the section never says `nothing running`
         + (f'<li class="warn">⚠ CANNOT RUN — {html.escape(unread)}: a checkout no ledger entry declares cannot be '
            'seen</li>' if unread else "")
-        + ("" if run or unread or d.get("checkouts_not_read") else "<li>nothing running</li>")
+        # backlog #1000 Task 7: a source of Now not read is said here with its reason, and then never `nothing running`
+        + "".join(f'<li class="warn">⚠ {html.escape(w)}</li>' for w in d.get("sources_unread") or [])
+        + ("" if run or unread or d.get("checkouts_not_read") or d.get("sources_unread")
+           else "<li>nothing running</li>")
         + (f'<li class="warn">{d["undeclared"]} of these PRs no goal declares (UNDECLARED, below)</li>'
            if d["undeclared"] else "") + "</ul>"
         # backlog #953: the checkouts NOT READ are ONE line after the rows — never a row, never dropped
@@ -5058,7 +5123,8 @@ def agenda_html(snap: dict, now=None) -> str:
           'min, and any other checkout that did (UNDECLARED; the main checkout is the owner\'s and never counted): '
           'any other background job or agent is not visible to this page</p>'
         + '<h3>Owed — not being worked</h3><ul>' + "".join(item(x, _owed_html(x, d["at"], repo)) for x in owed)
-        + ("" if owed else "<li>nothing owed</li>") + "</ul></div>")
+        + (f'<li class="warn">⚠ NOT READ — the in-flight ledger: {html.escape(lw)} — owed work cannot be seen</li>'
+           if (lw := unread_why(snap, "ledger")) else "" if owed else "<li>nothing owed</li>") + "</ul></div>")
     parts.append('<div><h3>Focus — the next steps, by goal'
                  + (f' <span class="what">· {html.escape(mark)}</span>' if d["focus"] else "") + '</h3>' + "".join(
         f'<p class="focus-g">{chip(gl)}</p><ul>' + "".join(
@@ -5361,7 +5427,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              page_chrome.chrome_bar("goal-tree", built),
              f'<p class="lede">Built <time>{html.escape(built)}</time> · newest snapshot '
              f'<time class="newest">{html.escape(newest["at"])}</time> (master '
-             f'{html.escape(str(newest.get("head") or "unread"))}) · {len(log)} snapshot(s) logged.</p>',
+             f'{html.escape(master_head(newest))}) · {len(log)} snapshot(s) logged.</p>',
              # ⭐ Y7: SAY it is a replay. The tree and timeline below are the stored snapshot, not a fresh
              # read, so a change to a source since then is invisible until the next snapshot.
              f'<p class="replay"><b>This page replays the snapshot taken at '
@@ -7462,6 +7528,203 @@ def _cases_996_replay(case) -> None:
     case("⭐ backlog #996 replay row 3 (the undeclared control, day one): the key removed — all nine read NOT VERIFIED, "
          "none DONE?, none a bare ⏳",
          (verdicts(t3), verdicts(h3), bare(t3) + bare(h3)), (want3, want3, []))
+
+
+def _cases_1000_t7(case) -> None:
+    """backlog #1000 Task 7 (goal-tree true status S2): with any ONE source unread, every section it feeds says NOT READ
+    or CANNOT RUN and that source's reason, in --print and on the page — never empty, absent, `nothing …` or the
+    all-clear. `UNREAD_AUDIT` is the list of marks; row 3 holds it to an AST walk of `collect`. Its own world: goal `g`
+    (backlog #12), goal `h` (merged PR #442, open PR #443), an open PR no goal names (#444), four ledger entries
+    (loose, parked, on backlog #12's thread, an owner wait), a plan record and an agenda naming PR #443.
+    FAILS IF: a source alone unread leaves a section it feeds silent; or the identity case finds an unlisted mark."""
+    import ast
+    import copy
+    import html as _h
+    import itertools
+    import tempfile
+    NOW, AT = "2026-11-02 10:00", "10-30 08:00"
+    goals = parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #12 · split it\n'
+                          '## GOAL h\n> 2026-01-01 00:00 "q2"\n- side · PR #442 · old work\n- fix · PR #443 · try it\n')
+    LEDGER = [{"id": "replay-1", "what": "loose work", "at": AT, "done_when": ["backlog #12"]},
+              {"id": "replay-2", "what": "parked work PARKED", "at": AT, "done_when": ["PR #442"]},
+              {"id": "replay-3", "what": "build the split", "thread": "fix · backlog #12 · split it", "at": AT,
+               "done_when": ["backlog #12"]},
+              {"id": "replay-4", "what": "WAITS-ON-OWNER: pick a name", "at": AT, "done_when": []}]
+    AGT = "window: w\n## today\n- PR #443 · try it\n- tidy\n"
+
+    def world(marks=()):
+        """`marks`: (kind, key, why) — each set as `collect` sets it, with what `collect` leaves beside it."""
+        src = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (#442)")],
+               "merged_at": {"cccc333": "2026-10-30 09:00"},
+               "open": {443: {"number": 443, "title": "try it", "isDraft": False},
+                        444: {"number": 444, "title": "stray pr", "isDraft": False}},
+               "all": {442: "MERGED", 443: "OPEN", 444: "OPEN"}, "all_merge_sha": {}, "all_merged_at": {},
+               "all_closed_at": {}, "ledger": copy.deepcopy(LEDGER), "ledger_problems": [], "head": "cccc333",
+               "repo": "o/r", "errors": {}, "fates_error": None, "fates": {n: None for n in range(1, 100)},
+               "closed_rows": set(), "branch_rows": {}, "branch_rows_error": None, "checkouts": [], "worktrees": {},
+               "plans": [{"plan": "p-alpha.md", "ticked": 2, "total": 5, "touched": "2026-11-01", "line": 3,
+                          "serving": None, "parent": None}], "plan_notes": []}
+        for kind, key, why in marks:
+            if kind == "errors":
+                src["errors"][key] = why
+                src.update({"merged": {"merged_by_pr": None, "merged_rows": [], "merged_at": {}, "head": None},
+                            "gh": {"open": {}, "all": {}}, "ledger": {"ledger": []},
+                            "plans": {"plans": []}}.get(key, {}))
+            else:
+                src[key] = why
+                if key == "fates_error":
+                    src.update(fates=None, closed_rows=None)
+                if key == "branch_rows_error":   # the row lives only on a branch, and the branches were not read
+                    del src["fates"][12]
+        src["needs"] = consolidate(needs_from_ledger(src["ledger"]))
+        sn = derive(goals, src, NOW)
+        ag = agendas([dict(parse_agenda(AGT), kind="agenda", id=1, at="2026-11-01 09:00")])[-1]
+        return dict(sn, agenda=derive_agenda(ag, src, [t for g in goals for t in g["threads"]], NOW),
+                    agenda_history=[])
+
+    def text_of(sn):
+        return render_text(sn, NOW).split("\n")
+
+    def html_of(sn):
+        page = render_page([sn], NOW)
+        return [u for u in (_h.unescape(re.sub(r"<[^>]+>", "", p)) for p in re.split(
+            r"\n|(?=<li[ >])|(?=<p[ >])|</li>|</p>|(?=<h[1-6][ >])|</h[1-6]>|(?=<ul[ >])|</ul>", page)) if u.strip()]
+
+    def block(us, head):
+        for i, u in enumerate(us):
+            if u.startswith(head):
+                return ["\n".join([u] + list(itertools.takewhile(lambda v: v[:1] in ("└", "├", "│", " "), us[i + 1:])))]
+        return []
+
+    def between(us, start, ends):
+        s = next((i for i, u in enumerate(us) if u.strip().startswith(start)), None)
+        if s is None:
+            return []
+        out = [us[s]]
+        out += itertools.takewhile(lambda u: not any(u.strip().startswith(e) for e in ends), us[s + 1:])
+        return ["\n".join(out)]
+
+    # a thread leaf sits under its relation, so it is indented; the UNDECLARED block's PR lines start at column 0
+    leaf = lambda kind: re.compile(r"^[\s│]+[└├]─ (?:[^\w\s#\[]+ )?(?:\[\w+\] )?" + kind + r" #\d+ · ")
+    note = re.compile(r"checked: [^·\]]*|done-when NOT READ \([^)]*\)|DONE\? \([^)]*\)|done-when blocked: [^·\]]*")
+
+    def section(us, form, name):
+        """The section's units: [] when it is absent (red), None when this form has no such section."""
+        now_line = [u for u in us if u.strip().startswith("now:")]
+        return {"NEEDS YOU": lambda: between(us, "NEEDS YOU", ("AGENDA", "Agenda", "GOAL ", "Now")),
+                # the page's agenda Now: its recap line, Running now and Owed
+                "agenda Now": lambda: now_line if form == "text" else between(us, "Agenda", ("Focus",)),
+                "Running now": lambda: now_line if form == "text" else between(us, "Running now", ("Owed", "Focus")),
+                "header": lambda: None if form == "text" else [u for u in us if u.startswith("Built ")][:1],
+                "PR thread lines": lambda: [u for u in us if leaf("PR").search(u)],
+                "row thread lines": lambda: [u for u in us if leaf("backlog").search(u)],
+                "done-when": lambda: [m.group(0) for u in us for m in note.finditer(u) if "backlog #" in m.group(0)],
+                "UNDECLARED": lambda: block(us, "UNDECLARED — open PRs"),
+                "IN FLIGHT, UNDER NO GOAL": lambda: block(us, "IN FLIGHT, UNDER NO GOAL"),
+                "PARKED / QUEUED": lambda: block(us, "PARKED / QUEUED"),
+                "PLANS NOT TICKED CLOSED": lambda: block(us, "PLANS NOT TICKED CLOSED"),
+                "agenda block": lambda: (between(us, "AGENDA", ("GOAL ",)) if form == "text"
+                                         else [u for u in us if u.startswith(("AGENDA", "Agenda"))][:1])}[name]()
+
+    SILENT = ("nothing waits on you", "nothing needs you", "nothing running", "nothing in flight", "nothing owed",
+              "nothing is running")
+
+    def says(parts, why):
+        """True when the section is present and EVERY unit of it says NOT READ / CANNOT RUN with the reason."""
+        return bool(parts) and all(("NOT READ" in p or "CANNOT RUN" in p) and why in p
+                                   and not any(w in p.lower() for w in SILENT) for p in parts)
+
+    # row 1: each source alone — one case per (mark, section), both forms
+    for mark, kind, scope, sections in UNREAD_AUDIT:
+        if kind == "log":
+            continue
+        why = f"{mark.upper()} WENT AWAY"
+        sn = world([(kind, mark, why)])
+        forms = {"text": text_of(sn), "html": html_of(sn)} if scope == "both" else {"text": text_of(sn)}
+        for sec in sections:
+            got = {f: says(p, why) for f, us in forms.items() if (p := section(us, f, sec)) is not None}
+            case(f"⭐ backlog #1000 T7 row 1: {mark} unread alone — {sec} says NOT READ or CANNOT RUN and the reason, "
+                 f"in --print and on the page", got, {f: True for f in got})
+
+    # row 2: never an all-clear — the ledger and the asks unread
+    sn2 = world([("errors", "ledger", "LEDGER WENT AWAY"), ("errors", "asks", "ASKS WENT AWAY")])
+    case("⭐ backlog #1000 T7 row 2: the ledger and the asks unread — NEEDS YOU never says nothing needs you",
+         [any(w in u.lower() for u in us for w in ("nothing waits on you", "nothing needs you"))
+          for us in (text_of(sn2), html_of(sn2), [needs_html(sn2)])], [False, False, False])
+
+    # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`
+    fn = next(n for n in ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8")).body
+              if isinstance(n, ast.FunctionDef) and n.name == "collect")
+    loop: dict[str, set] = {}   # a loop variable -> the constants its literal tuple binds it to
+    for f in ast.walk(fn):
+        if isinstance(f, ast.For) and isinstance(f.iter, (ast.Tuple, ast.List)):
+            names = [f.target] if isinstance(f.target, ast.Name) else list(getattr(f.target, "elts", []))
+            for i, nm in enumerate(names):
+                if isinstance(nm, ast.Name):
+                    for el in f.iter.elts:
+                        v = el.elts[i] if isinstance(el, (ast.Tuple, ast.List)) and len(el.elts) > i else \
+                            (el if len(names) == 1 else None)
+                        if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                            loop.setdefault(nm.id, set()).add(v.value)
+    err_keys, src_keys, other = set(), set(), []
+    for n in ast.walk(fn):
+        targets = (n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, (ast.AugAssign,
+                   ast.AnnAssign)) else [])
+        flat = [e for t in targets for e in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t])]
+        for t in flat:
+            if not isinstance(t, ast.Subscript):
+                continue
+            k = t.slice
+            if isinstance(t.value, ast.Name) and t.value.id == "errors":
+                if isinstance(k, ast.Constant) and isinstance(k.value, str):
+                    err_keys.add(k.value)
+                elif isinstance(k, ast.Name) and isinstance(globals().get(k.id), str):
+                    err_keys.add(globals()[k.id])
+                elif isinstance(k, ast.Name) and k.id in loop:
+                    err_keys |= loop[k.id]
+                else:
+                    other.append(f"errors[{ast.unparse(k)}] at collect line {t.lineno}")
+            elif isinstance(t.value, ast.Name) and t.value.id == "src":
+                if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
+                    other.append(f"src[{ast.unparse(k)}] at collect line {t.lineno}")
+                elif k.value.endswith("_error"):
+                    src_keys.add(k.value)
+            elif isinstance(t.value, ast.Subscript) and ast.unparse(t.value) in ('src["errors"]', "src['errors']"):
+                other.append(f"{ast.unparse(t)} at collect line {t.lineno}")
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name)
+                and n.func.value.id == "errors"):
+            other.append(f"errors.{n.func.attr}(…) at collect line {n.lineno}")
+    lit_err = {m for m, kind, _s, _x in UNREAD_AUDIT if kind == "errors"}
+    lit_src = {m for m, kind, _s, _x in UNREAD_AUDIT if kind == "src"}
+    case("⭐ backlog #1000 T7 row 3: UNREAD_AUDIT's errors-key and src-key columns equal collect's assignments "
+         "(an AST walk); any other key shape fails by name",
+         (sorted(lit_err ^ err_keys), sorted(lit_src ^ src_keys), other), ([], [], []))
+
+    # row 4: the read control — nothing unread, no section holds NOT READ (and every section is there)
+    sn4 = world()
+    got4 = {}
+    for f, us in (("text", text_of(sn4)), ("html", html_of(sn4))):
+        for sec in dict.fromkeys(s for _m, _k, _sc, secs in UNREAD_AUDIT for s in secs):
+            p = section(us, f, sec)
+            if p is not None:
+                got4[f"{f}: {sec}"] = bool(p) and not any("NOT READ" in u or "CANNOT RUN" in u for u in p)
+    case("backlog #1000 T7 row 4: the read control — nothing unread, every section is drawn and none says NOT READ",
+         got4, {k: True for k in got4})
+
+    # row 5: the agenda log unread — what the reader raised is said on the agenda block
+    with tempfile.TemporaryDirectory() as td:
+        bad = pathlib.Path(td) / "agenda.jsonl"
+        bad.write_text('{"kind": "agenda", "id": 7, "at": "2026-11-01 09:00"}\n', encoding="utf-8")
+        try:
+            agendas(read_agenda_log(bad))
+            why5 = None
+        except Malformed as exc:
+            why5 = str(exc)
+    sn5 = dict(world(), agenda={"malformed": why5}, agenda_history=[])
+    case("⭐ backlog #1000 T7 row 5: the agenda log unread — the agenda block says NOT READ and the reader's reason",
+         (why5 is not None, {f: says(section(us, f, "agenda block"), why5 or "\0")
+                             for f, us in (("text", text_of(sn5)), ("html", html_of(sn5)))}),
+         (True, {"text": True, "html": True}))
 
 
 def _cases_1000_t6(case) -> None:
@@ -14009,6 +14272,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_996_t3_main(case)   # backlog #996 Task 3 row 13: end to end through main
     _cases_996_replay(case)   # backlog #996 Task 5: the replay, S1's acceptance
     _cases_1000_t6(case)   # backlog #1000 Task 6: the provenance table and the mark on hand-written claims
+    _cases_1000_t7(case)   # backlog #1000 Task 7: an unread source is said, in every section it feeds
 
 
 if __name__ == "__main__":
