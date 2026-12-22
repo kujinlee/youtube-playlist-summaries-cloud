@@ -27,11 +27,37 @@
   "hand-timed:scripts/gen-status-ask-page.py@branch status-s2a-ask (new target, backlog #471 S2a, no CI cost before it merges: its 18-case self-test runs 1.51 / 1.47 / 1.36 s locally (load average 20), median 1.47 s, x1.44 for PR CI being up to 44% slower than the nightly = 2.12, rounded up to 3 s for control, re-control and each of its 8 mutations, every mutant running the whole suite; an estimate, not a CI timing) ⟳ S2a r1 fold: 8 -> 19 mutations, the suite 18 -> 21 cases at 1.00 / 0.89 / 0.87 s real locally (load average 4.5), median 0.89 s, x1.44 = 1.28, under the 3 s price, which is kept ⟳ S2a r2 fold: 19 -> 26 mutations, the suite 21 -> 27 cases at 1.23 / 1.44 / 1.19 s real locally (load average 14.8), median 1.23 s, x1.44 = 1.77, under the 3 s price, which is kept ⟳ S2a Phase 6 fold: 26 -> 21 mutations, the suite 27 cases, one of them a seeded property run over 200 random histories, at 8.93 / 8.99 / 8.96 s real locally (load average 7.6-10.4), median 8.96 s, x1.44 = 12.9, so the price rises to 13 s",
   "hand-timed:scripts/with-db.py@branch docker-on-demand (new target, no CI cost before it merges: its 33-case self-test runs 10.84 / 10.77 / 10.73 s real locally, median 10.77 s, x1.44 for PR CI being up to 44% slower than the nightly = 15.5, rounded up to 16 s for control, re-control and each of its 34 mutations, every mutant running the whole suite; an estimate, not a CI timing)",
   "hand-timed:scripts/backlog_vocab.py@explain wave 2 Task 5b (new target, split from backlog_status.py, no CI cost before it merges: its 7-case self-test ran 0.22 s real locally, x1.44 for PR CI being up to 44% slower than the nightly = 0.32, rounded up to 1 s for control, re-control and each of its 8 mutations, every mutant running the whole suite; one timing, an estimate, not a CI timing)",
-  "hand-timed:scripts/gen-backlog-page.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (shard 80, job 156995481925: control line to first mutant 121.9 s, 66 consecutive gen-backlog-page mutants, median gap 123.6 s; shard 79, job 156995481943: control 125.5 s, re-control 124.3 s, 29 consecutive mutants, median gap 124.6 s; pooled 95 gaps, median 124.1 s, mean 123.5 s; per seed 62.8 s control (the larger of 61.0 and 62.8), 62.2 s re-control and 62.1 s a mutation (pooled median 62.05, mean 61.75), against 20.542 / 20.311 / 22.202 s from the nightlies of 46168422652, which predate the explain wave-2 cases; shard 80 ran out of its 8280 s budget with 17 of 84 not reached (GitHub issue #788). PR CI agrees: PR #787 run 50921593325 (pull_request, 6e0b238af, ONE seed, attempt 1) shard 78 (job 157191434324) 47.3 s median and shard 79 (job 157191434231) 66.7 s; PR #789 run 50960675854 (cf662cdb1, Task 12, unmerged) shards 78 and 79 (jobs 157322061735, 157322061573) 95.2 / 95.5 s, both out of budget; the CI timing taken whole, as for check-plan-code.py)",
+  "hand-timed:scripts/gen-backlog-page.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (shard 79 (job 156995481943): 29 consecutive mutants, mean 62.38 s, shard 80 (job 156995481925): 66 consecutive mutants, mean 61.47 s, shard 81 (job 156995482070): 19 consecutive mutants, mean 63.33 s; per seed, as the table's schema reads it (sweep-costs.py docstring): control 62.37 s, the median of 62.73 / 60.96 / 62.37, re-control 62.37 s, the median of 62.16 / 62.58 (shard 80 ran out before its re-control), and 62.01 s a mutation, the mean of all 114 gaps (median 62.11 s), against 20.542 / 20.311 / 22.202 s from the nightlies of 46168422652, which predate the explain wave-2 cases; shard 80 ran out of its 8280 s budget with 17 of 84 not reached (GitHub issue #788). PR CI agrees: PR #787 run 50921593325 (pull_request, 6e0b238af, ONE seed, attempt 1) shard 78 (job 157191434324) 47.3 s median and shard 79 (job 157191434231) 66.7 s; PR #789 run 50960675854 (cf662cdb1, Task 12, unmerged) shards 78 and 79 (jobs 157322061735, 157322061573) 95.2 / 95.5 s, both out of budget; ⟳ 2026-12-21 r1 fold (L1): was 62.8 / 62.2 / 62.1 s, the larger control and the pooled median of shards 79 and 80 only; now the schema's quantities over shards 79, 80 and 81; the CI timing taken whole, as for check-plan-code.py)",
   "hand-timed:scripts/fixture_git.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (shard 79, job 156995481943: control and re-control 1.1 s each, 50 consecutive mutants, median gap 1.07 s; per seed 0.55 s control and re-control and 0.54 s a mutation, against 0.144 / 0.146 / 0.131 s, 4.1x; the CI timing taken whole)",
   "hand-timed:scripts/gen-features-page.py@PR #787 run 50921593325 (pull_request, 6e0b238af, ONE seed, attempt 1) (shard 79, job 157191434231: control 2.1 s, 100 consecutive mutants, median gap 2.05 s, mean 2.0 s, against 0.977 / 0.957 / 1.095 s, 1.87x; a PR timing at one seed, taken whole, not divided by the 1.44 PR slowdown, so it may over-price)",
   "hand-timed:scripts/gen-goals-page.py@PR #787 run 50921593325 (pull_request, 6e0b238af, ONE seed, attempt 1) (shard 79, job 157191434231: control 0.4 s, 50 consecutive mutants, median gap 0.35 s, against 0.121 / 0.119 / 0.14 s, 2.5x; a PR timing at one seed, taken whole)",
-  "hand-timed:scripts/gen-work-lines.py@PR #787 run 50921593325 (pull_request, 6e0b238af, ONE seed, attempt 1) (shard 79, job 157191434231: control 0.2 s, 27 consecutive mutants, median gap 0.17 s, against 0.096 / 0.087 / 0.111 s, 1.53x; a PR timing at one seed, taken whole)"
+  "hand-timed:scripts/gen-work-lines.py@PR #787 run 50921593325 (pull_request, 6e0b238af, ONE seed, attempt 1) (shard 79, job 157191434231: control 0.2 s, 27 consecutive mutants, median gap 0.17 s, against 0.096 / 0.087 / 0.111 s, 1.53x; a PR timing at one seed, taken whole)",
+  "hand-timed:scripts/check-group-claims.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 10 (job 156995461466): 14 consecutive mutants, mean 0.444 s; per seed, as the schema reads it, control 0.431 s (median of 0.431), re-control 0.429 s (median of 0.429) and 0.444 s a mutation, the mean of 14 gaps (median 0.432 s), against the nightlies' 0.042 / 0.042 / 0.041 s, 10.83x; the CI timing taken whole)",
+  "hand-timed:scripts/check-explainer-delivery.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 8 (job 156995461268): 5 consecutive mutants, mean 0.16 s; per seed, as the schema reads it, control 0.36 s (median of 0.36), re-control 0.041 s (median of 0.041) and 0.16 s a mutation, the mean of 5 gaps (median 0.041 s), against the nightlies' 0.037 / 0.04 / 0.042 s, 3.82x; the CI timing taken whole)",
+  "hand-timed:scripts/check-backlog-closure.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 5 (job 156995461502): 5 consecutive mutants, mean 0.149 s; per seed, as the schema reads it, control 0.248 s (median of 0.248), re-control 0.177 s (median of 0.177) and 0.149 s a mutation, the mean of 5 gaps (median 0.176 s), against the nightlies' 0.043 / 0.043 / 0.043 s, 3.45x; the CI timing taken whole)",
+  "hand-timed:scripts/check-selftest-counts.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 27 (job 156995464608): 78 consecutive mutants, mean 12.21 s; per seed, as the schema reads it, control 10.72 s (median of 10.72), re-control 10.65 s (median of 10.65) and 12.21 s a mutation, the mean of 78 gaps (median 10.64 s), against the nightlies' 4.054 / 3.943 / 4.405 s, 2.77x; the CI timing taken whole)",
+  "hand-timed:scripts/prune-merged-worktrees.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 87 (job 156995484721): 84 consecutive mutants, mean 5.424 s; per seed, as the schema reads it, control 5.834 s (median of 5.834), re-control 5.676 s (median of 5.676) and 5.424 s a mutation, the mean of 84 gaps (median 5.594 s), against the nightlies' 2.851 / 2.213 / 2.322 s, 2.34x; the CI timing taken whole)",
+  "hand-timed:scripts/check-decision-scheme.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 6 (job 156995461173): 134 consecutive mutants, mean 0.64 s; per seed, as the schema reads it, control 0.624 s (median of 0.624), re-control 0.626 s (median of 0.626) and 0.64 s a mutation, the mean of 134 gaps (median 0.602 s), against the nightlies' 0.283 / 0.323 / 0.314 s, 2.04x; the CI timing taken whole)",
+  "hand-timed:scripts/check-page-links.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 14 (job 156995461308): 3 consecutive mutants, mean 17.91 s, shard 15 (job 156995461333): 52 consecutive mutants, mean 29.02 s; per seed, as the schema reads it, control 23.23 s (median of 18.15 / 28.31), re-control 23.27 s (median of 18.34 / 28.19) and 28.42 s a mutation, the mean of 55 gaps (median 28.6 s), against the nightlies' 14.448 / 14.059 / 14.319 s, 1.98x; the CI timing taken whole)",
+  "hand-timed:scripts/check-idle-stop.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 10 (job 156995461466): 102 consecutive mutants, mean 3.408 s; per seed, as the schema reads it, control 3.229 s (median of 3.229), re-control 3.283 s (median of 3.283) and 3.408 s a mutation, the mean of 102 gaps (median 3.272 s), against the nightlies' 1.229 / 1.205 / 1.76 s, 1.94x; the CI timing taken whole)",
+  "hand-timed:scripts/check-features.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 9 (job 156995461417): 81 consecutive mutants, mean 5.055 s; per seed, as the schema reads it, control 5.178 s (median of 5.178), re-control 5.116 s (median of 5.116) and 5.055 s a mutation, the mean of 81 gaps (median 5.115 s), against the nightlies' 2.242 / 2.246 / 2.623 s, 1.93x; the CI timing taken whole)",
+  "hand-timed:scripts/check-fixture-variation.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 9 (job 156995461417): 22 consecutive mutants, mean 50.15 s, shard 10 (job 156995461466): 30 consecutive mutants, mean 55.06 s; per seed, as the schema reads it, control 58.98 s (median of 64.33 / 53.64), re-control 59.69 s (median of 64.29 / 55.09) and 52.98 s a mutation, the mean of 52 gaps (median 55.63 s), against the nightlies' 23.347 / 23.058 / 28.745 s, 1.84x; the CI timing taken whole)",
+  "hand-timed:scripts/check-fixture-git-isolation.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 9 (job 156995461417): 55 consecutive mutants, mean 26.31 s; per seed, as the schema reads it, control 26.62 s (median of 26.62), re-control 26.55 s (median of 26.55) and 26.31 s a mutation, the mean of 55 gaps (median 26.57 s), against the nightlies' 15.841 / 16.458 / 14.977 s, 1.76x; the CI timing taken whole)",
+  "hand-timed:scripts/bounded_read.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 5 (job 156995461502): 29 consecutive mutants, mean 13.56 s; per seed, as the schema reads it, control 8.518 s (median of 8.518), re-control 8.681 s (median of 8.681) and 13.56 s a mutation, the mean of 29 gaps (median 8.509 s), against the nightlies' 3.404 / 3.403 / 7.745 s, 1.75x; the CI timing taken whole)",
+  "hand-timed:scripts/mkt_isolate.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 87 (job 156995484721): 93 consecutive mutants, mean 9.787 s; per seed, as the schema reads it, control 9.555 s (median of 9.555), re-control 9.638 s (median of 9.638) and 9.787 s a mutation, the mean of 93 gaps (median 9.507 s), against the nightlies' 5.355 / 5.428 / 5.753 s, 1.70x; the CI timing taken whole)",
+  "hand-timed:scripts/check-shipping-sets.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 27 (job 156995464608): 21 consecutive mutants, mean 19.85 s, shard 28 (job 156995464651): 115 consecutive mutants, mean 25.09 s, shard 29 (job 156995464739): 115 consecutive mutants, mean 30.25 s, shard 30 (job 156995464919): 3 consecutive mutants, mean 23.71 s; per seed, as the schema reads it, control 26.35 s (median of 19.67 / 27.21 / 32.53 / 25.49), re-control 25.5 s (median of 19.95 / 24.53 / 30 / 26.46) and 26.98 s a mutation, the mean of 254 gaps (median 26.86 s), against the nightlies' 18.07 / 16.892 / 16.331 s, 1.65x; the CI timing taken whole)",
+  "hand-timed:scripts/check-docs.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 6 (job 156995461173): 8 consecutive mutants, mean 0.065 s; per seed, as the schema reads it, control 0.048 s (median of 0.048), re-control 0.048 s (median of 0.048) and 0.065 s a mutation, the mean of 8 gaps (median 0.048 s), against the nightlies' 0.036 / 0.039 / 0.04 s, 1.63x; the CI timing taken whole)",
+  "hand-timed:scripts/check-hook-commands.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 10 (job 156995461466): 34 consecutive mutants, mean 0.089 s; per seed, as the schema reads it, control 0.052 s (median of 0.052), re-control 0.054 s (median of 0.054) and 0.089 s a mutation, the mean of 34 gaps (median 0.055 s), against the nightlies' 0.053 / 0.052 / 0.055 s, 1.61x; the CI timing taken whole)",
+  "hand-timed:scripts/check-run-hook.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 26 (job 156995464357): 30 consecutive mutants, mean 56.74 s, shard 27 (job 156995464608): 29 consecutive mutants, mean 52.23 s; per seed, as the schema reads it, control 70.09 s (median of 70.13 / 70.05), re-control 70.03 s (median of 69.98 / 70.09) and 54.53 s a mutation, the mean of 59 gaps (median 69.47 s), against the nightlies' 50.879 / 50.51 / 36.929 s, 1.48x; the CI timing taken whole)",
+  "hand-timed:scripts/sweep-costs.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 90 (job 156995485467): 79 consecutive mutants, mean 0.245 s; per seed, as the schema reads it, control 0.251 s (median of 0.251), re-control 0.249 s (median of 0.249) and 0.245 s a mutation, the mean of 79 gaps (median 0.243 s), against the nightlies' 0.195 / 0.157 / 0.168 s, 1.46x; the CI timing taken whole)",
+  "hand-timed:scripts/check-reference-namespace.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 26 (job 156995464357): 44 consecutive mutants, mean 0.372 s; per seed, as the schema reads it, control 0.513 s (median of 0.513), re-control 0.384 s (median of 0.384) and 0.372 s a mutation, the mean of 44 gaps (median 0.385 s), against the nightlies' 0.281 / 0.262 / 0.256 s, 1.45x; the CI timing taken whole)",
+  "hand-timed:scripts/check-vocabulary-collisions.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 33 (job 156995467105): 5 consecutive mutants, mean 0.056 s; per seed, as the schema reads it, control 0.051 s (median of 0.051), re-control 0.059 s (median of 0.059) and 0.056 s a mutation, the mean of 5 gaps (median 0.056 s), against the nightlies' 0.04 / 0.039 / 0.039 s, 1.44x; the CI timing taken whole)",
+  "hand-timed:scripts/session-state.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 89 (job 156995485448): 109 consecutive mutants, mean 14.3 s, shard 90 (job 156995485467): 71 consecutive mutants, mean 16.74 s; per seed, as the schema reads it, control 15.82 s (median of 14.73 / 16.91), re-control 16.07 s (median of 15.24 / 16.9) and 15.26 s a mutation, the mean of 180 gaps (median 14.39 s), against the nightlies' 11.946 / 11.736 / 11.348 s, 1.34x; the CI timing taken whole)",
+  "hand-timed:scripts/check-memory-shape.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 11 (job 156995461351): 102 consecutive mutants, mean 0.065 s; per seed, as the schema reads it, control 0.061 s (median of 0.061), re-control 0.066 s (median of 0.066) and 0.065 s a mutation, the mean of 102 gaps (median 0.063 s), against the nightlies' 0.059 / 0.044 / 0.049 s, 1.34x; the CI timing taken whole)",
+  "hand-timed:scripts/check-memory-index-budget.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 11 (job 156995461351): 28 consecutive mutants, mean 0.045 s; per seed, as the schema reads it, control 0.044 s (median of 0.044), re-control 0.044 s (median of 0.044) and 0.045 s a mutation, the mean of 28 gaps (median 0.045 s), against the nightlies' 0.03 / 0.029 / 0.034 s, 1.31x; the CI timing taken whole)",
+  "hand-timed:scripts/check-inventory.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 10 (job 156995461466): 175 consecutive mutants, mean 2.002 s; per seed, as the schema reads it, control 1.986 s (median of 1.986), re-control 1.998 s (median of 1.998) and 2.002 s a mutation, the mean of 175 gaps (median 2 s), against the nightlies' 1.439 / 1.427 / 1.531 s, 1.31x; the CI timing taken whole)",
+  "hand-timed:scripts/check-publishability.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 25 (job 156995464190): 253 consecutive mutants, mean 1.678 s; per seed, as the schema reads it, control 1.636 s (median of 1.636), re-control 1.621 s (median of 1.621) and 1.678 s a mutation, the mean of 253 gaps (median 1.63 s), against the nightlies' 1.173 / 1.165 / 1.285 s, 1.31x; the CI timing taken whole)",
+  "hand-timed:scripts/check-goal-status.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 10 (job 156995461466): 14 consecutive mutants, mean 0.303 s; per seed, as the schema reads it, control 0.277 s (median of 0.277), re-control 0.264 s (median of 0.264) and 0.303 s a mutation, the mean of 14 gaps (median 0.301 s), against the nightlies' 0.227 / 0.238 / 0.233 s, 1.30x; the CI timing taken whole)"
  ],
  "defaults": {
   "mutation": 11.454,
@@ -88,9 +114,9 @@
    "mutations": 204
   },
   "scripts/bounded_read.py": {
-   "control": 3.404,
-   "recontrol": 3.403,
-   "mutation": 7.745,
+   "control": 8.518,
+   "recontrol": 8.681,
+   "mutation": 13.564,
    "samples": 3,
    "mutations": 87
   },
@@ -151,9 +177,9 @@
    "mutations": 206
   },
   "scripts/check-backlog-closure.py": {
-   "control": 0.043,
-   "recontrol": 0.043,
-   "mutation": 0.043,
+   "control": 0.248,
+   "recontrol": 0.177,
+   "mutation": 0.149,
    "samples": 3,
    "mutations": 18
   },
@@ -207,9 +233,9 @@
    "mutations": 201
   },
   "scripts/check-decision-scheme.py": {
-   "control": 0.283,
-   "recontrol": 0.323,
-   "mutation": 0.314,
+   "control": 0.624,
+   "recontrol": 0.626,
+   "mutation": 0.64,
    "samples": 3,
    "mutations": 387
   },
@@ -228,9 +254,9 @@
    "mutations": 111
   },
   "scripts/check-docs.py": {
-   "control": 0.036,
-   "recontrol": 0.039,
-   "mutation": 0.04,
+   "control": 0.048,
+   "recontrol": 0.048,
+   "mutation": 0.065,
    "samples": 3,
    "mutations": 15
   },
@@ -242,9 +268,9 @@
    "mutations": 27
   },
   "scripts/check-explainer-delivery.py": {
-   "control": 0.037,
-   "recontrol": 0.04,
-   "mutation": 0.042,
+   "control": 0.36,
+   "recontrol": 0.041,
+   "mutation": 0.16,
    "samples": 3,
    "mutations": 15
   },
@@ -256,23 +282,23 @@
    "mutations": 31
   },
   "scripts/check-features.py": {
-   "control": 2.242,
-   "recontrol": 2.246,
-   "mutation": 2.623,
+   "control": 5.178,
+   "recontrol": 5.116,
+   "mutation": 5.055,
    "samples": 4,
    "mutations": 218
   },
   "scripts/check-fixture-git-isolation.py": {
-   "control": 15.841,
-   "recontrol": 16.458,
-   "mutation": 14.977,
+   "control": 26.624,
+   "recontrol": 26.551,
+   "mutation": 26.311,
    "samples": 5,
    "mutations": 165
   },
   "scripts/check-fixture-variation.py": {
-   "control": 23.347,
-   "recontrol": 23.058,
-   "mutation": 28.745,
+   "control": 58.985,
+   "recontrol": 59.689,
+   "mutation": 52.985,
    "samples": 5,
    "mutations": 126
   },
@@ -291,16 +317,16 @@
    "mutations": 15
   },
   "scripts/check-goal-status.py": {
-   "control": 0.227,
-   "recontrol": 0.238,
-   "mutation": 0.233,
+   "control": 0.277,
+   "recontrol": 0.264,
+   "mutation": 0.303,
    "samples": 3,
    "mutations": 48
   },
   "scripts/check-group-claims.py": {
-   "control": 0.042,
-   "recontrol": 0.042,
-   "mutation": 0.041,
+   "control": 0.431,
+   "recontrol": 0.429,
+   "mutation": 0.444,
    "samples": 3,
    "mutations": 33
   },
@@ -319,23 +345,23 @@
    "mutations": 27
   },
   "scripts/check-hook-commands.py": {
-   "control": 0.053,
-   "recontrol": 0.052,
-   "mutation": 0.055,
+   "control": 0.052,
+   "recontrol": 0.054,
+   "mutation": 0.089,
    "samples": 3,
    "mutations": 102
   },
   "scripts/check-idle-stop.py": {
-   "control": 1.229,
-   "recontrol": 1.205,
-   "mutation": 1.76,
+   "control": 3.229,
+   "recontrol": 3.283,
+   "mutation": 3.408,
    "samples": 3,
    "mutations": 205
   },
   "scripts/check-inventory.py": {
-   "control": 1.439,
-   "recontrol": 1.427,
-   "mutation": 1.531,
+   "control": 1.986,
+   "recontrol": 1.998,
+   "mutation": 2.002,
    "samples": 3,
    "mutations": 432
   },
@@ -354,9 +380,9 @@
    "mutations": 624
   },
   "scripts/check-memory-index-budget.py": {
-   "control": 0.03,
-   "recontrol": 0.029,
-   "mutation": 0.034,
+   "control": 0.044,
+   "recontrol": 0.044,
+   "mutation": 0.045,
    "samples": 3,
    "mutations": 84
   },
@@ -368,9 +394,9 @@
    "mutations": 24
   },
   "scripts/check-memory-shape.py": {
-   "control": 0.059,
-   "recontrol": 0.044,
-   "mutation": 0.049,
+   "control": 0.061,
+   "recontrol": 0.066,
+   "mutation": 0.065,
    "samples": 3,
    "mutations": 306
   },
@@ -382,9 +408,9 @@
    "mutations": 637
   },
   "scripts/check-page-links.py": {
-   "control": 14.448,
-   "recontrol": 14.059,
-   "mutation": 14.319,
+   "control": 23.23,
+   "recontrol": 23.266,
+   "mutation": 28.418,
    "samples": 3,
    "mutations": 136
   },
@@ -445,9 +471,9 @@
    "mutations": 15
   },
   "scripts/check-publishability.py": {
-   "control": 1.173,
-   "recontrol": 1.165,
-   "mutation": 1.285,
+   "control": 1.636,
+   "recontrol": 1.621,
+   "mutation": 1.678,
    "samples": 5,
    "mutations": 696
   },
@@ -473,9 +499,9 @@
    "mutations": 51
   },
   "scripts/check-reference-namespace.py": {
-   "control": 0.281,
-   "recontrol": 0.262,
-   "mutation": 0.256,
+   "control": 0.513,
+   "recontrol": 0.384,
+   "mutation": 0.372,
    "samples": 3,
    "mutations": 69
   },
@@ -529,9 +555,9 @@
    "mutations": 36
   },
   "scripts/check-run-hook.py": {
-   "control": 50.879,
-   "recontrol": 50.51,
-   "mutation": 36.929,
+   "control": 70.089,
+   "recontrol": 70.035,
+   "mutation": 54.526,
    "samples": 8,
    "mutations": 144
   },
@@ -543,9 +569,9 @@
    "mutations": 39
   },
   "scripts/check-selftest-counts.py": {
-   "control": 4.054,
-   "recontrol": 3.943,
-   "mutation": 4.405,
+   "control": 10.721,
+   "recontrol": 10.652,
+   "mutation": 12.208,
    "samples": 4,
    "mutations": 102
   },
@@ -557,9 +583,9 @@
    "mutations": 15
   },
   "scripts/check-shipping-sets.py": {
-   "control": 18.07,
-   "recontrol": 16.892,
-   "mutation": 16.331,
+   "control": 26.352,
+   "recontrol": 25.496,
+   "mutation": 26.98,
    "samples": 14,
    "mutations": 650
   },
@@ -641,9 +667,9 @@
    "mutations": 669
   },
   "scripts/check-vocabulary-collisions.py": {
-   "control": 0.04,
-   "recontrol": 0.039,
-   "mutation": 0.039,
+   "control": 0.051,
+   "recontrol": 0.059,
+   "mutation": 0.056,
    "samples": 3,
    "mutations": 15
   },
@@ -711,9 +737,9 @@
    "mutations": 36
   },
   "scripts/gen-backlog-page.py": {
-   "control": 62.8,
-   "recontrol": 62.2,
-   "mutation": 62.1,
+   "control": 62.369,
+   "recontrol": 62.368,
+   "mutation": 62.01,
    "samples": 9,
    "mutations": 255
   },
@@ -753,9 +779,9 @@
    "mutations": 1660
   },
   "scripts/mkt_isolate.py": {
-   "control": 5.355,
-   "recontrol": 5.428,
-   "mutation": 5.753,
+   "control": 9.555,
+   "recontrol": 9.638,
+   "mutation": 9.787,
    "samples": 3,
    "mutations": 159
   },
@@ -802,9 +828,9 @@
    "mutations": 75
   },
   "scripts/prune-merged-worktrees.py": {
-   "control": 2.851,
-   "recontrol": 2.213,
-   "mutation": 2.322,
+   "control": 5.834,
+   "recontrol": 5.676,
+   "mutation": 5.424,
    "samples": 3,
    "mutations": 156
   },
@@ -837,9 +863,9 @@
    "mutations": 222
   },
   "scripts/session-state.py": {
-   "control": 11.946,
-   "recontrol": 11.736,
-   "mutation": 11.348,
+   "control": 15.82,
+   "recontrol": 16.068,
+   "mutation": 15.261,
    "samples": 7,
    "mutations": 517
   },
@@ -858,9 +884,9 @@
    "mutations": 21
   },
   "scripts/sweep-costs.py": {
-   "control": 0.195,
-   "recontrol": 0.157,
-   "mutation": 0.168,
+   "control": 0.251,
+   "recontrol": 0.249,
+   "mutation": 0.245,
    "samples": 3,
    "mutations": 108
   },
