@@ -11734,8 +11734,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "and state in _LEDGER_FED_STATES:",
-        "and state in ():"
+        "and (state in _LEDGER_FED_STATES",
+        "and (state in ()"
       ]
     ],
     "expect": [
@@ -11877,8 +11877,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        return \"now\" if b in (\"older\", \"later\") else b\n",
-        "        return \"now\" if b in (\"older\",) else b\n"
+        "if b in (\"older\", \"later\") else b",
+        "if b in (\"older\",) else b"
       ]
     ],
     "expect": [
