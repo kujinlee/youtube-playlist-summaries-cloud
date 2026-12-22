@@ -1874,12 +1874,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H)",
-        "W2_GUARDS + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H)"
+        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I)",
+        "W2_GUARDS + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I)"
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, and from Task 12 w2-no-backlog-refusal"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
     ]
   },
   {
@@ -1892,7 +1892,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, and from Task 12 w2-no-backlog-refusal"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
     ]
   },
   {
@@ -1905,7 +1905,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, and from Task 12 w2-no-backlog-refusal"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
     ]
   },
   {
@@ -1918,7 +1918,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, and from Task 12 w2-no-backlog-refusal"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
     ]
   },
   {
@@ -1931,7 +1931,33 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, and from Task 12 w2-no-backlog-refusal"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 13: W-5 drops w2-suites-fresh, which cut I turned MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "W2_CUT_I = (\"w2-suites-fresh\",)\n",
+        "W2_CUT_I = ()\n"
+      ]
+    ],
+    "expect": [
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+    ]
+  },
+  {
+    "name": "explain wave 2 Task 13: w2-suites-fresh stops asking that gen-backlog-page's main RUN and layout card cases RAN — a suite that names them NOT RUN, or drops one, is MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            bad += [f\"{rel} did not RUN {n!r}\" for n in MUST_RUN.get(rel, ()) if n not in ran]\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "explain wave 2 Task 13 behaviours 3-4: w2-suites-fresh needs gen-backlog-page's main RUN and layout card cases to RUN in the world — all `ok` is MET; one of them NOT RUN, or one absent, is NOT MET, naming it"
     ]
   }
 ]
