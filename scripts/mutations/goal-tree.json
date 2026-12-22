@@ -5117,8 +5117,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if state == \"merged\":\n            return {\"ref\": ref, \"state\": \"done\"",
-        "if state == \"never\":\n            return {\"ref\": ref, \"state\": \"done\""
+        "if state == \"merged\":\n            return ({\"ref\": ref, \"state\": \"done\"",
+        "if state == \"never\":\n            return ({\"ref\": ref, \"state\": \"done\""
       ]
     ],
     "expect": [
@@ -8128,7 +8128,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        " | ({\"declared\": ids} if ids else {}))",
+        "| ({\"declared\": [x[\"id\"] for x in items], \"declared_items\": items} if items else {}))",
         ")"
       ]
     ],
@@ -11163,6 +11163,32 @@
     ],
     "expect": [
       "⭐ backlog #996 replay row 2 (the adjacent negative): each declared entry's LAST ref one step short — replay-1 … replay-6 read `⏳ in flight · checked:`, none reads DONE?"
+    ]
+  },
+  {
+    "name": "backlog #996 r1 CX-M1: the stray-checkout row drops its declaring entries' done-when sentences",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"builds\": [b]} | _notes(c.get(\"declared_items\") or [], judge))",
+        "\"builds\": [b]})"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 r1 CX-M1: a Running-now checkout row declared by a ledger entry listed nowhere else carries that entry's sentence beside its id — `DONE? (PR #20 done …)` for a met done-when, NOT VERIFIED for none"
+    ]
+  },
+  {
+    "name": "backlog #996 r1 CL-M1: _blocker drops `off_master`, so a PR merged into another branch reads met",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "({\"off_master\": True} if detail.endswith(NOT_ON_MASTER) else {})",
+        "{}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #996 T2 row 17 (r1 CL-M1): a PR merged into ANOTHER branch (gh says MERGED, master's log does not name it) is DW_OPEN, its evidence `not on master's log`; the SAME PR on master's log is DW_MET, in one case"
     ]
   }
 ]

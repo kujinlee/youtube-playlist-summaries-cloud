@@ -2419,5 +2419,18 @@
     "expect": [
       "⭐ backlog #996 T1 row 10: a ref given twice is refused (exit 2), nothing written"
     ]
+  },
+  {
+    "name": "backlog #996 r1 CL-L2: the plan-task pattern is case-sensitive again",
+    "file": "scripts/session-state.py",
+    "edits": [
+      [
+        "_PLAN_TASK_RE = re.compile(r\"\\bTask\\s*\\d+\", re.I)",
+        "_PLAN_TASK_RE = re.compile(r\"\\bTask\\s*\\d+\")"
+      ]
+    ],
+    "expect": [
+      "backlog #996 r1 CL-L2: the plan-task refusal is case-blind — `task 3` and `TASK3` are refused BY NAME too (exit 2, the text names backlog #999), nothing written"
+    ]
   }
 ]

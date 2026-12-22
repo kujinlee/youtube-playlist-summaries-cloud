@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 900 cases
+    python3 scripts/goal-tree.py --self-test                 # 902 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -740,18 +740,25 @@ def wait_expired(text, now) -> "str | None":
     return latest.isoformat() if latest and latest < today else None
 
 
+# backlog #996 r1 CL-M1: `_pr_state`'s word for a PR gh lists as MERGED that master's log does not name (merged into
+# another branch, a stacked PR's base) — ONE string, written by `_pr_state` and read by `_blocker`
+NOT_ON_MASTER = " — not on master's log"
+
+
 def _blocker(kind: str, n: int, src: dict) -> dict:
     """One named prerequisite read from the sources the tree ALREADY holds (backlog #650; no call of its own):
     `open`, `done` (with `when`, the minute it finished, or None when that was not read), `abandoned` (with `why`)
     or `unread`. ONLY a MERGED PR or a CLOSED row (its Status cell, `closed_rows`) is done; `when` is the merge that
     names the row in master's subjects. A PR closed WITHOUT merging, or a row superseded or withdrawn, is ABANDONED
     (r1 Codex 1, Claude F2): the work it gated cannot start on it — it needs a re-plan. Anything not read is
-    `unread`, never a guess."""
+    `unread`, never a guess. A merged PR master's log does not name carries `off_master` (`_pr_state`'s own reading,
+    r1 CL-M1): `after` reads it done as before; a done-when reads it NOT met."""
     ref = f"{kind} #{n}"
     if kind == "PR":
-        state, _ = _pr_state(n, src)
+        state, detail = _pr_state(n, src)
         if state == "merged":
-            return {"ref": ref, "state": "done", "when": _merge_time(n, src)}
+            return ({"ref": ref, "state": "done", "when": _merge_time(n, src)}
+                    | ({"off_master": True} if detail.endswith(NOT_ON_MASTER) else {}))
         if state == "closed":
             return {"ref": ref, "state": "abandoned", "why": "closed unmerged"}
         return {"ref": ref, "state": "open" if state == "open" else "unread"}
@@ -786,9 +793,13 @@ def eval_done_when(entry, src):
     ref's evidence is `_blocker`'s own `why`, with no word of permanence added: it is blocked as of THIS build."""
     if "done_when" not in entry or entry["done_when"] == []:   # absent, or the writer said `none`
         return DW_NONE, ""
-    by = {v: [] for v in _DW_OF.values()}
+    # r1 CL-H1: keyed by the four verdicts, never by `_DW_OF`'s values — so a mapping edit is read wrong, not a KeyError
+    by: dict = {v: [] for v in (DW_UNREAD, DW_DEAD, DW_OPEN, DW_MET)}
     for b in _declared_blockers([{"after": entry["done_when"]}], src):
         ref, state = b["ref"], b["state"]
+        if state == "done" and b.get("off_master"):   # r1 CL-M1: merged, but not into master — the work has not landed
+            by[DW_OPEN].append(f"{ref} merged{NOT_ON_MASTER}")
+            continue
         text = {"done": f"{ref} done {merge_when(b.get('when')) if b.get('when') else ''}".rstrip(),
                 "open": f"{ref} open", "unread": f"{ref} state not read",
                 "abandoned": f"{ref} {b.get('why')}"}[state]
@@ -1385,7 +1396,7 @@ def _pr_state(n: int, src: dict) -> tuple[str, str]:
     st = src["all"].get(n)
     if st == "MERGED":
         return "merged", (f"merged {merge_when(_merge_time(n, src))} · "
-                          f"{src['all_merge_sha'].get(n) or '(sha unread)'} — not on master's log")
+                          f"{src['all_merge_sha'].get(n) or '(sha unread)'}{NOT_ON_MASTER}")
     if st == "CLOSED":
         when = (src.get("all_closed_at") or {}).get(n)
         return "closed", (f"PR #{n} closed {merge_when(when)} without merging" if when
@@ -1636,14 +1647,17 @@ def _checkout_facts(src: dict, now: str) -> dict:
     for e in src["ledger"]:
         if isinstance(e, dict) and isinstance(e.get("worktree"), str) and e["worktree"]:
             key = _wt_key({"path": e["worktree"]} | (wts.get(e["worktree"]) or {}))
-            decl.setdefault(key, []).append(_SS.clean(e.get("id", ""), 60))
+            # backlog #996 r1 CX-M1: each declaring entry as a ledger ITEM (id, since, dw) — the stray-checkout row
+            # prints its sentence through `done_note`, like every other site a ledger id shows
+            decl.setdefault(key, []).append({"id": _SS.clean(e.get("id", ""), 60)} | _ledger_since(e) | _ledger_dw(e, src))
     active = []
     for c in src["checkouts"]:
         got = wts.get(c["path"]) or {"unread": "not measured in this snapshot"}
         if got.get("gone") or worktree_build(got, now)["state"] == "quiet":
             continue
-        ids = decl.get(_wt_key({"path": c["path"]} | got))
-        active.append({"path": c["path"], "branch": c.get("branch")} | got | ({"declared": ids} if ids else {}))
+        items = decl.get(_wt_key({"path": c["path"]} | got))
+        active.append({"path": c["path"], "branch": c.get("branch")} | got
+                      | ({"declared": [x["id"] for x in items], "declared_items": items} if items else {}))
     if active:
         out["checkouts_active"] = active
     return out
@@ -3837,7 +3851,7 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
                                "landed, or it waits on the owner)" if ids else
                                "UNDECLARED — no ledger entry declares this checkout"),
                       "what": _one_line(c["path"], 200), "running": b["state"] == "building", "waits": None,
-                      "builds": [b]})
+                      "builds": [b]} | _notes(c.get("declared_items") or [], judge))   # backlog #996 r1 CX-M1
     focus: dict[str, list[dict]] = {}
     sg = step_goals(snap, ag)
     for st in ag["steps"]:
@@ -6413,6 +6427,17 @@ def _cases_815(case) -> None:
              "Running now or Owed) is listed, marked as declared by that entry",
              ("owner-b" in run_ow, "declared by ow" in run_ow, "building · last change 5 min ago" in run_ow),
              (True, True, True))
+        # backlog #996 r1 CX-M1: the stray-checkout row names its declaring entries, so it carries their done-when
+        # sentence like every other ledger site — two entries at two distinct inputs (met; undeclared), in ONE case
+        w_dw1, w_dw2 = tree("dw-met-wt", t0), tree("dw-none-wt", t0)
+        run_dw, _, _ = page_with([_e("dwm", _SS.OWNER_MARKER + " pick one", w_dw1, done_when=["PR #20"]),
+                                  _e("dwn", _SS.OWNER_MARKER + " pick two", w_dw2)],
+                                 [(w_dw1, "dw-met-b"), (w_dw2, "dw-none-b")], t0 + 5 * 60)
+        case("⭐ backlog #996 r1 CX-M1: a Running-now checkout row declared by a ledger entry listed nowhere else carries "
+             "that entry's sentence beside its id — `DONE? (PR #20 done …)` for a met done-when, NOT VERIFIED for none",
+             ("dwm: ⏳ in flight · DONE? (PR #20 done" in run_dw, "dwn: NOT VERIFIED — hand-written" in run_dw,
+              "dwm: NOT VERIFIED" in run_dw, "declared by dwm" in run_dw),
+             (True, True, False, True))
         w_prun = tree("prunable-wt", t0)
         prun_listing = (f"worktree {m}\nHEAD 1\nbranch refs/heads/master\n\nworktree {w_prun}\nHEAD 1\n"
                         f"branch refs/heads/prun-b\nprunable gitdir file points to non-existent location\n\n"
@@ -6717,6 +6742,12 @@ def _cases_996_t2(case) -> None:
          "undeclared; the absent key and `[]` are DW_NONE",
          ([dw(v)[0] for v in (None, False, 0, "", {})], eval_done_when({"id": "e"}, s())[0], dw([])[0]),
          ([DW_UNREAD] * 5, DW_NONE, DW_NONE))
+    case("⭐ backlog #996 T2 row 17 (r1 CL-M1): a PR merged into ANOTHER branch (gh says MERGED, master's log does not "
+         "name it) is DW_OPEN, its evidence `not on master's log`; the SAME PR on master's log is DW_MET, in one case",
+         (dw(["PR #470"], all={442: "MERGED", 451: "OPEN", 460: "CLOSED", 470: "MERGED"}),
+          dw(["PR #470"], all={442: "MERGED", 451: "OPEN", 460: "CLOSED", 470: "MERGED"},
+             merged_by_pr={442: "cccc333", 470: "abab470"})[0]),
+         ((DW_OPEN, "PR #470 merged — not on master's log"), DW_MET))
 
 
 def _cases_996_t3(case) -> None:
@@ -7313,17 +7344,19 @@ def _cases_996_replay(case) -> None:
         return got
 
     led = copy.deepcopy(LEDGER)
-    saved = _SS.ledger_done
+    # r1 CL-L1: the patch is on `ledger_take`, the ONE function that removes a ledger entry (`--done` and `ledger_done`
+    # both reach it) — the build must close nothing, whichever close path a later edit would call
+    saved = _SS.ledger_take
     calls = []
-    globals()["_SS"].ledger_done = lambda *a, **k: calls.append(a) or False
+    globals()["_SS"].ledger_take = lambda *a, **k: calls.append(a)
     try:
         t1, h1, kept = drawn(led)
     finally:
-        _SS.ledger_done = saved
+        _SS.ledger_take = saved
     want1 = {f"replay-{n}": (True, n <= 6, False, n > 6) for n in range(1, 10)}
     case("⭐ backlog #996 replay row 1 (S1's acceptance): replay-1 … replay-6 read `⏳ in flight · DONE? (…)` and "
-         "replay-7 … replay-9 NOT VERIFIED, in text and in HTML; none of the nine holds a BARE ⏳; `--done` was never "
-         "called and the ledger is unchanged by the build",
+         "replay-7 … replay-9 NOT VERIFIED, in text and in HTML; none of the nine holds a BARE ⏳; `ledger_take` (every "
+         "close path) was never called and the ledger is unchanged by the build",
          (verdicts(t1), verdicts(h1), bare(t1) + bare(h1), calls, kept, led == LEDGER), (want1, want1, [], [], True, True))
     # row 2, the adjacent negative: each declared entry's LAST ref one step short (PR open; row open)
     t2, h2, _ = drawn(copy.deepcopy(LEDGER), open_prs=(501, 502, 504, 505, 507), open_rows=(31,))

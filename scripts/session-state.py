@@ -64,7 +64,7 @@ list prints `NO CHECKS`.
     python3 scripts/session-state.py --set-until ID MM-DD|none     # a dated wait, read by the goal tree (backlog #652)
     python3 scripts/session-state.py --migrate-kinds [--apply] [--override ID=KIND ...]   # one-time: give each entry a kind
     python3 scripts/session-state.py --done ID
-    python3 scripts/session-state.py --self-test  # 196 cases
+    python3 scripts/session-state.py --self-test  # 197 cases
 
 EXIT CODES: 0 for the printing mode (a SessionStart hook must not fail the session; failure is IN the
 text), 0/1 for --self-test, 1 for a ledger command REFUSED (`--add`'s G5: a goal or `--also` that is no current
@@ -499,7 +499,7 @@ DONE_WHEN_NONE = "none"
 ADD_NEEDS_DONE_WHEN = ("--add needs --done-when: which PRs or backlog rows, once landed, mean this work is finished? "
                        "`--done-when 'PR #N'` (several: `--done-when 'PR #N, backlog #M'`), or `--done-when none` when "
                        "nothing checkable marks it done; change it later with `--set-done-when ID REFS`")
-_PLAN_TASK_RE = re.compile(r"\bTask\s*\d+")
+_PLAN_TASK_RE = re.compile(r"\bTask\s*\d+", re.I)   # r1 CL-L2: `task 3` is refused by name too
 
 
 def parse_done_when(text: str, gt=None) -> list:
@@ -1822,6 +1822,11 @@ def _self_test_body() -> int:
             _rc5, _err5 = _run996(["--add", "p", "w", "d", *_b996, "--done-when", "plan x Task 3"])
             case("backlog #996 T1 row 5: a plan task is refused BY NAME — exit 2, the text names backlog #999",
                  (_rc5, "backlog #999" in _err5, _l996.read_bytes() == _before4), (2, True, True))
+            _got5b = [_run996(["--add", "p", "w", "d", *_b996, "--done-when", _v]) for _v in ("plan x task 3", "TASK3")]
+            case("backlog #996 r1 CL-L2: the plan-task refusal is case-blind — `task 3` and `TASK3` are refused BY NAME "
+                 "too (exit 2, the text names backlog #999), nothing written",
+                 ([(_rc, "backlog #999" in _err) for _rc, _err in _got5b], _l996.read_bytes() == _before4),
+                 ([(2, True), (2, True)], True))
             _l996.write_text(json.dumps({"id": "old", "what": "w", "on_done": "d", "at": "11-05 13:42", "kind": "routine",
                                          "goal": "g", "thread": "fix · backlog #11 · x", "after": []}) + "\n")
             _seen6 = []
