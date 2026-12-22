@@ -11832,5 +11832,135 @@
     "expect": [
       "⭐ backlog #1000 T7 row 1: plans unread alone — PLANS heading says NOT READ or CANNOT RUN and the reason, in --print and on the page"
     ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: a row merged by its Status cell reads a silent ✅ with the ledger unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                                                             or (state == \"merged\" and by_cell)):",
+        "                                                             or False):"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: backlog #12 ✅ in its Status cell, no PR names it — the ledger unread says NOT READ and the reason on the merged line (text and page); read with a live entry it is in flight, no NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: derive_thread never marks a warned leaf ledger_unread, so the text form folds its NOT READ away",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ledger_unread = True\n",
+        "        ledger_unread = False\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: backlog #12 ✅ in its Status cell, no PR names it — the ledger unread says NOT READ and the reason on the merged line (text and page); read with a live entry it is in flight, no NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ folds like any other",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"now\" if b in (\"older\", \"later\") else b\n",
+        "        return b\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ never folds — a side thread is not `later`, a withdrawn row is not `older`; without the mark each folds as before"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: a `later` leaf carrying the ledger's NOT READ still folds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"now\" if b in (\"older\", \"later\") else b\n",
+        "        return \"now\" if b in (\"older\",) else b\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ never folds — a side thread is not `later`, a withdrawn row is not `older`; without the mark each folds as before"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-2: row 3 follows no indirect holder — a tuple, list or dict-value alias, a callee argument",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if not ok:\n                other.append(f\"{ast.unparse(m)} held by",
+        "            if False:\n                other.append(f\"{ast.unparse(m)} held by"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts any Dict holding a protected dict",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                  or (isinstance(q, ast.Dict) and ast.unparse(m) == \"errors\"\n",
+        "                  or isinstance(q, ast.Dict) or (False\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-2: row 3 walks no `del` target on errors or src",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                other.append(f\"del {ast.unparse(m)} at collect line {m.lineno}\")\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts a protected name bound or deleted outside an assignment",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if id(m) not in targeted:   #",
+        "                if False:   #"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts src[\"errors\"] rebound",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                other.append(f\"{ast.unparse(m)} rebound at collect line {m.lineno}\")   #",
+        "                pass   #"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts a protected name rebound by a parameter, except … as, import … as or global",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if m is not fn and any(x in bound for x in names if x):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+    ]
   }
 ]

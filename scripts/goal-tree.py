@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 954 cases
+    python3 scripts/goal-tree.py --self-test                 # 956 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1474,11 +1474,17 @@ def bucket(t: dict, at) -> str:
       queued         — unstarted and planned: a declared `waits on` (state blocked), or an unstarted `fix`/`blocker`
                        thread — declared under its goal, which is the plan (review r1 C2, the owner's "queued (planned)");
       later          — an unstarted `bookkeeping` or `side` thread;
-      now            — everything else: an open PR, and ⚠ CANNOT RUN / ❓ NOT FOUND (unknown never folds)."""
+      now            — everything else: an open PR, and ⚠ CANNOT RUN / ❓ NOT FOUND (unknown never folds) — and a leaf
+                       that would fold `older` or `later` but carries `ledger_unread` (its NOT READ must be seen)."""
     state = t["state"]
     # A snapshot logged before `inflight` was stored still says so in its detail (one spelling, `derive_thread`'s).
     if t.get("inflight", " · in flight: " in str(t.get("detail", ""))):
         return "now"
+    if t.get("ledger_unread"):
+        # backlog #1000 T7 r2 CX-1: a leaf whose state the unread ledger could have changed says NOT READ in its detail,
+        # and a FOLD hides the detail (the text form draws only a count) — so, as an age never read, it never folds
+        b = bucket(dict(t, ledger_unread=False), at)
+        return "now" if b in ("older", "later") else b
     if state in ("merged", "closed"):
         if state == "closed" and "closed_at" not in t:
             return "older"
@@ -1577,6 +1583,7 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
     cells_held = by_cells and bool(opened)
     by_cells = by_cells and not cells_held
     by_cell = False   # backlog #689 r1 M1: a tree leaf ✅ by its Status cell alone — no merge time, so it buckets older
+    ledger_unread = False   # backlog #1000 T7 r2 CX-1: the leaf says the ledger was NOT READ, so it never folds
     if prs:
         found = [_pr_state(n, src) for n in prs]
         state = next(s for s in PRECEDENCE if any(f[0] == s for f in found))
@@ -1703,9 +1710,19 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
     if parked:
         detail += " · parked: " + "; ".join(parked)
     # backlog #1000 Task 7 r1 CX-1 / CL-4: the ledger unread, a state it could have turned into ⏳ in flight (or that a
-    # parked entry would annotate) is never a silent ⬜ queued — the line says the ledger was not read, and why
-    if (lw := (src.get("errors") or {}).get("ledger")) and state in _LEDGER_FED_STATES:
+    # parked entry would annotate) is never a silent ⬜ queued — the line says the ledger was not read, and why.
+    # r2 CX-1 — THE CLASS, every state this function returns, asked "could a readable ledger change it?":
+    #   next, notfound, superseded, withdrawn — a live entry makes each ⏳ in flight (`flying` above)       → WARN
+    #   blocked — `next` plus the line's own wait; a live entry makes it ⏳ in flight instead              → WARN
+    #   merged BY ITS STATUS CELL (`by_cell`, a leaf no PR names) — `flying_here` vetoes that ✅, so a live
+    #     entry would make it ⬜ → ⏳ in flight: the ✅ over an unread ledger is a guess                      → WARN
+    #   merged by a PR, a merge subject, or an agenda step's cells (`by_cells`) — `flying` never moves it    → no
+    #   open, closed, cannot — no ledger entry moves them                                                    → no
+    #   inflight — only a READ entry makes it, and an unread line cannot un-fly it                           → no
+    if (lw := (src.get("errors") or {}).get("ledger")) and (state in _LEDGER_FED_STATES
+                                                             or (state == "merged" and by_cell)):
         detail += f" · NOT READ — the in-flight ledger: {lw} — work in flight here cannot be seen"
+        ledger_unread = True
     if t.get("ledger"):
         detail += f" · declared in the ledger ({t['ledger']}), not yet on master"
     expired = wait_expired(t.get("waits"), now)
@@ -1742,6 +1759,8 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         out["entries"] = entries
     if by_cell and state == "merged":   # backlog #689 r1 M1: set only when true, so other trees fingerprint as before
         out["by_cell"] = True
+    if ledger_unread:   # set only when true, so a tree read whole fingerprints as before
+        out["ledger_unread"] = True
     if blockers:
         out["blockers"] = blockers
     if state == "closed":
@@ -7586,8 +7605,9 @@ def _cases_1000_t7(case) -> None:
               {"id": "replay-4", "what": "WAITS-ON-OWNER: pick a name", "at": AT, "done_when": []}]
     AGT = "window: w\n## today\n- PR #443 · try it\n- tidy\n"
 
-    def world(marks=()):
-        """`marks`: (kind, key, why) — each set as `collect` sets it, with what `collect` leaves beside it."""
+    def world(marks=(), closed=None):
+        """`marks`: (kind, key, why) — each set as `collect` sets it, with what `collect` leaves beside it. `closed`:
+        the backlog rows ✅ in their Status cells (r2 CX-1), else none."""
         src = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (#442)")],
                "merged_at": {"cccc333": "2026-10-30 09:00"},
                "open": {443: {"number": 443, "title": "try it", "isDraft": False},
@@ -7610,6 +7630,8 @@ def _cases_1000_t7(case) -> None:
                     src.update(fates=None, closed_rows=None)
                 if key == "branch_rows_error":   # the row lives only on a branch, and the branches were not read
                     del src["fates"][12]
+        if closed is not None:
+            src["closed_rows"] = set(closed)
         src["needs"] = consolidate(needs_from_ledger(src["ledger"]))
         sn = derive(goals, src, NOW)
         ag = agendas([dict(parse_agenda(AGT), kind="agenda", id=1, at="2026-11-01 09:00")])[-1]
@@ -7692,11 +7714,41 @@ def _cases_1000_t7(case) -> None:
          [any(w in u.lower() for u in us for w in ("nothing waits on you", "nothing needs you"))
           for us in (text_of(sn2), html_of(sn2), [needs_html(sn2)])], [False, False, False])
 
+    # r2 CX-1: backlog #12 ✅ in its Status cell, a leaf no PR names — ONE row at two ledger inputs. Read with a live entry
+    # naming it, it is ⏳ in flight; unread, its ✅ is a guess, so the line says NOT READ and why, in both forms
+    def row12(sn):
+        lines = {f: [u for u in us if leaf("backlog").search(u) and "backlog #12" in u]
+                 for f, us in (("text", text_of(sn)), ("html", html_of(sn)))}
+        th = next(t for g in sn["goals"] for t in g["threads"] if ["backlog", 12] in t["refs"])
+        # every drawing of the leaf (the page draws the tree more than once) says it; none at all is red
+        return (th["state"], {f: (bool(ls) and all("NOT READ — the in-flight ledger: LEDGER WENT AWAY" in u for u in ls),
+                                  bool(ls) and all("in flight: build the split" in u for u in ls))
+                              for f, ls in lines.items()})
+    case("⭐ backlog #1000 T7 r2 CX-1: backlog #12 ✅ in its Status cell, no PR names it — the ledger unread says NOT "
+         "READ and the reason on the merged line (text and page); read with a live entry it is in flight, no NOT READ",
+         [row12(world([("errors", "ledger", "LEDGER WENT AWAY")], closed={12})), row12(world(closed={12}))],
+         [("merged", {"text": (True, False), "html": (True, False)}),
+          ("inflight", {"text": (False, True), "html": (False, True)})])
+
+    # r2 CX-1, the class: a FOLD draws only a count in the text form, so a leaf saying the ledger was NOT READ never
+    # folds — each leaf at two inputs (the mark absent, then set): a side thread `next` (later), a withdrawn row (older)
+    side = {"state": "next", "relation": "side", "detail": "no PR names it yet"}
+    gone = {"state": "withdrawn", "detail": "withdrawn"}
+    case("⭐ backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ never folds — a side thread is not `later`, "
+         "a withdrawn row is not `older`; without the mark each folds as before",
+         [bucket(t, NOW) for t in (side, dict(side, ledger_unread=True), gone, dict(gone, ledger_unread=True))],
+         ["later", "now", "older", "now"])
+
     # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`. r1 CX-3 / CL-1: the walk
     # descends nested targets, resolves a loop variable by the `for` that ENCLOSES the write (never by its name across
     # the function), and REFUSES BY NAME every write shape it does not resolve — an augmented assignment, a method call
     # other than `get` on `errors`, `src` or `src["errors"]`, an alias of either, a rebinding of either. Refusing is the
-    # rule; resolving more shapes is not attempted. ⚠ BOUND: a callee handed `errors` or `src` that writes it is not seen.
+    # rule; resolving more shapes is not attempted. r2 CX-2: every MENTION of `errors`, `src` or `src["errors"]` must be a
+    # recognised read or write shape, so an indirect alias (tuple, list, dict value, starred, attribute, call argument)
+    # and a `del` target are refused by name — handing either to a callee is now refused too.
+    # ⚠ BOUND (what is still not seen): reflection — `locals()`, `vars()`, `globals()`, `eval`/`exec` of a string,
+    # `getattr` by name; a write through an ELEMENT read (`src["fates"][k] = …`, not a mark, not refused); and a callee
+    # that reaches the dicts other than as an argument (it has no other handle on these locals, short of reflection).
     def walk_marks(fn):
         parent = {c: n for n in ast.walk(fn) for c in ast.iter_child_nodes(n)}
         held = lambda e: ast.unparse(e) in ("errors", "src", 'src["errors"]', "src['errors']")
@@ -7765,6 +7817,51 @@ def _cases_1000_t7(case) -> None:
                         src_keys.add(k.value)
                 elif isinstance(t.value, ast.Subscript) and held(t.value):
                     other.append(f"{ast.unparse(t)} at collect line {t.lineno}")
+        # r2 CX-2 — REFUSE, DO NOT RESOLVE. Every mention of a protected dict (`errors`, `src`, `src["errors"]`) must be
+        # a recognised read or a recognised write shape; any other is refused by name, so an alias built INDIRECTLY (a
+        # tuple, list, dict value, attribute, starred, call argument, comprehension, `with … as`) is never followed —
+        # its holder is refused where it is built. `del` targets are walked as writes and refused. Recognised:
+        #   reads  — `X[k]` (a load), `X.get(…)`, `k in X` (a comparison), an `if`/`while` test or `not X`, `return src`;
+        #   writes — `X[k] = …` (resolved or refused above), the one init of each name, and `"errors": errors` in the
+        #            Dict literal that inits `src` (it IS `src["errors"]`).
+        targeted = {id(x) for m in ast.walk(fn) for tt in (m.targets if isinstance(m, ast.Assign) else [m.target]
+                    if isinstance(m, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr, ast.For)) else [])
+                    for x in flat(tt)}
+        for m in ast.walk(fn):
+            if isinstance(m, ast.Name) and m.id in bound and not isinstance(m.ctx, ast.Load):
+                if id(m) not in targeted:   # `del errors`, `with … as src`, a comprehension's `for errors in …`
+                    other.append(f"{m.id} bound or deleted by {type(parent.get(m)).__name__} at collect line {m.lineno}")
+                continue
+            if isinstance(m, ast.Subscript) and isinstance(m.ctx, ast.Del) and held(m.value):
+                other.append(f"del {ast.unparse(m)} at collect line {m.lineno}")
+                continue
+            if isinstance(m, ast.Subscript) and isinstance(m.ctx, ast.Store) and held(m):
+                other.append(f"{ast.unparse(m)} rebound at collect line {m.lineno}")   # `src["errors"] = …`
+                continue
+            if not (held(m) and isinstance(getattr(m, "ctx", None), ast.Load)):
+                continue
+            q = parent.get(m)
+            ok = ((isinstance(q, ast.Subscript) and q.value is m)
+                  or (isinstance(q, ast.Attribute) and q.attr == "get" and isinstance(parent.get(q), ast.Call)
+                      and parent[q].func is q)
+                  or isinstance(q, ast.Compare)
+                  or (isinstance(q, (ast.If, ast.While)) and q.test is m)
+                  or (isinstance(q, ast.UnaryOp) and isinstance(q.op, ast.Not))
+                  or (isinstance(q, ast.Return) and ast.unparse(m) == "src")
+                  or (isinstance(q, ast.Dict) and ast.unparse(m) == "errors"
+                      and any(v is m and isinstance(k, ast.Constant) and k.value == "errors"
+                              for k, v in zip(q.keys, q.values))
+                      and isinstance(parent.get(q), ast.Assign)
+                      and [ast.unparse(x) for x in parent[q].targets] == ["src"]))
+            if not ok:
+                other.append(f"{ast.unparse(m)} held by {type(q).__name__} at collect line {m.lineno}")
+        for m in ast.walk(fn):   # a rebinding that is not a Name node: a parameter, `except … as`, `import … as`, global
+            names = ([m.arg] if isinstance(m, ast.arg) else [m.name] if isinstance(m, ast.ExceptHandler)
+                     else [m.asname or m.name] if isinstance(m, ast.alias)
+                     else m.names if isinstance(m, (ast.Global, ast.Nonlocal)) else [])
+            if m is not fn and any(x in bound for x in names if x):
+                other.append(f"{'/'.join(x for x in names if x in bound)} bound by {type(m).__name__} at collect line "
+                             f"{getattr(m, 'lineno', '?')}")
         return err_keys, src_keys, other
 
     collect_src = pathlib.Path(__file__).read_text(encoding="utf-8")
@@ -7792,7 +7889,18 @@ def _cases_1000_t7(case) -> None:
               "src.setdefault": 'src.setdefault("newsrc_error", None)',
               "an alias of errors": '_e = errors\n    _e["newkey"] = "x"',
               "an alias of src": '_s = src\n    _s["newsrc_error"] = None',
-              "src rebound": 'src = dict(src, newsrc_error=None)'}
+              "src rebound": 'src = dict(src, newsrc_error=None)',
+              # r2 CX-2: an alias built indirectly, and `del` targets — each refused where it is built
+              "a tuple alias of errors (the r2 review's)": '_e = (errors,)\n    _e[0]["newkey"] = "x"',
+              "a list alias of errors": '_e = [errors]\n    _e[0]["newkey"] = "x"',
+              "a dict-value alias of src": '_e = {"s": src}\n    _e["s"]["newsrc_error"] = None',
+              "a tuple alias of src[\"errors\"]": '_e = (src["errors"],)\n    _e[0]["newkey"] = "x"',
+              "del errors[k]": 'del errors["merged"]',
+              "del src[k]": 'del src["fates_error"]',
+              "del errors (the name)": 'del errors',
+              "src rebound by except … as": 'try:\n        pass\n    except Exception as src:\n        pass',
+              'src["errors"] rebound': 'src["errors"] = {}',
+              "errors handed to a callee": '_w(errors)'}
     red = {}
     for nm, line in shapes.items():
         got = walk_marks(ast.parse(seg.replace(at, at + "    " + line + "\n", 1)).body[0])
