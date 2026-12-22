@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 281 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 282 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2797,9 +2797,34 @@ import subprocess
 p = subprocess.Popen([sys.executable, __file__, "--serve"], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      env={**os.environ, "STANDIN_TABLE": json.dumps(table)})
+
+
+def claim():
+    """The real server's claim, from the parent side, in its format: {pid, token, stamp}, O_EXCL, 0600. Stamped once
+    the server answers: a framework Python re-execs itself, so the argv `ps` reports settles only then."""
+    path = os.environ.get("EXPLAINER_SERVE_CLAIM")
+    if not path:
+        return
+    try:
+        r = subprocess.run(["ps", "-o", "lstart=,args=", "-p", str(p.pid)], capture_output=True, text=True, timeout=5)
+        stamp = r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        stamp = ""
+    if not stamp:
+        p.kill()
+        p.wait()
+        print(f"FAIL: forked pid {p.pid} but could not claim it in {path} (ps could not stamp it); reaped it. "
+              "NOT RUNNING.", file=sys.stderr)
+        sys.exit(1)
+    import secrets
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
+        fh.write(json.dumps({"pid": p.pid, "token": secrets.token_hex(16), "stamp": stamp}) + "\n")
+
+
 PID.write_text(str(p.pid))
 for _ in range(500):
     if up():
+        claim()
         print(f"serving {TREE} on http://127.0.0.1:{PORT}  (pid {p.pid})")
         sys.exit(0)
     time.sleep(0.01)
@@ -5844,6 +5869,25 @@ def _claim_cases(case):
         case("step 2: a real start's claim round-trips through the borrowed reader — it names the live server by its "
              "stamp, and the borrowed end_server ends it",
              real_claim, (0, True, ("alive", "gone"), False))
+
+        def standin_claim(env_claim=True):
+            t = d / f"standin-{env_claim}"
+            (t / "scripts").mkdir(parents=True)
+            (t / SERVER).write_text(STANDIN_SERVER)
+            port, claim = free_port(), d / f"standin-{env_claim}.claim"
+            extra = {_serve().CLAIM_ENV: str(claim)} if env_claim else {}
+            with tempfile.TemporaryFile("w+") as out:
+                rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT, timeout=60, env={**_env(t, port, None), **extra}).returncode
+            try:
+                got = _serve().read_claim(claim)
+                return rc, got is not None and _serve().process_stamp(got[0]) == got[2]
+            finally:
+                subprocess.run([sys.executable, SERVER, "--stop"], cwd=t, env=_env(t, port, None),
+                               capture_output=True, timeout=30)
+        case("step 3: the stand-in server writes a claim, in the server's format and from the parent side, that the "
+             "borrowed read_claim reads and whose stamp names the live stand-in; with no claim env it writes none",
+             lambda: (standin_claim(), standin_claim(env_claim=False)), ((0, True), (0, False)))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
