@@ -185,7 +185,9 @@ if [ "$VRC" -ne 0 ]; then
   {
     echo "⚠  your edit of the backlog FAILS the backlog generator — the page will refuse it once it merges:"
     echo "$VAL" | tail -4
-    echo "   If this is a coverage refusal, add the item to a group in docs/backlog-page.json."
+    # explain wave 2 Task 12 r1 (Claude L3): the hint is for a refused SHAPE (rc 1). An rc-2 refusal — no backlog, one
+    # that cannot be read as text, a bad data file, a refused page root — prints its own remedy on its REFUSED line.
+    [ "$VRC" -eq 1 ] && echo "   If this is a coverage refusal, add the item to a group in docs/backlog-page.json."
   } >&2
 fi
 

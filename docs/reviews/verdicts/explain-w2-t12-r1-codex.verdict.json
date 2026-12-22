@@ -1,0 +1,33 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3481 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-22T00:37:04Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "1afaec4c3a49337b4c54f4aa2cbf499946e278c0",
+  "intrusions": [],
+  "loosening_answers": {
+    "04e94cfb295c": "not a loosening",
+    "05b4bdd71cd3": "not a loosening",
+    "2083888ecbb5": "not a loosening",
+    "6f77197ba1ee": "not a loosening",
+    "6febe25aabe4": "not a loosening",
+    "973daded425c": "not a loosening",
+    "9b2135f536f3": "not a loosening",
+    "b21181fae6a4": "not a loosening",
+    "c26322fe4cca": "not a loosening",
+    "d89dc989bdcb": "not a loosening",
+    "f945b7a9b7fd": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w2-t12-r1-codex.txt",
+  "reason": "3481 chars",
+  "refused": false,
+  "review": "explain-w2-t12-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-22T00:30:19Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-t12"
+}

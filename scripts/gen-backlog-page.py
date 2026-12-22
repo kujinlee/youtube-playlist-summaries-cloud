@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 325 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 343 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -93,6 +93,12 @@ import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 BACKLOG = REPO / "docs/backlog.md"
+# explain wave 2 Task 12 (cut H): the starting backlog this script SHIPS with — beside the script, so a project that
+# installed only the script's component still has it — and the rc of the refusal that points at it. A missing or
+# table-less backlog is a project that has not started one, not a defect: rc 2, like every other "nothing to build
+# from" refusal here, never the traceback it was.
+TEMPLATE = pathlib.Path(__file__).with_name("backlog-template.md")
+REFUSED_NO_BACKLOG = 2
 PAGE_NAME = "backlog-table.html"
 # backlog #475: the explain pages a row links back to. The directory of the tree this script RUNS in (on the normal
 # path a fresh clone of origin/master, `regen-pages.py`), never the directory `--out` writes into.
@@ -1070,6 +1076,11 @@ TABLE_SCHEMAS = (
 )
 
 
+# The first line of an item table: `| # |`. ONE pattern, read by `block_error`, `parse` and `read_backlog` (explain
+# wave 2 Task 12), so "this file holds a backlog table" cannot mean two things.
+ITEM_HEADER = re.compile(r"^\|\s*#\s*\|")
+
+
 # Non-item tables a block may legitimately begin with — legends, keys. Measured 2026-10-27: the real
 # `docs/backlog.md` has NONE (its only two table blocks are the item tables above), so this is empty
 # on purpose. A block it names is not read for rows; a numbered line inside one still raises.
@@ -1090,7 +1101,7 @@ def block_error(first: str, section: str) -> str | None:
     ⚠ FENCES ARE NOT SPECIAL, deliberately: `parse` already reads a fenced table as real rows (see
     its fence note), and master's features checker read a fenced row too, so skipping fenced blocks
     here would be the one way to make master red and this green. `docs/backlog.md` has 0 fences."""
-    if re.match(r"^\|\s*#\s*\|", first):
+    if ITEM_HEADER.match(first):
         return None                     # an item header; `header_error` checks its columns
     cells = tuple(" ".join(c.strip().lower().split()) for c in CELL_SPLIT.split(first)[1:-1])
     if cells in LEGEND_SCHEMAS:
@@ -1291,7 +1302,7 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
             # that proves it is a file with TWO item tables — which `docs/backlog.md` is.
             section, header = line[3:].strip(), []
             continue
-        if re.match(r"^\|\s*#\s*\|", line):
+        if ITEM_HEADER.match(line):
             header = [c.strip().lower() for c in CELL_SPLIT.split(line)[1:-1]]
             why = header_error(header, section)
             if why:
@@ -3353,13 +3364,21 @@ def _self_test_body() -> int:
             src.write_text(doctored)
             out = pathlib.Path(tmp) / "page.html"
             saved_backlog, saved_hist = globals()["BACKLOG"], globals()["attach_history"]
+            saved_seed = globals()["_seed_names"]
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
+            saved_serve = os.environ.get("EXPLAINER_SERVE_ROOT")
             saved_repo = page_markup.REPO      # `main` sets it (backlog #470); later cases expect None
             saved_rows = page_markup.ROWS      # ...and the rows that exist, the same way
             buf = io.StringIO()
             try:
                 globals()["BACKLOG"] = src
                 globals()["attach_history"] = lambda rows, text: None
+                # explain wave 2 Task 12 (speed): no first-page seed retry. The composer still runs ONCE and refuses
+                # (no page to lift a tray from), so this stays the no-Ask-tray arm the HOME note below names. Without
+                # the stub `main` re-ran the composer with the seed page over this full-size page, a second compose
+                # that took the suite from ~65 s to ~129 s and that no case here asserts on (the retry is behaviour
+                # 8-10's subject, in a small world).
+                globals()["_seed_names"] = lambda: None
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
                 # ⚠ HOME REDIRECTED (r4 L-7). Without it, WHICH of `main`'s two success arms this
                 # exercises is decided by whether the developer happens to have `~/explainers/` —
@@ -3372,11 +3391,15 @@ def _self_test_body() -> int:
                 # kept the reader's live page out of this. `default_out` now reads the root when
                 # `main` runs, and the explicit `--out` still wins over it.
                 os.environ["HOME"] = tmp
+                # r3 LOW-2: the composer's default root reads EXPLAINER_SERVE_ROOT before HOME
+                # (`brief-compose.served_root`), so a developer's populated root would flip the arm back.
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)
                 with contextlib.redirect_stdout(buf):
                     main()
             finally:
                 globals()["BACKLOG"] = saved_backlog
                 globals()["attach_history"] = saved_hist
+                globals()["_seed_names"] = saved_seed
                 sys.argv = saved_argv
                 page_markup.use_repo(saved_repo)
                 page_markup.use_rows(saved_rows)
@@ -3384,9 +3407,17 @@ def _self_test_body() -> int:
                     os.environ.pop("HOME", None)
                 else:
                     os.environ["HOME"] = saved_home
+                if saved_serve is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = saved_serve
             _e2e_cache[0] = buf.getvalue(), (out.read_text() if out.exists() else "")
             return _e2e_cache[0]
 
+    # r3 LOW-1: the no-Ask-tray arm the comments above name is ASSERTED, not only claimed. Before the `_seed_names`
+    # stub this harness silently took the tray arm (the seed retry succeeded) and no case went red.
+    case("main RUN end to end takes the no-Ask-tray arm (one compose, it refuses)",
+         lambda: "WITHOUT the Ask tray" in _main_end_to_end()[0])
     case("main RUN end to end reports the unread row on the terminal",
          lambda: any(ln.startswith("⚠  UNREAD: 1 line(s)") for ln in _main_end_to_end()[0].splitlines()))
     case("…and the page it wrote carries the INCOMPLETE box naming that row",
@@ -4934,15 +4965,18 @@ def _self_test_body() -> int:
             data, out = pathlib.Path(tmp) / "backlog-page.json", pathlib.Path(tmp) / "page.html"
             if write is not None:
                 write(data)
-            saved = {k: globals()[k] for k in ("DATA", "attach_history")}
+            saved = {k: globals()[k] for k in ("DATA", "attach_history", "_seed_names")}
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
+            saved_serve = os.environ.get("EXPLAINER_SERVE_ROOT")
             saved_repo, saved_rows = page_markup.REPO, page_markup.ROWS
             buf, err = io.StringIO(), io.StringIO()
             try:
                 globals()["DATA"] = data
                 globals()["attach_history"] = lambda rows, text: None
+                globals()["_seed_names"] = lambda: None   # the no-tray arm, one compose: see `_main_end_to_end`
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
                 os.environ["HOME"] = tmp
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)   # r3 LOW-2: see `_main_end_to_end`
                 with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
                     rc = main()
             finally:
@@ -4954,6 +4988,10 @@ def _self_test_body() -> int:
                     os.environ.pop("HOME", None)
                 else:
                     os.environ["HOME"] = saved_home
+                if saved_serve is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = saved_serve
             _t10_cache[key] = (rc, buf.getvalue(), err.getvalue(), out.read_text() if out.exists() else None)
         return _t10_cache[key]
 
@@ -5093,9 +5131,12 @@ def _self_test_body() -> int:
             made = sorted(str(q.relative_to(root)) for q in set(root.rglob("*")) - before
                           if "__pycache__" not in q.parts)
             wrote = re.search(r"^wrote (\S+)", r.stdout, re.M)
+            page = None if wrote is None else pathlib.Path(wrote.group(1))
             return {"rc": r.returncode, "out": r.stdout.replace(str(root), "<w>"),
                     "err": r.stderr.replace(str(root), "<w>"), "made": made,
-                    "wrote": None if wrote is None else wrote.group(1).replace(str(root), "<w>")}
+                    "wrote": None if wrote is None else wrote.group(1).replace(str(root), "<w>"),
+                    # explain wave 2 Task 12: the page the run wrote, read before the world is removed.
+                    "page": page.read_text(encoding="utf-8") if page is not None and page.is_file() else None}
 
     def _compose_refusal(serve: str) -> str:
         """What `brief-compose.py` itself prints for EXPLAINER_SERVE_ROOT=`<w>/<serve>` (missing) in an empty world:
@@ -5179,6 +5220,171 @@ def _self_test_body() -> int:
          "nothing — the root is read when main runs; DEFAULT_OUT is gone, default_out is there",
          lambda: _import_with("a-file") == (0, "False True"))
 
+    # ─── explain wave 2 Task 12 (cut H): a named refusal, a shipped template, and the tray on a first page ─────────────
+    # The same child-in-a-fresh-world runs as Task 11 (`_root_run`); `prep` stages what each trigger needs, copied from
+    # THIS tree: the shipped template beside the script, and the explain skill's seed page.
+    _src_root = pathlib.Path(__file__).resolve().parent.parent
+    _tpl_rel = "scripts/" + pathlib.Path(__file__).with_name("backlog-template.md").name
+    _seed_rel = ".agents/skills/explain-topic/seed-page.html"
+
+    def _staged(*rels: str):
+        def prep(root):
+            for rel in rels:
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_bytes((_src_root / rel).read_bytes())
+        return prep
+
+    def _then(*preps):
+        return lambda root: [p(root) for p in preps]
+
+    def _no_backlog(root):
+        (root / "docs" / "backlog.md").unlink()
+
+    def _dir_backlog(root):
+        (root / "docs" / "backlog.md").unlink()
+        (root / "docs" / "backlog.md").mkdir()
+
+    def _refused(w: dict) -> tuple:
+        """(rc, how many output lines name BOTH the world's backlog path and its template path, a Traceback anywhere,
+        what the run left on disk)."""
+        lines = (w["out"] + "\n" + w["err"]).splitlines()
+        both = [ln for ln in lines if "<w>/docs/backlog.md" in ln and "<w>/" + _tpl_rel in ln]
+        return w["rc"], len(both), "Traceback" in w["out"] + w["err"], w["made"]
+
+    _tray_ids = ('id="qbox"', 'id="sendbtn"', 'id="sentnote"')
+
+    def _tray(w: dict) -> tuple[bool, ...]:
+        return tuple(w["page"] is not None and t in w["page"] for t in _tray_ids)
+
+    case("explain wave 2 Task 12 behaviour 1: no docs/backlog.md — rc 2, ONE line naming the missing path and the "
+         "shipped template, no Traceback, nothing written",
+         lambda: _refused(_root_run(None, prep=_then(_no_backlog, _staged(_tpl_rel)))) == (2, 1, False, []))
+    case("explain wave 2 Task 12 behaviour 2: a DIRECTORY at docs/backlog.md — the same refusal",
+         lambda: _refused(_root_run("pages", prep=_then(_dir_at("pages"), _dir_backlog, _staged(_tpl_rel))))
+         == (2, 1, False, []))
+    case("explain wave 2 Task 12 behaviour 3: an EMPTY docs/backlog.md — the same refusal, naming the template",
+         lambda: _refused(_root_run(None, prep=_staged(_tpl_rel), backlog="")) == (2, 1, False, []))
+    case("explain wave 2 Task 12 behaviour 4: prose only, no table — the same refusal",
+         lambda: _refused(_root_run("pages", prep=_then(_dir_at("pages"), _staged(_tpl_rel)),
+                                    backlog="# Backlog\n\nNothing is filed here yet.\n")) == (2, 1, False, []))
+    case("explain wave 2 Task 12 behaviour 5: a header and its separator, no rows — rc 0, and a page that says it "
+         "parsed 0 rows",
+         lambda: (lambda w: (w["rc"], "(0 rows, 0 open" in w["out"],
+                             w["page"] is not None and "<b>Rows parsed</b> 0 " in w["page"]))(
+             _root_run(None, prep=_staged(_tpl_rel), backlog=_wh))
+         == (0, True, True))
+    case("explain wave 2 Task 12 behaviour 6: a world whose backlog is a copy of the shipped template builds clean — "
+         "rc 0, a page written, and no ⚠ line on either stream",
+         lambda: (lambda w: (w["rc"], w["wrote"] is not None, "⚠" in w["out"], "⚠" in w["err"]))(
+             _root_run(None, prep=_then(_staged(_tpl_rel, _seed_rel),
+                                        lambda root: (root / "docs" / "backlog.md").write_bytes(
+                                            (root / _tpl_rel).read_bytes()))))
+         == (0, True, False, False))
+
+    def _template_titles() -> tuple[int, list[str]]:
+        """(the template's row count, the titles of its rows that this repository's docs/backlog.md holds)."""
+        rows_ = parse(TEMPLATE.read_text(encoding="utf-8").splitlines())
+        ours = BACKLOG.read_text(encoding="utf-8")
+        return len(rows_), [r["title"] for r in rows_ if r["title"] in ours]
+
+    case("explain wave 2 Task 12 behaviour 7: the template is new text, not this repository's — it has rows, and no "
+         "row title of it appears in this repository's docs/backlog.md",
+         lambda: (lambda n, hits: (n > 0, hits))(*_template_titles()) == (True, []))
+    case("explain wave 2 Task 12 behaviour 8: a first page in a fresh world, no explainer directory — the generator "
+         "re-runs the composer once with the seed page, and the page holds the tray (#qbox, #sendbtn, #sentnote)",
+         lambda: (lambda w: (w["rc"], "Ask tray lifted" in w["out"], _tray(w)))(
+             _root_run(None, prep=_staged(_tpl_rel, _seed_rel)))
+         == (0, True, (True, True, True)))
+    case("explain wave 2 Task 12 behaviour 9: the seed page is absent — the page is written trayless AND the run says "
+         "so, rc 0",
+         lambda: (lambda w: (w["rc"], w["wrote"], "WITHOUT the Ask tray" in w["out"], _tray(w)))(
+             _root_run("pages", prep=_then(_dir_at("pages"), _staged(_tpl_rel))))
+         == (0, "<w>/pages/backlog-table.html", True, (False, False, False)))
+
+    # A stand-in composer that refuses every call, saying which call it is and the `--source` it was handed, in the
+    # words of the real composer's remedy — so the generator's retry is the one under test, and a third call shows.
+    _STAND_IN = ("import pathlib, sys\n"
+                 "SEED_PAGE = '.agents/skills/explain-topic/seed-page.html'\n"
+                 "SEED_REMEDY = f'--source {SEED_PAGE}'\n"
+                 "if __name__ == '__main__':\n"
+                 "    log = pathlib.Path(__file__).resolve().parent.parent / 'composer.log'\n"
+                 "    with log.open('a') as f:\n"
+                 "        f.write(' '.join(sys.argv[1:]) + '\\n')\n"
+                 "    n = len(log.read_text().splitlines())\n"
+                 "    a = sys.argv[1:]\n"
+                 "    src = a[a.index('--source') + 1] if '--source' in a else 'none'\n"
+                 "    print(f'stand-in composer call {n}, source {src}. For a first page, re-run with\\n  '\n"
+                 "          + SEED_REMEDY, file=sys.stderr)\n"
+                 "    sys.exit(1)\n")
+
+    def _stand_in(root):
+        (root / "scripts" / "brief-compose.py").write_text(_STAND_IN, encoding="utf-8")
+
+    case("explain wave 2 Task 12 behaviour 10: the seed run itself fails — a stand-in composer refusing twice; the "
+         "page is written trayless, the composer's own message is shown, it was called exactly twice, rc 0",
+         lambda: (lambda w: (w["rc"], w["wrote"], _tray(w),
+                             "stand-in composer call 2, source <w>/" + _seed_rel in w["out"],
+                             "stand-in composer call 3" in w["out"] + w["err"], "composer.log" in w["made"]))(
+             _root_run(None, ("--out", "<w>/p.html"), prep=_then(_staged(_tpl_rel, _seed_rel), _stand_in)))
+         == (0, "<w>/p.html", (False, False, False), True, False, True))
+    case("explain wave 2 Task 12 behaviour 11: the template file itself is missing — the refusal still names the "
+         "expected template path, rc 2, no Traceback",
+         lambda: _refused(_root_run(None, prep=_no_backlog)) == (2, 1, False, []))
+    # ─── Task 12 r1 (CX-M1 = CL-L1): a backlog that is there but cannot be read as text is a NAMED refusal ────────────
+    # Each refusal is ONE line naming the world's backlog path and what is wrong with it; no Traceback; nothing made.
+    def _named(w: dict, what: str) -> tuple:
+        lines = (w["out"] + "\n" + w["err"]).splitlines()
+        named = [ln for ln in lines if ln.startswith("REFUSED: <w>/docs/backlog.md ") and what in ln]
+        return w["rc"], len(named), "Traceback" in w["out"] + w["err"], w["made"]
+
+    def _bytes_backlog(raw: bytes):
+        return lambda root: (root / "docs" / "backlog.md").write_bytes(raw)
+
+    _bad_row = (_wh + "| 3 | **Lantern** fit a wick ⟦kind: task⟧ | wick | S | (garden) | open |\n").encode()
+    _bad_row = _bad_row.replace(b"fit a wick", b"fit a \xff wick")
+    case("explain wave 2 Task 12 r1 CX-M1: a docs/backlog.md that cannot be read (mode 000) — rc 2, ONE REFUSED line "
+         "naming the path and that it cannot be read, no Traceback, nothing written",
+         lambda: _named(_root_run(None, ("--out", "<w>/p.html"),
+                                  prep=lambda root: (root / "docs" / "backlog.md").chmod(0)), "cannot be read")
+         == (2, 1, False, []))
+    case("explain wave 2 Task 12 r1 CX-M1: a non-UTF-8 byte inside a row, header fine — rc 2, ONE REFUSED line "
+         "naming the path and that it is not UTF-8, no Traceback, nothing written",
+         lambda: _named(_root_run(None, ("--out", "<w>/p.html"), prep=_bytes_backlog(_bad_row)), "is not UTF-8")
+         == (2, 1, False, []))
+    case("explain wave 2 Task 12 r1 CX-M1: non-UTF-8 bytes on the header line, before `| # |` — the refusal says not "
+         "UTF-8, never 'holds no item table' about a file that has one",
+         lambda: (lambda w: (_named(w, "is not UTF-8"), "holds no item table" in w["err"]))(
+             _root_run(None, ("--out", "<w>/p.html"),
+                       prep=_bytes_backlog(_wh.encode().replace(b"| # |", b"\xff\xfe| # |", 1))))
+         == ((2, 1, False, []), False))
+
+    # ─── Task 12 r1 (CL-M1): a composer that will not LOAD in-process never kills the generator ───────────────────────
+    # The seed retry reads SEED_REMEDY and SEED_PAGE out of the composer, loaded in this process. A composer that raises
+    # at import, or lacks either name, must leave the page trayless with the warning, rc 0 — never a top-level Traceback.
+    def _composer(src: str):
+        return lambda root: (root / "scripts" / "brief-compose.py").write_text(src, encoding="utf-8")
+
+    def _trayless(w: dict) -> tuple:
+        return (w["rc"], w["wrote"], "WITHOUT the Ask tray" in w["out"], _tray(w),
+                bool(re.search(r"^Traceback", w["out"] + "\n" + w["err"], re.M)))
+
+    case("explain wave 2 Task 12 r1 CL-M1: a composer that raises at IMPORT — the page is written trayless with the "
+         "warning, rc 0, no top-level Traceback",
+         lambda: _trayless(_root_run(None, ("--out", "<w>/p.html"),
+                                     prep=_composer("raise RuntimeError('composer broken at import')\n")))
+         == (0, "<w>/p.html", True, (False, False, False), False))
+    case("explain wave 2 Task 12 r1 CL-M1: a composer that refuses and has NO SEED_REMEDY/SEED_PAGE — the page is "
+         "written trayless with the warning, rc 0, no top-level Traceback",
+         lambda: _trayless(_root_run(None, ("--out", "<w>/p.html"),
+                                     prep=_composer("import sys\nif __name__ == '__main__':\n"
+                                                    "    print('no tray here', file=sys.stderr)\n"
+                                                    "    sys.exit(1)\n")))
+         == (0, "<w>/p.html", True, (False, False, False), False))
+
+    case("explain wave 2 Task 12: TEMPLATE is the file beside this script and REFUSED_NO_BACKLOG is 2",
+         lambda: (TEMPLATE == pathlib.Path(__file__).with_name("backlog-template.md"), REFUSED_NO_BACKLOG)
+         == (True, 2))
+
     for name, fn in cases:
         why = ""
         try:
@@ -5246,6 +5452,63 @@ def publish_rows(root: pathlib.Path = REPO) -> str | None:
     return None
 
 
+def read_backlog() -> tuple[str | None, str | None]:
+    """-> (BACKLOG's text, None), or (None, ONE refusal line) when there is nothing to build from (explain wave 2 Task 12).
+
+    The ONE reader of the backlog's bytes — `main` builds from the text returned here, so the refusal and the build can
+    never decode the file two ways (Task 12 r1 CX-M1: the refusal read `errors="replace"` and `main` read strictly, so
+    a bad byte passed the one and raised a traceback in the other). Two kinds of refusal, both rc `REFUSED_NO_BACKLOG`:
+    - NO BACKLOG YET — absent, a directory, empty, or prose with no `| # |` header: the line names BACKLOG and
+      TEMPLATE, the template's path named even when the template itself is gone, so the reader still learns where a
+      backlog and its starting copy belong;
+    - A BACKLOG THAT CANNOT BE READ AS TEXT — an `OSError` on open (mode 000) or bytes that are not UTF-8: the line
+      names BACKLOG and what is wrong. The template is no remedy there, so it is not offered."""
+    if not BACKLOG.exists():
+        why = "does not exist"
+    elif not BACKLOG.is_file():
+        why = "is not a file"
+    else:
+        try:
+            text = BACKLOG.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            return None, (f"REFUSED: {BACKLOG} is not UTF-8 text ({exc.reason}: byte 0x{exc.object[exc.start]:02x}) — "
+                          "re-save it as UTF-8; nothing was written.")
+        except OSError as exc:
+            return None, (f"REFUSED: {BACKLOG} cannot be read ({exc.__class__.__name__}: {exc.strerror}) — fix its "
+                          "permissions; nothing was written.")
+        if not text.strip():
+            why = "is empty"
+        elif not any(ITEM_HEADER.match(ln) for ln in text.splitlines()):
+            why = "holds no item table (no line starting `| # |`)"
+        else:
+            return text, None
+    missing = "" if TEMPLATE.is_file() else " (the template is missing too — reinstall this script's component)"
+    return None, (f"REFUSED: {BACKLOG} {why} — copy the shipped template {TEMPLATE} there to start a backlog{missing}; "
+                  "nothing was written.")
+
+
+def _seed_names() -> tuple[str, str] | str | None:
+    """The composer's (SEED_REMEDY, SEED_PAGE), for the first-page retry (explain wave 2 Task 12) — None when this tree
+    has no composer, and a one-line reason when it has one that will not load in this process or lacks either name
+    (r1 CL-M1). Loaded ONCE per call: an import that raised is not cached, so a second read would execute it again."""
+    if not (REPO / "scripts/brief-compose.py").is_file():
+        return None
+    try:
+        bc = _brief_compose()
+        return bc.SEED_REMEDY, bc.SEED_PAGE
+    except (Exception, SystemExit) as exc:                         # noqa: BLE001 - reported on the trayless path
+        return (f"scripts/brief-compose.py would not load, or lacks SEED_REMEDY or SEED_PAGE "
+                f"({exc.__class__.__name__}: {' '.join(str(exc).split())})")
+
+
+def _compose(fragment_path: str, out: pathlib.Path, *source: str) -> subprocess.CompletedProcess:
+    """One run of brief-compose.py lifting the Ask tray onto the fragment, written to `out`."""
+    return subprocess.run(
+        [sys.executable, str(REPO / "scripts/brief-compose.py"), "--content", fragment_path,
+         "--slug", "backlog-table", "--title", "Backlog — every item, in plain sight",
+         "--out", str(out), *source], capture_output=True, text=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=pathlib.Path, default=None,
@@ -5269,6 +5532,13 @@ def main() -> int:
     if args.print_out:
         print(out)
         return 0
+    # explain wave 2 Task 12 (cut H): no backlog to read is a named refusal pointing at the shipped template, decided
+    # before anything is built or made — so it writes nothing and makes no directory. The text it returns is the one
+    # `parse` reads below (r1 CX-M1: one reader, one decode rule).
+    text, refusal = read_backlog()
+    if refusal is not None:
+        print(refusal, file=sys.stderr)
+        return REFUSED_NO_BACKLOG
     # Every `PR #N` this page renders links to GitHub (backlog #470); no GitHub remote -> plain text.
     page_markup.use_repo(page_markup.origin_repo(REPO))
 
@@ -5299,7 +5569,6 @@ def main() -> int:
         return 2
 
     try:
-        text = BACKLOG.read_text()
         rows = parse(text.splitlines(), unread=unread)
         # A `backlog #N` naming no row is marked text, not a link to nothing (backlog #470).
         page_markup.use_rows(r["num"] for r in rows)
@@ -5344,11 +5613,25 @@ def main() -> int:
     with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as tmp:
         tmp.write(fragment)
         frag_path = tmp.name
+    seed_note = ""
     try:
-        composed = subprocess.run(
-            [sys.executable, str(REPO / "scripts/brief-compose.py"), "--content", frag_path,
-             "--slug", "backlog-table", "--title", "Backlog — every item, in plain sight",
-             "--out", str(out)], capture_output=True, text=True)
+        composed = _compose(frag_path, out)
+        # explain wave 2 Task 12: a FIRST page has no page to lift a tray from, and the composer says so by naming its
+        # seed remedy. Take it, ONCE, with the seed page this tree ships; absent, say so and go trayless. A tree with no
+        # composer at all (`--out` never loads it) has no remedy to read, and goes trayless as before.
+        # r1 CL-M1: the remedy is read by LOADING the composer in this process, ONCE, and a composer that will not load
+        # (it raises at import, or lacks either name) is the same trayless outcome with its reason — never a traceback
+        # that takes the page with it: the composer's failure is exactly what this branch exists to survive.
+        seed_names = _seed_names() if composed.returncode != 0 else None
+        if isinstance(seed_names, str):
+            seed_note = f"   (no first-page retry: {seed_names})"
+        elif seed_names is not None and seed_names[0] in composed.stderr + composed.stdout:
+            seed = REPO / seed_names[1]
+            if seed.is_file():
+                composed = _compose(frag_path, out, "--source", str(seed))
+                seed_note = f"   (re-run once with --source {seed}; that failed too)"
+            else:
+                seed_note = f"   (the seed page {seed} is not in this tree, so no first-page retry was made)"
     finally:
         pathlib.Path(frag_path).unlink(missing_ok=True)
 
@@ -5366,6 +5649,8 @@ def main() -> int:
         _msg = (composed.stderr.strip() or composed.stdout.strip() or "no output")
         for _line in _msg.splitlines():
             print("   " + _line)
+        if seed_note:
+            print(seed_note)
         print("   The page renders and reloads; only the ask-a-question button is missing.")
         report_run(rows, unread, data)
         report_explainers(explain_notes)
