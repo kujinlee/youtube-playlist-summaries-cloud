@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1021-r2-claude.md": "100644 1efae6395a45ad1a61adb0718bd14e3b5db5b39e"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b2ffc9885fdc95cdc1316cc8b481fa18c97d0ef5",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9523 chars, names b2ffc9885fdc",
+  "refused": false,
+  "review": "fix-1021-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1021-verify-split",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
