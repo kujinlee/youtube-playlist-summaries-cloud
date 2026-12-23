@@ -1,0 +1,29 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2446 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-23T14:41:30Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "76250448f0e0d5e6f1828285521bd910dedbed61",
+  "intrusions": [],
+  "loosening_answers": {
+    "1ddb13f4e4ed": "finding",
+    "31bce943df48": "not a loosening",
+    "63da75cab92d": "finding",
+    "b2da10704274": "not a loosening",
+    "d0abc6df6056": "not a loosening",
+    "e8b12fd1a06a": "not a loosening",
+    "f0f3cb5ac552": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1021-r3-codex.txt",
+  "reason": "2446 chars",
+  "refused": false,
+  "review": "fix-1021-r3-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-23T14:39:24Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1021-verify-split"
+}
