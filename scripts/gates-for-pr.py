@@ -257,12 +257,36 @@ def aggregate_problems(block: str) -> list[str]:
     return out
 
 
+WORKFLOW_REFUSED_KEYS = ("defaults", "env")
+
+
+def workflow_problems(workflow: str) -> list[str]:
+    """PURE. r2 C2-2: the workflow-level shapes `--results` refuses ITSELF rather than relying on `--anchors` in a half: a
+    top-level WORKFLOW_REFUSED_KEYS key (it reaches every half's shell), a second `jobs:` key, a job id given twice."""
+    top = [m.group(1) for ln in workflow.split("\n") if (m := re.match(r"^([A-Za-z_][\w-]*):(\s.*)?$", ln))]
+    out = [f"the workflow carries a top-level `{k}:`, which reaches every half's shell" for k in WORKFLOW_REFUSED_KEYS
+           if k in top]
+    if top.count("jobs") > 1:
+        out.append(f"the workflow carries `jobs:` {top.count('jobs')} times; the reader cannot tell which GitHub reads")
+    ids: list[str] = []
+    in_jobs = False
+    for ln in workflow.split("\n"):
+        if ln[:1] not in ("", " ", "#"):
+            in_jobs = re.match(r"^jobs:(\s.*)?$", ln) is not None
+        elif in_jobs and (m := re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", ln)):
+            ids.append(m.group(1))
+    out += [f"the workflow's `jobs:` names `{j}` {ids.count(j)} times; the reader cannot tell which one GitHub runs"
+            for j in dict.fromkeys(ids) if ids.count(j) > 1]
+    return out
+
+
 def split_problems(workflow: str) -> list[str]:
     """PURE. Backlog #1021's guard: `[]` when `verify` is an aggregate that can be green ONLY when every half succeeded.
     FAILS IF: the aggregate lacks `if: always()`, joins fewer than two halves, or runs anything but the ONE results
     step reading `${{ toJSON(needs) }}`; a `verify-*` job is not in its `needs:`; a half can be skipped or made
     non-fatal (`if:`, `needs:`, `continue-on-error:`, `strategy:`) or has no `timeout-minutes:` at or under 30; or a
-    check step — by name or by command — appears twice across the halves (SETUP_STEPS excepted).
+    check step — by name or by command — appears twice across the halves (SETUP_STEPS excepted); or (r2 C2-2,
+    `workflow_problems`) the workflow carries a top-level `defaults:`/`env:`, a second `jobs:` or a job id twice.
     ⚠ BOUND: the file's SHAPE, by the same line readers as the gate set. GitHub's semantics, the branch-protection
     setting that makes `verify` required, and what a step DOES are invisible to it."""
     halves, err = verify_halves(workflow)
@@ -271,7 +295,7 @@ def split_problems(workflow: str) -> list[str]:
     if halves == [CI_JOB]:
         return [f"the `{CI_JOB}` job is not split: it names no halves in `needs:`"]
     blocks = _pin().job_blocks(workflow)
-    out: list[str] = []
+    out: list[str] = workflow_problems(workflow)
     if len(halves) < 2:
         out.append(f"the aggregate `{CI_JOB}` needs one half ({halves[0]}); it must join at least two")
     out += [f"`{j}` is not in the aggregate `{CI_JOB}`'s `needs:`, so its result reaches no required check"
@@ -757,6 +781,15 @@ def _self_test_body(nested: bool) -> int:
           names(lv("          python-version: '3.12'\n      - name: Every half",
                    "          python-version: \"3.12\"\n      - name: Every half"), "UNREADABLE")],
          [True, False])
+    # ── backlog #1021 r2 C2-2: `--results` refuses the workflow-level shapes itself, not only through `--anchors` ──
+    case("#1021 r2 C2-2: a workflow-level `defaults:` or `env:` (it reaches every half's shell) -> a problem each",
+         [names(lv("concurrency:\n", f"{k}:\n  x: y\nconcurrency:\n"), f"carries a top-level `{k}:`")
+          for k in ("defaults", "env")], [True, True])
+    case("#1021 r2 C2-2: a job id defined twice under `jobs:` -> a problem naming it",
+         names(lv("  verify:\n    # ⭐ backlog #1021", "  verify-2:\n    runs-on: x\n  verify:\n    # ⭐ backlog #1021"),
+               "names `verify-2` 2 times"), True)
+    case("#1021 r2 C2-2: a second top-level `jobs:` key -> a problem",
+         names(split_problems(live_ci + "jobs:\n  x:\n    runs-on: y\n"), "carries `jobs:` 2 times"), True)
     case("#1021: a verify that is NOT split (no `needs:`) is a problem for the split guard, never a pass",
          split_problems(WF_FIXTURE), ["the `verify` job is not split: it names no halves in `needs:`"])
     case("#1021: the aggregate's `needs:` naming a job the workflow does not define -> the set is underivable",
