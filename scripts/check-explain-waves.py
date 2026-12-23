@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 294 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 295 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -1470,7 +1470,8 @@ def accept_main(argv, wave: Wave) -> int:
     """`--wave N --acceptance --world <dir> [--port <n>]`, for `wave` (`WAVES[N]`). Every refusal prints on stdout, where `acceptance` prints its own:
     one channel holds both layers (backlog #789). The port's range is `mkt_isolate.port_reason`'s alone — one bound,
     one place; only the not-a-number refusal is here, which `port_reason` cannot see. Any exception an acceptance lets
-    out is the one outer seam's: one `CANNOT RUN: <class>: <message>` line and rc 2, never 1 (architecture review
+    out is the one outer seam's: one `CANNOT RUN: <class>: <message>` line, each of the exception's notes `; `-joined
+    onto it (`served()`'s teardown leftover rides a KeyboardInterrupt as a note, backlog #1016 r2 CX-1), and rc 2, never 1 (architecture review
     2026-12-22 §3.2) — any BaseException, so a callee's SystemExit(1) or a KeyboardInterrupt ends the run rc 2 too,
     never an exit 1 with no item NOT MET; and every item already judged (`judged`, which the acceptance fills as it
     goes) is printed first, so a judged NOT MET stays visible (backlog #1016 CX-2)."""
@@ -1490,6 +1491,7 @@ def accept_main(argv, wave: Wave) -> int:
             got = wave.accept(opts["--world"], port, judged)
     except BaseException as e:  # noqa: BLE001 — the ONE outer seam (§3.2): anything nobody named is CANNOT RUN, rc 2
         said = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__     # KeyboardInterrupt has no message
+        said = "; ".join([said, *getattr(e, "__notes__", ())])   # served()'s teardown leftover (backlog #1016 r2 CX-1)
         print("\n".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f"CANNOT RUN: {said}")]))
         return 2
     print("\n".join(got.lines))
@@ -4040,6 +4042,21 @@ def _tray_accept_cases(case):
              judged_then_raise,
              (2, [f"ITEM 1 {WAVE2_ITEMS[1]}: NOT MET", f"ITEM 2 {WAVE2_ITEMS[2]}: MET", f"ITEM 3 {WAVE2_ITEMS[3]}: MET",
                   f"ITEM 7 {WAVE2_ITEMS[7]}: MET", "CANNOT RUN: ValueError: boom"]))
+        def interrupted_with_note():
+            """(rc, stdout lines) of `accept_main` over an acceptance that raises a KeyboardInterrupt carrying the
+            note `served()` attaches when its teardown leaves a listener behind (backlog #1016 r1 CL-1)."""
+            def accept(w, p, judged):
+                e = KeyboardInterrupt()
+                e.add_note("the teardown: port 12345 still answers")
+                raise e
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = accept_main(["--world", str(d / "interrupt-note")], Wave(WAVE2, (), None, accept))
+            return rc, out.getvalue().splitlines()
+        case("backlog #1016 r2 CX-1: a KeyboardInterrupt carrying the teardown's leftover as a note ends the "
+             "acceptance rc 2 with the CANNOT RUN line naming the note — the listener left behind is never lost",
+             interrupted_with_note,
+             (2, ["CANNOT RUN: KeyboardInterrupt; the teardown: port 12345 still answers"]))
         am = acc("mixed", others=mixed)
         case("behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes "
              "the run rc 2",
