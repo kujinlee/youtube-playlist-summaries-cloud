@@ -2341,5 +2341,18 @@
     "expect": [
       "⛔ #1021 r1 C1-M1: a verify HALF timed out (cancelled) and the aggregate `verify` failed -> NO VERDICT, never red: the aggregate measures nothing itself"
     ]
+  },
+  {
+    "name": "#1021 r2 C2-3: a skipped half is left out of the NO VERDICT message (only cancelled or timed out listed)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "                      if j.get(\"conclusion\") not in (\"success\", \"failure\"))",
+        "                      if j.get(\"conclusion\") in (\"cancelled\", \"timed_out\"))"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-3: a SKIPPED verify half under a failed aggregate -> NO VERDICT whose message names the half as skipped, never `cancelled or timed out: none`"
+    ]
   }
 ]

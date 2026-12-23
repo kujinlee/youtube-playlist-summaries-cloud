@@ -590,5 +590,18 @@
         "            if False:"
       ]
     ]
+  },
+  {
+    "name": "#1021 r2 C2-1: the step opener requires whitespace after the dash, so a bare `-` step is invisible",
+    "file": "scripts/check-python-pin.py",
+    "edits": [
+      [
+        "        m = re.match(r\"^(\\s*)-(\\s.*)?$\", line)",
+        "        m = re.match(r\"^(\\s*)-(\\s.*)$\", line)"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-1: a bare-dash setup-python step (keys on the lines below the dash) is a step: its pin is read"
+    ]
   }
 ]

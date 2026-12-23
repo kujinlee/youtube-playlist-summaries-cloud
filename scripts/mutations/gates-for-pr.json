@@ -420,5 +420,70 @@
     "expect": [
       "#1021 r1 CX-F2: a check step RENAMED to a setup name (`Install dependencies` running `gate a`'s command) is a duplicate: the setup exemption needs the setup NAME and its COMMAND"
     ]
+  },
+  {
+    "name": "#1021 r2 C2-1: the aggregate does not fail closed on a line at its step-dash indent that opened no step",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if len(at_dash) != sum(st.indent == dash for st in steps):",
+        "    if False and len(at_dash) != sum(st.indent == dash for st in steps):"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-1: a line at the aggregate's step-dash indent that opens no step -> UNREADABLE (fails closed on whatever shape the step opener misses next)"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-2: a workflow-level `defaults:`/`env:` is not refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for k in WORKFLOW_REFUSED_KEYS\n           if k in top]",
+        "for k in WORKFLOW_REFUSED_KEYS\n           if False]"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a workflow-level `defaults:` or `env:` (it reaches every half's shell) -> a problem each"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-2: a second top-level `jobs:` key is not refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if top.count(\"jobs\") > 1:",
+        "    if top.count(\"jobs\") > 2:"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a second top-level `jobs:` key -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-2: a job id defined twice is not refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for j in dict.fromkeys(ids) if ids.count(j) > 1]",
+        "for j in dict.fromkeys(ids) if ids.count(j) > 2]"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a job id defined twice under `jobs:` -> a problem naming it"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-2: split_problems never calls workflow_problems",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out: list[str] = workflow_problems(workflow)",
+        "    out: list[str] = []"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a second top-level `jobs:` key -> a problem"
+    ]
   }
 ]
