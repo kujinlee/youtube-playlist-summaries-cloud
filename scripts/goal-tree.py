@@ -917,8 +917,16 @@ DECLARED_TAG = f"(declared · {NOT_VERIFIED})"
 
 # backlog #1000 Task 7: every unread mark `collect` can set, and the sections it feeds — each of which must say NOT READ
 # or CANNOT RUN WITH THE REASON when that source alone is unread, and never `nothing` / `none` / the all-clear. An
-# INDEPENDENT literal: the self-test compares its two mark columns with an AST walk of `collect` (row 3), so a new
-# unread mark that is not listed here is a red case, never a silent section. (mark, kind, scope, sections):
+# INDEPENDENT literal, held to what `collect` OBSERVABLY SETS, never to how a write is spelled (Phase 6, 2026-12-22,
+# docs/reviews/architecture-review-2026-12-22-gtts-unread-audit.md — it replaced an AST walk of `collect` whose holes
+# grew by a shape every round): row 3a drives a real `collect` through one world per mark (`MARK_WORLDS`); row 3b taps
+# every `collect` call the suite makes (`_collect_tap`) and judges them after the last case; and at run time the seal
+# at `collect`'s `return src` (`_seal_marks`) turns an unlisted mark into the listed `SEAL_KEY` error, so the snapshot
+# reads CANNOT RUN and is not logged. A new unread mark not listed here is a red case AND, live, a CANNOT RUN line.
+# ⚠ BOUNDS: a MARK is recognised by naming convention only — a key of `src["errors"]`, or a `src` key ending `_error`;
+# an unread flag spelled any other way (`src["fates_unread"]`) is not a mark to any of the three. A `del` of a listed
+# key before it is set, or of one whose value is falsy, leaves nothing to observe (pinned green in row 3a's corpus).
+# (mark, kind, scope, sections):
 #   kind  — `errors` (a key of `src["errors"]`, so also of the snapshot's `cannot`), `src` (a `src["<x>_error"]` key)
 #           or `log` (read outside `collect`: the agenda log, checked by its own case, row 5);
 #   scope — `both` (--print text and the page) or `print` (the --print text only; Task 8 adds the first);
@@ -948,7 +956,7 @@ def observed_marks(src: dict) -> dict:
     """PURE (backlog #1000 Task 7, Phase 6 2026-12-22). The unread marks `collect`'s return value carries, per kind:
     `{"errors": {"present": …, "set": …}, "src": {"present": …, "set": …}}` — PRESENT is every key of `src["errors"]`
     and every `src` key ending `_error`; SET is the present ones whose value is truthy."""
-    errs = src.get("errors") or {}
+    errs = src.get("errors") or {}   # the errors kind
     marks = {k: v for k, v in src.items() if isinstance(k, str) and k.endswith("_error")}
     return {"errors": {"present": set(errs), "set": {k for k, v in errs.items() if v}},
             "src": {"present": set(marks), "set": {k for k, v in marks.items() if v}}}
@@ -7640,11 +7648,11 @@ def _mw_ledger(r, a):
 
 
 def _mw_backlog(r, a):
-    (r / BACKLOG_REL).unlink()
+    (r / BACKLOG_REL).unlink()   # the backlog world
 
 
 def _mw_asks(r, a):
-    (r / ASKS_REL).rmdir()
+    (r / ASKS_REL).rmdir()   # the asks world
 
 
 def _mw_documents(r, a):
@@ -7798,11 +7806,11 @@ def _row3b(seen: list) -> dict:
 def _cases_1000_t7(case) -> None:
     """backlog #1000 Task 7 (goal-tree true status S2): with any ONE source unread, every section it feeds says NOT READ
     or CANNOT RUN and that source's reason, in --print and on the page — never empty, absent, `nothing …` or the
-    all-clear. `UNREAD_AUDIT` is the list of marks; row 3 holds it to an AST walk of `collect`. Its own world: goal `g`
+    all-clear. `UNREAD_AUDIT` is the list of marks; row 3a holds it to what a real `collect` SETS (`MARK_WORLDS`; row
+    3b, the tap, runs last in `_self_test_body`). Its own world: goal `g`
     (backlog #12), goal `h` (merged PR #442, open PR #443), an open PR no goal names (#444), four ledger entries
     (loose, parked, on backlog #12's thread, an owner wait), a plan record and an agenda naming PR #443.
     FAILS IF: a source alone unread leaves a section it feeds silent; or the identity case finds an unlisted mark."""
-    import ast
     import copy
     import html as _h
     import itertools
@@ -7972,6 +7980,21 @@ def _cases_1000_t7(case) -> None:
                  "a key PRESENT outside the literal"):
         case(f"⭐ backlog #1000 T7 row 3a: no '{what}' — UNREAD_AUDIT's marks equal what collect SETS, world by world",
              r3a[what], [])
+    # row 3a's red side, pure: a result with a world missing, a world for no mark, a world that set nothing, one that
+    # raised, a control that set a mark and a key outside the literal names each by its assertion
+    none_set = {"errors": {"present": set(), "set": set()}, "src": {"present": set(), "set": set()}}
+    fake = {w: {"errors": {"present": {w}, "set": {w}}, "src": {"present": set(), "set": set()}}
+            for w in ("merged", "gh", "backlog", "asks", "documents", ANSWERED_KEY)}
+    fake.update({"(control)": {"errors": {"present": {"zz"}, "set": {"gh"}}, "src": {"present": set(), "set": set()}},
+                 "fates_error": {"errors": none_set["errors"], "src": {"present": {"fates_error"}, "set": {"fates_error"}}},
+                 "branch_rows_error": none_set, "checkouts_error": "raised OSError", "plans": fake["gh"],
+                 "nomark": none_set})
+    case("⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no "
+         "mark, a world that set nothing or raised, a control that set a mark, a key outside the literal",
+         _row3a(fake), {"a listed mark with no world": ["ledger"], "a world naming no listed mark": ["nomark"],
+                        "a world that raised or does not SET its mark": ["branch_rows_error", "checkouts_error",
+                                                                         "nomark", "plans"],
+                        "the control SETS a mark": ["gh"], "a key PRESENT outside the literal": ["errors: zz"]})
     # the red corpus: copies of `collect` with one write spelled every way the r1-r3 walk missed — each turns row 3a red
     # by the assertion named. ⛔ BOUND (stated, pinned green): a `del` of a listed key before it is set, or of one whose
     # value is falsy, leaves nothing for a world to observe — the last shape stays green ON PURPOSE.

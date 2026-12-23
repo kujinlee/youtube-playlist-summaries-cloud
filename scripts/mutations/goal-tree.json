@@ -4294,8 +4294,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    outside = _sibling_outside_probe()\n    with _sibling_sweep():\n",
-        "    with _sibling_sweep():\n        outside = _sibling_outside_probe()\n"
+        "    outside = _sibling_outside_probe()\n    seen: list = []\n    with _sibling_sweep():\n",
+        "    seen: list = []\n    with _sibling_sweep():\n        outside = _sibling_outside_probe()\n"
       ]
     ],
     "expect": [
@@ -4310,8 +4310,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    with _sibling_sweep():\n        _self_test_cases(st, outside=outside)",
-        "    if True:\n        _self_test_cases(st, outside=outside)"
+        "    with _sibling_sweep():\n        with _collect_tap(seen):\n            _self_test_cases(st, outside=outside)",
+        "    if True:\n        with _collect_tap(seen):\n            _self_test_cases(st, outside=outside)"
       ]
     ],
     "expect": [
@@ -11886,81 +11886,315 @@
     ]
   },
   {
-    "name": "backlog #1000 T7 r2 CX-2: row 3 follows no indirect holder — a tuple, list or dict-value alias, a callee argument",
+    "name": "backlog #1000 T7 Phase 6: observed_marks ignores the src kind",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not ok:\n                other.append(f\"{ast.unparse(m)} held by",
-        "            if False:\n                other.append(f\"{ast.unparse(m)} held by"
+        "    marks = {k: v for k, v in src.items() if isinstance(k, str) and k.endswith(\"_error\")}\n",
+        "    marks = {}\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+      "⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET only where truthy"
     ]
   },
   {
-    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts any Dict holding a protected dict",
+    "name": "backlog #1000 T7 Phase 6: observed_marks ignores the errors kind",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                  or (isinstance(q, ast.Dict) and ast.unparse(m) == \"errors\"\n",
-        "                  or isinstance(q, ast.Dict) or (False\n"
+        "    errs = src.get(\"errors\") or {}   # the errors kind\n",
+        "    errs = {}\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+      "⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET only where truthy"
     ]
   },
   {
-    "name": "backlog #1000 T7 r2 CX-2: row 3 walks no `del` target on errors or src",
+    "name": "backlog #1000 T7 Phase 6: observed_marks calls every present mark SET",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                other.append(f\"del {ast.unparse(m)} at collect line {m.lineno}\")\n",
-        "                pass\n"
+        "    return {\"errors\": {\"present\": set(errs), \"set\": {k for k, v in errs.items() if v}},\n",
+        "    return {\"errors\": {\"present\": set(errs), \"set\": set(errs)},\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+      "⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET only where truthy"
     ]
   },
   {
-    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts a protected name bound or deleted outside an assignment",
+    "name": "backlog #1000 T7 Phase 6: the merged world breaks nothing",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                if id(m) not in targeted:   #",
-        "                if False:   #"
+        "    a[(\"git\", \"fetch\")] = (1, \"FETCH WENT AWAY\")\n",
+        "    pass\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
     ]
   },
   {
-    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts src[\"errors\"] rebound",
+    "name": "backlog #1000 T7 Phase 6: the gh world breaks nothing",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                other.append(f\"{ast.unparse(m)} rebound at collect line {m.lineno}\")   #",
-        "                pass   #"
+        "    a[_MW_OPEN] = (1, \"GH WENT AWAY\")\n",
+        "    pass\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
     ]
   },
   {
-    "name": "backlog #1000 T7 r2 CX-2: row 3 accepts a protected name rebound by a parameter, except … as, import … as or global",
+    "name": "backlog #1000 T7 Phase 6: the ledger world breaks nothing",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if m is not fn and any(x in bound for x in names if x):\n",
-        "            if False:\n"
+        "    (r / \"main\" / \".claude\" / \"inflight.jsonl\").write_text(\"not json at all\\n\", encoding=\"utf-8\")\n",
+        "    pass\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red"
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the backlog world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (r / BACKLOG_REL).unlink()   # the backlog world\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the asks world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (r / ASKS_REL).rmdir()   # the asks world\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the documents world writes a well-formed Status",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (d / \"2026-10-19-x-design.md\").write_text(\"# X\\n\\n**Status:** needs-you, sort of, but not a state\\n\", encoding=\"utf-8\")\n",
+        "    (d / \"2026-10-19-x-design.md\").write_text(\"# X\\n\\n**Status:** draft\\n\", encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the answered-asks world leaves the reader alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    _sibling(\"check-ask-store\").read_answered_asks = gone   # undone by _mark_worlds, inside its sweep\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the fates world writes one row",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (r / BACKLOG_REL).write_text(\"# B\\n\\n## Items\\n\\n| # | Item |\\n|---|---|\\n| 1 | **WITHDRAWN** |\\n| 1 | dup |\\n\",\n",
+        "    (r / BACKLOG_REL).write_text(\"# B\\n\\n## Items\\n\\n| # | Item |\\n|---|---|\\n| 1 | **WITHDRAWN** |\\n\",\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the branch-rows world lists no open PR",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[_MW_OPEN] = (0, '[{\"number\": 21, \"title\": \"t\"}]')\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the checkouts world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[(\"git\", \"worktree\")] = (1, \"WORKTREES WENT AWAY\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the plans world reads plans",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    raise OSError(\"PLANS WENT AWAY\")\n",
+        "    return [], []\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: a listed mark loses its world",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "               \"documents\": (_mw_documents, None), ANSWERED_KEY: (_mw_answered, None), \"plans\": (_mw_control, _mw_plans),\n",
+        "               \"documents\": (_mw_documents, None), ANSWERED_KEY: (_mw_answered, None),\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a listed mark with no world' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3a never names a world for no mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"a world naming no listed mark\": sorted(worlds - marks),\n",
+        "            \"a world naming no listed mark\": [],\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no mark, a world that set nothing or raised, a control that set a mark, a key outside the literal"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3a never reads the control",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    worlds = {w for w in obs if w != \"(control)\"}\n",
+        "    worlds = set(obs)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no mark, a world that set nothing or raised, a control that set a mark, a key outside the literal"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3a never names a key outside the literal",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    good = {w: o for w, o in obs.items() if isinstance(o, dict)}\n",
+        "    good = {w: dict(o, errors=dict(o[\"errors\"], present=set()), src=dict(o[\"src\"], present=set())) for w, o in obs.items() if isinstance(o, dict)}\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no mark, a world that set nothing or raised, a control that set a mark, a key outside the literal"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the tap is never installed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    globals()[\"collect\"] = tapped\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; the tap restores what it replaced"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the tap records nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        seen.append(observed_marks(out))\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; the tap restores what it replaced"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3b never names a key outside the literal",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"a key PRESENT outside the literal\": sorted({f\"{k}: {m}\" for o in seen for k in lit\n",
+        "            \"a key PRESENT outside the literal\": sorted({f\"{k}: {m}\" for o in seen[:0] for k in lit\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; the tap restores what it replaced"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the seal is not called at collect's return",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    _seal_marks(src)   # backlog #1000 Task 7 Phase 6: an unlisted mark is said, never silent\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the seal reads only the errors kind",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        o = observed_marks(src)\n",
+        "        o = observed_marks({\"errors\": src[\"errors\"]})\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the seal reads only SET marks, not PRESENT ones",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        extra = sorted(f\"{k}: {m}\" for k in lit for m in o[k][\"present\"] - lit[k])\n",
+        "        extra = sorted(f\"{k}: {m}\" for k in lit for m in o[k][\"set\"] - lit[k])\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged"
     ]
   }
 ]
