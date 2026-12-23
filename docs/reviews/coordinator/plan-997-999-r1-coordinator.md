@@ -1,5 +1,37 @@
 # Plan 997-999, round 1 — coordinator fold
 
+```yaml
+round: 1
+fixes_nontrivial: true
+subject: plan-997-999
+halves:
+  codex: ran
+  claude: ran
+findings:
+  - {id: CX-1, severity: High, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-2, severity: High, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted in part; round 1"}
+  - {id: CX-3, severity: High, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-4, severity: High, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-5, severity: High, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-6, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-7, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-8, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-9, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CX-10, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-1, severity: High, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-2, severity: High, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-3, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-4, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-5, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-6, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-7, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-8, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-9, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-10, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-11, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+  - {id: CL-12, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted; round 1"}
+```
+
 Subject: `docs/superpowers/plans/2026-12-22-status-followups-997-999.md` (backlog #997, backlog #998, backlog #999).
 Halves: `docs/reviews/codex/plan-997-999-r1-codex.md` (CX-1..CX-10), `docs/reviews/claude/plan-997-999-r1-claude.md`
 (CL-1..CL-12). Every finding was checked against the code at this branch's base, `da86da277`.

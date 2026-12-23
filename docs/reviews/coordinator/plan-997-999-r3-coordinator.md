@@ -1,5 +1,24 @@
 # Plan backlog #997-#999, round 3 — coordinator ruling and fold
 
+```yaml
+round: 3
+fixes_nontrivial: true
+subject: plan-997-999
+halves:
+  codex: alternation
+  claude: ran
+findings:
+  - {id: CL-1, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Task 5 mutation table); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-2, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Interfaces B (`main`), Task 5 row 10 and its mutation); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-3, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Task 7 row 5); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-4, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Interfaces C (`plan_landed`), Task 8 row 14 and its mutation); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-5, severity: Medium, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Task 1 Step 1 (the `until` value is fixed), Task 2 Step 1 (three restated cases)); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-6, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Global Constraints, report formats); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-7, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Task 2 row 9); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-8, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Interfaces A (`parse_agenda`), Task 1 row 4, one new mutation row); the round-3 review records Cause: round-2 fold line — no"}
+  - {id: CL-9, severity: Low, aim: deliverable, fix_induced: false, component: plan-997-999, disposition: fixed, summary: "accepted and folded into the plan (Task 10 Interfaces ("Moves")); the round-3 review records Cause: round-2 fold line — no"}
+```
+
 Subject: `docs/superpowers/plans/2026-12-22-status-followups-997-999.md`. Review folded:
 `docs/reviews/claude/plan-997-999-r3-claude.md` (NOT CONVERGED; 0 BLOCKER, 0 HIGH, 5 MEDIUM, 4 LOW).
 

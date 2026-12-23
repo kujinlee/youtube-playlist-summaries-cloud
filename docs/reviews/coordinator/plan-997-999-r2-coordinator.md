@@ -1,5 +1,20 @@
 # Plan 997-999, round 2 — coordinator fold
 
+```yaml
+round: 2
+fixes_nontrivial: true
+subject: plan-997-999
+halves:
+  codex: ran
+  claude: alternation
+findings:
+  - {id: CX-1, severity: High, aim: deliverable, fix_induced: true, component: plan-997-999, disposition: fixed, summary: "accepted; round 2 found it in text the round-1 fold wrote (this document answers yes per finding)"}
+  - {id: CX-2, severity: High, aim: deliverable, fix_induced: true, component: plan-997-999, disposition: fixed, summary: "accepted; round 2 found it in text the round-1 fold wrote (this document answers yes per finding)"}
+  - {id: CX-3, severity: High, aim: deliverable, fix_induced: true, component: plan-997-999, disposition: fixed, summary: "accepted; round 2 found it in text the round-1 fold wrote (this document answers yes per finding)"}
+  - {id: CX-4, severity: Medium, aim: deliverable, fix_induced: true, component: plan-997-999, disposition: fixed, summary: "accepted; round 2 found it in text the round-1 fold wrote (this document answers yes per finding)"}
+  - {id: CX-5, severity: Medium, aim: deliverable, fix_induced: true, component: plan-997-999, disposition: fixed, summary: "accepted in part; round 2 found it in text the round-1 fold wrote (this document answers yes per finding)"}
+```
+
 Subject: `docs/superpowers/plans/2026-12-22-status-followups-997-999.md` (backlog #997, backlog #998, backlog #999).
 Half: `docs/reviews/codex/plan-997-999-r2-codex.md` (CX-1..CX-5, reviewed head `51faf0baf`). Every finding was
 checked against the plan and the code at this branch.
