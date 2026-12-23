@@ -5525,6 +5525,18 @@ def _task3_cases(case, part: str = "all") -> None:
         case("backlog #1022 r3: the lexer marks a brace word unsafe only beside an unquoted `,` or `..`",
              [w.safe for w in _parse("x {owner} {a,b} {1..3} {a}.b,c x{a'..'b} 'x{a,b}' x{a','b}")[0][0].words[1:]],
              [True, False, False, False, True, True, True])
+        # r3 security: `{v}>f` / `{v}<f` is bash's fd-variable redirection; it CONSUMES the brace word, shifting every
+        # later argument, so a command holding one is not modelled and counts (a `{owner} ` before a space stays data)
+        fdv = ["gh api P -q {v}>/dev/null -- -XPOST", "git commit -m {v}>/dev/null -m -e -m '" + P + "'",
+               "gh pr -R {x}>/dev/null view ready https://github.com/o/r/pull/9",
+               "gh api -t {x}</dev/null -- --method=POST repos/o/r/pulls", "git -C {x}</dev/null add " + P]
+        for i, c in enumerate(fdv):
+            case(f"backlog #1022 r3 security: an fd-variable redirection counts ({_ORD[i]} command)",
+                 all_counts(cl(c)), True)
+        case("backlog #1022 r3 security: a brace word NOT abutting a redirection stays data",
+             [cl(c) for c in ("gh api repos/{owner} /x --jq .t", "gh api repos/{owner}/{repo}/pulls --jq .t 2>/dev/null",
+                              "gh api repos/{owner}/x '{v}'>/dev/null")],
+             [[], [], []])
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
