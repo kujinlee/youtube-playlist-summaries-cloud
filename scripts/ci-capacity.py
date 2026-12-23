@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 899 cases
+    python3 scripts/ci-capacity.py --self-test  # 955 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1074,9 +1074,15 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #        or trigger-free and inert or a listed `git` read (`_git_read`, backlog #845 r1), and no NAME=value segment
 #        ahead of another in its list (`_assigns_ahead`). An opaque program beside a proof counts: it can plant what
 #        the proof runs (r1, R1-CX-B1).
+#        backlog #1022: two more DATA shapes, so a command that only MENTIONS a start word is not refused: `git
+#        commit|add` (`_git_data`: a message or path is data to git), and a FILE WRITE by an inert command or
+#        `_git_data` (`cat > f <<'EOF' … EOF`), only when nothing after the write runs a program and the target is no
+#        file a later command or shell may run (`_writes_reach_nothing`). A heredoc body under a QUOTED delimiter is
+#        data even when it holds `$` or a backtick (bash expands nothing there).
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
 # Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
-# `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`.
+# `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`. Both err toward
+# COUNTING (backlog #1022 keeps them): a lexer gap may hide a real start, and a false refusal costs one override.
 
 PARSE_DEPTH = 6
 _INTERPRETERS = ("python3", "python", "node", "ruby", "perl")
@@ -1105,6 +1111,8 @@ class _Seg:
     substitution bodies, and the three facts the whole-command rule reads."""
     def __init__(self, depth: int):
         self.depth, self.words, self.subs, self.bodies = depth, [], [], []
+        self.open_bodies = []           # backlog #1022: the bodies under an UNQUOTED delimiter (bash expands those)
+        self.targets = []               # backlog #1022: each written file's name (None when not a literal)
         self.paren = self.writes = False
         self.text, self.sep = "", ";"   # sep: the operator after it; a newline or the end reads as `;`
 
@@ -1226,8 +1234,10 @@ class _Lexer:
                 self.pending.append((self.seg, w.lit, op == "<<-", quoted))
         elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
             self.seg.writes = True
+            self.seg.targets.append(w.lit)
         elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
             self.seg.writes = True
+            self.seg.targets.append(w.lit)
 
     def _end_seg(self):
         self._flush()
@@ -1337,6 +1347,8 @@ class _Lexer:
                 self.skipped.append(body)
             else:
                 seg.bodies.append(body)
+                if not quoted:
+                    seg.open_bodies.append(body)
                 seg.text += "\n" + body
         self.pending = []
         return min(i, len(t))
@@ -2083,14 +2095,86 @@ def _data(s: _Seg) -> bool:
     i = _skip(s.words)
     if i >= len(s.words) or not _inert(s.words[i:]):
         return False
-    return not any(_EXPANDS.search(b) for b in s.bodies)
+    return not any(_EXPANDS.search(b) for b in s.open_bodies)   # backlog #1022: a QUOTED delimiter expands nothing
 
 
-def _rule_holds(s: _Seg) -> bool:
-    """The whole-command rule for one segment: it is a proof shape, a trigger-free inert one or an inert one whose
-    words are data (backlog #845), and it holds no environment, no file write, no unquoted parenthesis and no
-    command word that is an expansion."""
-    if s.paren or s.writes:
+# backlog #1022: the git subcommands whose words are DATA to git (a message, a path): they run no program the command
+# names, and a git alias never shadows a builtin subcommand. Only `-C <literal>` may precede one (`-c`, `--git-dir`,
+# `--exec-path` change what git runs). An editor would run the configured program ON the data (`GIT_EDITOR=sh` reads
+# the message as a script), so `commit` must name its message (-m/-F/--message/--file) and neither may ask for the
+# editor (`-e`, `--edit`, any short cluster holding `e`; a value that looks like one refuses too, the safe way).
+# BOUND: a hook git runs, and a configured program, are the BOUND's "made by a git hook" (see `_git_read`).
+_GIT_DATA = ("commit", "add")
+_GIT_EDIT = re.compile(r"--edit|-[A-Za-z]*e[A-Za-z]*")
+_GIT_MESSAGE = re.compile(r"-[A-Za-z]*[mF].*|--message(=.*)?|--file(=.*)?")
+
+
+def _git_data(ws: list) -> bool:
+    """backlog #1022: `git [-C <dir>] commit|add …` whose words are data to git (see `_GIT_DATA`)."""
+    if not ws or ws[0].lit != "git":
+        return False
+    i = 1
+    while i < len(ws) and ws[i].lit == "-C":
+        if i + 1 >= len(ws) or ws[i + 1].lit is None:
+            return False
+        i += 2
+    if i >= len(ws) or ws[i].lit not in _GIT_DATA:
+        return False
+    rest = [w.lit for w in ws[i + 1:]]
+    if any(a is not None and _GIT_EDIT.fullmatch(a) for a in rest):
+        return False
+    return ws[i].lit == "add" or any(a is not None and _GIT_MESSAGE.fullmatch(a) for a in rest)
+
+
+# backlog #1022: the words that may follow a file WRITE in one command. Each is a bash builtin, so a file the write
+# planted (on PATH, or a script) is never what it runs; anything else after a write (a program, a wrapper, an
+# assignment, a subshell) could run what was written, and the write is then no proof.
+_AFTER_WRITE = ("cd", "echo", "printf", "true", ":", "pwd", "test", "[", "fi", "done", "}")
+
+
+# backlog #1022: a written file a LATER command or shell may run (a script by its suffix, a dotfile such as
+# `~/.bashrc`, a file under `bin/`, `hooks/` or a tool's configuration directory), or a name that is not a literal.
+# A write to any other name that a later command then runs is the BOUND's "inside any other script".
+_RUNNABLE_SUFFIX = (".sh", ".bash", ".zsh", ".ksh", ".fish", ".command", ".py", ".rb", ".pl", ".js", ".mjs", ".cjs")
+_RUNNABLE_DIRS = ("bin", "hooks", ".git", ".githooks", ".husky", ".config", ".github")
+# `.claude` only by what Claude Code runs from it: worktrees live under `.claude/worktrees/`, and a note written there
+# runs nothing
+_CLAUDE_RUNS = ("settings.json", "settings.local.json", "hooks", "commands", "agents", "skills")
+
+
+def _runnable_target(t: Optional[str]) -> bool:
+    if t is None:
+        return True
+    parts = t.split("/")
+    claude = any(p == ".claude" and parts[k + 1] in _CLAUDE_RUNS for k, p in enumerate(parts[:-1]))
+    return (claude or parts[-1].startswith(".") or t.endswith(_RUNNABLE_SUFFIX)
+            or any(p in _RUNNABLE_DIRS for p in parts[:-1]))
+
+
+def _writes_reach_nothing(every: list) -> bool:
+    """backlog #1022: no segment writes a `_runnable_target`, and every segment after the first one that writes a file
+    is empty or a builtin of `_AFTER_WRITE`, preceded by nothing but `_SHELL_WORDS` (no wrapper, `env` or
+    assignment), outside a parenthesis."""
+    if any(_runnable_target(t) for s in every for t in s.targets):
+        return False
+    seen = False
+    for s in every:
+        if seen and s.words:
+            k = 0
+            while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:
+                k += 1
+            if s.paren or k >= len(s.words) or s.words[k].lit not in _AFTER_WRITE:
+                return False
+        seen = seen or s.writes
+    return True
+
+
+def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
+    """The whole-command rule for one segment: it is a proof shape, a trigger-free inert one, an inert one whose
+    words are data (backlog #845) or a `_git_data` one (backlog #1022), and it holds no environment, no unquoted
+    parenthesis and no command word that is an expansion; and no file write unless `writes_ok` (nothing after the
+    write runs a program: `_writes_reach_nothing`) and the writer is inert or `_git_data` (backlog #1022)."""
+    if s.paren:
         return False
     ws = s.words
     k = 0
@@ -2106,8 +2190,13 @@ def _rule_holds(s: _Seg) -> bool:
     i = _skip(ws)
     if i >= len(ws) or ws[i].lit is None:
         return False                                              # the command word is an expansion
-    if _proof_a(ws[i:]) or _proof_d(ws[i:]):
+    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing
+        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):
+            return False
+    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
+    if _git_data(ws[i:]):
+        return True                                               # backlog #1022: its words are data to git
     return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)
 
 
@@ -2179,7 +2268,7 @@ def _proven(s: _Seg) -> bool:
     if _data(s):
         return True
     i = _skip(s.words)
-    return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]))
+    return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]) or _git_data(s.words[i:]))
 
 
 # Round-1 fold: what may stand BEFORE a push that keeps its own-run exception (a closed list; everything else ends it).
@@ -2287,7 +2376,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
                cwd if start is None else start, home)
     ahead = _assigns_ahead(segs)                                  # backlog #845 r1 fold (R1-CL-L1)
-    rule = not ahead and all(_rule_holds(s) for s in every)
+    writes_ok = _writes_reach_nothing(every)                      # backlog #1022: a data write nothing later runs
+    rule = not ahead and all(_rule_holds(s, writes_ok) for s in every)
     out, triggered = _starts(segs, cwd, ctx, resolve, rule)
     if not triggered:
         rest = command
@@ -2296,7 +2386,7 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
         if has_trigger(rest):
             return [_unread()]                                    # a trigger no segment holds (a comment)
     if any(has_trigger(b) for b in skipped) and (ahead or not all(
-            _rule_holds(s) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
+            _rule_holds(s, writes_ok) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
         out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
     return out
 
@@ -4798,7 +4888,8 @@ def _task3_cases(case, part: str = "all") -> None:
              [cl("gh api repos/o/r/actions/runs/9/rerun -X POST"), cl("gh api repos/o/r/pulls"),
               cl("gh api -X PUT repos/o/r/pulls/7/merge")],
              [[Start("api", None, None, True, none)], [], [U]])
-        case("row 30: git commit -m with push in its message is unread", cl('git commit -m "' + "pu" 'sh fix"'), [U])
+        case("row 30: git commit -m with push in its message is data (backlog #1022)",
+             cl('git commit -m "' + "pu" 'sh fix"'), [])
         case("row 30: batch-ci.py plan --push has no trigger", cl("python3 scripts/batch-ci.py plan --" + "pu" "sh"), [])
         case("row 30: batch-ci.py land feat has no trigger", cl("python3 scripts/batch-ci.py land feat"), [])
         case("row 30: foo.py --push has no trigger", cl("python3 foo.py --" + "pu" "sh"), [])
@@ -4873,11 +4964,14 @@ def _task3_cases(case, part: str = "all") -> None:
         for i, c in enumerate(row39):
             case(f"row 39 ({_ORD[i]} command): the proof holds, no start", cl(c), [])
 
-        row40 = ["rg -n '" + push + "' docs", "sed -n p '" + push + " origin feat'", 'git commit -m "gh pr create later"',
+        # backlog #1022: the third and last commands were a commit message and a heredoc written to a file; both are
+        # now proven data (cases "backlog #1022 ..."), so the third is a git subcommand outside `_GIT_DATA` and the
+        # last is gone.
+        row40 = ["rg -n '" + push + "' docs", "sed -n p '" + push + " origin feat'", "git notes add -m 'gh pr create'",
                  "git -c k=v commit -m '" + "pu" "sh fix'", "git stash " + "pu" "sh -m wip", "printf -v x 'see gh pr view'",
                  "python3 x.py --pr $(gh pr view 7 --json number -q .number)", "git fetch $R && gh pr view 7",
                  "gh pr view 7 --json body > out.json", "gh issue create --body x", "gh pr comment 7 --body x",
-                 "pgrep -f 'gh pr checks 7'", "cat > f <<'EOF'\n" + push + " origin feat\nEOF"]
+                 "pgrep -f 'gh pr checks 7'"]
         for i, c in enumerate(row40):
             got = cl(c)
             case(f"row 40 ({_ORD[i]} command): the price of P18 is unread",
@@ -4931,7 +5025,8 @@ def _task3_cases(case, part: str = "all") -> None:
                  "gh pr view 7 --json body -q .body | { cat; bash; }", "export PATH=/tmp/evil; gh pr view 7",
                  "source ./env.sh; gh pr view 7",
                  "python3 - <<'EOF'\nopen('x.sh','w').write('gh workflow run x')\nEOF\nbash x.sh",
-                 "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF", "cat <<EOF\ngh pr view $X\nEOF",
+                 "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF\nbash p.txt",   # backlog #1022: write, RUN
+                 "cat <<EOF\ngh pr view $X\nEOF",
                  "git log; " + gh_create, "python3 - <<EOF\nprint('$(gh pr create --fill)')\nEOF",
                  "gh pr checks 7 | awk '{print > \"x.sh\"}'; bash x.sh",
                  "gh pr checks 7 | awk -F : '{system($0)}'", "GH_PAGER=sh cat 'gh pr view 7'",
@@ -5052,12 +5147,61 @@ def _task3_cases(case, part: str = "all") -> None:
                      'gh api graphql -f query=x', push + ' origin feat', 'cat <<EOF\n$(gh pr create --fill)\nEOF',
                      'cat <<<"$(gh pr create --fill)"', "python3 - <<EOF\nprint('$(gh pr create --fill)')\nEOF",
                      'echo \'gh pr create\'; python3 -c "$_"',
-                     "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF",
+                     # backlog #1022: base counted the bare write; it starts nothing (no executor in the command), so
+                     # the differential holds the write that is then RUN
+                     "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF\nbash p.txt",
                      "python3 - <<'EOF'\nopen('x.sh','w').write('gh workflow run x')\nEOF\nbash x.sh",
                      "GH_PAGER=sh cat 'gh pr view 7'"]
         case("backlog #845 r1 differential: no attack base 2734ac8d counts is admitted",
              [c for c in b845_base if not any(s.counts for s in classify(c, None, [], [], lambda a: (127, "", "x"),
                                                                          resolve=False))], [])
+
+        # backlog #1022: commands that only MENTION a start word, as data, were refused while a heavy run was in flight
+        # (each a live repro shape: a heredoc written to a file, a commit message). A heredoc written by an inert
+        # command, and `git commit|add` (`_GIT_DATA`), are proven data when nothing after the write can run what it
+        # wrote (`_writes_reach_nothing`) and the body under an UNQUOTED delimiter expands nothing.
+        b1022 = ["cat > f.txt <<'EOF'\n" + push + " origin x\nEOF",
+                 "cat > f.txt <<EOF\nrun " + push + " origin x later\nEOF",
+                 "cat > f.txt <<-EOF\n\t" + push + " origin x\n\tEOF",
+                 "cat > f.txt <<'EOF'\nsee `" + push + " origin x` and $(gh pr create)\nEOF",
+                 'git commit -m "mention ' + P + ' here"', 'git commit -m "do not ' + push + ' here"',
+                 "cd /x && git add f && git commit -q -m 'gh pr create wording'",
+                 "git -C /p commit -F - <<'EOF'\nfix: the gh run rerun and " + push + " words, `quoted`\nEOF",
+                 "echo " + P, "grep -n " + P + " file", "python3 - <<'EOF'\nprint('" + push + "')\nEOF",
+                 "echo 'gh run rerun 1'", "printf '%s\\n' 'gh run rerun 1' > f.txt",
+                 "cat > /tmp/r.txt <<'EOF'\n| 1022 | the hook refuses " + push + " |\nEOF\necho done",
+                 "cat <<'EOF' >> f.txt\n" + push + "\nEOF"]
+        for i, c in enumerate(b1022):
+            case(f"backlog #1022 ({_ORD[i]} command): a start word held as data starts nothing", cl(c), [])
+        b1022p = [push + " origin HEAD:refs/heads/feat", "cd x && " + push + " -q origin HEAD", "bash -c '" + push + "'",
+                  "git -C /p " + P, "gh run rerun 123 --failed", "gh pr create --body-file f",
+                  "cat > f <<'EOF'\nhello\nEOF\n" + push + " origin b",
+                  "cat > x.sh <<'EOF'\n" + push + " origin x\nEOF\nbash x.sh",
+                  "cat > ~/bin/grep <<'EOF'\n" + push + "\nEOF\ngrep -c x f",
+                  "echo '" + push + " origin x' > x.sh && chmod +x x.sh && ./x.sh",
+                  "cat > f <<EOF\n$(gh pr create --fill)\nEOF", "cat > f <<EOF\n`gh pr create --fill`\nEOF",
+                  "git -c alias.x='!" + push + "' commit -m x", "git -c core.hooksPath=/tmp/h commit -m '" + P + "'",
+                  'GIT_EDITOR=sh git commit -m "' + P + '"', "git commit -m '" + push + "' | sh",
+                  'git commit -m "$(gh pr create --fill)"', "git stash " + P + " -m wip",
+                  "cat > f <<'EOF'\n" + push + "\nEOF\ngit commit -am x", "git commit -e -m '" + P + "'",
+                  "cat > f <<'EOF'\n" + push + "\nEOF\nnohup echo x", "git add -e '" + P + "'",
+                  "git commit --edit -m '" + P + "'", "git commit -q '" + P + "'",
+                  "cat > f <<EOF\n" + push + " $X\nEOF", "git $X commit -m '" + P + "'",
+                  "git --git-dir=/x commit -m '" + P + "'", "(cat > f <<'EOF'\n" + push + "\nEOF\n)",
+                  "cat > f <<'EOF'\n" + push + "\nEOF\nX=1 echo x"]
+        for i, c in enumerate(b1022p):
+            case(f"backlog #1022 negative ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        # the write's TARGET: a file a later command or shell may run is no proof (`_runnable_target`)
+        b1022t = [d + "\n" + push + "\nEOF" for d in (
+                  "cat > ~/.bashrc <<'EOF'", "cat >> /h/.zshenv <<'EOF'", "cat > run.sh <<'EOF'", "cat > t.py <<'EOF'",
+                  "cat > .git/config <<'EOF'", "cat > ~/bin/gh <<'EOF'", "cat > .githooks/pre-commit <<'EOF'",
+                  "cat > ~/.config/gh/config.yml <<'EOF'", "cat > /r/.claude/settings.json <<'EOF'",
+                  "cat > .claude/hooks/x <<'EOF'", "cat > $F <<'EOF'", "cat 2> e.bash <<'EOF'")]
+        for i, c in enumerate(b1022t):
+            case(f"backlog #1022 target ({_ORD[i]} command): a write a later command may run counts",
+                 all_counts(cl(c)), True)
+        case("backlog #1022 target: a note under .claude/worktrees/ is data",
+             cl("cat > /r/.claude/worktrees/w/notes.txt <<'EOF'\n" + push + "\nEOF"), [])
 
         row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",

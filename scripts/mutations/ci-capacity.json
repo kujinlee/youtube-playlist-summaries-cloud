@@ -1077,7 +1077,7 @@
       ]
     ],
     "expect": [
-      "row 30: git commit -m with push in its message is unread"
+      "row 30: git commit -m with push in its message is data (backlog #1022)"
     ]
   },
   {
