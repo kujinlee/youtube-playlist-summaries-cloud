@@ -2097,8 +2097,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if obs[\"qbox\"]:\n            try:",
-        "        if True:\n            try:"
+        "        if obs[\"qbox\"]:     # the tray's own observation",
+        "        if True:     # the tray's own observation"
       ]
     ],
     "expect": "behaviour 2: a served page with no #qbox is tray NOT MET naming qbox, and the driver is never run"
@@ -2113,17 +2113,6 @@
       ]
     ],
     "expect": "behaviour 7: a body that does not open with the built file is served NOT MET; a 404 is served NOT MET and the tray is not driven"
-  },
-  {
-    "name": "w2 Task 15: a tray that could not be driven leaves no reason behind",
-    "file": "scripts/check-explain-waves.py",
-    "edits": [
-      [
-        "                obs[\"not_run\"] = str(e)",
-        "                pass"
-      ]
-    ],
-    "expect": "behaviour 7: a tray that could not be driven keeps the served observation (MET) and records why"
   },
   {
     "name": "w2 Task 15: a world's tree with no server file is not refused before the server is run",
@@ -2163,7 +2152,7 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "rc = 2 if \"NOT RUN\" in words else",
+        "rc = 2 if {\"CANNOT RUN\", \"NOT RUN\"} & set(words) else",
         "rc = 2 if False else"
       ]
     ],
@@ -2331,7 +2320,7 @@
       ]
     ],
     "expect": [
-      "r1 CL-2 / step 6: a port still answering after the teardown, with no claim naming what holds it, is item 7 NOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
       "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
     ]
   },
@@ -2520,7 +2509,7 @@
         "            except OSError:\n                p.kill()\n"
       ]
     ],
-    "expect": "step 5: a start that ignores SIGINT past the wait is SIGKILLed, and that is NOT RUN naming the escalation — a child it forked may be unclaimed"
+    "expect": "step 5 / backlog #1016 CX-3: a start that ignores SIGINT past the wait is SIGKILLed, and that is CANNOT RUN naming the escalation — a child it forked may be unclaimed"
   },
   {
     "name": "w2 Task 15 step 5: the claim env is not passed",
@@ -2543,8 +2532,8 @@
       ]
     ],
     "expect": [
-      "step 4: a start whose server could not claim its child (no `ps` to stamp it) is NOT RUN quoting the server's line — never a served page judged NOT MET",
-      "step 4: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 NOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET"
+      "step 4 / backlog #1016 CX-3: a start whose server could not claim its child (no `ps` to stamp it) is CANNOT RUN quoting the server's line — never a served page judged NOT MET",
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation"
     ]
   },
   {
@@ -2574,23 +2563,23 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        raise NotRun(x.why)\n    return x\n",
+        "        raise (CannotRun if x.word == \"CANNOT RUN\" else NotRun)(x.why)\n    return x\n",
         "        return x\n    return x\n"
       ]
     ],
-    "expect": "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure"
+    "expect": "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure"
   },
   {
     "name": "w2 Task 15 step 8: attempt carries no NotRun",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    except NotRun as e:\n        return Failed(str(e))\n",
-        "    except ZeroDivisionError as e:\n        return Failed(str(e))\n"
+        "    except NotRun as e:\n        return Failed(str(e), \"CANNOT RUN\" if isinstance(e, CannotRun) else \"NOT RUN\")\n",
+        "    except ZeroDivisionError as e:\n        return Failed(str(e), \"CANNOT RUN\" if isinstance(e, CannotRun) else \"NOT RUN\")\n"
       ]
     ],
     "expect": [
-      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
       "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
     ]
   },
@@ -2604,7 +2593,7 @@
       ]
     ],
     "expect": [
-      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
       "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
     ]
   },
@@ -2613,11 +2602,14 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "if \"not_run\" not in need(obs)\n",
-        "if True\n"
+        "    obs = {**obs, **need(obs.get(\"tray\", {}))}\n",
+        "    obs = {**obs, **(obs.get(\"tray\") if isinstance(obs.get(\"tray\"), dict) else {})}\n"
       ]
     ],
-    "expect": "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure"
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
+      "backlog #1016 CX-1: a tray that could not be driven — the driver raising NotRun, or OSError — keeps the served observation (MET) and carries why as the tray's own Failed, no sentinel key; item 3's rule reads it as NOT RUN, naming it"
+    ]
   },
   {
     "name": "w2 Task 15 step 8: a scratch that could not be made leaves items 1, 4, 5 and 6 judged",
@@ -2629,7 +2621,7 @@
       ]
     ],
     "expect": [
-      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
       "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
     ]
   },
@@ -2638,8 +2630,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        print(_printable(f\"CANNOT RUN: {type(e).__name__}: {e}\"))\n        return 2\n",
-        "        print(_printable(f\"CANNOT RUN: {type(e).__name__}: {e}\"))\n        return 1\n"
+        "        print(\"\\n\".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f\"CANNOT RUN: {said}\")]))\n        return 2\n",
+        "        print(\"\\n\".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f\"CANNOT RUN: {said}\")]))\n        return 1\n"
       ]
     ],
     "expect": "step 9: an acceptance raising a class nobody names (ValueError, KeyError) is rc 2 with one 'CANNOT RUN: <class>: <message>' line — never rc 1, never a traceback"
@@ -2654,5 +2646,167 @@
       ]
     ],
     "expect": "step 10: the shipped server, started through served() under a temp HOME, answers, its claim names the pid it printed, and it is gone — the port silent — the moment the block returns"
+  },
+  {
+    "name": "backlog #1016 CX-1: a tray that could not be driven takes item 7's observation with it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"the tray could not be driven: \")\n",
+        "\"the tray could not be driven: \"); need(obs[\"tray\"])\n"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
+      "backlog #1016 CX-1: a tray that could not be driven — the driver raising NotRun, or OSError — keeps the served observation (MET) and carries why as the tray's own Failed, no sentinel key; item 3's rule reads it as NOT RUN, naming it"
+    ]
+  },
+  {
+    "name": "backlog #1016 CX-2: the outer seam catches only Exception",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except BaseException as e:  # noqa: BLE001 — the ONE outer seam",
+        "            except Exception as e:  # noqa: BLE001 — the ONE outer seam"
+      ],
+      [
+        "    except BaseException as e:  # noqa: BLE001 — the same seam",
+        "    except Exception as e:  # noqa: BLE001 — the same seam"
+      ]
+    ],
+    "expect": "backlog #1016 CX-2: an acceptance raising SystemExit(1), KeyboardInterrupt or GeneratorExit — classes outside Exception — is rc 2 with one 'CANNOT RUN: <class>: <message>' line, never an exit 1 with no item NOT MET"
+  },
+  {
+    "name": "backlog #1016 CX-2: the outer seam drops the items already judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "print(\"\\n\".join([_printable(ln) for _, ln in sorted(judged)] + [",
+        "print(\"\\n\".join([] + ["
+      ]
+    ],
+    "expect": "backlog #1016 CX-2: an acceptance that raises after items were judged prints every judged line — a judged NOT MET stays visible — then the CANNOT RUN line, rc 2"
+  },
+  {
+    "name": "backlog #1016 CX-3: attempt carries a CannotRun as NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return Failed(str(e), \"CANNOT RUN\" if isinstance(e, CannotRun) else \"NOT RUN\")",
+        "return Failed(str(e), \"NOT RUN\")"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
+  },
+  {
+    "name": "backlog #1016 CX-3: the SIGKILL escalation is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                raise CannotRun(f\"`{label}` did not finish within",
+        "                raise NotRun(f\"`{label}` did not finish within"
+      ]
+    ],
+    "expect": "step 5 / backlog #1016 CX-3: a start that ignores SIGINT past the wait is SIGKILLed, and that is CANNOT RUN naming the escalation — a child it forked may be unclaimed"
+  },
+  {
+    "name": "backlog #1016 r1 CL-1: the teardown's CannotRun replaces a Ctrl-C in flight",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            if left and isinstance(unwinding, BaseException) and not isinstance(unwinding, Exception):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there is replaced by the teardown's CannotRun"
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: the teardown's leftover is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the teardown: {left}\")",
+        "raise NotRun(f\"the teardown: {left}\")"
+      ]
+    ],
+    "expect": [
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+      "backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there is replaced by the teardown's CannotRun"
+    ]
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: a server that could not claim its child is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the server could not claim the child",
+        "raise NotRun(f\"the server could not claim the child"
+      ]
+    ],
+    "expect": "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation"
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: item() prints every carried failure as NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "word, text = got.word, got.why",
+        "word, text = \"NOT RUN\", got.why"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: the acceptance's last line never names CANNOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for w in (\"CANNOT RUN\", \"NOT RUN\", \"NOT MET\") if w in words]",
+        "for w in (\"NOT RUN\", \"NOT MET\") if w in words]"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
+  },
+  {
+    "name": "backlog #1016 r2 CX-1: the outer seam drops the exception's notes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        said = \"; \".join([said, *map(str, getattr(e, \"__notes__\", ()))])",
+        "        said = \"; \".join([said])"
+      ]
+    ],
+    "expect": "backlog #1016 r2 CX-1: a KeyboardInterrupt carrying the teardown's leftover as a note ends the acceptance rc 2 with the CANNOT RUN line naming the note — the listener left behind is never lost"
+  },
+  {
+    "name": "backlog #1016 r3 CL-1: the seam's try sits outside the outermost isolated() again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except BaseException as e:  # noqa: BLE001 — the ONE outer seam",
+        "            except ZeroDivisionError as e:  # noqa: BLE001 — the ONE outer seam"
+      ]
+    ],
+    "expect": "backlog #1016 r3 CL-1 / CL-2: run as the CLI runs it (its isolated() the outermost), an acceptance raising SystemExit() or SystemExit(0) carrying the teardown's note, or a ValueError, prints exactly one CANNOT RUN line naming the raise as raised and its note, rc 2 — never 'SystemExit: 1', never the suite's '[FAIL] the suite ended early' line"
+  },
+  {
+    "name": "backlog #1016 r3 CL-3: a Ctrl-C during the teardown's --stop is not recorded as in flight",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "# noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)\n                unwinding = e\n",
+        "# noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)\n                pass\n"
+      ]
+    ],
+    "expect": "backlog #1016 r3 CL-3: a second Ctrl-C during the teardown's --stop still runs end_claimed — the interrupt propagates carrying the leftover as a note — after a block that returned and over a block's own Ctrl-C or ordinary raise"
   }
 ]
