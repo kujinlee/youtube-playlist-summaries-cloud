@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 79 cases
+    python3 scripts/gates-for-pr.py --self-test  # 84 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -266,10 +266,30 @@ def aggregate_problems(block: str) -> list[str]:
 WORKFLOW_TOP_KEYS = frozenset({"name", "on", "permissions", "concurrency", "jobs"})
 
 
+def line_break_problems(text: str) -> list[str]:
+    """PURE. Backlog #1021 r4 C4-1: `[]` when `\\n` is the text's ONLY line break. Every line reader here splits on
+    `\\n`, while a YAML parser (PyYAML, pure and libyaml) also breaks a line at U+0085, U+2028 and U+2029 — one such
+    character hides a key (`shell: true {0}` after the results step's `name:`) that YAML reads and no reader sees.
+    The rule is `splitlines()` against `split('\\n')` (one trailing `\\n` allowed), never a hand-written list, so it
+    also refuses `\\r`, `\\x0b`, `\\x0c` and `\\x1c`-`\\x1e`. FAILS CLOSED: the whole text is UNREADABLE."""
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if text.splitlines() == lines:
+        return []
+    found = sorted({c for c in text if c != "\n" and len(f"a{c}b".splitlines()) == 2})
+    return [f"UNREADABLE: the workflow text carries {', '.join(f'U+{ord(c):04X}' for c in found)} — a line break "
+            f"other than `\\n`, where YAML may read a new line (a hidden key) and every line reader here reads one; "
+            f"the whole text is refused (backlog #1021 r4 C4-1)"]
+
+
 def workflow_problems(workflow: str) -> list[str]:
-    """PURE. The workflow-level shapes `--results` refuses ITSELF rather than relying on `--anchors` in a half: (r3 R3-1)
+    """PURE. The workflow-level shapes `--results` refuses ITSELF rather than relying on `--anchors` in a half: (r4 C4-1)
+    a line break other than `\\n` (`line_break_problems`, the whole text refused, nothing else read); (r3 R3-1)
     a top-level line that is not a PLAIN key of WORKFLOW_TOP_KEYS, or a key given twice (`allow_level`, FAILS CLOSED);
     (r2 C2-2) a job id given twice under `jobs:`."""
+    if (lb := line_break_problems(workflow)):
+        return lb
     out, _ = allow_level(workflow.split("\n"), 0, WORKFLOW_TOP_KEYS, "the workflow's top level",
                          parents=WORKFLOW_TOP_KEYS, flow_ok=frozenset({"on"}))
     ids: list[str] = []
@@ -809,6 +829,28 @@ def _self_test_body(nested: bool) -> int:
     case("#1021 r3 R3-1: a quoted `\"run\":` on the aggregate's results step, or `\"if\":` on the aggregate job -> refused",
          [names(lv(_res, f'        "run": {RESULTS_RUN}\n'), "neither a pinned `uses:` nor the results step"),
           names(lv("    if: always()\n", '    "if": always()\n'), "UNREADABLE: the aggregate `verify`")], [True, True])
+    # ── backlog #1021 r4 C4-1: a line break other than `\n` hides a key from every line reader, never from YAML ──
+    _lb = "UNREADABLE: the workflow text carries"
+
+    def _hide(c: str) -> list[bool]:
+        """The reviewer's Text A (a `shell:` after the results step's `name:`) and Text B (a job-level `defaults:`
+        after the aggregate's `runs-on:`), each joined to its line by `c` — what PyYAML reads as separate lines."""
+        return [names(lv("      - name: Every half of verify succeeded\n",
+                         f"      - name: Every half of verify succeeded{c}        shell: true {{0}}\n"), _lb),
+                names(lv("    if: always()\n    runs-on: ubuntu-latest\n",
+                         f"    if: always()\n    runs-on: ubuntu-latest{c}    defaults:{c}      run:{c}"
+                         f"        shell: true {{0}}\n"), _lb)]
+    case("⭐ #1021 r4 C4-1: U+2028 (LINE SEPARATOR) hiding `shell: true {0}` on the results step, or a `defaults:` "
+         "after the aggregate's `runs-on:` -> UNREADABLE, the whole text", _hide(" "), [True, True])
+    case("#1021 r4 C4-1: ...U+2029 (PARAGRAPH SEPARATOR) -> UNREADABLE", _hide(" "), [True, True])
+    case("#1021 r4 C4-1: ...U+0085 (NEXT LINE) -> UNREADABLE", _hide("\x85"), [True, True])
+    case("#1021 r4 C4-1: ...a form feed (\\x0c, a break to `splitlines`) -> UNREADABLE", _hide("\x0c"), [True, True])
+    case("#1021 r4 C4-1: the rule is `splitlines()` against `split('\\n')` — a text ending in `\\n`, one not ending in "
+         "it and the empty text read clean; a CRLF line (the pure reader is never handed `read_text()`'s output) "
+         "and a lone `\\r` do not",
+         [line_break_problems("a: 1\nb: 2\n"), line_break_problems("a: 1\nb: 2"), line_break_problems(""),
+          names(line_break_problems("a: 1\r\nb: 2\n"), _lb), names(line_break_problems("a: 1\rb: 2\n"), _lb)],
+         [[], [], [], True, True])
     case("#1021 r3: an EMPTY `needs: []` on the aggregate is refused before anything reads it as zero halves",
          lv("    needs: [verify-1, verify-2]\n", "    needs: []\n"),
          ["`verify`'s `needs: []` is not a one-line list of job names"])

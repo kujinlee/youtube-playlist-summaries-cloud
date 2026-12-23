@@ -84,7 +84,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
 
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
-    python3 scripts/compaction-state.py --self-test  # 136 cases
+    python3 scripts/compaction-state.py --self-test  # 140 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -2254,6 +2254,16 @@ def _self_test_body() -> int:
              safe(lambda: [ci_runs_real_time(p + split()) is None for p in
                            ("", '"defaults":\n  run:\n    shell: true {0}\n', "env:\n  X: y\n", "---\n")]),
              [True, False, False, False])
+        def hidden(c):
+            """backlog #1021 r4 C4-1: the reviewer's Text B — a job-level `defaults:` after the aggregate's `runs-on:`,
+            joined by `c`, which PyYAML reads as new lines and a `\\n` line reader as one."""
+            return split().replace("    runs-on: ubuntu-latest\n    steps:\n      - env:",
+                                   f"    runs-on: ubuntu-latest{c}    defaults:{c}      run:{c}        shell: true {{0}}\n"
+                                   "    steps:\n      - env:", 1)
+        for label, c in (("U+2028", " "), ("U+2029", " "), ("U+0085", "\x85"), ("a form feed", "\x0c")):
+            case(f"{'⭐ ' if c == chr(0x2028) else ''}#1021 r4 C4-1: the aggregate hiding `defaults: run: shell: true "
+                 f"{{0}}` behind {label} after its `runs-on:` -> refused (gates-for-pr's workflow_problems)",
+                 safe(lambda c=c: (hidden(c) != split(), ci_runs_real_time(hidden(c)) is None)), (True, False))
         case("#1021: ...and the aggregate's `needs:` naming a job the workflow lacks is refused",
              safe(lambda: ci_runs_real_time(split(needs="[verify-1, verify-9]")) is None), False)
         matrix = ("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        include:\n"

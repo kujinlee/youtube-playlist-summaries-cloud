@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 706 cases
+    python3 scripts/check-plan-code.py --self-test          # 711 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2814,6 +2814,11 @@ def anchors_ci_problems(ci_text: str) -> list[str]:
     to W-1 (r4 CL4-L2: `BASH_ENV` or a `python3` shim written through `$GITHUB_ENV`/`$GITHUB_PATH`, an overwritten
     checker) is not modelled; only review sees that."""
     g = _gates_for_pr()
+    # backlog #1021 r4 C4-1: every reader below splits on `\n`; a U+2028/U+2029/U+0085 (YAML breaks there) hides a key
+    # from them. gates-for-pr's `line_break_problems` refuses the whole text — here too, since an UNSPLIT `verify`
+    # never reaches its `split_problems`.
+    if (lb := g.line_break_problems(ci_text)):
+        return lb
     pin = g._pin()
     lines = ci_text.split("\n")
     out = _ci_opens_at(lines, ANCHORS_INDENTS["workflow"], "the workflow itself")
@@ -10985,6 +10990,33 @@ def _self_test_body() -> int:
          (True, True))
     case("#790 r4 CL4-B1: a `verify` job with NO body line at all -> UNREADABLE (opens no key line)",
          _names4("empty", f"UNREADABLE: the `{_J}` job itself opens no key line at indent 4"), (True, True))
+    # ── backlog #1021 r4 C4-1: a line break other than `\n` (PyYAML reads it as a new line) hides a key from every line
+    # reader. The REAL ci.yml with the reviewer's Text A (`shell: true {0}` after the aggregate results step's `name:`)
+    # and Text B (a job-level `defaults:` after the aggregate's `runs-on:`), joined by each character in turn.
+    _lb1021 = "UNREADABLE: the workflow text carries"
+
+    def _hide1021(_c):
+        _a = _ci790.replace("      - name: Every half of verify succeeded\n",
+                            f"      - name: Every half of verify succeeded{_c}        shell: true {{0}}\n", 1)
+        _b = _ci790.replace("    if: always()\n    runs-on: ubuntu-latest\n",
+                            f"    if: always()\n    runs-on: ubuntu-latest{_c}    defaults:{_c}      run:{_c}"
+                            f"        shell: true {{0}}\n", 1)
+        return [(_v != _ci790, any(_lb1021 in _p for _p in anchors_ci_problems(_v))) for _v in (_a, _b)]
+    case("⭐ #1021 r4 C4-1: U+2028 hiding `shell: true {0}` on the aggregate's results step, or a `defaults:` after its "
+         "`runs-on:` -> UNREADABLE", _hide1021(" "), [(True, True)] * 2)
+    case("#1021 r4 C4-1: ...U+2029 -> UNREADABLE", _hide1021(" "), [(True, True)] * 2)
+    case("#1021 r4 C4-1: ...U+0085 -> UNREADABLE", _hide1021("\x85"), [(True, True)] * 2)
+    case("#1021 r4 C4-1: ...a form feed (\\x0c) -> UNREADABLE", _hide1021("\x0c"), [(True, True)] * 2)
+    # an UNSPLIT `verify` (no `needs:`) never reaches gates-for-pr's split_problems, so this reader refuses the text
+    # itself: W-1 given a `continue-on-error: true` hidden behind each character; the plain workflow reads clean.
+    _un1021 = ("name: CI\non:\n  pull_request:\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n"
+               f"    steps:\n      - name: check-plan-code anchors (every manifest)\n        run: {ANCHORS_RUN}\n")
+    case("#1021 r4 C4-1: an UNSPLIT verify whose W-1 hides `continue-on-error: true` behind U+2028, U+2029, U+0085 or "
+         "a form feed -> UNREADABLE each; the same workflow without it reads clean (the adjacent negative)",
+         [anchors_ci_problems(_un1021)]
+         + [any(_lb1021 in _p for _p in anchors_ci_problems(_un1021.replace(
+             "(every manifest)\n", f"(every manifest){_c}        continue-on-error: true\n")))
+            for _c in (" ", " ", "\x85", "\x0c")], [[], True, True, True, True])
 
     # ── r1 X-M3 + X-H2, hook side: the REAL `.githooks/pre-push`, run as git runs it (argv remote url, stdin the ref
     # lines), against temporary git repositories. ALLOW_PLAN_LEAK=1 steps its plan-leak half aside, so each rc is
