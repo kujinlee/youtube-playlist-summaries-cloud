@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 290 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 291 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -65,6 +65,7 @@ class Started:
     port: int
     rc: int
     out: str
+    claim: str = ""     # the claim path `served` handed the start (§3.1); "" for a stand-in that writes none
 
 
 @dataclass(frozen=True)
@@ -358,7 +359,7 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
     try:
         try:
             rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)
-            yield Started(port, rc, out)
+            yield Started(port, rc, out, str(claim))
         finally:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 cmd, cwd, env = launch([SERVER, "--stop"], port, False)
@@ -3838,6 +3839,26 @@ def _tray_accept_cases(case):
              "teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun "
              "still reaches the caller",
              interrupted, (True, True, False, False))
+
+        def real_server():
+            """The one real-server case (§3.4 step 10): the SHIPPED server, its scripts copied into a temp tree whose
+            HOME is its own, started through `served()` on an ephemeral port. NOT RUN, named, where `ps` or `lsof` is
+            missing — a red case, never a pass."""
+            missing = [p for p in ("ps", "lsof") if shutil.which(p) is None]
+            if missing:
+                return f"NOT RUN: the real-server case needs {', '.join(missing)}, absent from PATH"
+            t = d / "real-server"
+            (t / "scripts").mkdir(parents=True)
+            for f in (REPO / "scripts").glob("*.py"):
+                shutil.copy2(f, t / "scripts" / f.name)
+            with served(t) as st:
+                pid = int(re.search(r"\(pid (\d+)\)", st.out).group(1))
+                named = (_serve().read_claim(st.claim) or (None,))[0] == pid
+                up = socket_answers(st.port)
+            return st.rc, up, named, _pid_alive(pid), socket_answers(st.port), (t / "home").is_dir()
+        case("step 10: the shipped server, started through served() under a temp HOME, answers, its claim names the "
+             "pid it printed, and it is gone — the port silent — the moment the block returns",
+             real_server, (0, True, True, False, False, True))
 
         def failed_stop():
             t = d / "failed-stop"

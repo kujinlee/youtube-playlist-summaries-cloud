@@ -2231,8 +2231,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        try:\n            rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n            yield Started(port, rc, out)\n",
-        "        rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n        try:\n            yield Started(port, rc, out)\n"
+        "        try:\n            rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n            yield Started(port, rc, out, str(claim))\n",
+        "        rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n        try:\n            yield Started(port, rc, out, str(claim))\n"
       ]
     ],
     "expect": "r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun still reaches the caller"
@@ -2639,5 +2639,16 @@
       ]
     ],
     "expect": "step 9: an acceptance raising a class nobody names (ValueError, KeyError) is rc 2 with one 'CANNOT RUN: <class>: <message>' line — never rc 1, never a traceback"
+  },
+  {
+    "name": "w2 Task 15 step 10: the real-server case reads ps and lsof as missing",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "missing = [p for p in (\"ps\", \"lsof\") if shutil.which(p) is None]",
+        "missing = [p for p in (\"ps\", \"lsof\") if shutil.which(p) is not None]"
+      ]
+    ],
+    "expect": "step 10: the shipped server, started through served() under a temp HOME, answers, its claim names the pid it printed, and it is gone — the port silent — the moment the block returns"
   }
 ]
