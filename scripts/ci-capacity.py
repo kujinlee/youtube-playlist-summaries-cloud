@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 899 cases
+    python3 scripts/ci-capacity.py --self-test  # 900 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -844,9 +844,12 @@ def _job_block(text: str, job: str) -> str:
 
 
 def ci_heavy_jobs(ci_text: str) -> int:
-    """`verify` plus the mutation sweep's shard list: the jobs one heavy run asks for."""
-    _job_block(ci_text, "verify")
-    return 1 + len(_shards(ci_text, "mutation-sweep"))
+    """`verify` plus the mutation sweep's shard list: the jobs one heavy run asks for.
+    Backlog #1021: a SPLIT `verify` (an aggregate whose `needs:` names its halves) asks for one runner per HALF; the
+    aggregate itself is light and, like `mutation-sweep-complete`, is not counted."""
+    needs = re.findall(r"^    needs:\s*(.*?)\s*$", _job_block(ci_text, "verify"), re.M)
+    halves = len([n for n in needs[0].strip("[]").split(",") if n.strip()]) if needs else 1
+    return halves + len(_shards(ci_text, "mutation-sweep"))
 
 
 def ci_schedule_parallel(ci_text: str) -> int:
@@ -3919,7 +3922,16 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 121, read from the workflow", ci_heavy_jobs(ci_text), 121)
+    case("row 9: verify + ci.yml's shard list is 121, read from the workflow", ci_heavy_jobs(ci_text), 122)
+    halves = "jobs:\n  verify-1:\n    runs-on: x\n  verify-2:\n    runs-on: x\n  verify:\n    needs: [verify-1, verify-2]\n"
+    case("#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): "
+         "two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3",
+         [ci_heavy_jobs(halves + "    runs-on: x\n" + sw + "        shard: [1, 2]\n") for sw in
+          ("  mutation-sweep:\n    strategy:\n      matrix:\n",)]
+         + [ci_heavy_jobs(halves.replace("verify-2]", "verify-2, verify-3]") + "    runs-on: x\n"
+                          "  mutation-sweep:\n    strategy:\n      matrix:\n        shard: [1, 2]\n"),
+            ci_heavy_jobs(halves.replace("[verify-1, verify-2]", "verify-1") + "    runs-on: x\n"
+                          "  mutation-sweep:\n    strategy:\n      matrix:\n        shard: [1, 2]\n")], [4, 5, 3])
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -3951,17 +3963,17 @@ def _self_test_body(state, part=None) -> None:
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
     case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 121)",
-         ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
+         ci_job_names(ci_text), ["verify-1", "verify-2", "verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
-         ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
+         ["verify-1", "verify-2", "extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 122
+    stale["heavy_jobs_per_heavy_run"]["value"] = 121
     case("row 9: a table whose 121 became 122 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 122, workflow 121"])
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 121, workflow 122"])
     case("row 9: a shard added to ci.yml's list is drift on the 121",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 121, workflow 122"])
+         ["heavy_jobs_per_heavy_run: table 122, workflow 123"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -7781,9 +7793,9 @@ def _task6_cases(case, part: str = "all") -> None:
     world(light=LIGHT3)
     got = light(lines_of())
     case("T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event "
-         "and the table's job count for it (the nightly sweep 12, a push to master 2, a strace-measure run 6)",
+         "and the table's job count for it (the nightly sweep 12, a push to master 4, a strace-measure run 6)",
          [all(w_ in x for w_ in want) for x, want in zip(got, (("CI", "schedule", "12 jobs"),
-                                                               ("Schema gates", P, "2 jobs"),
+                                                               ("Schema gates", P, "4 jobs"),
                                                                ("strace-measure", "pull_request", "6 jobs")))]
          + [len(got)], [True, True, True, 3])
 
@@ -7894,7 +7906,7 @@ def _task6_cases(case, part: str = "all") -> None:
             all(f in " ".join(got) for f in ("34", "35", "Schema gates"))
     case("T6 r1 push: the CI and Schema gates runs of one push to master print the push's 2 jobs once (the lines add "
          "up to 2); two pushes to master print 2 each (4)",
-         (pushes("1" * 40, "1" * 40), pushes("1" * 40, "2" * 40)), ((1, 2, True), (2, 4, True)))
+         (pushes("1" * 40, "1" * 40), pushes("1" * 40, "2" * 40)), ((1, 4, True), (2, 8, True)))
 
     shutil.rmtree(T, ignore_errors=True)
 
