@@ -12196,5 +12196,83 @@
     "expect": [
       "⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged"
     ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: a landed leaf never carries inflight_unseen",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        inflight_unseen = lw\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: only a merged leaf, not a closed one, carries inflight_unseen",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    elif lw and state in (\"merged\", \"closed\"):\n",
+        "    elif lw and state == \"merged\":\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: the older fold never reads inflight_unseen",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        unseen = next((t[\"inflight_unseen\"] for t in older if t.get(\"inflight_unseen\")), None)\n",
+        "        unseen = None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: the fold's text line (--print) drops the NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"… {len(older)} older {text} (collapsed on the page){why}\"",
+        "f\"… {len(older)} older {text} (collapsed on the page)\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: the fold's page summary drops the NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "folds.append((\"older\", f\"older ({len(older)}) — {summary}{why}\",",
+        "folds.append((\"older\", f\"older ({len(older)}) — {summary}\","
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: derive_thread never stores inflight_unseen on the leaf",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        out[\"inflight_unseen\"] = inflight_unseen\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
   }
 ]

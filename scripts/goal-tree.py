@@ -1623,6 +1623,7 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
     by_cells = by_cells and not cells_held
     by_cell = False   # backlog #689 r1 M1: a tree leaf ✅ by its Status cell alone — no merge time, so it buckets older
     ledger_unread = False   # backlog #1000 T7 r2 CX-1: the leaf says the ledger was NOT READ, so it never folds
+    inflight_unseen = None   # Phase 6 item 6 (r3 CL-1): a landed leaf's in-flight lift the unread ledger hides — why
     if prs:
         found = [_pr_state(n, src) for n in prs]
         state = next(s for s in PRECEDENCE if any(f[0] == s for f in found))
@@ -1750,18 +1751,31 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         detail += " · parked: " + "; ".join(parked)
     # backlog #1000 Task 7 r1 CX-1 / CL-4: the ledger unread, a state it could have turned into ⏳ in flight (or that a
     # parked entry would annotate) is never a silent ⬜ queued — the line says the ledger was not read, and why.
-    # r2 CX-1 — THE CLASS, every state this function returns, asked "could a readable ledger change it?":
-    #   next, notfound, superseded, withdrawn — a live entry makes each ⏳ in flight (`flying` above)       → WARN
-    #   blocked — `next` plus the line's own wait; a live entry makes it ⏳ in flight instead              → WARN
-    #   merged BY ITS STATUS CELL (`by_cell`, a leaf no PR names) — `flying_here` vetoes that ✅, so a live
-    #     entry would make it ⬜ → ⏳ in flight: the ✅ over an unread ledger is a guess                      → WARN
-    #   merged by a PR, a merge subject, or an agenda step's cells (`by_cells`) — `flying` never moves it    → no
-    #   open, closed, cannot — no ledger entry moves them                                                    → no
-    #   inflight — only a READ entry makes it, and an unread line cannot un-fly it                           → no
+    # THE CLASS, every state this function returns, asked "could a readable ledger change it?" on TWO axes (Phase 6
+    # item 6: r2 CX-1 judged STATE only, and r3 CL-1 refuted the table on PLACEMENT — drawn open vs folded):
+    #   STATE axis (r2 CX-1) — said on the leaf's own line (`ledger_unread`, which also keeps it from folding):
+    #     next, notfound, superseded, withdrawn — a live entry makes each ⏳ in flight (`flying` above)     → WARN
+    #     blocked — `next` plus the line's own wait; a live entry makes it ⏳ in flight instead            → WARN
+    #     merged BY ITS STATUS CELL (`by_cell`, a leaf no PR names) — `flying_here` vetoes that ✅, so a live
+    #       entry would make it ⬜ → ⏳ in flight: the ✅ over an unread ledger is a guess                    → WARN
+    #     merged by a PR, a merge subject, or an agenda step's cells (`by_cells`); open; closed; cannot —
+    #       no ledger entry moves the state                                                                → no
+    #     inflight — only a READ entry makes it, and an unread line cannot un-fly it                         → no
+    #   PLACEMENT axis (r3 CL-1) — `bucket` lifts a leaf with a live entry to `now` FIRST:
+    #     merged (any route) or closed — read it is drawn, unread it may fold `older`: the FOLD line says NOT
+    #       READ (`inflight_unseen`, read by `_goal_blocks`); the leaf does not unfold                        → WARN
+    #     a leaf already warned on the state axis never folds (`bucket`)                                     → said
+    #     now vs recent — both drawn, no loss; open/cannot with a parked entry: `parked` read, `now` unread —
+    #       an over-report that hides nothing                                                                → no
+    #   Pinned by the differential case "Phase 6 item 6 (r3 CL-1)" in `_cases_1000_t7`.
     if (lw := (src.get("errors") or {}).get("ledger")) and (state in _LEDGER_FED_STATES
                                                              or (state == "merged" and by_cell)):
         detail += f" · NOT READ — the in-flight ledger: {lw} — work in flight here cannot be seen"
         ledger_unread = True
+    elif lw and state in ("merged", "closed"):
+        # Phase 6 item 6 (r3 CL-1), the PLACEMENT axis: a live entry on a landed leaf lifts it to `now` (`bucket`), so
+        # unread it may fold where read it is drawn. The leaf keeps its shape; the FOLD line says it (`_goal_blocks`)
+        inflight_unseen = lw
     if t.get("ledger"):
         detail += f" · declared in the ledger ({t['ledger']}), not yet on master"
     expired = wait_expired(t.get("waits"), now)
@@ -1800,6 +1814,8 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         out["by_cell"] = True
     if ledger_unread:   # set only when true, so a tree read whole fingerprints as before
         out["ledger_unread"] = True
+    if inflight_unseen:   # set only when true, likewise
+        out["inflight_unseen"] = inflight_unseen
     if blockers:
         out["blockers"] = blockers
     if state == "closed":
@@ -4547,8 +4563,12 @@ def _goal_blocks(g: dict, at, n, tags: list[int] = (), meta=None, shared=()) -> 
                    if aged else cell_said)
         text = ((f"{what}" + (f" ({len(aged)}), ✅ by its Status cell ({cells})" if cells else "")) if aged
                 else "✅ by its Status cell")
-        folds.append(("older", f"older ({len(older)}) — {summary}",
-                      f"… {len(older)} older {text} (collapsed on the page)", older, "older"))
+        # Phase 6 item 6 (r3 CL-1): a folded landed leaf a live entry would have drawn as current — the fold line, the one
+        # line that hides it, says the ledger was NOT READ (the leaf never unfolds: the tree keeps its shape)
+        unseen = next((t["inflight_unseen"] for t in older if t.get("inflight_unseen")), None)
+        why = f" · NOT READ — the in-flight ledger: {unseen} — work in flight on a folded leaf cannot be seen" if unseen else ""
+        folds.append(("older", f"older ({len(older)}) — {summary}{why}",
+                      f"… {len(older)} older {text} (collapsed on the page){why}", older, "older"))
     later = [t for t, b in marked if b == "later"]
     if later:
         folds.append(("later", f"later ({len(later)}) — not started, bookkeeping or an aside",
@@ -7825,9 +7845,10 @@ def _cases_1000_t7(case) -> None:
               {"id": "replay-4", "what": "WAITS-ON-OWNER: pick a name", "at": AT, "done_when": []}]
     AGT = "window: w\n## today\n- PR #443 · try it\n- tidy\n"
 
-    def world(marks=(), closed=None):
+    def world(marks=(), closed=None, gs=None, extra=()):
         """`marks`: (kind, key, why) — each set as `collect` sets it, with what `collect` leaves beside it. `closed`:
-        the backlog rows ✅ in their Status cells (r2 CX-1), else none."""
+        the backlog rows ✅ in their Status cells (r2 CX-1), else none. `gs`: other goals (Phase 6 item 6); `extra`:
+        (src key, update) pairs merged into that key before the marks."""
         src = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (#442)")],
                "merged_at": {"cccc333": "2026-10-30 09:00"},
                "open": {443: {"number": 443, "title": "try it", "isDraft": False},
@@ -7838,6 +7859,8 @@ def _cases_1000_t7(case) -> None:
                "closed_rows": set(), "branch_rows": {}, "branch_rows_error": None, "checkouts": [], "worktrees": {},
                "plans": [{"plan": "p-alpha.md", "ticked": 2, "total": 5, "touched": "2026-11-01", "line": 3,
                           "serving": None, "parent": None}], "plan_notes": []}
+        for key, upd in extra:
+            src[key] = upd(src[key])
         for kind, key, why in marks:
             if kind == "errors":
                 src["errors"][key] = why
@@ -7853,9 +7876,9 @@ def _cases_1000_t7(case) -> None:
         if closed is not None:
             src["closed_rows"] = set(closed)
         src["needs"] = consolidate(needs_from_ledger(src["ledger"]))
-        sn = derive(goals, src, NOW)
+        sn = derive(gs or goals, src, NOW)
         ag = agendas([dict(parse_agenda(AGT), kind="agenda", id=1, at="2026-11-01 09:00")])[-1]
-        return dict(sn, agenda=derive_agenda(ag, src, [t for g in goals for t in g["threads"]], NOW),
+        return dict(sn, agenda=derive_agenda(ag, src, [t for g in gs or goals for t in g["threads"]], NOW),
                     agenda_history=[])
 
     def text_of(sn):
@@ -7960,6 +7983,61 @@ def _cases_1000_t7(case) -> None:
          "a withdrawn row is not `older`; without the mark each folds as before",
          [bucket(t, NOW) for t in (side, dict(side, ledger_unread=True), gone, dict(gone, ledger_unread=True))],
          ["later", "now", "older", "now"])
+
+    # Phase 6 item 6 (r3 CL-1): the differential. One leaf per state, the landed ones by each route, each landed leaf
+    # under a goal of its own (so its fold line witnesses IT, not a neighbour), and a live ledger entry naming each.
+    # Derived twice — the ledger read, then unread — wherever a leaf's STATE or its PLACEMENT (drawn open vs folded)
+    # differs, the unread rendering must say NOT READ on a line that is DRAWN: the leaf's own line when drawn, its
+    # goal's fold line when folded. (`now` and `recent` both draw, so that move is no loss; an entry making an open
+    # leaf `parked` read and `now` unread over-reports and hides nothing.) The agenda cells route (`by_cells`) is an
+    # agenda step's, and a step never folds.
+    LEAVES = (("d1", "side · PR #442 · landed by a PR"), ("d2", "side · backlog #20 · landed by a subject"),
+              ("d3", "side · backlog #12 · landed by its cell"), ("d4", "side · PR #445 · closed unmerged"),
+              ("d5", "fix · PR #443 · open"), ("d5", "fix · backlog #21 · queued"))
+    gd = parse_threads("".join(f'## GOAL {s}\n> 2026-01-01 00:00 "q{s}"\n' * (i == 0 or LEAVES[i - 1][0] != s)
+                               + f"- {line}\n" for i, (s, line) in enumerate(LEAVES)))
+    REFS = {line.split(" · ")[1]: s for s, line in LEAVES}
+    live = [{"id": f"d-{i}", "what": f"follow-up on {r}", "at": AT, "done_when": []} for i, r in enumerate(REFS)]
+    dx = (("ledger", lambda _l: copy.deepcopy(live)), ("closed_rows", lambda _c: {12}),
+          ("merged_rows", lambda r: r + [("dddd444", 450, "do it (backlog #20) (#450)")]),
+          ("merged_by_pr", lambda m: {**m, 450: "dddd444"}),
+          ("merged_at", lambda m: dict(m, dddd444="2026-10-29 09:00")),
+          ("all", lambda a: {**a, 445: "CLOSED", 450: "MERGED"}),
+          ("all_closed_at", lambda c: {**c, 445: "2026-10-29 09:00"}))
+
+    def placed(sn):
+        """{ref: (state, drawn?)} for every leaf."""
+        by = {f"{k} #{n}".lower(): t for g in sn["goals"] for t in g["threads"] for k, n in t["refs"]}
+        return {r: (by[r.lower()]["state"], bucket(by[r.lower()], NOW) in VISIBLE) for r in REFS}
+
+    def drawn_says(us, ref, drawn):
+        """The unread rendering: True when the line that shows `ref` says NOT READ — its leaf line, or its fold line."""
+        if drawn:
+            ls = [u for u in us if re.search(r"[└├]─ ", u) and f"{ref} · " in u]
+        else:
+            ls = [u for u in us if "older (" in u or re.search(r"… \d+ older", u)]
+        return bool(ls) and all("NOT READ" in u and "LEDGER WENT AWAY" in u for u in ls)
+
+    def differential():
+        rd = placed(world(gs=gd, extra=dx))
+        un_sn = world([("errors", "ledger", "LEDGER WENT AWAY")], gs=gd, extra=dx)
+        un = placed(un_sn)
+        forms = {}
+        for n, g in enumerate(un_sn["goals"], 1):
+            part = between(text_of(un_sn), f"GOAL {n} · {g['slug']}", ("GOAL ", "PLANS", "UNDECLARED", "IN FLIGHT"))
+            # the page: the lines `_goal_blocks` hands it — the drawn leaves, and each fold's SUMMARY (its visible line)
+            (_goal, _n, _s, _q, _c, _t, _m, blocks), _gap = _goal_blocks(g, NOW, n)
+            forms[g["slug"]] = {"text": part[0].split("\n") if part else [],
+                                "html": [u for b in blocks if b[0] == "pre" for u in b[1]]
+                                + [b[2] for b in blocks if b[0] == "fold"]}
+        moved = sorted(r for r in REFS if rd[r] != un[r])
+        return moved, {r: {f: drawn_says(us, r, un[r][1]) for f, us in forms[REFS[r]].items()} for r in moved}
+    moved, said = differential()
+    case("⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes "
+         "says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line",
+         (moved, said), (["PR #442", "PR #445", "backlog #12", "backlog #20", "backlog #21"],
+                         {r: {"text": True, "html": True} for r in ["PR #442", "PR #445", "backlog #12", "backlog #20",
+                                                                     "backlog #21"]}))
 
     # Phase 6 item 1: `observed_marks` at two distinct inputs in ONE case — an empty read (nothing present), and one with
     # both kinds present, each with a falsy value beside a truthy one (present, not set)
