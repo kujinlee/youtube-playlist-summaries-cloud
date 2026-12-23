@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1009 cases
+    python3 scripts/ci-capacity.py --self-test  # 1016 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1499,7 +1499,7 @@ def _skip(ws: list) -> int:
             i += 1
             while i < len(ws) and _assign(ws[i]):
                 i += 1
-        elif w == "timeout" and i + 1 < len(ws) and ws[i + 1].lit is not None and _DURATION.match(ws[i + 1].lit):
+        elif w == "timeout" and i + 1 < len(ws) and ws[i + 1].lit is not None and ws[i + 1].safe and _DURATION.match(ws[i + 1].lit):
             i += 2
         else:
             return i
@@ -1700,8 +1700,8 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
     delete, pos, dd, dry = False, [], False, False
     for a in args:
         w = a.lit
-        if w is None or a.glob:
-            return doubt                                         # a $VAR or a glob
+        if w is None or a.glob or not a.safe:
+            return doubt                                         # a $VAR, a glob or a brace
         if not dd and w == "--":
             dd = True
         elif not dd and w.startswith("-"):
@@ -2017,8 +2017,8 @@ def _proof_a(ws: list) -> bool:
     if allowed is None:
         return False
     for w in ws[i:]:
-        if w.lit is None:
-            return False
+        if w.lit is None or not w.safe:
+            return False                                          # backlog #1022: `{--method=POST,x}`
         if w.lit == "--":
             break
         if w.lit.startswith("-") and len(w.lit) > 1:
@@ -2039,8 +2039,8 @@ def _proof_d(ws: list) -> bool:
         return False
     if not (ws[1].lit == "scripts/batch-ci.py" or ws[1].lit.endswith("/scripts/batch-ci.py")):
         return False
-    rest = [w.lit for w in ws[2:]]
-    if None in rest:
+    rest = [w.lit if w.safe else None for w in ws[2:]]          # backlog #1022: `{--push,x}` is two words
+    if None in rest or not ws[1].safe:
         return False
     if not rest:
         return True
@@ -2075,6 +2075,8 @@ _AWK_OPTS = ("-F", "-v")
 def _awk_inert(ws: list) -> bool:
     """`awk` with only -F/-v options and one literal program that can neither run a command nor write a file."""
     i = 0
+    if not all(w.safe for w in ws):
+        return False                                              # backlog #1022: `'BEGIN{'{sys,}'tem(…)}'`
     while i < len(ws) and ws[i].lit is not None and ws[i].lit.startswith("-"):
         if ws[i].lit[:2] not in _AWK_OPTS:
             return False
@@ -2089,7 +2091,7 @@ def _inert(ws: list) -> bool:
         return True
     flags = [x.lit for x in ws[1:] if x.lit is not None and x.lit.startswith("-")]
     if w == "printf":
-        return not flags
+        return not flags and all(x.safe for x in ws[1:])          # backlog #1022: `{-v,PATH}` is `-v PATH`
     if w in ("[", "test"):
         return all(f in _TEST_FLAGS for f in flags)
     if w == "awk":
@@ -2299,7 +2301,7 @@ def _git_read(ws: list) -> bool:
     sub, allowed, ended = ws[1].lit, _GIT_READS[ws[1].lit], False
     for w in ws[2:]:
         a = w.lit
-        if a is None:
+        if a is None or not w.safe:
             return False                                          # an expansion may spell any option
         if not ended and a == "--":
             ended = True
@@ -2416,8 +2418,8 @@ def _next_cwd(s: _Seg, cwd: Optional[str]) -> Optional[str]:
     if any(w.lit not in _CD_KEEPS for w in ws[:i]):
         return None                                               # r3 fold: `!` or a program runs the cd elsewhere
     args = ws[i + 1:]
-    if len(args) != 1 or args[0].lit is None or cwd is None:
-        return None
+    if len(args) != 1 or args[0].lit is None or not args[0].safe or cwd is None:
+        return None                                               # backlog #1022: `./.gi{t..t}` names another dir
     a = args[0].lit
     if not (a.startswith(("/", "./", "../")) or a in (".", "..")):
         return None                                               # r3 fold (R3-CL-M1): bash may read CDPATH
@@ -5296,7 +5298,14 @@ def _task3_cases(case, part: str = "all") -> None:
             + [d + "\n" + push + "\nEOF" for d in (
                 "cat > .gi{t..t}/config <<'EOF'", "cat > x.s{h..h} <<'EOF'", "cat >& x.s{h..h} <<'EOF'",
                 "cd ./.git/hooks && cat > ~+/post-commit <<'EOF'", "cd ./.git/hooks; cd /tmp; cat > ~-/post-commit <<'EOF'",
-                "cat > ~1/post-commit <<'EOF'", "cat > ~root/bin/gh <<'EOF'")],
+                "cat > ~1/post-commit <<'EOF'", "cat > ~root/bin/gh <<'EOF'",
+                "cd ./.gi{t..t}/hook{s..s} && cat > post-commit <<'EOF'", "cd ./.g?t/h??ks && cat > post-commit <<'EOF'")],
+            # S6: a word another proof reads (a git read, a gh read, batch-ci, awk, printf) holding an expansion
+            "S6 proof word": ["git log {--output=.git/hooks/pre-commit,-1}; echo 'gh pr " + "create'",
+                              "gh api {--method=POST,repos/o/r/actions/workflows/ci.yml/dispatches}",
+                              "python3 scripts/batch-ci.py status {--" + P + ",batch/x} && gh pr list",
+                              "awk 'BEGIN{'{sys,}'tem(\"gh pr " + "create\")}'",
+                              "printf {-v,PATH} /tmp/x; grep -c 'gh pr " + "create' f"],
         }
         # S5, one per excluded character class: in a git option word and in a write target, each still counts
         for ci, (cls, chunk) in enumerate((("brace", "{a,b}"), ("bracket", "[a]"), ("star", "*"), ("question", "?"),
