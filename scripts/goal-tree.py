@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 956 cases
+    python3 scripts/goal-tree.py --self-test                 # 969 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -10300,7 +10300,7 @@ def _cases_862_p6(case) -> None:
              ((("uncommitted, in this checkout", "edited here"), 1),) * 2)
 
 
-# The mutation harness re-runs this suite for EVERY mutant (956 rows), and the cases that build real git repositories
+# The mutation harness re-runs this suite for EVERY mutant (957 rows), and the cases that build real git repositories
 # sit at its END. So the suite opts into the harness's early stop (backlog #481): every case reports through ONE
 # reporter (`suite_stop.State.record`), and a mutant run handed `--suite-stop` ends once the cases its manifest entry
 # names have failed, instead of paying the whole suite (PR #718's CI shard ran out of its time budget without it).

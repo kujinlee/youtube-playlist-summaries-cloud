@@ -12016,12 +12016,12 @@
     ]
   },
   {
-    "name": "backlog #1000 T7 Phase 6: the fates world writes one row",
+    "name": "backlog #1000 T7 Phase 6: the fates world leaves the backlog as the base world wrote it",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    (r / BACKLOG_REL).write_text(\"# B\\n\\n## Items\\n\\n| # | Item |\\n|---|---|\\n| 1 | **WITHDRAWN** |\\n| 1 | dup |\\n\",\n",
-        "    (r / BACKLOG_REL).write_text(\"# B\\n\\n## Items\\n\\n| # | Item |\\n|---|---|\\n| 1 | **WITHDRAWN** |\\n\",\n"
+        "    (r / BACKLOG_REL).write_text(\"# B\\n\\n## Items\\n\\n| # | Item |\\n|---|---|\\n| 1 | **WITHDRAWN** |\\n| 1 | dup |\\n\",\n                                 encoding=\"utf-8\")\n",
+        "    pass\n"
       ]
     ],
     "expect": [
