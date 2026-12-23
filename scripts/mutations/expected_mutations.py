@@ -1680,7 +1680,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ backlog #1021: 12 -> 23. `verify` is split into halves joined by an aggregate `verify`; +11 for the split guard
     # (`split_problems`: always(), unjoined half, half keys, timeout cap, duplicate step, setup exemption, the one results
     # step), `--results` (a skipped half) and the gate set read across the halves (all, deduped, `needs:`).
-    "scripts/gates-for-pr.py": 23,
+    "scripts/gates-for-pr.py": 34,  # ⟳ backlog #1021 r1 fold: 23 -> 34 (C1-M2 + CX-F1 allow-list clauses, CX-F2 setup name+command)
     # ⟳ 2026-08-31, backlog #76/#77: the shared page chrome. Adding it found TWO
     # vacuous cases of my own — a "dirty tree" assertion compared against a
     # NON-repo, so it differed by the UNKNOWN text and never by the dirty flag,

@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 53 cases
+    python3 scripts/gates-for-pr.py --self-test  # 66 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -85,8 +85,22 @@ RESULTS_RUN = "python3 scripts/gates-for-pr.py --results"
 RESULTS_ENV = "NEEDS: ${{ toJSON(needs) }}"
 HALF_MAX_MINUTES = 30
 # The steps each half repeats as SETUP (the rest of the job needs the installed npm packages and the pinned interpreter). Every other
-# step that runs a command appears in exactly ONE half.
-SETUP_STEPS = frozenset({"The Python pin took effect", "Install dependencies"})
+# step that runs a command appears in exactly ONE half. r1 CX-F2: name -> its COMMAND; a step is setup only when BOTH match, so a
+# check renamed `Install dependencies` is still read for duplicates.
+SETUP_STEPS: dict[str, str] = {"The Python pin took effect": "python3 scripts/check-python-pin.py",
+                               "Install dependencies": "npm ci"}
+# ── r1 C1-M2 + CX-F1: THE AGGREGATE IS AN ALLOW-LIST, the W-1 precedent (backlog #790 r2 CL2-L3). Refusing named keys let
+# `shell: true {0}` on the results step, `defaults: run: shell:` on the job, `working-directory:` and `with: ref:` on
+# checkout through every reader: each makes the step not run THIS commit's `--results`, so the aggregate can be green
+# over a failed half. Master's one-job `verify` carried only runs-on, timeout-minutes and steps; the aggregate adds
+# `needs` and `if`. NOT `name:` (it would rename the required check).
+AGG_JOB_KEYS = frozenset({"needs", "if", "runs-on", "timeout-minutes", "steps"})
+AGG_ACTIONS: dict[str, frozenset] = {"actions/checkout@v4": frozenset(),
+                                     "actions/setup-python@v5": frozenset({"python-version"})}
+AGG_USES_KEYS = frozenset({"uses", "timeout-minutes", "with"})
+AGG_RESULTS_KEYS = frozenset({"name", "env", "run"})
+_PLAIN_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$")
+_UNREADABLE_VALUE = ("&", "*", "!", "{", "[", "|", ">")
 HALF_REFUSED_KEYS = ("if", "needs", "continue-on-error", "strategy")
 
 
@@ -163,6 +177,76 @@ def verify_halves(workflow: str) -> tuple[list[str], str | None]:
     return halves, None
 
 
+def allow_level(lines: list[str], indent: int, allowed: frozenset, where: str,
+                parents: frozenset = frozenset(), flow_ok: frozenset = frozenset()) -> tuple[list[str], dict[str, list[str]]]:
+    """PURE. (problems, {key: its child lines}) for ONE mapping level whose keys sit at `indent`. FAILS CLOSED: a line at
+    that indent that opens no PLAIN key (quoted, flow-style, an anchor/alias/tag), a value opening a block scalar,
+    anchor, alias, tag or flow collection (except a key in `flow_ok`) or a quote it does not close on its line, a line deeper than `indent` under a key
+    not in `parents`, or one at an indent between levels is UNREADABLE; a key outside `allowed`, or given twice, is a
+    problem. Comments and blank lines are skipped."""
+    out: list[str] = []
+    kids: dict[str, list[str]] = {}
+    cur = None
+    for ln in lines:
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        ind = len(ln) - len(ln.lstrip(" "))
+        if ind > indent and cur in parents:
+            kids[cur].append(ln)
+            continue
+        m = _PLAIN_KEY.match(s) if ind == indent else None
+        v = ((m.group(2) or "") if m else "").strip()
+        open_quote = v[:1] in ("'", '"') and (len(v) < 2 or v[-1] != v[0])
+        if m is None or open_quote or (v.startswith(_UNREADABLE_VALUE) and m.group(1) not in flow_ok):
+            out.append(f"UNREADABLE: {where} carries `{s}` — a key that is quoted, flow-style, an anchor, alias or tag, "
+                       f"a block or quoted value, or at an indent the reader cannot place; never read as allowed")
+            cur = None
+            continue
+        k = m.group(1)
+        if k not in allowed:
+            out.append(f"{where} carries `{s}`, outside its allow-list ({', '.join(sorted(allowed))})")
+        elif k in kids:
+            out.append(f"{where} carries `{s}`, a second `{k}:`")
+        cur = k
+        kids.setdefault(k, [])
+    return out, kids
+
+
+def aggregate_problems(block: str) -> list[str]:
+    """PURE. r1 C1-M2 + CX-F1: the aggregate `verify` job held to its ALLOW-list — job keys AGG_JOB_KEYS; each step
+    either a `uses:` of an AGG_ACTIONS action (keys AGG_USES_KEYS, `with:` only that action's inputs) or the results
+    step (keys AGG_RESULTS_KEYS, its `env:` exactly RESULTS_ENV). Any other key, step or shape is a problem.
+    ⚠ BOUND: what the pinned actions THEMSELVES do at those versions is not read."""
+    where = f"the aggregate `{CI_JOB}`"
+    out, _ = allow_level(block.split("\n"), 4, AGG_JOB_KEYS, where, parents=frozenset({"steps"}),
+                         flow_ok=frozenset({"needs"}))
+    for st in _pin()._steps(block):
+        lines = [" " * st.indent + st.body[0]] + st.body[1:]
+        k = step_keys(st)
+        if "uses" in k:
+            a = k["uses"]
+            sw = f"the aggregate's `uses: {a}` step"
+            probs, kids = allow_level(lines, st.indent + 2, AGG_USES_KEYS, sw, parents=frozenset({"with"}))
+            out += probs
+            if a not in AGG_ACTIONS:
+                out.append(f"{sw}: `uses: {a}` is not one of the pinned actions ({', '.join(AGG_ACTIONS)})")
+            else:
+                out += allow_level(kids.get("with", []), st.indent + 4, AGG_ACTIONS[a], f"{sw}'s `with:`")[0]
+        elif k.get("run") == RESULTS_RUN:
+            sw = "the aggregate's results step"
+            probs, kids = allow_level(lines, st.indent + 2, AGG_RESULTS_KEYS, sw, parents=frozenset({"env"}))
+            out += probs
+            env = [ln.strip() for ln in kids.get("env", []) if ln.strip() and not ln.strip().startswith("#")]
+            if env != [RESULTS_ENV]:
+                out.append(f"{sw}'s `env:` must be exactly `{RESULTS_ENV}`, so it reads the halves and nothing else "
+                           f"reaches its shell; it is {env}")
+        else:
+            out.append(f"the aggregate `{CI_JOB}` carries a step that is neither a pinned `uses:` nor the results step: "
+                       f"`{st.body[0].strip()}`")
+    return out
+
+
 def split_problems(workflow: str) -> list[str]:
     """PURE. Backlog #1021's guard: `[]` when `verify` is an aggregate that can be green ONLY when every half succeeded.
     FAILS IF: the aggregate lacks `if: always()`, joins fewer than two halves, or runs anything but the ONE results
@@ -186,17 +270,11 @@ def split_problems(workflow: str) -> list[str]:
     if agg.get("if") != "always()":
         out.append(f"the aggregate `{CI_JOB}` must carry `if: always()` (it carries {agg.get('if')!r}): without it a "
                    f"failed half SKIPS it, and GitHub counts a skipped required check as passing")
-    if "continue-on-error" in agg:
-        out.append(f"the aggregate `{CI_JOB}` carries `continue-on-error: {agg['continue-on-error']}`")
+    out += aggregate_problems(blocks[CI_JOB])
     runs = [st for st in _pin()._steps(blocks[CI_JOB]) if "run" in step_keys(st)]
     if len(runs) != 1 or step_keys(runs[0])["run"] != RESULTS_RUN:
         out.append(f"the aggregate `{CI_JOB}` must have exactly one step running `{RESULTS_RUN}`; it has "
                    f"{[step_keys(st)['run'] for st in runs]}")
-    else:
-        rk = step_keys(runs[0])
-        out += [f"the aggregate's results step carries `{k}: {rk[k]}`" for k in ("if", "continue-on-error") if k in rk]
-        if not any(ln.strip() == RESULTS_ENV for ln in runs[0].body):
-            out.append(f"the aggregate's results step does not set `{RESULTS_ENV}`, so it cannot read the halves")
     where_name: dict[str, str] = {}
     where_run: dict[str, str] = {}
     for h in halves:
@@ -210,7 +288,7 @@ def split_problems(workflow: str) -> list[str]:
             out.append(f"`{h}` has `timeout-minutes: {tm}`, over the cap of {HALF_MAX_MINUTES}")
         for st in _pin()._steps(blocks[h]):
             k = step_keys(st)
-            if "run" not in k or (k.get("name") or k["run"]) in SETUP_STEPS:
+            if "run" not in k or SETUP_STEPS.get(k.get("name") or k["run"]) == k["run"]:
                 continue
             name, run = k.get("name") or k["run"], k["run"]
             if name in where_name:
@@ -587,6 +665,11 @@ def _self_test_body(nested: bool) -> int:
     case("#1021: ...while the SETUP steps each half repeats are not a duplicate (the adjacent negative)",
          split_problems(WF_SPLIT.replace("      - name: gate a\n", "      - name: Install dependencies\n"
                                          "        run: npm ci\n      - name: gate a\n", 1)), [])
+    case("#1021 r1 CX-F2: a check step RENAMED to a setup name (`Install dependencies` running `gate a`'s command) is a "
+         "duplicate: the setup exemption needs the setup NAME and its COMMAND",
+         names(sp("      - name: gate b\n        run: python3 scripts/b.py\n",
+                  "      - name: Install dependencies\n        run: python3 scripts/a.py --self-test\n"),
+               "`python3 scripts/a.py --self-test` runs in `verify-1` and `verify-2`"), True)
     case("#1021: the aggregate's results step made non-fatal, renamed, given an `if:`, or reading no NEEDS -> a "
          "problem each",
          [names(sp(f"run: {RESULTS_RUN}\n", f"run: {RESULTS_RUN} || true\n"), "exactly one step running"),
@@ -596,6 +679,58 @@ def _self_test_body(nested: bool) -> int:
           names(sp("      - uses: actions/checkout@v4\n      - name: Every half",
                    "      - uses: actions/checkout@v4\n      - name: extra\n        run: true\n      - name: Every half"),
                 "exactly one step running")], [True, True, True, True])
+    # ── backlog #1021 r1 (C1-M2 + CX-F1): the aggregate is an ALLOW-list, each bypass row on the LIVE ci.yml ──
+    live_ci = (ROOT / WORKFLOW).read_text()
+    _res = f"        run: {RESULTS_RUN}\n"
+
+    def lv(old: str, new: str) -> list[str]:
+        fx = live_ci.replace(old, new, 1)
+        return ["UNCHANGED"] if fx == live_ci else split_problems(fx)
+    case("⭐ #1021 r1 C1-M2: the results step given `shell: true {0}` (it runs `true`, never the script) -> a problem",
+         names(lv(_res, _res + "        shell: true {0}\n"), "carries `shell: true {0}`"), True)
+    case("#1021 r1 CX-F1: the results step given `shell: bash -c \"exit 0\" {0}` -> a problem",
+         names(lv(_res, _res + '        shell: bash -c "exit 0" {0}\n'), "carries `shell: bash -c"), True)
+    case("#1021 r1 C1-M2: the aggregate given `defaults: run: shell: true {0}` -> a problem naming the job",
+         names(lv("    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v4\n",
+                  "    timeout-minutes: 5\n    defaults:\n      run:\n        shell: true {0}\n    steps:\n"
+                  "      - uses: actions/checkout@v4\n"), "the aggregate `verify` carries `defaults:`"), True)
+    case("#1021 r1 C1-M2: the results step given `working-directory: /tmp` -> a problem",
+         names(lv(_res, _res + "        working-directory: /tmp\n"), "carries `working-directory: /tmp`"), True)
+    case("#1021 r1 C1-M2: the aggregate's checkout given `with: ref:` (another commit's guard and ci.yml) -> a problem",
+         names(lv("      - uses: actions/checkout@v4\n        timeout-minutes: 4\n      - uses: actions/setup-python@v5\n",
+                  "      - uses: actions/checkout@v4\n        timeout-minutes: 4\n        with:\n          ref: 0123abc\n"
+                  "      - uses: actions/setup-python@v5\n"), "carries `ref: 0123abc`"), True)
+    case("#1021 r1 C1-M2: setup-python given `with:` beyond `python-version` (`repository:`, `path:`) -> a problem each",
+         [names(lv("          python-version: '3.12'\n      - name: Every half",
+                   f"          python-version: '3.12'\n          {k}: x\n      - name: Every half"), f"carries `{k}: x`")
+          for k in ("repository", "path")], [True, True])
+    case("#1021 r1 C1-M2: the aggregate given `env:`, `container:`, `services:`, `strategy:`, `permissions:` or "
+         "`continue-on-error:` -> a problem each (none is on master's `verify`)",
+         [names(lv("    timeout-minutes: 5\n    steps:\n", f"    timeout-minutes: 5\n    {k}: x\n    steps:\n"),
+                f"the aggregate `verify` carries `{k}: x`")
+          for k in ("env", "container", "services", "strategy", "permissions", "continue-on-error")], [True] * 6)
+    case("#1021 r1 C1-M2: a `uses:` step that is not one of the pinned actions -> a problem",
+         names(lv("      - uses: actions/checkout@v4\n        timeout-minutes: 4\n      - uses: actions/setup-python@v5\n",
+                  "      - uses: actions/checkout@v3\n        timeout-minutes: 4\n      - uses: actions/setup-python@v5\n"),
+               "`uses: actions/checkout@v3` is not one of the pinned actions"), True)
+    case("#1021 r1 C1-M2: the results step's `env:` given a second entry -> a problem (exactly the one NEEDS line)",
+         names(lv(f"          {RESULTS_ENV}\n", f"          {RESULTS_ENV}\n          BASH_ENV: /tmp/x\n"),
+               f"`env:` must be exactly `{RESULTS_ENV}`"), True)
+    case("#1021 r1 C1-M2: the aggregate given a step that is neither a pinned `uses:` nor the results step -> a problem",
+         names(lv("      - name: Every half", "      - run: echo hi\n      - name: Every half"),
+               "neither a pinned `uses:` nor the results step: `run: echo hi`"), True)
+    case("#1021 r1 C1-M2: a key the reader cannot read plainly (quoted, flow-style) -> UNREADABLE, never allowed",
+         [names(lv(_res, _res + '        "shell": true {0}\n'), "UNREADABLE: the aggregate's results step"),
+          names(lv("    timeout-minutes: 5\n    steps:\n", "    timeout-minutes: 5\n    {defaults: x}\n    steps:\n"),
+                "UNREADABLE: the aggregate `verify`")], [True, True])
+    case("#1021 r1 C1-M2: a quoted value left OPEN on its line (it runs on into the next lines) -> UNREADABLE, while "
+         "one closed on its line (`'3.12'`) reads",
+         [names(lv("          python-version: '3.12'\n      - name: Every half",
+                   "          python-version: '3.12\n      - name: Every half"),
+                "UNREADABLE: the aggregate's `uses: actions/setup-python@v5` step's `with:`"),
+          names(lv("          python-version: '3.12'\n      - name: Every half",
+                   "          python-version: \"3.12\"\n      - name: Every half"), "UNREADABLE")],
+         [True, False])
     case("#1021: a verify that is NOT split (no `needs:`) is a problem for the split guard, never a pass",
          split_problems(WF_FIXTURE), ["the `verify` job is not split: it names no halves in `needs:`"])
     case("#1021: the aggregate's `needs:` naming a job the workflow does not define -> the set is underivable",

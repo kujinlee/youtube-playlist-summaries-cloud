@@ -205,8 +205,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "(k.get(\"name\") or k[\"run\"]) in SETUP_STEPS:",
-        "(k.get(\"name\") or k[\"run\"]) in ():"
+        "SETUP_STEPS.get(k.get(\"name\") or k[\"run\"]) == k[\"run\"]:",
+        "False:"
       ]
     ],
     "expect": [
@@ -276,6 +276,149 @@
     ],
     "expect": [
       "#1021: a SPLIT verify derives its gates from the halves it needs, in order, each naming its half"
+    ]
+  },
+  {
+    "name": "#1021 r1: a key outside a level's allow-list is not a problem",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if k not in allowed:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r1 C1-M2: the results step given `shell: true {0}` (it runs `true`, never the script) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: the results step's allow-list admits `shell:`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "AGG_RESULTS_KEYS = frozenset({\"name\", \"env\", \"run\"})",
+        "AGG_RESULTS_KEYS = frozenset({\"name\", \"env\", \"run\", \"shell\"})"
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r1 C1-M2: the results step given `shell: true {0}` (it runs `true`, never the script) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: the aggregate job's allow-list admits `defaults:`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "AGG_JOB_KEYS = frozenset({\"needs\",",
+        "AGG_JOB_KEYS = frozenset({\"defaults\", \"needs\","
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate given `defaults: run: shell: true {0}` -> a problem naming the job"
+    ]
+  },
+  {
+    "name": "#1021 r1: the aggregate job is never held to its allow-list",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out += aggregate_problems(blocks[CI_JOB])\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate given `env:`, `container:`, `services:`, `strategy:`, `permissions:` or `continue-on-error:` -> a problem each (none is on master's `verify`)"
+    ]
+  },
+  {
+    "name": "#1021 r1: a pinned action's `with:` inputs are not read",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "                out += allow_level(kids.get(\"with\", []), st.indent + 4,",
+        "                _ = allow_level(kids.get(\"with\", []), st.indent + 4,"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate's checkout given `with: ref:` (another commit's guard and ci.yml) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: an unpinned action version is allowed",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "AGG_ACTIONS: dict[str, frozenset] = {\"actions/checkout@v4\": frozenset(),",
+        "AGG_ACTIONS: dict[str, frozenset] = {\"actions/checkout@v3\": frozenset(), \"actions/checkout@v4\": frozenset(),"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: a `uses:` step that is not one of the pinned actions -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: the results step's `env:` needs only to CONTAIN the NEEDS line",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            if env != [RESULTS_ENV]:",
+        "            if RESULTS_ENV not in env:"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the results step's `env:` given a second entry -> a problem (exactly the one NEEDS line)"
+    ]
+  },
+  {
+    "name": "#1021 r1: a quoted key reads as plain",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "_PLAIN_KEY = re.compile(r\"^([A-Za-z_][A-Za-z0-9_-]*):",
+        "_PLAIN_KEY = re.compile(r\"^[\\\"']?([A-Za-z_][A-Za-z0-9_-]*)[\\\"']?:"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: a key the reader cannot read plainly (quoted, flow-style) -> UNREADABLE, never allowed"
+    ]
+  },
+  {
+    "name": "#1021 r1: a quoted value left open on its line reads",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        open_quote = v[:1] in (\"'\", '\"') and",
+        "        open_quote = False and"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: a quoted value left OPEN on its line (it runs on into the next lines) -> UNREADABLE, while one closed on its line (`'3.12'`) reads"
+    ]
+  },
+  {
+    "name": "#1021 r1: a step neither a pinned `uses:` nor the results step is allowed",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        else:\n            out.append(f\"the aggregate `{CI_JOB}` carries a step that is neither",
+        "        elif False:\n            out.append(f\"the aggregate `{CI_JOB}` carries a step that is neither"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate given a step that is neither a pinned `uses:` nor the results step -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1 CX-F2: a step is setup by its NAME alone",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "SETUP_STEPS.get(k.get(\"name\") or k[\"run\"]) == k[\"run\"]",
+        "(k.get(\"name\") or k[\"run\"]) in SETUP_STEPS"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 CX-F2: a check step RENAMED to a setup name (`Install dependencies` running `gate a`'s command) is a duplicate: the setup exemption needs the setup NAME and its COMMAND"
     ]
   }
 ]
