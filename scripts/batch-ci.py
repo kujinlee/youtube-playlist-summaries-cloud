@@ -826,8 +826,10 @@ def classify(latest: "dict | None", jobs: list[dict]) -> tuple[str, object]:
     failed = sorted(j.get("name", "?") for j in jobs if j.get("conclusion") == "failure"
                     and j.get("name") != SWEEP_AGGREGATE and not (half_down and j.get("name") == VERIFY_AGGREGATE))
     if not failed:
-        gone = sorted(j.get("name", "?") for j in jobs if j.get("conclusion") in ("cancelled", "timed_out"))
-        return "none", (f"run {rid} ended {c} but no job FAILED (cancelled or timed out: {_few(gone) or 'none'}; "
+        # r2 C2-3: every job that neither succeeded nor failed, BY its conclusion — a skipped half says `skipped`.
+        gone = sorted(f"{j.get('name', '?')} {j.get('conclusion')}" for j in jobs
+                      if j.get("conclusion") not in ("success", "failure"))
+        return "none", (f"run {rid} ended {c} but no job FAILED (did not succeed: {_few(gone) or 'none'}; "
                         f"a shard past its timeout reads as cancelled). Re-run it (gh run rerun {rid})")
     return "red", failed
 
@@ -2089,6 +2091,13 @@ def _self_test_body() -> int:
                                                      {"name": "verify-2", "conclusion": "success"},
                                                      {"name": "verify", "conclusion": "failure"}])),
          ("red", ["verify"]))
+    case("#1021 r2 C2-3: a SKIPPED verify half under a failed aggregate -> NO VERDICT whose message names the half "
+         "as skipped, never `cancelled or timed out: none`",
+         guarded(lambda: classify(_r(1, "failure"), [{"name": "verify-1", "conclusion": "skipped"},
+                                                     {"name": "verify-2", "conclusion": "success"},
+                                                     {"name": "verify", "conclusion": "failure"}])),
+         ("none", "run 11 ended failure but no job FAILED (did not succeed: verify-1 skipped; a shard past its timeout "
+                  "reads as cancelled). Re-run it (gh run rerun 11)"))
     case("⛔ R2-F4: the first red at a tip (attempt 1, no other red run there) is re-run before any bisect",
          guarded(lambda: [first_red(_r(4, "failure"), [_r(4, "failure")]),
                           first_red(_r(4, "failure"), [_r(3, "success"), _r(4, "failure")]),
