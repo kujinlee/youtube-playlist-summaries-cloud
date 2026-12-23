@@ -7593,6 +7593,156 @@ def _cases_996_replay(case) -> None:
          (verdicts(t3), verdicts(h3), bare(t3) + bare(h3)), (want3, want3, []))
 
 
+# backlog #1000 Task 7, Phase 6 (docs/reviews/architecture-review-2026-12-22-gtts-unread-audit.md): row 3a's worlds. ONE
+# named world per `errors` and `src` mark of `UNREAD_AUDIT`, plus a control, each driven through a REAL `collect` (the
+# module's, or a copy of it) with a fake `run` and a temp root — so the identity is held to what `collect` SETS, however
+# a write is spelled. A world is (perturb(root, answers), read_plans or None). Only `answered asks` patches a sibling (the
+# answered-asks reader made to raise, inside `_sibling_sweep()`, undone after); none adds a hook to `collect`.
+_MW_OPEN = ("gh", "pr", "list", "--state", "open")
+
+
+def _mw_control(r, a):
+    pass
+
+
+def _mw_merged(r, a):
+    a[("git", "fetch")] = (1, "FETCH WENT AWAY")
+
+
+def _mw_gh(r, a):
+    a[_MW_OPEN] = (1, "GH WENT AWAY")
+
+
+def _mw_ledger(r, a):
+    (r / "main" / ".claude" / "inflight.jsonl").write_text("not json at all\n", encoding="utf-8")
+
+
+def _mw_backlog(r, a):
+    (r / BACKLOG_REL).unlink()
+
+
+def _mw_asks(r, a):
+    (r / ASKS_REL).rmdir()
+
+
+def _mw_documents(r, a):
+    d = r / "docs" / "superpowers" / "specs"
+    d.mkdir(parents=True)
+    (d / "2026-10-19-x-design.md").write_text("# X\n\n**Status:** needs-you, sort of, but not a state\n", encoding="utf-8")
+
+
+def _mw_answered(r, a):
+    def gone(directory):
+        raise OSError("ANSWERED WENT AWAY")
+    _sibling("check-ask-store").read_answered_asks = gone   # undone by _mark_worlds, inside its sweep
+
+
+def _mw_fates(r, a):
+    (r / BACKLOG_REL).write_text("# B\n\n## Items\n\n| # | Item |\n|---|---|\n| 1 | **WITHDRAWN** |\n| 1 | dup |\n",
+                                 encoding="utf-8")
+
+
+def _mw_branch_rows(r, a):
+    a[_MW_OPEN] = (0, '[{"number": 21, "title": "t"}]')
+
+
+def _mw_checkouts(r, a):
+    a[("git", "worktree")] = (1, "WORKTREES WENT AWAY")
+
+
+def _mw_plans(d):
+    raise OSError("PLANS WENT AWAY")
+
+
+MARK_WORLDS = {"(control)": (_mw_control, None), "merged": (_mw_merged, None), "gh": (_mw_gh, None),
+               "ledger": (_mw_ledger, None), "backlog": (_mw_backlog, None), "asks": (_mw_asks, None),
+               "documents": (_mw_documents, None), ANSWERED_KEY: (_mw_answered, None), "plans": (_mw_control, _mw_plans),
+               "fates_error": (_mw_fates, None), "branch_rows_error": (_mw_branch_rows, None),
+               "checkouts_error": (_mw_checkouts, None)}
+# the unconditional line of `collect` a copy inserts its statement after (`_collect_copy`)
+_COPY_AT = '    src["fates"], src["fates_error"] = None, None\n'
+_COLLECT_SOURCE: list = []   # `collect`'s source, parsed once per process
+
+
+def _collect_copy(line: str):
+    """SELF-TEST ONLY. A copy of `collect` with `line` (4-space indented, `\\n    ` between its lines) inserted after
+    `_COPY_AT`, compiled from this file's source into a COPY of the module's namespace — the module's own `collect` is
+    untouched. None when `_COPY_AT` is not in `collect` exactly once (a red case, never a silent skip)."""
+    import ast
+    if not _COLLECT_SOURCE:
+        text = pathlib.Path(__file__).read_text(encoding="utf-8")
+        fn = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "collect")
+        _COLLECT_SOURCE.append(ast.get_source_segment(text, fn) + "\n")
+    seg = _COLLECT_SOURCE[0]
+    if seg.count(_COPY_AT) != 1:
+        return None
+    ns = dict(globals())
+    exec(compile(seg.replace(_COPY_AT, _COPY_AT + "    " + line + "\n", 1), "<collect copy>", "exec"), ns)   # noqa: S102
+    return ns["collect"]
+
+
+def _mark_worlds(fn, only=None) -> dict:
+    """SELF-TEST ONLY. {world: observed_marks of `fn`'s return value, or `raised <type>`} for every `MARK_WORLDS` world.
+    Each world is a fresh temp root (a main checkout, a ledger, the backlog fixture, an asks directory) and a fake `run`
+    answering every command `collect` makes; the world's perturbation then breaks the one source it is named for.
+    `only`: the world names to drive (None = every one) — the red corpus drives the two its shapes need."""
+    import tempfile
+    store = _sibling("check-ask-store")
+    real_ra, real_batch = store.read_answered_asks, globals()["_git_batch"]
+    out = {}
+    globals()["_git_batch"] = _missing_batch
+    try:
+        for name, (perturb, read_plans) in MARK_WORLDS.items():
+            if only is not None and name not in only:
+                continue
+            with tempfile.TemporaryDirectory() as d:
+                r = pathlib.Path(d)
+                (r / "main" / ".claude" / "plans").mkdir(parents=True)
+                (r / "main" / ".git").mkdir()
+                (r / "main" / ".claude" / "inflight.jsonl").write_text('{"id": "build-12", "what": "w"}\n',
+                                                                     encoding="utf-8")
+                (r / "docs").mkdir()
+                (r / ASKS_REL).mkdir()
+                (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE, encoding="utf-8")
+                a = {("git", "fetch"): (0, ""), ("git", "refs"): (0, ""), ("git", "for-each-ref"): (0, ""),
+                     ("git", "rev-parse", "--verify"): (0, "0" * 40 + "\n"), ("git", "--no-optional-locks"): (0, ""),
+                     ("git", "worktree"): (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0"),
+                     ("git", "rev-list"): (0, ""),
+                     ("git", "log"): (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n"),
+                     _MW_OPEN: (0, "[]"), ("gh", "pr", "list", "--state", "all"): (0, "[]"),
+                     ("gh", "repo"): (0, '{"nameWithOwner": "o/r"}'),
+                     ("git", "rev-parse"): (0, str(r / "main" / ".git") + "\n")}
+                perturb(r, a)
+
+                def run(cmd, cwd, timeout, a=a):
+                    return next((v for p, v in a.items() if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
+                try:
+                    out[name] = observed_marks(fn(r, run, read_plans=read_plans or (lambda _d: ([], []))))
+                except Exception as exc:   # noqa: BLE001 - a raise is a red world, named by its type
+                    out[name] = f"raised {type(exc).__name__}"
+                finally:
+                    store.read_answered_asks = real_ra
+    finally:
+        globals()["_git_batch"] = real_batch
+    return out
+
+
+def _row3a(obs: dict) -> dict:
+    """PURE (Phase 6). Row 3a's five assertions over `_mark_worlds`' result, each by name, each [] when it holds."""
+    lit = {k: {m for m, kind, _s, _x in UNREAD_AUDIT if kind == k} for k in ("errors", "src")}
+    marks = lit["errors"] | lit["src"]
+    worlds = {w for w in obs if w != "(control)"}
+    good = {w: o for w, o in obs.items() if isinstance(o, dict)}
+    return {"a listed mark with no world": sorted(marks - worlds),
+            "a world naming no listed mark": sorted(worlds - marks),
+            "a world that raised or does not SET its mark": sorted(
+                w for w in worlds if w not in good or not any(w in good[w][k]["set"] for k in lit)),
+            "the control SETS a mark": (sorted(m for k in lit for m in good["(control)"][k]["set"]) if "(control)" in good
+                                        else ["(control) raised or has no world"]),
+            "a key PRESENT outside the literal": sorted({f"{k}: {m}" for o in good.values() for k in lit
+                                                         for m in o[k]["present"] - lit[k]})}
+
+
 def _cases_1000_t7(case) -> None:
     """backlog #1000 Task 7 (goal-tree true status S2): with any ONE source unread, every section it feeds says NOT READ
     or CANNOT RUN and that source's reason, in --print and on the page — never empty, absent, `nothing …` or the
@@ -7759,6 +7909,41 @@ def _cases_1000_t7(case) -> None:
          [{"errors": {"present": set(), "set": set()}, "src": {"present": set(), "set": set()}},
           {"errors": {"present": {"ledger", "asks"}, "set": {"ledger"}},
            "src": {"present": {"fates_error", "checkouts_error"}, "set": {"checkouts_error"}}}])
+
+    # Phase 6 item 2, row 3a: the literal's `errors` and `src` marks against what a REAL `collect` SETS, one world per mark
+    # (`MARK_WORLDS`). Each of `_row3a`'s five assertions is its own case, so a mutant names the one it breaks.
+    r3a = _row3a(_mark_worlds(collect))
+    for what in ("a listed mark with no world", "a world naming no listed mark",
+                 "a world that raised or does not SET its mark", "the control SETS a mark",
+                 "a key PRESENT outside the literal"):
+        case(f"⭐ backlog #1000 T7 row 3a: no '{what}' — UNREAD_AUDIT's marks equal what collect SETS, world by world",
+             r3a[what], [])
+    # the red corpus: copies of `collect` with one write spelled every way the r1-r3 walk missed — each turns row 3a red
+    # by the assertion named. ⛔ BOUND (stated, pinned green): a `del` of a listed key before it is set, or of one whose
+    # value is falsy, leaves nothing for a world to observe — the last shape stays green ON PURPOSE.
+    shapes = {"errors[k]": ('errors["newkey"] = "x"', "outside"), "src[k_error]": ('src["new_error"] = "x"', "outside"),
+              "a tuple alias": ('_e = (errors,)\n    _e[0]["newkey"] = "x"', "outside"),
+              "a with-as subscript": ('import contextlib\n    with contextlib.nullcontext("x") as errors["newkey"]:\n'
+                                      '        pass', "outside"),
+              "a comprehension target": ('[None for errors["newkey"] in ["x"]]', "outside"),
+              "a match capture rebinding errors": ('match {}:\n        case errors:\n            pass', "unset"),
+              "a nested class named errors": ('class errors(dict):\n        pass\n    errors = errors()', "unset"),
+              "a nested def named src": ('def src():\n        pass', "raised"),
+              "src.get('errors').update": ('src.get("errors").update(newkey="x")', "outside"),
+              "locals()": ('locals()["errors"]["newkey"] = "x"', "outside"),
+              "vars()": ('vars()["src"]["new_error"] = "x"', "outside"),
+              "del a listed mark (the bound)": ('del src["fates_error"]', "green")}
+    fired = {"outside": ["a key PRESENT outside the literal", "the control SETS a mark"],
+             "unset": ["a world that raised or does not SET its mark"],
+             "raised": ["a world that raised or does not SET its mark", "the control SETS a mark"], "green": []}
+    got = {}
+    for name, (line, _w) in shapes.items():
+        twin = _collect_copy(line)
+        r = _row3a(_mark_worlds(twin, only=("(control)", "plans"))) if twin else {"no copy": ["_COPY_AT not found once"]}
+        got[name] = sorted(k for k, v in r.items() if v and k != "a listed mark with no world")
+    case("⭐ backlog #1000 T7 row 3a red corpus: a write spelled as a tuple alias, a with-as or comprehension target, a "
+         "match capture, a nested class or def, .update, locals() or vars() turns row 3a red; a del is the stated bound",
+         got, {name: fired[w] for name, (_l, w) in shapes.items()})
 
     # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`. r1 CX-3 / CL-1: the walk
     # descends nested targets, resolves a loop variable by the `for` that ENCLOSES the write (never by its name across
