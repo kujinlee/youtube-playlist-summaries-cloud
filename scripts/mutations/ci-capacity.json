@@ -5540,5 +5540,57 @@
     "expect": [
       "backlog #1022 security S5 expansion (thirteenth command): still counts"
     ]
+  },
+  {
+    "name": "b1022 sec -- a safe word may have no literal",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                  not (self.unsafe or self.nonlit))",
+        "                  not self.unsafe)"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security pass 5: a safe word always has a literal (and the corpus holds both kinds)"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a gh -R value need not be safe",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if i + 1 >= len(ws) or not ws[i + 1].safe:",
+        "            if i + 1 >= len(ws):"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S6 proof word (sixth command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a git read takes an expanding word as an operand",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if a is None or not w.safe:",
+        "        if a is None:"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S6 proof word (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a gh read takes an expanding word as an operand",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if w.lit is None or not w.safe:\n            return False                                          # backlog #1022: `{--method=POST,x}`",
+        "        if w.lit is None:\n            return False                                          # backlog #1022: `{--method=POST,x}`"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S6 proof word (second command): still counts"
+    ]
   }
 ]

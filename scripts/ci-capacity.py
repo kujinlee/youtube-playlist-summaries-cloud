@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1016 cases
+    python3 scripts/ci-capacity.py --self-test  # 1024 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1232,7 +1232,10 @@ class _Lexer:
         if not self.inword:
             return
         lit, quoted = "".join(self.chars), self.quoted
-        w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit, not self.unsafe)
+        # backlog #1022 pass 5: `safe` IMPLIES literal: an expansion anywhere (`$X`, `${X:-…}`, `$(…)`, a backtick, a
+        # decoded escape) makes the word unsafe, so no reader that trusts `safe` can be handed a None `lit`
+        w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit,
+                  not (self.unsafe or self.nonlit))
         self._new_word()
         if self.redir is None:
             self.seg.words.append(w)
@@ -1741,7 +1744,7 @@ def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optio
     """`git [global options] push …`, or None (not a start). `-C <dir>` is the ONE global option read: any other
     (`-c`, `--config-env`, `--git-dir`, `--work-tree`, …) changes what git resolves, so before a `push` it is doubt
     (round-1 fold: R1-CL-B3, R1-CL-L1)."""
-    pushes = any(w.lit == "push" for w in rest)
+    pushes = any(w.lit == "push" or not w.safe for w in rest)   # backlog #1022: `{push,x}` may spell push
 
     def doubt():                                                 # Phase 6 (repo-trust): not positively home, no call
         outside = cwd is not None and ctx.home is not None and not ctx.home.holds(cwd)
@@ -1752,13 +1755,15 @@ def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optio
         if w is None:
             return doubt() if pushes else None
         if w == "-C":
-            d = rest[i + 1].lit if i + 1 < len(rest) else None
+            d = rest[i + 1].lit if i + 1 < len(rest) and rest[i + 1].safe else None   # `-C {a,b}`: unknown dir
             cwd = os.path.join(cwd, d) if cwd is not None and d and not d.startswith("~") else None
             i += 2
         elif w.startswith("-"):
             return doubt() if pushes else None
         else:
             break
+    if i < len(rest) and not rest[i].safe:
+        return doubt()                                           # backlog #1022: an unsafe word may spell `push`
     if i >= len(rest) or rest[i].lit != "push":
         return None
     if cwd is not None and ctx.home is not None and not ctx.home.holds(cwd):
@@ -1786,8 +1791,12 @@ def _gh_skip(ws: list, i: int) -> int:
     """Past `-R X`, `--repo X` and `--repo=X` at i."""
     while i < len(ws) and ws[i].lit is not None:
         if ws[i].lit in ("-R", "--repo"):
-            i += 2
+            if i + 1 >= len(ws) or not ws[i + 1].safe:
+                return len(ws)                                    # backlog #1022: `-R {o/r,create}` may spell the
+            i += 2                                                # command; past the end is doubt or no proof
         elif ws[i].lit.startswith("--repo="):
+            if not ws[i].safe:
+                return len(ws)
             i += 1
         else:
             break
@@ -1798,7 +1807,7 @@ def _positionals(ws: list) -> list:
     """The words that are neither an option nor an option's value (None for a word the reader cannot spell)."""
     out, i = [], 0
     while i < len(ws):
-        w = ws[i].lit
+        w = ws[i].lit if ws[i].safe else None                    # backlog #1022: `{feat,x}` is two words
         if w is not None and w.startswith("-") and len(w) > 1:
             i += 2 if w in _GH_VALUE_OPTS else 1
             continue
@@ -1814,12 +1823,12 @@ def _option(ws: list, names: tuple):
         if x is None:
             continue
         for n in names:
-            if x == n:
-                return True, ws[i + 1].lit if i + 1 < len(ws) else None
+            if x == n:                                            # backlog #1022: an unsafe value is unspelled
+                return True, ws[i + 1].lit if i + 1 < len(ws) and ws[i + 1].safe else None
             if x.startswith(n + "=") and n.startswith("--"):
-                return True, x[len(n) + 1:]
+                return True, x[len(n) + 1:] if w.safe else None
             if not n.startswith("--") and x.startswith(n) and len(x) > len(n):
-                return True, x[len(n):]
+                return True, x[len(n):] if w.safe else None
     return False, None
 
 
@@ -1883,7 +1892,7 @@ def _read_api(ws: list) -> Optional[list]:
         elif not dd and w.startswith("-"):
             pass
         elif path == "":
-            path = w
+            path = w if ws[i].safe else None                      # backlog #1022: no `/merge` exception unspelled
         i += 1
     writes = method.upper() != "GET" if method is not None else field
     if not writes or (path and path.rstrip("/").endswith("/merge")):
@@ -1933,13 +1942,13 @@ def _read_gh(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, prefix: t
 def _read_gh_argv(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
     doubt = [_doubt(GH_DOUBT)]
     i = _gh_skip(rest, 0)
-    if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
+    if i >= len(rest) or not rest[i].safe or rest[i].lit.startswith("-"):
         return doubt                                              # an unknown option, or no command word
     cmd = rest[i].lit
     if cmd in _GH_STARTS:
         i = _gh_skip(rest, i + 1)
-        if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
-            return doubt
+        if i >= len(rest) or not rest[i].safe or rest[i].lit.startswith("-"):
+            return doubt                                          # backlog #1022: `{view,create}` is no subcommand
         sub = rest[i].lit
         if sub in _GH_QUIET[cmd]:
             return None
@@ -5305,8 +5314,26 @@ def _task3_cases(case, part: str = "all") -> None:
                               "gh api {--method=POST,repos/o/r/actions/workflows/ci.yml/dispatches}",
                               "python3 scripts/batch-ci.py status {--" + P + ",batch/x} && gh pr list",
                               "awk 'BEGIN{'{sys,}'tem(\"gh pr " + "create\")}'",
-                              "printf {-v,PATH} /tmp/x; grep -c 'gh pr " + "create' f"],
+                              "printf {-v,PATH} /tmp/x; grep -c 'gh pr " + "create' f",
+                              # pass 5: a skipped `gh -R` value, and a `$` expansion handed to a reader of `safe`
+                              "gh pr -R {o/r,cre" + "ate,--fill,--title} view", "gh pr -R ${X:-o/r} view",
+                              "gh pr --repo={o/r,cre" + "ate} view",
+                              "printf $X /tmp/x; grep -c 'gh pr " + "create' f",
+                              "awk -v $X 1 f; echo 'gh pr " + "create'", "awk -F $X 1 f; echo 'gh pr " + "create'"],
         }
+        # pass 5: `safe` IMPLIES a literal, over a corpus holding every expansion form beside literal words
+        corpus = [w for c in ("echo $X ${Y:-a} $(date) `date` \"$Z\" a$X ${X}b plain 'q' ~/x a.b-c",
+                              "printf $'a\\n' \"q$(id)\" {a,b} [a] x*", "gh pr -R $R view 'a b' --json=t")
+                  for s in _walk(_parse(c)[0]) for w in s.words]
+        case("backlog #1022 security pass 5: a safe word always has a literal (and the corpus holds both kinds)",
+             (any(w.safe for w in corpus), any(w.lit is None for w in corpus),
+              [w.head for w in corpus if w.safe and w.lit is None]), (True, True, []))
+        vw = lambda c: _parse(c)[0][0].words[1:]                  # noqa: E731
+        case("backlog #1022 security pass 5: a value reader spells no unsafe word (positional, option value)",
+             (_positionals(vw("x {feat,y} $Z plain")), _option(vw("x --head {a,b}"), ("-H", "--head")),
+              _option(vw("x --head={a,b}"), ("-H", "--head")), _option(vw("x -H{a,b}"), ("-H", "--head")),
+              _option(vw("x --head feat"), ("-H", "--head"))),
+             ([None, None, "plain"], (True, None), (True, None), (True, None), (True, "feat")))
         # S5, one per excluded character class: in a git option word and in a write target, each still counts
         for ci, (cls, chunk) in enumerate((("brace", "{a,b}"), ("bracket", "[a]"), ("star", "*"), ("question", "?"),
                                            ("bang", "!"), ("caret", "^"), ("hash", "#"), ("tilde inside", "~"),
