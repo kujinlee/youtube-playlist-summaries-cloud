@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 247 cases
+    python3 scripts/batch-ci.py --self-test              # 249 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -121,6 +121,11 @@ WORKFLOWS = ("CI", "Schema gates")
 # A run counts as RED only when it FAILED and a job in it failed (`classify`); every other ending is NO VERDICT.
 RED_RUNS = ("failure", "timed_out")
 SWEEP_AGGREGATE = "mutation-sweep-complete"     # fails whenever a shard did not succeed: it measures nothing itself
+# backlog #1021 r1 C1-M1: `verify` is an AGGREGATE of its halves (every `verify-*` job; gates-for-pr.py `split_problems`
+# refuses a `verify-*` job the aggregate does not need). Under `if: always()` it FAILS after a half that timed out (read
+# as cancelled), so its failure is derivative — like SWEEP_AGGREGATE's — WHEN a half did not succeed. When every half
+# succeeded its red is its own (a shape problem `--results` found) and it stays a failed job.
+VERIFY_AGGREGATE = "verify"
 
 # ⟳ batch-ci r1 (R1-F1): the house rule's verdict, read per member. Run AT THE PR'S HEAD in a temporary worktree,
 # because it compares the PR head to the local HEAD and refuses a different one.
@@ -800,7 +805,8 @@ def classify(latest: "dict | None", jobs: list[dict]) -> tuple[str, object]:
     """("green" | "red" | "none", detail) for one workflow's latest run at the tip. PURE.
 
     ⛔ batch-ci r1 R1-F4: RED only when the run ended `failure`/`timed_out` AND a job in it FAILED (the shards'
-    aggregate aside: it fails whenever any shard did not succeed). Cancelled, skipped, stale, action_required,
+    aggregate aside: it fails whenever any shard did not succeed; and `verify`'s, when a `verify-*` half did not
+    succeed — backlog #1021 r1 C1-M1). Cancelled, skipped, stale, action_required,
     neutral, still running or absent: NO VERDICT — re-run it, never eject on it. A shard that hits
     `timeout-minutes` is reported CANCELLED, so a red run whose only casualties are cancelled shards is NO VERDICT.
     "red" carries the failed job names.
@@ -815,8 +821,10 @@ def classify(latest: "dict | None", jobs: list[dict]) -> tuple[str, object]:
         return "green", f"run {rid} succeeded"
     if c not in RED_RUNS:
         return "none", f"run {rid} ended {c}: it measured nothing. Re-run it (gh run rerun {rid}); never eject on it"
+    half_down = any(str(j.get("name", "")).startswith(f"{VERIFY_AGGREGATE}-") and j.get("conclusion") != "success"
+                    for j in jobs)
     failed = sorted(j.get("name", "?") for j in jobs if j.get("conclusion") == "failure"
-                    and j.get("name") != SWEEP_AGGREGATE)
+                    and j.get("name") != SWEEP_AGGREGATE and not (half_down and j.get("name") == VERIFY_AGGREGATE))
     if not failed:
         gone = sorted(j.get("name", "?") for j in jobs if j.get("conclusion") in ("cancelled", "timed_out"))
         return "none", (f"run {rid} ended {c} but no job FAILED (cancelled or timed out: {_few(gone) or 'none'}; "
@@ -2070,6 +2078,17 @@ def _self_test_body() -> int:
          guarded(lambda: classify(_r(1, "failure"), [{"name": "mutation-sweep (2)", "conclusion": "failure"},
                                                      {"name": SWEEP_AGGREGATE, "conclusion": "failure"}])),
          ("red", ["mutation-sweep (2)"]))
+    case("⛔ #1021 r1 C1-M1: a verify HALF timed out (cancelled) and the aggregate `verify` failed -> NO VERDICT, "
+         "never red: the aggregate measures nothing itself",
+         guarded(lambda: classify(_r(1, "failure"), [{"name": "verify-1", "conclusion": "cancelled"},
+                                                     {"name": "verify-2", "conclusion": "success"},
+                                                     {"name": "verify", "conclusion": "failure"}])[0]), "none")
+    case("#1021 r1 C1-M1: ...but every half SUCCEEDED and the aggregate failed -> RED naming `verify` (its own red is "
+         "real: re-running it forever would never pass)",
+         guarded(lambda: classify(_r(1, "failure"), [{"name": "verify-1", "conclusion": "success"},
+                                                     {"name": "verify-2", "conclusion": "success"},
+                                                     {"name": "verify", "conclusion": "failure"}])),
+         ("red", ["verify"]))
     case("⛔ R2-F4: the first red at a tip (attempt 1, no other red run there) is re-run before any bisect",
          guarded(lambda: [first_red(_r(4, "failure"), [_r(4, "failure")]),
                           first_red(_r(4, "failure"), [_r(3, "success"), _r(4, "failure")]),
