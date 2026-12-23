@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 291 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 293 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -53,6 +53,13 @@ class NotRun(Exception):
     """The target could not be observed; its line is `NOT RUN: <id> — <reason>`."""
 
 
+class CannotRun(NotRun):
+    """This instrument could not run its own part of an observation — a start SIGKILLed past its SIGINT wait, a
+    server that could not claim its child (no `ps`), a server left answering that no claim names: the word the
+    redesign (architecture review 2026-12-22 §3.1) and the spec's done item 7 use is CANNOT RUN, rc 2 (backlog
+    #1016 CX-3). A NotRun still, so every reader that takes a NotRun (wave 1's targets) reads it unchanged."""
+
+
 @dataclass(frozen=True)
 class Target:
     id: str
@@ -71,7 +78,8 @@ class Started:
 @dataclass(frozen=True)
 class Wave:
     """One wave of the explain plugin (wave-2 plan Task 5): the subset it ships, its targets, the builder of its tree
-    (`(src, dst, extra=(), drop=(), files=None) -> Path`) and its acceptance run (`(world_dir, port) -> Accepted`)."""
+    (`(src, dst, extra=(), drop=(), files=None) -> Path`) and its acceptance run (`(world_dir, port, judged) ->
+    Accepted`, `judged` a list it may append each judged `(n, line)` to, `accept_main`'s to print if it raises)."""
     subset: str
     targets: tuple
     tree: Callable
@@ -296,8 +304,8 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
     start's parent writes there the server it forked (architecture review 2026-12-22 §3.1). The output goes to a FILE,
     never a pipe (a daemon inherits it). A start that outlives `timeout` is sent SIGINT — the server reaps an
     unclaimed child on it; a SIGKILL would leak one — and given `grace` seconds (the server's own `AFTER_FORK_WAIT`,
-    D2); past that it is SIGKILLed and the run is NotRun naming the escalation. A start whose server could not claim
-    its child is NotRun quoting the server's line: the claim is this instrument's, so its failure is never item 7's
+    D2); past that it is SIGKILLed and the run is CannotRun naming the escalation. A start whose server could not claim
+    its child is CannotRun quoting the server's line: the claim is this instrument's, so its failure is never item 7's
     NOT MET. Any other exit, nonzero included, is returned unchanged. The start hears SIGINT even when this run
     was launched with SIGINT ignored (`_sigint_default`)."""
     grace = _serve().AFTER_FORK_WAIT if grace is None else grace
@@ -313,14 +321,14 @@ def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> 
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()
-                raise NotRun(f"`{label}` did not finish within {timeout} s and ignored SIGINT for {grace} s: it was "
+                raise CannotRun(f"`{label}` did not finish within {timeout} s and ignored SIGINT for {grace} s: it was "
                              "SIGKILLed, so a server it forked may be unclaimed") from None
             raise NotRun(f"`{label}` did not finish within {timeout} s; it was sent SIGINT and exited (rc {rc})") from None
         out.seek(0)
         text = out.read()
     said = [ln for ln in text.splitlines() if f"could not claim it in {claim}" in ln]
     if rc != 0 and said:
-        raise NotRun(f"the server could not claim the child it forked: {said[0]}")
+        raise CannotRun(f"the server could not claim the child it forked: {said[0]}")
     return rc, text
 
 
@@ -351,7 +359,7 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
     the world's (`world_launch`), so ONE teardown serves both. The start is `start_owned`, handed a claim path that
     is this block's own and lies outside the tree and the page root; the end is the signed `--stop`, then
     `end_claimed` — the server the claim names ended and waited for, the port only a reporter. A start that raised
-    (a timeout) gets the same end: what it claimed before the interrupt is ended. What is left is NotRun."""
+    (a timeout) gets the same end: what it claimed before the interrupt is ended. What is left is CannotRun."""
     launch = launch or (lambda argv, p, _start: ([sys.executable, *argv], tree, _env(tree, p, root)))
     port = (find_port or port_finder)()
     own = Path(tempfile.mkdtemp(prefix="served-claim-"))
@@ -367,7 +375,7 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
                                stderr=subprocess.DEVNULL, timeout=30)
             left = end_claimed(claim, port, tree / (root or "explainers"))
             if left:
-                raise NotRun(f"the teardown: {left}")
+                raise CannotRun(f"the teardown: {left}")
     finally:
         shutil.rmtree(own, ignore_errors=True)
 
@@ -1453,7 +1461,9 @@ def accept_main(argv, wave: Wave) -> int:
     one channel holds both layers (backlog #789). The port's range is `mkt_isolate.port_reason`'s alone — one bound,
     one place; only the not-a-number refusal is here, which `port_reason` cannot see. Any exception an acceptance lets
     out is the one outer seam's: one `CANNOT RUN: <class>: <message>` line and rc 2, never 1 (architecture review
-    2026-12-22 §3.2)."""
+    2026-12-22 §3.2) — any BaseException, so a callee's SystemExit(1) or a KeyboardInterrupt ends the run rc 2 too,
+    never an exit 1 with no item NOT MET; and every item already judged (`judged`, which the acceptance fills as it
+    goes) is printed first, so a judged NOT MET stays visible (backlog #1016 CX-2)."""
     opts = dict(zip(argv[::2], argv[1::2]))
     if len(argv) % 2 or set(opts) - {"--world", "--port"} or "--world" not in opts:
         print(__doc__.strip().splitlines()[-1].strip())
@@ -1464,18 +1474,21 @@ def accept_main(argv, wave: Wave) -> int:
         print(f"CANNOT RUN: --port {opts['--port']!r} is not a number")
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
+    judged: list = []
     try:
         with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
-            got = wave.accept(opts["--world"], port)
-    except Exception as e:  # noqa: BLE001 — the ONE outer seam (§3.2): a defect nobody named is CANNOT RUN, rc 2
-        print(_printable(f"CANNOT RUN: {type(e).__name__}: {e}"))
+            got = wave.accept(opts["--world"], port, judged)
+    except BaseException as e:  # noqa: BLE001 — the ONE outer seam (§3.2): anything nobody named is CANNOT RUN, rc 2
+        said = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__     # KeyboardInterrupt has no message
+        print("\n".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f"CANNOT RUN: {said}")]))
         return 2
     print("\n".join(got.lines))
     return got.rc
 
 
-def _accept_wave1(world_dir, port) -> Accepted:
-    """Wave 1's acceptance run: its tree, with the first page's fragment, staged in `world_dir`."""
+def _accept_wave1(world_dir, port, judged=None) -> Accepted:
+    """Wave 1's acceptance run: its tree, with the first page's fragment, staged in `world_dir`. `judged` is unused:
+    wave 1's `acceptance` keeps its own lines and catches its own refusals (backlog #1016 CX-2 is wave 2's)."""
     return acceptance(lambda dst: wave_tree(1, REPO, dst, files={FRAGMENT_FILE: FIRST_FRAGMENT}), world_dir, port)
 
 
@@ -1639,7 +1652,9 @@ def tray_rule(obs):
     """`w2-tray-on-first-page` (done item 3): the first page holds `id="qbox"`, the click sends a POST to `/questions`
     (the page's own `/_rev` and `/_stale` polls are not counted), `#sentnote` reads `✓ Sent` (the whole word, then end or
     `.`: the page writes "✓ Sent. The session is watching questions.md — …", `sent_note`), and the marker is in the world's `questions.md`. A page the
-    server did not answer with 200 was never driven, and says so."""
+    server did not answer with 200 was never driven, and says so. The tray's own observation, `obs["tray"]`
+    (`serve_and_drive`), is `need`ed here: a tray that could not be driven is item 3 NOT RUN by construction."""
+    obs = {**obs, **need(obs.get("tray", {}))}
     if obs.get("gen") is not None:
         rc, out = obs["gen"]
         if rc != 0:
@@ -2006,7 +2021,8 @@ def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None, page=None)
     them, `page_body`), then — only when that GET answered 200 with a tray — the tray driven at that URL
     with a fresh marker, then `<root>/questions.md` read for the marker. `page`, when given, is the path item 2
     accepted ("" when the generator named none): `same_page` says whether it IS the file served at `/backlog-table`
-    (r2 CX-3: items 2 and 7 observe ONE page)."""
+    (r2 CX-3: items 2 and 7 observe ONE page). The tray's observation is `obs["tray"]`, an `attempt` value of its
+    own — what the driver returned, or a `Failed` carrying why — which item 3's rule `need`s (backlog #1016 CX-1)."""
     marker = marker or f"w2-tray-{os.urandom(8).hex()}"
     built = root / f"{PAGE_SLUG}.html"
     same = {} if page is None else {"page": page, "same_page": bool(page) and Path(page).is_file() and built.is_file()
@@ -2016,11 +2032,9 @@ def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None, page=None)
         body = built.read_bytes().decode("utf-8", "replace") if built.is_file() else None
         obs = {**same, "start": (st.rc, st.out), "status": status, "said": "" if status == 200 else text,
                "body_is_file": status == 200 and bool(body) and text.startswith(body), "qbox": status == 200 and 'id="qbox"' in text}
-        if obs["qbox"]:
-            try:
-                obs.update(drive(f"http://127.0.0.1:{st.port}/{PAGE_SLUG}", marker))
-            except NotRun as e:     # item 7's observation survives a tray that could not be driven
-                obs["not_run"] = str(e)
+        if obs["qbox"]:     # the tray's own observation, carried (§3.2; backlog #1016 CX-1): item 7's survives it
+            obs["tray"] = attempt(lambda: drive(f"http://127.0.0.1:{st.port}/{PAGE_SLUG}", marker),
+                                  "the tray could not be driven: ")
         q = root / "questions.md"
         obs["marker_in_questions"] = q.is_file() and marker in q.read_text(encoding="utf-8", errors="replace")
     return obs
@@ -2064,9 +2078,7 @@ def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None, dr
     if world is None:
         raise NotRun("a stand-in first page has no world to serve it from")
     got = serve_and_drive(world_served(world, tree), tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=ctx.src))
-    if "not_run" in got:
-        raise NotRun(got["not_run"])
-    return {**obs, **got}
+    return {**obs, **got, **need(got.get("tray", {}))}
 
 
 def _subset_scripts(src: Path, subset: str) -> set:
@@ -2603,14 +2615,20 @@ def _not_run(why):
 
 
 class Failed(tuple):
-    """An observation that could not be made, carrying why (architecture review 2026-12-22 §3.2): `attempt` returns
-    it in place of a result, and `need` turns it back into the NotRun at the moment an item reads it."""
-    def __new__(cls, why):
-        return tuple.__new__(cls, (why,))
+    """An observation that could not be made, carrying why (architecture review 2026-12-22 §3.2) and its word —
+    NOT RUN, or CANNOT RUN when this instrument could not run its own part (a `CannotRun`, backlog #1016 CX-3):
+    `attempt` returns it in place of a result, and `need` turns it back into the same exception class at the moment
+    an item reads it."""
+    def __new__(cls, why, word="NOT RUN"):
+        return tuple.__new__(cls, (why, word))
 
     @property
     def why(self):
         return self[0]
+
+    @property
+    def word(self):
+        return self[1]
 
 
 def attempt(fn, what=""):
@@ -2620,7 +2638,7 @@ def attempt(fn, what=""):
     try:
         return fn()
     except NotRun as e:
-        return Failed(str(e))
+        return Failed(str(e), "CANNOT RUN" if isinstance(e, CannotRun) else "NOT RUN")
     except OSError as e:    # r1 CL-3 / r2 CX-4: the instrument could not read, write or run; never rc 1's NOT MET
         return Failed(f"{what}{type(e).__name__}: {e}")
 
@@ -2629,25 +2647,27 @@ def need(x):
     """`x`, or — when it is a `Failed` — the NotRun it carries, raised where an item reads it: every item that depends
     on an observation that could not be made is NOT RUN by construction, naming why."""
     if isinstance(x, Failed):
-        raise NotRun(x.why)
+        raise (CannotRun if x.word == "CANNOT RUN" else NotRun)(x.why)
     return x
 
 
 def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
-                 others=WAVE2_OTHERS, tree=None, src=REPO, ps="ps") -> Accepted:
+                 others=WAVE2_OTHERS, tree=None, src=REPO, ps="ps", judged=None) -> Accepted:
     """Wave 2's acceptance run (plan Task 15, the spec's done items 1-7): refused as wave 1 refuses (`world_refusal`);
     then a `build_world` world, a wave-2 tree holding only the shipped template as its backlog, the generator run in
     the world (item 2), the page served by the world's wave-1 server on `port` and its tray driven at that URL (items 7
     and 3), and the wave's other targets (items 1, 4-6). One `ITEM n <name>: MET|NOT MET|NOT RUN — <reason>` line per
-    item, then `acceptance: rc N`: 2 when anything could not run (a server the teardown could not end is item 7's
-    NOT RUN, `served`), 1 when an item is NOT MET, 0 when all seven are MET. `drive`, `gen` ((world, tree) -> (rc, out)), `tree` ((dst, world) -> Path) and
+    item, then `acceptance: rc N`: 2 when anything could not run (a server the teardown could not end, a start
+    SIGKILLed or unable to claim its child, is item 7's CANNOT RUN — backlog #1016 CX-3), 1 when an item is NOT
+    MET, 0 when all seven are MET. `judged`, when given, is a list each judged `(n, line)` is appended to the moment
+    it is judged, so `accept_main`'s seam can still print them when a later step raises (backlog #1016 CX-2). `drive`, `gen` ((world, tree) -> (rc, out)), `tree` ((dst, world) -> Path) and
     `others` are a case's stand-ins; `ps`, the program the server's start stamps its claim with (`world_launch`)."""
-    verdicts, lines = {}, []
+    verdicts, lines = {}, ([] if judged is None else judged)
 
-    def item(n, judged):
-        got = attempt(judged)
+    def item(n, judge):
+        got = attempt(judge)
         if isinstance(got, Failed):
-            word, text = "NOT RUN", got.why
+            word, text = got.word, got.why
         else:
             ok, text = got
             word = "MET" if ok else "NOT MET"
@@ -2686,8 +2706,7 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     obs = attempt(lambda: serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src),
                                           page=need(page) or ""), "the page could not be served: ")
     item(7, lambda: served_rule(need(obs)))
-    item(3, lambda: tray_rule({**need(obs), "gen": need(ran)}) if "not_run" not in need(obs)
-         else _not_run(need(obs)["not_run"]))
+    item(3, lambda: tray_rule({**need(obs), "gen": need(ran)}))
     scratch = wd / "items"
     made = attempt(scratch.mkdir, f"the items' scratch directory {scratch} could not be made: ")
     ctx = Ctx(src, scratch)
@@ -2695,15 +2714,15 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
         item(n, lambda fetch=fetch, rule=rule: need(made) or rule(fetch(ctx)))
     said = [ln for _, ln in sorted(lines)]
     words = [verdicts.get(n, "NOT RUN") for n in WAVE2_ITEMS]
-    rc = 2 if "NOT RUN" in words else 1 if "NOT MET" in words else 0
+    rc = 2 if {"CANNOT RUN", "NOT RUN"} & set(words) else 1 if "NOT MET" in words else 0
     ends = [f"{w}: item {', '.join(str(n) for n in WAVE2_ITEMS if verdicts.get(n, 'NOT RUN') == w)}"
-            for w in ("NOT RUN", "NOT MET") if w in words]
+            for w in ("CANNOT RUN", "NOT RUN", "NOT MET") if w in words]
     said.append(f"acceptance: rc {rc} — " + ("; ".join(ends) or "every item MET"))
     return Accepted(rc, [_printable(ln) for ln in said], [])
 
 
-def _accept_wave2(world_dir, port) -> Accepted:
-    return accept_wave2(world_dir, port)
+def _accept_wave2(world_dir, port, judged=None) -> Accepted:
+    return accept_wave2(world_dir, port, judged=judged)
 
 
 WAVES: dict[int, Wave] = {
@@ -3762,9 +3781,19 @@ def _tray_accept_cases(case):
              "and the tray is not driven",
              lambda: (served_rule(o7a), served_rule(o7b)[0], c7b, tray_rule({**o7b, "gen": (0, "wrote x")})[0]),
              ((False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"), False, [], False))
-        o7c, _ = sd(drive=lambda url, marker: _not_run("the tray driver could not start: jsdom missing"))
-        case("behaviour 7: a tray that could not be driven keeps the served observation (MET) and records why",
-             lambda: (served_rule(o7c)[0], o7c.get("not_run")), (True, "the tray driver could not start: jsdom missing"))
+        # Driven INSIDE the case: a mutant whose tray failure escapes serve_and_drive is a red case, never a suite crash.
+        untrayed = (lambda url, marker: _not_run("the tray driver could not start: jsdom missing"),
+                    lambda url, marker: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        case("backlog #1016 CX-1: a tray that could not be driven — the driver raising NotRun, or OSError — keeps the "
+             "served observation (MET) and carries why as the tray's own Failed, no sentinel key; item 3's rule "
+             "reads it as NOT RUN, naming it",
+             lambda: [(served_rule(o)[0], type(o.get("tray")).__name__, getattr(o.get("tray"), "why", None),
+                       "not_run" in o, str(_raised_by(lambda o=o: tray_rule({**o, "gen": (0, "wrote x")}))))
+                      for o in (sd(drive=dv)[0] for dv in untrayed)],
+             [(True, "Failed", "the tray driver could not start: jsdom missing", False,
+               "the tray driver could not start: jsdom missing"),
+              (True, "Failed", "the tray could not be driven: OSError: [Errno 28] No space left on device", False,
+               "the tray could not be driven: OSError: [Errno 28] No space left on device")])
         o8e, _ = sd(html="")
         # r2 CX-1: done item 6 is EVERY shipped suite (the spec), wave 1's with wave 2's — not `w2-suites-fresh`'s
         # wave-2-only population — run in a world that allows wave 1's programs.
@@ -3946,12 +3975,32 @@ def _tray_accept_cases(case):
                       a0.lines[-1]),
              (0, [f"ITEM {n} {WAVE2_ITEMS[n]}" for n in range(1, 8)], [True] * 7, "acceptance: rc 0 — every item MET"))
         anp = acc("no-ps", ps="no-such-program-for-the-claim")
-        case("step 4: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc "
-             "2 with item 7 NOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET",
-             lambda: (anp.rc, anp.lines[6].startswith(f"ITEM 7 {WAVE2_ITEMS[7]}: NOT RUN — the server could not claim "
-                                                       "the child it forked: FAIL: forked pid "),
-                      "could not claim it in" in anp.lines[6], anp.lines[-1].startswith("acceptance: rc 2 — NOT RUN: ")),
+        case("step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and "
+             "the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 "
+             "NOT MET, never the NOT RUN of an observation",
+             lambda: (anp.rc, anp.lines[6].startswith(f"ITEM 7 {WAVE2_ITEMS[7]}: CANNOT RUN — the server could not "
+                                                       "claim the child it forked: FAIL: forked pid "),
+                      "could not claim it in" in anp.lines[6],
+                      anp.lines[-1].startswith("acceptance: rc 2 — CANNOT RUN: item 3, 7")),
              (2, True, True, True))
+        def judged_then_raise():
+            """(rc, each stdout line up to its ' — ') of `accept_main` over wave 2's own acceptance whose item 4 raises
+            a class nobody names AFTER items 2, 7, 3 and 1 were judged — item 1 NOT MET."""
+            raising = ((1, lambda c: {}, lambda o: (False, "a planted marker leaked")),
+                       (4, lambda c: (_ for _ in ()).throw(ValueError("boom")), met_item),
+                       (5, lambda c: {}, met_item), (6, lambda c: {}, met_item))
+            wave = Wave(WAVE2, (), None, lambda w, p, judged: accept_wave2(
+                w, p, iso=Iso(), tree=stub_tree(), gen=gen_at("root"), drive=_standin_drive(), others=raising,
+                judged=judged))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = accept_main(["--world", str(d / "judged-raise"), "--port", str(free_port())], wave)
+            return rc, [ln.split(" — ")[0] for ln in out.getvalue().splitlines()]
+        case("backlog #1016 CX-2: an acceptance that raises after items were judged prints every judged line — a judged "
+             "NOT MET stays visible — then the CANNOT RUN line, rc 2",
+             judged_then_raise,
+             (2, [f"ITEM 1 {WAVE2_ITEMS[1]}: NOT MET", f"ITEM 2 {WAVE2_ITEMS[2]}: MET", f"ITEM 3 {WAVE2_ITEMS[3]}: MET",
+                  f"ITEM 7 {WAVE2_ITEMS[7]}: MET", "CANNOT RUN: ValueError: boom"]))
         am = acc("mixed", others=mixed)
         case("behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes "
              "the run rc 2",
@@ -4043,8 +4092,15 @@ def _tray_accept_cases(case):
         def gen_oserror(world, tree):
             raise PermissionError(13, "Permission denied", str(tree / GENERATOR))
 
-        def drive_oserror(url, marker):
-            raise OSError(28, "No space left on device")
+        def serve_oserror(name):
+            """A drive that leaves the world's questions.md unreadable: the serve's own read of it raises
+            PermissionError, an OSError outside the tray's observation (a driver's own OSError is the tray's, CX-1)."""
+            def drive(url, marker):
+                q = d / name / "tree" / PAGE_ROOT / "questions.md"
+                q.write_text(marker, encoding="utf-8")
+                q.chmod(0)
+                return _standin_drive()(url, marker)
+            return drive
 
         def gen_blocks_scratch(world, tree):
             (tree.parent / "items").write_text("in the way", encoding="utf-8")
@@ -4058,12 +4114,12 @@ def _tray_accept_cases(case):
                       (a_go.rc, a_go.lines[1].split(" — ", 1)[1].startswith("the generator could not be run: "
                                                                             "PermissionError"),
                        item_word(a_go, 3)),
-                      (a_so.rc, item_word(a_so, 7), a_so.lines[6].endswith("the page could not be served: OSError: "
-                                                                           "[Errno 28] No space left on device"),
+                      (a_so.rc, item_word(a_so, 7), "the page could not be served: PermissionError: [Errno 13] "
+                                                    "Permission denied: " in a_so.lines[6],
                        item_word(a_so, 3)),
                       (a_sc.rc, [item_word(a_sc, n) for n in (1, 4, 5, 6)],
                        "the items' scratch directory" in a_sc.lines[0] and "FileExistsError" in a_sc.lines[0])))(
-                 acc("os-gen", gen=gen_oserror), acc("os-serve", drive=drive_oserror),
+                 acc("os-gen", gen=gen_oserror), acc("os-serve", drive=serve_oserror("os-serve")),
                  acc("os-scratch", gen=gen_blocks_scratch)),
              ((2, True, "NOT RUN"), (2, "NOT RUN", True, "NOT RUN"), (2, ["NOT RUN"] * 4, True)))
 
@@ -4071,19 +4127,22 @@ def _tray_accept_cases(case):
         # one `attempt` driven at five inputs: the generator raising NotRun and OSError, the serve raising NotRun (its
         # start could not claim the child) and OSError, the scratch an OSError.
         def not_run_items(a):
-            return a.rc, [n for n in WAVE2_ITEMS if item_word(a, n) == "NOT RUN"]
+            return a.rc, [n for n in WAVE2_ITEMS if item_word(a, n) in ("NOT RUN", "CANNOT RUN")]
         case("step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising "
              "NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that "
-             "could not be driven is item 3 alone — each rc 2, each item naming the one failure",
+             "could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc "
+             "2, each item naming the one failure",
              lambda: [(not_run_items(a), len({a.lines[n - 1].split(" — ", 1)[1] for n in not_run_items(a)[1]}))
                       for a in (acc("s8-gen-notrun", gen=lambda w, tr: _not_run(timed)),
                                 acc("s8-gen-os", gen=gen_oserror),
                                 acc("s8-serve-notrun", ps="no-such-program-for-the-claim"),
-                                acc("s8-serve-os", drive=drive_oserror),
+                                acc("s8-serve-os", drive=serve_oserror("s8-serve-os")),
                                 acc("s8-scratch-os", gen=gen_blocks_scratch),
-                                acc("s8-tray", drive=lambda url, marker: _not_run("the tray driver could not start")))],
+                                acc("s8-tray", drive=lambda url, marker: _not_run("the tray driver could not start")),
+                                acc("s8-tray-os", drive=lambda url, marker: (_ for _ in ()).throw(
+                                    OSError(28, "No space left on device"))))],
              [((2, [2, 3, 7]), 1), ((2, [2, 3, 7]), 1), ((2, [3, 7]), 1), ((2, [3, 7]), 1), ((2, [1, 4, 5, 6]), 1),
-              ((2, [3]), 1)])
+              ((2, [3]), 1), ((2, [3]), 1)])
 
         def os_tree(dst, world):
             raise PermissionError(13, "Permission denied", str(dst))
@@ -4120,12 +4179,14 @@ def _tray_accept_cases(case):
         finally:
             for cm in held:
                 cm.__exit__(None, None, None)
-        case("r1 CL-2 / step 6: a port still answering after the teardown, with no claim naming what holds it, is "
-             "item 7 NOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+        case("r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming "
+             "what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is "
+             "the one reporter",
              lambda: (a_out.rc, [item_word(a_out, n) for n in range(1, 8)],
                       a_out.lines[6].endswith(f"the teardown: port {free} still answers and no claim names what holds "
                                               "it"), a_out.lines[-1]),
-             (2, ["MET", "MET", "NOT RUN", "MET", "MET", "MET", "NOT RUN"], True, "acceptance: rc 2 — NOT RUN: item 3, 7"))
+             (2, ["MET", "MET", "CANNOT RUN", "MET", "MET", "MET", "CANNOT RUN"], True,
+              "acceptance: rc 2 — CANNOT RUN: item 3, 7"))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -4673,7 +4734,7 @@ def _self_test_body() -> int:
             calls, real = [], WAVES[1]
             world = Path(tempfile.mkdtemp(prefix="accept-", dir=work))
 
-            def fake(world_dir, port):
+            def fake(world_dir, port, judged):
                 calls.append((world_dir == str(world), port))
                 if raises is not None:
                     raise raises
@@ -4693,6 +4754,19 @@ def _self_test_body() -> int:
              lambda: [accept_io(0, raises=ValueError("boom")), accept_io(1, raises=KeyError("page"))],
              [(2, ["CANNOT RUN: ValueError: boom"], [(True, 50123)]),
               (2, ["CANNOT RUN: KeyError: 'page'"], [(True, 50123)])])
+
+        def seam(exc):
+            """accept_io over an acceptance raising `exc`, or ("ESCAPED", its class) when it got past `main`."""
+            try:
+                return accept_io(0, raises=exc)
+            except BaseException as e:  # noqa: BLE001 — what escaped the seam is the case's red, never the suite's end
+                return "ESCAPED", type(e).__name__
+        case("backlog #1016 CX-2: an acceptance raising SystemExit(1), KeyboardInterrupt or GeneratorExit — classes "
+             "outside Exception — is rc 2 with one 'CANNOT RUN: <class>: <message>' line, never an exit 1 with no item "
+             "NOT MET",
+             lambda: [seam(SystemExit(1)), seam(KeyboardInterrupt()), seam(GeneratorExit("closed"))],
+             [(2, ["CANNOT RUN: SystemExit: 1"], [(True, 50123)]), (2, ["CANNOT RUN: KeyboardInterrupt"], [(True, 50123)]),
+              (2, ["CANNOT RUN: GeneratorExit: closed"], [(True, 50123)])])
         case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, "
              "wave 2; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
              lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
@@ -5980,6 +6054,8 @@ def _claim_cases(case):
             try:
                 return start_owned([sys.executable, "-c", src], d, dict(os.environ), claim, timeout=timeout,
                                    grace=grace, label=label)
+            except CannotRun as e:      # backlog #1016 CX-3: the word is part of what a case reads
+                return "CANNOT RUN", str(e)
             except NotRun as e:
                 return "RAISED", str(e)
             finally:
@@ -6007,21 +6083,21 @@ def _claim_cases(case):
         case("step 5: a run launched with SIGINT ignored (backgrounded) still hands its start a default SIGINT — the "
              "timeout's SIGINT ends it, never the SIGKILL escalation",
              inherited_ignore, ("RAISED", True))
-        case("step 5: a start that ignores SIGINT past the wait is SIGKILLed, and that is NOT RUN naming the escalation "
-             "— a child it forked may be unclaimed",
+        case("step 5 / backlog #1016 CX-3: a start that ignores SIGINT past the wait is SIGKILLed, and that is CANNOT "
+             "RUN naming the escalation — a child it forked may be unclaimed",
              lambda: start("ign", ignores, timeout=0.3, grace=0.3),
-             ("RAISED", "`scripts/x.py` did not finish within 0.3 s and ignored SIGINT for 0.3 s: it was SIGKILLed, so "
+             ("CANNOT RUN", "`scripts/x.py` did not finish within 0.3 s and ignored SIGINT for 0.3 s: it was SIGKILLed, so "
                         "a server it forked may be unclaimed"))
         case("step 5: a start that exits nonzero yields its rc and output unchanged; one that exits 0 was handed the "
              "claim path in the claim env",
              lambda: (start("rc5", "import sys\nprint('boom')\nsys.exit(5)\n"),
                       start("env", f"import os\nprint(os.environ[{_serve().CLAIM_ENV!r}] == CLAIM)\n")),
              ((5, "boom\n"), (0, "True\n")))
-        case("step 4: a start whose server could not claim its child (no `ps` to stamp it) is NOT RUN quoting the "
-             "server's line — never a served page judged NOT MET",
+        case("step 4 / backlog #1016 CX-3: a start whose server could not claim its child (no `ps` to stamp it) is "
+             "CANNOT RUN quoting the server's line — never a served page judged NOT MET",
              lambda: start("noclaim", "import sys\nprint(f'FAIL: forked pid 7 but could not claim it in {CLAIM} (ps "
                                       "could not stamp it); reaped it. NOT RUNNING.')\nsys.exit(1)\n"),
-             ("RAISED", f"the server could not claim the child it forked: FAIL: forked pid 7 but could not claim it in "
+             ("CANNOT RUN", f"the server could not claim the child it forked: FAIL: forked pid 7 but could not claim it in "
                         f"{d / 'noclaim.claim'} (ps could not stamp it); reaped it. NOT RUNNING."))
 
         def stale():
