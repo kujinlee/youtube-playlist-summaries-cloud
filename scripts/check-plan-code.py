@@ -510,13 +510,14 @@ HARNESS_TREE = (
     "node_modules/w3c-xmlserializer", "node_modules/webidl-conversions", "node_modules/whatwg-encoding",
     "node_modules/whatwg-mimetype", "node_modules/whatwg-url", "node_modules/ws", "node_modules/xml-name-validator",
     "node_modules/xmlchars",
-    # ⟳ 2026-09-10, backlog #110 r3 finding L-4. `gen-backlog-page`'s suite reads the awk program
-    # out of `.claude/hooks/regen-backlog-page.sh` and RUNS it — that hook is the channel the
-    # warning reaches a human through, and it is shell with no `--self-test` of its own. Without
-    # this entry those four cases raise FileNotFoundError and the whole control goes red, which is
-    # this tuple's own recorded failure ("a scripts-only tree gave each a red control") happening
-    # again for a new subject. 64 KB; `.claude` whole is 232 KB and the rest of it is not a
-    # subject. ⚠ It is `.claude/hooks`, not `.claude`: `.claude` is a real git checkout whose
+    # ⟳ 2026-09-10, backlog #110 r3 finding L-4; re-read 2026-12-22, explain wave 2 Task 14. Two suites
+    # RUN a regen hook's code: `check-regen-backlog-hook.py` reads the awk program out of
+    # `.claude/hooks/regen-backlog-page.sh` and runs it (its cases moved there from `gen-backlog-page`'s
+    # suite), and `check-regen-features-hook.py` runs `.claude/hooks/regen-features-page.sh` itself.
+    # Each hook is shell with no `--self-test` of its own. Without this entry every case of those two
+    # suites fails over a missing hook and their controls go red, which is this tuple's own recorded
+    # failure ("a scripts-only tree gave each a red control") for a new subject. 64 KB; `.claude` whole
+    # is 232 KB and the rest of it is not a subject. ⚠ It is `.claude/hooks`, not `.claude`: `.claude` is a real git checkout whose
     # `.gitignore` is a bare `*` (backlog #86), and copying a nested repo into the harness tree is
     # a surprise nobody needs.
     ".claude/hooks",
@@ -744,7 +745,8 @@ DATA_PATHS = {
                    "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
                    "scripts/check-publishability.py", "scripts/check-python-pin.py",
                    "scripts/check-ratchet-contract.py", "scripts/check-rc-contract.py",
-                   "scripts/check-reference-namespace.py", "scripts/check-regen-features-hook.py",
+                   "scripts/check-reference-namespace.py", "scripts/check-regen-backlog-hook.py",
+                   "scripts/check-regen-features-hook.py",
                    "scripts/check-retired-references.py", "scripts/check-review-decision.py",
                    "scripts/check-review-recorded.py", "scripts/check-review-rounds.py", "scripts/check-rm-backup.py",
                    "scripts/check-roadmap-consistency.py", "scripts/check-run-hook.py",
@@ -7482,6 +7484,8 @@ def _self_test_body() -> int:
                                       "scripts/check-ratchet-contract.py",
                                       "scripts/check-rc-contract.py",
                                       "scripts/check-reference-namespace.py",
+                                      # explain wave 2 plan Task 14: the /backlog regen hook's cases, with its manifest.
+                                      "scripts/check-regen-backlog-hook.py",
                                       # backlog #762: the /features regen hook's cases (explain wave 1, plan Task 5), with its manifest.
                                       "scripts/check-regen-features-hook.py",
                                       "scripts/check-retired-references.py",
@@ -8954,11 +8958,13 @@ def _self_test_body() -> int:
     # finding — the regen hook swallowing an unreadable payload — is NOT in this rise and cannot
     # be: `load_manifests` pins every entry's `file` to `scripts/<manifest stem>.py`, and
     # `run_suite` runs the mutated file AS a Python suite, so a `.sh` target would red its own
-    # control. Its coverage is three cases in `gen-features-page.py` that RUN the hook. ⚠ ONLY THE
-    # PLACEMENT follows `regen-backlog-page.sh` — coverage for a hook lives in the suite of the
-    # generator it calls — and code review r2 (Claude) narrowed the claim to that: the backlog
-    # cases do NOT run their hook, they read the awk program out of the shell file and run `awk`
-    # (`gen-backlog-page.py:2818`). Executing the shell script is new here, and strictly stronger.
+    # control. Its coverage was three cases in `gen-features-page.py` that RUN the hook, placed by
+    # the precedent of `regen-backlog-page.sh` (coverage for a hook in the suite of the generator it
+    # calls). ⟳ Neither placement holds any more: explain wave 1 Task 5 moved the features cases to
+    # `check-regen-features-hook.py`, and wave 2 Task 14 moved the backlog ones to
+    # `check-regen-backlog-hook.py`, each in its hook's own component, so no generator names a hook.
+    # The backlog cases still do NOT run their hook: they read the awk program out of the shell file
+    # and run `awk` (`check-regen-backlog-hook.awk_program`); the features suite executes its hook.
     # A rise with an unmutatable member is worth saying out
     # loud, because a reader sizing this number against the round's findings would otherwise be
     # one short and look for the entry that was never written.

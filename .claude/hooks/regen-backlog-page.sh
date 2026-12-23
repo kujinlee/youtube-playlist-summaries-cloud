@@ -207,9 +207,10 @@ fi
 #
 # ⚠ EXACTLY THREE SPACES THEN A NON-SPACE. `main` also prints a five-space URL line, which is
 # ordinary output and not the detail of any warning. ⛔ This program has a falsifier now, and it is
-# not in this file: gen-backlog-page's suite READS this line, extracts the awk, and runs it against
-# a fixture (r3 finding L-4 — before that, a shell one-liner nothing executes was the whole of the
-# fix for r2's M4). Edit this line and three cases go red.
+# not in this file: scripts/check-regen-backlog-hook.py READS this line, extracts the awk, and runs
+# it against a fixture (r3 finding L-4 — before that, a shell one-liner nothing executes was the whole
+# of the fix for r2's M4; explain wave 2 Task 14 moved the cases out of gen-backlog-page's suite).
+# Edit this line and its cases go red; remove it and that suite answers CANNOT RUN.
 # ⚠ Applied to $VAL — THIS checkout's generator, run on the edit — not to $OUT, which is master's.
 # ⛔ review r2 F5: RELAYED HERE, straight after the validation and BEFORE publishing — a publishing failure
 # (offline, CANNOT RUN) exits below, and it used to take this edit's warnings with it. MEASURED 2026-11-07 in
