@@ -2770,7 +2770,7 @@
     ],
     "expect": [
       "⭐ #509: a step's goals are goal_agenda_steps read backwards — two goals on one step, one goal on two, none on a free or unclaimed step",
-      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step says nothing"
+      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step names no goal — only its hand mark (backlog #1000 r1 CX-2: built at render for a step stored without a stamp)"
     ]
   },
   {
@@ -2874,7 +2874,7 @@
       ]
     ],
     "expect": [
-      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step says nothing"
+      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step names no goal — only its hand mark (backlog #1000 r1 CX-2: built at render for a step stored without a stamp)"
     ]
   },
   {
