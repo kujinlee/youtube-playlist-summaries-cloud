@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 700 cases
+    python3 scripts/check-plan-code.py --self-test          # 706 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2803,7 +2803,9 @@ def anchors_ci_problems(ci_text: str) -> list[str]:
     gating every push: `[]` when every key at the workflow's top level, on the `verify` job and on the W-1 step is
     PLAIN and on its level's allow-list (r3: `ANCHORS_WORKFLOW_KEYS`, `ANCHORS_JOB_KEYS`, `ANCHORS_STEP_KEYS`), the
     `jobs:` map names `verify` once with plain job keys, and `verify` has exactly ONE step running `--anchors`,
-    whose `run:` is exactly `ANCHORS_RUN`. r1 X-M3: the old pin grepped for the `run:` line anywhere in the file.
+    whose `run:` is exactly `ANCHORS_RUN`. Backlog #1021: when `verify` is an aggregate (`needs:`), "the `verify`
+    job" above means THE ONE HALF holding W-1 — exactly one across the halves — and the aggregate must pass
+    gates-for-pr's `split_problems` (`if: always()`, every half needed, its one `--results` step). r1 X-M3: the old pin grepped for the `run:` line anywhere in the file.
     FAILS CLOSED: a line at a level that opens no plain key (quoted, escaped, an anchor/alias/merge, flow-style, a
     continuation, an odd indent) is UNREADABLE — a problem, never decoded and never compared.
     r4 fold (CL4-B1): each level must OPEN at its `ANCHORS_INDENTS` indent (`_ci_opens_at`), or it is UNREADABLE.
@@ -2832,37 +2834,59 @@ def anchors_ci_problems(ci_text: str) -> list[str]:
                 if k is None:
                     out.append(f"UNREADABLE: the workflow's `jobs:` carries `{ln.strip()}` — {_CI_WHY}")
                 names.append(k)
-        if names.count(ANCHORS_JOB) > 1:
-            out.append(f"the workflow's `jobs:` names `{ANCHORS_JOB}` {names.count(ANCHORS_JOB)} times; the reader "
-                       f"cannot tell which one GitHub runs")
     blocks = pin.job_blocks(ci_text)
     if ANCHORS_JOB not in blocks:
         return out + [f"ci.yml has no `{ANCHORS_JOB}` job"]
-    body = blocks[ANCHORS_JOB]
-    out += _ci_opens_at(body.split("\n"), ANCHORS_INDENTS["job"], f"the `{ANCHORS_JOB}` job itself")
-    job_lines = []
-    for ln in body.split("\n"):
-        if not ln.strip() or ln.lstrip().startswith("#"):
-            continue
-        ind = len(ln) - len(ln.lstrip(" "))
-        if ind == 4:
-            job_lines.append(ln)
-        elif ind < 6:      # neither a job key (4) nor under one (6+): an indent the reader cannot place
-            out.append(f"UNREADABLE: the `{ANCHORS_JOB}` job itself carries `{ln.strip()}` at indent {ind} — "
-                       f"{_CI_WHY}")
-    out += _ci_level(job_lines, ANCHORS_JOB_KEYS, f"the `{ANCHORS_JOB}` job itself",
-                     "so it cannot be skipped, made to wait on a job that never runs, made non-fatal or run by "
-                     "another shell")
+    # backlog #1021: `verify` may be an AGGREGATE of halves (gates-for-pr's `verify_halves`, its `needs:`); W-1 then
+    # lives in ONE half, and THAT half is the job held to the allow-list below. The aggregate's own soundness (`if:
+    # always()`, every half needed, its one `--results` step) is gates-for-pr's `split_problems`, reported here too.
+    halves, herr = g.verify_halves(ci_text)
+    if herr:
+        return out + [herr]
+    split = halves != [ANCHORS_JOB]
+    if split:
+        out += g.split_problems(ci_text)
+    if jobs_at is not None:
+        for _n in [ANCHORS_JOB] + [h for h in halves if h != ANCHORS_JOB]:
+            if names.count(_n) > 1:
+                out.append(f"the workflow's `jobs:` names `{_n}` {names.count(_n)} times; the reader "
+                           f"cannot tell which one GitHub runs")
+    # EVERY half is held to the job allow-list and the indent rule — not only W-1's, so a re-balance that moves W-1
+    # cannot leave the half it lands in unread.
+    for J in halves:
+        body = blocks[J]
+        out += _ci_opens_at(body.split("\n"), ANCHORS_INDENTS["job"], f"the `{J}` job itself")
+        job_lines = []
+        for ln in body.split("\n"):
+            if not ln.strip() or ln.lstrip().startswith("#"):
+                continue
+            ind = len(ln) - len(ln.lstrip(" "))
+            if ind == 4:
+                job_lines.append(ln)
+            elif ind < 6:      # neither a job key (4) nor under one (6+): an indent the reader cannot place
+                out.append(f"UNREADABLE: the `{J}` job itself carries `{ln.strip()}` at indent {ind} — "
+                           f"{_CI_WHY}")
+        out += _ci_level(job_lines, ANCHORS_JOB_KEYS, f"the `{J}` job itself",
+                         "so it cannot be skipped, made to wait on a job that never runs, made non-fatal or run by "
+                         "another shell")
+    holders = [h for h in halves if any("--anchors" in "\n".join(st.body) for st in pin._steps(blocks[h]))]
+    if len(holders) > 1:
+        return out + [f"the halves `{ANCHORS_JOB}` joins have {len(holders)} jobs with a step naming `--anchors` "
+                      f"({', '.join(holders)}), not one"]
+    if not holders and split:
+        return out + [f"the jobs `{ANCHORS_JOB}` joins ({', '.join(halves)}) have 0 steps naming `--anchors`, not one"]
+    J = holders[0] if holders else ANCHORS_JOB
+    body = blocks[J]
     found = [st for st in pin._steps(body) if "--anchors" in "\n".join(st.body)]
     steps = [g.step_keys(st) for st in found]
     if len(steps) != 1:
-        return out + [f"the `{ANCHORS_JOB}` job has {len(steps)} steps naming `--anchors`, not one"]
+        return out + [f"the `{J}` job has {len(steps)} steps naming `--anchors`, not one"]
     keys = steps[0]
     # the step's `- ` (its `steps:` item) and its first key: `Step.body[0]` is the dash line with the dash blanked, so
     # the key's column is the dash's indent plus that line's own leading blanks.
     if found[0].indent != ANCHORS_INDENTS["step_dash"]:
         out.append(f"UNREADABLE: the step's `- ` sits at indent {found[0].indent}, not "
-                   f"{ANCHORS_INDENTS['step_dash']} — the reader reads `verify`'s steps at that indent only")
+                   f"{ANCHORS_INDENTS['step_dash']} — the reader reads `{J}`'s steps at that indent only")
     _key_col = found[0].indent + len(found[0].body[0]) - len(found[0].body[0].lstrip(" "))
     if _key_col != ANCHORS_INDENTS["step_key"]:
         out.append(f"UNREADABLE: the step opens its keys at indent {_key_col}, not {ANCHORS_INDENTS['step_key']} "
@@ -10774,6 +10798,11 @@ def _self_test_body() -> int:
          anchors_ci_problems(_ci790), [])
     _step790 = ("      - name: check-plan-code anchors (every manifest)\n"
                 f"        run: {ANCHORS_RUN}\n")
+    # backlog #1021: the job holding W-1 — a half of the aggregate `verify` — DERIVED from the real file, never typed,
+    # so the fixtures below follow W-1 when a re-balance moves it between halves.
+    _gp790 = _gates_for_pr()
+    _J = next(_h for _h in _gp790.verify_halves(_ci790)[0]
+              if _step790 in _gp790._pin().job_blocks(_ci790)[_h] + "\n")
 
     def _ci_fx(_new):
         return _ci790.replace(_step790, _new, 1)
@@ -10791,14 +10820,45 @@ def _self_test_body() -> int:
     case("#790 r1 X-M3: W-1's run made non-fatal (`|| true`) -> a problem: the run is not exactly ANCHORS_RUN",
          (_ci_got["true"][0], any("not exactly" in _p for _p in _ci_got["true"][1])), (True, True))
     case("#790 r1 X-M3: W-1 MOVED out of verify (its run line still in the file) -> a problem: verify has none",
-         (_ci_got["moved"][0], _ci_got["moved"][1]), (True, ["the `verify` job has 0 steps naming `--anchors`, not one"]))
+         (_ci_got["moved"][0], _ci_got["moved"][1]),
+         (True, [f"the jobs `verify` joins ({', '.join(_gp790.verify_halves(_ci790)[0])}) have 0 steps naming "
+                 f"`--anchors`, not one"]))
+    _fx1021 = {
+        "both": _ci790.replace(_step790, _step790 + _step790.replace("(every manifest)", "(again)"), 1),
+        "noalways": _ci790.replace("\n    if: always()\n", "\n    if: false\n", 1),
+        "unjoined": _ci790.replace("    needs: [verify-1, verify-2]\n", f"    needs: [{_J}]\n", 1),
+    }
+    # the half that does NOT hold W-1, and its block as the readers cut it (W-1 copied to its end: a step of its own)
+    _K = next(_h for _h in _gp790.verify_halves(_ci790)[0] if _h != _J)
+    _Kblk = _gp790._pin().job_blocks(_ci790)[_K].rstrip("\n") + "\n"
+    _fx1021["eachhalf"] = _ci790.replace(_Kblk, _Kblk + _step790, 1)
+    _fx1021["otherkey"] = _ci790.replace(f"\n  {_K}:\n", f"\n  {_K}:\n    defaults:\n      run:\n        shell: sh\n", 1)
+    _ci1021 = {_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx1021.items()}
+    case("#1021: W-1 in the half the aggregate `verify` needs is found; TWO W-1 steps in it -> a problem",
+         (_J != "verify", _ci1021["both"][0], _ci1021["both"][1]),
+         (True, True, [f"`{ANCHORS_RUN}` runs twice in `{_J}`",
+                       f"the `{_J}` job has 2 steps naming `--anchors`, not one"]))
+    case("#1021: the aggregate `verify` given `if: false` (so a failed half could merge) -> W-1's gate reports the "
+         "split problem", (_ci1021["noalways"][0], any("must carry `if: always()`" in _p for _p in _ci1021["noalways"][1])),
+         (True, True))
+    case("#1021: a half the aggregate stops needing -> W-1's gate reports it (its result reaches no required check)",
+         (_ci1021["unjoined"][0], any("is not in the aggregate `verify`'s `needs:`" in _p
+                                      for _p in _ci1021["unjoined"][1])), (True, True))
+    case("#1021: W-1 in BOTH halves -> a problem naming both (the reader cannot pick the one whose result counts)",
+         (_ci1021["eachhalf"][0], [_p for _p in _ci1021["eachhalf"][1] if "naming `--anchors`" in _p]),
+         (True, [f"the halves `verify` joins have 2 jobs with a step naming `--anchors` "
+                 f"({', '.join(_gp790.verify_halves(_ci790)[0])}), not one"]))
+    case("#1021: the half NOT holding W-1 given `defaults:` -> a problem naming that half (every half is read, so a "
+         "re-balance that moves W-1 lands it in a half already held to the allow-list)",
+         (_ci1021["otherkey"][0], any(f"`{_K}`" in _p and "defaults" in _p for _p in _ci1021["otherkey"][1])),
+         (True, True))
 
     # ── r2 CL2-L3: the step is an ALLOW-list (name, run) and the job/workflow refuse their keys in ANY quoting. Each
     # fixture is one change to the real file, as above; `changed` keeps a stale replacement from going vacuous.
-    _job790 = "  verify:\n    runs-on: ubuntu-latest\n"
+    _job790 = f"  {_J}:\n    runs-on: ubuntu-latest\n"
 
     def _job_fx(_new):
-        return _ci790.replace(_job790, "  verify:\n" + _new + "    runs-on: ubuntu-latest\n", 1)
+        return _ci790.replace(_job790, f"  {_J}:\n" + _new + "    runs-on: ubuntu-latest\n", 1)
     _fx2 = {
         "qif": _ci_fx(_step790.replace("\n        run:", '\n        "if": false\n        run:')),
         "qcoe": _ci_fx(_step790.replace("\n        run:", "\n        'continue-on-error': true\n        run:")),
@@ -10821,9 +10881,9 @@ def _self_test_body() -> int:
     case("⭐ #790 r2 CL2-L3: W-1 given `shell: true {0}` (it runs `true`, never the check) -> a problem",
          _names("shell", "`shell: true {0}`; only `name:` and `run:`"), (True, True))
     case("#790 r3 X3-M2: the verify JOB given a QUOTED `\"if\": false` -> UNREADABLE, naming the job",
-         _names("jqif", "UNREADABLE: the `verify` job itself carries `\"if\": false`"), (True, True))
+         _names("jqif", f"UNREADABLE: the `{_J}` job itself carries `\"if\": false`"), (True, True))
     case("#790 r2 CL2-L3: the verify JOB given `defaults: run: shell: true {0}` -> a problem naming the job",
-         _names("jdef", "the `verify` job itself carries `defaults:`"), (True, True))
+         _names("jdef", f"the `{_J}` job itself carries `defaults:`"), (True, True))
     case("#790 r2 CL2-L3: the WORKFLOW given `defaults: run: shell: true {0}` -> a problem naming it",
          _names("wdef", "the workflow itself carries `defaults:`"), (True, True))
     case("#790 r2 CL2-L3: W-1's run continued onto a second line (`|| true`) -> a problem: that line opens no allowed key",
@@ -10838,7 +10898,7 @@ def _self_test_body() -> int:
         # Codex's X3-M2 fixture: a YAML parser decodes the key to `if`; the reader must not compare it as text
         "esc": _job_fx('    "\\u0069f": false\n'),
         "merge": _job_fx("    <<: *skipped\n"),
-        "anchor": _ci790.replace(_job790, "  verify:\n    runs-on: &ro ubuntu-latest\n", 1),
+        "anchor": _ci790.replace(_job790, f"  {_J}:\n    runs-on: &ro ubuntu-latest\n", 1),
         "unknown": _job_fx("    environment: ci\n"),
         "wenv": _ci790.replace("\njobs:\n", "\nenv:\n  BASH_ENV: scripts/x.sh\njobs:\n", 1),
         "indent": _job_fx("   if: false\n"),
@@ -10846,30 +10906,33 @@ def _self_test_body() -> int:
         # a SECOND `verify` job at the end — plain, and quoted (which a YAML parser reads as the same key)
         "dupjob": _ci790.rstrip("\n") + "\n  verify:\n    if: false\n    runs-on: ubuntu-latest\n",
         "qjob": _ci790.rstrip("\n") + '\n  "verify":\n    if: false\n    runs-on: ubuntu-latest\n',
+        "duphalf": _ci790.rstrip("\n") + f"\n  {_J}:\n    if: false\n    runs-on: ubuntu-latest\n",
     }
     _ci3 = {_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx3.items()}
 
     def _names3(_k, _needle):
         return (_ci3[_k][0], any(_needle in _p for _p in _ci3[_k][1]))
     case("⭐ #790 r3 X3-M1: the verify JOB given `needs: skip_job` (a job that never runs) -> a problem naming it",
-         _names3("needs", "the `verify` job itself carries `needs: skip_job`"), (True, True))
+         _names3("needs", f"the `{_J}` job itself carries `needs: skip_job`"), (True, True))
     case("⭐ #790 r3 X3-M2: the verify JOB given the ESCAPED key `\"\\u0069f\": false` -> UNREADABLE, never compared",
-         _names3("esc", "UNREADABLE: the `verify` job itself carries `\"\\u0069f\": false`"), (True, True))
+         _names3("esc", f"UNREADABLE: the `{_J}` job itself carries `\"\\u0069f\": false`"), (True, True))
     case("#790 r3: an anchor, an alias or a merge in the verify JOB (`<<: *skipped`, `runs-on: &ro …`) -> UNREADABLE",
-         (_names3("merge", "UNREADABLE: the `verify` job itself carries `<<: *skipped`"),
-          _names3("anchor", "UNREADABLE: the `verify` job itself carries `runs-on: &ro ubuntu-latest`")),
+         (_names3("merge", f"UNREADABLE: the `{_J}` job itself carries `<<: *skipped`"),
+          _names3("anchor", f"UNREADABLE: the `{_J}` job itself carries `runs-on: &ro ubuntu-latest`")),
          ((True, True), (True, True)))
     case("#790 r3: an UNKNOWN verify-job key (`environment: ci`) -> a problem: the job is an allow-list",
-         _names3("unknown", "the `verify` job itself carries `environment: ci`; only"), (True, True))
+         _names3("unknown", f"the `{_J}` job itself carries `environment: ci`; only"), (True, True))
     case("#790 r3: a workflow-level `env:` (BASH_ENV is sourced by the step's bash) -> a problem: the workflow is an "
          "allow-list", _names3("wenv", "the workflow itself carries `env:`; only"), (True, True))
     case("#790 r3: a verify-job line at an ODD indent (3: neither a job key nor under one) -> UNREADABLE",
-         _names3("indent", "UNREADABLE: the `verify` job itself carries `if: false` at indent 3"), (True, True))
+         _names3("indent", f"UNREADABLE: the `{_J}` job itself carries `if: false` at indent 3"), (True, True))
     case("#790 r3: a verify-job key given TWICE (`timeout-minutes:`) -> a problem naming the second",
          _names3("dupkey", "a second `timeout-minutes:` key"), (True, True))
     case("#790 r3: a SECOND `verify` job (plain -> named twice; quoted -> UNREADABLE) -> a problem either way",
          (_names3("dupjob", "names `verify` 2 times"),
           _names3("qjob", "UNREADABLE: the workflow's `jobs:` carries `\"verify\":`")), ((True, True), (True, True)))
+    case("#1021: a SECOND copy of the HALF holding W-1 -> a problem: the reader cannot tell which one GitHub runs",
+         _names3("duphalf", f"names `{_J}` 2 times"), (True, True))
 
     # ── r4 fold (CL4-B1) + its exhaustiveness pass: each level the reader descends into is shifted +2 ALONE (its lines
     # and what they own), and the shifted level carries a skip or a softening. js-yaml (the repo's node_modules) reads
@@ -10879,7 +10942,7 @@ def _self_test_body() -> int:
 
     def _shift(_a, _b, _lines=None):
         return [("  " + _x) if (_a <= _i < _b and _x.strip()) else _x for _i, _x in enumerate(_lines or _L)]
-    _vs = _L.index("  verify:")
+    _vs = _L.index(f"  {_J}:")
     _st = next(_k for _k in range(_vs, len(_L)) if _L[_k] == "    steps:")
     _w1 = _L.index(_step790.split("\n")[0])
     _x = _shift(0, len(_L))
@@ -10913,7 +10976,7 @@ def _self_test_body() -> int:
          "not 2)", _names4("L1", "UNREADABLE: the workflow's `jobs:` opens at indent 4, not 2"), (True, True))
     case("⭐ #790 r4 CL4-B1: the verify job's keys at indent 6 carrying `if: false` / `needs: skip_job` / "
          "`continue-on-error: true` -> UNREADABLE (opens at 6, not 4) each",
-         tuple(_names4(_k, "UNREADABLE: the `verify` job itself opens at indent 6, not 4")
+         tuple(_names4(_k, f"UNREADABLE: the `{_J}` job itself opens at indent 6, not 4")
                for _k in ("L2if", "L2needs", "L2coe")), ((True, True),) * 3)
     case("#790 r4 exhaustiveness L3: verify's `steps:` items at indent 8, W-1 given `if: false` -> UNREADABLE (the "
          "step's `- ` at 8, not 6)", _names4("L3", "UNREADABLE: the step's `- ` sits at indent 8, not 6"), (True, True))
@@ -10921,7 +10984,7 @@ def _self_test_body() -> int:
          "UNREADABLE (keys at 10, not 8)", _names4("L4", "UNREADABLE: the step opens its keys at indent 10, not 8"),
          (True, True))
     case("#790 r4 CL4-B1: a `verify` job with NO body line at all -> UNREADABLE (opens no key line)",
-         _names4("empty", "UNREADABLE: the `verify` job itself opens no key line at indent 4"), (True, True))
+         _names4("empty", f"UNREADABLE: the `{_J}` job itself opens no key line at indent 4"), (True, True))
 
     # ── r1 X-M3 + X-H2, hook side: the REAL `.githooks/pre-push`, run as git runs it (argv remote url, stdin the ref
     # lines), against temporary git repositories. ALLOW_PLAN_LEAK=1 steps its plan-leak half aside, so each rc is
