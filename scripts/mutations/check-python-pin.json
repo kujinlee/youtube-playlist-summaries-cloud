@@ -290,7 +290,7 @@
     "file": "scripts/check-python-pin.py",
     "edits": [
       [
-        "            cur = Step(len(m.group(1)), [\" \" + m.group(2)])",
+        "            cur = Step(len(m.group(1)), [\" \" + (m.group(2) or \"\")])",
         "            cur = Step(len(m.group(1)), [])"
       ]
     ],
