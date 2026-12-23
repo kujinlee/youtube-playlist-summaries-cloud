@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 293 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 294 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -53,7 +53,7 @@ class NotRun(Exception):
     """The target could not be observed; its line is `NOT RUN: <id> — <reason>`."""
 
 
-class CannotRun(NotRun):
+class CannotRun(NotRun):   # this module's: NOT css.CannotRun (the shipping-set map's) nor iso.CannotRun (the world's)
     """This instrument could not run its own part of an observation — a start SIGKILLed past its SIGINT wait, a
     server that could not claim its child (no `ps`), a server left answering that no claim names: the word the
     redesign (architecture review 2026-12-22 §3.1) and the spec's done item 7 use is CANNOT RUN, rc 2 (backlog
@@ -359,22 +359,32 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
     the world's (`world_launch`), so ONE teardown serves both. The start is `start_owned`, handed a claim path that
     is this block's own and lies outside the tree and the page root; the end is the signed `--stop`, then
     `end_claimed` — the server the claim names ended and waited for, the port only a reporter. A start that raised
-    (a timeout) gets the same end: what it claimed before the interrupt is ended. What is left is CannotRun."""
+    (a timeout) gets the same end: what it claimed before the interrupt is ended. What is left is CannotRun — unless
+    a BaseException outside Exception (a Ctrl-C, a SystemExit) is unwinding the block: that is never replaced, and
+    carries what is left as a note (backlog #1016 r1 CL-1)."""
     launch = launch or (lambda argv, p, _start: ([sys.executable, *argv], tree, _env(tree, p, root)))
     port = (find_port or port_finder)()
     own = Path(tempfile.mkdtemp(prefix="served-claim-"))
     claim = own / "claim.json"
+    unwinding = None
     try:
         try:
             rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)
             yield Started(port, rc, out, str(claim))
+        except BaseException as e:      # noqa: BLE001 — recorded, never handled: re-raised as it was
+            unwinding = e
+            raise
         finally:
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 cmd, cwd, env = launch([SERVER, "--stop"], port, False)
                 subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, timeout=30)
             left = end_claimed(claim, port, tree / (root or "explainers"))
-            if left:
+            if left and isinstance(unwinding, BaseException) and not isinstance(unwinding, Exception):
+                # a Ctrl-C or SystemExit in flight is never replaced: it carries the leftover as a note, and
+                # propagates to the seam (backlog #1016 r1 CL-1)
+                unwinding.add_note(f"the teardown: {left}")
+            elif left:
                 raise CannotRun(f"the teardown: {left}")
     finally:
         shutil.rmtree(own, ignore_errors=True)
@@ -3869,6 +3879,35 @@ def _tray_accept_cases(case):
              "still reaches the caller",
              interrupted, (True, True, False, False))
 
+        def raised_over_leftover(exc):
+            """What escapes `served()` when its block raises `exc` while a listener no claim names holds the port —
+            the teardown has something left (its class, its text, and whether a note names the teardown)."""
+            port = free_port()
+            lsn = socket.socket()
+            lsn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+            def launch(argv, p, is_start):     # a start that forks nothing, a --stop that stops nothing
+                return [sys.executable, "-c", "pass"], d, dict(os.environ)
+            got = None
+            try:
+                try:
+                    with served(d, launch=launch, find_port=lambda: port, timeout=30):
+                        lsn.bind(("127.0.0.1", port))
+                        lsn.listen()
+                        raise exc
+                except BaseException as e:  # noqa: BLE001 — what escaped is the observation
+                    got = e
+            finally:
+                lsn.close()
+            return (type(got).__name__, str(got).split(":")[0],
+                    any(n.startswith(f"the teardown: port {port} still answers") for n in getattr(got, "__notes__", ())))
+        case("backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown "
+             "leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there "
+             "is replaced by the teardown's CannotRun",
+             lambda: [raised_over_leftover(e) for e in (KeyboardInterrupt("Ctrl-C"), SystemExit(3),
+                                                        RuntimeError("a defect"))],
+             [("KeyboardInterrupt", "Ctrl-C", True), ("SystemExit", "3", True), ("CannotRun", "the teardown", False)])
+
         def real_server():
             """The one real-server case (§3.4 step 10): the SHIPPED server, its scripts copied into a temp tree whose
             HOME is its own, started through `served()` on an ephemeral port. NOT RUN, named, where `ps` or `lsof` is
@@ -4093,14 +4132,21 @@ def _tray_accept_cases(case):
             raise PermissionError(13, "Permission denied", str(tree / GENERATOR))
 
         def serve_oserror(name):
-            """A drive that leaves the world's questions.md unreadable: the serve's own read of it raises
-            PermissionError, an OSError outside the tray's observation (a driver's own OSError is the tray's, CX-1)."""
-            def drive(url, marker):
-                q = d / name / "tree" / PAGE_ROOT / "questions.md"
-                q.write_text(marker, encoding="utf-8")
-                q.chmod(0)
-                return _standin_drive()(url, marker)
-            return drive
+            """`acc(name)` whose serve's own read of the world's questions.md raises PermissionError, an OSError
+            outside the tray's observation (a driver's own OSError is the tray's, CX-1). Injected AT that read —
+            `Path.read_text` raising for that one path, restored in `finally` — never by `chmod 0`, which root can
+            still read (backlog #1016 r1 CX-1 / CL-2)."""
+            q, real = os.path.realpath(d / name / "tree" / PAGE_ROOT / "questions.md"), Path.read_text
+
+            def read_text(self, *a, **kw):
+                if os.path.realpath(self) == q:
+                    raise PermissionError(13, "Permission denied", str(self))
+                return real(self, *a, **kw)
+            Path.read_text = read_text
+            try:
+                return acc(name)
+            finally:
+                Path.read_text = real
 
         def gen_blocks_scratch(world, tree):
             (tree.parent / "items").write_text("in the way", encoding="utf-8")
@@ -4119,7 +4165,7 @@ def _tray_accept_cases(case):
                        item_word(a_so, 3)),
                       (a_sc.rc, [item_word(a_sc, n) for n in (1, 4, 5, 6)],
                        "the items' scratch directory" in a_sc.lines[0] and "FileExistsError" in a_sc.lines[0])))(
-                 acc("os-gen", gen=gen_oserror), acc("os-serve", drive=serve_oserror("os-serve")),
+                 acc("os-gen", gen=gen_oserror), serve_oserror("os-serve"),
                  acc("os-scratch", gen=gen_blocks_scratch)),
              ((2, True, "NOT RUN"), (2, "NOT RUN", True, "NOT RUN"), (2, ["NOT RUN"] * 4, True)))
 
@@ -4136,7 +4182,7 @@ def _tray_accept_cases(case):
                       for a in (acc("s8-gen-notrun", gen=lambda w, tr: _not_run(timed)),
                                 acc("s8-gen-os", gen=gen_oserror),
                                 acc("s8-serve-notrun", ps="no-such-program-for-the-claim"),
-                                acc("s8-serve-os", drive=serve_oserror("s8-serve-os")),
+                                serve_oserror("s8-serve-os"),
                                 acc("s8-scratch-os", gen=gen_blocks_scratch),
                                 acc("s8-tray", drive=lambda url, marker: _not_run("the tray driver could not start")),
                                 acc("s8-tray-os", drive=lambda url, marker: (_ for _ in ()).throw(

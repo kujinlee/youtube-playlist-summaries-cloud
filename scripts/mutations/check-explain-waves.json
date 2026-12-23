@@ -2707,5 +2707,69 @@
       ]
     ],
     "expect": "step 5 / backlog #1016 CX-3: a start that ignores SIGINT past the wait is SIGKILLed, and that is CANNOT RUN naming the escalation — a child it forked may be unclaimed"
+  },
+  {
+    "name": "backlog #1016 r1 CL-1: the teardown's CannotRun replaces a Ctrl-C in flight",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            if left and isinstance(unwinding, BaseException) and not isinstance(unwinding, Exception):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there is replaced by the teardown's CannotRun"
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: the teardown's leftover is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the teardown: {left}\")",
+        "raise NotRun(f\"the teardown: {left}\")"
+      ]
+    ],
+    "expect": [
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+      "backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there is replaced by the teardown's CannotRun"
+    ]
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: a server that could not claim its child is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the server could not claim the child",
+        "raise NotRun(f\"the server could not claim the child"
+      ]
+    ],
+    "expect": "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation"
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: item() prints every carried failure as NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "word, text = got.word, got.why",
+        "word, text = \"NOT RUN\", got.why"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: the acceptance's last line never names CANNOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for w in (\"CANNOT RUN\", \"NOT RUN\", \"NOT MET\") if w in words]",
+        "for w in (\"NOT RUN\", \"NOT MET\") if w in words]"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
   }
 ]
