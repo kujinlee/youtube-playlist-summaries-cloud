@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1024 cases
+    python3 scripts/ci-capacity.py --self-test  # 1055 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1077,8 +1077,8 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #        the proof runs (r1, R1-CX-B1).
 #        backlog #1022: two more DATA shapes, so a command that only MENTIONS a start word is not refused: `git
 #        commit|add` (`_git_data`: a message or path is data to git), and a FILE WRITE by an inert command or
-#        `_git_data` (`cat > f <<'EOF' … EOF`), only when nothing after the write runs a program and the target is no
-#        file a later command or shell may run (`_writes_reach_nothing`). A heredoc body under a QUOTED delimiter is
+#        `_git_data` (`cat > f <<'EOF' … EOF`), only when the target is a document under a scratch root, every other
+#        segment is inert and no loop runs (`_writes_reach_nothing`, r1's allow-list). A heredoc body under a QUOTED delimiter is
 #        data even when it holds `$` or a backtick (bash expands nothing there).
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
 # Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
@@ -2189,57 +2189,96 @@ def _git_data(ws: list, bodies: tuple = ()) -> bool:
     return ws[i].lit == "add" or named
 
 
-# backlog #1022: the words that may follow a file WRITE in one command. Each is a bash builtin, so a file the write
-# planted (on PATH, or a script) is never what it runs; anything else after a write (a program, a wrapper, an
-# assignment, a subshell) could run what was written, and the write is then no proof.
-_AFTER_WRITE = ("cd", "echo", "printf", "true", ":", "pwd", "test", "[", "fi", "done", "}")
+# backlog #1022 r1: a file WRITE is data only by an ALLOW-list (the deny-list of runnable places it replaced failed
+# open: a symlink, a gitconfig `core.fsmonitor`, package.json, a Makefile, CLAUDE.md). The target's REAL path
+# (`os.path.realpath`: every existing component resolved, symlinks included) lies under a scratch root read at call
+# time, with no dot-directory below the root (`.git`, `.claude`, `.vscode` inside a temp checkout), is one plain file
+# (a hard link is one more name for another file), and its name ends in an inert document suffix and is none a tool
+# obeys. Anything else, including a path that cannot be resolved, counts.
+_SCRATCH_SUFFIX = (".txt", ".md", ".log", ".json", ".jsonl", ".csv", ".out", ".diff", ".patch")
+_OBEYED = ("claude.md", "agents.md", "package.json")
 
 
-# backlog #1022: a written file a LATER command or shell may run (a script by its suffix, a dotfile such as
-# `~/.bashrc`, a file under `bin/`, `hooks/` or a tool's configuration directory), or a name that is not a literal.
-# A write to any other name that a later command then runs is the BOUND's "inside any other script".
-_RUNNABLE_SUFFIX = (".sh", ".bash", ".zsh", ".ksh", ".fish", ".command", ".py", ".rb", ".pl", ".js", ".mjs", ".cjs")
-_RUNNABLE_DIRS = ("bin", "hooks", ".git", ".githooks", ".husky", ".config", ".github")
-# `.claude` only by what Claude Code runs from it: worktrees live under `.claude/worktrees/`, and a note written there
-# runs nothing
-_CLAUDE_RUNS = ("settings.json", "settings.local.json", "hooks", "commands", "agents", "skills")
+def _scratch_roots() -> list:
+    """$TMPDIR, ~/.claude-tmp, /tmp and /private/tmp, each by its real path; a root that is not absolute or resolves to
+    `/` is dropped (it would admit everything)."""
+    home = os.environ.get("HOME") or ""
+    out = []
+    for r in (os.environ.get("TMPDIR") or "", home + "/.claude-tmp" if home.startswith("/") else "", "/tmp",
+              "/private/tmp"):
+        if r.startswith("/"):
+            real = os.path.realpath(r)
+            if real != "/":
+                out.append(real)
+    return out
 
 
-def _runnable_target(t: Optional[str]) -> bool:
+def _scratch_file(t: Optional[str], dirs: set) -> bool:
+    """backlog #1022 r1: the literal write target `t` is a scratch document under EVERY directory in `dirs` (each one
+    the command may stand in; None is an unknown one, which makes a relative target count)."""
     if t is None:
-        return True
-    t = t.casefold()                                              # a case-insensitive disk: `.GIT`, `X.SH`
-    parts = t.split("/")
-    claude = any(p == ".claude" and parts[k + 1] in _CLAUDE_RUNS for k, p in enumerate(parts[:-1]))
-    return (claude or parts[-1].startswith(".") or t.endswith(_RUNNABLE_SUFFIX)
-            or any(p in _RUNNABLE_DIRS for p in parts[:-1]))
+        return False
+    if t == "~" or t.startswith("~/"):
+        home = os.environ.get("HOME") or ""
+        if not home.startswith("/"):
+            return False
+        paths = [home + t[1:]]
+    elif t.startswith("/"):
+        paths = [t]
+    elif None in dirs:
+        return False
+    else:
+        paths = [os.path.join(d, t) for d in dirs]
+    roots = _scratch_roots()
+    for p in paths:
+        try:
+            real = os.path.realpath(p)
+        except (OSError, ValueError):
+            return False                                          # unresolvable: counts
+        if real == "/dev/null":
+            continue
+        root = max((r for r in roots if real.startswith(r + "/")), key=len, default=None)   # the nearest root:
+        if root is None:                                          # `~/.claude-tmp` may lie inside $TMPDIR (a test's HOME)
+            return False
+        below = real[len(root) + 1:].split("/")
+        if any(part.startswith(".") for part in below):
+            return False
+        name = below[-1].casefold()
+        if not name.endswith(_SCRATCH_SUFFIX) or name in _OBEYED:
+            return False
+        try:
+            st = os.lstat(real)
+        except FileNotFoundError:
+            continue                                              # a new file: nothing else shares its name
+        except OSError:
+            return False
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+            return False
+    return True
 
 
 def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
-    """backlog #1022: no segment writes a `_runnable_target`, and every segment after the first one that writes a file
-    is empty or a builtin of `_AFTER_WRITE`, preceded by nothing but `_SHELL_WORDS` (no wrapper, `env` or
-    assignment). A subshell of builtins runs nothing written either.
-    A relative target is read under EVERY directory the command may stand in (`cwd`, and each `cd` any segment makes,
-    `_next_cwd`), in any order: `cd .git/hooks && cat > post-commit`. An unknown directory makes it runnable."""
+    """backlog #1022 r1: every segment's write target is a `_scratch_file`, read under EVERY directory the command may
+    stand in (`cwd`, and each `cd` any segment makes, `_next_cwd`), in any order; every segment that writes nothing is
+    empty or `_inert` after its `_SHELL_WORDS` (no `ln`, `mv`, `cp`, `tee`, `chmod`, git, wrapper or assignment can
+    reshape what the write reaches); and no loop leads any segment (a loop runs the segments before the write again
+    AFTER it). The writer itself is `_rule_holds`'s to read (inert or `_git_data`)."""
     dirs, cur = {cwd}, cwd
     for s in every:
         cur = _next_cwd(s, cur)
         dirs.add(cur)
     for s in every:
         for t in s.targets:
-            if t is None or _runnable_target(t):
+            if not _scratch_file(t, dirs):
                 return False
-            if not t.startswith(("/", "~")) and any(d is None or _runnable_target(os.path.join(d, t)) for d in dirs):
-                return False
-    seen = False
     for s in every:
-        if seen and s.words:
-            k = 0
-            while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:
-                k += 1
-            if k >= len(s.words) or s.words[k].lit not in _AFTER_WRITE:
+        k = 0
+        while k < len(s.words) and (s.words[k].lit in _SHELL_WORDS or s.words[k].lit in _LOOPS):
+            if s.words[k].lit in _LOOPS:
                 return False
-        seen = seen or s.writes
+            k += 1
+        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):
+            return False
     return True
 
 
@@ -5245,8 +5284,7 @@ def _task3_cases(case, part: str = "all") -> None:
                  "echo " + P, "grep -n " + P + " file", "python3 - <<'EOF'\nprint('" + push + "')\nEOF",
                  "echo 'gh run rerun 1'", "printf '%s\\n' 'gh run rerun 1' > f.txt",
                  "cat > /tmp/r.txt <<'EOF'\n| 1022 | the hook refuses " + push + " |\nEOF\necho done",
-                 "cat <<'EOF' >> f.txt\n" + push + "\nEOF",
-                 "python3 - <<'EOF'\nprint('" + push + "')\nEOF\ncat > f.txt <<'EOF'\nhi\nEOF"]
+                 "cat <<'EOF' >> f.txt\n" + push + "\nEOF"]   # r1: the last command (python3, then a write) moved to the r1 "rule 3" negatives
         for i, c in enumerate(b1022):
             case(f"backlog #1022 ({_ORD[i]} command): a start word held as data starts nothing", cl(c), [])
         b1022p = [push + " origin HEAD:refs/heads/feat", "cd x && " + push + " -q origin HEAD", "bash -c '" + push + "'",
@@ -5267,7 +5305,7 @@ def _task3_cases(case, part: str = "all") -> None:
                   "cat > f <<'EOF'\n" + push + "\nEOF\nX=1 echo x"]
         for i, c in enumerate(b1022p):
             case(f"backlog #1022 negative ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
-        # the write's TARGET: a file a later command or shell may run is no proof (`_runnable_target`)
+        # the write's TARGET: a file a later command or shell may run is no proof (`_scratch_file`, r1's allow-list)
         b1022t = [d + "\n" + push + "\nEOF" for d in (
                   "cat > ~/.bashrc <<'EOF'", "cat >> /h/.zshenv <<'EOF'", "cat > run.sh <<'EOF'", "cat > t.py <<'EOF'",
                   "cat > .git/config <<'EOF'", "cat > ~/bin/gh <<'EOF'", "cat > .githooks/pre-commit <<'EOF'",
@@ -5277,8 +5315,6 @@ def _task3_cases(case, part: str = "all") -> None:
         for i, c in enumerate(b1022t):
             case(f"backlog #1022 target ({_ORD[i]} command): a write a later command may run counts",
                  all_counts(cl(c)), True)
-        case("backlog #1022 target: a note under .claude/worktrees/ is data",
-             cl("cat > /r/.claude/worktrees/w/notes.txt <<'EOF'\n" + push + "\nEOF"), [])
         # backlog #1022 security review: four ways round the data proofs, each must still count
         sec = {
             # S1: an UNQUOTED heredoc body git reads is expanded by bash first
@@ -5344,7 +5380,7 @@ def _task3_cases(case, part: str = "all") -> None:
                   all_counts(cl("cat > a" + chunk + "b.txt <<'EOF'\n" + push + "\nEOF"))], [True, True])
         case("backlog #1022 security S5: quoted or escaped expansion characters, and ~/, stay data",
              [cl(c) for c in ("git commit -m '" + P + "' '{-e,-q}'", "git commit -m '" + P + "' \\{-e,-q\\}",
-                              "cat > ~/notes.txt <<'EOF'\n" + push + "\nEOF",
+                              "cat > ~/.claude-tmp/notes.txt <<'EOF'\n" + push + "\nEOF",
                               "cat > 'a{b}.txt' <<'EOF'\n" + push + "\nEOF",
                               "git commit -m '" + P + "' -- a{b,c}", "git add a,b@c%d+e:f=g.txt '" + P + "'")],
              [[], [], [], [], [], []])
@@ -5364,7 +5400,7 @@ def _task3_cases(case, part: str = "all") -> None:
         case("backlog #1022 security: the listed shapes stay data",
              [cl(c) for c in ("git commit -am '" + P + "'", "git commit --message='" + P + "'",
                               "git commit --amend --no-edit -m '" + P + "'", "git add -- '" + P + "'",
-                              "cd /r/docs && cat > notes.txt <<'EOF'\n" + push + "\nEOF",
+                              "cd /tmp/docs && cat > notes.txt <<'EOF'\n" + push + "\nEOF",
                               "git commit -F - <<'EOF'\n$(gh pr create --fill)\nEOF",
                               "git commit -m -e -m '" + P + "'", "git commit --message --edit -m '" + P + "'")],
              [[], [], [], [], [], [], [], []])
