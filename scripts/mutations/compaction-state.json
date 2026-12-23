@@ -1070,8 +1070,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    for where, keys in ((f\"the `{REQUIRED_JOB}` job\", job_keys),\n",
-        "    for where, keys in ((f\"the `{REQUIRED_JOB}` job\", []),\n"
+        "    for where, keys in ((f\"the `{name}` job\", job_keys),\n",
+        "    for where, keys in ((f\"the `{name}` job\", []),\n"
       ]
     ],
     "expect": [
@@ -1180,6 +1180,71 @@
     ],
     "expect": [
       "4.2 a PROBLEM in docs/asks is CANNOT RUN, never 0 and never a partial count"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate's `needs:` is not read, so a self-test in a half is never found",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    if needs is None:\n        holders = [REQUIRED_JOB]",
+        "    if True:\n        holders = [REQUIRED_JOB]"
+      ]
+    ],
+    "expect": [
+      "#1021: a SPLIT verify — the self-test in a half the aggregate `verify` needs — is found and accepted"
+    ]
+  },
+  {
+    "name": "#1021: any `if:` on the aggregate passes, so `if: false` on the required check is accepted",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if m and not (m.group(1) == \"if\" and m.group(2) == \"always()\"):",
+        "if m and m.group(1) != \"if\":"
+      ]
+    ],
+    "expect": [
+      "#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never"
+    ]
+  },
+  {
+    "name": "#1021: a `needs:` job the workflow lacks is not refused",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        if missing:\n            return f\"the aggregate",
+        "        if False:\n            return f\"the aggregate"
+      ]
+    ],
+    "expect": [
+      "#1021: ...and the aggregate's `needs:` naming a job the workflow lacks is refused"
+    ]
+  },
+  {
+    "name": "#1021: every job is searched for the self-test, not only the halves the aggregate needs",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    for name in holders:\n        hit = _self_test_step(",
+        "    for name in holders + [\"verify-1\"]:\n        hit = _self_test_step("
+      ]
+    ],
+    "expect": [
+      "#1021: ...and refused when the half holding it is one the aggregate does NOT need"
+    ]
+  },
+  {
+    "name": "#1021: the half holding the step is not the job whose keys are judged (the aggregate's are)",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "    job_keys = own_keys(holder)",
+        "    job_keys = own_keys(job) if needs is None else []"
+      ]
+    ],
+    "expect": [
+      "#1021: ...and refused when that half may not run or not fail (`if:`, `continue-on-error:`)"
     ]
   }
 ]

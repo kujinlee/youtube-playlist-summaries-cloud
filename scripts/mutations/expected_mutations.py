@@ -2278,7 +2278,9 @@ EXPECTED_MUTATIONS = {
     # hook mode naming the marker, statically (1).
     # ⟳ r2 fold: +4 — the child adapter's gh and git timeouts (Codex A, B), and the self-test step only directly under
     # `steps:` (matrix data; a nested list item). Merged with the context floor's 75: 75 + 14 = 89.
-    "scripts/compaction-state.py": 91,  # 89 -> 91 (dashboard-retire S1 Task 4: pending_asks stops calling read_asks, an asks problem counts as zero)
+    # ⟳ backlog #1021: 91 -> 96 — the self-test is looked for in the halves the aggregate `verify` needs; +5 (needs
+    # read, aggregate `if:` only always(), a missing half refused, only needed halves searched, the HALF's keys judged).
+    "scripts/compaction-state.py": 96,  # 89 -> 91 (dashboard-retire S1 Task 4: pending_asks stops calling read_asks, an asks problem counts as zero)
     # backlog #440 (2026-11-01): the PreCompact boundary hook — the ceiling, idle and block order, the three
     # mid-work signals' detectors, W's precedence and fail-open, the snapshot chained only on ALLOW, the log path.
     # ⟳ r1 fold: +13 — the sentinel's `paused:`/`session:`, the ceiling's clamp under the model limit, a completed
