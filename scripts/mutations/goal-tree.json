@@ -12408,5 +12408,57 @@
     "expect": [
       "⭐ backlog #1000 T8 row 3: a count that exits non-zero, or prints no number, is `main checkout: distance from origin/master NOT READ (<why>)` — never silent, never 0"
     ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-1: the shallow guard is dropped, so a shallow clone prints the inflated count",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if out.strip() == \"true\":\n        return None, (\"shallow history",
+        "    if False:\n        return None, (\"shallow history"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-1: a depth-1 clone of a feature branch diverged from master — the behind line is `main checkout: distance from origin/master NOT READ (shallow history …)`, never the count the shallow boundary inflates"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-1: a shallow probe that fails is read as full history, and the count printed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc != 0 or out.strip() not in (\"true\", \"false\"):\n        return None, (f\"the shallow-history",
+        "    if False:\n        return None, (f\"the shallow-history"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-1: a shallow repository, or a shallow probe that fails, is NOT READ naming why — never the count"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-2: the remedy is chosen from the checkout's label, so a diverged main checkout is told to fast-forward",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if src.get(\"behind_ff\") is True",
+        "if src.get(\"behind_label\") == \"main checkout\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-2: the MAIN checkout on a branch diverged from origin/master (where `git merge --ff-only` is refused) is told to merge origin/master in, never to fast-forward — the remedy follows the ancestry, not the checkout's label"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-2: an ancestry probe that fails (exit other than 0 or 1) claims a fast-forward",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return {0: True, 1: False}.get(rc)\n",
+        "    return rc != 1\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-2: the ancestry probe picks the remedy — exit 0 (HEAD an ancestor) is `git merge --ff-only origin/master`; exit 1 (diverged) and any other exit are `git merge origin/master`, no --ff-only"
+    ]
   }
 ]

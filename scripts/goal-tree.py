@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 982 cases
+    python3 scripts/goal-tree.py --self-test                 # 986 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -985,22 +985,46 @@ def _seal_marks(src: dict) -> None:
 
 BEHIND_COUNT = ["git", "rev-list", "--count", "--first-parent", "HEAD..origin/master"]
 BEHIND_NO_SOURCE = "this run read no source — add --snapshot"
+BEHIND_SHALLOW = ["git", "rev-parse", "--is-shallow-repository"]   # r2 CX-1
+BEHIND_ANCESTOR = ["git", "merge-base", "--is-ancestor", "HEAD", "origin/master"]   # r2 CX-2
 
 
 def behind_master(root, run, fetch_why, deadline: float) -> tuple:
     """(count, None) or (None, why) — backlog #1000 Task 8. How many FIRST-PARENT commits origin/master holds that the
     checkout at `root` does not: one merge each, on a squash-merge master. Called by `collect` AFTER its one fetch
     (before it, the remote-tracking ref is as stale as the checkout); a failed fetch is the reason, never a count, and
-    a count that exits non-zero or prints no number is NOT READ, never 0. The call is bounded by `deadline`, collect's
+    a count that exits non-zero or prints no number is NOT READ, never 0. r2 CX-1: in a SHALLOW repository the boundary
+    hides the shared ancestry, so the count takes commits HEAD already holds — NOT READ, never that number; a shallow
+    probe that does not answer `true` or `false` is NOT READ too. The calls are bounded by `deadline`, collect's
     measuring instant."""
     if fetch_why:
         return None, f"the fetch failed, so origin/master was not brought up to date — {fetch_why}"
+    rc, out = run(BEHIND_SHALLOW, root, max(0.01, deadline - time.monotonic()))
+    if rc != 0 or out.strip() not in ("true", "false"):
+        return None, (f"the shallow-history check failed, so the count cannot be trusted — git rev-parse "
+                      f"--is-shallow-repository exited {rc}: {_SS.clean(out, 120)}")
+    if out.strip() == "true":
+        return None, ("shallow history: the count cannot be trusted — the shallow boundary hides the shared ancestry, "
+                      "so git rev-list would count commits this checkout already holds (`git fetch --unshallow` "
+                      "reads the whole history)")
     rc, out = run(BEHIND_COUNT, root, max(0.01, deadline - time.monotonic()))
     if rc != 0:
         return None, f"git rev-list --count exited {rc}: {_SS.clean(out, 120)}"
     if not re.fullmatch(r"[0-9]+", out.strip()):
         return None, f"git rev-list --count printed {_SS.clean(out.strip(), 60)!r}, not a count"
     return int(out.strip()), None
+
+
+def behind_ff(root, run, n, deadline: float) -> "bool | None":
+    """backlog #1000 Task 8 r2 CX-2. Whether `git merge --ff-only origin/master` can bring the checkout at `root` level:
+    `git merge-base --is-ancestor HEAD origin/master` exit 0 is True (HEAD is an ancestor), exit 1 is False (diverged),
+    any other exit is None (not known). None too, without a call, when there is no distance to close (`n` not a
+    positive count). Chosen from the ancestry, never from the checkout's label: a main checkout can sit on a diverged
+    branch, and a linked worktree can be a plain ancestor."""
+    if type(n) is not int or n <= 0:
+        return None
+    rc, _out = run(BEHIND_ANCESTOR, root, max(0.01, deadline - time.monotonic()))
+    return {0: True, 1: False}.get(rc)
 
 
 def behind_line(src) -> "str | None":
@@ -1017,9 +1041,9 @@ def behind_line(src) -> "str | None":
         return f"⚠ {label}: distance from origin/master NOT READ ({src.get('behind_error') or 'no count was taken'})"
     if n == 0:
         return None
-    # r1 CL-2: a fast-forward only fits the main checkout (on master); a linked worktree on a feature branch has
-    # diverged, refuses --ff-only, and is brought level by merging master in.
-    level = ("`git merge --ff-only origin/master`" if label == "main checkout"
+    # r2 CX-2 (replacing r1 CL-2's label choice): a fast-forward is advised only when the ancestry probe said HEAD is an
+    # ancestor of origin/master (`behind_ff` True). Diverged, or not known, is the plain merge, with no ff claim.
+    level = ("`git merge --ff-only origin/master`" if src.get("behind_ff") is True
              else "a merge of origin/master in (`git merge origin/master`)")
     return (f"⚠ {label} {n} merge{'' if n == 1 else 's'} behind origin/master — this run read the checkout as it "
             f"stands: the page's Refresh builds from a fresh origin/master, or bring it level with {level}")
@@ -3053,6 +3077,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     src["behind"], src["behind_error"] = behind_master(root, run, fetch_why, deadline)
     src["behind_label"] = ("main checkout" if not main_why and os.path.realpath(root) == os.path.realpath(main)
                            else f"this checkout ({pathlib.Path(root).name})")
+    src["behind_ff"] = behind_ff(root, run, src["behind"], deadline)   # r2 CX-2: the remedy follows the ancestry
     if src["ledger_problems"]:
         # ⛔ X1: an unreadable ledger line may be an owner-wait, so the source is NOT READ — the
         # readable entries are still used.
@@ -7822,6 +7847,7 @@ def _mark_worlds(fn, only=None) -> dict:
                 (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE, encoding="utf-8")
                 a = {("git", "fetch"): (0, ""), ("git", "refs"): (0, ""), ("git", "for-each-ref"): (0, ""),
                      ("git", "rev-parse", "--verify"): (0, "0" * 40 + "\n"), ("git", "--no-optional-locks"): (0, ""),
+                     tuple(BEHIND_SHALLOW): (0, "false\n"),   # r2 CX-1: a full clone, so the count is read
                      ("git", "worktree"): (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0"),
                      ("git", "rev-list", "--count"): (0, "0\n"),   # level: the control sets no behind mark
                      ("git", "rev-list"): (0, ""),
@@ -8351,10 +8377,11 @@ def _cases_1000_t7_seal(case) -> None:
                "an unlisted errors mark": (2, True, True, False)})
 
 
-def _t8_fake_world(d: str, count=(0, "0\n"), fetch=(0, "")):
+def _t8_fake_world(d: str, count=(0, "0\n"), fetch=(0, ""), shallow=(0, "false\n"), ancestor=(1, "")):
     """SELF-TEST ONLY (backlog #1000 Task 8). A temp root that IS its own main checkout (so `behind_label` reads `main
     checkout`), the backlog fixture, an empty ledger, one goal, and a fake `run` answering every command `collect`
-    makes — `count` is the answer to the behind count, `fetch` to the one fetch. -> (root, run, goals)."""
+    makes — `count` is the answer to the behind count, `fetch` to the one fetch, `shallow` to the shallow-history
+    probe (r2 CX-1), `ancestor` to the ancestry probe (r2 CX-2). -> (root, run, goals)."""
     r = pathlib.Path(d).resolve()
     (r / ".claude").mkdir(parents=True)
     (r / ".git").mkdir()
@@ -8370,6 +8397,7 @@ def _t8_fake_world(d: str, count=(0, "0\n"), fetch=(0, "")):
           (("git", "rev-list", "--count"), count), (("git", "rev-list"), (0, "")), (_MW_OPEN, (0, "[]")),
           (("git", "log"), (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n")),
           (("gh", "pr", "list", "--state", "all"), (0, "[]")), (("gh", "repo"), (0, '{"nameWithOwner": "o/r"}')),
+          (tuple(BEHIND_SHALLOW), shallow), (tuple(BEHIND_ANCESTOR), ancestor),
           (("git", "rev-parse"), (0, str(r / ".git") + "\n"))]
 
     def run(cmd, cwd, timeout):
@@ -8465,6 +8493,11 @@ def _cases_1000_t8(case) -> None:
             real["merge"] = _t8_main(argv, m, hybrid)[1]
             # row 5: a linked worktree of the clone, at the clone's HEAD (1 first-parent commit behind)
             git("worktree", "add", "-q", "-b", "wtb", str(base / "wt"), "HEAD", cwd=m)
+            # r2 CX-2: the worktree's branch carries its own commit, so it has DIVERGED from origin/master (a
+            # fast-forward is refused) — the remedy is chosen from that ancestry, never from the checkout's label
+            (base / "wt" / "w.txt").write_text("wt own\n")
+            git("add", "-A", cwd=base / "wt")
+            git("commit", "-q", "-m", "wt own", cwd=base / "wt")
             real["wt"] = behind_line(collect(base / "wt", hybrid))
             # row 7 (r1 CX-2): the regeneration clone — a `clone --shared` of the main checkout, its origin pointed at
             # the remote (as regen-pages points it at GitHub), told the main checkout in REGEN_MAIN_CHECKOUT. --print
@@ -8487,6 +8520,28 @@ def _cases_1000_t8(case) -> None:
                     os.environ[_SS.MAIN_CHECKOUT_ENV] = env_was
             page_rg = (base / "rg.html").read_text(encoding="utf-8") if (base / "rg.html").is_file() else None
             real["regen"] = (out_rg, page_rg)
+            # r2 CX-1: a depth-1 clone of a feature branch that diverged from master after a shared base. The fetch
+            # brings master, but the shallow boundary hides the shared base, so the count would take it (and more)
+            # as commits HEAD lacks: the line must say NOT READ, never that inflated number.
+            git("checkout", "-q", "-b", "feat", cwd=seed)
+            (seed / "feat.txt").write_text("feat\n")
+            git("add", "-A", cwd=seed)
+            git("commit", "-q", "-m", "feat", cwd=seed)
+            git("push", "-q", "origin", "HEAD:refs/heads/feat", cwd=seed)
+            git("checkout", "-q", "master", cwd=seed)
+            push_commits(1, "after feat")
+            git("clone", "-q", "--depth", "1", "-b", "feat", f"file://{remote}", str(base / "sh"))
+            real["shallow"] = behind_line(collect(base / "sh", hybrid))
+            # r2 CX-2: the MAIN checkout on a branch with its own commit — diverged from origin/master, so `git merge
+            # --ff-only origin/master` is refused there (checked below); the line must not advise it.
+            git("checkout", "-q", "-b", "mfeat", cwd=m)
+            (m / "m.txt").write_text("main own\n")
+            git("add", "m.txt", cwd=m)
+            git("commit", "-q", "-m", "main own", cwd=m)
+            real["mdiv"] = _t8_main(argv, m, hybrid)[1]
+            real["mdiv ff refused"] = sp.run(["git", "-C", str(m), "merge", "--ff-only", "-q", "origin/master"],
+                                             capture_output=True, text=True, timeout=60).returncode != 0
+            git("checkout", "-q", "master", cwd=m)
             # r1 CX-1: remote master DELETED while another branch stays — a wildcard fetch succeeds and leaves the
             # local origin/master stale; the count must not read it. The clone is made level first, so a stale read
             # would be SILENT.
@@ -8542,6 +8597,19 @@ def _cases_1000_t8(case) -> None:
          "a feature branch refuses); the main checkout keeps `git merge --ff-only origin/master`",
          ("`git merge origin/master`" in wt_line, "--ff-only" in wt_line,
           "`git merge --ff-only origin/master`" in main_line), (True, False, True))
+    sh = str(real.get("shallow") or "")
+    case("⭐ backlog #1000 T8 r2 CX-1: a depth-1 clone of a feature branch diverged from master — the behind line is "
+         "`main checkout: distance from origin/master NOT READ (shallow history …)`, never the count the shallow "
+         "boundary inflates",
+         (real.get("raised"), sh.startswith("⚠ main checkout: distance from origin/master NOT READ (shallow history"),
+          bool(re.search(r"[0-9]+ merges? behind", sh))), (None, True, False))
+    mdiv = behind(real.get("mdiv", []))
+    case("⭐ backlog #1000 T8 r2 CX-2: the MAIN checkout on a branch diverged from origin/master (where `git merge "
+         "--ff-only` is refused) is told to merge origin/master in, never to fast-forward — the remedy follows the "
+         "ancestry, not the checkout's label",
+         (real.get("raised"), real.get("mdiv ff refused"),
+          [ln.startswith("⚠ main checkout ") and "`git merge origin/master`" in ln and "--ff-only" not in ln
+           for ln in mdiv]), (None, True, [True]))
 
     # ── rows 3, 4, 7, 8: a fake run, through main
     def said(argv=None, **kw):
@@ -8558,6 +8626,19 @@ def _cases_1000_t8(case) -> None:
          "origin/master NOT READ (<why>)` — never silent, never 0",
          ([ln.startswith(nr) and "exited 1" in ln for ln in rc1], [ln.startswith(nr) and "'three'" in ln for ln in word],
           any(" 0 merge" in ln for ln in rc1 + word)), ([True], [True], False))
+    sh_true, sh_fail = (behind(said(count=(0, "2\n"), shallow=(0, "true\n"))),
+                        behind(said(count=(0, "2\n"), shallow=(128, "SHALLOW PROBE WENT AWAY"))))
+    case("⭐ backlog #1000 T8 r2 CX-1: a shallow repository, or a shallow probe that fails, is NOT READ naming why — never "
+         "the count",
+         ([ln.startswith(nr + "shallow history") for ln in sh_true],
+          [ln.startswith(nr) and "SHALLOW PROBE WENT AWAY" in ln for ln in sh_fail],
+          any(" merges behind" in ln for ln in sh_true + sh_fail)), ([True], [True], False))
+    anc = {k: behind(said(count=(0, "2\n"), ancestor=v)) for k, v in
+           {"ancestor": (0, ""), "diverged": (1, ""), "probe failed": (128, "fatal: x")}.items()}
+    case("⭐ backlog #1000 T8 r2 CX-2: the ancestry probe picks the remedy — exit 0 (HEAD an ancestor) is `git merge "
+         "--ff-only origin/master`; exit 1 (diverged) and any other exit are `git merge origin/master`, no --ff-only",
+         {k: [("--ff-only" in ln, "`git merge origin/master`" in ln) for ln in v] for k, v in anc.items()},
+         {"ancestor": [(True, False)], "diverged": [(False, True)], "probe failed": [(False, True)]})
     fetched = behind(said(fetch=(1, "FETCH WENT AWAY")))
     case("⭐ backlog #1000 T8 row 4: the fetch failed — the behind line is NOT READ and names the fetch",
          [ln.startswith(nr) and "git fetch origin exited 1" in ln for ln in fetched], [True])
