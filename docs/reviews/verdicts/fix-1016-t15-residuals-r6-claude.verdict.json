@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1016-t15-residuals-r6-claude.md": "100644 a2f98c15f57065214646cfb687e162c51a6004ba"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "9899fb93f9abd888a78acd86fb33d10d86d22901",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7061 chars, names 9899fb93f9ab",
+  "refused": false,
+  "review": "fix-1016-t15-residuals-r6-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-t15",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
