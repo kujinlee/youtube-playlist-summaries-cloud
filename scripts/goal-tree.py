@@ -7743,6 +7743,36 @@ def _row3a(obs: dict) -> dict:
                                                          for m in o[k]["present"] - lit[k]})}
 
 
+@contextlib.contextmanager
+def _collect_tap(seen: list):
+    """SELF-TEST ONLY (Phase 6 row 3b). Replace the module's `collect` with a wrapper that appends `observed_marks` of
+    every return value to `seen`, and put the real one back after — every caller that looks `collect` up at call
+    time (`main`, the cases) is tapped; a copy of `collect` (`_collect_copy`) is not."""
+    real = globals()["collect"]
+
+    def tapped(*args, **kwargs):
+        out = real(*args, **kwargs)
+        seen.append(observed_marks(out))
+        return out
+    globals()["collect"] = tapped
+    try:
+        yield
+    finally:
+        globals()["collect"] = real
+
+
+def _row3b(seen: list) -> dict:
+    """PURE (Phase 6). Row 3b's assertions over the tapped calls, each [] when it holds: some call was observed (else
+    the tap was not installed, or 3b ran alone); no call carried a mark PRESENT outside the literal; every listed mark
+    was SET by some call."""
+    lit = {k: {m for m, kind, _s, _x in UNREAD_AUDIT if kind == k} for k in ("errors", "src")}
+    return {"no collect call was observed": [] if seen else ["0 calls"],
+            "a key PRESENT outside the literal": sorted({f"{k}: {m}" for o in seen for k in lit
+                                                         for m in o[k]["present"] - lit[k]}),
+            "a listed mark no call SETS": sorted(m for k in lit for m in lit[k]
+                                                 if not any(m in o[k]["set"] for o in seen))}
+
+
 def _cases_1000_t7(case) -> None:
     """backlog #1000 Task 7 (goal-tree true status S2): with any ONE source unread, every section it feeds says NOT READ
     or CANNOT RUN and that source's reason, in --print and on the page — never empty, absent, `nothing …` or the
@@ -7944,6 +7974,21 @@ def _cases_1000_t7(case) -> None:
     case("⭐ backlog #1000 T7 row 3a red corpus: a write spelled as a tuple alias, a with-as or comprehension target, a "
          "match capture, a nested class or def, .update, locals() or vars() turns row 3a red; a del is the stated bound",
          got, {name: fired[w] for name, (_l, w) in shapes.items()})
+
+    # Phase 6 item 3, row 3b's red side: a tap around a collect that sets an unlisted key sees it, by name; a tap that
+    # saw nothing says so; and the tap puts back what it replaced
+    held, inner = globals()["collect"], []
+    globals()["collect"] = _collect_copy('src["new_error"] = "x"')
+    try:
+        with _collect_tap(inner):
+            _mark_worlds(lambda *a, **k: globals()["collect"](*a, **k), only=("(control)",))
+        put_back = globals()["collect"] is not held
+    finally:
+        globals()["collect"] = held
+    case("⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; "
+         "the tap restores what it replaced",
+         [_row3b(inner)["a key PRESENT outside the literal"], _row3b([])["no collect call was observed"], put_back],
+         [["src: new_error"], ["0 calls"], True])
 
     # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`. r1 CX-3 / CL-1: the walk
     # descends nested targets, resolves a loop variable by the `for` that ENCLOSES the write (never by its name across
@@ -10259,10 +10304,19 @@ def _self_test(stop=None) -> int:
 
 
 def _self_test_body(st) -> None:
-    """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep."""
+    """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep.
+
+    backlog #1000 Task 7 Phase 6, row 3b: every call the suite makes to the module's `collect` is tapped
+    (`_collect_tap`), and row 3b judges what they all returned AFTER the last case — structurally last, so no case
+    can run after it and set a mark it did not see."""
     outside = _sibling_outside_probe()
+    seen: list = []
     with _sibling_sweep():
-        _self_test_cases(st, outside=outside)
+        with _collect_tap(seen):
+            _self_test_cases(st, outside=outside)
+    for what, bad in _row3b(seen).items():
+        st.record(f"⭐ backlog #1000 T7 row 3b (runs LAST): no '{what}' over every collect call the suite made", not bad,
+                  None if not bad else f"got {bad!r}, want []")
 
 
 def _rewrite_same_stamp(f: pathlib.Path, text: str) -> None:
