@@ -1109,7 +1109,8 @@ class _Word(NamedTuple):
 # passes, for the two proofs that trust a literal (`_git_data`'s options, a write's target). Anything else unquoted
 # may expand (`{-e,-q}`, `x.s{h..h}`, `[-]e`, `*`, `~+`, `!`) or is simply not modelled, and makes the word unsafe,
 # FAIL-CLOSED: one rule instead of one per expansion. A `~` is safe only as the whole word or before `/` at its start
-# (`~/x`: the home directory); `~+`, `~-`, `~N` and `~user` name other directories.
+# (`~/x`: the home directory); `~+`, `~-`, `~N` and `~user` name other directories. r3 (C3-1): `{` and `}` are outside
+# the set but judged apart, by bash's own rule: unsafe only in a word that also holds an unquoted `,` or `..`.
 _SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
 
 
@@ -1222,6 +1223,7 @@ class _Lexer:
     def _new_word(self):
         self.chars, self.inword, self.nonlit, self.glob, self.head = [], False, False, False, ""
         self.unsafe = False                    # backlog #1022: an unquoted character outside `_SAFE`
+        self.brace, self.bare = False, []      # r3 (C3-1): an unquoted `{`/`}` seen; the unquoted characters, joined
         self.quoted = False                    # backlog #845: any part of the word was quoted or escaped
 
     def _expand(self):
@@ -1234,10 +1236,15 @@ class _Lexer:
         if not self.inword:
             return
         lit, quoted = "".join(self.chars), self.quoted
+        # backlog #1022 r3 (C3-1): bash expands a brace group only when it holds an unquoted `,` or `..`; `{owner}` is
+        # the literal bash passes. COARSE and fail-closed: a brace with an unquoted `,` or `..` ANYWHERE in the word
+        # (the unquoted characters joined across any quoted part, which can only add a `..`) is an expansion
+        bare = "".join(self.bare)
+        expands = self.brace and ("," in bare or ".." in bare)
         # backlog #1022 pass 5: `safe` IMPLIES literal: an expansion anywhere (`$X`, `${X:-…}`, `$(…)`, a backtick, a
         # decoded escape) makes the word unsafe, so no reader that trusts `safe` can be handed a None `lit`
         w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit,
-                  not (self.unsafe or self.nonlit))
+                  not (self.unsafe or self.nonlit or expands))
         self._new_word()
         if self.redir is None:
             self.seg.words.append(w)
@@ -1449,8 +1456,11 @@ class _Lexer:
             else:
                 if c in "*?[":
                     self.glob = True
-                if c not in _SAFE and not (c == "~" and not self.inword and t[i + 1:i + 2] in ("", "/", " ", "\t", "\n")):
+                if c in "{}":
+                    self.brace = True                           # r3 (C3-1): judged at the flush, beside `,`/`..`
+                elif c not in _SAFE and not (c == "~" and not self.inword and t[i + 1:i + 2] in ("", "/", " ", "\t", "\n")):
                     self.unsafe = True
+                self.bare.append(c)
                 self.chars.append(c)
                 self.inword = True
                 self.i += 1
