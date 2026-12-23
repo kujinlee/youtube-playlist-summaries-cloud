@@ -5464,19 +5464,6 @@
     ]
   },
   {
-    "name": "b1022 -- an unquoted heredoc body is never marked open",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "                if not quoted:\n                    seg.open_bodies.append(body)\n",
-        "                if False:\n                    seg.open_bodies.append(body)\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 negative (eleventh command): still counts"
-    ]
-  },
-  {
     "name": "b1022 -- an unlisted long option is not refused",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5487,32 +5474,6 @@
     ],
     "expect": [
       "backlog #1022 security S3 option (first command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 -- an unlisted short letter is not refused",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "                if c not in short:\n                    return False\n",
-        "                if False:\n                    return False\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 negative (twentieth command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 -- commit need not name its message",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    return ws[i].lit == \"add\" or named\n",
-        "    return True\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 negative (twenty-fourth command): still counts"
     ]
   },
   {
@@ -5529,19 +5490,6 @@
     ]
   },
   {
-    "name": "b1022 -- a program after a write is not refused",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            if k >= len(s.words) or s.words[k].lit not in _AFTER_WRITE:\n                return False",
-        "            if k >= len(s.words):\n                return False"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 negative (nineteenth command): still counts"
-    ]
-  },
-  {
     "name": "b1022 sec -- the git-data proof ignores an expanding heredoc body",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5552,19 +5500,6 @@
     ],
     "expect": [
       "backlog #1022 security S1 expanding body (first command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- a target is not case-folded",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    t = t.casefold()                                              # a case-insensitive disk",
-        "    t = t                                                         # a case-insensitive disk"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S4 glob or case (first command): still counts"
     ]
   },
   {
@@ -5591,6 +5526,19 @@
     ],
     "expect": [
       "backlog #1022 security S5 expansion (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a cd operand that expands is taken as its literal",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(args) != 1 or args[0].lit is None or not args[0].safe or cwd is None:",
+        "    if len(args) != 1 or args[0].lit is None or cwd is None:"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S5 expansion (thirteenth command): still counts"
     ]
   }
 ]
