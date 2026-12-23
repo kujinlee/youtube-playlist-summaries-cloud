@@ -12414,7 +12414,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if out.strip() == \"true\":\n        return None, (\"shallow history",
+        "    if sh_out.strip() == \"true\" and n > 0:\n        return None, (\"shallow history",
         "    if False:\n        return None, (\"shallow history"
       ]
     ],
@@ -12423,11 +12423,24 @@
     ]
   },
   {
+    "name": "backlog #1000 T8 r3 CL-1: the shallow guard fires at a count of 0 too, so a level shallow clone says NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if sh_out.strip() == \"true\" and n > 0:\n",
+        "    if sh_out.strip() == \"true\":\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r3 CL-1: a depth-1 clone LEVEL with origin/master prints no behind line — a shallow count of 0 is trusted; only a positive one is NOT READ"
+    ]
+  },
+  {
     "name": "backlog #1000 T8 r2 CX-1: a shallow probe that fails is read as full history, and the count printed",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if rc != 0 or out.strip() not in (\"true\", \"false\"):\n        return None, (f\"the shallow-history",
+        "    if sh_rc != 0 or sh_out.strip() not in (\"true\", \"false\"):\n        return None, (f\"the shallow-history",
         "    if False:\n        return None, (f\"the shallow-history"
       ]
     ],

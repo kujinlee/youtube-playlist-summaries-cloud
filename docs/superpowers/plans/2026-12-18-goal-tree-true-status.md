@@ -784,14 +784,14 @@ and prints the NOT READ sentence of row 8 — it never stays silent about a dist
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | Behind is said, with the number | a constructed repository, built with `fixture_git.isolated()`, 3 commits behind; then 1; `main(["--snapshot", "--print"])` run in it, its standard output captured | the output holds `⚠ main checkout 3 merges behind origin/master — …` before the tree's first line, then `1 merge`; `behind_line` of the same `src` returns the same sentence |
-| 2 | Level is silent | 0 behind, in a full clone | no such line (⟳ 12-22 r3 CL-1: a SHALLOW level checkout says row 9's NOT READ — filed, see row 9) |
+| 2 | Level is silent | 0 behind (also in a shallow clone) | no such line |
 | 3 | The count could not be taken | `run` returns a non-zero rc; then non-numeric output | `main checkout: distance from origin/master NOT READ (<why>)`; never silent, never `0` |
 | 4 | The fetch failed | `errors["merged"]` set by the fetch | row 3's line, naming the fetch |
 | 5 | Off the main checkout | the script's root is a linked worktree | `this checkout (<dir name>)` in place of `main checkout` |
 | 6 | What the line tells the reader to do | row 1 | it names both remedies: the page's Refresh, and a merge — `git merge --ff-only origin/master` only when `git merge-base --is-ancestor HEAD origin/master` exits 0; otherwise (exit 1 or any other) plain `git merge origin/master` (⟳ 12-22 r2 CX-2) |
 | 7 | The page and the snapshot do not carry it | two `src`s equal but for `behind` (0, then 3); `--page` inside the regeneration clone | `derive` of the two is equal, so the fingerprints are; the sentence is absent from `render_page`'s HTML and from `render_text`'s return (P12) |
 | 8 | A run that read no source says so | `main(["--print"])` with a logged snapshot and no `--snapshot`; then `behind_line(None)` | `distance from origin/master NOT READ (this run read no source — add --snapshot)`; never silent, never a number |
-| 9 | A shallow clone's count is not trusted (⟳ 12-22 r2 CX-1) | `git rev-parse --is-shallow-repository` answers `true`; then the probe fails | `distance from origin/master NOT READ (shallow history: …)`, or NOT READ naming the probe; never a number. Bound (r3 CL-1, filed): this fires even when the count would be 0 |
+| 9 | A shallow clone's positive count is not trusted (⟳ 12-22 r2 CX-1, r3 CL-1) | `git rev-parse --is-shallow-repository` answers `true` and the count is positive; then the probe fails (any count) | `distance from origin/master NOT READ (shallow history: …)`, or NOT READ naming the probe; never a number. A shallow count of 0 is trusted (row 2) |
 
 - [ ] **Step 1:** Add rows 1–8. Run. Expected: rc 1. **Step 2:** Implement; the `git` call uses `collect`'s
       existing deadline. In the same commit, add `src["behind_error"]` to `UNREAD_AUDIT`'s src-key column, scope

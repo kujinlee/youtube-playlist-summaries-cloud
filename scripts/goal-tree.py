@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 986 cases
+    python3 scripts/goal-tree.py --self-test                 # 987 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -994,25 +994,28 @@ def behind_master(root, run, fetch_why, deadline: float) -> tuple:
     checkout at `root` does not: one merge each, on a squash-merge master. Called by `collect` AFTER its one fetch
     (before it, the remote-tracking ref is as stale as the checkout); a failed fetch is the reason, never a count, and
     a count that exits non-zero or prints no number is NOT READ, never 0. r2 CX-1: in a SHALLOW repository the boundary
-    hides the shared ancestry, so the count takes commits HEAD already holds — NOT READ, never that number; a shallow
-    probe that does not answer `true` or `false` is NOT READ too. The calls are bounded by `deadline`, collect's
-    measuring instant."""
+    hides the shared ancestry, so a POSITIVE count may take commits HEAD already holds — NOT READ, never that number. r3
+    CL-1: a count of 0 there is still true (shallow grafts only remove parent edges, so origin/master reachable from
+    HEAD in the grafted graph is reachable in the real one), so it stays (0, None). A shallow probe that does not answer
+    `true` or `false` is NOT READ at any count. The count is taken first; the calls are bounded by `deadline`,
+    collect's measuring instant."""
     if fetch_why:
         return None, f"the fetch failed, so origin/master was not brought up to date — {fetch_why}"
-    rc, out = run(BEHIND_SHALLOW, root, max(0.01, deadline - time.monotonic()))
-    if rc != 0 or out.strip() not in ("true", "false"):
-        return None, (f"the shallow-history check failed, so the count cannot be trusted — git rev-parse "
-                      f"--is-shallow-repository exited {rc}: {_SS.clean(out, 120)}")
-    if out.strip() == "true":
-        return None, ("shallow history: the count cannot be trusted — the shallow boundary hides the shared ancestry, "
-                      "so git rev-list would count commits this checkout already holds (`git fetch --unshallow` "
-                      "reads the whole history)")
     rc, out = run(BEHIND_COUNT, root, max(0.01, deadline - time.monotonic()))
     if rc != 0:
         return None, f"git rev-list --count exited {rc}: {_SS.clean(out, 120)}"
     if not re.fullmatch(r"[0-9]+", out.strip()):
         return None, f"git rev-list --count printed {_SS.clean(out.strip(), 60)!r}, not a count"
-    return int(out.strip()), None
+    n = int(out.strip())
+    sh_rc, sh_out = run(BEHIND_SHALLOW, root, max(0.01, deadline - time.monotonic()))
+    if sh_rc != 0 or sh_out.strip() not in ("true", "false"):
+        return None, (f"the shallow-history check failed, so the count cannot be trusted — git rev-parse "
+                      f"--is-shallow-repository exited {sh_rc}: {_SS.clean(sh_out, 120)}")
+    if sh_out.strip() == "true" and n > 0:
+        return None, ("shallow history: the count cannot be trusted — the shallow boundary hides the shared ancestry, "
+                      "so git rev-list would count commits this checkout already holds (`git fetch --unshallow` "
+                      "reads the whole history)")
+    return n, None
 
 
 def behind_ff(root, run, n, deadline: float) -> "bool | None":
@@ -8532,6 +8535,14 @@ def _cases_1000_t8(case) -> None:
             push_commits(1, "after feat")
             git("clone", "-q", "--depth", "1", "-b", "feat", f"file://{remote}", str(base / "sh"))
             real["shallow"] = behind_line(collect(base / "sh", hybrid))
+            # r3 CL-1: a depth-1 clone of master, LEVEL with origin/master. Shallow grafts only remove parent edges, so
+            # a count of 0 is still true there: the line stays silent. The clone's shallowness is read back, so the
+            # case cannot pass on a full clone.
+            git("clone", "-q", "--depth", "1", "-b", "master", f"file://{remote}", str(base / "sh0"))
+            real["shallow level is shallow"] = sp.run(
+                ["git", "-C", str(base / "sh0"), "rev-parse", "--is-shallow-repository"],
+                capture_output=True, text=True, timeout=60).stdout.strip()
+            real["shallow level"] = behind_line(collect(base / "sh0", hybrid))
             # r2 CX-2: the MAIN checkout on a branch with its own commit — diverged from origin/master, so `git merge
             # --ff-only origin/master` is refused there (checked below); the line must not advise it.
             git("checkout", "-q", "-b", "mfeat", cwd=m)
@@ -8603,6 +8614,10 @@ def _cases_1000_t8(case) -> None:
          "boundary inflates",
          (real.get("raised"), sh.startswith("⚠ main checkout: distance from origin/master NOT READ (shallow history"),
           bool(re.search(r"[0-9]+ merges? behind", sh))), (None, True, False))
+    case("⭐ backlog #1000 T8 r3 CL-1: a depth-1 clone LEVEL with origin/master prints no behind line — a shallow count "
+         "of 0 is trusted; only a positive one is NOT READ",
+         (real.get("raised"), real.get("shallow level is shallow"), real.get("shallow level", "(not run)")),
+         (None, "true", None))
     mdiv = behind(real.get("mdiv", []))
     case("⭐ backlog #1000 T8 r2 CX-2: the MAIN checkout on a branch diverged from origin/master (where `git merge "
          "--ff-only` is refused) is told to merge origin/master in, never to fast-forward — the remedy follows the "
