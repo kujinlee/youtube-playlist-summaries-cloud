@@ -942,6 +942,16 @@ UNREAD_AUDIT: tuple = (
 )
 
 
+def observed_marks(src: dict) -> dict:
+    """PURE (backlog #1000 Task 7, Phase 6 2026-12-22). The unread marks `collect`'s return value carries, per kind:
+    `{"errors": {"present": …, "set": …}, "src": {"present": …, "set": …}}` — PRESENT is every key of `src["errors"]`
+    and every `src` key ending `_error`; SET is the present ones whose value is truthy."""
+    errs = src.get("errors") or {}
+    marks = {k: v for k, v in src.items() if isinstance(k, str) and k.endswith("_error")}
+    return {"errors": {"present": set(errs), "set": {k for k, v in errs.items() if v}},
+            "src": {"present": set(marks), "set": {k for k, v in marks.items() if v}}}
+
+
 def unread_why(snap: dict, key: str) -> "str | None":
     """PURE (backlog #1000 Task 7). The reason `collect` gave for the unread `errors` key `key`, read off the snapshot's
     `cannot` lines (`"<key>: <why>"`), or None when it was read. The snapshot carries no second copy of it."""
@@ -7738,6 +7748,17 @@ def _cases_1000_t7(case) -> None:
          "a withdrawn row is not `older`; without the mark each folds as before",
          [bucket(t, NOW) for t in (side, dict(side, ledger_unread=True), gone, dict(gone, ledger_unread=True))],
          ["later", "now", "older", "now"])
+
+    # Phase 6 item 1: `observed_marks` at two distinct inputs in ONE case — an empty read (nothing present), and one with
+    # both kinds present, each with a falsy value beside a truthy one (present, not set)
+    case("⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET "
+         "only where truthy",
+         [observed_marks({"errors": {}, "head": "x"}),
+          observed_marks({"errors": {"ledger": "gone", "asks": ""}, "fates_error": None, "checkouts_error": "down",
+                          "head": "x", "error": "not a mark"})],
+         [{"errors": {"present": set(), "set": set()}, "src": {"present": set(), "set": set()}},
+          {"errors": {"present": {"ledger", "asks"}, "set": {"ledger"}},
+           "src": {"present": {"fates_error", "checkouts_error"}, "set": {"checkouts_error"}}}])
 
     # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`. r1 CX-3 / CL-1: the walk
     # descends nested targets, resolves a loop variable by the `for` that ENCLOSES the write (never by its name across
