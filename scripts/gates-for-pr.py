@@ -84,7 +84,7 @@ OTHER_JOBS: dict[str, str] = {
 RESULTS_RUN = "python3 scripts/gates-for-pr.py --results"
 RESULTS_ENV = "NEEDS: ${{ toJSON(needs) }}"
 HALF_MAX_MINUTES = 30
-# The steps each half repeats as SETUP (the rest of the job needs node_modules and the pinned interpreter). Every other
+# The steps each half repeats as SETUP (the rest of the job needs the installed npm packages and the pinned interpreter). Every other
 # step that runs a command appears in exactly ONE half.
 SETUP_STEPS = frozenset({"The Python pin took effect", "Install dependencies"})
 HALF_REFUSED_KEYS = ("if", "needs", "continue-on-error", "strategy")
