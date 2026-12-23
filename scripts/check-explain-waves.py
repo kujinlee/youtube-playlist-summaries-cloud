@@ -3931,7 +3931,14 @@ def _tray_accept_cases(case):
             kw.setdefault("gen", gen_at("root"))
             kw.setdefault("drive", _standin_drive())
             kw.setdefault("others", all_met)
-            return accept_wave2(d / name, iso=Iso(), **kw)
+            # Most acceptances below run OUTSIDE their case's lambda, so one that raises would end the whole suite as
+            # an unattributed traceback, no case red (a kill proof found three such mutants, 12-22). A raise is
+            # returned instead as an acceptance whose rc and every line are the RAISED text: each case reading it is
+            # red, named, carrying the message.
+            try:
+                return accept_wave2(d / name, iso=Iso(), **kw)
+            except Exception as e:  # noqa: BLE001 — a crash is a red case, never a pass and never a suite traceback
+                return Accepted(_raised(e), [_raised(e)] * 12, [])
         a0 = acc("all-met")
         case("behaviour 11: a run where every item holds prints seven ITEM lines, each MET with its reason, and "
              "'acceptance: rc 0 — every item MET'; the server is gone when it returns",
@@ -3992,10 +3999,12 @@ def _tray_accept_cases(case):
                       (item_word(a_none, 2), a_none.lines[1].endswith("and no file is at it"))),
              (("NOT MET", True), ("NOT MET", True)))
         timed = f"`{GENERATOR}` did not finish within 120 s in the wave-2 world"
-        a_to = acc("gen-timeout", gen=lambda w, tr: _not_run(timed))
+        # The acceptance runs INSIDE the case, as r2 CX-4's do: a boundary whose catch is gone raises there, a red
+        # CASE, never a traceback that ends the whole suite unattributed (a kill proof found the latter, 12-22).
         case("r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other "
              "items still judged, rc 2 — never a traceback",
-             lambda: (a_to.rc, a_to.lines[1], a_to.lines[2], item_word(a_to, 1), a_to.lines[-1]),
+             lambda: (lambda a_to: (a_to.rc, a_to.lines[1], a_to.lines[2], item_word(a_to, 1), a_to.lines[-1]))(
+                 acc("gen-timeout", gen=lambda w, tr: _not_run(timed))),
              (2, f"ITEM 2 {WAVE2_ITEMS[2]}: NOT RUN — {timed}", f"ITEM 3 {WAVE2_ITEMS[3]}: NOT RUN — {timed}", "MET",
               "acceptance: rc 2 — NOT RUN: item 2, 3, 7"))
 

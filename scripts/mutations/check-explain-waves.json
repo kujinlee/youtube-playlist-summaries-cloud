@@ -2244,6 +2244,10 @@
       [
         "\"rc\": need(ran)[0], \"out\": need(ran)[1], \"page\": need(page),",
         "\"rc\": (ran if not isinstance(ran, Failed) else (None, \"\"))[0], \"out\": (ran if not isinstance(ran, Failed) else (None, \"\"))[1], \"page\": None if isinstance(page, Failed) else page,"
+      ],
+      [
+        "\"made\": need(page) is not None and Path(need(page)).is_file(),",
+        "\"made\": not isinstance(page, Failed) and page is not None and Path(page).is_file(),"
       ]
     ],
     "expect": "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
