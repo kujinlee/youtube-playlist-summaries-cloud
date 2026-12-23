@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 983 cases
+    python3 scripts/ci-capacity.py --self-test  # 1009 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -94,6 +94,7 @@ import math
 import os
 import re
 import secrets
+import string
 import signal
 import stat
 import subprocess
@@ -1099,6 +1100,15 @@ class _Word(NamedTuple):
     lit: Optional[str]   # the word bash passes, or None when any part of it is an expansion or a decoded escape
     glob: bool           # holds an unquoted * ? or [
     head: str            # its literal text before the first expansion (all of it when `lit` is not None)
+    safe: bool = True    # backlog #1022: every UNQUOTED character is in `_SAFE` (see there)
+
+
+# backlog #1022 security fold: the characters a word may hold UNQUOTED and still be read as the one literal bash
+# passes, for the two proofs that trust a literal (`_git_data`'s options, a write's target). Anything else unquoted
+# may expand (`{-e,-q}`, `x.s{h..h}`, `[-]e`, `*`, `~+`, `!`) or is simply not modelled, and makes the word unsafe,
+# FAIL-CLOSED: one rule instead of one per expansion. A `~` is safe only as the whole word or before `/` at its start
+# (`~/x`: the home directory); `~+`, `~-`, `~N` and `~user` name other directories.
+_SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
 
 
 def _assign(w: _Word) -> bool:
@@ -1209,6 +1219,7 @@ class _Lexer:
 
     def _new_word(self):
         self.chars, self.inword, self.nonlit, self.glob, self.head = [], False, False, False, ""
+        self.unsafe = False                    # backlog #1022: an unquoted character outside `_SAFE`
         self.quoted = False                    # backlog #845: any part of the word was quoted or escaped
 
     def _expand(self):
@@ -1221,7 +1232,7 @@ class _Lexer:
         if not self.inword:
             return
         lit, quoted = "".join(self.chars), self.quoted
-        w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit)
+        w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit, not self.unsafe)
         self._new_word()
         if self.redir is None:
             self.seg.words.append(w)
@@ -1234,10 +1245,10 @@ class _Lexer:
                 self.pending.append((self.seg, w.lit, op == "<<-", quoted))
         elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
             self.seg.writes = True
-            self.seg.targets.append(None if w.glob else w.lit)   # backlog #1022: a glob names no one file
+            self.seg.targets.append(w.lit if w.safe else None)   # backlog #1022: an expanding name names no one file
         elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
             self.seg.writes = True
-            self.seg.targets.append(None if w.glob else w.lit)
+            self.seg.targets.append(w.lit if w.safe else None)
 
     def _end_seg(self):
         self._flush()
@@ -1433,6 +1444,8 @@ class _Lexer:
             else:
                 if c in "*?[":
                     self.glob = True
+                if c not in _SAFE and not (c == "~" and not self.inword and t[i + 1:i + 2] in ("", "/", " ", "\t", "\n")):
+                    self.unsafe = True
                 self.chars.append(c)
                 self.inword = True
                 self.i += 1
@@ -2129,7 +2142,7 @@ def _git_data(ws: list, bodies: tuple = ()) -> bool:
     if i >= len(ws) or ws[i].lit not in _GIT_DATA:
         return False
     flags, valued, short, short_valued = _GIT_DATA[ws[i].lit]
-    named, ended, k = False, False, i + 1
+    named, ended, k, end = False, False, i + 1, len(ws)
     while k < len(ws):
         a = ws[k].lit
         k += 1
@@ -2138,7 +2151,7 @@ def _git_data(ws: list, bodies: tuple = ()) -> bool:
         if ended or a == "-" or not a.startswith("-"):
             continue                                              # an operand: a pathspec
         if a == "--":
-            ended = True
+            ended, end = True, k - 1
         elif a.startswith("--"):
             name = a.split("=", 1)[0]
             if name in valued:
@@ -2160,6 +2173,8 @@ def _git_data(ws: list, bodies: tuple = ()) -> bool:
                     break                                         # the rest of the word is its value
                 if c not in short:
                     return False
+    if not all(w.safe for w in ws[:end]):
+        return False                                              # bash may expand one into an option: `{-e,-q}`
     return ws[i].lit == "add" or named
 
 
@@ -5274,7 +5289,33 @@ def _task3_cases(case, part: str = "all") -> None:
             "S4 glob or case": [d + "\n" + push + "\nEOF" for d in (
                 "cat > .GIT/config <<'EOF'", "cat > X.SH <<'EOF'", "cat > .Claude/settings.json <<'EOF'",
                 "cat > *.txt <<'EOF'", "cat >& n?.txt <<'EOF'", "cat > ~/BIN/gh <<'EOF'")],
+            # S5: a word with an unquoted character outside `_SAFE` (brace expansion, a tilde prefix) is no literal
+            "S5 expansion": ["git commit {-e,-q} -m '" + P + "'", "git commit [-]e -m '" + P + "'",
+                             "git commit --author={-e,} -m '" + P + "'", "git commit -m -- {-e,-q} -m '" + P + "'",
+                             "git -C {.,x} commit -m '" + P + "'"]
+            + [d + "\n" + push + "\nEOF" for d in (
+                "cat > .gi{t..t}/config <<'EOF'", "cat > x.s{h..h} <<'EOF'", "cat >& x.s{h..h} <<'EOF'",
+                "cd ./.git/hooks && cat > ~+/post-commit <<'EOF'", "cd ./.git/hooks; cd /tmp; cat > ~-/post-commit <<'EOF'",
+                "cat > ~1/post-commit <<'EOF'", "cat > ~root/bin/gh <<'EOF'")],
         }
+        # S5, one per excluded character class: in a git option word and in a write target, each still counts
+        for ci, (cls, chunk) in enumerate((("brace", "{a,b}"), ("bracket", "[a]"), ("star", "*"), ("question", "?"),
+                                           ("bang", "!"), ("caret", "^"), ("hash", "#"), ("tilde inside", "~"),
+                                           ("dollar", "$x"), ("backtick", "`true`"), ("paren", "@(a)"),
+                                           ("brace range", "{1..2}"))):
+            case(f"backlog #1022 security S5 class {cls}: a git word and a write target holding it still count",
+                 [all_counts(cl("git commit -m '" + P + "' a" + chunk + "b")),
+                  all_counts(cl("cat > a" + chunk + "b.txt <<'EOF'\n" + push + "\nEOF"))], [True, True])
+        case("backlog #1022 security S5: quoted or escaped expansion characters, and ~/, stay data",
+             [cl(c) for c in ("git commit -m '" + P + "' '{-e,-q}'", "git commit -m '" + P + "' \\{-e,-q\\}",
+                              "cat > ~/notes.txt <<'EOF'\n" + push + "\nEOF",
+                              "cat > 'a{b}.txt' <<'EOF'\n" + push + "\nEOF",
+                              "git commit -m '" + P + "' -- a{b,c}", "git add a,b@c%d+e:f=g.txt '" + P + "'")],
+             [[], [], [], [], [], []])
+        case("backlog #1022 security S5: brace expansion in a git word is no git data",
+             [_git_data(_parse(c)[0][0].words) for c in ("git commit {-e,-q} -m x", "git commit [-]e -m x",
+                                                          "git commit -m x -- {a,b}")],
+             [False, False, True])
         for label, cmds in sec.items():
             for i, c in enumerate(cmds):
                 case(f"backlog #1022 security {label} ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
