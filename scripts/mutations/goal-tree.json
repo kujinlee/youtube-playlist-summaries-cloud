@@ -12274,5 +12274,100 @@
     "expect": [
       "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
     ]
+  },
+  {
+    "name": "backlog #1000 T8: the behind count is taken before the fetch",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)\n",
+        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, None, time.monotonic() + MEASURE_BUDGET_S)\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)\n"
+      ],
+      [
+        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, fetch_why, deadline)\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 1: a real clone 3 first-parent commits behind origin/master prints `main checkout 3 merges behind origin/master` before the tree, then `1 merge` at 1 behind; the seam returns the same sentence"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: a failed count is read as level (0)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return None, f\"git rev-list --count exited {rc}: {_SS.clean(out, 120)}\"\n",
+        "        return 0, None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 3: a count that exits non-zero, or prints no number, is `main checkout: distance from origin/master NOT READ (<why>)` — never silent, never 0"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: the count drops --first-parent",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "BEHIND_COUNT = [\"git\", \"rev-list\", \"--count\", \"--first-parent\", \"HEAD..origin/master\"]\n",
+        "BEHIND_COUNT = [\"git\", \"rev-list\", \"--count\", \"HEAD..origin/master\"]\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 1 variant: origin/master gaining ONE merge of a two-commit branch is 1 merge behind, never 3 (--first-parent)"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: main never prints the behind line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            print(behind)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 1: a real clone 3 first-parent commits behind origin/master prints `main checkout 3 merges behind origin/master` before the tree, then `1 merge` at 1 behind; the seam returns the same sentence"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: derive copies src['behind'] into the snapshot",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"cannot\": [f\"{k}: {v}\" for k, v in sorted(src[\"errors\"].items()) if v]} | _priority_fact(src) \\\n",
+        "            \"behind\": src.get(\"behind\"), \"cannot\": [f\"{k}: {v}\" for k, v in sorted(src[\"errors\"].items()) if v]} | _priority_fact(src) \\\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 7: the snapshot never holds the count — derive of two srcs equal but for `behind` is equal (so are the fingerprints), the sentence is in neither render, and main --page writes a page without it"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: behind_line(None) returns None (a bare --print is silent)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return f\"⚠ distance from origin/master NOT READ ({BEHIND_NO_SOURCE})\"\n",
+        "        return None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 8: a --print that read no source says the distance is NOT READ, never silent and never a number; behind_line(None) returns the same sentence"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: the behind world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[(\"git\", \"rev-list\", \"--count\")] = (1, \"COUNT WENT AWAY\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
   }
 ]
