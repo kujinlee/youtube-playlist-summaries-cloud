@@ -511,5 +511,31 @@
     "expect": [
       "#1021 r2 C2-2: a second top-level `jobs:` key -> a problem"
     ]
+  },
+  {
+    "name": "#1021 r4 C4-1: workflow_problems reads a text whose line breaks are not only `\\n` (the refusal dropped)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if (lb := line_break_problems(workflow)):\n        return lb\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r4 C4-1: U+2028 (LINE SEPARATOR) hiding `shell: true {0}` on the results step, or a `defaults:` after the aggregate's `runs-on:` -> UNREADABLE, the whole text"
+    ]
+  },
+  {
+    "name": "#1021 r4 C4-1: line_break_problems never compares splitlines() with split('\\n') (every text clean)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if text.splitlines() == lines:\n        return []\n",
+        "    return []\n"
+      ]
+    ],
+    "expect": [
+      "#1021 r4 C4-1: the rule is `splitlines()` against `split('\\n')` — a text ending in `\\n`, one not ending in it and the empty text read clean; a CRLF line (the pure reader is never handed `read_text()`'s output) and a lone `\\r` do not"
+    ]
   }
 ]
