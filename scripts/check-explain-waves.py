@@ -4493,7 +4493,8 @@ def _self_test_body() -> int:
                 for ln in buf.getvalue().split("\n") if ln.strip().startswith("[FAIL] ")]
     case("a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses "
          "back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'",
-         got_attributes, ["a: b"])
+         lambda: got_attributes() == ["a: b"], True)  # r6 C6-1: compared to True, so THIS case's own [FAIL] line
+    # holds no delimiter and parses back to its name even under the mutant that switches the escape off.
 
     def met(rule, yes, no):
         """A rule at a met and a not-met observation, in ONE case (plan Task 1)."""
