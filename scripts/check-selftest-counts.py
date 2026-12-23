@@ -176,6 +176,9 @@ POPULATION: frozenset[str] = frozenset({
     "check-explain-waves.py",
     # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): pinned in the commit that creates it (the regen hook's cases).
     "check-regen-features-hook.py",
+    # 2026-12-22, explain wave 2 plan Task 14 (spec §8 Q6-B): pinned in the commit that creates it (the backlog regen
+    # hook's cases, moved out of gen-backlog-page's suite).
+    "check-regen-backlog-hook.py",
     # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): pinned in the commit that creates it (the spend-log checker).
     "check-spend-log.py",
     # 2026-12-10, comprehensibility suite plan Task 11 (backlog #479): pinned in the commit that creates it (the page-type gate).

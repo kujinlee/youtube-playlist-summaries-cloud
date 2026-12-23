@@ -88,6 +88,7 @@
       "scripts/mutations/check-ratchet-contract.json",
       "scripts/mutations/check-rc-contract.json",
       "scripts/mutations/check-reference-namespace.json",
+      "scripts/mutations/check-regen-backlog-hook.json",
       "scripts/mutations/check-regen-features-hook.json",
       "scripts/mutations/check-retired-references.json",
       "scripts/mutations/check-review-decision.json",
@@ -148,7 +149,7 @@
       "scripts/mutations/transcript_browser.json",
       "scripts/mutations/with-db.json"
      ],
-     "expected_count": 122
+     "expected_count": 123
     },
     "mutation-sweep-job": {
      "files": [
@@ -200,6 +201,7 @@
     "scripts/check-goal-status.py",
     "scripts/check-page-links.py",
     "scripts/check-reference-namespace.py",
+    "scripts/check-regen-backlog-hook.py",
     "scripts/check-regen-features-hook.py",
     "scripts/explainer-pages.json",
     "scripts/explainer-serve.py",
@@ -372,9 +374,10 @@
     },
     "hook-regen-backlog-page": {
      "files": [
-      ".claude/hooks/regen-backlog-page.sh"
+      ".claude/hooks/regen-backlog-page.sh",
+      "scripts/check-regen-backlog-hook.py"
      ],
-     "expected_count": 1
+     "expected_count": 2
     },
     "hook-regen-features-page": {
      "files": [

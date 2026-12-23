@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 245 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 246 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2293,6 +2293,9 @@ W5 = ("python3 scripts/check-explain-waves.py --wave 2 --run --require "
 # gap here, as the explain-wave-1 step is for wave 1.
 W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
       "docs/marketplace/components.json --subset " + WAVE2)
+# W-6 (Task 14, spec §8 Q6-B): the backlog regen hook's five cases, moved out of gen-backlog-page's suite into the
+# hook's own component, run as a step of their own — the shape W-7's neighbour gives wave 1's hook suite.
+W6 = "python3 scripts/check-regen-backlog-hook.py --self-test"
 
 
 def _accept_wave2(world_dir, port) -> Accepted:
@@ -2813,6 +2816,11 @@ def _wave2_cases(case, met):
          lambda: (W7.endswith("--subset explain-wave-2"), pin_red(w5_wf, W7),
                   pin_red(re.sub(rf"^( *)run: {re.escape(W7)}$", lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W7}',
                                  w5_wf, flags=re.M), W7) is None), (True, None, False))
+    case("pin W-6: a step of ci.yml runs `check-regen-backlog-hook.py --self-test`; with that step's command only in a "
+         "comment, the pin is red",
+         lambda: (pin_red(w5_wf, W6),
+                  pin_red(re.sub(rf"^( *)run: {re.escape(W6)}$", lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W6}',
+                                 w5_wf, flags=re.M), W6) is None), (None, False))
 
 
 def _raised_by(fn):

@@ -1,0 +1,32 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2637 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-22T13:25:01Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3de83676e4346fac0b8e4345ae337e38719f5b99",
+  "intrusions": [],
+  "loosening_answers": {
+    "4b2ead3055df": "not a loosening",
+    "571c3a47af31": "not a loosening",
+    "5c3ee8a4ff8a": "not a loosening",
+    "6785b9231b39": "not a loosening",
+    "6b04a8389e53": "not a loosening",
+    "991a64064885": "not a loosening",
+    "bad43a3cc688": "not a loosening",
+    "c14f3056a72e": "not a loosening",
+    "c4006cb89d61": "not a loosening",
+    "e54e7e6a1ba3": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-w2-t14-r1-common.txt",
+  "reason": "2637 chars",
+  "refused": false,
+  "review": "explain-w2-t14-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-22T13:22:16Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-t14"
+}

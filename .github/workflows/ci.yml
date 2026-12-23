@@ -1054,6 +1054,10 @@ jobs:
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
         run: python3 scripts/check-regen-features-hook.py --self-test
+      # The /backlog regen hook's five cases ship with the hook (explain wave 2, plan Task 14, pin W-6; spec §8 Q6-B):
+      # this step is the caller of check-regen-backlog-hook.py, whose --self-test is its whole interface.
+      - name: check-regen-backlog-hook self-test
+        run: python3 scripts/check-regen-backlog-hook.py --self-test
       - name: component map has zero gaps
         run: python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
       # The closure validator (plan Task 7): every file a plugin package's skills and entry points reach is in

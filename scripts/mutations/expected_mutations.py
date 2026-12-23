@@ -3032,6 +3032,14 @@ EXPECTED_MUTATIONS = {
     # entry (a fake printed line) is retired — nothing reads printed lines any more — and two are added: `hook_cases`
     # returning nothing (the `CASES[1:]` clause), and the drive of `main` skipped (the `None` default; r3 M1).
     "scripts/check-regen-features-hook.py": 5,
+    # 2026-12-22 explain wave 2, plan Task 14 (spec §8 Q6-B): pinned in the commit that creates it (9) — case 1's
+    # controls: presence always yes, the absent branch reading as empty output, `hook_cases` returning nothing, the
+    # drive of `main` skipped, and behaviour 4's refusal removed; and one per awk case, each killed by its own
+    # stand-in program (`CONTROLS`): the count, the both-warnings check, the ordinary lines, the orphan indent.
+    # ⟳ r1 fold (9 -> 14): one per new refusal or branch — an undecodable hook read with replaced bytes, an unreadable
+    # hook reported as missing its line, the empty-program refusal removed, the program split at `awk ` again (the
+    # IndexError and the tab), and awk's exit status and stderr ignored (r1 Claude L1).
+    "scripts/check-regen-backlog-hook.py": 14,
     # ⟳ 2026-12-09 explain wave 2, plan Task 4: pinned in the commit that creates it (8) — one refusal removed each for
     # behaviours 5, 6, 7, 8, 9 (no run line; absent section) and 12, and the unlisted listing made to change the rc (11).
     # ⟳ 2026-12-09 its round-1 fold: 19 (8 + 11) — one each for a malformed row skipped, a duplicate keyed by cite
