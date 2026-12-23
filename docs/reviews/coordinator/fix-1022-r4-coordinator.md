@@ -24,6 +24,8 @@ endpoint) is counted by the branch, allowed by master: the round 3 rule looks fo
 in a brace word. A false refusal, fail-closed, biting only while a heavy CI run is in flight; the fix (match the
 separator inside a matching brace pair, nesting counted) is written into the row.
 
-**Thrashing check:** rounds 3 and 4 are both fix-induced and both in `safe-word-set`. That is the Phase 6 arming
-shape; it is answered here rather than re-run: the component's finding is a FALSE REFUSAL of a deliberately coarse
-fail-closed rule, recorded as such in round 3's route, and the cap files it. No further round on this branch.
+**Thrashing — Phase 6 ARMED.** Rounds 3 and 4 are both fix-induced and both in `safe-word-set`;
+`check-review-decision.py --subject fix-1022` reports `ARCHITECTURE_REVIEW — thrashing`. Both findings are false
+refusals of a fail-closed rule, but that is my reason, not the gate's definition, so the architecture review runs
+(`docs/reviews/architecture-review-2026-12-23-fix-1022-safe-word-set.md`): can a redesign remove the class (a brace
+model that matches bash), and does this branch land before it?
