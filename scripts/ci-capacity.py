@@ -5502,6 +5502,19 @@ def _task3_cases(case, part: str = "all") -> None:
         case("backlog #1022 r2: a write onto an existing 0644 scratch file, or a new one, stays data",
              [cl("cat > " + str(T / n) + " <<'EOF'\n" + push + " origin HEAD\nEOF") for n in ("r2-plain.txt", "r2-new.txt")],
              [[], []])
+        # backlog #1022 r3 (C3-1): bash expands a brace group only when it holds an unquoted `,` or `..`, so gh's own
+        # `{owner}/{repo}` placeholders are the literal bash passes, and a read holding them stays data (as on master)
+        case("backlog #1022 r3: a gh api read with {owner}/{repo} placeholders stays data",
+             [cl(c) for c in ("gh api repos/{owner}/{repo}/pulls/762 --jq .title",
+                              "gh api repos/{owner}/{repo}/actions/runs --jq '.workflow_runs[0].status'")],
+             [[], []])
+        case("backlog #1022 r3: a brace beside an unquoted comma or `..` still counts (a comma elsewhere over-refuses)",
+             [all_counts(cl(c)) for c in ("gh api repos/{a,--method=POST}/x", "gh api repos/o/r/pulls/{1..3}",
+                                          "gh api repos/o/r/{a}.b,c")],
+             [True, True, True])
+        case("backlog #1022 r3: the lexer marks a brace word unsafe only beside an unquoted `,` or `..`",
+             [w.safe for w in _parse("x {owner} {a,b} {1..3} {a}.b,c x{a'..'b} 'x{a,b}' x{a','b}")[0][0].words[1:]],
+             [True, False, False, False, True, True, True])
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
