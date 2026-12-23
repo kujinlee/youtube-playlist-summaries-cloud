@@ -1054,7 +1054,8 @@ def ci_runs_real_time(ci_text: str) -> str | None:
     NAME anywhere in the file, so one assembled from `vars` or `fromJSON` is not seen. Also NOT seen (r3, F2): a
     `needs:` on a job that is skipped (GitHub then skips `verify` too), a step-level `shell:`, and a job-level or
     workflow-level `defaults.run.shell`, any of which can make the step not run the script — on the job holding the
-    self-test; the AGGREGATE (backlog #1021 r1) is held to gates-for-pr.py `aggregate_problems`, its allow-list."""
+    self-test; the AGGREGATE (backlog #1021 r1) is held to gates-for-pr.py `aggregate_problems`, its allow-list, and
+    (r3) the workflow's top level to its `workflow_problems`."""
     lines = ci_text.splitlines()
     try:
         top = next(i for i, l in enumerate(lines) if l.rstrip() == "jobs:")
@@ -1091,7 +1092,10 @@ def ci_runs_real_time(ci_text: str) -> str | None:
             return f"the aggregate `{REQUIRED_JOB}` needs `{missing[0]}`, which the workflow does not define"
         # r1 C1-M2: the aggregate's ALLOW-list is gates-for-pr's, never a second copy here — a `shell:` on its results
         # step or a job-level `defaults:` makes it not run `--results`, so the required check could be green anyway.
-        allow = _gates().aggregate_problems(_gates()._pin().job_blocks(ci_text).get(REQUIRED_JOB, ""))
+        # r3 R3-1: and the WORKFLOW's top level, gates-for-pr's `workflow_problems` — a quoted `"defaults":` there
+        # reaches the results step's shell as surely as one on the job.
+        allow = _gates().workflow_problems(ci_text) + _gates().aggregate_problems(
+            _gates()._pin().job_blocks(ci_text).get(REQUIRED_JOB, ""))
         if allow:
             return f"the aggregate `{REQUIRED_JOB}` fails gates-for-pr.py's allow-list: {allow[0]}"
     found = None
@@ -2244,6 +2248,11 @@ def _self_test_body() -> int:
              safe(lambda: [ci_runs_real_time(split(res_extra=r, agg_extra=a)) is None for r, a in
                            (("", ""), ("        shell: true {0}\n", ""),
                             ("", "    defaults:\n      run:\n        shell: true {0}\n"), ("", "    env:\n      X: y\n"))]),
+             [True, False, False, False])
+        case("⭐ #1021 r3 R3-1: ...and the WORKFLOW's top level held to gates-for-pr's allow-list: a quoted "
+             "`\"defaults\":` (`run: shell: true {0}` reaches the results step), `env:` or `---` -> refused",
+             safe(lambda: [ci_runs_real_time(p + split()) is None for p in
+                           ("", '"defaults":\n  run:\n    shell: true {0}\n', "env:\n  X: y\n", "---\n")]),
              [True, False, False, False])
         case("#1021: ...and the aggregate's `needs:` naming a job the workflow lacks is refused",
              safe(lambda: ci_runs_real_time(split(needs="[verify-1, verify-9]")) is None), False)
