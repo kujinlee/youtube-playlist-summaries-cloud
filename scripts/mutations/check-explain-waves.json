@@ -2808,5 +2808,16 @@
       ]
     ],
     "expect": "backlog #1016 r3 CL-3: a second Ctrl-C during the teardown's --stop still runs end_claimed — the interrupt propagates carrying the leftover as a note — after a block that returned and over a block's own Ctrl-C or ordinary raise"
+  },
+  {
+    "name": "PR #795 CI: the runner prints its got and want with the got-delimiter intact again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            print(f\"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}\")",
+        "            print(f\"[FAIL] {name}: got {got!r} want {want!r}\")"
+      ]
+    ],
+    "expect": "a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'"
   }
 ]

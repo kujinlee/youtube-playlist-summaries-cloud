@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 306 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 307 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2977,6 +2977,12 @@ def _raised(exc: BaseException) -> str:
     return _fixture_git().raised(exc)
 
 
+def _unparsed(value) -> str:
+    """`repr(value)` with the got-delimiter broken up, as `fixture_git.raised` breaks it, so a `[FAIL]` line's LAST
+    `": got "` is the runner's own and `check-plan-code.parse_fail_names` reads exactly the case's name."""
+    return repr(value).replace(": got", ":got")
+
+
 def _stand_page(summary3="Third summary.", members=(1, 2), edge_row=1) -> str:
     """A stand-in backlog page in the generator's markup: two group rows, one rest row, one dependency edge."""
     row = lambda n, s, dep="": (f'<tr class="r"><td class="mono"><a href="#i{n}">#{n}</a><span class="dot"></span></td>'  # noqa: E731
@@ -4178,8 +4184,13 @@ def _tray_accept_cases(case):
                 e.add_note("the teardown: port 12345 still answers")
                 raise e
             out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                rc = accept_main(["--world", str(d / "interrupt-note")], Wave(WAVE2, (), None, accept))
+            try:
+                with contextlib.redirect_stdout(out):
+                    rc = accept_main(["--world", str(d / "interrupt-note")], Wave(WAVE2, (), None, accept))
+            except BaseException as e:  # noqa: BLE001 — what escaped accept_main is the case's red, never the suite's end
+                # (PR #795 CI: with the seam narrowed to Exception, the KeyboardInterrupt ended the whole suite rc 130,
+                # which the mutation harness reads as not caught — backlog #1016 CX-2's mutation SURVIVED)
+                rc = f"ESCAPED {type(e).__name__}"
             return rc, out.getvalue().splitlines()
         case("backlog #1016 r2 CX-1: a KeyboardInterrupt carrying the teardown's leftover as a note ends the "
              "acceptance rc 2 with the CANNOT RUN line naming the note — the listener left behind is never lost",
@@ -4259,12 +4270,20 @@ def _tray_accept_cases(case):
         busy = d / "busy"
         busy.mkdir()
         (busy / "x").write_text("x")
-        inside = REPO / "scripts" / "never-made-by-wave-2"
+        # A name of this run's own, and removed if made: a mutant that skips the refusal builds its world THERE, in
+        # the tree, and a fixed name left behind turned the next run's control red (PR #795 CI shard 11 re-control).
+        inside = REPO / "scripts" / f"never-made-by-wave-2-{os.getpid()}-{os.urandom(4).hex()}"
+
+        def refused_and_nothing_made():
+            try:
+                return (accept_wave2(busy, iso=Iso(), tree=stub_tree()).lines,
+                        accept_wave2(inside, iso=Iso(), tree=stub_tree()).lines, inside.exists(),
+                        sorted(p.name for p in busy.iterdir()))
+            finally:
+                shutil.rmtree(inside, ignore_errors=True)
         case("behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the "
              "same words — and nothing is made",
-             lambda: (accept_wave2(busy, iso=Iso(), tree=stub_tree()).lines,
-                      accept_wave2(inside, iso=Iso(), tree=stub_tree()).lines, inside.exists(),
-                      sorted(p.name for p in busy.iterdir())),
+             refused_and_nothing_made,
              ([f"CANNOT RUN: --world {busy.resolve()} is not an empty directory"],
               [f"CANNOT RUN: --world {inside} is inside this repository; the world must lie outside it"], False, ["x"]))
 
@@ -4446,7 +4465,10 @@ def _self_test_body() -> int:
             ok += 1
         else:
             fail += 1
-            print(f"[FAIL] {name}: got {got!r} want {want!r}")
+            # The got and want reprs with every `": got"` broken up, as `_raised` breaks a message's: a got holding a
+            # captured suite's own `[FAIL] …: got …` line moved the LAST `": got "` into the got, and the harness read
+            # the case's name as the name plus half its got (PR #795 CI, backlog #1016 r3 CL-1's mutation).
+            print(f"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}")
 
     # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
     # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
@@ -4457,6 +4479,21 @@ def _self_test_body() -> int:
     ok, fail = _counts
     case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
          lambda: _attributes, True)
+
+    def got_attributes():
+        """The `[FAIL]` line THIS runner prints for a red case named 'a: b' whose got and want each hold a captured
+        `[FAIL] x: got 1` line, read back by `check-plan-code.parse_fail_names`'s rule, typed here as
+        `fixture_git.runner_attributes_raise` types it (no import edge). The counters are restored around the red probe."""
+        nonlocal ok, fail
+        counts, buf = (ok, fail), io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            case("a: b", lambda: ["[FAIL] x: got 1"], ["[FAIL] y: got 2"])
+        ok, fail = counts
+        return [ln.strip()[7:].rsplit(": got ", 1)[0].strip()
+                for ln in buf.getvalue().split("\n") if ln.strip().startswith("[FAIL] ")]
+    case("a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses "
+         "back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'",
+         got_attributes, ["a: b"])
 
     def met(rule, yes, no):
         """A rule at a met and a not-met observation, in ONE case (plan Task 1)."""
