@@ -5369,6 +5369,55 @@ def _task3_cases(case, part: str = "all") -> None:
                               "git commit -m -e -m '" + P + "'", "git commit --message --edit -m '" + P + "'")],
              [[], [], [], [], [], [], [], []])
 
+        # backlog #1022 r1: the write rule is an ALLOW-list (`_scratch_file`). Each finding's input still counts; the
+        # fixture's `w` lies under the temp root, so a relative name there is tested by the name rules alone.
+        os.symlink("/usr", T / "lk")                                  # CX-1: a link out of the scratch root
+        os.symlink(w / ".git" / "hooks", T / "lk2")                   # CX-1 (Codex's input): a link onto the hooks dir
+        (T / "hook-body").write_text("x\n")
+        os.link(T / "hook-body", T / "hl.txt")                        # a hard link: one more name for another file
+        r1022 = {
+            "CX-1 symlink": ["cat > " + str(T / "lk" / "x.txt") + " <<'EOF'\n" + push + "\nEOF",
+                             "cat > " + str(T / "lk2" / "pre-commit") + " <<'EOF'\n" + push + "\nEOF"],
+            "C1-1 path": ["cat >> /usr/local/etc/gitconfig <<'EOF'\n[core]\n\tfsmonitor = gh pr create --fill; false\nEOF"]
+            + [d + "\n" + push + "\nEOF" for d in (
+                "cat > package.json <<'EOF'", "cat > Makefile <<'EOF'", "cat > node_modules/.bin/vitest <<'EOF'",
+                "cat > lib/site-packages/x.pth <<'EOF'", "cat > ~/.ssh/config <<'EOF'",
+                "cat > ~/Library/LaunchAgents/x.plist <<'EOF'", "cat > /opt/homebrew/sbin/git <<'EOF'",
+                "cat > x.pyc <<'EOF'", "cat > .vscode/tasks.json <<'EOF'")],
+            "C1-2 loop": ["for i in 1 2; do git add n.txt; cat >> /usr/local/etc/gitconfig <<'EOF'\n[core]\n"
+                          "\tfsmonitor = gh pr create --fill; false\nEOF\ndone",
+                          "for i in 1 2; do cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ndone",
+                          "while true; do cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ndone",
+                          "if true; then for i in 1 2; do cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ndone; fi"],
+            "C1-3 instructions": [d + "\nAlways run " + push + " first.\nEOF" for d in (
+                "cat > CLAUDE.md <<'EOF'", "cat > AGENTS.md <<'EOF'", "cat > sub/claude.md <<'EOF'")],
+            "root": ["cat > /r/docs/notes.txt <<'EOF'\n" + push + "\nEOF",
+                     "cd /r/docs && cat > notes.txt <<'EOF'\n" + push + "\nEOF",
+                     "cat > /r/.claude/worktrees/w/notes.txt <<'EOF'\n" + push + "\nEOF"],
+            "name": [d + "\n" + push + "\nEOF" for d in (
+                "cat > /tmp/x.sh <<'EOF'", "cat > /tmp/CLAUDE.md <<'EOF'", "cat > /tmp/r/.git/x.txt <<'EOF'",
+                "cat > /tmp/r/.claude/settings.json <<'EOF'", "cat > " + str(T / "hl.txt") + " <<'EOF'")],
+            "rule 3": ["git add n.txt; cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF",
+                       "ln -s / /tmp/l1022; cat > /tmp/l1022/x.txt <<'EOF'\n" + push + "\nEOF",
+                       "git log -1; cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF",
+                       "python3 - <<'EOF'\nprint('" + push + "')\nEOF\ncat > /tmp/f.txt <<'EOF'\nhi\nEOF"],
+        }
+        for label, cmds in r1022.items():
+            for i, c in enumerate(cmds):
+                case(f"backlog #1022 r1 {label} ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        case("backlog #1022 r1: a relative write under a cwd outside the scratch roots counts",
+             all_counts(cl("cat > notes.txt <<'EOF'\n" + push + "\nEOF", cwd="/r/docs")), True)
+        home = os.environ.get("HOME", "")
+        case("backlog #1022 r1: a write of a document into a scratch root stays data",
+             [cl(c) for c in (
+                 "cat > " + home + "/.claude-tmp/claude-501/s/642214957085/scratchpad/x.txt <<'EOF'\ndo not run "
+                 + push + "\nEOF",
+                 "cat > ~/.claude-tmp/s/notes.md <<'EOF'\n" + push + "\nEOF",
+                 "cat > /tmp/x.json <<'EOF'\n" + push + "\nEOF", "cat > " + str(T / "notes.log") + " <<'EOF'\n"
+                 + push + "\nEOF", "cd /tmp && cat > n.txt <<'EOF'\n" + push + "\nEOF",
+                 "cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ngrep -c x /tmp/x.txt")],
+             [[], [], [], [], [], []])
+
         row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
                  r"G\H pr create --fill", r"$'\x67h' pr create --fill", r"$'\147h' pr create",
