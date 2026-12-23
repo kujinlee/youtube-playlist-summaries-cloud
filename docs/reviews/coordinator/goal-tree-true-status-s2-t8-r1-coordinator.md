@@ -1,5 +1,20 @@
 # Goal-tree true-status S2 Task 8: round 1 ruling and fold (coordinator)
 
+```yaml
+round: 1
+fixes_nontrivial: true
+subject: goal-tree-true-status-s2-t8
+halves:
+  codex: ran
+  claude: ran
+findings:
+  - {id: CX-1, severity: Medium, aim: deliverable, fix_induced: false, component: goal-tree, disposition: fixed, summary: "a fetch that succeeds while remote master is gone leaves a stale origin/master, and the count reads it"}
+  - {id: CX-2, severity: Low, aim: deliverable, fix_induced: false, component: goal-tree, disposition: fixed, summary: "row 7 does not run in the regeneration-clone environment"}
+  - {id: CL-1, severity: Low, aim: deliverable, fix_induced: false, component: goal-tree, disposition: fixed, summary: "after regen-pages a bare --print's advice to add --snapshot is wrong"}
+  - {id: CL-2, severity: Low, aim: deliverable, fix_induced: false, component: goal-tree, disposition: fixed, summary: "--ff-only advice is refused on a linked worktree on a feature branch"}
+  - {id: CL-3, severity: Low, aim: deliverable, fix_induced: false, component: goal-tree, disposition: fixed, summary: "the non-numeric count branch had no mutation"}
+```
+
 Reviewed head: dfe948d63b0ea1f93ccd5339ec4ea7059e0c3f4f (both halves). Folded at 1f23fdfd9 (code) and bfbaccc42
 (sweep-growth row).
 
