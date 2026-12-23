@@ -195,7 +195,7 @@ def allow_level(lines: list[str], indent: int, allowed: frozenset, where: str,
         if ind > indent and cur in parents:
             kids[cur].append(ln)
             continue
-        m = _PLAIN_KEY.match(s) if ind == indent else None
+        m = _PLAIN_KEY.match(ln[ind:].rstrip()) if ind == indent else None   # r3: a tab before the key never matches
         v = ((m.group(2) or "") if m else "").strip()
         open_quote = v[:1] in ("'", '"') and (len(v) < 2 or v[-1] != v[0])
         if m is None or open_quote or (v.startswith(_UNREADABLE_VALUE) and m.group(1) not in flow_ok):
@@ -257,17 +257,21 @@ def aggregate_problems(block: str) -> list[str]:
     return out
 
 
-WORKFLOW_REFUSED_KEYS = ("defaults", "env")
+# ── r3 R3-1: THE WORKFLOW'S TOP LEVEL IS AN ALLOW-LIST, as the aggregate's levels are (r1 C1-M2). r2 C2-2 refused the
+# key NAMES `defaults:`/`env:`, so a quoted `"defaults":` (GitHub reads it as `defaults`, and `run: shell: true {0}`
+# under it reaches the results step) was not read at all. Every line at column 0 must open a PLAIN key of this set —
+# the keys ci.yml uses plus `permissions:`, the set check-plan-code's ANCHORS_WORKFLOW_KEYS admits — or it is
+# UNREADABLE: a quoted key, an alias, anchor or merge key, a `---`/`...` marker, a tab-indented key. `on:` alone may be
+# flow-style (`on: [pull_request]`).
+WORKFLOW_TOP_KEYS = frozenset({"name", "on", "permissions", "concurrency", "jobs"})
 
 
 def workflow_problems(workflow: str) -> list[str]:
-    """PURE. r2 C2-2: the workflow-level shapes `--results` refuses ITSELF rather than relying on `--anchors` in a half: a
-    top-level WORKFLOW_REFUSED_KEYS key (it reaches every half's shell), a second `jobs:` key, a job id given twice."""
-    top = [m.group(1) for ln in workflow.split("\n") if (m := re.match(r"^([A-Za-z_][\w-]*):(\s.*)?$", ln))]
-    out = [f"the workflow carries a top-level `{k}:`, which reaches every half's shell" for k in WORKFLOW_REFUSED_KEYS
-           if k in top]
-    if top.count("jobs") > 1:
-        out.append(f"the workflow carries `jobs:` {top.count('jobs')} times; the reader cannot tell which GitHub reads")
+    """PURE. The workflow-level shapes `--results` refuses ITSELF rather than relying on `--anchors` in a half: (r3 R3-1)
+    a top-level line that is not a PLAIN key of WORKFLOW_TOP_KEYS, or a key given twice (`allow_level`, FAILS CLOSED);
+    (r2 C2-2) a job id given twice under `jobs:`."""
+    out, _ = allow_level(workflow.split("\n"), 0, WORKFLOW_TOP_KEYS, "the workflow's top level",
+                         parents=WORKFLOW_TOP_KEYS, flow_ok=frozenset({"on"}))
     ids: list[str] = []
     in_jobs = False
     for ln in workflow.split("\n"):
@@ -286,7 +290,8 @@ def split_problems(workflow: str) -> list[str]:
     step reading `${{ toJSON(needs) }}`; a `verify-*` job is not in its `needs:`; a half can be skipped or made
     non-fatal (`if:`, `needs:`, `continue-on-error:`, `strategy:`) or has no `timeout-minutes:` at or under 30; or a
     check step — by name or by command — appears twice across the halves (SETUP_STEPS excepted); or (r2 C2-2,
-    `workflow_problems`) the workflow carries a top-level `defaults:`/`env:`, a second `jobs:` or a job id twice.
+    `workflow_problems`) a top-level line outside the workflow's allow-list (r3 R3-1: a quoted key, an alias, a
+    document marker), a second `jobs:` or a job id twice.
     ⚠ BOUND: the file's SHAPE, by the same line readers as the gate set. GitHub's semantics, the branch-protection
     setting that makes `verify` required, and what a step DOES are invisible to it."""
     halves, err = verify_halves(workflow)
@@ -783,13 +788,35 @@ def _self_test_body(nested: bool) -> int:
          [True, False])
     # ── backlog #1021 r2 C2-2: `--results` refuses the workflow-level shapes itself, not only through `--anchors` ──
     case("#1021 r2 C2-2: a workflow-level `defaults:` or `env:` (it reaches every half's shell) -> a problem each",
-         [names(lv("concurrency:\n", f"{k}:\n  x: y\nconcurrency:\n"), f"carries a top-level `{k}:`")
+         [names(lv("concurrency:\n", f"{k}:\n  x: y\nconcurrency:\n"), f"carries `{k}:`, outside its allow-list")
           for k in ("defaults", "env")], [True, True])
+    # ── backlog #1021 r3 R3-1: the workflow's TOP LEVEL is an allow-list too; a line it cannot read is UNREADABLE ──
+    _top = "UNREADABLE: the workflow's top level"
+    case("⭐ #1021 r3 R3-1: the reviewer's prepend — a QUOTED `\"defaults\":` with `run: shell: true {0}` (GitHub "
+         "runs the results step under it, green without checking) -> UNREADABLE",
+         names(split_problems('"defaults":\n  run:\n    shell: true {0}\n' + live_ci), _top), True)
+    case("#1021 r3 R3-1: a top-level line that opens no plain key (`'defaults':`, `\"env\":`, `<<: *x`, `---`, `...`) "
+         "-> UNREADABLE each",
+         [names(split_problems(p + live_ci), _top)
+          for p in ("'defaults':\n  run:\n    shell: true {0}\n", '"env":\n  X: y\n', "<<: *x\n", "---\n", "...\n")],
+         [True] * 5)
+    case("#1021 r3 R3-1: a top-level key indented by a TAB -> UNREADABLE, never read as the key it spells",
+         names(split_problems(live_ci.replace("\nconcurrency:\n", "\n\tconcurrency:\n", 1)), _top), True)
+    case("#1021 r3 R3-1: a top-level key outside the allow-list (`run-name:`, `foo:`) -> a problem; the live keys "
+         "(`name:`, `on:`, `concurrency:`, `jobs:`) and `permissions:` read clean (the adjacent negative)",
+         [names(split_problems(k + live_ci), "outside its allow-list") for k in ("run-name: x\n", "foo: 1\n")]
+         + [split_problems("permissions: read-all\n" + live_ci)], [True, True, []])
+    case("#1021 r3 R3-1: a quoted `\"run\":` on the aggregate's results step, or `\"if\":` on the aggregate job -> refused",
+         [names(lv(_res, f'        "run": {RESULTS_RUN}\n'), "neither a pinned `uses:` nor the results step"),
+          names(lv("    if: always()\n", '    "if": always()\n'), "UNREADABLE: the aggregate `verify`")], [True, True])
+    case("#1021 r3: an EMPTY `needs: []` on the aggregate is refused before anything reads it as zero halves",
+         lv("    needs: [verify-1, verify-2]\n", "    needs: []\n"),
+         ["`verify`'s `needs: []` is not a one-line list of job names"])
     case("#1021 r2 C2-2: a job id defined twice under `jobs:` -> a problem naming it",
          names(lv("  verify:\n    # ⭐ backlog #1021", "  verify-2:\n    runs-on: x\n  verify:\n    # ⭐ backlog #1021"),
                "names `verify-2` 2 times"), True)
     case("#1021 r2 C2-2: a second top-level `jobs:` key -> a problem",
-         names(split_problems(live_ci + "jobs:\n  x:\n    runs-on: y\n"), "carries `jobs:` 2 times"), True)
+         names(split_problems(live_ci + "jobs:\n  x:\n    runs-on: y\n"), "a second `jobs:`"), True)
     case("#1021: a verify that is NOT split (no `needs:`) is a problem for the split guard, never a pass",
          split_problems(WF_FIXTURE), ["the `verify` job is not split: it names no halves in `needs:`"])
     case("#1021: the aggregate's `needs:` naming a job the workflow does not define -> the set is underivable",
