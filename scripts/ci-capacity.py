@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1056 cases
+    python3 scripts/ci-capacity.py --self-test  # 1063 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -5445,13 +5445,32 @@ def _task3_cases(case, part: str = "all") -> None:
              all_counts(cl("cd /tmp/x{a,b} && cat > n.txt <<'EOF'\n" + push + "\nEOF")), True)
         case("backlog #1022 r1: a relative write under a cwd outside the scratch roots counts",
              all_counts(cl("cat > notes.txt <<'EOF'\n" + push + "\nEOF", cwd="/r/docs")), True)
+        # backlog #1022 r1 security pass: SEC-1, a `cd` after `;` may FAIL and leave bash where it was, so every
+        # directory any earlier one may stand in is reachable (here `cd ../..` from /tmp/x is `/`); SEC-2, a document
+        # suffix a tool obeys (.md, .json) or a checkout or plugin living in a scratch root is no proof.
+        (T / "ckout").mkdir()
+        (T / "ckout" / ".git").mkdir()
+        (T / "pkg" / "sub").mkdir(parents=True)
+        (T / "pkg" / "package.json").write_text("{}\n")
+        (T / "plg").mkdir()
+        (T / "plg" / ".claude-plugin").mkdir()
+        case("backlog #1022 r1 SEC-1: a relative write after a cd that may fail, then a `../` cd, counts",
+             all_counts(cl("cd /tmp/a/b/c; cd ../..; cat > n.txt <<'EOF'\n" + push + "\nEOF", cwd="/tmp/x")), True)
+        case("backlog #1022 r1 SEC-1: more reachable directories than the cap counts",
+             all_counts(cl("cd ./a; " * 70 + "cat > n.txt <<'EOF'\n" + push + "\nEOF", cwd="/tmp/x")), True)
+        sec2 = ["cat > /tmp/x.md <<'EOF'\n" + push + "\nEOF", "cat > /tmp/hooks.json <<'EOF'\n" + push + "\nEOF",
+                "cat > " + str(T / "ckout" / "x.txt") + " <<'EOF'\n" + push + "\nEOF",
+                "cat > " + str(T / "pkg" / "sub" / "x.txt") + " <<'EOF'\n" + push + "\nEOF",
+                "cat > " + str(T / "plg" / "x.txt") + " <<'EOF'\n" + push + "\nEOF"]
+        for i, c in enumerate(sec2):
+            case(f"backlog #1022 r1 SEC-2 ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
         home = os.environ.get("HOME", "")
-        case("backlog #1022 r1: a write of a document into a scratch root stays data",
+        case("backlog #1022 r1: a write of a plain-text file into a scratch root stays data (SEC-2: .md/.json left the list)",
              [cl(c) for c in (
                  "cat > " + home + "/.claude-tmp/claude-501/s/642214957085/scratchpad/x.txt <<'EOF'\ndo not run "
                  + push + "\nEOF",
-                 "cat > ~/.claude-tmp/s/notes.md <<'EOF'\n" + push + "\nEOF",
-                 "cat > /tmp/x.json <<'EOF'\n" + push + "\nEOF", "cat > " + str(T / "notes.log") + " <<'EOF'\n"
+                 "cat > ~/.claude-tmp/s/notes.out <<'EOF'\n" + push + "\nEOF",
+                 "cat > /tmp/x.diff <<'EOF'\n" + push + "\nEOF", "cat > " + str(T / "notes.log") + " <<'EOF'\n"
                  + push + "\nEOF", "cd /tmp && cat > n.txt <<'EOF'\n" + push + "\nEOF",
                  "cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ngrep -c x /tmp/x.txt")],
              [[], [], [], [], [], []])
