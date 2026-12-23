@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/goal-tree-true-status-s2-t8-r1-claude.md": "100644 6b002fc4c4064b7943330da6984e84b4cbbb299c",
+    "docs/reviews/codex/goal-tree-true-status-s2-t8-r1-codex.md": "100644 5142870299e7f0b8ef8607abde831210ae69abc0",
+    "docs/reviews/verdicts/goal-tree-true-status-s2-t8-r1-codex.verdict.json": "100644 b894c49b6ae63258208083b4c549ce751340126b"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "dfe948d63b0ea1f93ccd5339ec4ea7059e0c3f4f",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-gtts-s2-t8-r1-claude.txt",
+  "reason": "claude half filed: 7592 chars, names dfe948d63b0e",
+  "refused": false,
+  "review": "goal-tree-true-status-s2-t8-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/goal-tree-true-status-s2",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
