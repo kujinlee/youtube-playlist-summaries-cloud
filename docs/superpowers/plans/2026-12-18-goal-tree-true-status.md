@@ -582,7 +582,7 @@ legend does not define `DONE?` and NOT VERIFIED.
 |---|---|---|---|
 | 1 | Every site, every verdict | per site, every verdict and no-`dw` — with no placement a met entry can show at every one of the six sites, a parked item included (in `parked_loose`, or in `placed` with `parked: true`; r2 Codex 6) — a table of (site, verdict) pairs in the case | for each pair, the rendered text holds that verdict's sentence beside that entry's id; the same for the HTML |
 | 2 | The bare glyph is gone | row 1's snapshots | no ledger entry's line holds `⏳` without `DONE?`, `checked:` or `NOT READ` after it |
-| 3 | The identity case | the literal's key column against a scan of every renderer function that subscripts or `.get`s `inflight_loose`, `placed`, `parked_loose`, `needs` or `entries` | a function that reads one and is in no row of the literal fails the case by name. Bound: a renderer that reads only an item ALREADY transformed by `agenda_digest` is not seen by the scan; row 1 covers the agenda's rendered output instead |
+| 3 | The identity case — OBSERVED, not walked (Phase 6, `docs/reviews/architecture-review-2026-12-22-gtts-unread-audit.md`) | **3a:** `MARK_WORLDS`, one world per mark, each driven through the real `collect` (fake `run`, temp root); `observed_marks` takes the marks that world's returned `src` and `errors` carry. **3b:** a tap on every `collect` call in the self-test, checked after the last case. **Seal:** `_seal_marks` at `collect`'s `return src` turns a mark the literal lacks into a listed `errors` key, so a live run prints CANNOT RUN for it | 3a: the literal's two columns equal the union of the observed marks, as sets; 3b: every mark any `collect` call returned is in the literal, and 3b goes red if no `collect` call was observed; the seal's own key (`SEAL_KEY`, `errors["unlisted marks"]`) is a listed row but no world produces it, so 3a excludes it and a separate seal case covers it; seal: an unlisted mark is never silent. The seal holds only while `collect` has ONE return (bound: r4 CX-1, backlog #1020). The AST walk of `collect` is retired (it passed four write forms at r3) |
 | 4 | The HTML is well formed | row 1's pages | an explicit tag stack over `html.parser` events: every start tag but the void ones is closed, in order (r1 Codex 8: the parser alone accepts unclosed tags); the evidence is escaped (an evidence string holding `<` is the fixture) |
 | 5 | The legend | the page and `--print` | one line each defining `DONE?` and `NOT VERIFIED` |
 | 6 | `DONE?` entries are counted in the header | 2 met entries, one under a goal, one thread-named and also in NEEDS YOU (one id at two sites) | the agenda recap says `2 look done — close or re-declare them`, counting distinct ids over the snapshot's ledger items; with 0 the clause is absent |
@@ -784,18 +784,20 @@ and prints the NOT READ sentence of row 8 — it never stays silent about a dist
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | Behind is said, with the number | a constructed repository, built with `fixture_git.isolated()`, 3 commits behind; then 1; `main(["--snapshot", "--print"])` run in it, its standard output captured | the output holds `⚠ main checkout 3 merges behind origin/master — …` before the tree's first line, then `1 merge`; `behind_line` of the same `src` returns the same sentence |
-| 2 | Level is silent | 0 behind | no such line |
+| 2 | Level is silent | 0 behind (also in a shallow clone) | no such line |
 | 3 | The count could not be taken | `run` returns a non-zero rc; then non-numeric output | `main checkout: distance from origin/master NOT READ (<why>)`; never silent, never `0` |
 | 4 | The fetch failed | `errors["merged"]` set by the fetch | row 3's line, naming the fetch |
 | 5 | Off the main checkout | the script's root is a linked worktree | `this checkout (<dir name>)` in place of `main checkout` |
-| 6 | What the line tells the reader to do | row 1 | it names both remedies: the page's Refresh, and `git merge --ff-only origin/master` |
+| 6 | What the line tells the reader to do | row 1 | it names both remedies: the page's Refresh, and a merge — `git merge --ff-only origin/master` only when `git merge-base --is-ancestor HEAD origin/master` exits 0; otherwise (exit 1 or any other) plain `git merge origin/master` (⟳ 12-22 r2 CX-2) |
 | 7 | The page and the snapshot do not carry it | two `src`s equal but for `behind` (0, then 3); `--page` inside the regeneration clone | `derive` of the two is equal, so the fingerprints are; the sentence is absent from `render_page`'s HTML and from `render_text`'s return (P12) |
 | 8 | A run that read no source says so | `main(["--print"])` with a logged snapshot and no `--snapshot`; then `behind_line(None)` | `distance from origin/master NOT READ (this run read no source — add --snapshot)`; never silent, never a number |
+| 9 | A shallow clone's positive count is not trusted (⟳ 12-22 r2 CX-1, r3 CL-1) | `git rev-parse --is-shallow-repository` answers `true` and the count is positive; then the probe fails (any count) | `distance from origin/master NOT READ (shallow history: …)`, or NOT READ naming the probe; never a number. A shallow count of 0 is trusted (row 2) |
 
 - [ ] **Step 1:** Add rows 1–8. Run. Expected: rc 1. **Step 2:** Implement; the `git` call uses `collect`'s
       existing deadline. In the same commit, add `src["behind_error"]` to `UNREAD_AUDIT`'s src-key column, scope
-      `print`. **Step 3:** Run. Expected: rc 0, Task 7's rows 1 and 3 included — row 3 is the one that would go red
-      on a `behind_error` the literal lacks.
+      `print`. Also add a `MARK_WORLDS` world that makes `behind_master` fail, so row 3a observes the mark;
+      without the row and the world, row 3a goes red and the seal fires on a live run. **Step 3:** Run. Expected: rc 0, Task 7's rows 1 and 3 included — rows 3a/3b and the seal are what would
+      go red on a `behind_error` the literal lacks.
 - [ ] **Step 4:** Manifest: the count is taken before the fetch → row 1 (the fixture's remote-tracking ref is
       stale until fetched); a failed count is read as 0 → row 3; `--first-parent` is dropped → a row 1 variant
       whose remote has a two-parent merge; `main` does not print `behind_line`'s return → row 1; `derive` copies
@@ -855,7 +857,7 @@ Each slice's FAILS-IF, run as evidence against the built tree and recorded with 
   unmarked, and Task 6 row 3 does not see it: it compares two lists, not the renderers.
 - Task 4 row 3 scans for the six snapshot keys; a renderer of items `agenda_digest` already transformed is not
   seen by it, only by row 1's rendered output.
-- Task 7 row 3 walks `collect` only. A source read elsewhere (the agenda log) is a literal row, not scanned.
+- Task 7 row 3 observes `collect`'s returned marks; it does not read the code. A mark is a NAMING CONVENTION — an `errors` key, or a `src` key ending `_error` — so a failure recorded under any other name is not seen. A `del` of an unset or falsy key changes no returned mark and goes unseen. A source read outside `collect` (the agenda log) is a literal row, not observed.
 
 ## Later slices — named, not planned
 
