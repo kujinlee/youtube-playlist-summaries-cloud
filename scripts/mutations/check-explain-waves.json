@@ -506,12 +506,16 @@
     "expect": "an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)"
   },
   {
-    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2) — with the [FAIL] line's own escape (r3 CL-1) off too, since either break alone keeps the split (PR #795 CI)",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = _raised(e)",
         "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = f\"RAISED {type(e).__name__}: {e}\""
+      ],
+      [
+        "print(f\"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}\")",
+        "print(f\"[FAIL] {name}: got {got!r} want {want!r}\")"
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
