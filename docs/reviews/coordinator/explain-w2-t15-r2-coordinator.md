@@ -1,5 +1,7 @@
 # explain-w2-t15 — round 2 fold (coordinator)
 
+REVIEW GAP: claude — alternation (round 2 is the Codex half; the prose below said it, without the line the check reads, added at round 4)
+
 Reviewed head bdd44b40f (review f396e807e); fold commits b89c5203c and 873c6b7bf. Half: `docs/reviews/codex/explain-w2-t15-r2-codex.md`
 (CX-1..4; round 2 is Codex's turn, the Claude half skipped by alternation). Every accepted finding has a case that goes red
 without its fix. Each new or re-anchored mutation was killed by hand on a `git archive HEAD` copy (git-inited, scratchpad),
