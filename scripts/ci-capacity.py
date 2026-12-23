@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 955 cases
+    python3 scripts/ci-capacity.py --self-test  # 957 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2154,7 +2154,7 @@ def _runnable_target(t: Optional[str]) -> bool:
 def _writes_reach_nothing(every: list) -> bool:
     """backlog #1022: no segment writes a `_runnable_target`, and every segment after the first one that writes a file
     is empty or a builtin of `_AFTER_WRITE`, preceded by nothing but `_SHELL_WORDS` (no wrapper, `env` or
-    assignment), outside a parenthesis."""
+    assignment). A subshell of builtins runs nothing written either."""
     if any(_runnable_target(t) for s in every for t in s.targets):
         return False
     seen = False
@@ -2163,7 +2163,7 @@ def _writes_reach_nothing(every: list) -> bool:
             k = 0
             while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:
                 k += 1
-            if s.paren or k >= len(s.words) or s.words[k].lit not in _AFTER_WRITE:
+            if k >= len(s.words) or s.words[k].lit not in _AFTER_WRITE:
                 return False
         seen = seen or s.writes
     return True
@@ -5170,7 +5170,8 @@ def _task3_cases(case, part: str = "all") -> None:
                  "echo " + P, "grep -n " + P + " file", "python3 - <<'EOF'\nprint('" + push + "')\nEOF",
                  "echo 'gh run rerun 1'", "printf '%s\\n' 'gh run rerun 1' > f.txt",
                  "cat > /tmp/r.txt <<'EOF'\n| 1022 | the hook refuses " + push + " |\nEOF\necho done",
-                 "cat <<'EOF' >> f.txt\n" + push + "\nEOF"]
+                 "cat <<'EOF' >> f.txt\n" + push + "\nEOF",
+                 "python3 - <<'EOF'\nprint('" + push + "')\nEOF\ncat > f.txt <<'EOF'\nhi\nEOF"]
         for i, c in enumerate(b1022):
             case(f"backlog #1022 ({_ORD[i]} command): a start word held as data starts nothing", cl(c), [])
         b1022p = [push + " origin HEAD:refs/heads/feat", "cd x && " + push + " -q origin HEAD", "bash -c '" + push + "'",
@@ -5196,7 +5197,8 @@ def _task3_cases(case, part: str = "all") -> None:
                   "cat > ~/.bashrc <<'EOF'", "cat >> /h/.zshenv <<'EOF'", "cat > run.sh <<'EOF'", "cat > t.py <<'EOF'",
                   "cat > .git/config <<'EOF'", "cat > ~/bin/gh <<'EOF'", "cat > .githooks/pre-commit <<'EOF'",
                   "cat > ~/.config/gh/config.yml <<'EOF'", "cat > /r/.claude/settings.json <<'EOF'",
-                  "cat > .claude/hooks/x <<'EOF'", "cat > $F <<'EOF'", "cat 2> e.bash <<'EOF'")]
+                  "cat > .claude/hooks/x <<'EOF'", "cat > $F <<'EOF'", "cat 2> e.bash <<'EOF'",
+                  "cat >& ~/.profile <<'EOF'")]
         for i, c in enumerate(b1022t):
             case(f"backlog #1022 target ({_ORD[i]} command): a write a later command may run counts",
                  all_counts(cl(c)), True)
