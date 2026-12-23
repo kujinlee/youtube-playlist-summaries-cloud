@@ -706,8 +706,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    failed = sorted(j.get(\"name\", \"?\") for j in jobs if j.get(\"conclusion\") == \"failure\"\n                    and j.get(\"name\") != SWEEP_AGGREGATE)\n",
-        "    failed = sorted(j.get(\"name\", \"?\") for j in jobs if j.get(\"conclusion\") == \"failure\")\n"
+        "and j.get(\"name\") != SWEEP_AGGREGATE and not (half_down",
+        "and not (half_down"
       ]
     ],
     "expect": [
