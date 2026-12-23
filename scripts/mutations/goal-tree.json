@@ -8832,8 +8832,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)",
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, min(60, ASKS_BUDGET_S))"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, min(60, ASKS_BUDGET_S))"
       ]
     ],
     "expect": "⭐ backlog #862 Phase 6: a fetch slower than the whole ask budget is given its own 60 s and succeeds — the merged section is not failed and the branches' asks are read (R1-CX-5's 'one deadline over the fetch' reversed by architecture-review-2026-12-07-asks-reader)"
@@ -8843,8 +8843,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)",
-        "    asks_deadline_top = time.monotonic() + ASKS_BUDGET_S\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
+        "    asks_deadline_top = time.monotonic() + ASKS_BUDGET_S\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)"
       ],
       [
         "    asks_deadline = time.monotonic() + ASKS_BUDGET_S\n    own_asks: dict = {}",
@@ -12280,8 +12280,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)\n",
-        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, None, time.monotonic() + MEASURE_BUDGET_S)\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)\n"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)\n",
+        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, None, time.monotonic() + MEASURE_BUDGET_S)\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)\n"
       ],
       [
         "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, fetch_why, deadline)\n",
@@ -12368,6 +12368,45 @@
     ],
     "expect": [
       "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r1 CX-1: the fetch does not name master, so a deleted remote master leaves a stale origin/master read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
+        "run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r1 CX-1: remote master DELETED (another branch kept) — the fetch fails, so the behind line is NOT READ naming the fetch, before the tree; never a number, never silent over a stale origin/master"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r1 CL-2: every checkout is told to fast-forward, a feature-branch worktree included",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "             else \"a merge of origin/master in (`git merge origin/master`)\")",
+        "             else \"`git merge --ff-only origin/master`\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r1 CL-2: off the main checkout the remedy is to merge origin/master in (no --ff-only, which a feature branch refuses); the main checkout keeps `git merge --ff-only origin/master`"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r1 CL-3: a count that prints no number is read as 0",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return None, f\"git rev-list --count printed {_SS.clean(out.strip(), 60)!r}, not a count\"",
+        "        return 0, None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 3: a count that exits non-zero, or prints no number, is `main checkout: distance from origin/master NOT READ (<why>)` — never silent, never 0"
     ]
   }
 ]

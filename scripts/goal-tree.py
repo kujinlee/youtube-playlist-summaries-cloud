@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 979 cases
+    python3 scripts/goal-tree.py --self-test                 # 982 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1017,9 +1017,12 @@ def behind_line(src) -> "str | None":
         return f"⚠ {label}: distance from origin/master NOT READ ({src.get('behind_error') or 'no count was taken'})"
     if n == 0:
         return None
+    # r1 CL-2: a fast-forward only fits the main checkout (on master); a linked worktree on a feature branch has
+    # diverged, refuses --ff-only, and is brought level by merging master in.
+    level = ("`git merge --ff-only origin/master`" if label == "main checkout"
+             else "a merge of origin/master in (`git merge origin/master`)")
     return (f"⚠ {label} {n} merge{'' if n == 1 else 's'} behind origin/master — this run read the checkout as it "
-            f"stands: the page's Refresh builds from a fresh origin/master, or bring it level with "
-            f"`git merge --ff-only origin/master`")
+            f"stands: the page's Refresh builds from a fresh origin/master, or bring it level with {level}")
 
 
 def unread_why(snap: dict, key: str) -> "str | None":
@@ -2303,6 +2306,10 @@ ASK_MASTER, ASK_BRANCH, ASK_HERE, ASK_WORKTREE = 0, 1, 2, 3
 ASK_SKIP_REFS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/master")
 # R1-CL-1: the page's ONE fetch brings origin's branch heads, not master alone — an ask pushed from another clone
 ASK_FETCH_REFSPEC = "+refs/heads/*:refs/remotes/origin/*"
+# backlog #1000 T8 r1 CX-1: master NAMED in the same fetch. The wildcard alone exits 0 when remote master is gone and
+# leaves origin/master stale (it does not prune), so every read of origin/master after it would read the stale ref; an
+# explicit source that is missing fails the fetch ("couldn't find remote ref"), and that failure is said, never read.
+MASTER_FETCH_REFSPEC = "+refs/heads/master:refs/remotes/origin/master"
 # R1-CL-3, as Phase 6 restates R1-CX-5 (architecture-review-2026-12-07-asks-reader): ONE deadline over the ask
 # discovery pass alone (git and the worktrees' files, and this checkout's own read), started when the pass starts — the
 # page's fetch is NOT under it (the real pass: 770 refs, 50 worktrees, ~2 s, 12-07)
@@ -2962,7 +2969,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
            "main": root, "errors": errors}
     # backlog #862 R1-CL-1: the ONE fetch brings origin's branch heads (master among them). It is the merged section's
     # call too, so it keeps its own 60 s: the ask pass never caps it (Phase 6, see the comment above `ask_copies`).
-    rc, out = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC], root, 60)
+    rc, out = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)
     fetch_why = None if rc == 0 else f"git fetch origin exited {rc}: {_SS.clean(out, 160)}"
     if rc != 0:
         errors["merged"] = fetch_why
@@ -8459,6 +8466,35 @@ def _cases_1000_t8(case) -> None:
             # row 5: a linked worktree of the clone, at the clone's HEAD (1 first-parent commit behind)
             git("worktree", "add", "-q", "-b", "wtb", str(base / "wt"), "HEAD", cwd=m)
             real["wt"] = behind_line(collect(base / "wt", hybrid))
+            # row 7 (r1 CX-2): the regeneration clone — a `clone --shared` of the main checkout, its origin pointed at
+            # the remote (as regen-pages points it at GitHub), told the main checkout in REGEN_MAIN_CHECKOUT. --print
+            # there says the line; the page it writes does not carry it.
+            rg = base / "regen"
+            git("clone", "-q", "--shared", str(m), str(rg))
+            git("remote", "set-url", "origin", str(remote), cwd=rg)
+            (rg / ".claude").mkdir(exist_ok=True)
+            (rg / ".claude" / "inflight.jsonl").write_text("")
+            (rg / ASKS_REL).mkdir(parents=True, exist_ok=True)
+            (rg / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+            _write_world(rg, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+            env_was = os.environ.get(_SS.MAIN_CHECKOUT_ENV)
+            os.environ[_SS.MAIN_CHECKOUT_ENV] = str(m)
+            try:
+                out_rg = _t8_main(["--snapshot", "--page", "--print", "--out", str(base / "rg.html")], rg, hybrid)[1]
+            finally:
+                os.environ.pop(_SS.MAIN_CHECKOUT_ENV, None)
+                if env_was is not None:
+                    os.environ[_SS.MAIN_CHECKOUT_ENV] = env_was
+            page_rg = (base / "rg.html").read_text(encoding="utf-8") if (base / "rg.html").is_file() else None
+            real["regen"] = (out_rg, page_rg)
+            # r1 CX-1: remote master DELETED while another branch stays — a wildcard fetch succeeds and leaves the
+            # local origin/master stale; the count must not read it. The clone is made level first, so a stale read
+            # would be SILENT.
+            git("reset", "-q", "--hard", "origin/master", cwd=m)
+            git("update-ref", "refs/heads/other", "refs/heads/master", cwd=remote)
+            git("symbolic-ref", "HEAD", "refs/heads/other", cwd=remote)
+            git("update-ref", "-d", "refs/heads/master", cwd=remote)
+            real["gone"] = _t8_main(argv, m, hybrid)[1]
     except Exception as exc:   # noqa: BLE001 - a fixture that did not build is a red, by its type
         real["raised"] = f"{type(exc).__name__}: {_SS.clean(exc, 200)}"
     finally:
@@ -8489,6 +8525,23 @@ def _cases_1000_t8(case) -> None:
     case("⭐ backlog #1000 T8 row 6: the behind line names both remedies — the page's Refresh and `git merge --ff-only "
          "origin/master`",
          [all(x in ln for x in REMEDIES) for ln in behind(real.get("3", []))], [True])
+    gone = placed(real.get("gone", []))
+    case("⭐ backlog #1000 T8 r1 CX-1: remote master DELETED (another branch kept) — the fetch fails, so the behind line "
+         "is NOT READ naming the fetch, before the tree; never a number, never silent over a stale origin/master",
+         (real.get("raised"),
+          [ln.startswith("⚠ main checkout: distance from origin/master NOT READ (the fetch failed") for ln in gone[0]],
+          gone[1]), (None, [True], True))
+    out_rg, page_rg = real.get("regen", ([], None))
+    case("⭐ backlog #1000 T8 row 7 (r1 CX-2): inside the regeneration clone (REGEN_MAIN_CHECKOUT set), --print says "
+         "`this checkout (regen) 1 merge behind`, and the page it writes carries no behind line",
+         ([ln.startswith("⚠ this checkout (regen) 1 merge behind origin/master — ") for ln in behind(out_rg)],
+          page_rg is not None, any(x in (page_rg or "") for x in ("behind origin/master", "distance from origin/master"))),
+         ([True], True, False))
+    wt_line, main_line = str(real.get("wt") or ""), str((behind(real.get("3", [])) or [""])[0])
+    case("⭐ backlog #1000 T8 r1 CL-2: off the main checkout the remedy is to merge origin/master in (no --ff-only, which "
+         "a feature branch refuses); the main checkout keeps `git merge --ff-only origin/master`",
+         ("`git merge origin/master`" in wt_line, "--ff-only" in wt_line,
+          "`git merge --ff-only origin/master`" in main_line), (True, False, True))
 
     # ── rows 3, 4, 7, 8: a fake run, through main
     def said(argv=None, **kw):
