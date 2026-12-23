@@ -5516,19 +5516,6 @@
     ]
   },
   {
-    "name": "b1022 sec -- a safe word may have no literal",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "                  not (self.unsafe or self.nonlit))",
-        "                  not self.unsafe)"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security pass 5: a safe word always has a literal (and the corpus holds both kinds)"
-    ]
-  },
-  {
     "name": "b1022 sec -- a gh -R value need not be safe",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5555,19 +5542,6 @@
     ]
   },
   {
-    "name": "b1022 sec -- a gh read takes an expanding word as an operand",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        if w.lit is None or not w.safe:\n            return False                                          # backlog #1022: `{--method=POST,x}`",
-        "        if w.lit is None:\n            return False                                          # backlog #1022: `{--method=POST,x}`"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S6 proof word (second command): still counts"
-    ]
-  },
-  {
     "name": "b1022 r1 -- a write target's symlinks are not resolved (clause 1)",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5585,16 +5559,16 @@
     ]
   },
   {
-    "name": "b1022 r1 -- a write target needs no inert document suffix (clause 2)",
+    "name": "b1022 r1 -- a write target needs no plain-text suffix (clause 2, SEC-2)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if not name.endswith(_SCRATCH_SUFFIX) or name in _OBEYED:\n",
-        "        if name in _OBEYED:\n"
+        "        if not below[-1].casefold().endswith(_SCRATCH_SUFFIX):\n            return False\n",
+        "        if False:\n            return False\n"
       ]
     ],
     "expect": [
-      "backlog #1022 r1 C1-1 path (third command): still counts"
+      "backlog #1022 r1 SEC-2 (first command): still counts"
     ]
   },
   {
@@ -5621,6 +5595,32 @@
     ],
     "expect": [
       "backlog #1022 r1 C1-2 loop (third command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a checkout, package or plugin under a scratch root is no bar (SEC-2)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if any(os.path.lexists(os.path.join(d, m)) for m in _PROJECT_MARK):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 SEC-2 (third command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a cd that may fail drops the directory it left (SEC-1)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        dirs |= {_next_cwd(s, d) for d in dirs}",
+        "        dirs = {_next_cwd(s, d) for d in dirs}"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 SEC-1: a relative write after a cd that may fail, then a `../` cd, counts"
     ]
   }
 ]

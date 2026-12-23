@@ -5451,7 +5451,7 @@ def _task3_cases(case, part: str = "all") -> None:
             for i, c in enumerate(cmds):
                 case(f"backlog #1022 r1 {label} ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
         case("backlog #1022 r1: a relative write after a cd whose operand expands counts (the directory is unknown)",
-             all_counts(cl("cd /tmp/x{a,b} && cat > n.txt <<'EOF'\n" + push + "\nEOF")), True)
+             all_counts(cl("cd /tmp/x{a,b} && cat > n.txt <<'EOF'\n" + push + "\nEOF", cwd="/tmp/x")), True)   # SEC-1: not `w`, a checkout
         case("backlog #1022 r1: a relative write under a cwd outside the scratch roots counts",
              all_counts(cl("cat > notes.txt <<'EOF'\n" + push + "\nEOF", cwd="/r/docs")), True)
         # backlog #1022 r1 security pass: SEC-1, a `cd` after `;` may FAIL and leave bash where it was, so every
