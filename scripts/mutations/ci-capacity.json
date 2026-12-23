@@ -5674,5 +5674,18 @@
     "expect": [
       "backlog #1022 r3: a gh api read with {owner}/{repo} placeholders stays data"
     ]
+  },
+  {
+    "name": "b1022 r3 sec -- an fd-variable redirection word is taken as an argument",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                elif self.inword and not self.nonlit and not self.quoted and _FD_VAR.fullmatch(\"\".join(self.chars)):",
+        "                elif False and _FD_VAR.fullmatch(\"\".join(self.chars)):"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r3 security: an fd-variable redirection counts (first command)"
+    ]
   }
 ]
