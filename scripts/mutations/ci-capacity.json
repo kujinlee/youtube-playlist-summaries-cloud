@@ -5494,8 +5494,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        expands = self.brace and (\",\" in bare or \"..\" in bare)",
-        "        expands = False"
+        "                    self.brace = True                           # r3 (C3-1): judged at the flush, beside `,`/`..`",
+        "                    pass                                        # r3 (C3-1): judged at the flush, beside `,`/`..`"
       ]
     ],
     "expect": [
@@ -5628,8 +5628,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                  not (self.unsafe or self.nonlit))",
-        "                  not self.unsafe)"
+        "                  not (self.unsafe or self.nonlit or expands))",
+        "                  not (self.unsafe or expands))"
       ]
     ],
     "expect": [
