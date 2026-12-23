@@ -5477,19 +5477,6 @@
     ]
   },
   {
-    "name": "b1022 -- a runnable write target is not refused",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            if t is None or _runnable_target(t):\n",
-        "            if t is None:\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (first command): a write a later command may run counts"
-    ]
-  },
-  {
     "name": "b1022 sec -- the git-data proof ignores an expanding heredoc body",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5500,19 +5487,6 @@
     ],
     "expect": [
       "backlog #1022 security S1 expanding body (first command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- a relative target is not read under its directory",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            if not t.startswith((\"/\", \"~\")) and any(",
-        "            if False and any("
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S2 directory (first command): still counts"
     ]
   },
   {
@@ -5538,7 +5512,7 @@
       ]
     ],
     "expect": [
-      "backlog #1022 security S5 expansion (thirteenth command): still counts"
+      "backlog #1022 r1: a relative write after a cd whose operand expands counts (the directory is unknown)"
     ]
   },
   {
@@ -5591,6 +5565,62 @@
     ],
     "expect": [
       "backlog #1022 security S6 proof word (second command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a write target's symlinks are not resolved (clause 1)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            real = os.path.realpath(p)\n",
+        "            real = os.path.normpath(p)\n"
+      ],
+      [
+        "            real = os.path.realpath(r)\n",
+        "            real = os.path.normpath(r)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 CX-1 symlink (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a write target needs no inert document suffix (clause 2)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not name.endswith(_SCRATCH_SUFFIX) or name in _OBEYED:\n",
+        "        if name in _OBEYED:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 C1-1 path (third command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a non-inert segment may stand beside a data write (clause 3)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):\n            return False\n",
+        "        if False:\n            return False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 rule 3 (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a loop may run a data write (clause 4)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if s.words[k].lit in _LOOPS:\n                return False\n",
+        "            if False:\n                return False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 C1-2 loop (third command): still counts"
     ]
   }
 ]

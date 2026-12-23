@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1055 cases
+    python3 scripts/ci-capacity.py --self-test  # 1056 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -5441,6 +5441,8 @@ def _task3_cases(case, part: str = "all") -> None:
         for label, cmds in r1022.items():
             for i, c in enumerate(cmds):
                 case(f"backlog #1022 r1 {label} ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        case("backlog #1022 r1: a relative write after a cd whose operand expands counts (the directory is unknown)",
+             all_counts(cl("cd /tmp/x{a,b} && cat > n.txt <<'EOF'\n" + push + "\nEOF")), True)
         case("backlog #1022 r1: a relative write under a cwd outside the scratch roots counts",
              all_counts(cl("cat > notes.txt <<'EOF'\n" + push + "\nEOF", cwd="/r/docs")), True)
         home = os.environ.get("HOME", "")
