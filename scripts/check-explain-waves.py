@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 295 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 297 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -361,7 +361,9 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
     `end_claimed` — the server the claim names ended and waited for, the port only a reporter. A start that raised
     (a timeout) gets the same end: what it claimed before the interrupt is ended. What is left is CannotRun — unless
     a BaseException outside Exception (a Ctrl-C, a SystemExit) is unwinding the block: that is never replaced, and
-    carries what is left as a note (backlog #1016 r1 CL-1)."""
+    carries what is left as a note (backlog #1016 r1 CL-1). A Ctrl-C landing during the `--stop` itself is that same
+    in-flight interrupt: `end_claimed` still runs, and the interrupt propagates carrying what is left (backlog #1016 r3
+    CL-3)."""
     launch = launch or (lambda argv, p, _start: ([sys.executable, *argv], tree, _env(tree, p, root)))
     port = (find_port or port_finder)()
     own = Path(tempfile.mkdtemp(prefix="served-claim-"))
@@ -375,17 +377,22 @@ def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
             unwinding = e
             raise
         finally:
-            with contextlib.suppress(OSError, subprocess.SubprocessError):
-                cmd, cwd, env = launch([SERVER, "--stop"], port, False)
-                subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=30)
-            left = end_claimed(claim, port, tree / (root or "explainers"))
-            if left and isinstance(unwinding, BaseException) and not isinstance(unwinding, Exception):
-                # a Ctrl-C or SystemExit in flight is never replaced: it carries the leftover as a note, and
-                # propagates to the seam (backlog #1016 r1 CL-1)
-                unwinding.add_note(f"the teardown: {left}")
-            elif left:
-                raise CannotRun(f"the teardown: {left}")
+            try:
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    cmd, cwd, env = launch([SERVER, "--stop"], port, False)
+                    subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=30)
+            except BaseException as e:  # noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)
+                unwinding = e
+                raise
+            finally:
+                left = end_claimed(claim, port, tree / (root or "explainers"))
+                if left and isinstance(unwinding, BaseException) and not isinstance(unwinding, Exception):
+                    # a Ctrl-C or SystemExit in flight is never replaced: it carries the leftover as a note, and
+                    # propagates to the seam (backlog #1016 r1 CL-1)
+                    unwinding.add_note(f"the teardown: {left}")
+                elif left:
+                    raise CannotRun(f"the teardown: {left}")
     finally:
         shutil.rmtree(own, ignore_errors=True)
 
@@ -1470,7 +1477,8 @@ def accept_main(argv, wave: Wave) -> int:
     """`--wave N --acceptance --world <dir> [--port <n>]`, for `wave` (`WAVES[N]`). Every refusal prints on stdout, where `acceptance` prints its own:
     one channel holds both layers (backlog #789). The port's range is `mkt_isolate.port_reason`'s alone — one bound,
     one place; only the not-a-number refusal is here, which `port_reason` cannot see. Any exception an acceptance lets
-    out is the one outer seam's: one `CANNOT RUN: <class>: <message>` line, each of the exception's notes `; `-joined
+    out is the one outer seam's, caught inside the outermost `isolated()` so its reporter never sees it (backlog #1016
+    r3 CL-1): one `CANNOT RUN: <class>: <message>` line, each of the exception's notes `; `-joined
     onto it (`served()`'s teardown leftover rides a KeyboardInterrupt as a note, backlog #1016 r2 CX-1), and rc 2, never 1 (architecture review
     2026-12-22 §3.2) — any BaseException, so a callee's SystemExit(1) or a KeyboardInterrupt ends the run rc 2 too,
     never an exit 1 with no item NOT MET; and every item already judged (`judged`, which the acceptance fills as it
@@ -1486,14 +1494,22 @@ def accept_main(argv, wave: Wave) -> int:
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
     judged: list = []
-    try:
-        with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
-            got = wave.accept(opts["--world"], port, judged)
-    except BaseException as e:  # noqa: BLE001 — the ONE outer seam (§3.2): anything nobody named is CANNOT RUN, rc 2
+
+    def cannot_run(e: BaseException) -> int:
         said = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__     # KeyboardInterrupt has no message
-        said = "; ".join([said, *getattr(e, "__notes__", ())])   # served()'s teardown leftover (backlog #1016 r2 CX-1)
+        said = "; ".join([said, *map(str, getattr(e, "__notes__", ()))])   # served()'s teardown leftover (backlog #1016 r2 CX-1)
         print("\n".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f"CANNOT RUN: {said}")]))
         return 2
+    try:
+        with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
+            try:
+                got = wave.accept(opts["--world"], port, judged)
+            except BaseException as e:  # noqa: BLE001 — the ONE outer seam (§3.2): anything nobody named is CANNOT RUN, rc 2
+                # caught INSIDE isolated(): at the CLI its block is the outermost, whose reporter would print the
+                # suite's '[FAIL] ended early' line and rewrite a SystemExit()/(0) to a bare SystemExit(1) (r3 CL-1/CL-2)
+                return cannot_run(e)
+    except BaseException as e:  # noqa: BLE001 — the same seam, for a raise out of isolated()'s own setup or teardown
+        return cannot_run(e)
     print("\n".join(got.lines))
     return got.rc
 
@@ -3910,6 +3926,39 @@ def _tray_accept_cases(case):
                                                         RuntimeError("a defect"))],
              [("KeyboardInterrupt", "Ctrl-C", True), ("SystemExit", "3", True), ("CannotRun", "the teardown", False)])
 
+        def interrupted_stop(first):
+            """What escapes `served()` when the teardown's `--stop` is interrupted by a Ctrl-C (`launch` raising it for
+            the --stop, the seam where the --stop runs) while a listener no claim names holds the port — after the
+            block returned (`first` None) or while the block's own `first` raise unwinds. The note proves end_claimed
+            still ran (backlog #1016 r3 CL-3)."""
+            port = free_port()
+            lsn = socket.socket()
+            lsn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+            def launch(argv, p, is_start):     # a start that forks nothing; the --stop is a second Ctrl-C
+                if not is_start:
+                    raise KeyboardInterrupt("second")
+                return [sys.executable, "-c", "pass"], d, dict(os.environ)
+            got = None
+            try:
+                try:
+                    with served(d, launch=launch, find_port=lambda: port, timeout=30):
+                        lsn.bind(("127.0.0.1", port))
+                        lsn.listen()
+                        if first is not None:
+                            raise first
+                except BaseException as e:  # noqa: BLE001 — what escaped is the observation
+                    got = e
+            finally:
+                lsn.close()
+            return (type(got).__name__, str(got).split(":")[0],
+                    any(n.startswith(f"the teardown: port {port} still answers") for n in getattr(got, "__notes__", ())))
+        case("backlog #1016 r3 CL-3: a second Ctrl-C during the teardown's --stop still runs end_claimed — the "
+             "interrupt propagates carrying the leftover as a note — after a block that returned and over a block's "
+             "own Ctrl-C or ordinary raise",
+             lambda: [interrupted_stop(e) for e in (None, KeyboardInterrupt("first"), RuntimeError("a defect"))],
+             [("KeyboardInterrupt", "second", True)] * 3)
+
         def real_server():
             """The one real-server case (§3.4 step 10): the SHIPPED server, its scripts copied into a temp tree whose
             HOME is its own, started through `served()` on an ephemeral port. NOT RUN, named, where `ps` or `lsof` is
@@ -4057,6 +4106,37 @@ def _tray_accept_cases(case):
              "acceptance rc 2 with the CANNOT RUN line naming the note — the listener left behind is never lost",
              interrupted_with_note,
              (2, ["CANNOT RUN: KeyboardInterrupt; the teardown: port 12345 still answers"]))
+
+        def outermost(exc):
+            """(rc, stdout lines) of `accept_main` run as the CLI runs it — its `isolated()` the OUTERMOST, the
+            process's isolation depth reset to 0 for the call and restored after — over an acceptance raising `exc`.
+            Every other accept_main case runs nested in the suite's own `isolated()`, where its reporter neither
+            prints nor rewrites (backlog #1016 r3 CL-1 / CL-2)."""
+            import fixture_git     # noqa: E402 — its depth counter is the one the reporter reads
+            def accept(w, p, judged):
+                raise exc
+            depth, out = fixture_git._DEPTH, io.StringIO()
+            saved, depth[0] = depth[0], 0
+            try:
+                with contextlib.redirect_stdout(out):
+                    rc = accept_main(["--world", str(d / "outermost")], Wave(WAVE2, (), None, accept))
+            except BaseException as e:  # noqa: BLE001 — what escaped accept_main is the case's red
+                rc = f"ESCAPED {type(e).__name__}"
+            finally:
+                depth[0] = saved
+            return rc, out.getvalue().splitlines()
+
+        def noted(e):
+            e.add_note("the teardown: port 12345 still answers")
+            return e
+        case("backlog #1016 r3 CL-1 / CL-2: run as the CLI runs it (its isolated() the outermost), an acceptance "
+             "raising SystemExit() or SystemExit(0) carrying the teardown's note, or a ValueError, prints exactly one "
+             "CANNOT RUN line naming the raise as raised and its note, rc 2 — never 'SystemExit: 1', never the "
+             "suite's '[FAIL] the suite ended early' line",
+             lambda: [outermost(noted(SystemExit())), outermost(noted(SystemExit(0))), outermost(ValueError("boom"))],
+             [(2, ["CANNOT RUN: SystemExit; the teardown: port 12345 still answers"]),
+              (2, ["CANNOT RUN: SystemExit: 0; the teardown: port 12345 still answers"]),
+              (2, ["CANNOT RUN: ValueError: boom"])])
         am = acc("mixed", others=mixed)
         case("behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes "
              "the run rc 2",

@@ -2666,8 +2666,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    except BaseException as e:  # noqa: BLE001 — the ONE outer seam",
-        "    except Exception as e:  # noqa: BLE001 — the ONE outer seam"
+        "            except BaseException as e:  # noqa: BLE001 — the ONE outer seam",
+        "            except Exception as e:  # noqa: BLE001 — the ONE outer seam"
+      ],
+      [
+        "    except BaseException as e:  # noqa: BLE001 — the same seam",
+        "    except Exception as e:  # noqa: BLE001 — the same seam"
       ]
     ],
     "expect": "backlog #1016 CX-2: an acceptance raising SystemExit(1), KeyboardInterrupt or GeneratorExit — classes outside Exception — is rc 2 with one 'CANNOT RUN: <class>: <message>' line, never an exit 1 with no item NOT MET"
@@ -2777,10 +2781,32 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        said = \"; \".join([said, *getattr(e, \"__notes__\", ())])",
+        "        said = \"; \".join([said, *map(str, getattr(e, \"__notes__\", ()))])",
         "        said = \"; \".join([said])"
       ]
     ],
     "expect": "backlog #1016 r2 CX-1: a KeyboardInterrupt carrying the teardown's leftover as a note ends the acceptance rc 2 with the CANNOT RUN line naming the note — the listener left behind is never lost"
+  },
+  {
+    "name": "backlog #1016 r3 CL-1: the seam's try sits outside the outermost isolated() again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except BaseException as e:  # noqa: BLE001 — the ONE outer seam",
+        "            except ZeroDivisionError as e:  # noqa: BLE001 — the ONE outer seam"
+      ]
+    ],
+    "expect": "backlog #1016 r3 CL-1 / CL-2: run as the CLI runs it (its isolated() the outermost), an acceptance raising SystemExit() or SystemExit(0) carrying the teardown's note, or a ValueError, prints exactly one CANNOT RUN line naming the raise as raised and its note, rc 2 — never 'SystemExit: 1', never the suite's '[FAIL] the suite ended early' line"
+  },
+  {
+    "name": "backlog #1016 r3 CL-3: a Ctrl-C during the teardown's --stop is not recorded as in flight",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "# noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)\n                unwinding = e\n",
+        "# noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)\n                pass\n"
+      ]
+    ],
+    "expect": "backlog #1016 r3 CL-3: a second Ctrl-C during the teardown's --stop still runs end_claimed — the interrupt propagates carrying the leftover as a note — after a block that returned and over a block's own Ctrl-C or ordinary raise"
   }
 ]
