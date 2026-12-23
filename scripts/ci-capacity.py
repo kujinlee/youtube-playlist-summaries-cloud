@@ -1111,6 +1111,10 @@ class _Word(NamedTuple):
 # FAIL-CLOSED: one rule instead of one per expansion. A `~` is safe only as the whole word or before `/` at its start
 # (`~/x`: the home directory); `~+`, `~-`, `~N` and `~user` name other directories. r3 (C3-1): `{` and `}` are outside
 # the set but judged apart, by bash's own rule: unsafe only in a word that also holds an unquoted `,` or `..`.
+# r3 security: a wholly unquoted `{name}` (or `{name[i]}`) directly before `<` or `>` is bash's fd-variable
+# redirection: the word is CONSUMED by the operator, not passed, so every later argument shifts. Not modelled, so the
+# command is bad (fail-closed: every consumer refuses), never the word merely dropped.
+_FD_VAR = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\}")
 _SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
 
 
@@ -1439,6 +1443,8 @@ class _Lexer:
             elif c in "<>" or (c == "&" and t[i + 1:i + 2] == ">"):
                 if self.inword and not self.nonlit and "".join(self.chars).isdigit():
                     self._new_word()                            # an fd number: part of the operator
+                elif self.inword and not self.nonlit and not self.quoted and _FD_VAR.fullmatch("".join(self.chars)):
+                    self.bad = True                             # r3 security: `{v}>f` consumes the word: not modelled
                 else:
                     self._flush()
                 op = _REDIR.match(t, i).group(0)
