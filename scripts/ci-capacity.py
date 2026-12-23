@@ -5534,7 +5534,7 @@ def _task3_cases(case, part: str = "all") -> None:
         # r3 security: `{v}>f` / `{v}<f` is bash's fd-variable redirection; it CONSUMES the brace word, shifting every
         # later argument, so a command holding one is not modelled and counts (a `{owner} ` before a space stays data)
         fdv = ["gh api P -q {v}>/dev/null -- -XPOST", "git commit -m {v}>/dev/null -m -e -m '" + P + "'",
-               "gh pr -R {x}>/dev/null view ready https://github.com/o/r/pull/9",
+               "gh pr -R {x}>/dev/null view ready 9",
                "gh api -t {x}</dev/null -- --method=POST repos/o/r/pulls", "git -C {x}</dev/null add " + P]
         for i, c in enumerate(fdv):
             case(f"backlog #1022 r3 security: an fd-variable redirection counts ({_ORD[i]} command)",
