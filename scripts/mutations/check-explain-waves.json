@@ -2628,5 +2628,16 @@
       "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven is item 3 alone — each rc 2, each item naming the one failure",
       "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
     ]
+  },
+  {
+    "name": "w2 Task 15 step 9: the outer seam returns 1",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        print(_printable(f\"CANNOT RUN: {type(e).__name__}: {e}\"))\n        return 2\n",
+        "        print(_printable(f\"CANNOT RUN: {type(e).__name__}: {e}\"))\n        return 1\n"
+      ]
+    ],
+    "expect": "step 9: an acceptance raising a class nobody names (ValueError, KeyError) is rc 2 with one 'CANNOT RUN: <class>: <message>' line — never rc 1, never a traceback"
   }
 ]

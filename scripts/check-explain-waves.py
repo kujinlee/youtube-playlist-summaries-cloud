@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 289 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 290 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -1450,7 +1450,9 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
 def accept_main(argv, wave: Wave) -> int:
     """`--wave N --acceptance --world <dir> [--port <n>]`, for `wave` (`WAVES[N]`). Every refusal prints on stdout, where `acceptance` prints its own:
     one channel holds both layers (backlog #789). The port's range is `mkt_isolate.port_reason`'s alone — one bound,
-    one place; only the not-a-number refusal is here, which `port_reason` cannot see."""
+    one place; only the not-a-number refusal is here, which `port_reason` cannot see. Any exception an acceptance lets
+    out is the one outer seam's: one `CANNOT RUN: <class>: <message>` line and rc 2, never 1 (architecture review
+    2026-12-22 §3.2)."""
     opts = dict(zip(argv[::2], argv[1::2]))
     if len(argv) % 2 or set(opts) - {"--world", "--port"} or "--world" not in opts:
         print(__doc__.strip().splitlines()[-1].strip())
@@ -1461,8 +1463,12 @@ def accept_main(argv, wave: Wave) -> int:
         print(f"CANNOT RUN: --port {opts['--port']!r} is not a number")
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
-    with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
-        got = wave.accept(opts["--world"], port)
+    try:
+        with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
+            got = wave.accept(opts["--world"], port)
+    except Exception as e:  # noqa: BLE001 — the ONE outer seam (§3.2): a defect nobody named is CANNOT RUN, rc 2
+        print(_printable(f"CANNOT RUN: {type(e).__name__}: {e}"))
+        return 2
     print("\n".join(got.lines))
     return got.rc
 
@@ -4630,14 +4636,17 @@ def _self_test_body() -> int:
              [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2)")] * 2
              + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2)")])
 
-        def accept_io(rc):
+        def accept_io(rc, raises=None):
             """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
-            wave 1's acceptance replaced by a fake that records its arguments and returns `rc`; WAVES is restored."""
+            wave 1's acceptance replaced by a fake that records its arguments and returns `rc` — or raises `raises`;
+            WAVES is restored."""
             calls, real = [], WAVES[1]
             world = Path(tempfile.mkdtemp(prefix="accept-", dir=work))
 
             def fake(world_dir, port):
                 calls.append((world_dir == str(world), port))
+                if raises is not None:
+                    raise raises
                 return Accepted(rc, [f"fake acceptance: rc {rc}"], [])
             WAVES[1] = Wave(real.subset, real.targets, real.tree, fake)
             try:
@@ -4649,6 +4658,11 @@ def _self_test_body() -> int:
              "--port given, prints its lines and returns its rc — 0 when it passes, 1 when it does not",
              lambda: [accept_io(0), accept_io(1)],
              [(0, ["fake acceptance: rc 0"], [(True, 50123)]), (1, ["fake acceptance: rc 1"], [(True, 50123)])])
+        case("step 9: an acceptance raising a class nobody names (ValueError, KeyError) is rc 2 with one 'CANNOT RUN: "
+             "<class>: <message>' line — never rc 1, never a traceback",
+             lambda: [accept_io(0, raises=ValueError("boom")), accept_io(1, raises=KeyError("page"))],
+             [(2, ["CANNOT RUN: ValueError: boom"], [(True, 50123)]),
+              (2, ["CANNOT RUN: KeyError: 'page'"], [(True, 50123)])])
         case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, "
              "wave 2; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
              lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
