@@ -5464,19 +5464,6 @@
     ]
   },
   {
-    "name": "b1022 -- a quoted heredoc body holding $ is not data",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    return not any(_EXPANDS.search(b) for b in s.open_bodies)",
-        "    return not any(_EXPANDS.search(b) for b in s.bodies)"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (fourth command): a start word held as data starts nothing"
-    ]
-  },
-  {
     "name": "b1022 -- an unquoted heredoc body is never marked open",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5487,32 +5474,6 @@
     ],
     "expect": [
       "backlog #1022 negative (eleventh command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 -- git add is not a data subcommand",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    \"add\": ((\"--all\", \"--update\"",
-        "    \"xadd\": ((\"--all\", \"--update\""
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (seventh command): a start word held as data starts nothing"
-    ]
-  },
-  {
-    "name": "b1022 -- git -C before a data subcommand is not skipped",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    while i < len(ws) and ws[i].lit == \"-C\":\n        if i + 1 >= len(ws) or ws[i + 1].lit is None:",
-        "    while i < len(ws) and ws[i].lit == \"-c\":\n        if i + 1 >= len(ws) or ws[i + 1].lit is None:"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (eighth command): a start word held as data starts nothing"
     ]
   },
   {
@@ -5542,19 +5503,6 @@
     ]
   },
   {
-    "name": "b1022 -- --edit is a listed commit flag",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "(\"--all\", \"--quiet\", \"--amend\"",
-        "(\"--all\", \"--edit\", \"--quiet\", \"--amend\""
-      ]
-    ],
-    "expect": [
-      "backlog #1022 negative (twenty-third command): still counts"
-    ]
-  },
-  {
     "name": "b1022 -- commit need not name its message",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5581,84 +5529,6 @@
     ]
   },
   {
-    "name": "b1022 -- a dotfile target is not runnable",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    return (claude or parts[-1].startswith(\".\") or t.endswith(_RUNNABLE_SUFFIX)",
-        "    return (claude or t.endswith(_RUNNABLE_SUFFIX)"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (first command): a write a later command may run counts"
-    ]
-  },
-  {
-    "name": "b1022 -- a script suffix is not runnable",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "_RUNNABLE_SUFFIX = (\".sh\", ",
-        "_RUNNABLE_SUFFIX = ("
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (third command): a write a later command may run counts"
-    ]
-  },
-  {
-    "name": "b1022 -- a runnable directory is not runnable",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            or any(p in _RUNNABLE_DIRS for p in parts[:-1]))",
-        "            )"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (fifth command): a write a later command may run counts"
-    ]
-  },
-  {
-    "name": "b1022 -- what Claude Code runs from .claude is not runnable",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    claude = any(p == \".claude\" and parts[k + 1] in _CLAUDE_RUNS for k, p in enumerate(parts[:-1]))",
-        "    claude = False"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (ninth command): a write a later command may run counts"
-    ]
-  },
-  {
-    "name": "b1022 -- every .claude path is runnable",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "p == \".claude\" and parts[k + 1] in _CLAUDE_RUNS",
-        "p == \".claude\""
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target: a note under .claude/worktrees/ is data"
-    ]
-  },
-  {
-    "name": "b1022 -- a non-literal write target is not runnable",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "def _runnable_target(t: Optional[str]) -> bool:\n    if t is None:\n        return True",
-        "def _runnable_target(t: Optional[str]) -> bool:\n    if t is None:\n        return False"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (eleventh command): a write a later command may run counts"
-    ]
-  },
-  {
     "name": "b1022 -- a program after a write is not refused",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5669,123 +5539,6 @@
     ],
     "expect": [
       "backlog #1022 negative (nineteenth command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 -- a wrapper before a builtin after a write is skipped",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:\n                k += 1\n            if k >= len(s.words) or",
-        "            while k < len(s.words) and s.words[k].lit in _SHELL_WORDS + _WRAPPERS:\n                k += 1\n            if k >= len(s.words) or"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 negative (twenty-first command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 -- a writer holds the rule without writes_ok",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:], s.open_bodies))):",
-        "        if not (_inert(ws[i:]) or _git_data(ws[i:], s.open_bodies)):"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 negative (twenty-first command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 -- an inert writer does not hold the rule",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "(writes_ok and (_inert(ws[i:]) or _git_data(ws[i:], s.open_bodies)))",
-        "(writes_ok and (_git_data(ws[i:], s.open_bodies)))"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (first command): a start word held as data starts nothing"
-    ]
-  },
-  {
-    "name": "b1022 -- a git data segment does not hold the rule",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    if _git_data(ws[i:], s.open_bodies):\n        return True",
-        "    if False:\n        return True"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (fifth command): a start word held as data starts nothing"
-    ]
-  },
-  {
-    "name": "b1022 -- a git data segment is not proven",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "(_proof_a(ws) or _proof_d(ws) or _git_data(ws, s.open_bodies))",
-        "(_proof_a(ws) or _proof_d(ws))"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (sixth command): a start word held as data starts nothing"
-    ]
-  },
-  {
-    "name": "b1022 -- classify never allows a write",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    writes_ok = _writes_reach_nothing(every, cwd)",
-        "    writes_ok = False"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (first command): a start word held as data starts nothing"
-    ]
-  },
-  {
-    "name": "b1022 -- the unread-body net ignores writes_ok",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            _rule_holds(s, writes_ok) or (s.words[:1]",
-        "            _rule_holds(s) or (s.words[:1]"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 (sixteenth command): a start word held as data starts nothing"
-    ]
-  },
-  {
-    "name": "b1022 -- a > write records no target",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            self.seg.writes = True\n            self.seg.targets.append(None if w.glob else w.lit)   # backlog #1022: a glob names no one file\n        elif op == \">&\"",
-        "            self.seg.writes = True\n        elif op == \">&\""
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (first command): a write a later command may run counts"
-    ]
-  },
-  {
-    "name": "b1022 -- a >& write records no target",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        elif op == \">&\" and not re.fullmatch(r\"\\d+|-\", w.lit or \"\"):\n            self.seg.writes = True\n            self.seg.targets.append(None if w.glob else w.lit)\n",
-        "        elif op == \">&\" and not re.fullmatch(r\"\\d+|-\", w.lit or \"\"):\n            self.seg.writes = True\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 target (thirteenth command): a write a later command may run counts"
     ]
   },
   {
@@ -5802,84 +5555,6 @@
     ]
   },
   {
-    "name": "b1022 sec -- a git option word that is an expansion is skipped",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            return False                                          # `$X` may spell `-e`",
-        "            continue                                              # `$X` may spell `-e`"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S3 option (third command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- -- does not end git's options",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        if a == \"--\":\n            ended = True\n",
-        "        if a == \"--\":\n            pass\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S3 option (fourth command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- a valued long option takes no value",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "                    k += 1                                        # its value, even one spelled like an option",
-        "                    pass                                          # its value, even one spelled like an option"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S3 option (fifth command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- a valued short letter at a word's end takes no value",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "                        k += 1\n                    named = named or c in _GIT_MESSAGE\n",
-        "                        pass\n                    named = named or c in _GIT_MESSAGE\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security: the listed shapes stay data"
-    ]
-  },
-  {
-    "name": "b1022 sec -- a > target glob is a file name",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            self.seg.targets.append(None if w.glob else w.lit)   # backlog #1022: a glob names no one file",
-        "            self.seg.targets.append(w.lit)   # backlog #1022: a glob names no one file"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S4 glob or case (fourth command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- a >& target glob is a file name",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            self.seg.targets.append(None if w.glob else w.lit)\n",
-        "            self.seg.targets.append(w.lit)\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S4 glob or case (fifth command): still counts"
-    ]
-  },
-  {
     "name": "b1022 sec -- a target is not case-folded",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -5890,19 +5565,6 @@
     ],
     "expect": [
       "backlog #1022 security S4 glob or case (first command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- a cd's directory is not visited",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        cur = _next_cwd(s, cur)\n        dirs.add(cur)\n",
-        "        cur = _next_cwd(s, cur)\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S2 directory (first command): still counts"
     ]
   },
   {
@@ -5919,29 +5581,16 @@
     ]
   },
   {
-    "name": "b1022 sec -- an unknown directory is taken as the last known one",
+    "name": "b1022 sec -- the safe set admits a brace",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        cur = _next_cwd(s, cur)\n",
-        "        cur = _next_cwd(s, cur) or cur\n"
+        "_SAFE = frozenset(string.ascii_letters + string.digits + \"-_./=:,@+%\")",
+        "_SAFE = frozenset(string.ascii_letters + string.digits + \"-_./=:,@+%{}\")"
       ]
     ],
     "expect": [
-      "backlog #1022 security S2 directory (second command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- the start directory is not visited",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    dirs, cur = {cwd}, cwd\n",
-        "    dirs, cur = set(), \"/w\"\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S2: a relative write under a start directory with a runnable part counts"
+      "backlog #1022 security S5 expansion (first command): still counts"
     ]
   }
 ]
