@@ -2280,7 +2280,7 @@ EXPECTED_MUTATIONS = {
     # `steps:` (matrix data; a nested list item). Merged with the context floor's 75: 75 + 14 = 89.
     # ⟳ backlog #1021: 91 -> 96 — the self-test is looked for in the halves the aggregate `verify` needs; +5 (needs
     # read, aggregate `if:` only always(), a missing half refused, only needed halves searched, the HALF's keys judged).
-    "scripts/compaction-state.py": 96,  # 89 -> 91 (dashboard-retire S1 Task 4: pending_asks stops calling read_asks, an asks problem counts as zero)
+    "scripts/compaction-state.py": 97,  # ⟳ backlog #1021 r1: 96 -> 97 (the aggregate held to gates-for-pr's allow-list). 89 -> 91 (dashboard-retire S1 Task 4: pending_asks stops calling read_asks, an asks problem counts as zero)
     # backlog #440 (2026-11-01): the PreCompact boundary hook — the ceiling, idle and block order, the three
     # mid-work signals' detectors, W's precedence and fail-open, the snapshot chained only on ALLOW, the log path.
     # ⟳ r1 fold: +13 — the sentinel's `paused:`/`session:`, the ceiling's clamp under the model limit, a completed

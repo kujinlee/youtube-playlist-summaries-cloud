@@ -1246,5 +1246,18 @@
     "expect": [
       "#1021: ...and refused when that half may not run or not fail (`if:`, `continue-on-error:`)"
     ]
+  },
+  {
+    "name": "#1021 r1: the aggregate `verify` is not held to gates-for-pr's allow-list",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        if allow:\n            return f\"the aggregate `{REQUIRED_JOB}` fails",
+        "        if False:\n            return f\"the aggregate `{REQUIRED_JOB}` fails"
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r1 C1-M2: ...and the aggregate held to gates-for-pr's ALLOW-list: `shell: true {0}` on its results step, `defaults:` or `env:` on the job -> refused, the base shape accepted"
+    ]
   }
 ]
