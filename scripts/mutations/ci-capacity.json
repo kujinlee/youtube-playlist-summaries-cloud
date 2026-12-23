@@ -5648,5 +5648,18 @@
     "expect": [
       "backlog #1022 security S6 proof word (second command): still counts"
     ]
+  },
+  {
+    "name": "b1022 r2 -- an existing executable scratch target is read as data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if st.st_mode & 0o111:                                    # r2 (R2-1)",
+        "        if False:                                                 # r2 (R2-1)"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r2: a write onto an existing executable scratch file counts"
+    ]
   }
 ]
