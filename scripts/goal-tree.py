@@ -925,6 +925,7 @@ DECLARED_TAG = f"(declared · {NOT_VERIFIED})"
 #   the sections are named for the self-test's probes. A section only one form draws is probed in that form, and its
 #   case says so (r1 CX-4): `header` and `Owed` are the page's only — the text form has no header line, and its one
 #   `now:` line (probed as `agenda Now`) carries Running now and Owed together. The scope column stays `both`.
+SEAL_KEY = "unlisted marks"   # Phase 6 item 4: the `errors` key `_seal_marks` sets, listed as the last row
 UNREAD_AUDIT: tuple = (
     ("merged", "errors", "both", ("PR thread lines", "row thread lines", "header", "done-when PR refs")),
     ("gh", "errors", "both", ("PR thread lines", "UNDECLARED", "Running now")),
@@ -939,6 +940,7 @@ UNREAD_AUDIT: tuple = (
     ("branch_rows_error", "src", "both", ("row thread lines", "done-when")),
     ("checkouts_error", "src", "both", ("Running now",)),
     ("agenda log", "log", "both", ("agenda block",)),
+    (SEAL_KEY, "errors", "both", ("CANNOT RUN lines",)),
 )
 
 
@@ -950,6 +952,25 @@ def observed_marks(src: dict) -> dict:
     marks = {k: v for k, v in src.items() if isinstance(k, str) and k.endswith("_error")}
     return {"errors": {"present": set(errs), "set": {k for k, v in errs.items() if v}},
             "src": {"present": set(marks), "set": {k for k, v in marks.items() if v}}}
+
+
+def _seal_marks(src: dict) -> None:
+    """Phase 6 item 4, called at `collect`'s `return src`. A mark `collect` carries that `UNREAD_AUDIT` does not list —
+    PRESENT, whether set or falsy — has no section that can say NOT READ, so it sets the LISTED `SEAL_KEY` error naming
+    it: the snapshot then reads CANNOT RUN and is not logged. ⛔ NEVER RAISES — a seal that took the read down would
+    trade a silent gap for a lost tree; a fault in it is said under the same key."""
+    try:
+        o = observed_marks(src)
+        lit = {k: {m for m, kind, _s, _x in UNREAD_AUDIT if kind == k} for k in ("errors", "src")}
+        extra = sorted(f"{k}: {m}" for k in lit for m in o[k]["present"] - lit[k])
+        if extra:
+            src["errors"][SEAL_KEY] = (f"collect carries {', '.join(extra)}, which UNREAD_AUDIT does not list — no "
+                                       f"section can say it is NOT READ")
+    except Exception as exc:   # noqa: BLE001 - never raises; said under the listed key
+        try:
+            src["errors"][SEAL_KEY] = f"the unread marks could not be checked ({type(exc).__name__})"
+        except Exception:      # noqa: BLE001, S110 - `src["errors"]` itself is gone: nothing left to write to
+            pass
 
 
 def unread_why(snap: dict, key: str) -> "str | None":
@@ -3102,6 +3123,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
                 src["plans"], src["plan_notes"] = open_plans(plans, wl), notes0 + list(notes)
         except Exception as exc:                  # noqa: BLE001 - NOT READ, named, never "none"
             errors["plans"] = f"{plan_dir} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
+    _seal_marks(src)   # backlog #1000 Task 7 Phase 6: an unlisted mark is said, never silent
     return src
 
 
@@ -7730,7 +7752,7 @@ def _mark_worlds(fn, only=None) -> dict:
 def _row3a(obs: dict) -> dict:
     """PURE (Phase 6). Row 3a's five assertions over `_mark_worlds`' result, each by name, each [] when it holds."""
     lit = {k: {m for m, kind, _s, _x in UNREAD_AUDIT if kind == k} for k in ("errors", "src")}
-    marks = lit["errors"] | lit["src"]
+    marks = (lit["errors"] | lit["src"]) - {SEAL_KEY}   # the seal's key is driven by its own case, never a world
     worlds = {w for w in obs if w != "(control)"}
     good = {w: o for w, o in obs.items() if isinstance(o, dict)}
     return {"a listed mark with no world": sorted(marks - worlds),
@@ -7769,7 +7791,7 @@ def _row3b(seen: list) -> dict:
     return {"no collect call was observed": [] if seen else ["0 calls"],
             "a key PRESENT outside the literal": sorted({f"{k}: {m}" for o in seen for k in lit
                                                          for m in o[k]["present"] - lit[k]}),
-            "a listed mark no call SETS": sorted(m for k in lit for m in lit[k]
+            "a listed mark no call SETS": sorted(m for k in lit for m in lit[k] - {SEAL_KEY}   # its own case sets it
                                                  if not any(m in o[k]["set"] for o in seen))}
 
 
@@ -7874,6 +7896,8 @@ def _cases_1000_t7(case) -> None:
                 "PARKED / QUEUED": lambda: block(us, "PARKED / QUEUED"),
                 "PLANS NOT TICKED CLOSED": lambda: block(us, "PLANS NOT TICKED CLOSED"),
                 "PLANS heading": lambda: [u for u in us if u.startswith("PLANS NOT TICKED CLOSED")][:1],   # r1 CL-7
+                # Phase 6 item 4: the seal's key feeds no section of its own — only the tree's CANNOT RUN lines
+                "CANNOT RUN lines": lambda: [u for u in us if u.strip().startswith("⚠ CANNOT RUN — ")],
                 "agenda block": lambda: (between(us, "AGENDA", ("GOAL ",)) if form == "text"
                                          else [u for u in us if u.startswith(("AGENDA", "Agenda"))][:1])}[name]()
 
@@ -7962,6 +7986,10 @@ def _cases_1000_t7(case) -> None:
               "src.get('errors').update": ('src.get("errors").update(newkey="x")', "outside"),
               "locals()": ('locals()["errors"]["newkey"] = "x"', "outside"),
               "vars()": ('vars()["src"]["new_error"] = "x"', "outside"),
+              "errors |=": ('errors |= {"newkey": "x"}', "outside"),
+              # a falsy unlisted key: the control still SETS a mark — the seal's, naming it (item 4)
+              "src rebound by dict(), the new key falsy": ('src = dict(src, newsrc_error=None)', "outside"),
+              "src[\"errors\"] rebound, a listed write lost": ('src["errors"] = {}', "unset"),
               "del a listed mark (the bound)": ('del src["fates_error"]', "green")}
     fired = {"outside": ["a key PRESENT outside the literal", "the control SETS a mark"],
              "unset": ["a world that raised or does not SET its mark"],
@@ -7990,176 +8018,6 @@ def _cases_1000_t7(case) -> None:
          [_row3b(inner)["a key PRESENT outside the literal"], _row3b([])["no collect call was observed"], put_back],
          [["src: new_error"], ["0 calls"], True])
 
-    # row 3: the identity case — the literal's two mark columns against an AST walk of `collect`. r1 CX-3 / CL-1: the walk
-    # descends nested targets, resolves a loop variable by the `for` that ENCLOSES the write (never by its name across
-    # the function), and REFUSES BY NAME every write shape it does not resolve — an augmented assignment, a method call
-    # other than `get` on `errors`, `src` or `src["errors"]`, an alias of either, a rebinding of either. Refusing is the
-    # rule; resolving more shapes is not attempted. r2 CX-2: every MENTION of `errors`, `src` or `src["errors"]` must be a
-    # recognised read or write shape, so an indirect alias (tuple, list, dict value, starred, attribute, call argument)
-    # and a `del` target are refused by name — handing either to a callee is now refused too.
-    # ⚠ BOUND (what is still not seen): reflection — `locals()`, `vars()`, `globals()`, `eval`/`exec` of a string,
-    # `getattr` by name; a write through an ELEMENT read (`src["fates"][k] = …`, not a mark, not refused); and a callee
-    # that reaches the dicts other than as an argument (it has no other handle on these locals, short of reflection).
-    def walk_marks(fn):
-        parent = {c: n for n in ast.walk(fn) for c in ast.iter_child_nodes(n)}
-        held = lambda e: ast.unparse(e) in ("errors", "src", 'src["errors"]', "src['errors']")
-
-        def flat(t):
-            if isinstance(t, (ast.Tuple, ast.List)):
-                return [x for e in t.elts for x in flat(e)]
-            return flat(t.value) if isinstance(t, ast.Starred) else [t]
-
-        def loop_of(name, node):
-            """The constants the `for` enclosing `node` that binds `name` iterates, or None when it is not a literal."""
-            n = parent.get(node)
-            while n is not None and n is not fn:
-                if isinstance(n, ast.For):
-                    names = flat(n.target)
-                    if any(isinstance(x, ast.Name) and x.id == name for x in names):
-                        if not isinstance(n.iter, (ast.Tuple, ast.List)):
-                            return None
-                        i = next(k for k, x in enumerate(names) if isinstance(x, ast.Name) and x.id == name)
-                        vals = set()
-                        for el in n.iter.elts:
-                            v = flat(el)[i] if len(names) > 1 and isinstance(el, (ast.Tuple, ast.List)) \
-                                and len(flat(el)) == len(names) else (el if len(names) == 1 else None)
-                            if not (isinstance(v, ast.Constant) and isinstance(v.value, str)):
-                                return None
-                            vals.add(v.value)
-                        return vals
-                n = parent.get(n)
-            return None
-
-        err_keys, src_keys, other = set(), set(), []
-        bound = {"errors": 0, "src": 0}
-        for n in ast.walk(fn):
-            targets = (n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(
-                n, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr, ast.For)) else [])
-            if isinstance(n, ast.AugAssign) and (held(n.target) or (isinstance(n.target, ast.Subscript)
-                                                                     and held(n.target.value))):
-                other.append(f"{ast.unparse(n.target)} {type(n.op).__name__}= at collect line {n.lineno}")
-            if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and n.value is not None and held(n.value):
-                other.append(f"an alias of {ast.unparse(n.value)} at collect line {n.lineno}")
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and held(n.func.value) \
-                    and n.func.attr != "get":
-                other.append(f"{ast.unparse(n.func)}(…) at collect line {n.lineno}")
-            for t in (x for tt in targets for x in flat(tt)):
-                if isinstance(t, ast.Name) and t.id in bound:
-                    bound[t.id] += 1
-                    if bound[t.id] > 1 or not isinstance(getattr(n, "value", None), ast.Dict) or isinstance(n, ast.AugAssign):
-                        other.append(f"{t.id} rebound at collect line {t.lineno}")
-                    continue
-                if not isinstance(t, ast.Subscript):
-                    continue
-                k = t.slice
-                if isinstance(t.value, ast.Name) and t.value.id == "errors":
-                    if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                        err_keys.add(k.value)
-                    elif isinstance(k, ast.Name) and isinstance(globals().get(k.id), str):
-                        err_keys.add(globals()[k.id])
-                    elif isinstance(k, ast.Name) and (got := loop_of(k.id, t)) is not None:
-                        err_keys |= got
-                    else:
-                        other.append(f"errors[{ast.unparse(k)}] at collect line {t.lineno}")
-                elif isinstance(t.value, ast.Name) and t.value.id == "src":
-                    if not (isinstance(k, ast.Constant) and isinstance(k.value, str)):
-                        other.append(f"src[{ast.unparse(k)}] at collect line {t.lineno}")
-                    elif k.value.endswith("_error"):
-                        src_keys.add(k.value)
-                elif isinstance(t.value, ast.Subscript) and held(t.value):
-                    other.append(f"{ast.unparse(t)} at collect line {t.lineno}")
-        # r2 CX-2 — REFUSE, DO NOT RESOLVE. Every mention of a protected dict (`errors`, `src`, `src["errors"]`) must be
-        # a recognised read or a recognised write shape; any other is refused by name, so an alias built INDIRECTLY (a
-        # tuple, list, dict value, attribute, starred, call argument, comprehension, `with … as`) is never followed —
-        # its holder is refused where it is built. `del` targets are walked as writes and refused. Recognised:
-        #   reads  — `X[k]` (a load), `X.get(…)`, `k in X` (a comparison), an `if`/`while` test or `not X`, `return src`;
-        #   writes — `X[k] = …` (resolved or refused above), the one init of each name, and `"errors": errors` in the
-        #            Dict literal that inits `src` (it IS `src["errors"]`).
-        targeted = {id(x) for m in ast.walk(fn) for tt in (m.targets if isinstance(m, ast.Assign) else [m.target]
-                    if isinstance(m, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr, ast.For)) else [])
-                    for x in flat(tt)}
-        for m in ast.walk(fn):
-            if isinstance(m, ast.Name) and m.id in bound and not isinstance(m.ctx, ast.Load):
-                if id(m) not in targeted:   # `del errors`, `with … as src`, a comprehension's `for errors in …`
-                    other.append(f"{m.id} bound or deleted by {type(parent.get(m)).__name__} at collect line {m.lineno}")
-                continue
-            if isinstance(m, ast.Subscript) and isinstance(m.ctx, ast.Del) and held(m.value):
-                other.append(f"del {ast.unparse(m)} at collect line {m.lineno}")
-                continue
-            if isinstance(m, ast.Subscript) and isinstance(m.ctx, ast.Store) and held(m):
-                other.append(f"{ast.unparse(m)} rebound at collect line {m.lineno}")   # `src["errors"] = …`
-                continue
-            if not (held(m) and isinstance(getattr(m, "ctx", None), ast.Load)):
-                continue
-            q = parent.get(m)
-            ok = ((isinstance(q, ast.Subscript) and q.value is m)
-                  or (isinstance(q, ast.Attribute) and q.attr == "get" and isinstance(parent.get(q), ast.Call)
-                      and parent[q].func is q)
-                  or isinstance(q, ast.Compare)
-                  or (isinstance(q, (ast.If, ast.While)) and q.test is m)
-                  or (isinstance(q, ast.UnaryOp) and isinstance(q.op, ast.Not))
-                  or (isinstance(q, ast.Return) and ast.unparse(m) == "src")
-                  or (isinstance(q, ast.Dict) and ast.unparse(m) == "errors"
-                      and any(v is m and isinstance(k, ast.Constant) and k.value == "errors"
-                              for k, v in zip(q.keys, q.values))
-                      and isinstance(parent.get(q), ast.Assign)
-                      and [ast.unparse(x) for x in parent[q].targets] == ["src"]))
-            if not ok:
-                other.append(f"{ast.unparse(m)} held by {type(q).__name__} at collect line {m.lineno}")
-        for m in ast.walk(fn):   # a rebinding that is not a Name node: a parameter, `except … as`, `import … as`, global
-            names = ([m.arg] if isinstance(m, ast.arg) else [m.name] if isinstance(m, ast.ExceptHandler)
-                     else [m.asname or m.name] if isinstance(m, ast.alias)
-                     else m.names if isinstance(m, (ast.Global, ast.Nonlocal)) else [])
-            if m is not fn and any(x in bound for x in names if x):
-                other.append(f"{'/'.join(x for x in names if x in bound)} bound by {type(m).__name__} at collect line "
-                             f"{getattr(m, 'lineno', '?')}")
-        return err_keys, src_keys, other
-
-    collect_src = pathlib.Path(__file__).read_text(encoding="utf-8")
-    fn = next(n for n in ast.parse(collect_src).body if isinstance(n, ast.FunctionDef) and n.name == "collect")
-    err_keys, src_keys, other = walk_marks(fn)
-    lit_err = {m for m, kind, _s, _x in UNREAD_AUDIT if kind == "errors"}
-    lit_src = {m for m, kind, _s, _x in UNREAD_AUDIT if kind == "src"}
-    case("⭐ backlog #1000 T7 row 3: UNREAD_AUDIT's errors-key and src-key columns equal collect's assignments "
-         "(an AST walk); any other key shape fails by name",
-         (sorted(lit_err ^ err_keys), sorted(lit_src ^ src_keys), other), ([], [], []))
-    # r1 CX-3 / CL-1: each write shape below, inserted into a COPY of `collect`, turns the comparison red — a key the
-    # literal does not list, or a refusal by name. The control (the copy unchanged) is the identity case above.
-    at = '    src["fates"], src["fates_error"] = None, None\n'
-    seg = ast.get_source_segment(collect_src, fn) + "\n"
-    shapes = {"a nested tuple target on src": '(_o, (src["new_error"],)) = (1, (None,))',
-              "a nested list target on errors": '(_o, [errors["newkey"]]) = (1, ["x"])',
-              "a reused loop variable, its own literal loop": 'for key in ("newkey",):\n        errors[key] = "x"',
-              "a reused loop variable, a loop over a name": '_ks = ("newkey",)\n    for key in _ks:\n        errors[key] = "x"',
-              "errors |=": 'errors |= {"newkey": "x"}',
-              "src |=": 'src |= {"newsrc_error": None}',
-              "errors.update": 'errors.update(newkey="x")',
-              "errors.setdefault": 'errors.setdefault("newkey", "x")',
-              'src["errors"].update': 'src["errors"].update(newkey="x")',
-              "src.update": 'src.update(newsrc_error=None)',
-              "src.setdefault": 'src.setdefault("newsrc_error", None)',
-              "an alias of errors": '_e = errors\n    _e["newkey"] = "x"',
-              "an alias of src": '_s = src\n    _s["newsrc_error"] = None',
-              "src rebound": 'src = dict(src, newsrc_error=None)',
-              # r2 CX-2: an alias built indirectly, and `del` targets — each refused where it is built
-              "a tuple alias of errors (the r2 review's)": '_e = (errors,)\n    _e[0]["newkey"] = "x"',
-              "a list alias of errors": '_e = [errors]\n    _e[0]["newkey"] = "x"',
-              "a dict-value alias of src": '_e = {"s": src}\n    _e["s"]["newsrc_error"] = None',
-              "a tuple alias of src[\"errors\"]": '_e = (src["errors"],)\n    _e[0]["newkey"] = "x"',
-              "del errors[k]": 'del errors["merged"]',
-              "del src[k]": 'del src["fates_error"]',
-              "del errors (the name)": 'del errors',
-              "src rebound by except … as": 'try:\n        pass\n    except Exception as src:\n        pass',
-              'src["errors"] rebound': 'src["errors"] = {}',
-              "errors handed to a callee": '_w(errors)'}
-    red = {}
-    for nm, line in shapes.items():
-        got = walk_marks(ast.parse(seg.replace(at, at + "    " + line + "\n", 1)).body[0])
-        red[nm] = (seg.count(at) == 1 and (bool(lit_err ^ got[0]) or bool(lit_src ^ got[1]) or bool(got[2])))
-    case("⭐ backlog #1000 T7 row 3 r1 CX-3/CL-1: every unresolved write shape on a copy of collect — nested targets, a "
-         "loop variable resolved by its own loop, |=, .update/.setdefault, an alias, a rebinding — turns row 3 red",
-         red, {nm: True for nm in shapes})
-
     # row 4: the read control — nothing unread, no section holds NOT READ (and every section is there)
     sn4 = world()
     got4 = {}
@@ -8167,7 +8025,9 @@ def _cases_1000_t7(case) -> None:
         for sec in dict.fromkeys(s for _m, _k, _sc, secs in UNREAD_AUDIT for s in secs):
             p = section(us, f, sec)
             if p is not None:
-                got4[f"{f}: {sec}"] = bool(p) and not any("NOT READ" in u or "CANNOT RUN" in u for u in p)
+                # the CANNOT RUN lines are a section that is EMPTY when everything was read (Phase 6 item 4)
+                got4[f"{f}: {sec}"] = (p == [] if sec == "CANNOT RUN lines" else
+                                       bool(p) and not any("NOT READ" in u or "CANNOT RUN" in u for u in p))
     case("backlog #1000 T7 row 4: the read control — nothing unread, every section is drawn and none says NOT READ",
          got4, {k: True for k in got4})
 
@@ -8255,6 +8115,61 @@ def _cases_1000_t7_main(case) -> None:
     case("⭐ backlog #1000 T7 r1 CX-2/CL-6: through main, an agenda log that is a directory or not UTF-8 — the agenda "
          "block says NOT READ and the error, MALFORMED is printed with a non-zero rc, and main does not raise",
          got, {"a directory": (True, True, True), "not UTF-8": (True, True, True)})
+
+
+def _cases_1000_t7_seal(case) -> None:
+    """backlog #1000 Task 7 Phase 6 item 4: the seal at `collect`'s `return src`. Through `main --snapshot --print`, a
+    `collect` (a copy) that carries a mark `UNREAD_AUDIT` does not list prints a CANNOT RUN line naming it, does not log
+    the snapshot and exits 2; the same world through the module's own `collect` (the control) logs it, rc 0.
+    FAILS IF: the unlisted mark passes silently (no CANNOT RUN line naming it), or the control is not read whole."""
+    import tempfile
+
+    def run(cmd, cwd, timeout):
+        return next((v for p, v in ok if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
+    saved, held = _git_batch, globals()["collect"]
+    globals()["_git_batch"] = _missing_batch
+    got = {}
+    try:
+        for label, line in (("the control", None), ("an unlisted src mark", 'src["new_error"] = "x"'),
+                            ("an unlisted errors mark", 'errors["newkey"] = ""')):
+            with tempfile.TemporaryDirectory() as d:
+                r = pathlib.Path(d)
+                (r / "main" / ".claude").mkdir(parents=True)
+                (r / "main" / ".git").mkdir()
+                (r / "main" / ".claude" / "inflight.jsonl").write_text("")
+                (r / "docs").mkdir()
+                (r / ASKS_REL).mkdir()
+                (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+                _write_world(r, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+                ok = [(("git", "fetch"), (0, "")), (("git", "refs"), (0, "")), (("git", "for-each-ref"), (0, "")),
+                      (("git", "rev-parse", "--verify"), (0, "0" * 40 + "\n")), (("git", "--no-optional-locks"), (0, "")),
+                      (("git", "worktree"), (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+                      (("git", "rev-list"), (0, "")), (_MW_OPEN, (0, "[]")),
+                      (("git", "log"), (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n")),
+                      (("gh", "pr", "list", "--state", "all"), (0, "[]")), (("gh", "repo"), (0, '{"nameWithOwner": "o/r"}')),
+                      (("git", "rev-parse"), (0, str(r / "main" / ".git") + "\n"))]
+                globals()["collect"] = held if line is None else _collect_copy(line)
+                buf = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        rc = main(["--snapshot", "--print", "--out", str(r / "p.html")], root=r, run=run,
+                                  now="2026-11-04 12:02")
+                except Exception as exc:   # noqa: BLE001 - a raise is a red, by its type
+                    rc = f"raised {type(exc).__name__}"
+                finally:
+                    globals()["collect"] = held
+                said = buf.getvalue().splitlines()
+                key = None if line is None else ("src: new_error" if "src[" in line else "errors: newkey")
+                got[label] = (rc, any(ln.startswith(f"⚠ CANNOT RUN — {SEAL_KEY}: ") and (key or "") in ln
+                                      for ln in said),
+                              any(ln.startswith("CANNOT RUN — the snapshot was NOT logged") for ln in said),
+                              (r / "main" / LOG_REL).is_file())
+    finally:
+        globals()["_git_batch"], globals()["collect"] = saved, held
+    case("⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints "
+         "CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged",
+         got, {"the control": (0, False, False, True), "an unlisted src mark": (2, True, True, False),
+               "an unlisted errors mark": (2, True, True, False)})
 
 
 def _cases_1000_t6(case) -> None:
@@ -14813,6 +14728,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t6(case)   # backlog #1000 Task 6: the provenance table and the mark on hand-written claims
     _cases_1000_t7(case)   # backlog #1000 Task 7: an unread source is said, in every section it feeds
     _cases_1000_t7_main(case)   # backlog #1000 Task 7 r1 CX-2/CL-6: an unreadable agenda log, through main
+    _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
 
 
 if __name__ == "__main__":
