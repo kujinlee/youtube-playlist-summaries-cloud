@@ -1680,7 +1680,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ backlog #1021: 12 -> 23. `verify` is split into halves joined by an aggregate `verify`; +11 for the split guard
     # (`split_problems`: always(), unjoined half, half keys, timeout cap, duplicate step, setup exemption, the one results
     # step), `--results` (a skipped half) and the gate set read across the halves (all, deduped, `needs:`).
-    "scripts/gates-for-pr.py": 39,  # ⟳ backlog #1021 r2 fold: 34 -> 39 (C2-1 the aggregate fails closed at its step-dash indent; C2-2 workflow-level defaults/env, a second jobs key, a twice-defined job, and the call into split_problems). r1 fold: 23 -> 34 (C1-M2 + CX-F1 allow-list clauses, CX-F2 setup name+command)
+    "scripts/gates-for-pr.py": 41,  # ⟳ backlog #1021 r3 fold: 39 -> 41 (R3-1: the top-level allow-list replaces the defaults/env and jobs-count clauses, -2; its allow-list, its unreadable-line refusal, the tab refusal, a key given twice, +4). r2 fold: 34 -> 39 (C2-1 the aggregate fails closed at its step-dash indent; C2-2 workflow-level defaults/env, a second jobs key, a twice-defined job, and the call into split_problems). r1 fold: 23 -> 34 (C1-M2 + CX-F1 allow-list clauses, CX-F2 setup name+command)
     # ⟳ 2026-08-31, backlog #76/#77: the shared page chrome. Adding it found TWO
     # vacuous cases of my own — a "dirty tree" assertion compared against a
     # NON-repo, so it differed by the UNKNOWN text and never by the dirty flag,
@@ -2280,7 +2280,7 @@ EXPECTED_MUTATIONS = {
     # `steps:` (matrix data; a nested list item). Merged with the context floor's 75: 75 + 14 = 89.
     # ⟳ backlog #1021: 91 -> 96 — the self-test is looked for in the halves the aggregate `verify` needs; +5 (needs
     # read, aggregate `if:` only always(), a missing half refused, only needed halves searched, the HALF's keys judged).
-    "scripts/compaction-state.py": 97,  # ⟳ backlog #1021 r1: 96 -> 97 (the aggregate held to gates-for-pr's allow-list). 89 -> 91 (dashboard-retire S1 Task 4: pending_asks stops calling read_asks, an asks problem counts as zero)
+    "scripts/compaction-state.py": 98,  # ⟳ backlog #1021 r3: 97 -> 98 (the workflow top level held to gates-for-pr's workflow_problems). r1: 96 -> 97 (the aggregate held to gates-for-pr's allow-list). 89 -> 91 (dashboard-retire S1 Task 4: pending_asks stops calling read_asks, an asks problem counts as zero)
     # backlog #440 (2026-11-01): the PreCompact boundary hook — the ceiling, idle and block order, the three
     # mid-work signals' detectors, W's precedence and fail-open, the snapshot chained only on ALLOW, the log path.
     # ⟳ r1 fold: +13 — the sentinel's `paused:`/`session:`, the ceiling's clamp under the model limit, a completed

@@ -1259,5 +1259,18 @@
     "expect": [
       "⭐ #1021 r1 C1-M2: ...and the aggregate held to gates-for-pr's ALLOW-list: `shell: true {0}` on its results step, `defaults:` or `env:` on the job -> refused, the base shape accepted"
     ]
+  },
+  {
+    "name": "#1021 r3 R3-1: the workflow's top level is not held to gates-for-pr's allow-list",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        allow = _gates().workflow_problems(ci_text) + _gates().aggregate_problems(",
+        "        allow = _gates().aggregate_problems("
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r3 R3-1: ...and the WORKFLOW's top level held to gates-for-pr's allow-list: a quoted `\"defaults\":` (`run: shell: true {0}` reaches the results step), `env:` or `---` -> refused"
+    ]
   }
 ]

@@ -435,32 +435,6 @@
     ]
   },
   {
-    "name": "#1021 r2 C2-2: a workflow-level `defaults:`/`env:` is not refused",
-    "file": "scripts/gates-for-pr.py",
-    "edits": [
-      [
-        "for k in WORKFLOW_REFUSED_KEYS\n           if k in top]",
-        "for k in WORKFLOW_REFUSED_KEYS\n           if False]"
-      ]
-    ],
-    "expect": [
-      "#1021 r2 C2-2: a workflow-level `defaults:` or `env:` (it reaches every half's shell) -> a problem each"
-    ]
-  },
-  {
-    "name": "#1021 r2 C2-2: a second top-level `jobs:` key is not refused",
-    "file": "scripts/gates-for-pr.py",
-    "edits": [
-      [
-        "    if top.count(\"jobs\") > 1:",
-        "    if top.count(\"jobs\") > 2:"
-      ]
-    ],
-    "expect": [
-      "#1021 r2 C2-2: a second top-level `jobs:` key -> a problem"
-    ]
-  },
-  {
     "name": "#1021 r2 C2-2: a job id defined twice is not refused",
     "file": "scripts/gates-for-pr.py",
     "edits": [
@@ -480,6 +454,58 @@
       [
         "    out: list[str] = workflow_problems(workflow)",
         "    out: list[str] = []"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a second top-level `jobs:` key -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r3 R3-1: the workflow's top-level allow-list admits `defaults:`/`env:`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "WORKFLOW_TOP_KEYS = frozenset({\"name\", \"on\", \"permissions\", \"concurrency\", \"jobs\"})",
+        "WORKFLOW_TOP_KEYS = frozenset({\"name\", \"on\", \"permissions\", \"concurrency\", \"jobs\", \"defaults\", \"env\"})"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a workflow-level `defaults:` or `env:` (it reaches every half's shell) -> a problem each"
+    ]
+  },
+  {
+    "name": "#1021 r3 R3-1: the top level skips a line that opens no plain key (a quoted key, a merge key, a document marker)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out, _ = allow_level(workflow.split(\"\\n\"), 0,",
+        "    out, _ = allow_level([ln for ln in workflow.split(\"\\n\") if ln[:1] in (\"\", \" \", \"#\") or _PLAIN_KEY.match(ln)], 0,"
+      ]
+    ],
+    "expect": [
+      "#1021 r3 R3-1: a top-level line that opens no plain key (`'defaults':`, `\"env\":`, `<<: *x`, `---`, `...`) -> UNREADABLE each"
+    ]
+  },
+  {
+    "name": "#1021 r3 R3-1: a tab before a key is stripped, so the key reads as the one it spells",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        m = _PLAIN_KEY.match(ln[ind:].rstrip()) if ind == indent else None",
+        "        m = _PLAIN_KEY.match(s) if ind == indent else None"
+      ]
+    ],
+    "expect": [
+      "#1021 r3 R3-1: a top-level key indented by a TAB -> UNREADABLE, never read as the key it spells"
+    ]
+  },
+  {
+    "name": "#1021 r3: a key given twice at one level is not a problem (the second `jobs:`)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        elif k in kids:\n",
+        "        elif False:\n"
       ]
     ],
     "expect": [
