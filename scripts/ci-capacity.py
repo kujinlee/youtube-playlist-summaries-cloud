@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1064 cases
+    python3 scripts/ci-capacity.py --self-test  # 1066 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1079,7 +1079,9 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #        commit|add` (`_git_data`: a message or path is data to git), and a FILE WRITE by an inert command or
 #        `_git_data` (`cat > f <<'EOF' … EOF`), only when the target is a document under a scratch root, every other
 #        segment is inert and no loop runs (`_writes_reach_nothing`, r1's allow-list). A heredoc body under a QUOTED delimiter is
-#        data even when it holds `$` or a backtick (bash expands nothing there).
+#        data even when it holds `$` or a backtick (bash expands nothing there). An existing target must carry no
+#        execute bit (r2). BOUND: the hook judges ONE command; a file written by one command and run by a later one is
+#        not seen (on master either), and a file written with the Write tool is never seen.
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
 # Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
 # `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`. Both err toward
@@ -2218,7 +2220,9 @@ def _scratch_roots() -> list:
 
 def _scratch_file(t: Optional[str], dirs: set) -> bool:
     """backlog #1022 r1: the literal write target `t` is a scratch document under EVERY directory in `dirs` (each one
-    the command may stand in; None is an unknown one, which makes a relative target count)."""
+    the command may stand in; None is an unknown one, which makes a relative target count). An existing target must be a
+    regular file with one link and no execute bit (r2); a later command running the file is outside this one-command
+    reader (the bound in the reader's header comment)."""
     if t is None:
         return False
     if t == "~" or t.startswith("~/"):
@@ -2260,6 +2264,8 @@ def _scratch_file(t: Optional[str], dirs: set) -> bool:
             return False
         if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
             return False
+        if st.st_mode & 0o111:                                    # r2 (R2-1): `>` keeps the mode; an executable
+            return False                                          # target is a program a later command may run
     return True
 
 
@@ -5485,8 +5491,19 @@ def _task3_cases(case, part: str = "all") -> None:
                  + push + "\nEOF", "cd /tmp && cat > /tmp/n.txt <<'EOF'\n" + push + "\nEOF",
                  "cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ngrep -c x /tmp/x.txt")],
              [[], [], [], [], [], []])
+        # backlog #1022 r2 (R2-1): `>` keeps an existing file's mode, so a write onto an EXECUTABLE scratch file is a
+        # program a later command may run; onto a 0644 file, or a file not yet made, it stays data
+        (T / "r2-exe.txt").write_text("x\n")
+        os.chmod(T / "r2-exe.txt", 0o755)
+        (T / "r2-plain.txt").write_text("x\n")
+        os.chmod(T / "r2-plain.txt", 0o644)
+        case("backlog #1022 r2: a write onto an existing executable scratch file counts",
+             all_counts(cl("cat > " + str(T / "r2-exe.txt") + " <<'EOF'\n" + push + " origin HEAD\nEOF")), True)
+        case("backlog #1022 r2: a write onto an existing 0644 scratch file, or a new one, stays data",
+             [cl("cat > " + str(T / n) + " <<'EOF'\n" + push + " origin HEAD\nEOF") for n in ("r2-plain.txt", "r2-new.txt")],
+             [[], []])
 
-        row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
+        row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
                  r"G\H pr create --fill", r"$'\x67h' pr create --fill", r"$'\147h' pr create",
                  r"$'\x67it' pu$'\x73'h origin feat", "# $'\n" + r"g$'\x68' pr create --fill",
