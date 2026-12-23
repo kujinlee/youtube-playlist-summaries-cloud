@@ -5494,8 +5494,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "_SAFE = frozenset(string.ascii_letters + string.digits + \"-_./=:,@+%\")",
-        "_SAFE = frozenset(string.ascii_letters + string.digits + \"-_./=:,@+%{}\")"
+        "        expands = self.brace and (\",\" in bare or \"..\" in bare)",
+        "        expands = False"
       ]
     ],
     "expect": [
@@ -5660,6 +5660,19 @@
     ],
     "expect": [
       "backlog #1022 r2: a write onto an existing executable scratch file counts"
+    ]
+  },
+  {
+    "name": "b1022 r3 -- any unquoted brace is unsafe (C3-1 reverted)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        expands = self.brace and (\",\" in bare or \"..\" in bare)",
+        "        expands = self.brace"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r3: a gh api read with {owner}/{repo} placeholders stays data"
     ]
   }
 ]
