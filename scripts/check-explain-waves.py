@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 297 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 306 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -3768,6 +3768,26 @@ def _tray_accept_cases(case):
                                                   "error": "jsdom missing"}))[1],
          "the tray driver could not start: jsdom missing")
 
+    def drive_elsewhere():
+        """tray_drive called with every parameter other than drive_with's: what the stand-in run was handed."""
+        seen = []
+
+        def run_at(argv, **kw):
+            seen.append((argv, kw.get("cwd"), kw.get("timeout")))
+            return subprocess.CompletedProcess(argv, 0, good + "\n", "")
+        got = tray_drive("http://y:9/other-page", "m2", 7, run=run_at, node="nodejs", src=Path("/elsewhere"))
+        return got == json.loads(good), seen
+    case("tray_drive (fixture variation): the url, marker, timeout, node and src it is handed are the ones it runs — "
+         "`nodejs /elsewhere/<driver> <url> m2` from /elsewhere, timeout 7 — never drive_with's",
+         drive_elsewhere,
+         (True, [(["nodejs", f"/elsewhere/{TRAY_DRIVER}", "http://y:9/other-page", "m2"], Path("/elsewhere"), 7)]))
+    case("cut_e (fixture variation): a Traceback naming check-features.py is cut E; a Traceback naming another file, "
+         "and check-features.py named with no Traceback, are not",
+         lambda: (cut_e('Traceback (most recent call last):\n  File "scripts/check-features.py", line 1'),
+                  cut_e('Traceback (most recent call last):\n  File "scripts/other.py", line 1'),
+                  cut_e("could not read scripts/check-features.py")),
+         (True, False, False))
+
     d = Path(tempfile.mkdtemp(prefix="w2-tray-"))
     try:
         def page_root(html=QBOX_PAGE):
@@ -3858,6 +3878,36 @@ def _tray_accept_cases(case):
              (True, True, True, True, ["scripts/a.py", "scripts/b.py"],
               [("W", "T", ["scripts/a.py", "--self-test"]), ("W", "T", ["scripts/b.py", "--self-test"])],
               [tuple(ACCEPT_ALLOW)], True))
+
+        def every_elsewhere():
+            """fetch_every_suite over another ctx and other stand-ins: what each was asked, and what came back."""
+            asked, built, ran2 = [], [], []
+            got = fetch_every_suite(Ctx(d / "other-src", d / "other-scratch"),
+                                    suites=lambda s: asked.append(s) or ["scripts/c.py"],
+                                    world=lambda c, n, allow: (built.append((c.src, n)) or "W2", "T2"),
+                                    child=lambda w, tr, argv, timeout: (ran2.append((w, tr, argv, timeout))
+                                                                        or (1, "0/1 passed")))
+            return asked, built, ran2, got
+        case("fetch_every_suite (fixture variation): the suites are listed from the ctx's src, the world is built "
+             "from that ctx, and each suite runs by the child it is handed in that world — its result returned "
+             "unchanged",
+             every_elsewhere,
+             ([d / "other-src"], [(d / "other-src", "every")], [("W2", "T2", ["scripts/c.py", "--self-test"], 240)],
+              {"suites": {"scripts/c.py": (1, "0/1 passed")}}))
+
+        def sd_given():
+            """serve_and_drive with a marker and a page handed in, then over a root the server does not serve."""
+            r, other = page_root(), page_root(html=None)
+            calls = []
+            mine = serve_and_drive(_standin_serve(r), r, _standin_drive(calls=calls), marker="w2-tray-given",
+                                   page=str(r / f"{PAGE_SLUG}.html"))
+            elsewhere = serve_and_drive(_standin_serve(r), other, _standin_drive(), page=str(other / "x.html"))
+            return ([m for _, m in calls], mine["marker_in_questions"], mine["same_page"], mine["body_is_file"],
+                    elsewhere["same_page"], elsewhere["body_is_file"], elsewhere["marker_in_questions"])
+        case("serve_and_drive (fixture variation): a marker handed in is the one driven and found in questions.md; a "
+             "page handed in that IS the built file is the same page; a root other than the served one has no built "
+             "file to open the body with and no questions.md holding the marker",
+             sd_given, (["w2-tray-given"], True, True, True, False, False, False))
         case("r1 CL-8: an EMPTY built file is served NOT MET — every body opens with zero bytes",
              lambda: served_rule(o8e), (False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"))
         # Step 6 (architecture review 2026-12-22): the server is owned by the claim its start's parent writes. (a) A
@@ -3999,6 +4049,31 @@ def _tray_accept_cases(case):
         case("behaviour 8: a world's tree with no server file is NotRun 'no server file'",
              lambda: str(_raised_by(lambda: world_served(None, page_root()))).startswith("no server file"), True)
 
+        def world_served_reads():
+            """(the start bin's `ps` is `sh` when handed `sh`, its `ps` when handed a missing program, what entering
+            the block raises when its port finder cannot find a port) over a stand-in world and a tree WITH a server
+            file. Nothing is started: the block raises before it starts anything."""
+            w = d / "ws-world"
+            (w / "bin").mkdir(parents=True)
+            os.symlink(sys.executable, w / "bin" / "python3")
+            world = types.SimpleNamespace(root=w, bindir=w / "bin", env={"PATH": ""})
+            t = d / "ws-tree"
+            (t / "scripts").mkdir(parents=True)
+            (t / SERVER).write_text("", encoding="utf-8")
+
+            def ps_link(ps):
+                before = set(w.glob("start-bin-*"))
+                world_served(world, t, ps=ps)
+                (made,) = set(w.glob("start-bin-*")) - before
+                return os.path.realpath(made / "ps") if (made / "ps").exists() else None
+            with_sh, with_none = ps_link("sh"), ps_link("no-such-program-for-the-claim")
+            refused = _raised_by(lambda: world_served(world, t, find_port=lambda: _not_run("no free port")).__enter__())
+            return with_sh == os.path.realpath(shutil.which("sh")), with_none, type(refused).__name__, str(refused)
+        case("world_served (fixture variation): the start bin links the `ps` it is handed (`sh`; a missing program "
+             "links none), and the block takes its port from the finder it is handed — one that finds none raises "
+             "NotRun naming it, before anything starts",
+             world_served_reads, (True, None, "NotRun", "no free port"))
+
         class Iso:
             class CannotRun(Exception):
                 pass
@@ -4064,14 +4139,18 @@ def _tray_accept_cases(case):
              lambda: (a0.rc, [ln.split(":")[0] for ln in a0.lines[:7]], [ln.split(": ")[1].startswith("MET — ") for ln in a0.lines[:7]],
                       a0.lines[-1]),
              (0, [f"ITEM {n} {WAVE2_ITEMS[n]}" for n in range(1, 8)], [True] * 7, "acceptance: rc 0 — every item MET"))
-        anp = acc("no-ps", ps="no-such-program-for-the-claim")
+        # Called DIRECTLY, inside the case (not through `acc`, whose `**kw` the fixture-variation guard cannot read):
+        # this is the suite's one call site that hands accept_wave2 a `ps` of its own.
         case("step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and "
              "the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 "
              "NOT MET, never the NOT RUN of an observation",
-             lambda: (anp.rc, anp.lines[6].startswith(f"ITEM 7 {WAVE2_ITEMS[7]}: CANNOT RUN — the server could not "
-                                                       "claim the child it forked: FAIL: forked pid "),
-                      "could not claim it in" in anp.lines[6],
-                      anp.lines[-1].startswith("acceptance: rc 2 — CANNOT RUN: item 3, 7")),
+             lambda: (lambda anp: (
+                 anp.rc, anp.lines[6].startswith(f"ITEM 7 {WAVE2_ITEMS[7]}: CANNOT RUN — the server could not "
+                                                 "claim the child it forked: FAIL: forked pid "),
+                 "could not claim it in" in anp.lines[6],
+                 anp.lines[-1].startswith("acceptance: rc 2 — CANNOT RUN: item 3, 7")))(
+                 accept_wave2(d / "no-ps", iso=Iso(), tree=stub_tree(), gen=gen_at("root"), drive=_standin_drive(),
+                              others=all_met, ps="no-such-program-for-the-claim")),
              (2, True, True, True))
         def judged_then_raise():
             """(rc, each stdout line up to its ' — ') of `accept_main` over wave 2's own acceptance whose item 4 raises
@@ -4156,8 +4235,27 @@ def _tray_accept_cases(case):
         case("behaviour 8: a tree with no server file is CANNOT RUN, rc 2, naming it; a port finder that cannot find a "
              "port is CANNOT RUN, rc 2",
              lambda: ((lambda g: (g.rc, g.lines))(acc("no-server", tree=stub_tree(server=False))),
-                      (lambda g: (g.rc, g.lines))(acc("no-port", find_port=lambda: _not_run("no free port")))),
+                      (lambda g: (g.rc, g.lines))(accept_wave2(d / "no-port", iso=Iso(), tree=stub_tree(),
+                                                               find_port=lambda: _not_run("no free port")))),
              ((2, [f"CANNOT RUN: no server file: the world's tree has no {SERVER}"]), (2, ["CANNOT RUN: no free port"])))
+
+        class RefusingIso(Iso):
+            @staticmethod
+            def build_world(root, allow):
+                raise Iso.CannotRun("no sandbox here")
+        case("accept_wave2 (fixture variation): it builds its world with the isolation it is HANDED, and loads one by "
+             "`load` only when handed none — a handed iso, and a loaded one, whose world cannot be built are each "
+             "CANNOT RUN, rc 2, naming why",
+             lambda: [(lambda g: (g.rc, g.lines))(g) for g in (
+                 accept_wave2(d / "iso-handed", iso=RefusingIso(), tree=stub_tree()),
+                 accept_wave2(d / "iso-loaded", load=RefusingIso, tree=stub_tree()))],
+             [(2, ["CANNOT RUN: the wave-2 world cannot be built: no sandbox here"])] * 2)
+        case("accept_wave2 (fixture variation): the default tree is built from the `src` it is handed — a src with no "
+             "shipped template is CANNOT RUN, rc 2, naming that src's template",
+             lambda: (lambda g: (g.rc, len(g.lines), g.lines[0].startswith("CANNOT RUN: FileNotFoundError: "),
+                                 str(d / "no-such-src" / TEMPLATE) in g.lines[0]))(
+                 accept_wave2(d / "src-elsewhere", iso=Iso(), src=d / "no-such-src")),
+             (2, 1, True, True))
         busy = d / "busy"
         busy.mkdir()
         (busy / "x").write_text("x")
@@ -6242,6 +6340,24 @@ def _claim_cases(case):
                                       "could not stamp it); reaped it. NOT RUNNING.')\nsys.exit(1)\n"),
              ("CANNOT RUN", f"the server could not claim the child it forked: FAIL: forked pid 7 but could not claim it in "
                         f"{d / 'noclaim.claim'} (ps could not stamp it); reaped it. NOT RUNNING."))
+
+        def start_direct():
+            """start_owned called directly with a cwd, an env and a claim other than `start`'s: what the start saw."""
+            here = d / "elsewhere"
+            here.mkdir()
+            c = d / "direct.claim"
+            rc, out = start_owned([sys.executable, "-c", "import os\nprint(os.getcwd())\nprint(os.environ['W2_PROBE'])\n"
+                                   f"print(os.environ[{_serve().CLAIM_ENV!r}])\n"],
+                                  here, {**os.environ, "W2_PROBE": "probe-value"}, c)
+            return rc, out.splitlines() == [os.path.realpath(here), "probe-value", str(c)]
+        case("step 5 (fixture variation): the start runs the cmd it is handed, in the cwd it is handed, under the env "
+             "it is handed with the claim env naming the claim it is handed",
+             start_direct, (0, True))
+        case("step 5 (fixture variation): the escalation names the label, the timeout and the grace it is handed",
+             lambda: str(_raised_by(lambda: start_owned([sys.executable, "-c", ignores], d, os.environ,
+                                                        d / "labelled.claim", 0.4, 0.2, "scripts/labelled.py"))),
+             "`scripts/labelled.py` did not finish within 0.4 s and ignored SIGINT for 0.2 s: it was SIGKILLed, so a "
+             "server it forked may be unclaimed")
 
         def stale():
             p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
