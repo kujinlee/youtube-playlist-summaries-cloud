@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 37 cases
+    python3 scripts/gates-for-pr.py --self-test  # 53 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -70,7 +70,24 @@ SCOPED_LOCALLY: dict[str, tuple[str, ...]] = {
 OTHER_JOBS: dict[str, str] = {
     "mutation-sweep": "the FULL mutation sweep, on CI's shards; locally only the slices for moved files run",
     "mutation-sweep-complete": "joins the sweep's shards into one required check",
+    "verify": "joins the halves' results into the one required check (`--results`); its gates run in the halves",
 }
+
+# ── backlog #1021: THE SPLIT `verify`. ─────────────────────────────────────────────────────────────────────────────
+# One `verify` job grew to 22-30 min against a 30-min cap that its own comment forbids raising again (three runs were
+# cancelled at the cap on 12-22 with every step green). The work is split into HALVES that run in parallel, and a job
+# still NAMED `verify` — THE required context — joins them, the `mutation-sweep-complete` pattern. The halves are
+# whatever the aggregate's `needs:` names; nothing here lists them by hand.
+# ⛔ WHY THE AGGREGATE CARRIES `if: always()` AND RUNS `--results`: without `if:` a failed half SKIPS the aggregate, and
+# GitHub counts a SKIPPED required check as passing. With `if: always()` it always runs, so it must itself fail unless
+# every half's result is `success` — `--results` reads `${{ toJSON(needs) }}` and does exactly that.
+RESULTS_RUN = "python3 scripts/gates-for-pr.py --results"
+RESULTS_ENV = "NEEDS: ${{ toJSON(needs) }}"
+HALF_MAX_MINUTES = 30
+# The steps each half repeats as SETUP (the rest of the job needs node_modules and the pinned interpreter). Every other
+# step that runs a command appears in exactly ONE half.
+SETUP_STEPS = frozenset({"The Python pin took effect", "Install dependencies"})
+HALF_REFUSED_KEYS = ("if", "needs", "continue-on-error", "strategy")
 
 
 def _load(alias: str, filename: str):
@@ -117,21 +134,155 @@ def step_keys(step) -> dict[str, str]:
     return keys
 
 
-def ci_gates(workflow: str, base: str) -> tuple[list[Gate], list[tuple[str, str]], str | None]:
-    """PURE. (gates, out-of-set steps and jobs with the reason, an error that makes the set underivable)."""
+def job_keys(block: str) -> dict[str, str]:
+    """PURE. A job's OWN keys (the lines at indent 4 of `job_blocks`' body), the first of a repeated key winning."""
+    keys: dict[str, str] = {}
+    for ln in block.split("\n"):
+        m = re.match(r"^    ([A-Za-z_][\w-]*):\s*(.*?)\s*$", ln)
+        if m and m.group(1) not in keys:
+            keys[m.group(1)] = m.group(2)
+    return keys
+
+
+def verify_halves(workflow: str) -> tuple[list[str], str | None]:
+    """PURE. (the jobs whose steps ARE `verify`'s gates, an error). Backlog #1021: the jobs the aggregate `verify` names
+    in `needs:`, in that order; a `verify` with no `needs:` is the one-job shape and runs its own steps."""
     blocks = _pin().job_blocks(workflow)
     if CI_JOB not in blocks:
-        return [], [], f"the workflow has no `{CI_JOB}` job"
+        return [], f"the workflow has no `{CI_JOB}` job"
+    needs = job_keys(blocks[CI_JOB]).get("needs")
+    if needs is None:
+        return [CI_JOB], None
+    m = re.fullmatch(r"\[([^\]]*)\]", needs)
+    halves = [n.strip() for n in (m.group(1) if m else needs).split(",")]
+    if not all(re.fullmatch(r"[A-Za-z_][\w-]*", n) for n in halves):
+        return [], f"`{CI_JOB}`'s `needs: {needs}` is not a one-line list of job names"
+    for n in halves:
+        if n not in blocks or n == CI_JOB:
+            return [], f"`{CI_JOB}` needs `{n}`, which the workflow does not define"
+    return halves, None
+
+
+def split_problems(workflow: str) -> list[str]:
+    """PURE. Backlog #1021's guard: `[]` when `verify` is an aggregate that can be green ONLY when every half succeeded.
+    FAILS IF: the aggregate lacks `if: always()`, joins fewer than two halves, or runs anything but the ONE results
+    step reading `${{ toJSON(needs) }}`; a `verify-*` job is not in its `needs:`; a half can be skipped or made
+    non-fatal (`if:`, `needs:`, `continue-on-error:`, `strategy:`) or has no `timeout-minutes:` at or under 30; or a
+    check step — by name or by command — appears twice across the halves (SETUP_STEPS excepted).
+    ⚠ BOUND: the file's SHAPE, by the same line readers as the gate set. GitHub's semantics, the branch-protection
+    setting that makes `verify` required, and what a step DOES are invisible to it."""
+    halves, err = verify_halves(workflow)
+    if err:
+        return [err]
+    if halves == [CI_JOB]:
+        return [f"the `{CI_JOB}` job is not split: it names no halves in `needs:`"]
+    blocks = _pin().job_blocks(workflow)
+    out: list[str] = []
+    if len(halves) < 2:
+        out.append(f"the aggregate `{CI_JOB}` needs one half ({halves[0]}); it must join at least two")
+    out += [f"`{j}` is not in the aggregate `{CI_JOB}`'s `needs:`, so its result reaches no required check"
+            for j in blocks if j.startswith(f"{CI_JOB}-") and j not in halves]
+    agg = job_keys(blocks[CI_JOB])
+    if agg.get("if") != "always()":
+        out.append(f"the aggregate `{CI_JOB}` must carry `if: always()` (it carries {agg.get('if')!r}): without it a "
+                   f"failed half SKIPS it, and GitHub counts a skipped required check as passing")
+    if "continue-on-error" in agg:
+        out.append(f"the aggregate `{CI_JOB}` carries `continue-on-error: {agg['continue-on-error']}`")
+    runs = [st for st in _pin()._steps(blocks[CI_JOB]) if "run" in step_keys(st)]
+    if len(runs) != 1 or step_keys(runs[0])["run"] != RESULTS_RUN:
+        out.append(f"the aggregate `{CI_JOB}` must have exactly one step running `{RESULTS_RUN}`; it has "
+                   f"{[step_keys(st)['run'] for st in runs]}")
+    else:
+        rk = step_keys(runs[0])
+        out += [f"the aggregate's results step carries `{k}: {rk[k]}`" for k in ("if", "continue-on-error") if k in rk]
+        if not any(ln.strip() == RESULTS_ENV for ln in runs[0].body):
+            out.append(f"the aggregate's results step does not set `{RESULTS_ENV}`, so it cannot read the halves")
+    where_name: dict[str, str] = {}
+    where_run: dict[str, str] = {}
+    for h in halves:
+        hk = job_keys(blocks[h])
+        out += [f"`{h}` carries `{k}: {hk[k]}`, so it can be skipped or made non-fatal" for k in HALF_REFUSED_KEYS
+                if k in hk]
+        tm = hk.get("timeout-minutes")
+        if tm is None:
+            out.append(f"`{h}` has no `timeout-minutes:`")
+        elif not tm.isdigit() or int(tm) > HALF_MAX_MINUTES:
+            out.append(f"`{h}` has `timeout-minutes: {tm}`, over the cap of {HALF_MAX_MINUTES}")
+        for st in _pin()._steps(blocks[h]):
+            k = step_keys(st)
+            if "run" not in k or (k.get("name") or k["run"]) in SETUP_STEPS:
+                continue
+            name, run = k.get("name") or k["run"], k["run"]
+            if name in where_name:
+                out.append(f"step `{name}` appears twice in `{h}`" if where_name[name] == h
+                           else f"step `{name}` appears in `{where_name[name]}` and `{h}`")
+            elif run not in ("|", ">") and run in where_run:
+                out.append(f"`{run}` runs twice in `{h}`" if where_run[run] == h
+                           else f"`{run}` runs in `{where_run[run]}` and `{h}`")
+            where_name.setdefault(name, h)
+            if run not in ("|", ">"):
+                where_run.setdefault(run, h)
+    return out
+
+
+def results_problems(needs_json: str | None, halves: list[str]) -> list[str]:
+    """PURE. The aggregate's verdict over `${{ toJSON(needs) }}`: `[]` only when every half's `result` is `success`.
+    A NEEDS that is unset, empty, not JSON or not an object cannot be read, and that is a problem, never a pass."""
+    if not needs_json:
+        return ["NEEDS is unset or empty: the halves' results cannot be read. Treat this as NOT RUN"]
+    try:
+        d = json.loads(needs_json)
+    except ValueError as e:
+        return [f"NEEDS is not JSON ({e}). Treat this as NOT RUN"]
+    if not isinstance(d, dict):     # an EMPTY object still fails: every half then reads `None`
+        return [f"NEEDS is not an object naming the halves: {needs_json[:80]!r}. Treat this as NOT RUN"]
+    out = []
+    for h in halves:
+        r = d[h].get("result") if isinstance(d.get(h), dict) else None
+        if r != "success":
+            out.append(f"`{h}` ended {r!r}, not 'success'")
+    out += [f"NEEDS reports `{j}`, which the aggregate `{CI_JOB}` does not join in ci.yml" for j in sorted(set(d) - set(halves))]
+    return out
+
+
+def results_main(root: Path) -> int:
+    """`--results`: the aggregate `verify`'s one step. 0 only when the split is sound AND every half succeeded."""
+    wf = root / WORKFLOW
+    if not wf.is_file():
+        print(f"CANNOT RUN — {WORKFLOW} is missing. Treat this as NOT RUN.")
+        return 2
+    text = wf.read_text()
+    halves, err = verify_halves(text)
+    problems = split_problems(text) + ([] if err else results_problems(os.environ.get("NEEDS"), halves))
+    for pr in problems:
+        print(f"FAILED — {pr}")
+    if problems:
+        print(f"verify: {len(problems)} problem(s) — the required check is RED (backlog #1021)")
+        return 1
+    print(f"verify: every half ({', '.join(halves)}) succeeded")
+    return 0
+
+
+def ci_gates(workflow: str, base: str) -> tuple[list[Gate], list[tuple[str, str]], str | None]:
+    """PURE. (gates, out-of-set steps and jobs with the reason, an error that makes the set underivable).
+    Backlog #1021: the gates are the steps of the jobs `verify` aggregates (`verify_halves`), a step two halves
+    repeat (SETUP_STEPS) gated once."""
+    halves, err = verify_halves(workflow)
+    if err:
+        return [], [], err
+    blocks = _pin().job_blocks(workflow)
     pr_only = _merge_ready().PR_ONLY_COND
     gates: list[Gate] = []
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for step in _pin()._steps(blocks[CI_JOB]):
+    for job, step in [(h, st) for h in halves for st in _pin()._steps(blocks[h])]:
         keys = step_keys(step)
         run = keys.get("run")
         if run is None:
             continue                       # a `uses:` action — setup, not a gate
         name = keys.get("name") or run
+        if name in seen and name in SETUP_STEPS:
+            continue                       # a setup step the next half repeats: gated once
         seen.add(name)
         if name in NOT_LOCAL:
             out.append((name, NOT_LOCAL[name]))
@@ -153,10 +304,10 @@ def ci_gates(workflow: str, base: str) -> tuple[list[Gate], list[tuple[str, str]
             continue
         if name in SCOPED_LOCALLY:
             args = tuple(a.format(base=base) for a in SCOPED_LOCALLY[name])
-            gates.append(Gate(name, m.group(1), args, f"ci.yml job {CI_JOB}, SCOPED locally"))
+            gates.append(Gate(name, m.group(1), args, f"ci.yml job {job}, SCOPED locally"))
             out.append((f"{name} (full run)", "the FULL count check is CI's; locally only `--changed` runs"))
             continue
-        gates.append(Gate(name, m.group(1), tuple(shlex.split(m.group(2))), f"ci.yml job {CI_JOB}"))
+        gates.append(Gate(name, m.group(1), tuple(shlex.split(m.group(2))), f"ci.yml job {job}"))
     if not gates:
         return [], out, f"the `{CI_JOB}` job yielded no Python gate — a parse that finds nothing is not a pass"
     stale = sorted(set(NOT_LOCAL) - seen)
@@ -166,7 +317,7 @@ def ci_gates(workflow: str, base: str) -> tuple[list[Gate], list[tuple[str, str]
     if stale:
         return [], [], f"SCOPED_LOCALLY names a step the `{CI_JOB}` job no longer has: {', '.join(stale)}"
     for job in blocks:
-        if job != CI_JOB:
+        if job not in halves:
             out.append((f"ci.yml job {job}", OTHER_JOBS.get(job, f"another CI job; this runner derives only `{CI_JOB}`")))
     return gates, out, None
 
@@ -296,10 +447,14 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per gate")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--results", action="store_true",
+                    help="the aggregate verify job's verdict over $NEEDS (backlog #1021); runs no gate")
     ap.add_argument(NESTED, action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.self_test or a.nested_self_test:
         return self_test(a.nested_self_test)
+    if a.results:
+        return results_main(root)
     gates, out, err = gate_set(root, a.base)
     if err:
         print(f"CANNOT RUN — {err}. Treat this as NOT RUN.")
@@ -386,6 +541,86 @@ def _self_test_body(nested: bool) -> int:
     case("the live ci.yml yields the namespace and fixture-variation gates, and prints its mutation-sweep job",
          ({"scripts/check-reference-namespace.py", "scripts/check-fixture-variation.py"} <= {g.script for g in live[0]},
           "ci.yml job mutation-sweep" in dict(live[1])), (True, True))
+    # ── backlog #1021: `verify` split into halves, joined by an aggregate `verify` ──
+    sg, so, se = ci_gates(WF_SPLIT, "master")
+    case("#1021: a SPLIT verify derives its gates from the halves it needs, in order, each naming its half",
+         ([(g.name, g.source) for g in sg], se),
+         ([("gate a", "ci.yml job verify-1"), ("The Python pin took effect", "ci.yml job verify-1"),
+           ("gate b", "ci.yml job verify-2"),
+           ("Declared self-test counts match the suites", "ci.yml job verify-2, SCOPED locally")], None))
+    case("#1021: ...a setup step both halves repeat is gated ONCE; the aggregate is OUT OF SET with its reason",
+         ([g.name for g in sg].count("The Python pin took effect"), dict(so).get("ci.yml job verify"),
+          "ci.yml job verify-1" in dict(so)), (1, OTHER_JOBS["verify"], False))
+    case("#1021: the split fixture and the LIVE ci.yml have no split problem",
+         (split_problems(WF_SPLIT), split_problems((ROOT / WORKFLOW).read_text())), ([], []))
+
+    def sp(old: str, new: str) -> list[str]:
+        fx = WF_SPLIT.replace(old, new, 1)
+        return ["UNCHANGED"] if fx == WF_SPLIT else split_problems(fx)
+
+    def names(got: list[str], needle: str) -> bool:
+        return any(needle in g for g in got)
+    case("#1021: the aggregate WITHOUT `if: always()` -> a problem (a failed half would SKIP it, and a skipped "
+         "required check passes)", [names(sp("    if: always()\n", ""), "`if: always()`"),
+                                    names(sp("    if: always()\n", "    if: success()\n"), "`if: always()`")],
+         [True, True])
+    case("#1021: a `verify-*` job the aggregate does not NEED -> a problem naming it",
+         sp("    needs: [verify-1, verify-2]\n", "    needs: [verify-1]\n"),
+         ["the aggregate `verify` needs one half (verify-1); it must join at least two",
+          "`verify-2` is not in the aggregate `verify`'s `needs:`, so its result reaches no required check"])
+    case("#1021: a half that can be SKIPPED or made non-fatal (`if:`, `needs:`, `continue-on-error:`) -> a problem",
+         [names(sp("  verify-1:\n    runs-on", f"  verify-1:\n    {k}\n    runs-on"), f"`verify-1` carries `{k}`")
+          for k in ("if: false", "needs: other", "continue-on-error: true")], [True, True, True])
+    case("#1021: a half with no `timeout-minutes:`, or one over 30 -> a problem",
+         [names(sp("  verify-2:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n",
+                   "  verify-2:\n    runs-on: ubuntu-latest\n"), "`verify-2` has no `timeout-minutes:`"),
+          names(sp("  verify-2:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n",
+                   "  verify-2:\n    runs-on: ubuntu-latest\n    timeout-minutes: 31\n"), "over the cap of 30")],
+         [True, True])
+    case("#1021: a check step in BOTH halves (same name, or same command under a new name) -> a problem",
+         [names(sp("      - name: gate b\n        run: python3 scripts/b.py\n",
+                   "      - name: gate a\n        run: python3 scripts/a.py --self-test\n"),
+                "step `gate a` appears in `verify-1` and `verify-2`"),
+          names(sp("      - name: gate b\n        run: python3 scripts/b.py\n",
+                   "      - name: gate b\n        run: python3 scripts/a.py --self-test\n"),
+                "`python3 scripts/a.py --self-test` runs in `verify-1` and `verify-2`")], [True, True])
+    case("#1021: ...while the SETUP steps each half repeats are not a duplicate (the adjacent negative)",
+         split_problems(WF_SPLIT.replace("      - name: gate a\n", "      - name: Install dependencies\n"
+                                         "        run: npm ci\n      - name: gate a\n", 1)), [])
+    case("#1021: the aggregate's results step made non-fatal, renamed, given an `if:`, or reading no NEEDS -> a "
+         "problem each",
+         [names(sp(f"run: {RESULTS_RUN}\n", f"run: {RESULTS_RUN} || true\n"), "exactly one step running"),
+          names(sp(f"        run: {RESULTS_RUN}\n", f"        if: false\n        run: {RESULTS_RUN}\n"),
+                "carries `if: false`"),
+          names(sp(f"          {RESULTS_ENV}\n", "          NEEDS: '{}'\n"), f"`{RESULTS_ENV}`"),
+          names(sp("      - uses: actions/checkout@v4\n      - name: Every half",
+                   "      - uses: actions/checkout@v4\n      - name: extra\n        run: true\n      - name: Every half"),
+                "exactly one step running")], [True, True, True, True])
+    case("#1021: a verify that is NOT split (no `needs:`) is a problem for the split guard, never a pass",
+         split_problems(WF_FIXTURE), ["the `verify` job is not split: it names no halves in `needs:`"])
+    case("#1021: the aggregate's `needs:` naming a job the workflow does not define -> the set is underivable",
+         (sp("    needs: [verify-1, verify-2]\n", "    needs: [verify-1, verify-9]\n"),
+          ci_gates(WF_SPLIT.replace("[verify-1, verify-2]", "[verify-1, verify-9]"), "m")[2]),
+         (["`verify` needs `verify-9`, which the workflow does not define"],
+          "`verify` needs `verify-9`, which the workflow does not define"))
+    ok = json.dumps({"verify-1": {"result": "success", "outputs": {}}, "verify-2": {"result": "success"}})
+    case("#1021 --results: every half `success` -> no problem", results_problems(ok, ["verify-1", "verify-2"]), [])
+    case("#1021 --results: a half that FAILED, was SKIPPED or CANCELLED -> a problem naming it and its result",
+         [results_problems(ok.replace('"success", "outputs"', f'"{r}", "outputs"'), ["verify-1", "verify-2"])
+          for r in ("failure", "skipped", "cancelled")],
+         [[f"`verify-1` ended {r!r}, not 'success'"] for r in ("failure", "skipped", "cancelled")])
+    case("#1021 --results: a half ABSENT from NEEDS, a job NEEDS has that the workflow does not join, an entry "
+         "that is no object -> a problem each",
+         [results_problems(json.dumps({"verify-1": {"result": "success"}}), ["verify-1", "verify-2"]),
+          results_problems(json.dumps({"verify-1": {"result": "success"}, "verify-2": {"result": "success"},
+                                       "x": {"result": "success"}}), ["verify-1", "verify-2"]),
+          results_problems(json.dumps({"verify-1": "success", "verify-2": {"result": "success"}}),
+                           ["verify-1", "verify-2"])],
+         [["`verify-2` ended None, not 'success'"],
+          ["NEEDS reports `x`, which the aggregate `verify` does not join in ci.yml"],
+          ["`verify-1` ended None, not 'success'"]])
+    case("#1021 --results: NEEDS unset, empty, not JSON, or not an object -> a problem (cannot read is never a pass)",
+         [len(results_problems(v, ["verify-1"])) for v in (None, "", "{not json", "[1]", "{}")], [1, 1, 1, 1, 1])
     # ── which mutation slices run ──
     mf = {"scripts/mutations/a.json": {"scripts/a.py"}, "scripts/mutations/b.json": {"scripts/b.py", "scripts/c.py"}}
     case("a moved script with a manifest gets its slice", mutation_targets({"scripts/a.py"}, mf), ["scripts/a.py"])
@@ -462,6 +697,54 @@ WF_FIXTURE = WF_HEAD + """\
     runs-on: ubuntu-latest
     steps:
       - run: true
+"""
+
+# backlog #1021: the SPLIT shape — two halves and the aggregate `verify` that joins them, as ci.yml is written.
+WF_SPLIT = """\
+on: [pull_request]
+jobs:
+  verify-1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: npm ci
+      - name: gate a
+        run: python3 scripts/a.py --self-test
+      - name: The Python pin took effect
+        run: python3 scripts/check-python-pin.py
+  verify-2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: npm ci
+      - name: The Python pin took effect
+        run: python3 scripts/check-python-pin.py
+      - name: gate b
+        run: python3 scripts/b.py
+      - name: Roadmap test counts match the suite
+        run: python3 scripts/a.py --results jest-results.json
+      - name: Declared self-test counts match the suites
+        run: python3 scripts/c.py
+  verify:
+    needs: [verify-1, verify-2]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every half of verify succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/gates-for-pr.py --results
+  mutation-sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: sweep
+        run: python3 scripts/check-plan-code.py --mutate .
 """
 
 GATE_SCRIPTS = {

@@ -92,7 +92,7 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "        if job != CI_JOB:\n            out.append(",
+        "        if job not in halves:\n            out.append(",
         "        if job == \"\":\n            out.append("
       ]
     ],
@@ -133,6 +133,149 @@
     ],
     "expect": [
       "a SCOPED_LOCALLY name that no longer matches a step REFUSES the set"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate's `if: always()` is no longer required, so a failed half SKIPS the required check",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if agg.get(\"if\") != \"always()\":",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "#1021: the aggregate WITHOUT `if: always()` -> a problem (a failed half would SKIP it, and a skipped required check passes)"
+    ]
+  },
+  {
+    "name": "#1021: a `verify-*` job the aggregate does not need stops being a problem",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for j in blocks if j.startswith(f\"{CI_JOB}-\") and j not in halves]",
+        "for j in blocks if False]"
+      ]
+    ],
+    "expect": [
+      "#1021: a `verify-*` job the aggregate does not NEED -> a problem naming it"
+    ]
+  },
+  {
+    "name": "#1021: a half's `if:`/`needs:`/`continue-on-error:` stops being refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "non-fatal\" for k in HALF_REFUSED_KEYS",
+        "non-fatal\" for k in ()"
+      ]
+    ],
+    "expect": [
+      "#1021: a half that can be SKIPPED or made non-fatal (`if:`, `needs:`, `continue-on-error:`) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021: a half's timeout over the 30-min cap passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "int(tm) > HALF_MAX_MINUTES",
+        "int(tm) > HALF_MAX_MINUTES + 1000"
+      ]
+    ],
+    "expect": [
+      "#1021: a half with no `timeout-minutes:`, or one over 30 -> a problem"
+    ]
+  },
+  {
+    "name": "#1021: a check step NAMED in both halves stops being a problem",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            if name in where_name:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "#1021: a check step in BOTH halves (same name, or same command under a new name) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021: the setup steps both halves repeat count as duplicates",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "(k.get(\"name\") or k[\"run\"]) in SETUP_STEPS:",
+        "(k.get(\"name\") or k[\"run\"]) in ():"
+      ]
+    ],
+    "expect": [
+      "#1021: ...while the SETUP steps each half repeats are not a duplicate (the adjacent negative)"
+    ]
+  },
+  {
+    "name": "#1021 --results: only a FAILED half is red; a skipped or cancelled half passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if r != \"success\":",
+        "        if r == \"failure\":"
+      ]
+    ],
+    "expect": [
+      "#1021 --results: a half that FAILED, was SKIPPED or CANCELLED -> a problem naming it and its result"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate may run any step, so `--results || true` passes the guard",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if len(runs) != 1 or step_keys(runs[0])[\"run\"] != RESULTS_RUN:",
+        "    if not runs:"
+      ]
+    ],
+    "expect": [
+      "#1021: the aggregate's results step made non-fatal, renamed, given an `if:`, or reading no NEEDS -> a problem each"
+    ]
+  },
+  {
+    "name": "#1021: the gate set reads only the FIRST half",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    for job, step in [(h, st) for h in halves for st in",
+        "    for job, step in [(h, st) for h in halves[:1] for st in"
+      ]
+    ],
+    "expect": [
+      "#1021: a SPLIT verify derives its gates from the halves it needs, in order, each naming its half"
+    ]
+  },
+  {
+    "name": "#1021: a setup step both halves repeat is gated TWICE",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if name in seen and name in SETUP_STEPS:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": [
+      "#1021: ...a setup step both halves repeat is gated ONCE; the aggregate is OUT OF SET with its reason"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate's `needs:` is not read, so the split verify yields no halves",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    needs = job_keys(blocks[CI_JOB]).get(\"needs\")",
+        "    needs = None"
+      ]
+    ],
+    "expect": [
+      "#1021: a SPLIT verify derives its gates from the halves it needs, in order, each naming its half"
     ]
   }
 ]

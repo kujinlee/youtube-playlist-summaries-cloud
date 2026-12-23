@@ -1677,7 +1677,10 @@ EXPECTED_MUTATIONS = {
     # not orphaned; 6 survive (exit status, NOT_LOCAL, empty set, --base, moved manifest) and 4 are new (the
     # run's exit code twice, the other ci.yml jobs printed OUT OF SET, an untracked manifest counting as moved).
     # backlog #402 (PR #450 r1): 10 -> 12, the count check runs SCOPED locally and a stale SCOPED_LOCALLY name refuses.
-    "scripts/gates-for-pr.py": 12,
+    # ⟳ backlog #1021: 12 -> 23. `verify` is split into halves joined by an aggregate `verify`; +11 for the split guard
+    # (`split_problems`: always(), unjoined half, half keys, timeout cap, duplicate step, setup exemption, the one results
+    # step), `--results` (a skipped half) and the gate set read across the halves (all, deduped, `needs:`).
+    "scripts/gates-for-pr.py": 23,
     # ⟳ 2026-08-31, backlog #76/#77: the shared page chrome. Adding it found TWO
     # vacuous cases of my own — a "dirty tree" assertion compared against a
     # NON-repo, so it differed by the UNKNOWN text and never by the dirty flag,
