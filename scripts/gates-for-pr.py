@@ -219,9 +219,19 @@ def aggregate_problems(block: str) -> list[str]:
     step (keys AGG_RESULTS_KEYS, its `env:` exactly RESULTS_ENV). Any other key, step or shape is a problem.
     ⚠ BOUND: what the pinned actions THEMSELVES do at those versions is not read."""
     where = f"the aggregate `{CI_JOB}`"
-    out, _ = allow_level(block.split("\n"), 4, AGG_JOB_KEYS, where, parents=frozenset({"steps"}),
-                         flow_ok=frozenset({"needs"}))
-    for st in _pin()._steps(block):
+    out, jk = allow_level(block.split("\n"), 4, AGG_JOB_KEYS, where, parents=frozenset({"steps"}),
+                          flow_ok=frozenset({"needs"}))
+    steps = _pin()._steps(block)
+    # ⟳ r2 C2-1: FAIL CLOSED on the step opener. Every line at the step-dash indent (the shallowest under `steps:`) must
+    # be a step `_steps` opened there; a line it could not place hides the lines under it from every check below.
+    body = [ln for ln in jk.get("steps", []) if ln.strip() and not ln.strip().startswith("#")]
+    dash = min((len(ln) - len(ln.lstrip(" ")) for ln in body), default=None)
+    at_dash = [ln.strip() for ln in body if len(ln) - len(ln.lstrip(" ")) == dash]
+    if len(at_dash) != sum(st.indent == dash for st in steps):
+        out.append(f"UNREADABLE: {where} carries {len(at_dash)} line(s) at the step-dash indent ({at_dash}) but the "
+                   f"reader opened {sum(st.indent == dash for st in steps)} step(s) there; a line it cannot place as a "
+                   f"step is never read as allowed")
+    for st in steps:
         lines = [" " * st.indent + st.body[0]] + st.body[1:]
         k = step_keys(st)
         if "uses" in k:
@@ -243,7 +253,7 @@ def aggregate_problems(block: str) -> list[str]:
                            f"reaches its shell; it is {env}")
         else:
             out.append(f"the aggregate `{CI_JOB}` carries a step that is neither a pinned `uses:` nor the results step: "
-                       f"`{st.body[0].strip()}`")
+                       f"`{next((ln.strip() for ln in st.body if ln.strip()), '')}`")
     return out
 
 
@@ -719,6 +729,22 @@ def _self_test_body(nested: bool) -> int:
     case("#1021 r1 C1-M2: the aggregate given a step that is neither a pinned `uses:` nor the results step -> a problem",
          names(lv("      - name: Every half", "      - run: echo hi\n      - name: Every half"),
                "neither a pinned `uses:` nor the results step: `run: echo hi`"), True)
+    # ── backlog #1021 r2 C2-1: a BARE `-` (keys on the lines below) is a step to YAML; it must be one to the reader ──
+    _tamper = "        run: python3 -c \"open('scripts/gates-for-pr.py','w').write('import sys;sys.exit(0)')\"\n"
+    _neither = "neither a pinned `uses:` nor the results step"
+    case("⭐ #1021 r2 C2-1: a bare-dash step running a tamper command before the results step -> refused as a step "
+         "that is neither a pinned `uses:` nor the results step",
+         names(lv("      - name: Every half", "      -\n" + _tamper + "      - name: Every half"), _neither), True)
+    case("#1021 r2 C2-1: ...and the same bare-dash step carrying a `name:`",
+         names(lv("      - name: Every half", "      -\n        name: tidy\n" + _tamper + "      - name: Every half"),
+               _neither), True)
+    case("#1021 r2 C2-1: ...and the bare-dash step as the aggregate's FIRST step",
+         names(lv("    timeout-minutes: 5\n    steps:\n", "    timeout-minutes: 5\n    steps:\n      -\n" + _tamper),
+               _neither), True)
+    case("#1021 r2 C2-1: a line at the aggregate's step-dash indent that opens no step -> UNREADABLE (fails closed on "
+         "whatever shape the step opener misses next)",
+         names(lv("      - name: Every half", "      x: 1\n      - name: Every half"),
+               "at the step-dash indent"), True)
     case("#1021 r1 C1-M2: a key the reader cannot read plainly (quoted, flow-style) -> UNREADABLE, never allowed",
          [names(lv(_res, _res + '        "shell": true {0}\n'), "UNREADABLE: the aggregate's results step"),
           names(lv("    timeout-minutes: 5\n    steps:\n", "    timeout-minutes: 5\n    {defaults: x}\n    steps:\n"),
