@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 969 cases
+    python3 scripts/goal-tree.py --self-test                 # 979 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -947,6 +947,8 @@ UNREAD_AUDIT: tuple = (
     ("fates_error", "src", "both", ("row thread lines", "done-when")),
     ("branch_rows_error", "src", "both", ("row thread lines", "done-when")),
     ("checkouts_error", "src", "both", ("Running now",)),
+    # backlog #1000 Task 8: the first `print` row — its one section is the seam `main` prints, named by its function
+    ("behind_error", "src", "print", ("behind_line",)),
     ("agenda log", "log", "both", ("agenda block",)),
     (SEAL_KEY, "errors", "both", ("CANNOT RUN lines",)),
 )
@@ -979,6 +981,45 @@ def _seal_marks(src: dict) -> None:
             src["errors"][SEAL_KEY] = f"the unread marks could not be checked ({type(exc).__name__})"
         except Exception:      # noqa: BLE001, S110 - `src["errors"]` itself is gone: nothing left to write to
             pass
+
+
+BEHIND_COUNT = ["git", "rev-list", "--count", "--first-parent", "HEAD..origin/master"]
+BEHIND_NO_SOURCE = "this run read no source — add --snapshot"
+
+
+def behind_master(root, run, fetch_why, deadline: float) -> tuple:
+    """(count, None) or (None, why) — backlog #1000 Task 8. How many FIRST-PARENT commits origin/master holds that the
+    checkout at `root` does not: one merge each, on a squash-merge master. Called by `collect` AFTER its one fetch
+    (before it, the remote-tracking ref is as stale as the checkout); a failed fetch is the reason, never a count, and
+    a count that exits non-zero or prints no number is NOT READ, never 0. The call is bounded by `deadline`, collect's
+    measuring instant."""
+    if fetch_why:
+        return None, f"the fetch failed, so origin/master was not brought up to date — {fetch_why}"
+    rc, out = run(BEHIND_COUNT, root, max(0.01, deadline - time.monotonic()))
+    if rc != 0:
+        return None, f"git rev-list --count exited {rc}: {_SS.clean(out, 120)}"
+    if not re.fullmatch(r"[0-9]+", out.strip()):
+        return None, f"git rev-list --count printed {_SS.clean(out.strip(), 60)!r}, not a count"
+    return int(out.strip()), None
+
+
+def behind_line(src) -> "str | None":
+    """PURE (backlog #1000 Task 8). The --print line saying how far behind origin/master the checkout this run READ is
+    — `main` prints it immediately before the tree. None only when the count was read and is 0. `src` None (this run
+    collected nothing: a bare --print) and an unread count are each a NOT READ sentence, never silence and never a
+    number. Built from `src`, never from a snapshot: the snapshot does not hold the count (P12), so neither the page
+    nor the fingerprint carries it."""
+    if src is None:
+        return f"⚠ distance from origin/master NOT READ ({BEHIND_NO_SOURCE})"
+    label = src.get("behind_label") or "this checkout"
+    n = src.get("behind")
+    if src.get("behind_error") or type(n) is not int:
+        return f"⚠ {label}: distance from origin/master NOT READ ({src.get('behind_error') or 'no count was taken'})"
+    if n == 0:
+        return None
+    return (f"⚠ {label} {n} merge{'' if n == 1 else 's'} behind origin/master — this run read the checkout as it "
+            f"stands: the page's Refresh builds from a fresh origin/master, or bring it level with "
+            f"`git merge --ff-only origin/master`")
 
 
 def unread_why(snap: dict, key: str) -> "str | None":
@@ -2998,6 +3039,13 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
                                                                     for c in src.get("checkouts") or []],
                                              base=None if main_why else str(main),   # r1 R1-CX-M1: relative to MAIN
                                              deadline=deadline)
+    # backlog #1000 Task 8: how far behind origin/master THIS checkout is — counted after the one fetch, under the same
+    # deadline, AFTER the listing and the measure (they own it first: a count is one fast call, a checkout
+    # missed by the listing is a silent one). A pass that spends the whole deadline leaves the count NOT READ, said.
+    # Never copied into the snapshot (P12): `main` prints `behind_line(src)` beside the --print tree.
+    src["behind"], src["behind_error"] = behind_master(root, run, fetch_why, deadline)
+    src["behind_label"] = ("main checkout" if not main_why and os.path.realpath(root) == os.path.realpath(main)
+                           else f"this checkout ({pathlib.Path(root).name})")
     if src["ledger_problems"]:
         # ⛔ X1: an unreadable ledger line may be an owner-wait, so the source is NOT READ — the
         # readable entries are still used.
@@ -5967,6 +6015,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     log_path = main_root / LOG_REL
     agenda_path = main_root / AGENDA_REL
     rc, live = 0, None
+    read_src = None   # backlog #1000 Task 8: the src THIS call collected, if any — a bare --print collects none
     _tree: list = []
 
     def tree() -> list:
@@ -5988,6 +6037,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 return 2
             ag = parse_agenda(text)
             src = collect(root, run, nodes=tree())
+            read_src = src   # backlog #1000 Task 8: --print's behind line is built from it
             now, judge = read_clock()
             # ⛔ the replaced agenda's states are only as good as the sources: an unread one is said
             print(record_agenda(agenda_path, ag, now,
@@ -6000,6 +6050,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 return 2
             goals = parse_threads(threads.read_text(), tree())   # before any fetch: a bad heading writes nothing
             src = collect(root, run, nodes=tree())
+            read_src = src
             # spec §3.4: the owner's PRIORITY line, read by check-features' ONE reader — never a second grammar
             src["priority"] = _CHECK_FEATURES.priority_order(threads.read_text())
             now, judge = read_clock()   # PR #606 r1 Codex MAJOR 2: after the fetch and the measure
@@ -6048,6 +6099,9 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         if shown is None:
             print(f"CANNOT RUN — no snapshot to print ({LOG_REL} is empty).")
             return 2
+        behind = behind_line(read_src)   # backlog #1000 Task 8: never silent about a distance it did not measure
+        if behind is not None:
+            print(behind)
         print(render_text(shown, now, nodes=tree(), open_rows=read_open_rows(root, tree())))
     return rc
 
@@ -7704,11 +7758,16 @@ def _mw_plans(d):
     raise OSError("PLANS WENT AWAY")
 
 
+def _mw_behind(r, a):
+    a[("git", "rev-list", "--count")] = (1, "COUNT WENT AWAY")
+
+
 MARK_WORLDS = {"(control)": (_mw_control, None), "merged": (_mw_merged, None), "gh": (_mw_gh, None),
                "ledger": (_mw_ledger, None), "backlog": (_mw_backlog, None), "asks": (_mw_asks, None),
                "documents": (_mw_documents, None), ANSWERED_KEY: (_mw_answered, None), "plans": (_mw_control, _mw_plans),
                "fates_error": (_mw_fates, None), "branch_rows_error": (_mw_branch_rows, None),
-               "checkouts_error": (_mw_checkouts, None)}
+               "checkouts_error": (_mw_checkouts, None),
+               "behind_error": (_mw_behind, None)}
 # the unconditional line of `collect` a copy inserts its statement after (`_collect_copy`)
 _COPY_AT = '    src["fates"], src["fates_error"] = None, None\n'
 _COLLECT_SOURCE: list = []   # `collect`'s source, parsed once per process
@@ -7757,6 +7816,7 @@ def _mark_worlds(fn, only=None) -> dict:
                 a = {("git", "fetch"): (0, ""), ("git", "refs"): (0, ""), ("git", "for-each-ref"): (0, ""),
                      ("git", "rev-parse", "--verify"): (0, "0" * 40 + "\n"), ("git", "--no-optional-locks"): (0, ""),
                      ("git", "worktree"): (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0"),
+                     ("git", "rev-list", "--count"): (0, "0\n"),   # level: the control sets no behind mark
                      ("git", "rev-list"): (0, ""),
                      ("git", "log"): (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n"),
                      _MW_OPEN: (0, "[]"), ("gh", "pr", "list", "--state", "all"): (0, "[]"),
@@ -7945,6 +8005,14 @@ def _cases_1000_t7(case) -> None:
         if kind == "log":
             continue
         why = f"{mark.upper()} WENT AWAY"
+        if scope == "print":   # Task 8: each section IS the seam the literal names, a function of `src`; the snapshot
+            sn = world([(kind, mark, why)])   # and the page must NOT carry it (main's printing: Task 8 rows 3, 4)
+            for seam in sections:
+                line = globals()[seam]({mark: why, "behind_label": "main checkout"})
+                case(f"⭐ backlog #1000 T7 row 1: {mark} unread alone — {seam}(src) says NOT READ and the reason, and "
+                     f"neither --print's tree nor the page carries it (scope print)",
+                     (says([line] if line else [], why), any(why in u for u in text_of(sn) + html_of(sn))), (True, False))
+            continue
         sn = world([(kind, mark, why)])
         forms = {"text": text_of(sn), "html": html_of(sn)} if scope == "both" else {"text": text_of(sn)}
         for sec in sections:
@@ -8066,6 +8134,8 @@ def _cases_1000_t7(case) -> None:
     fake.update({"(control)": {"errors": {"present": {"zz"}, "set": {"gh"}}, "src": {"present": set(), "set": set()}},
                  "fates_error": {"errors": none_set["errors"], "src": {"present": {"fates_error"}, "set": {"fates_error"}}},
                  "branch_rows_error": none_set, "checkouts_error": "raised OSError", "plans": fake["gh"],
+                 "behind_error": {"errors": none_set["errors"], "src": {"present": {"behind_error"},
+                                                                        "set": {"behind_error"}}},
                  "nomark": none_set})
     case("⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no "
          "mark, a world that set nothing or raised, a control that set a mark, a key outside the literal",
@@ -8123,7 +8193,8 @@ def _cases_1000_t7(case) -> None:
     sn4 = world()
     got4 = {}
     for f, us in (("text", text_of(sn4)), ("html", html_of(sn4))):
-        for sec in dict.fromkeys(s for _m, _k, _sc, secs in UNREAD_AUDIT for s in secs):
+        # a `print` row's section is a seam of `src`, not a section of the snapshot (Task 8 row 2 is its read control)
+        for sec in dict.fromkeys(s for _m, _k, sc, secs in UNREAD_AUDIT if sc != "print" for s in secs):
             p = section(us, f, sec)
             if p is not None:
                 # the CANNOT RUN lines are a section that is EMPTY when everything was read (Phase 6 item 4)
@@ -8271,6 +8342,215 @@ def _cases_1000_t7_seal(case) -> None:
          "CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged",
          got, {"the control": (0, False, False, True), "an unlisted src mark": (2, True, True, False),
                "an unlisted errors mark": (2, True, True, False)})
+
+
+def _t8_fake_world(d: str, count=(0, "0\n"), fetch=(0, "")):
+    """SELF-TEST ONLY (backlog #1000 Task 8). A temp root that IS its own main checkout (so `behind_label` reads `main
+    checkout`), the backlog fixture, an empty ledger, one goal, and a fake `run` answering every command `collect`
+    makes — `count` is the answer to the behind count, `fetch` to the one fetch. -> (root, run, goals)."""
+    r = pathlib.Path(d).resolve()
+    (r / ".claude").mkdir(parents=True)
+    (r / ".git").mkdir()
+    (r / ".claude" / "inflight.jsonl").write_text("")
+    (r / "docs").mkdir()
+    (r / ASKS_REL).mkdir()
+    (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+    threads = '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n'
+    _write_world(r, threads)
+    ok = [(("git", "fetch"), fetch), (("git", "refs"), (0, "")), (("git", "for-each-ref"), (0, "")),
+          (("git", "rev-parse", "--verify"), (0, "0" * 40 + "\n")), (("git", "--no-optional-locks"), (0, "")),
+          (("git", "worktree"), (0, f"worktree {r}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+          (("git", "rev-list", "--count"), count), (("git", "rev-list"), (0, "")), (_MW_OPEN, (0, "[]")),
+          (("git", "log"), (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n")),
+          (("gh", "pr", "list", "--state", "all"), (0, "[]")), (("gh", "repo"), (0, '{"nameWithOwner": "o/r"}')),
+          (("git", "rev-parse"), (0, str(r / ".git") + "\n"))]
+
+    def run(cmd, cwd, timeout):
+        return next((v for p, v in ok if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
+    return r, run, parse_threads(threads)
+
+
+def _t8_main(argv, root, run) -> tuple:
+    """SELF-TEST ONLY. (rc or `raised <type>`, the stdout lines) of `main(argv)` at `root` through `run`."""
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = main(argv, root=root, run=run, now="2026-11-04 12:02")
+    except Exception as exc:   # noqa: BLE001 - a raise is a red, by its type
+        rc = f"raised {type(exc).__name__}"
+    return rc, buf.getvalue().splitlines()
+
+
+def _cases_1000_t8(case) -> None:
+    """backlog #1000 Task 8 (goal-tree true status S2): a command-line run says how far behind origin/master the checkout
+    it reads is. `collect` counts the first-parent commits HEAD..origin/master AFTER its one fetch (`behind_master`) and
+    sets `src["behind"]`, `src["behind_error"]`, `src["behind_label"]`; `behind_line(src)` builds the sentence, and
+    `main` prints it immediately before the tree under --print. `derive` never copies them (P12): neither the page nor
+    the fingerprint carries the count. Rows 1, 2, 5 and the first-parent variant run in a REAL repository (a bare
+    remote, a seed clone that pushes to it, the clone the tree reads); rows 3, 4, 7, 8 through a fake `run`.
+    FAILS IF: --print from a checkout 3 first-parent commits behind origin/master prints no line saying 3."""
+    import copy
+    import subprocess as sp
+    import tempfile
+    held = _git_batch
+    REMEDIES = ("Refresh", "`git merge --ff-only origin/master`")
+
+    def behind(lines):
+        return [ln for ln in lines if "origin/master" in ln and ("behind" in ln or "distance" in ln)]
+
+    def hybrid(cmd, cwd, timeout):
+        """Real git; gh faked (no network): no open PR, no PR at all, one repository name."""
+        if cmd[:1] == ["gh"]:
+            return (0, '{"nameWithOwner": "o/r"}') if cmd[:2] == ["gh", "repo"] else (0, "[]")
+        return _SS._run(cmd, cwd, timeout)
+
+    # ── rows 1, 2, 5, 6 and the first-parent variant: a REAL repository, read through main
+    real: dict = {}
+    try:
+        with tempfile.TemporaryDirectory() as dx:
+            base = pathlib.Path(dx).resolve()
+            remote, seed, m = base / "remote.git", base / "seed", base / "main"
+            clock = iter(range(1_700_000_000, 1_800_000_000, 100))
+
+            def git(*args, cwd=base):
+                t = next(clock)
+                env = dict(os.environ, GIT_COMMITTER_DATE=f"@{t} +0000", GIT_AUTHOR_DATE=f"@{t} +0000")
+                p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                            "-C", str(cwd), *args], capture_output=True, text=True, timeout=60, env=env)
+                if p.returncode != 0:
+                    raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:200]}")
+                return p.stdout.strip()
+
+            def push_commits(n, msg="step"):
+                for i in range(n):
+                    (seed / "f.txt").write_text(f"{msg} {i} {next(clock)}\n")
+                    git("add", "-A", cwd=seed)
+                    git("commit", "-q", "-m", f"{msg} {i}", cwd=seed)
+                git("push", "-q", "origin", "HEAD:refs/heads/master", cwd=seed)
+
+            git("init", "-q", "--bare", "-b", "master", str(remote))
+            git("clone", "-q", str(remote), str(seed))
+            git("checkout", "-q", "-B", "master", cwd=seed)
+            push_commits(1, "base")
+            git("clone", "-q", str(remote), str(m))
+            (m / ".claude").mkdir()
+            (m / ".claude" / "inflight.jsonl").write_text("")
+            (m / ASKS_REL).mkdir(parents=True)
+            (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+            _write_world(m, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+            push_commits(3)   # the clone's origin/master is stale until collect's fetch: 3 behind after it
+            argv = ["--snapshot", "--print", "--out", str(base / "p.html")]
+            real["3"] = _t8_main(argv, m, hybrid)[1]
+            real["3 seam"] = behind_line(collect(m, hybrid))
+            git("reset", "-q", "--hard", "origin/master~1", cwd=m)
+            real["1"] = _t8_main(argv, m, hybrid)[1]
+            git("reset", "-q", "--hard", "origin/master", cwd=m)
+            real["0"] = _t8_main(argv, m, hybrid)[1]
+            # the first-parent variant: origin/master gains ONE merge of a two-commit side branch
+            git("checkout", "-q", "-b", "side", cwd=seed)
+            for i in range(2):
+                (seed / f"s{i}.txt").write_text(f"side {i}\n")
+                git("add", "-A", cwd=seed)
+                git("commit", "-q", "-m", f"side {i}", cwd=seed)
+            git("checkout", "-q", "master", cwd=seed)
+            git("merge", "-q", "--no-ff", "side", "-m", "merge side", cwd=seed)
+            git("push", "-q", "origin", "HEAD:refs/heads/master", cwd=seed)
+            real["merge"] = _t8_main(argv, m, hybrid)[1]
+            # row 5: a linked worktree of the clone, at the clone's HEAD (1 first-parent commit behind)
+            git("worktree", "add", "-q", "-b", "wtb", str(base / "wt"), "HEAD", cwd=m)
+            real["wt"] = behind_line(collect(base / "wt", hybrid))
+    except Exception as exc:   # noqa: BLE001 - a fixture that did not build is a red, by its type
+        real["raised"] = f"{type(exc).__name__}: {_SS.clean(exc, 200)}"
+    finally:
+        globals()["_git_batch"] = held
+
+    def placed(lines):
+        """(the behind lines, True when the first one sits before the tree's first goal line)."""
+        b = behind(lines)
+        goal = next((i for i, ln in enumerate(lines) if ln.startswith("GOAL ")), None)
+        return b, bool(b) and goal is not None and lines.index(b[0]) < goal
+    want3 = ("⚠ main checkout 3 merges behind origin/master — ")
+    got1 = (real.get("raised"), placed(real.get("3", [])), placed(real.get("1", [])))
+    case("⭐ backlog #1000 T8 row 1: a real clone 3 first-parent commits behind origin/master prints `main checkout 3 "
+         "merges behind origin/master` before the tree, then `1 merge` at 1 behind; the seam returns the same sentence",
+         (got1[0], [ln.startswith(want3) for ln in got1[1][0]], got1[1][1],
+          [ln.startswith("⚠ main checkout 1 merge behind origin/master — ") for ln in got1[2][0]], got1[2][1],
+          real.get("3 seam") == (got1[1][0] or [None])[0]),
+         (None, [True], True, [True], True, True))
+    case("⭐ backlog #1000 T8 row 1 variant: origin/master gaining ONE merge of a two-commit branch is 1 merge behind, "
+         "never 3 (--first-parent)",
+         [ln.startswith("⚠ main checkout 1 merge behind origin/master — ") for ln in behind(real.get("merge", []))],
+         [True])
+    case("⭐ backlog #1000 T8 row 2: a checkout level with origin/master prints no behind line",
+         (real.get("raised"), behind(real.get("0", ["(not run)"])) if "0" in real else ["(not run)"]), (None, []))
+    case("⭐ backlog #1000 T8 row 5: a linked worktree says `this checkout (<dir name>)`, never `main checkout`",
+         (str(real.get("wt") or "").startswith("⚠ this checkout (wt) 1 merge behind origin/master — "),
+          "main checkout" in str(real.get("wt"))), (True, False))
+    case("⭐ backlog #1000 T8 row 6: the behind line names both remedies — the page's Refresh and `git merge --ff-only "
+         "origin/master`",
+         [all(x in ln for x in REMEDIES) for ln in behind(real.get("3", []))], [True])
+
+    # ── rows 3, 4, 7, 8: a fake run, through main
+    def said(argv=None, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            r, run, _g = _t8_fake_world(d, **kw)
+            globals()["_git_batch"] = _missing_batch
+            try:
+                return _t8_main(argv or ["--snapshot", "--print", "--out", str(r / "p.html")], r, run)[1]
+            finally:
+                globals()["_git_batch"] = held
+    nr = "⚠ main checkout: distance from origin/master NOT READ ("
+    rc1, word = behind(said(count=(1, "fatal: bad revision"))), behind(said(count=(0, "three\n")))
+    case("⭐ backlog #1000 T8 row 3: a count that exits non-zero, or prints no number, is `main checkout: distance from "
+         "origin/master NOT READ (<why>)` — never silent, never 0",
+         ([ln.startswith(nr) and "exited 1" in ln for ln in rc1], [ln.startswith(nr) and "'three'" in ln for ln in word],
+          any(" 0 merge" in ln for ln in rc1 + word)), ([True], [True], False))
+    fetched = behind(said(fetch=(1, "FETCH WENT AWAY")))
+    case("⭐ backlog #1000 T8 row 4: the fetch failed — the behind line is NOT READ and names the fetch",
+         [ln.startswith(nr) and "git fetch origin exited 1" in ln for ln in fetched], [True])
+    # row 7: two srcs equal but for `behind` (0, then 3) derive equal, so their fingerprints are; the sentence is in
+    # neither render; and through main --page, the page written beside a printed `3 merges` does not carry it
+    got7 = "not run"
+    with tempfile.TemporaryDirectory() as d:
+        r, run, goals = _t8_fake_world(d)
+        globals()["_git_batch"] = _missing_batch
+        try:
+            s0 = collect(r, run)
+            s3 = dict(copy.deepcopy(s0), behind=3)
+            d0, d3 = derive(goals, s0, "2026-11-04 12:02"), derive(goals, s3, "2026-11-04 12:02")
+            got7 = (s0.get("behind"), d0 == d3, fingerprint(d0) == fingerprint(d3),
+                    "origin/master" in render_page([d3], "2026-11-04 12:02") + render_text(d3, "2026-11-04 12:02"))
+        except Exception as exc:   # noqa: BLE001 - a red, by its type
+            got7 = f"raised {type(exc).__name__}: {exc}"
+        finally:
+            globals()["_git_batch"] = held
+    with tempfile.TemporaryDirectory() as d:
+        r, run, _g = _t8_fake_world(d, count=(0, "3\n"))
+        globals()["_git_batch"] = _missing_batch
+        try:
+            p = r / "p.html"
+            _rc, out7 = _t8_main(["--snapshot", "--page", "--print", "--out", str(p)], r, run)
+            page7 = (len(behind(out7)), p.is_file() and "behind origin/master" in p.read_text(encoding="utf-8"),
+                     "behind" in (r / LOG_REL).read_text(encoding="utf-8") if (r / LOG_REL).is_file() else "no log")
+        finally:
+            globals()["_git_batch"] = held
+    case("⭐ backlog #1000 T8 row 7: the snapshot never holds the count — derive of two srcs equal but for `behind` is "
+         "equal (so are the fingerprints), the sentence is in neither render, and main --page writes a page without it",
+         (got7, page7), ((0, True, True, False), (1, False, False)))
+    # row 8: a run that read no source says so — main --print over a logged snapshot, and the seam with no src
+    with tempfile.TemporaryDirectory() as d:
+        r, run, _g = _t8_fake_world(d)
+        globals()["_git_batch"] = _missing_batch
+        try:
+            _t8_main(["--snapshot", "--out", str(r / "p.html")], r, run)   # logs the snapshot --print then reads
+            out8 = behind(_t8_main(["--print"], r, run)[1])
+        finally:
+            globals()["_git_batch"] = held
+    none8 = "distance from origin/master NOT READ (this run read no source — add --snapshot)"
+    case("⭐ backlog #1000 T8 row 8: a --print that read no source says the distance is NOT READ, never silent and never "
+         "a number; behind_line(None) returns the same sentence",
+         ([none8 in ln for ln in out8], none8 in str(behind_line(None)),
+          (out8 or [None])[0] == behind_line(None)), ([True], True, True))
 
 
 def _cases_1000_t6(case) -> None:
@@ -14830,6 +15110,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_1000_t7(case)   # backlog #1000 Task 7: an unread source is said, in every section it feeds
     _cases_1000_t7_main(case)   # backlog #1000 Task 7 r1 CX-2/CL-6: an unreadable agenda log, through main
     _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
+    _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
 
 
 if __name__ == "__main__":
