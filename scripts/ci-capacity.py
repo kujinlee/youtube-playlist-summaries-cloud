@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 957 cases
+    python3 scripts/ci-capacity.py --self-test  # 983 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1234,10 +1234,10 @@ class _Lexer:
                 self.pending.append((self.seg, w.lit, op == "<<-", quoted))
         elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
             self.seg.writes = True
-            self.seg.targets.append(w.lit)
+            self.seg.targets.append(None if w.glob else w.lit)   # backlog #1022: a glob names no one file
         elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
             self.seg.writes = True
-            self.seg.targets.append(w.lit)
+            self.seg.targets.append(None if w.glob else w.lit)
 
     def _end_seg(self):
         self._flush()
@@ -2101,17 +2101,25 @@ def _data(s: _Seg) -> bool:
 # backlog #1022: the git subcommands whose words are DATA to git (a message, a path): they run no program the command
 # names, and a git alias never shadows a builtin subcommand. Only `-C <literal>` may precede one (`-c`, `--git-dir`,
 # `--exec-path` change what git runs). An editor would run the configured program ON the data (`GIT_EDITOR=sh` reads
-# the message as a script), so `commit` must name its message (-m/-F/--message/--file) and neither may ask for the
-# editor (`-e`, `--edit`, any short cluster holding `e`; a value that looks like one refuses too, the safe way).
+# the message as a script), so `commit` must name its message (-m/-F/--message/--file) and no editor option may
+# appear. Options are read against a CLOSED list, each long option matched EXACTLY (git accepts an abbreviation:
+# `--edi` is `--edit`), the way `_git_read` reads its own; an unlisted option, a short letter not listed, or any word
+# that is not a literal (`$X` may spell `-e`) is no proof. After `--` every word is a pathspec.
 # BOUND: a hook git runs, and a configured program, are the BOUND's "made by a git hook" (see `_git_read`).
-_GIT_DATA = ("commit", "add")
-_GIT_EDIT = re.compile(r"--edit|-[A-Za-z]*e[A-Za-z]*")
-_GIT_MESSAGE = re.compile(r"-[A-Za-z]*[mF].*|--message(=.*)?|--file(=.*)?")
+_GIT_DATA = {
+    # sub: (long flags, long options taking a value, short flags, short options taking a value)
+    "commit": (("--all", "--quiet", "--amend", "--no-edit", "--signoff", "--no-verify", "--allow-empty", "--only",
+                "--include"), ("--message", "--file", "--author", "--date"), "aqsnoi", "mF"),
+    "add": (("--all", "--update", "--verbose", "--dry-run", "--force", "--intent-to-add"), (), "AuvnfN", ""),
+}
+_GIT_MESSAGE = ("--message", "--file", "m", "F")
 
 
-def _git_data(ws: list) -> bool:
-    """backlog #1022: `git [-C <dir>] commit|add …` whose words are data to git (see `_GIT_DATA`)."""
-    if not ws or ws[0].lit != "git":
+def _git_data(ws: list, bodies: tuple = ()) -> bool:
+    """backlog #1022: `git [-C <dir>] commit|add …` whose words are data to git (see `_GIT_DATA`), with no `bodies`
+    (the segment's heredoc bodies under an UNQUOTED delimiter) that bash expands: `git commit -F - <<EOF` with
+    `$(gh pr create)` in its body runs it."""
+    if not ws or ws[0].lit != "git" or any(_EXPANDS.search(b) for b in bodies):
         return False
     i = 1
     while i < len(ws) and ws[i].lit == "-C":
@@ -2120,10 +2128,39 @@ def _git_data(ws: list) -> bool:
         i += 2
     if i >= len(ws) or ws[i].lit not in _GIT_DATA:
         return False
-    rest = [w.lit for w in ws[i + 1:]]
-    if any(a is not None and _GIT_EDIT.fullmatch(a) for a in rest):
-        return False
-    return ws[i].lit == "add" or any(a is not None and _GIT_MESSAGE.fullmatch(a) for a in rest)
+    flags, valued, short, short_valued = _GIT_DATA[ws[i].lit]
+    named, ended, k = False, False, i + 1
+    while k < len(ws):
+        a = ws[k].lit
+        k += 1
+        if a is None:
+            return False                                          # `$X` may spell `-e`
+        if ended or a == "-" or not a.startswith("-"):
+            continue                                              # an operand: a pathspec
+        if a == "--":
+            ended = True
+        elif a.startswith("--"):
+            name = a.split("=", 1)[0]
+            if name in valued:
+                if "=" not in a:
+                    if k >= len(ws) or ws[k].lit is None:
+                        return False
+                    k += 1                                        # its value, even one spelled like an option
+                named = named or name in _GIT_MESSAGE
+            elif name not in flags or "=" in a:
+                return False
+        else:
+            for j, c in enumerate(a[1:], 1):
+                if c in short_valued:
+                    if j == len(a) - 1:
+                        if k >= len(ws) or ws[k].lit is None:
+                            return False
+                        k += 1
+                    named = named or c in _GIT_MESSAGE
+                    break                                         # the rest of the word is its value
+                if c not in short:
+                    return False
+    return ws[i].lit == "add" or named
 
 
 # backlog #1022: the words that may follow a file WRITE in one command. Each is a bash builtin, so a file the write
@@ -2145,18 +2182,29 @@ _CLAUDE_RUNS = ("settings.json", "settings.local.json", "hooks", "commands", "ag
 def _runnable_target(t: Optional[str]) -> bool:
     if t is None:
         return True
+    t = t.casefold()                                              # a case-insensitive disk: `.GIT`, `X.SH`
     parts = t.split("/")
     claude = any(p == ".claude" and parts[k + 1] in _CLAUDE_RUNS for k, p in enumerate(parts[:-1]))
     return (claude or parts[-1].startswith(".") or t.endswith(_RUNNABLE_SUFFIX)
             or any(p in _RUNNABLE_DIRS for p in parts[:-1]))
 
 
-def _writes_reach_nothing(every: list) -> bool:
+def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
     """backlog #1022: no segment writes a `_runnable_target`, and every segment after the first one that writes a file
     is empty or a builtin of `_AFTER_WRITE`, preceded by nothing but `_SHELL_WORDS` (no wrapper, `env` or
-    assignment). A subshell of builtins runs nothing written either."""
-    if any(_runnable_target(t) for s in every for t in s.targets):
-        return False
+    assignment). A subshell of builtins runs nothing written either.
+    A relative target is read under EVERY directory the command may stand in (`cwd`, and each `cd` any segment makes,
+    `_next_cwd`), in any order: `cd .git/hooks && cat > post-commit`. An unknown directory makes it runnable."""
+    dirs, cur = {cwd}, cwd
+    for s in every:
+        cur = _next_cwd(s, cur)
+        dirs.add(cur)
+    for s in every:
+        for t in s.targets:
+            if t is None or _runnable_target(t):
+                return False
+            if not t.startswith(("/", "~")) and any(d is None or _runnable_target(os.path.join(d, t)) for d in dirs):
+                return False
     seen = False
     for s in every:
         if seen and s.words:
@@ -2191,11 +2239,11 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     if i >= len(ws) or ws[i].lit is None:
         return False                                              # the command word is an expansion
     if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing
-        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):
+        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:], s.open_bodies))):
             return False
     elif _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
-    if _git_data(ws[i:]):
+    if _git_data(ws[i:], s.open_bodies):
         return True                                               # backlog #1022: its words are data to git
     return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)
 
@@ -2268,7 +2316,8 @@ def _proven(s: _Seg) -> bool:
     if _data(s):
         return True
     i = _skip(s.words)
-    return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]) or _git_data(s.words[i:]))
+    ws = s.words[i:]
+    return i < len(s.words) and (_proof_a(ws) or _proof_d(ws) or _git_data(ws, s.open_bodies))
 
 
 # Round-1 fold: what may stand BEFORE a push that keeps its own-run exception (a closed list; everything else ends it).
@@ -2376,7 +2425,7 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
                cwd if start is None else start, home)
     ahead = _assigns_ahead(segs)                                  # backlog #845 r1 fold (R1-CL-L1)
-    writes_ok = _writes_reach_nothing(every)                      # backlog #1022: a data write nothing later runs
+    writes_ok = _writes_reach_nothing(every, cwd)                 # backlog #1022: a data write nothing later runs
     rule = not ahead and all(_rule_holds(s, writes_ok) for s in every)
     out, triggered = _starts(segs, cwd, ctx, resolve, rule)
     if not triggered:
@@ -5204,6 +5253,44 @@ def _task3_cases(case, part: str = "all") -> None:
                  all_counts(cl(c)), True)
         case("backlog #1022 target: a note under .claude/worktrees/ is data",
              cl("cat > /r/.claude/worktrees/w/notes.txt <<'EOF'\n" + push + "\nEOF"), [])
+        # backlog #1022 security review: four ways round the data proofs, each must still count
+        sec = {
+            # S1: an UNQUOTED heredoc body git reads is expanded by bash first
+            "S1 expanding body": ["git commit -F - <<EOF\nfix: $(gh pr create --fill)\nEOF",
+                                  "git commit -F - <<EOF\nfix: `gh pr create --fill`\nEOF",
+                                  "cat > f.txt <<EOF\nx\nEOF\ngit commit -F - <<EOF\n$(gh pr create --fill)\nEOF"],
+            # S2: a relative target is read under the directory the command stands in
+            "S2 directory": ["cd .git/hooks && cat > post-commit <<'EOF'\n" + push + "\nEOF",
+                             "cd ~/bin && cat > gh <<'EOF'\n" + push + "\nEOF",
+                             "cd ./.git/hooks; echo $(cd /tmp); cat > post-commit <<'EOF'\n" + push + "\nEOF",
+                             "cd \"$D\" && cat > post-commit <<'EOF'\n" + push + "\nEOF"],
+            # S3: git's options read against a closed list (abbreviations, expansions, `--`, an option's value)
+            "S3 option": ["git commit --edi -m '" + P + "'", "git commit --e -m '" + P + "'",
+                          "git commit $X -m '" + P + "'", "git commit -- -m '" + P + "'",
+                          "git commit --author -m '" + P + "'", "git commit -p -m '" + P + "'",
+                          "git add -p '" + P + "'", "git commit --template=t -m '" + P + "'",
+                          "git commit -m '" + P + "' --interactive", "git commit --no-edit=x -m '" + P + "'"],
+            # S4: a glob names no one file, and a case-insensitive disk folds `.GIT` to `.git`
+            "S4 glob or case": [d + "\n" + push + "\nEOF" for d in (
+                "cat > .GIT/config <<'EOF'", "cat > X.SH <<'EOF'", "cat > .Claude/settings.json <<'EOF'",
+                "cat > *.txt <<'EOF'", "cat >& n?.txt <<'EOF'", "cat > ~/BIN/gh <<'EOF'")],
+        }
+        for label, cmds in sec.items():
+            for i, c in enumerate(cmds):
+                case(f"backlog #1022 security {label} ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        case("backlog #1022 security S2: a relative write under a start directory with a runnable part counts",
+             all_counts(cl("cat > post-commit <<'EOF'\n" + push + "\nEOF", cwd="/r/.git/hooks")), True)
+        case("backlog #1022 security S3: an abbreviated --edit and an expanded word are no git data",
+             [_git_data(_parse(c)[0][0].words) for c in ("git commit --edi -m x", "git commit $X -m y",
+                                                          "git commit -m x", "git add -A f")],
+             [False, False, True, True])
+        case("backlog #1022 security: the listed shapes stay data",
+             [cl(c) for c in ("git commit -am '" + P + "'", "git commit --message='" + P + "'",
+                              "git commit --amend --no-edit -m '" + P + "'", "git add -- '" + P + "'",
+                              "cd /r/docs && cat > notes.txt <<'EOF'\n" + push + "\nEOF",
+                              "git commit -F - <<'EOF'\n$(gh pr create --fill)\nEOF",
+                              "git commit -m -e -m '" + P + "'", "git commit --message --edit -m '" + P + "'")],
+             [[], [], [], [], [], [], [], []])
 
         row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
