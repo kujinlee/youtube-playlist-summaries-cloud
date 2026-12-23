@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 902 cases
+    python3 scripts/goal-tree.py --self-test                 # 987 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -785,6 +785,15 @@ DW_MET, DW_OPEN, DW_UNREAD, DW_DEAD, DW_NONE = "met", "open", "unread", "dead", 
 _DW_OF = {"done": DW_MET, "open": DW_OPEN, "unread": DW_UNREAD, "abandoned": DW_DEAD}
 
 
+def _ref_unread_why(ref: str, src: dict) -> str:
+    """PURE (backlog #1000 Task 7, r1 CL-5). Why `_blocker` could not read `ref`: for a PR, the merge log's and gh's
+    errors, joined; for a backlog row, the fates read's error, else the branches read's. "" when none is recorded."""
+    if ref.startswith("PR #"):
+        errs = src.get("errors") or {}
+        return "; ".join(w for w in (errs.get("merged"), errs.get("gh")) if w)
+    return src.get("fates_error") or src.get("branch_rows_error") or ""
+
+
 def eval_done_when(entry, src):
     """PURE. (verdict, evidence). The refs are read by `_declared_blockers`, the one reader `after` uses.
     `DW_NONE` ONLY for an absent key or exactly `[]` (the writer said `none`); any other value, a falsy one included,
@@ -801,7 +810,10 @@ def eval_done_when(entry, src):
             by[DW_OPEN].append(f"{ref} merged{NOT_ON_MASTER}")
             continue
         text = {"done": f"{ref} done {merge_when(b.get('when')) if b.get('when') else ''}".rstrip(),
-                "open": f"{ref} open", "unread": f"{ref} state not read",
+                "open": f"{ref} open",
+                # backlog #1000 Task 7: an unread ref carries the reason of the read that failed (r1 CL-5: the merge
+                # log or gh for a PR, the fates or the branches for a backlog row)
+                "unread": f"{ref} state not read" + (f" — {why}" if (why := _ref_unread_why(ref, src)) else ""),
                 "abandoned": f"{ref} {b.get('why')}"}[state]
         by[_DW_OF[state]].append(text)
     for verdict in (DW_UNREAD, DW_DEAD, DW_OPEN):
@@ -875,6 +887,222 @@ def not_verified(age: str) -> str:
     if age == "age NOT READ":
         return f"{NOT_VERIFIED} — hand-written, age NOT READ, nothing checks it"
     return f"{NOT_VERIFIED} — hand-written {age} ago, nothing checks it"
+
+
+# backlog #1000 Task 6: where each kind of printed line's status comes from. `derived` — read from git, gh or a file
+# by the build; `hand` — written by a person or agent and checked by nothing, so EVERY hand line carries NOT VERIFIED;
+# `label` — a name or a sentence that claims no status. The census of the renderers (tree_blocks, tree_lines,
+# render_text, agenda_digest, agenda_html, needs_html, render_page) found the kinds below; one that fits no class is
+# not added here, it is reported.
+PROVENANCE: dict[str, str] = {
+    "thread state": "derived",        # a leaf's state, from its PR or backlog row (derive_thread)
+    "ledger entry": "derived",        # by its done-when verdict (S1 done_note); one that declares none says NOT VERIFIED
+    "needs item": "derived",          # NEEDS YOU: backlog rows, documents, asks and WAITS-ON-OWNER entries, as read
+    "agenda history": "derived",      # an earlier agenda's states, frozen when it was replaced — but not its hand ticks:
+    "agenda history tick": "hand",    # r1 CL-1: a free step ticked by hand, frozen `ticked` (history_line, the page)
+    "thread wait": "hand",            # `waits on …` in the threads file (P11: `(declared · NOT VERIFIED)`)
+    "ledger wait": "hand",            # a ledger entry's `--waits` (and its `--until` dates), said on the leaf
+    "owed wait": "hand",              # an Owed item's recorded wait (owed_reason)
+    "owed until": "hand",             # r1 CL-2 / CX-1: an Owed item's declared `--until` date — live, unread or passed
+    "free step ticked": "hand",       # an agenda step naming no status source, ticked by hand
+    "free step open": "hand",         # the same, not ticked
+    "agenda focus": "hand",           # the focus line (text) and the Focus block (page): the agenda's own grouping
+    "agenda recap": "hand",           # the page's recap sentence, read off the hand-recorded agenda
+    "plan ticked count": "hand",      # a plan file's ticked checkboxes
+    "goal node done": "hand",         # a node's `done:` word in features.md (done_open_line)
+    "thread title": "label", "goal name": "label", "ask question": "label", "step text": "label",
+    "priority": "label",              # the owner's order, said as written: an order, not a status claim
+}
+DECLARED_TAG = f"(declared · {NOT_VERIFIED})"
+
+# backlog #1000 Task 7: every unread mark `collect` can set, and the sections it feeds — each of which must say NOT READ
+# or CANNOT RUN WITH THE REASON when that source alone is unread, and never `nothing` / `none` / the all-clear. An
+# INDEPENDENT literal, held to what `collect` OBSERVABLY SETS, never to how a write is spelled (Phase 6, 2026-12-22,
+# docs/reviews/architecture-review-2026-12-22-gtts-unread-audit.md — it replaced an AST walk of `collect` whose holes
+# grew by a shape every round): row 3a drives a real `collect` through one world per mark (`MARK_WORLDS`); row 3b taps
+# every `collect` call the suite makes (`_collect_tap`) and judges them after the last case; and at run time the seal
+# at `collect`'s `return src` (`_seal_marks`) turns an unlisted mark into the listed `SEAL_KEY` error, so the snapshot
+# reads CANNOT RUN and is not logged. A new unread mark not listed here is a red case AND, live, a CANNOT RUN line.
+# ⚠ BOUNDS: a MARK is recognised by naming convention only — a key of `src["errors"]`, or a `src` key ending `_error`;
+# an unread flag spelled any other way (`src["fates_unread"]`) is not a mark to any of the three. A `del` of a listed
+# key before it is set, or of one whose value is falsy, leaves nothing to observe (pinned green in row 3a's corpus).
+# (mark, kind, scope, sections):
+#   kind  — `errors` (a key of `src["errors"]`, so also of the snapshot's `cannot`), `src` (a `src["<x>_error"]` key)
+#           or `log` (read outside `collect`: the agenda log, checked by its own case, row 5);
+#   scope — `both` (--print text and the page) or `print` (the --print text only; Task 8 adds the first);
+#   the sections are named for the self-test's probes. A section only one form draws is probed in that form, and its
+#   case says so (r1 CX-4): `header` and `Owed` are the page's only — the text form has no header line, and its one
+#   `now:` line (probed as `agenda Now`) carries Running now and Owed together. The scope column stays `both`.
+SEAL_KEY = "unlisted marks"   # Phase 6 item 4: the `errors` key `_seal_marks` sets, listed as the last row
+UNREAD_AUDIT: tuple = (
+    ("merged", "errors", "both", ("PR thread lines", "row thread lines", "header", "done-when PR refs")),
+    ("gh", "errors", "both", ("PR thread lines", "UNDECLARED", "Running now")),
+    ("ledger", "errors", "both", ("IN FLIGHT, UNDER NO GOAL", "PARKED / QUEUED", "agenda Now", "Owed", "NEEDS YOU",
+                                  "row thread lines")),
+    ("backlog", "errors", "both", ("NEEDS YOU",)),
+    ("asks", "errors", "both", ("NEEDS YOU",)),
+    ("documents", "errors", "both", ("NEEDS YOU",)),
+    ("answered asks", "errors", "both", ("NEEDS YOU",)),
+    ("plans", "errors", "both", ("PLANS NOT TICKED CLOSED", "PLANS heading")),
+    ("fates_error", "src", "both", ("row thread lines", "done-when")),
+    ("branch_rows_error", "src", "both", ("row thread lines", "done-when")),
+    ("checkouts_error", "src", "both", ("Running now",)),
+    # backlog #1000 Task 8: the first `print` row — its one section is the seam `main` prints, named by its function
+    ("behind_error", "src", "print", ("behind_line",)),
+    ("agenda log", "log", "both", ("agenda block",)),
+    (SEAL_KEY, "errors", "both", ("CANNOT RUN lines",)),
+)
+
+
+def observed_marks(src: dict) -> dict:
+    """PURE (backlog #1000 Task 7, Phase 6 2026-12-22). The unread marks `collect`'s return value carries, per kind:
+    `{"errors": {"present": …, "set": …}, "src": {"present": …, "set": …}}` — PRESENT is every key of `src["errors"]`
+    and every `src` key ending `_error`; SET is the present ones whose value is truthy."""
+    errs = src.get("errors") or {}   # the errors kind
+    marks = {k: v for k, v in src.items() if isinstance(k, str) and k.endswith("_error")}
+    return {"errors": {"present": set(errs), "set": {k for k, v in errs.items() if v}},
+            "src": {"present": set(marks), "set": {k for k, v in marks.items() if v}}}
+
+
+def _seal_marks(src: dict) -> None:
+    """Phase 6 item 4, called at `collect`'s `return src`. A mark `collect` carries that `UNREAD_AUDIT` does not list —
+    PRESENT, whether set or falsy — has no section that can say NOT READ, so it sets the LISTED `SEAL_KEY` error naming
+    it: the snapshot then reads CANNOT RUN and is not logged. ⛔ NEVER RAISES — a seal that took the read down would
+    trade a silent gap for a lost tree; a fault in it is said under the same key."""
+    try:
+        o = observed_marks(src)
+        lit = {k: {m for m, kind, _s, _x in UNREAD_AUDIT if kind == k} for k in ("errors", "src")}
+        extra = sorted(f"{k}: {m}" for k in lit for m in o[k]["present"] - lit[k])
+        if extra:
+            src["errors"][SEAL_KEY] = (f"collect carries {', '.join(extra)}, which UNREAD_AUDIT does not list — no "
+                                       f"section can say it is NOT READ")
+    except Exception as exc:   # noqa: BLE001 - never raises; said under the listed key
+        try:
+            src["errors"][SEAL_KEY] = f"the unread marks could not be checked ({type(exc).__name__})"
+        except Exception:      # noqa: BLE001, S110 - `src["errors"]` itself is gone: nothing left to write to
+            pass
+
+
+BEHIND_COUNT = ["git", "rev-list", "--count", "--first-parent", "HEAD..origin/master"]
+BEHIND_NO_SOURCE = "this run read no source — add --snapshot"
+BEHIND_SHALLOW = ["git", "rev-parse", "--is-shallow-repository"]   # r2 CX-1
+BEHIND_ANCESTOR = ["git", "merge-base", "--is-ancestor", "HEAD", "origin/master"]   # r2 CX-2
+
+
+def behind_master(root, run, fetch_why, deadline: float) -> tuple:
+    """(count, None) or (None, why) — backlog #1000 Task 8. How many FIRST-PARENT commits origin/master holds that the
+    checkout at `root` does not: one merge each, on a squash-merge master. Called by `collect` AFTER its one fetch
+    (before it, the remote-tracking ref is as stale as the checkout); a failed fetch is the reason, never a count, and
+    a count that exits non-zero or prints no number is NOT READ, never 0. r2 CX-1: in a SHALLOW repository the boundary
+    hides the shared ancestry, so a POSITIVE count may take commits HEAD already holds — NOT READ, never that number. r3
+    CL-1: a count of 0 there is still true (shallow grafts only remove parent edges, so origin/master reachable from
+    HEAD in the grafted graph is reachable in the real one), so it stays (0, None). A shallow probe that does not answer
+    `true` or `false` is NOT READ at any count. The count is taken first; the calls are bounded by `deadline`,
+    collect's measuring instant."""
+    if fetch_why:
+        return None, f"the fetch failed, so origin/master was not brought up to date — {fetch_why}"
+    rc, out = run(BEHIND_COUNT, root, max(0.01, deadline - time.monotonic()))
+    if rc != 0:
+        return None, f"git rev-list --count exited {rc}: {_SS.clean(out, 120)}"
+    if not re.fullmatch(r"[0-9]+", out.strip()):
+        return None, f"git rev-list --count printed {_SS.clean(out.strip(), 60)!r}, not a count"
+    n = int(out.strip())
+    sh_rc, sh_out = run(BEHIND_SHALLOW, root, max(0.01, deadline - time.monotonic()))
+    if sh_rc != 0 or sh_out.strip() not in ("true", "false"):
+        return None, (f"the shallow-history check failed, so the count cannot be trusted — git rev-parse "
+                      f"--is-shallow-repository exited {sh_rc}: {_SS.clean(sh_out, 120)}")
+    if sh_out.strip() == "true" and n > 0:
+        return None, ("shallow history: the count cannot be trusted — the shallow boundary hides the shared ancestry, "
+                      "so git rev-list would count commits this checkout already holds (`git fetch --unshallow` "
+                      "reads the whole history)")
+    return n, None
+
+
+def behind_ff(root, run, n, deadline: float) -> "bool | None":
+    """backlog #1000 Task 8 r2 CX-2. Whether `git merge --ff-only origin/master` can bring the checkout at `root` level:
+    `git merge-base --is-ancestor HEAD origin/master` exit 0 is True (HEAD is an ancestor), exit 1 is False (diverged),
+    any other exit is None (not known). None too, without a call, when there is no distance to close (`n` not a
+    positive count). Chosen from the ancestry, never from the checkout's label: a main checkout can sit on a diverged
+    branch, and a linked worktree can be a plain ancestor."""
+    if type(n) is not int or n <= 0:
+        return None
+    rc, _out = run(BEHIND_ANCESTOR, root, max(0.01, deadline - time.monotonic()))
+    return {0: True, 1: False}.get(rc)
+
+
+def behind_line(src) -> "str | None":
+    """PURE (backlog #1000 Task 8). The --print line saying how far behind origin/master the checkout this run READ is
+    — `main` prints it immediately before the tree. None only when the count was read and is 0. `src` None (this run
+    collected nothing: a bare --print) and an unread count are each a NOT READ sentence, never silence and never a
+    number. Built from `src`, never from a snapshot: the snapshot does not hold the count (P12), so neither the page
+    nor the fingerprint carries it."""
+    if src is None:
+        return f"⚠ distance from origin/master NOT READ ({BEHIND_NO_SOURCE})"
+    label = src.get("behind_label") or "this checkout"
+    n = src.get("behind")
+    if src.get("behind_error") or type(n) is not int:
+        return f"⚠ {label}: distance from origin/master NOT READ ({src.get('behind_error') or 'no count was taken'})"
+    if n == 0:
+        return None
+    # r2 CX-2 (replacing r1 CL-2's label choice): a fast-forward is advised only when the ancestry probe said HEAD is an
+    # ancestor of origin/master (`behind_ff` True). Diverged, or not known, is the plain merge, with no ff claim.
+    level = ("`git merge --ff-only origin/master`" if src.get("behind_ff") is True
+             else "a merge of origin/master in (`git merge origin/master`)")
+    return (f"⚠ {label} {n} merge{'' if n == 1 else 's'} behind origin/master — this run read the checkout as it "
+            f"stands: the page's Refresh builds from a fresh origin/master, or bring it level with {level}")
+
+
+def unread_why(snap: dict, key: str) -> "str | None":
+    """PURE (backlog #1000 Task 7). The reason `collect` gave for the unread `errors` key `key`, read off the snapshot's
+    `cannot` lines (`"<key>: <why>"`), or None when it was read. The snapshot carries no second copy of it."""
+    pre = f"{key}: "
+    return next((c[len(pre):] for c in snap.get("cannot") or [] if isinstance(c, str) and c.startswith(pre)), None)
+
+
+def master_head(snap: dict) -> str:
+    """PURE (backlog #1000 Task 7). The page header's master: its sha, `NOT READ — <why>` when the merged read failed,
+    else `unread`."""
+    if snap.get("head"):
+        return str(snap["head"])
+    why = unread_why(snap, "merged")
+    return f"NOT READ — {why}" if why else "unread"
+
+
+def hand_mark(at, now) -> str:
+    """PURE. The mark on a hand-written line recorded at `at` (the agenda's focus and recap, a free step not ticked):
+    `not_verified`'s sentence, its age computed at RENDER time from the stored stamp — `age NOT READ`, never 0."""
+    return not_verified(age_text(at, now))
+
+
+def tick_mark(at, now) -> str:
+    """PURE. The mark on a free step ticked by hand at `at` (the tick record's own stamp)."""
+    age = age_text(at, now)
+    if age == "age NOT READ":
+        return f"{NOT_VERIFIED} — ticked by hand, age NOT READ"
+    return f"{NOT_VERIFIED} — ticked by hand {age} ago"
+
+
+def free_step_hand(st: dict, ag_at=None):
+    """PURE. A free step's hand stamp `{"ticked", "at"}`, or None for a derived step: its stored `hand` (derive_agenda);
+    for a step logged before backlog #1000 Task 6 (no stamp — r1 CX-2), from its stored SHAPE: state `free` is open,
+    aged from the agenda's `ag_at`; `merged` with the detail derive_agenda gives a hand tick is ticked, `at` None (its
+    tick time was never stored). The ONE reader of both — the step's mark and the `every step is done` count (r2 CX-1)."""
+    h = st.get("hand")
+    if isinstance(h, dict):
+        return h
+    if st.get("state") == FREE:
+        return {"ticked": False, "at": ag_at}
+    if st.get("state") == "merged" and str(st.get("detail", "")).startswith("ticked by hand ("):
+        return {"ticked": True, "at": None}
+    return None
+
+
+def free_step_mark(st: dict, now, ag_at=None) -> str:
+    """PURE. ` · <mark>` for a free step, from free_step_hand; "" for any other step."""
+    h = free_step_hand(st, ag_at)
+    if h is None:
+        return ""
+    return " · " + (tick_mark if h.get("ticked") else hand_mark)(h.get("at"), now)
 
 
 def done_note(item: dict, now: str) -> str:
@@ -1261,15 +1489,19 @@ def owed_reason(x: dict, now) -> tuple:
     for u in x.get("until") or []:
         state, words = until_state(u, today)
         parts = {p for p in (u.get("waits") or "").split("; ") if p}
-        if state == "passed":
-            passed_until.append(words + ("" if builds else ", not started"))
+        if state == "passed":   # r1 CX-1: the date is declared by hand — marked, as a live one is
+            passed_until.append(f"{words} {DECLARED_TAG}" + ("" if builds else ", not started"))
             gone |= parts
         else:
             live_until.append(words)
             kept |= parts
     recorded = [p for p in (x.get("waits") or "").split("; ") if p and not (p in gone and p not in kept)]
     pending = [b for b in blockers if b["state"] not in ("done", "abandoned")]
-    waits = _join_waits("; ".join(recorded), *live_until,
+    # backlog #1000 T6: the recorded waits and the declared dates (live or unread) are hand-written — tagged ONCE after
+    # them, as a leaf's `waits on …, until …` is (r1 CL-2: an until-only wait was left bare); the declared prerequisites
+    # after them are read from their sources, so they carry no tag
+    hand = _join_waits(*recorded, *live_until)
+    waits = _join_waits(f"{hand} {DECLARED_TAG}" if hand else "",
                         *(f"{b['ref']} ({'open' if b['state'] == 'open' else 'state not read'})" for b in pending))
     idle = not pending and not recorded and not live_until
     # backlog #672 + PR #606 r1 Claude F2: `not started` is claimed only when NO worktree is declared. A declared one
@@ -1352,11 +1584,17 @@ def bucket(t: dict, at) -> str:
       queued         — unstarted and planned: a declared `waits on` (state blocked), or an unstarted `fix`/`blocker`
                        thread — declared under its goal, which is the plan (review r1 C2, the owner's "queued (planned)");
       later          — an unstarted `bookkeeping` or `side` thread;
-      now            — everything else: an open PR, and ⚠ CANNOT RUN / ❓ NOT FOUND (unknown never folds)."""
+      now            — everything else: an open PR, and ⚠ CANNOT RUN / ❓ NOT FOUND (unknown never folds) — and a leaf
+                       that would fold `older` or `later` but carries `ledger_unread` (its NOT READ must be seen)."""
     state = t["state"]
     # A snapshot logged before `inflight` was stored still says so in its detail (one spelling, `derive_thread`'s).
     if t.get("inflight", " · in flight: " in str(t.get("detail", ""))):
         return "now"
+    if t.get("ledger_unread"):
+        # backlog #1000 T7 r2 CX-1: a leaf whose state the unread ledger could have changed says NOT READ in its detail,
+        # and a FOLD hides the detail (the text form draws only a count) — so, as an age never read, it never folds
+        b = bucket(dict(t, ledger_unread=False), at)
+        return "now" if b in ("older", "later") else b
     if state in ("merged", "closed"):
         if state == "closed" and "closed_at" not in t:
             return "older"
@@ -1402,6 +1640,11 @@ def _pr_state(n: int, src: dict) -> tuple[str, str]:
         return "closed", (f"PR #{n} closed {merge_when(when)} without merging" if when
                           else f"PR #{n} closed without merging · close {TIME_UNREAD}")
     return "notfound", f"PR #{n} is not among the {ALL_LIMIT} newest PRs gh listed"
+
+
+# backlog #1000 Task 7 r1 CX-1: the states a live ledger entry turns into ⏳ in flight (`flying` below), and `blocked`,
+# which a thread's own wait makes of `next` — each would read differently with the ledger read
+_LEDGER_FED_STATES = ("next", "notfound", "superseded", "withdrawn", "blocked")
 
 
 def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = False) -> dict:
@@ -1450,6 +1693,8 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
     cells_held = by_cells and bool(opened)
     by_cells = by_cells and not cells_held
     by_cell = False   # backlog #689 r1 M1: a tree leaf ✅ by its Status cell alone — no merge time, so it buckets older
+    ledger_unread = False   # backlog #1000 T7 r2 CX-1: the leaf says the ledger was NOT READ, so it never folds
+    inflight_unseen = None   # Phase 6 item 6 (r3 CL-1): a landed leaf's in-flight lift the unread ledger hides — why
     if prs:
         found = [_pr_state(n, src) for n in prs]
         state = next(s for s in PRECEDENCE if any(f[0] == s for f in found))
@@ -1575,15 +1820,42 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         detail += " · in flight: " + "; ".join(flying)
     if parked:
         detail += " · parked: " + "; ".join(parked)
+    # backlog #1000 Task 7 r1 CX-1 / CL-4: the ledger unread, a state it could have turned into ⏳ in flight (or that a
+    # parked entry would annotate) is never a silent ⬜ queued — the line says the ledger was not read, and why.
+    # THE CLASS, every state this function returns, asked "could a readable ledger change it?" on TWO axes (Phase 6
+    # item 6: r2 CX-1 judged STATE only, and r3 CL-1 refuted the table on PLACEMENT — drawn open vs folded):
+    #   STATE axis (r2 CX-1) — said on the leaf's own line (`ledger_unread`, which also keeps it from folding):
+    #     next, notfound, superseded, withdrawn — a live entry makes each ⏳ in flight (`flying` above)     → WARN
+    #     blocked — `next` plus the line's own wait; a live entry makes it ⏳ in flight instead            → WARN
+    #     merged BY ITS STATUS CELL (`by_cell`, a leaf no PR names) — `flying_here` vetoes that ✅, so a live
+    #       entry would make it ⬜ → ⏳ in flight: the ✅ over an unread ledger is a guess                    → WARN
+    #     merged by a PR, a merge subject, or an agenda step's cells (`by_cells`); open; closed; cannot —
+    #       no ledger entry moves the state                                                                → no
+    #     inflight — only a READ entry makes it, and an unread line cannot un-fly it                         → no
+    #   PLACEMENT axis (r3 CL-1) — `bucket` lifts a leaf with a live entry to `now` FIRST:
+    #     merged (any route) or closed — read it is drawn, unread it may fold `older`: the FOLD line says NOT
+    #       READ (`inflight_unseen`, read by `_goal_blocks`); the leaf does not unfold                        → WARN
+    #     a leaf already warned on the state axis never folds (`bucket`)                                     → said
+    #     now vs recent — both drawn, no loss; open/cannot with a parked entry: `parked` read, `now` unread —
+    #       an over-report that hides nothing                                                                → no
+    #   Pinned by the differential case "Phase 6 item 6 (r3 CL-1)" in `_cases_1000_t7`.
+    if (lw := (src.get("errors") or {}).get("ledger")) and (state in _LEDGER_FED_STATES
+                                                             or (state == "merged" and by_cell)):
+        detail += f" · NOT READ — the in-flight ledger: {lw} — work in flight here cannot be seen"
+        ledger_unread = True
+    elif lw and state in ("merged", "closed"):
+        # Phase 6 item 6 (r3 CL-1), the PLACEMENT axis: a live entry on a landed leaf lifts it to `now` (`bucket`), so
+        # unread it may fold where read it is drawn. The leaf keeps its shape; the FOLD line says it (`_goal_blocks`)
+        inflight_unseen = lw
     if t.get("ledger"):
         detail += f" · declared in the ledger ({t['ledger']}), not yet on master"
     expired = wait_expired(t.get("waits"), now)
     if t.get("waits") and expired and state in ("next", "inflight"):
         # backlog #612: a declared wait whose latest date has passed is FLAGGED, never shown as a live reason
-        detail += f" · ⚠ wait expired {expired}: {t['waits']} (declared) — re-check it or re-declare it"
+        detail += f" · ⚠ wait expired {expired}: {t['waits']} {DECLARED_TAG} — re-check it or re-declare it"
     elif t.get("waits") and state in ("next", "inflight"):
         state = "blocked" if state == "next" else state
-        detail += f" · waits on {t['waits']} (declared)"
+        detail += f" · waits on {t['waits']} {DECLARED_TAG}"
     # backlog #514 r2: a wait an entry naming this thread declares (`--add --waits`) is said on the leaf in every state,
     # beside the line's own — never hidden by it
     # backlog #652 r1 F5: an entry whose declared date has PASSED says so in place of its wait (the wait is retired,
@@ -1594,10 +1866,10 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         passed = [w for st, w in said if st == "passed"]
         if passed:
             detail += (" · " + "; ".join(passed) + ("" if x.get("worktree") else ", not started")
-                       + f" (ledger entry {x['id']})")
+                       + f" (ledger entry {x['id']} · declared · {NOT_VERIFIED})")   # r1 CX-1: the date is declared
         elif x.get("waits") or said:
             detail += (" · " + ", ".join(([f"waits on {x['waits']}"] if x.get("waits") else []) + [w for _, w in said])
-                       + f" (ledger entry {x['id']})")
+                       + f" (ledger entry {x['id']} · declared · {NOT_VERIFIED})")
     # The LATEST merge is when the thread landed; one unread minute makes the whole time unread (never a guess).
     merged_at = max(whens) if whens and all(whens) else None
     # running-vs-owed r1 Codex H1/M1: the open PRs this thread's work IS — a named one or the one its row resolved to,
@@ -1611,6 +1883,10 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
         out["entries"] = entries
     if by_cell and state == "merged":   # backlog #689 r1 M1: set only when true, so other trees fingerprint as before
         out["by_cell"] = True
+    if ledger_unread:   # set only when true, so a tree read whole fingerprints as before
+        out["ledger_unread"] = True
+    if inflight_unseen:   # set only when true, likewise
+        out["inflight_unseen"] = inflight_unseen
     if blockers:
         out["blockers"] = blockers
     if state == "closed":
@@ -1838,10 +2114,13 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     out += [f"needs you, cleared: {r} ({s})" for s, r in sorted(pn - cn)]
     pp = {_plan_id(p): p for p in prev.get("plans") or []}
     cp = {_plan_id(p): p for p in cur.get("plans") or []}
-    out += [f"plan not ticked closed, new: {cp[k]['plan']} ({cp[k]['ticked']}/{cp[k]['total']})"
+    # backlog #1000 r3 CL-2: a plan's ticked count is hand-written ("plan ticked count") — the tree's words, marked
+    out += [f"plan not ticked closed, new: {cp[k]['plan']} ({cp[k]['ticked']}/{cp[k]['total']} ticked by hand · "
+            f"{NOT_VERIFIED})"
             for k in sorted(set(cp) - set(pp))]
     out += [f"plan no longer owing: {pp[k]['plan']}" for k in sorted(set(pp) - set(cp))]
     out += [f"plan progress: {cp[k]['plan']} {pp[k]['ticked']}/{pp[k]['total']} → {cp[k]['ticked']}/{cp[k]['total']}"
+            f" (ticked by hand · {NOT_VERIFIED})"
             for k in sorted(set(pp) & set(cp)) if pp[k]["ticked"] != cp[k]["ticked"]]
     pq, cq = set(prev.get("ledger_problems") or []), set(cur.get("ledger_problems") or [])
     out += [f"ledger problem, new: {q}" for q in sorted(cq - pq)]
@@ -1875,7 +2154,9 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
         out.append(f"agenda recorded: set {ca['at']}, {len(ca.get('steps') or [])} step(s)")
     elif ck == "ok" and pk == "ok":
         was = {st["n"]: st["state"] for st in pa["steps"]}
+        # backlog #1000 r3 CL-2: a hand tick is marked through free_step_hand, the ONE reader of the stored stamp
         out += [f"agenda step {st['n']}: {was[st['n']]} → {step_glyph(st['state'])} {st['state']} — {st['text']}"
+                + (f" · ticked by hand · {NOT_VERIFIED}" if (free_step_hand(st) or {}).get("ticked") else "")
                 for st in ca["steps"] if st["n"] in was and was[st["n"]] != st["state"]]
     return out or [NO_READER_CHANGE]
 
@@ -2052,6 +2333,10 @@ ASK_MASTER, ASK_BRANCH, ASK_HERE, ASK_WORKTREE = 0, 1, 2, 3
 ASK_SKIP_REFS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/master")
 # R1-CL-1: the page's ONE fetch brings origin's branch heads, not master alone — an ask pushed from another clone
 ASK_FETCH_REFSPEC = "+refs/heads/*:refs/remotes/origin/*"
+# backlog #1000 T8 r1 CX-1: master NAMED in the same fetch. The wildcard alone exits 0 when remote master is gone and
+# leaves origin/master stale (it does not prune), so every read of origin/master after it would read the stale ref; an
+# explicit source that is missing fails the fetch ("couldn't find remote ref"), and that failure is said, never read.
+MASTER_FETCH_REFSPEC = "+refs/heads/master:refs/remotes/origin/master"
 # R1-CL-3, as Phase 6 restates R1-CX-5 (architecture-review-2026-12-07-asks-reader): ONE deadline over the ask
 # discovery pass alone (git and the worktrees' files, and this checkout's own read), started when the pass starts — the
 # page's fetch is NOT under it (the real pass: 770 refs, 50 worktrees, ~2 s, 12-07)
@@ -2711,7 +2996,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
            "main": root, "errors": errors}
     # backlog #862 R1-CL-1: the ONE fetch brings origin's branch heads (master among them). It is the merged section's
     # call too, so it keeps its own 60 s: the ask pass never caps it (Phase 6, see the comment above `ask_copies`).
-    rc, out = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC], root, 60)
+    rc, out = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)
     fetch_why = None if rc == 0 else f"git fetch origin exited {rc}: {_SS.clean(out, 160)}"
     if rc != 0:
         errors["merged"] = fetch_why
@@ -2788,6 +3073,14 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
                                                                     for c in src.get("checkouts") or []],
                                              base=None if main_why else str(main),   # r1 R1-CX-M1: relative to MAIN
                                              deadline=deadline)
+    # backlog #1000 Task 8: how far behind origin/master THIS checkout is — counted after the one fetch, under the same
+    # deadline, AFTER the listing and the measure (they own it first: a count is one fast call, a checkout
+    # missed by the listing is a silent one). A pass that spends the whole deadline leaves the count NOT READ, said.
+    # Never copied into the snapshot (P12): `main` prints `behind_line(src)` beside the --print tree.
+    src["behind"], src["behind_error"] = behind_master(root, run, fetch_why, deadline)
+    src["behind_label"] = ("main checkout" if not main_why and os.path.realpath(root) == os.path.realpath(main)
+                           else f"this checkout ({pathlib.Path(root).name})")
+    src["behind_ff"] = behind_ff(root, run, src["behind"], deadline)   # r2 CX-2: the remedy follows the ancestry
     if src["ledger_problems"]:
         # ⛔ X1: an unreadable ledger line may be an owner-wait, so the source is NOT READ — the
         # readable entries are still used.
@@ -2937,6 +3230,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
                 src["plans"], src["plan_notes"] = open_plans(plans, wl), notes0 + list(notes)
         except Exception as exc:                  # noqa: BLE001 - NOT READ, named, never "none"
             errors["plans"] = f"{plan_dir} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
+    _seal_marks(src)   # backlog #1000 Task 7 Phase 6: an unlisted mark is said, never silent
     return src
 
 
@@ -3526,8 +3820,16 @@ def _agenda_records(text: str, name: str) -> list[dict]:
 
 
 def read_agenda_log(path: pathlib.Path) -> list[dict]:
-    """Every agenda record, oldest first. Missing is empty; an unreadable line is Malformed."""
-    return _agenda_records(path.read_bytes().decode("utf-8"), path.name) if path.exists() else []
+    """Every agenda record, oldest first. Missing is empty; an unreadable line is Malformed — and so (backlog #1000
+    Task 7 r1 CX-2) is a log that cannot be read at all: an OSError (a directory at its path, no permission) or bytes
+    that are not UTF-8 say NOT READ with the error, and every caller's `except Malformed` says it."""
+    try:
+        if not path.exists():
+            return []
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise Malformed(f"{path.name} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})") from None
+    return _agenda_records(text, path.name)
 
 
 def agendas(log: list[dict]) -> list[dict]:
@@ -3551,6 +3853,7 @@ def agendas(log: list[dict]) -> list[dict]:
                             f"agenda ({out[-1]['id'] if out and out[-1]['replaced'] is None else 'none'})")
         if rec["kind"] == "tick":
             out[-1]["ticked"].append(rec["step"])
+            out[-1].setdefault("ticked_at", {})[rec["step"]] = rec.get("at")   # backlog #1000 T6: the tick's age
         else:
             out[-1]["replaced"] = {"at": rec["at"], "states": rec["states"]}
     return out
@@ -3597,9 +3900,11 @@ def derive_agenda(ag: dict | None, src: dict, threads: list[dict] = (), now: "st
                                "waits": waits.get(_refset(source))}, src, now, by_row=True)
             steps.append(dict(st, n=n, state=d["state"], detail=d["detail"]))
         elif n in ag.get("ticked", []):
-            steps.append(dict(st, n=n, state="merged", detail=f"ticked by hand ({why})"))
+            steps.append(dict(st, n=n, state="merged", detail=f"ticked by hand ({why})",
+                              hand={"ticked": True, "at": (ag.get("ticked_at") or {}).get(n)}))
         else:
-            steps.append(dict(st, n=n, state=FREE, detail=f"{why} — ticked by hand"))
+            steps.append(dict(st, n=n, state=FREE, detail=f"{why} — ticked by hand",
+                              hand={"ticked": False, "at": ag["at"]}))
     return {"at": ag["at"], "id": ag.get("id"), "window": ag["window"], "change_if": ag.get("change_if"),
             "steps": steps}
 
@@ -3658,7 +3963,10 @@ def record_agenda(path: pathlib.Path, ag: dict, now: str, src: dict | None, thre
             if src is None:
                 states = [{"n": n, "state": "cannot"} for n in range(1, len(prev["steps"]) + 1)]
             else:
-                states = [{"n": s["n"], "state": s["state"]} for s in derive_agenda(prev, src, threads, now)["steps"]]
+                # r1 CL-1: a free step ticked by hand is frozen `ticked`, so the history can say so (never a merged PR)
+                states = [{"n": s["n"], "state": s["state"]}
+                          | ({"ticked": True} if (free_step_hand(s) or {}).get("ticked") else {})   # r3 CL-4
+                          for s in derive_agenda(prev, src, threads, now)["steps"]]
             lines.append({"kind": "replaced", "at": now, "of": prev["id"], "states": states})
         lines.append(dict(ag, kind="agenda", at=now, id=len(cur) + 1))
         return lines, f"agenda recorded at {now} ({len(ag['steps'])} step(s)) -> {AGENDA_REL}"
@@ -3750,6 +4058,17 @@ def step_goals(snap: dict, ag: dict) -> dict[int, list[str]]:
         for n in goal_agenda_steps(g, ag):
             out.setdefault(n, []).append(goal_head(i, g["slug"]))
     return out
+
+
+_NOW_SOURCES = (("ledger", "the in-flight ledger", "owed or running work it declares cannot be seen"),
+                ("gh", "the open PRs", "an open PR cannot be seen"))
+
+
+def sources_unread(snap: dict) -> list:
+    """PURE (backlog #1000 Task 7). One `NOT READ — <source>: <why> — <what cannot be seen>` line per source the agenda's
+    Now is built from (the ledger, gh) that `collect` could not read, in that order; [] when both were read."""
+    return [f"NOT READ — {name}: {why} — {lost}" for key, name, lost in _NOW_SOURCES
+            if (why := unread_why(snap, key))]
 
 
 def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
@@ -3874,6 +4193,7 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
             "checkouts_unread": snap.get("checkouts_unread"),   # backlog #815: CANNOT RUN, said under Running now
             "checkouts_not_read": not_read,   # backlog #953: its own line under Running now, never a row
             "mins": mins,
+            **({"sources_unread": su} if (su := sources_unread(snap)) else {}),   # backlog #1000 Task 7
             "late": late, "done": bool(ag["steps"]) and all(st["state"] in ("merged", "closed") for st in ag["steps"])}
 
 
@@ -3935,11 +4255,16 @@ def agenda_recap(d: dict) -> str:
     # owner 11-05 15:45: say what is RUNNING apart from what is OWED — never "in flight" for work nobody is doing
     head = (f"{run} running and {sum(not x.get('running') for x in items)} owed across {len(goals_now)} "
             f"goal{'s' if len(goals_now) != 1 else ''}" if items else "Nothing is running or owed")
+    warns = []
     if d.get("checkouts_unread"):   # backlog #815: the checkouts were not read, so "nothing" is never claimed
-        head = (head if items else "No declared work is running or owed") + " (⚠ CANNOT RUN: the checkouts were not read)"
+        warns.append("⚠ CANNOT RUN: the checkouts were not read")
     elif d.get("checkouts_not_read"):   # backlog #953: some checkouts were not read — never "nothing" either
         k = len(d["checkouts_not_read"])
-        head = (head if items else "No declared work is running or owed") + f" (⚠ {k} checkout{'s' if k != 1 else ''} NOT READ)"
+        warns.append(f"⚠ {k} checkout{'s' if k != 1 else ''} NOT READ")
+    # backlog #1000 Task 7: an unread source is said, never "nothing" — r1 CL-2: EVERY one, never only the last
+    warns += [f"⚠ {line}" for line in d.get("sources_unread") or []]
+    if warns:
+        head = (head if items else "No declared work is running or owed") + "".join(f" ({w})" for w in warns)
     if d.get("look_done"):   # backlog #996 Task 4 row 6: distinct ids, counted by `look_done`
         head += f"; {d['look_done']} look done — close or re-declare them"
     left = d.get("left", 0)   # every step not done, a free one too; a step under two goals counts once
@@ -4075,19 +4400,25 @@ def _now_text(x: dict) -> str:
             + "".join(f" [{i}: {note}]" for i, note in notes))
 
 
-def agenda_context(snap: dict, ag: dict) -> list[tuple[str, str]]:
-    """PURE (backlog #509). The digest as (kind, text) lines, for --print: now, focus, age, stale."""
+def agenda_context(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
+    """PURE (backlog #509). The digest as (kind, text) lines, for --print: now, focus, age, stale. `now` is the RENDER
+    clock the hand marks are aged at (r1 CX-4); absent, the snapshot's own `at`."""
     d, out = agenda_digest(snap, ag), []
     loose = d["undeclared"]
-    out.append(("now", "now: " + (" · ".join(_now_text(x) for x in d["now"]) if d["now"]
-                                   else "nothing in flight")
+    # backlog #1000 Task 7: a source not read (the ledger, gh, the checkouts) is said on this line with its reason, and
+    # then the line never says "nothing in flight"
+    warn = [f"⚠ {w}" for w in d.get("sources_unread") or []] + (
+        [f"⚠ CANNOT RUN — {d['checkouts_unread']}: a checkout no ledger entry declares cannot be seen"]
+        if d.get("checkouts_unread") else [])
+    out.append(("now", "now: " + " · ".join([_now_text(x) for x in d["now"]] + warn
+                                            or ["nothing in flight"])
                 + (f" · + {loose} open PR(s) no goal declares (UNDECLARED, below)" if loose else "")))
     if (nrl := not_read_line(d.get("checkouts_not_read"))):   # backlog #953: the page's line, in --print too
         out.append(("notread", nrl))
     if d["focus"]:
         out.append(("focus", "focus: " + " · ".join(
             f"{gl} (step{'s' if len(sts) > 1 else ''} {', '.join(str(st['n']) for st in sts)})"
-            for gl, sts in d["focus"].items())))
+            for gl, sts in d["focus"].items()) + " · " + hand_mark(ag.get("at"), now or snap.get("at"))))
     if d["mins"] is not None:
         out.append(("age", f"age: set {d['mins'] // 60} h {d['mins'] % 60:02d} m before this snapshot ({d['at']})"))
     if d["late"]:
@@ -4098,7 +4429,10 @@ def agenda_context(snap: dict, ag: dict) -> list[tuple[str, str]]:
                              f"{'it' if len(d['late']) == 1 else 'them'}; the coordinator re-records the agenda "
                              "(Refresh does not clear this)."))
     if d["done"]:
-        out.append(("stale", "⚠ every step is done — the plan is finished. Record the next one."))
+        # r1 CL-1: a step ticked by hand is counted done too — how many is said, marked
+        k = sum(1 for st in ag["steps"] if (free_step_hand(st) or {}).get("ticked"))   # r2 CX-1: old snapshots too
+        out.append(("stale", "⚠ every step is done" + (f" ({k} of them ticked by hand · {NOT_VERIFIED})" if k else "")
+                             + " — the plan is finished. Record the next one."))
     return out
 
 
@@ -4109,7 +4443,7 @@ def priority_line(p: dict) -> str:
 
 def done_open_line(d: dict) -> str:
     """PURE. The agenda's flag for a node marked done that has an open thread (spec §6 Q9)."""
-    return f"⚠ {d['slug']} was marked done {d['done']}, and a thread under it is open"
+    return f"⚠ {d['slug']} was marked done {d['done']} {DECLARED_TAG}, and a thread under it is open"
 
 
 def agenda_head_lines(snap: dict) -> list[str]:
@@ -4119,13 +4453,13 @@ def agenda_head_lines(snap: dict) -> list[str]:
         done_open_line(d) for d in snap.get("done_open") or []]
 
 
-def agenda_lines(snap: dict) -> list[str]:
+def agenda_lines(snap: dict, now=None) -> list[str]:
     """PURE. The current agenda as text, grouped by when, led by `agenda_head_lines`. Empty when none is recorded,
-    or none was captured, and nothing leads it."""
-    return agenda_head_lines(snap) + _agenda_body_lines(snap)
+    or none was captured, and nothing leads it. `now`: the render clock (agenda_context)."""
+    return agenda_head_lines(snap) + _agenda_body_lines(snap, now)
 
 
-def _agenda_body_lines(snap: dict) -> list[str]:
+def _agenda_body_lines(snap: dict, now=None) -> list[str]:
     kind, ag = snap_agenda(snap)
     if kind in ("absent", "none"):
         return []
@@ -4134,8 +4468,8 @@ def _agenda_body_lines(snap: dict) -> list[str]:
     out = [f"AGENDA — the current plan, set {ag['at']} · {ag['window']}"]
     if ag.get("change_if"):
         out.append(f"  changes if: {ag['change_if']}")
-    out += [f"  {text}" for _, text in agenda_context(snap, ag)]
-    out += [f"  {ln}" for ln in agenda_step_lines(snap, ag)]
+    out += [f"  {text}" for _, text in agenda_context(snap, ag, now)]
+    out += [f"  {ln}" for ln in agenda_step_lines(snap, ag, now)]
     hist, bad = snap_history(snap)
     if bad:
         out.append(f"  ⚠ earlier agendas NOT READ — {bad}")
@@ -4145,7 +4479,7 @@ def _agenda_body_lines(snap: dict) -> list[str]:
     return out
 
 
-def agenda_step_items(snap: dict, ag: dict) -> list[tuple[str, str]]:
+def agenda_step_items(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
     """PURE. The steps grouped by when, each ending with its goals, as (kind, line) with kind "when" or "step" — ONE
     source for the text and the page, so the page never slices them out of the text by counting the lines above (r1
     Codex L2), and never tells a group from a step by its indentation (PR #559 r1: a hand-edited log can indent a when)."""
@@ -4155,13 +4489,14 @@ def agenda_step_items(snap: dict, ag: dict) -> list[tuple[str, str]]:
             when = st["when"]
             out.append(("when", when))
         goal = (" → " + ", ".join(sg.get(st["n"]) or ["no goal"])) if st["refs"] else ""
-        out.append(("step", f"  {st['n']}. {step_glyph(st['state'])} {st['text']} — {st['detail']}{goal}"))
+        out.append(("step", f"  {st['n']}. {step_glyph(st['state'])} {st['text']} — {st['detail']}{goal}"
+                            + free_step_mark(st, now or snap.get("at"), ag.get("at"))))   # r1 CX-4: render clock
     return out
 
 
-def agenda_step_lines(snap: dict, ag: dict) -> list[str]:
+def agenda_step_lines(snap: dict, ag: dict, now=None) -> list[str]:
     """PURE. The text form of agenda_step_items."""
-    return [ln for _, ln in agenda_step_items(snap, ag)]
+    return [ln for _, ln in agenda_step_items(snap, ag, now)]
 
 
 def step_glyph(state: str) -> str:
@@ -4178,8 +4513,10 @@ def agenda_history(cur: list[dict]) -> list[dict]:
         if ag["replaced"] is None:
             continue
         frozen = {x.get("n"): x.get("state") for x in ag["replaced"]["states"] if isinstance(x, dict)}
+        ticked = {x.get("n") for x in ag["replaced"]["states"] if isinstance(x, dict) and x.get("ticked") is True}
+        ticked |= set(ag.get("ticked") or [])   # r3 CL-3: a record replaced before Task 6 froze no flag; its tick did
         out.append({"id": ag["id"], "at": ag["at"], "replaced_at": ag["replaced"]["at"], "window": ag["window"],
-                    "steps": [dict(st, n=n, state=frozen.get(n) or "cannot")
+                    "steps": [dict(st, n=n, state=frozen.get(n) or "cannot") | ({"ticked": True} if n in ticked else {})
                               for n, st in enumerate(ag["steps"], 1)]})
     return out
 
@@ -4187,8 +4524,10 @@ def agenda_history(cur: list[dict]) -> list[dict]:
 def history_line(h: dict) -> str:
     """PURE. An earlier agenda as ONE line — the same words in --print and on the page's collapsed summary."""
     done = sum(1 for st in h["steps"] if st["state"] == "merged")
+    k = sum(1 for st in h["steps"] if st["state"] == "merged" and st.get("ticked") is True)   # r1 CL-1: hand ticks
     return (f"agenda #{h['id']} · set {h['at']} · replaced {h['replaced_at']} · "
-            f"{done}/{len(h['steps'])} done by then · {h['window']}")
+            f"{done}/{len(h['steps'])} done by then"
+            + (f" ({k} of them ticked by hand · {NOT_VERIFIED})" if k else "") + f" · {h['window']}")
 
 
 def goal_agenda_steps(g: dict, ag: dict | None) -> list[int]:
@@ -4307,8 +4646,12 @@ def _goal_blocks(g: dict, at, n, tags: list[int] = (), meta=None, shared=()) -> 
                    if aged else cell_said)
         text = ((f"{what}" + (f" ({len(aged)}), ✅ by its Status cell ({cells})" if cells else "")) if aged
                 else "✅ by its Status cell")
-        folds.append(("older", f"older ({len(older)}) — {summary}",
-                      f"… {len(older)} older {text} (collapsed on the page)", older, "older"))
+        # Phase 6 item 6 (r3 CL-1): a folded landed leaf a live entry would have drawn as current — the fold line, the one
+        # line that hides it, says the ledger was NOT READ (the leaf never unfolds: the tree keeps its shape)
+        unseen = next((t["inflight_unseen"] for t in older if t.get("inflight_unseen")), None)
+        why = f" · NOT READ — the in-flight ledger: {unseen} — work in flight on a folded leaf cannot be seen" if unseen else ""
+        folds.append(("older", f"older ({len(older)}) — {summary}{why}",
+                      f"… {len(older)} older {text} (collapsed on the page){why}", older, "older"))
     later = [t for t, b in marked if b == "later"]
     if later:
         folds.append(("later", f"later ({len(later)}) — not started, bookkeeping or an aside",
@@ -4407,6 +4750,16 @@ def _undeclared_goal_flag(u: dict) -> str:
     return f" · ⚠ its goal {u['goal_undeclared']!r} is not declared in {THREADS_REL}" if u.get("goal_undeclared") else ""
 
 
+def _unread_block(lines: list, head: str, rows: list, why) -> None:
+    """backlog #1000 Task 7: one titled block of `tree_blocks` — its rows, then `⚠ NOT READ — <why>` when its source
+    was not read; drawn when either is there, never when both are empty (an empty READ block says nothing, as before)."""
+    rows = rows + ([f"⚠ NOT READ — {why}"] if why else [])
+    if rows:
+        lines.append(head)
+        lines += [("└─ " if i == len(rows) - 1 else "├─ ") + r for i, r in enumerate(rows)]
+        lines.append("")
+
+
 def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
     """PURE. The tree as blocks: `("pre", lines)` or `("fold", cls, summary, text, blocks)`. The page draws a fold
     as a collapsed `<details>`; the text prints its `text` line instead of its contents, or — when `text` is None
@@ -4452,40 +4805,33 @@ def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
                     [(q, ln) for q in quiet for ln in [orl(q, zero=False) if orl else None] if ln],
                     [(q, was[q]) for q in quiet]), ("pre", [""])]
     lines: list[str] = []
-    if snap["undeclared"]:
-        lines.append("UNDECLARED — open PRs no goal names (shown, never folded in)")
-        for i, u in enumerate(snap["undeclared"]):
-            lines.append(("└─ " if i == len(snap["undeclared"]) - 1 else "├─ ")
-                         + f'PR #{u["pr"]}{" (draft)" if u["draft"] else ""} · {u["title"]}')
-        lines.append("")
-    if snap["inflight_loose"]:
-        lines.append("IN FLIGHT, UNDER NO GOAL (from .claude/inflight.jsonl)")
-        for i, u in enumerate(snap["inflight_loose"]):
-            lines.append(("└─ " if i == len(snap["inflight_loose"]) - 1 else "├─ ")
-                         + f'{u["id"]} · {u["what"]}' + _undeclared_goal_flag(u) + f" · {done_note(u, at)}")
-        lines.append("")
-    parked_loose = snap.get("parked_loose") or []
-    if parked_loose:
-        lines.append("PARKED / QUEUED — NO GOAL (parked ledger entries naming no live thread; shown, never dropped)")
-        for i, u in enumerate(parked_loose):
-            lines.append(("└─ " if i == len(parked_loose) - 1 else "├─ ") + f'{u["id"]} · {u["what"]}'
-                         + _undeclared_goal_flag(u)
-                         + (" · names only LANDED threads: " + "; ".join(u["landed"]) if u.get("landed") else "")
-                         + f" · {done_note(u, at)}")   # backlog #996 Task 4
-        lines.append("")
+    # backlog #1000 Task 7: a block whose source was NOT READ is drawn anyway, its last row saying so with the reason —
+    # never absent, which would read as "none"
+    _unread_block(lines, "UNDECLARED — open PRs no goal names (shown, never folded in)",
+                  [f'PR #{u["pr"]}{" (draft)" if u["draft"] else ""} · {u["title"]}' for u in snap["undeclared"]],
+                  unread_why(snap, "gh"))
+    _unread_block(lines, "IN FLIGHT, UNDER NO GOAL (from .claude/inflight.jsonl)",
+                  [f'{u["id"]} · {u["what"]}' + _undeclared_goal_flag(u) + f" · {done_note(u, at)}"
+                   for u in snap["inflight_loose"]],
+                  unread_why(snap, "ledger"))
+    _unread_block(lines, "PARKED / QUEUED — NO GOAL (parked ledger entries naming no live thread; shown, never dropped)",
+                  [f'{u["id"]} · {u["what"]}' + _undeclared_goal_flag(u)
+                   + (" · names only LANDED threads: " + "; ".join(u["landed"]) if u.get("landed") else "")
+                   + f" · {done_note(u, at)}"   # backlog #996 Task 4
+                   for u in snap.get("parked_loose") or []],
+                  unread_why(snap, "ledger"))
     plans = snap.get("plans") or []
-    if plans:
-        lines.append(f"PLANS NOT TICKED CLOSED — {len(plans)}, from every checkout's .claude/plans/ "
-                     f"(not ticked closed is not abandoned; the date is the file's last touch)")
-        for i, p in enumerate(plans):
-            why = (f'line {p["line"]}: "{p["serving"]}"' if p.get("serving")
-                   else f'line {p["line"]}, no objective recorded')
-            lines.append(("└─ " if i == len(plans) - 1 else "├─ ")
-                         + f'{p["plan"]} · {p["ticked"]}/{p["total"]} · {p["touched"]}'
-                         + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
-                            if p.get("parent") else "")
-                         + f' · {why}')
-        lines.append("")
+    # r1 CL-7: with the plans unread the heading says NOT READ and why in place of its count — a `— 0` would be a count of none
+    _unread_block(lines, f"PLANS NOT TICKED CLOSED — {f'NOT READ ({pw})' if (pw := unread_why(snap, 'plans')) else len(plans)}, "
+                         f"from every checkout's .claude/plans/ "
+                         f"(not ticked closed is not abandoned; the date is the file's last touch)",
+                  [f'{p["plan"]} · ({p["ticked"]}/{p["total"]} ticked by hand · {NOT_VERIFIED}) · {p["touched"]}'
+                   + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
+                      if p.get("parent") else "")
+                   + (f' · line {p["line"]}: "{p["serving"]}"' if p.get("serving")
+                      else f' · line {p["line"]}, no objective recorded')
+                   for p in plans],
+                  unread_why(snap, "plans"))
     for n in snap.get("plan_notes") or []:
         lines.append(f"⚠ plans: {n}")
     for p in snap.get("ledger_problems") or []:
@@ -4932,7 +5278,8 @@ def agenda_html(snap: dict, now=None) -> str:
     if ag.get("change_if"):
         parts.append(f'<p class="meta">changes if: {html.escape(ag.get("change_if") or "")}</p>')
     # …then a recap sentence, what is in flight one per line with its purpose, and the focus by goal (backlog #509)
-    parts.append(f'<p class="recap">{html.escape(agenda_recap(d))}</p>')
+    mark = hand_mark(ag.get("at"), now or snap.get("at"))   # backlog #1000 T6: hand-written; r1 CX-4: aged at render
+    parts.append(f'<p class="recap">{html.escape(agenda_recap(d))} · {html.escape(mark)}</p>')
     chip = lambda g: f'<span class="chip">{html.escape(g)}</span>'
     item = lambda x, tail="": (f'<li>{"".join(chip(g) for g in x["goals"])} {_html_line(x["label"], repo)}'
                                + (f' <span class="what">— {_html_line(x["what"], repo)}</span>' if x["what"] else "")
@@ -4959,7 +5306,10 @@ def agenda_html(snap: dict, now=None) -> str:
         # backlog #815: the checkouts unread is CANNOT RUN, and then the section never says `nothing running`
         + (f'<li class="warn">⚠ CANNOT RUN — {html.escape(unread)}: a checkout no ledger entry declares cannot be '
            'seen</li>' if unread else "")
-        + ("" if run or unread or d.get("checkouts_not_read") else "<li>nothing running</li>")
+        # backlog #1000 Task 7: a source of Now not read is said here with its reason, and then never `nothing running`
+        + "".join(f'<li class="warn">⚠ {html.escape(w)}</li>' for w in d.get("sources_unread") or [])
+        + ("" if run or unread or d.get("checkouts_not_read") or d.get("sources_unread")
+           else "<li>nothing running</li>")
         + (f'<li class="warn">{d["undeclared"]} of these PRs no goal declares (UNDECLARED, below)</li>'
            if d["undeclared"] else "") + "</ul>"
         # backlog #953: the checkouts NOT READ are ONE line after the rows — never a row, never dropped
@@ -4969,19 +5319,21 @@ def agenda_html(snap: dict, now=None) -> str:
           'min, and any other checkout that did (UNDECLARED; the main checkout is the owner\'s and never counted): '
           'any other background job or agent is not visible to this page</p>'
         + '<h3>Owed — not being worked</h3><ul>' + "".join(item(x, _owed_html(x, d["at"], repo)) for x in owed)
-        + ("" if owed else "<li>nothing owed</li>") + "</ul></div>")
-    parts.append('<div><h3>Focus — the next steps, by goal</h3>' + "".join(
+        + (f'<li class="warn">⚠ NOT READ — the in-flight ledger: {html.escape(lw)} — owed work cannot be seen</li>'
+           if (lw := unread_why(snap, "ledger")) else "" if owed else "<li>nothing owed</li>") + "</ul></div>")
+    parts.append('<div><h3>Focus — the next steps, by goal'
+                 + (f' <span class="what">· {html.escape(mark)}</span>' if d["focus"] else "") + '</h3>' + "".join(
         f'<p class="focus-g">{chip(gl)}</p><ul>' + "".join(
             f'<li><b>{st["n"]}.</b> {_html_line(st["text"], repo)}</li>' for st in sts) + "</ul>"
         for gl, sts in d["focus"].items()) + ("" if d["focus"] else f'<p class="lede">{"no remaining step names a goal" if d["left"] else "no step left"}</p>')
         + "</div></div>")
-    for kind_, text in agenda_context(snap, ag):
+    for kind_, text in agenda_context(snap, ag, now):
         if kind_ == "stale":
             parts.append(f'<p class="warn">{_html_line(text, repo)}</p>')
     parts.append('<h3>All steps</h3>')
     parts.append('<pre class="tree">' + "\n".join(
         f'<span class="ag-when">{_html_line(ln, repo)}</span>' if k == "when" else _html_line(ln, repo)
-        for k, ln in agenda_step_items(snap, ag)) + "</pre>")
+        for k, ln in agenda_step_items(snap, ag, now)) + "</pre>")
     hist, bad = snap_history(snap)
     if bad:
         parts.append(f'<p class="warn">⚠ earlier agendas NOT READ — {html.escape(bad)}</p>')
@@ -4990,7 +5342,9 @@ def agenda_html(snap: dict, now=None) -> str:
         parts.append(f'<details class="fold agenda-hist-all"><summary>Earlier agendas ({len(hist)}), newest first'
                      '</summary>')
         for h in hist:
-            steps = [f"{st['n']}. {step_glyph(st['state'])} {st['text']}" for st in h["steps"]]
+            steps = [f"{st['n']}. {step_glyph(st['state'])} {st['text']}"
+                     + (f" — ticked by hand · {NOT_VERIFIED}" if st.get("ticked") is True else "")   # r1 CL-1
+                     for st in h["steps"]]
             parts.append(f'<details class="fold agenda-hist"><summary>{_html_line(history_line(h), repo)}</summary>'
                          '<pre class="tree">' + "\n".join(_html_line(x, repo) for x in steps) + "</pre></details>")
         parts.append("</details>")
@@ -5021,7 +5375,7 @@ def agenda_head_html(snap: dict) -> str:
 
 
 def render_text(snap: dict, at=None, nodes=None, open_rows=None) -> str:
-    ag = agenda_lines(snap)
+    ag = agenda_lines(snap, at)   # r1 CX-4: the agenda's hand marks are aged at the render clock, as the tree's are
     return "\n".join(needs_lines(snap, at) + [""] + (ag + [""] if ag else [])
                      + tree_lines(snap, at, nodes=nodes, open_rows=open_rows) + [""] + list(DW_LEGEND))
 
@@ -5269,7 +5623,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              page_chrome.chrome_bar("goal-tree", built),
              f'<p class="lede">Built <time>{html.escape(built)}</time> · newest snapshot '
              f'<time class="newest">{html.escape(newest["at"])}</time> (master '
-             f'{html.escape(str(newest.get("head") or "unread"))}) · {len(log)} snapshot(s) logged.</p>',
+             f'{html.escape(master_head(newest))}) · {len(log)} snapshot(s) logged.</p>',
              # ⭐ Y7: SAY it is a replay. The tree and timeline below are the stored snapshot, not a fresh
              # read, so a change to a source since then is invisible until the next snapshot.
              f'<p class="replay"><b>This page replays the snapshot taken at '
@@ -5281,7 +5635,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              '<p class="lede">Each thread hangs under the owner request it serves. The relation '
              '(fix, blocker, bookkeeping, side) is declared by hand; the state is read from git and gh '
              'when the snapshot is taken. ✅ merged · ⏳ open or in flight · ⬜ next · ❌ waits '
-             '(declared) · ✖ closed, superseded (→ where the goal went) or withdrawn · ⚠ could not be '
+             f'{DECLARED_TAG} · ✖ closed, superseded (→ where the goal went) or withdrawn · ⚠ could not be '
              'read.</p>'] + [f'<p class="lede legend">{html.escape(ln)}</p>' for ln in DW_LEGEND]
     if live is not None and live["cannot"]:
         parts.append('<p class="warn">⚠ The live read at ' + html.escape(live["at"]) + ' could NOT '
@@ -5696,6 +6050,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     log_path = main_root / LOG_REL
     agenda_path = main_root / AGENDA_REL
     rc, live = 0, None
+    read_src = None   # backlog #1000 Task 8: the src THIS call collected, if any — a bare --print collects none
     _tree: list = []
 
     def tree() -> list:
@@ -5717,6 +6072,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 return 2
             ag = parse_agenda(text)
             src = collect(root, run, nodes=tree())
+            read_src = src   # backlog #1000 Task 8: --print's behind line is built from it
             now, judge = read_clock()
             # ⛔ the replaced agenda's states are only as good as the sources: an unread one is said
             print(record_agenda(agenda_path, ag, now,
@@ -5729,6 +6085,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 return 2
             goals = parse_threads(threads.read_text(), tree())   # before any fetch: a bad heading writes nothing
             src = collect(root, run, nodes=tree())
+            read_src = src
             # spec §3.4: the owner's PRIORITY line, read by check-features' ONE reader — never a second grammar
             src["priority"] = _CHECK_FEATURES.priority_order(threads.read_text())
             now, judge = read_clock()   # PR #606 r1 Codex MAJOR 2: after the fetch and the measure
@@ -5777,6 +6134,9 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         if shown is None:
             print(f"CANNOT RUN — no snapshot to print ({LOG_REL} is empty).")
             return 2
+        behind = behind_line(read_src)   # backlog #1000 Task 8: never silent about a distance it did not measure
+        if behind is not None:
+            print(behind)
         print(render_text(shown, now, nodes=tree(), open_rows=read_open_rows(root, tree())))
     return rc
 
@@ -6183,7 +6543,7 @@ def _cases_672(case) -> None:
              "two clocks, and a second item with no reason at all",
              [owed_reason({"since": ["2026-11-10 10:00"]}, n)[1] for n in ("2026-11-20 10:00", "2026-11-12 10:00")]
              + [owed_reason({"waits": "the owner's call"}, "2026-11-20 10:00")[:2]],
-             ["no reason recorded — idle 10 days", "no reason recorded — idle 2 days", ("the owner's call", None)])
+             ["no reason recorded — idle 10 days", "no reason recorded — idle 2 days", ("the owner's call (declared · NOT VERIFIED)", None)])
         # collect() takes the reading: the MAIN checkout's ledger names the worktree, the watchdog measures it
         m = root / "main"
         (m / ".claude").mkdir(parents=True)
@@ -6716,7 +7076,7 @@ def _cases_996_t2(case) -> None:
          dw(["PR #460"]), (DW_DEAD, "PR #460 closed unmerged"))
     case("⭐ backlog #996 T2 row 8: the merged log AND the PR list both unread is DW_UNREAD for a PR, never met",
          dw(["PR #442"], merged_by_pr=None, errors={"merged": "log not read", "gh": "list not read"}),
-         (DW_UNREAD, "PR #442 state not read"))
+         (DW_UNREAD, "PR #442 state not read — log not read; list not read"))   # backlog #1000 T7 r1 CL-5: and why
     case("⭐ backlog #996 T2 row 8b: only the PR list unread — a PR on master's merged log reads DW_MET; one NOT on it "
          "reads DW_UNREAD, in the same case",
          (dw(["PR #442"], errors={"gh": "list not read"})[0], dw(["PR #451"], errors={"gh": "list not read"})[0]),
@@ -7372,6 +7732,1268 @@ def _cases_996_replay(case) -> None:
          (verdicts(t3), verdicts(h3), bare(t3) + bare(h3)), (want3, want3, []))
 
 
+# backlog #1000 Task 7, Phase 6 (docs/reviews/architecture-review-2026-12-22-gtts-unread-audit.md): row 3a's worlds. ONE
+# named world per `errors` and `src` mark of `UNREAD_AUDIT`, plus a control, each driven through a REAL `collect` (the
+# module's, or a copy of it) with a fake `run` and a temp root — so the identity is held to what `collect` SETS, however
+# a write is spelled. A world is (perturb(root, answers), read_plans or None). Only `answered asks` patches a sibling (the
+# answered-asks reader made to raise, inside `_sibling_sweep()`, undone after); none adds a hook to `collect`.
+_MW_OPEN = ("gh", "pr", "list", "--state", "open")
+
+
+def _mw_control(r, a):
+    pass
+
+
+def _mw_merged(r, a):
+    a[("git", "fetch")] = (1, "FETCH WENT AWAY")
+
+
+def _mw_gh(r, a):
+    a[_MW_OPEN] = (1, "GH WENT AWAY")
+
+
+def _mw_ledger(r, a):
+    (r / "main" / ".claude" / "inflight.jsonl").write_text("not json at all\n", encoding="utf-8")
+
+
+def _mw_backlog(r, a):
+    (r / BACKLOG_REL).unlink()   # the backlog world
+
+
+def _mw_asks(r, a):
+    (r / ASKS_REL).rmdir()   # the asks world
+
+
+def _mw_documents(r, a):
+    d = r / "docs" / "superpowers" / "specs"
+    d.mkdir(parents=True)
+    (d / "2026-10-19-x-design.md").write_text("# X\n\n**Status:** needs-you, sort of, but not a state\n", encoding="utf-8")
+
+
+def _mw_answered(r, a):
+    def gone(directory):
+        raise OSError("ANSWERED WENT AWAY")
+    _sibling("check-ask-store").read_answered_asks = gone   # undone by _mark_worlds, inside its sweep
+
+
+def _mw_fates(r, a):
+    (r / BACKLOG_REL).write_text("# B\n\n## Items\n\n| # | Item |\n|---|---|\n| 1 | **WITHDRAWN** |\n| 1 | dup |\n",
+                                 encoding="utf-8")
+
+
+def _mw_branch_rows(r, a):
+    a[_MW_OPEN] = (0, '[{"number": 21, "title": "t"}]')
+
+
+def _mw_checkouts(r, a):
+    a[("git", "worktree")] = (1, "WORKTREES WENT AWAY")
+
+
+def _mw_plans(d):
+    raise OSError("PLANS WENT AWAY")
+
+
+def _mw_behind(r, a):
+    a[("git", "rev-list", "--count")] = (1, "COUNT WENT AWAY")
+
+
+MARK_WORLDS = {"(control)": (_mw_control, None), "merged": (_mw_merged, None), "gh": (_mw_gh, None),
+               "ledger": (_mw_ledger, None), "backlog": (_mw_backlog, None), "asks": (_mw_asks, None),
+               "documents": (_mw_documents, None), ANSWERED_KEY: (_mw_answered, None), "plans": (_mw_control, _mw_plans),
+               "fates_error": (_mw_fates, None), "branch_rows_error": (_mw_branch_rows, None),
+               "checkouts_error": (_mw_checkouts, None),
+               "behind_error": (_mw_behind, None)}
+# the unconditional line of `collect` a copy inserts its statement after (`_collect_copy`)
+_COPY_AT = '    src["fates"], src["fates_error"] = None, None\n'
+_COLLECT_SOURCE: list = []   # `collect`'s source, parsed once per process
+
+
+def _collect_copy(line: str):
+    """SELF-TEST ONLY. A copy of `collect` with `line` (4-space indented, `\\n    ` between its lines) inserted after
+    `_COPY_AT`, compiled from this file's source into a COPY of the module's namespace — the module's own `collect` is
+    untouched. None when `_COPY_AT` is not in `collect` exactly once (a red case, never a silent skip)."""
+    import ast
+    if not _COLLECT_SOURCE:
+        text = pathlib.Path(__file__).read_text(encoding="utf-8")
+        fn = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == "collect")
+        _COLLECT_SOURCE.append(ast.get_source_segment(text, fn) + "\n")
+    seg = _COLLECT_SOURCE[0]
+    if seg.count(_COPY_AT) != 1:
+        return None
+    ns = dict(globals())
+    exec(compile(seg.replace(_COPY_AT, _COPY_AT + "    " + line + "\n", 1), "<collect copy>", "exec"), ns)   # noqa: S102
+    return ns["collect"]
+
+
+def _mark_worlds(fn, only=None) -> dict:
+    """SELF-TEST ONLY. {world: observed_marks of `fn`'s return value, or `raised <type>`} for every `MARK_WORLDS` world.
+    Each world is a fresh temp root (a main checkout, a ledger, the backlog fixture, an asks directory) and a fake `run`
+    answering every command `collect` makes; the world's perturbation then breaks the one source it is named for.
+    `only`: the world names to drive (None = every one) — the red corpus drives the two its shapes need."""
+    import tempfile
+    store = _sibling("check-ask-store")
+    real_ra, real_batch = store.read_answered_asks, globals()["_git_batch"]
+    out = {}
+    globals()["_git_batch"] = _missing_batch
+    try:
+        for name, (perturb, read_plans) in MARK_WORLDS.items():
+            if only is not None and name not in only:
+                continue
+            with tempfile.TemporaryDirectory() as d:
+                r = pathlib.Path(d)
+                (r / "main" / ".claude" / "plans").mkdir(parents=True)
+                (r / "main" / ".git").mkdir()
+                (r / "main" / ".claude" / "inflight.jsonl").write_text('{"id": "build-12", "what": "w"}\n',
+                                                                     encoding="utf-8")
+                (r / "docs").mkdir()
+                (r / ASKS_REL).mkdir()
+                (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE, encoding="utf-8")
+                a = {("git", "fetch"): (0, ""), ("git", "refs"): (0, ""), ("git", "for-each-ref"): (0, ""),
+                     ("git", "rev-parse", "--verify"): (0, "0" * 40 + "\n"), ("git", "--no-optional-locks"): (0, ""),
+                     tuple(BEHIND_SHALLOW): (0, "false\n"),   # r2 CX-1: a full clone, so the count is read
+                     ("git", "worktree"): (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0"),
+                     ("git", "rev-list", "--count"): (0, "0\n"),   # level: the control sets no behind mark
+                     ("git", "rev-list"): (0, ""),
+                     ("git", "log"): (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n"),
+                     _MW_OPEN: (0, "[]"), ("gh", "pr", "list", "--state", "all"): (0, "[]"),
+                     ("gh", "repo"): (0, '{"nameWithOwner": "o/r"}'),
+                     ("git", "rev-parse"): (0, str(r / "main" / ".git") + "\n")}
+                perturb(r, a)
+
+                def run(cmd, cwd, timeout, a=a):
+                    return next((v for p, v in a.items() if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
+                try:
+                    out[name] = observed_marks(fn(r, run, read_plans=read_plans or (lambda _d: ([], []))))
+                except Exception as exc:   # noqa: BLE001 - a raise is a red world, named by its type
+                    out[name] = f"raised {type(exc).__name__}"
+                finally:
+                    store.read_answered_asks = real_ra
+    finally:
+        globals()["_git_batch"] = real_batch
+    return out
+
+
+def _row3a(obs: dict) -> dict:
+    """PURE (Phase 6). Row 3a's five assertions over `_mark_worlds`' result, each by name, each [] when it holds."""
+    lit = {k: {m for m, kind, _s, _x in UNREAD_AUDIT if kind == k} for k in ("errors", "src")}
+    marks = (lit["errors"] | lit["src"]) - {SEAL_KEY}   # the seal's key is driven by its own case, never a world
+    worlds = {w for w in obs if w != "(control)"}
+    good = {w: o for w, o in obs.items() if isinstance(o, dict)}
+    return {"a listed mark with no world": sorted(marks - worlds),
+            "a world naming no listed mark": sorted(worlds - marks),
+            "a world that raised or does not SET its mark": sorted(
+                w for w in worlds if w not in good or not any(w in good[w][k]["set"] for k in lit)),
+            "the control SETS a mark": (sorted(m for k in lit for m in good["(control)"][k]["set"]) if "(control)" in good
+                                        else ["(control) raised or has no world"]),
+            "a key PRESENT outside the literal": sorted({f"{k}: {m}" for o in good.values() for k in lit
+                                                         for m in o[k]["present"] - lit[k]})}
+
+
+@contextlib.contextmanager
+def _collect_tap(seen: list):
+    """SELF-TEST ONLY (Phase 6 row 3b). Replace the module's `collect` with a wrapper that appends `observed_marks` of
+    every return value to `seen`, and put the real one back after — every caller that looks `collect` up at call
+    time (`main`, the cases) is tapped; a copy of `collect` (`_collect_copy`) is not."""
+    real = globals()["collect"]
+
+    def tapped(*args, **kwargs):
+        out = real(*args, **kwargs)
+        seen.append(observed_marks(out))
+        return out
+    globals()["collect"] = tapped
+    try:
+        yield
+    finally:
+        globals()["collect"] = real
+
+
+def _row3b(seen: list) -> dict:
+    """PURE (Phase 6). Row 3b's assertions over the tapped calls, each [] when it holds: some call was observed (else
+    the tap was not installed, or 3b ran alone); no call carried a mark PRESENT outside the literal; every listed mark
+    was SET by some call."""
+    lit = {k: {m for m, kind, _s, _x in UNREAD_AUDIT if kind == k} for k in ("errors", "src")}
+    return {"no collect call was observed": [] if seen else ["0 calls"],
+            "a key PRESENT outside the literal": sorted({f"{k}: {m}" for o in seen for k in lit
+                                                         for m in o[k]["present"] - lit[k]}),
+            "a listed mark no call SETS": sorted(m for k in lit for m in lit[k] - {SEAL_KEY}   # its own case sets it
+                                                 if not any(m in o[k]["set"] for o in seen))}
+
+
+def _cases_1000_t7(case) -> None:
+    """backlog #1000 Task 7 (goal-tree true status S2): with any ONE source unread, every section it feeds says NOT READ
+    or CANNOT RUN and that source's reason, in --print and on the page — never empty, absent, `nothing …` or the
+    all-clear. `UNREAD_AUDIT` is the list of marks; row 3a holds it to what a real `collect` SETS (`MARK_WORLDS`; row
+    3b, the tap, runs last in `_self_test_body`). Its own world: goal `g`
+    (backlog #12), goal `h` (merged PR #442, open PR #443), an open PR no goal names (#444), four ledger entries
+    (loose, parked, on backlog #12's thread, an owner wait), a plan record and an agenda naming PR #443.
+    FAILS IF: a source alone unread leaves a section it feeds silent; or the identity case finds an unlisted mark."""
+    import copy
+    import html as _h
+    import itertools
+    import tempfile
+    NOW, AT = "2026-11-02 10:00", "10-30 08:00"
+    goals = parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #12 · split it\n'
+                          '## GOAL h\n> 2026-01-01 00:00 "q2"\n- side · PR #442 · old work\n- fix · PR #443 · try it\n')
+    LEDGER = [{"id": "replay-1", "what": "loose work", "at": AT, "done_when": ["backlog #12"]},
+              {"id": "replay-2", "what": "parked work PARKED", "at": AT, "done_when": ["PR #442"]},
+              {"id": "replay-3", "what": "build the split", "thread": "fix · backlog #12 · split it", "at": AT,
+               "done_when": ["backlog #12"]},
+              {"id": "replay-4", "what": "WAITS-ON-OWNER: pick a name", "at": AT, "done_when": []}]
+    AGT = "window: w\n## today\n- PR #443 · try it\n- tidy\n"
+
+    def world(marks=(), closed=None, gs=None, extra=()):
+        """`marks`: (kind, key, why) — each set as `collect` sets it, with what `collect` leaves beside it. `closed`:
+        the backlog rows ✅ in their Status cells (r2 CX-1), else none. `gs`: other goals (Phase 6 item 6); `extra`:
+        (src key, update) pairs merged into that key before the marks."""
+        src = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (#442)")],
+               "merged_at": {"cccc333": "2026-10-30 09:00"},
+               "open": {443: {"number": 443, "title": "try it", "isDraft": False},
+                        444: {"number": 444, "title": "stray pr", "isDraft": False}},
+               "all": {442: "MERGED", 443: "OPEN", 444: "OPEN"}, "all_merge_sha": {}, "all_merged_at": {},
+               "all_closed_at": {}, "ledger": copy.deepcopy(LEDGER), "ledger_problems": [], "head": "cccc333",
+               "repo": "o/r", "errors": {}, "fates_error": None, "fates": {n: None for n in range(1, 100)},
+               "closed_rows": set(), "branch_rows": {}, "branch_rows_error": None, "checkouts": [], "worktrees": {},
+               "plans": [{"plan": "p-alpha.md", "ticked": 2, "total": 5, "touched": "2026-11-01", "line": 3,
+                          "serving": None, "parent": None}], "plan_notes": []}
+        for key, upd in extra:
+            src[key] = upd(src[key])
+        for kind, key, why in marks:
+            if kind == "errors":
+                src["errors"][key] = why
+                src.update({"merged": {"merged_by_pr": None, "merged_rows": [], "merged_at": {}, "head": None},
+                            "gh": {"open": {}, "all": {}}, "ledger": {"ledger": []},
+                            "plans": {"plans": []}}.get(key, {}))
+            else:
+                src[key] = why
+                if key == "fates_error":
+                    src.update(fates=None, closed_rows=None)
+                if key == "branch_rows_error":   # the row lives only on a branch, and the branches were not read
+                    del src["fates"][12]
+        if closed is not None:
+            src["closed_rows"] = set(closed)
+        src["needs"] = consolidate(needs_from_ledger(src["ledger"]))
+        sn = derive(gs or goals, src, NOW)
+        ag = agendas([dict(parse_agenda(AGT), kind="agenda", id=1, at="2026-11-01 09:00")])[-1]
+        return dict(sn, agenda=derive_agenda(ag, src, [t for g in gs or goals for t in g["threads"]], NOW),
+                    agenda_history=[])
+
+    def text_of(sn):
+        return render_text(sn, NOW).split("\n")
+
+    def html_of(sn):
+        page = render_page([sn], NOW)
+        return [u for u in (_h.unescape(re.sub(r"<[^>]+>", "", p)) for p in re.split(
+            r"\n|(?=<li[ >])|(?=<p[ >])|</li>|</p>|(?=<h[1-6][ >])|</h[1-6]>|(?=<ul[ >])|</ul>", page)) if u.strip()]
+
+    def block(us, head):
+        for i, u in enumerate(us):
+            if u.startswith(head):
+                return ["\n".join([u] + list(itertools.takewhile(lambda v: v[:1] in ("└", "├", "│", " "), us[i + 1:])))]
+        return []
+
+    def between(us, start, ends):
+        s = next((i for i, u in enumerate(us) if u.strip().startswith(start)), None)
+        if s is None:
+            return []
+        out = [us[s]]
+        out += itertools.takewhile(lambda u: not any(u.strip().startswith(e) for e in ends), us[s + 1:])
+        return ["\n".join(out)]
+
+    # a thread leaf sits under its relation, so it is indented; the UNDECLARED block's PR lines start at column 0. r1:
+    # a state word after the glyph (`⬜ queued · `) is allowed, so a ⬜ leaf is probed and not dropped from the section
+    leaf = lambda kind: re.compile(r"^[\s│]+[└├]─ (?:[^\w\s#\[]+ )?(?:[a-z]+ · )?(?:\[\w+\] )?" + kind + r" #\d+ · ")
+    note = re.compile(r"checked: [^·\]]*|done-when NOT READ \([^)]*\)|DONE\? \([^)]*\)|done-when blocked: [^·\]]*")
+
+    def section(us, form, name):
+        """The section's units: [] when it is absent (red), None when this form has no such section."""
+        now_line = [u for u in us if u.strip().startswith("now:")]
+        return {"NEEDS YOU": lambda: between(us, "NEEDS YOU", ("AGENDA", "Agenda", "GOAL ", "Now")),
+                # the page's agenda Now: its recap line, Running now and Owed
+                "agenda Now": lambda: now_line if form == "text" else between(us, "Agenda", ("Focus",)),
+                "Running now": lambda: now_line if form == "text" else between(us, "Running now", ("Owed", "Focus")),
+                # r1 CL-3: the page's Owed list on its own, so a sub-list that goes empty is not hidden by Running now
+                "Owed": lambda: None if form == "text" else between(us, "Owed", ("Focus",)),
+                "header": lambda: None if form == "text" else [u for u in us if u.startswith("Built ")][:1],
+                "PR thread lines": lambda: [u for u in us if leaf("PR").search(u)],
+                "row thread lines": lambda: [u for u in us if leaf("backlog").search(u)],
+                "done-when": lambda: [m.group(0) for u in us for m in note.finditer(u) if "backlog #" in m.group(0)],
+                "done-when PR refs": lambda: [m.group(0) for u in us for m in note.finditer(u) if "PR #" in m.group(0)],
+                "UNDECLARED": lambda: block(us, "UNDECLARED — open PRs"),
+                "IN FLIGHT, UNDER NO GOAL": lambda: block(us, "IN FLIGHT, UNDER NO GOAL"),
+                "PARKED / QUEUED": lambda: block(us, "PARKED / QUEUED"),
+                "PLANS NOT TICKED CLOSED": lambda: block(us, "PLANS NOT TICKED CLOSED"),
+                "PLANS heading": lambda: [u for u in us if u.startswith("PLANS NOT TICKED CLOSED")][:1],   # r1 CL-7
+                # Phase 6 item 4: the seal's key feeds no section of its own — only the tree's CANNOT RUN lines
+                "CANNOT RUN lines": lambda: [u for u in us if u.strip().startswith("⚠ CANNOT RUN — ")],
+                "agenda block": lambda: (between(us, "AGENDA", ("GOAL ",)) if form == "text"
+                                         else [u for u in us if u.startswith(("AGENDA", "Agenda"))][:1])}[name]()
+
+    SILENT = ("nothing waits on you", "nothing needs you", "nothing running", "nothing in flight", "nothing owed",
+              "nothing is running")
+
+    def says(parts, why):
+        """True when the section is present and EVERY unit of it says NOT READ / CANNOT RUN with the reason."""
+        return bool(parts) and all(("NOT READ" in p or "CANNOT RUN" in p) and why in p
+                                   and not any(w in p.lower() for w in SILENT) for p in parts)
+
+    # row 1: each source alone — one case per (mark, section), both forms
+    for mark, kind, scope, sections in UNREAD_AUDIT:
+        if kind == "log":
+            continue
+        why = f"{mark.upper()} WENT AWAY"
+        if scope == "print":   # Task 8: each section IS the seam the literal names, a function of `src`; the snapshot
+            sn = world([(kind, mark, why)])   # and the page must NOT carry it (main's printing: Task 8 rows 3, 4)
+            for seam in sections:
+                line = globals()[seam]({mark: why, "behind_label": "main checkout"})
+                case(f"⭐ backlog #1000 T7 row 1: {mark} unread alone — {seam}(src) says NOT READ and the reason, and "
+                     f"neither --print's tree nor the page carries it (scope print)",
+                     (says([line] if line else [], why), any(why in u for u in text_of(sn) + html_of(sn))), (True, False))
+            continue
+        sn = world([(kind, mark, why)])
+        forms = {"text": text_of(sn), "html": html_of(sn)} if scope == "both" else {"text": text_of(sn)}
+        for sec in sections:
+            got = {f: says(p, why) for f, us in forms.items() if (p := section(us, f, sec)) is not None}
+            where = "in --print and on the page" if len(got) == 2 else "on the page only (--print draws no such section)"
+            case(f"⭐ backlog #1000 T7 row 1: {mark} unread alone — {sec} says NOT READ or CANNOT RUN and the reason, "
+                 f"{where}", got, {f: True for f in got})
+
+    # row 2: never an all-clear — the ledger and the asks unread
+    sn2 = world([("errors", "ledger", "LEDGER WENT AWAY"), ("errors", "asks", "ASKS WENT AWAY")])
+    case("⭐ backlog #1000 T7 row 2: the ledger and the asks unread — NEEDS YOU never says nothing needs you",
+         [any(w in u.lower() for u in us for w in ("nothing waits on you", "nothing needs you"))
+          for us in (text_of(sn2), html_of(sn2), [needs_html(sn2)])], [False, False, False])
+
+    # r2 CX-1: backlog #12 ✅ in its Status cell, a leaf no PR names — ONE row at two ledger inputs. Read with a live entry
+    # naming it, it is ⏳ in flight; unread, its ✅ is a guess, so the line says NOT READ and why, in both forms
+    def row12(sn):
+        lines = {f: [u for u in us if leaf("backlog").search(u) and "backlog #12" in u]
+                 for f, us in (("text", text_of(sn)), ("html", html_of(sn)))}
+        th = next(t for g in sn["goals"] for t in g["threads"] if ["backlog", 12] in t["refs"])
+        # every drawing of the leaf (the page draws the tree more than once) says it; none at all is red
+        return (th["state"], {f: (bool(ls) and all("NOT READ — the in-flight ledger: LEDGER WENT AWAY" in u for u in ls),
+                                  bool(ls) and all("in flight: build the split" in u for u in ls))
+                              for f, ls in lines.items()})
+    case("⭐ backlog #1000 T7 r2 CX-1: backlog #12 ✅ in its Status cell, no PR names it — the ledger unread says NOT "
+         "READ and the reason on the merged line (text and page); read with a live entry it is in flight, no NOT READ",
+         [row12(world([("errors", "ledger", "LEDGER WENT AWAY")], closed={12})), row12(world(closed={12}))],
+         [("merged", {"text": (True, False), "html": (True, False)}),
+          ("inflight", {"text": (False, True), "html": (False, True)})])
+
+    # r2 CX-1, the class: a FOLD draws only a count in the text form, so a leaf saying the ledger was NOT READ never
+    # folds — each leaf at two inputs (the mark absent, then set): a side thread `next` (later), a withdrawn row (older)
+    side = {"state": "next", "relation": "side", "detail": "no PR names it yet"}
+    gone = {"state": "withdrawn", "detail": "withdrawn"}
+    case("⭐ backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ never folds — a side thread is not `later`, "
+         "a withdrawn row is not `older`; without the mark each folds as before",
+         [bucket(t, NOW) for t in (side, dict(side, ledger_unread=True), gone, dict(gone, ledger_unread=True))],
+         ["later", "now", "older", "now"])
+
+    # Phase 6 item 6 (r3 CL-1): the differential. One leaf per state, the landed ones by each route, each landed leaf
+    # under a goal of its own (so its fold line witnesses IT, not a neighbour), and a live ledger entry naming each.
+    # Derived twice — the ledger read, then unread — wherever a leaf's STATE or its PLACEMENT (drawn open vs folded)
+    # differs, the unread rendering must say NOT READ on a line that is DRAWN: the leaf's own line when drawn, its
+    # goal's fold line when folded. (`now` and `recent` both draw, so that move is no loss; an entry making an open
+    # leaf `parked` read and `now` unread over-reports and hides nothing.) The agenda cells route (`by_cells`) is an
+    # agenda step's, and a step never folds.
+    LEAVES = (("d1", "side · PR #442 · landed by a PR"), ("d2", "side · backlog #20 · landed by a subject"),
+              ("d3", "side · backlog #12 · landed by its cell"), ("d4", "side · PR #445 · closed unmerged"),
+              ("d5", "fix · PR #443 · open"), ("d5", "fix · backlog #21 · queued"))
+    gd = parse_threads("".join(f'## GOAL {s}\n> 2026-01-01 00:00 "q{s}"\n' * (i == 0 or LEAVES[i - 1][0] != s)
+                               + f"- {line}\n" for i, (s, line) in enumerate(LEAVES)))
+    REFS = {line.split(" · ")[1]: s for s, line in LEAVES}
+    live = [{"id": f"d-{i}", "what": f"follow-up on {r}", "at": AT, "done_when": []} for i, r in enumerate(REFS)]
+    dx = (("ledger", lambda _l: copy.deepcopy(live)), ("closed_rows", lambda _c: {12}),
+          ("merged_rows", lambda r: r + [("dddd444", 450, "do it (backlog #20) (#450)")]),
+          ("merged_by_pr", lambda m: {**m, 450: "dddd444"}),
+          ("merged_at", lambda m: dict(m, dddd444="2026-10-29 09:00")),
+          ("all", lambda a: {**a, 445: "CLOSED", 450: "MERGED"}),
+          ("all_closed_at", lambda c: {**c, 445: "2026-10-29 09:00"}))
+
+    def placed(sn):
+        """{ref: (state, drawn?)} for every leaf."""
+        by = {f"{k} #{n}".lower(): t for g in sn["goals"] for t in g["threads"] for k, n in t["refs"]}
+        return {r: (by[r.lower()]["state"], bucket(by[r.lower()], NOW) in VISIBLE) for r in REFS}
+
+    def drawn_says(us, ref, drawn):
+        """The unread rendering: True when the line that shows `ref` says NOT READ — its leaf line, or its fold line."""
+        if drawn:
+            ls = [u for u in us if re.search(r"[└├]─ ", u) and f"{ref} · " in u]
+        else:
+            ls = [u for u in us if "older (" in u or re.search(r"… \d+ older", u)]
+        return bool(ls) and all("NOT READ" in u and "LEDGER WENT AWAY" in u for u in ls)
+
+    def differential():
+        rd = placed(world(gs=gd, extra=dx))
+        un_sn = world([("errors", "ledger", "LEDGER WENT AWAY")], gs=gd, extra=dx)
+        un = placed(un_sn)
+        forms = {}
+        for n, g in enumerate(un_sn["goals"], 1):
+            part = between(text_of(un_sn), f"GOAL {n} · {g['slug']}", ("GOAL ", "PLANS", "UNDECLARED", "IN FLIGHT"))
+            # the page: the lines `_goal_blocks` hands it — the drawn leaves, and each fold's SUMMARY (its visible line)
+            (_goal, _n, _s, _q, _c, _t, _m, blocks), _gap = _goal_blocks(g, NOW, n)
+            forms[g["slug"]] = {"text": part[0].split("\n") if part else [],
+                                "html": [u for b in blocks if b[0] == "pre" for u in b[1]]
+                                + [b[2] for b in blocks if b[0] == "fold"]}
+        moved = sorted(r for r in REFS if rd[r] != un[r])
+        return moved, {r: {f: drawn_says(us, r, un[r][1]) for f, us in forms[REFS[r]].items()} for r in moved}
+    moved, said = differential()
+    case("⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes "
+         "says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line",
+         (moved, said), (["PR #442", "PR #445", "backlog #12", "backlog #20", "backlog #21"],
+                         {r: {"text": True, "html": True} for r in ["PR #442", "PR #445", "backlog #12", "backlog #20",
+                                                                     "backlog #21"]}))
+
+    # Phase 6 item 1: `observed_marks` at two distinct inputs in ONE case — an empty read (nothing present), and one with
+    # both kinds present, each with a falsy value beside a truthy one (present, not set)
+    case("⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET "
+         "only where truthy",
+         [observed_marks({"errors": {}, "head": "x"}),
+          observed_marks({"errors": {"ledger": "gone", "asks": ""}, "fates_error": None, "checkouts_error": "down",
+                          "head": "x", "error": "not a mark"})],
+         [{"errors": {"present": set(), "set": set()}, "src": {"present": set(), "set": set()}},
+          {"errors": {"present": {"ledger", "asks"}, "set": {"ledger"}},
+           "src": {"present": {"fates_error", "checkouts_error"}, "set": {"checkouts_error"}}}])
+
+    # Phase 6 item 2, row 3a: the literal's `errors` and `src` marks against what a REAL `collect` SETS, one world per mark
+    # (`MARK_WORLDS`). Each of `_row3a`'s five assertions is its own case, so a mutant names the one it breaks.
+    r3a = _row3a(_mark_worlds(collect))
+    for what in ("a listed mark with no world", "a world naming no listed mark",
+                 "a world that raised or does not SET its mark", "the control SETS a mark",
+                 "a key PRESENT outside the literal"):
+        case(f"⭐ backlog #1000 T7 row 3a: no '{what}' — UNREAD_AUDIT's marks equal what collect SETS, world by world",
+             r3a[what], [])
+    # row 3a's red side, pure: a result with a world missing, a world for no mark, a world that set nothing, one that
+    # raised, a control that set a mark and a key outside the literal names each by its assertion
+    none_set = {"errors": {"present": set(), "set": set()}, "src": {"present": set(), "set": set()}}
+    fake = {w: {"errors": {"present": {w}, "set": {w}}, "src": {"present": set(), "set": set()}}
+            for w in ("merged", "gh", "backlog", "asks", "documents", ANSWERED_KEY)}
+    fake.update({"(control)": {"errors": {"present": {"zz"}, "set": {"gh"}}, "src": {"present": set(), "set": set()}},
+                 "fates_error": {"errors": none_set["errors"], "src": {"present": {"fates_error"}, "set": {"fates_error"}}},
+                 "branch_rows_error": none_set, "checkouts_error": "raised OSError", "plans": fake["gh"],
+                 "behind_error": {"errors": none_set["errors"], "src": {"present": {"behind_error"},
+                                                                        "set": {"behind_error"}}},
+                 "nomark": none_set})
+    case("⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no "
+         "mark, a world that set nothing or raised, a control that set a mark, a key outside the literal",
+         _row3a(fake), {"a listed mark with no world": ["ledger"], "a world naming no listed mark": ["nomark"],
+                        "a world that raised or does not SET its mark": ["branch_rows_error", "checkouts_error",
+                                                                         "nomark", "plans"],
+                        "the control SETS a mark": ["gh"], "a key PRESENT outside the literal": ["errors: zz"]})
+    # the red corpus: copies of `collect` with one write spelled every way the r1-r3 walk missed — each turns row 3a red
+    # by the assertion named. ⛔ BOUND (stated, pinned green): a `del` of a listed key before it is set, or of one whose
+    # value is falsy, leaves nothing for a world to observe — the last shape stays green ON PURPOSE.
+    shapes = {"errors[k]": ('errors["newkey"] = "x"', "outside"), "src[k_error]": ('src["new_error"] = "x"', "outside"),
+              "a tuple alias": ('_e = (errors,)\n    _e[0]["newkey"] = "x"', "outside"),
+              "a with-as subscript": ('import contextlib\n    with contextlib.nullcontext("x") as errors["newkey"]:\n'
+                                      '        pass', "outside"),
+              "a comprehension target": ('[None for errors["newkey"] in ["x"]]', "outside"),
+              "a match capture rebinding errors": ('match {}:\n        case errors:\n            pass', "unset"),
+              "a nested class named errors": ('class errors(dict):\n        pass\n    errors = errors()', "unset"),
+              "a nested def named src": ('def src():\n        pass', "raised"),
+              "src.get('errors').update": ('src.get("errors").update(newkey="x")', "outside"),
+              "locals()": ('locals()["errors"]["newkey"] = "x"', "outside"),
+              "vars()": ('vars()["src"]["new_error"] = "x"', "outside"),
+              "errors |=": ('errors |= {"newkey": "x"}', "outside"),
+              # a falsy unlisted key: the control still SETS a mark — the seal's, naming it (item 4)
+              "src rebound by dict(), the new key falsy": ('src = dict(src, newsrc_error=None)', "outside"),
+              "src[\"errors\"] rebound, a listed write lost": ('src["errors"] = {}', "unset"),
+              "del a listed mark (the bound)": ('del src["fates_error"]', "green")}
+    fired = {"outside": ["a key PRESENT outside the literal", "the control SETS a mark"],
+             "unset": ["a world that raised or does not SET its mark"],
+             "raised": ["a world that raised or does not SET its mark", "the control SETS a mark"], "green": []}
+    got = {}
+    for name, (line, _w) in shapes.items():
+        twin = _collect_copy(line)
+        r = _row3a(_mark_worlds(twin, only=("(control)", "plans"))) if twin else {"no copy": ["_COPY_AT not found once"]}
+        got[name] = sorted(k for k, v in r.items() if v and k != "a listed mark with no world")
+    case("⭐ backlog #1000 T7 row 3a red corpus: a write spelled as a tuple alias, a with-as or comprehension target, a "
+         "match capture, a nested class or def, .update, locals() or vars() turns row 3a red; a del is the stated bound",
+         got, {name: fired[w] for name, (_l, w) in shapes.items()})
+
+    # Phase 6 item 3, row 3b's red side: a tap around a collect that sets an unlisted key sees it, by name; a tap that
+    # saw nothing says so; and the tap puts back what it replaced
+    held, inner = globals()["collect"], []
+    globals()["collect"] = _collect_copy('src["new_error"] = "x"')
+    try:
+        with _collect_tap(inner):
+            _mark_worlds(lambda *a, **k: globals()["collect"](*a, **k), only=("(control)",))
+        put_back = globals()["collect"] is not held
+    finally:
+        globals()["collect"] = held
+    case("⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; "
+         "the tap restores what it replaced",
+         [_row3b(inner)["a key PRESENT outside the literal"], _row3b([])["no collect call was observed"], put_back],
+         [["src: new_error"], ["0 calls"], True])
+
+    # row 4: the read control — nothing unread, no section holds NOT READ (and every section is there)
+    sn4 = world()
+    got4 = {}
+    for f, us in (("text", text_of(sn4)), ("html", html_of(sn4))):
+        # a `print` row's section is a seam of `src`, not a section of the snapshot (Task 8 row 2 is its read control)
+        for sec in dict.fromkeys(s for _m, _k, sc, secs in UNREAD_AUDIT if sc != "print" for s in secs):
+            p = section(us, f, sec)
+            if p is not None:
+                # the CANNOT RUN lines are a section that is EMPTY when everything was read (Phase 6 item 4)
+                got4[f"{f}: {sec}"] = (p == [] if sec == "CANNOT RUN lines" else
+                                       bool(p) and not any("NOT READ" in u or "CANNOT RUN" in u for u in p))
+    case("backlog #1000 T7 row 4: the read control — nothing unread, every section is drawn and none says NOT READ",
+         got4, {k: True for k in got4})
+
+    # row 5: the agenda log unread — what the reader raised is said on the agenda block
+    with tempfile.TemporaryDirectory() as td:
+        bad = pathlib.Path(td) / "agenda.jsonl"
+        bad.write_text('{"kind": "agenda", "id": 7, "at": "2026-11-01 09:00"}\n', encoding="utf-8")
+        try:
+            agendas(read_agenda_log(bad))
+            why5 = None
+        except Malformed as exc:
+            why5 = str(exc)
+    sn5 = dict(world(), agenda={"malformed": why5}, agenda_history=[])
+    case("⭐ backlog #1000 T7 row 5: the agenda log unread — the agenda block says NOT READ and the reader's reason",
+         (why5 is not None, {f: says(section(us, f, "agenda block"), why5 or "\0")
+                             for f, us in (("text", text_of(sn5)), ("html", html_of(sn5)))}),
+         (True, {"text": True, "html": True}))
+
+    # r1 CL-2: two or more sources of Now unread — the recap keeps EVERY warning, never only the last one
+    recap = lambda sn: agenda_recap(agenda_digest(sn, sn["agenda"], NOW))
+    rc_lc = recap(world([("errors", "ledger", "LEDGER WENT AWAY"), ("src", "checkouts_error", "CHECKOUTS WENT AWAY")]))
+    rc_lgc = recap(world([("errors", "ledger", "LEDGER WENT AWAY"), ("errors", "gh", "GH WENT AWAY"),
+                          ("src", "checkouts_error", "CHECKOUTS WENT AWAY")]))
+    case("⭐ backlog #1000 T7 r1 CL-2: the ledger and the checkouts unread (and with gh too) — the recap says every one",
+         [("LEDGER WENT AWAY" in rc_lc, "the checkouts were not read" in rc_lc),
+          ("LEDGER WENT AWAY" in rc_lgc, "GH WENT AWAY" in rc_lgc, "the checkouts were not read" in rc_lgc)],
+         [(True, True), (True, True, True)])
+
+
+def _cases_1000_t7_main(case) -> None:
+    """backlog #1000 Task 7 r1 CX-2 / CL-6: through `main`, an agenda log that cannot be READ — a directory at its path,
+    or bytes that are not UTF-8 — says NOT READ with the reader's reason on the agenda block; `main` never raises.
+    FAILS IF: either shape escapes `main`, or the agenda block does not say NOT READ and the error's type."""
+    import tempfile
+
+    def fake(answers):
+        def run(cmd, cwd, timeout):
+            for prefix, ans in answers:
+                if cmd[:len(prefix)] == prefix:
+                    return ans
+            return 1, "unexpected command"
+        return run
+    saved = _git_batch
+    globals()["_git_batch"] = _missing_batch
+    got = {}
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            r = pathlib.Path(d)
+            (r / "main" / ".claude").mkdir(parents=True)
+            (r / "main" / ".git").mkdir()
+            (r / "main" / ".claude" / "inflight.jsonl").write_text("")
+            (r / "docs").mkdir()
+            (r / ASKS_REL).mkdir()
+            (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+            _write_world(r, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+            ok = [(["git", "fetch"], (0, "")), (["git", "refs"], (0, "")), (["git", "for-each-ref"], (0, "")),
+                  (["git", "rev-parse", "--verify"], (0, "0" * 40 + "\n")), (["git", "--no-optional-locks"], (0, "")),
+                  (["git", "worktree"], (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+                  (["git", "rev-list"], (0, "")), (["git", "log"], (0, "")),
+                  (["gh", "pr", "list", "--state", "open"], (0, "[]")),
+                  (["gh", "pr", "list", "--state", "all"], (0, "[]")),
+                  (["gh", "repo"], (0, '{"nameWithOwner": "o/r"}')),
+                  (["git", "rev-parse"], (0, str(r / "main" / ".git") + "\n"))]
+            log = r / "main" / AGENDA_REL
+            for shape, make, err in (("a directory", lambda: log.mkdir(), "IsADirectoryError"),
+                                     ("not UTF-8", lambda: log.write_bytes(b"\xff\xfe not utf-8\n"),
+                                      "UnicodeDecodeError")):
+                if log.is_dir():
+                    log.rmdir()
+                make()
+                buf = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        rc = main(["--snapshot", "--print", "--out", str(r / "p.html")], root=r, run=fake(ok),
+                                  now="2026-11-04 12:02")
+                except Exception as exc:   # noqa: BLE001 - the defect this case exists to see
+                    rc = f"raised {type(exc).__name__}"
+                said = buf.getvalue().splitlines()
+                block = [ln for ln in said if ln.startswith("AGENDA")]
+                # rc: 1 for the agenda alone, 2 when this fake world also leaves a source unread — never a raise, never 0
+                got[shape] = (rc in (1, 2), any(ln.startswith("MALFORMED — ") and err in ln for ln in said),
+                              bool(block) and all("NOT READ" in ln and err in ln for ln in block))
+    finally:
+        globals()["_git_batch"] = saved
+    case("⭐ backlog #1000 T7 r1 CX-2/CL-6: through main, an agenda log that is a directory or not UTF-8 — the agenda "
+         "block says NOT READ and the error, MALFORMED is printed with a non-zero rc, and main does not raise",
+         got, {"a directory": (True, True, True), "not UTF-8": (True, True, True)})
+
+
+def _cases_1000_t7_seal(case) -> None:
+    """backlog #1000 Task 7 Phase 6 item 4: the seal at `collect`'s `return src`. Through `main --snapshot --print`, a
+    `collect` (a copy) that carries a mark `UNREAD_AUDIT` does not list prints a CANNOT RUN line naming it, does not log
+    the snapshot and exits 2; the same world through the module's own `collect` (the control) logs it, rc 0.
+    FAILS IF: the unlisted mark passes silently (no CANNOT RUN line naming it), or the control is not read whole."""
+    import tempfile
+
+    def run(cmd, cwd, timeout):
+        return next((v for p, v in ok if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
+    saved, held = _git_batch, globals()["collect"]
+    globals()["_git_batch"] = _missing_batch
+    got = {}
+    try:
+        for label, line in (("the control", None), ("an unlisted src mark", 'src["new_error"] = "x"'),
+                            ("an unlisted errors mark", 'errors["newkey"] = ""')):
+            with tempfile.TemporaryDirectory() as d:
+                r = pathlib.Path(d)
+                (r / "main" / ".claude").mkdir(parents=True)
+                (r / "main" / ".git").mkdir()
+                (r / "main" / ".claude" / "inflight.jsonl").write_text("")
+                (r / "docs").mkdir()
+                (r / ASKS_REL).mkdir()
+                (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+                _write_world(r, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+                ok = [(("git", "fetch"), (0, "")), (("git", "refs"), (0, "")), (("git", "for-each-ref"), (0, "")),
+                      (("git", "rev-parse", "--verify"), (0, "0" * 40 + "\n")), (("git", "--no-optional-locks"), (0, "")),
+                      (("git", "worktree"), (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+                      (("git", "rev-list"), (0, "")), (_MW_OPEN, (0, "[]")),
+                      (("git", "log"), (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n")),
+                      (("gh", "pr", "list", "--state", "all"), (0, "[]")), (("gh", "repo"), (0, '{"nameWithOwner": "o/r"}')),
+                      (("git", "rev-parse"), (0, str(r / "main" / ".git") + "\n"))]
+                globals()["collect"] = held if line is None else _collect_copy(line)
+                buf = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf):
+                        rc = main(["--snapshot", "--print", "--out", str(r / "p.html")], root=r, run=run,
+                                  now="2026-11-04 12:02")
+                except Exception as exc:   # noqa: BLE001 - a raise is a red, by its type
+                    rc = f"raised {type(exc).__name__}"
+                finally:
+                    globals()["collect"] = held
+                said = buf.getvalue().splitlines()
+                key = None if line is None else ("src: new_error" if "src[" in line else "errors: newkey")
+                got[label] = (rc, any(ln.startswith(f"⚠ CANNOT RUN — {SEAL_KEY}: ") and (key or "") in ln
+                                      for ln in said),
+                              any(ln.startswith("CANNOT RUN — the snapshot was NOT logged") for ln in said),
+                              (r / "main" / LOG_REL).is_file())
+    finally:
+        globals()["_git_batch"], globals()["collect"] = saved, held
+    case("⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints "
+         "CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged",
+         got, {"the control": (0, False, False, True), "an unlisted src mark": (2, True, True, False),
+               "an unlisted errors mark": (2, True, True, False)})
+
+
+def _t8_fake_world(d: str, count=(0, "0\n"), fetch=(0, ""), shallow=(0, "false\n"), ancestor=(1, "")):
+    """SELF-TEST ONLY (backlog #1000 Task 8). A temp root that IS its own main checkout (so `behind_label` reads `main
+    checkout`), the backlog fixture, an empty ledger, one goal, and a fake `run` answering every command `collect`
+    makes — `count` is the answer to the behind count, `fetch` to the one fetch, `shallow` to the shallow-history
+    probe (r2 CX-1), `ancestor` to the ancestry probe (r2 CX-2). -> (root, run, goals)."""
+    r = pathlib.Path(d).resolve()
+    (r / ".claude").mkdir(parents=True)
+    (r / ".git").mkdir()
+    (r / ".claude" / "inflight.jsonl").write_text("")
+    (r / "docs").mkdir()
+    (r / ASKS_REL).mkdir()
+    (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+    threads = '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n'
+    _write_world(r, threads)
+    ok = [(("git", "fetch"), fetch), (("git", "refs"), (0, "")), (("git", "for-each-ref"), (0, "")),
+          (("git", "rev-parse", "--verify"), (0, "0" * 40 + "\n")), (("git", "--no-optional-locks"), (0, "")),
+          (("git", "worktree"), (0, f"worktree {r}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+          (("git", "rev-list", "--count"), count), (("git", "rev-list"), (0, "")), (_MW_OPEN, (0, "[]")),
+          (("git", "log"), (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\n")),
+          (("gh", "pr", "list", "--state", "all"), (0, "[]")), (("gh", "repo"), (0, '{"nameWithOwner": "o/r"}')),
+          (tuple(BEHIND_SHALLOW), shallow), (tuple(BEHIND_ANCESTOR), ancestor),
+          (("git", "rev-parse"), (0, str(r / ".git") + "\n"))]
+
+    def run(cmd, cwd, timeout):
+        return next((v for p, v in ok if tuple(cmd[:len(p)]) == p), (1, "unexpected command"))
+    return r, run, parse_threads(threads)
+
+
+def _t8_main(argv, root, run) -> tuple:
+    """SELF-TEST ONLY. (rc or `raised <type>`, the stdout lines) of `main(argv)` at `root` through `run`."""
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            rc = main(argv, root=root, run=run, now="2026-11-04 12:02")
+    except Exception as exc:   # noqa: BLE001 - a raise is a red, by its type
+        rc = f"raised {type(exc).__name__}"
+    return rc, buf.getvalue().splitlines()
+
+
+def _cases_1000_t8(case) -> None:
+    """backlog #1000 Task 8 (goal-tree true status S2): a command-line run says how far behind origin/master the checkout
+    it reads is. `collect` counts the first-parent commits HEAD..origin/master AFTER its one fetch (`behind_master`) and
+    sets `src["behind"]`, `src["behind_error"]`, `src["behind_label"]`; `behind_line(src)` builds the sentence, and
+    `main` prints it immediately before the tree under --print. `derive` never copies them (P12): neither the page nor
+    the fingerprint carries the count. Rows 1, 2, 5 and the first-parent variant run in a REAL repository (a bare
+    remote, a seed clone that pushes to it, the clone the tree reads); rows 3, 4, 7, 8 through a fake `run`.
+    FAILS IF: --print from a checkout 3 first-parent commits behind origin/master prints no line saying 3."""
+    import copy
+    import subprocess as sp
+    import tempfile
+    held = _git_batch
+    REMEDIES = ("Refresh", "`git merge --ff-only origin/master`")
+
+    def behind(lines):
+        return [ln for ln in lines if "origin/master" in ln and ("behind" in ln or "distance" in ln)]
+
+    def hybrid(cmd, cwd, timeout):
+        """Real git; gh faked (no network): no open PR, no PR at all, one repository name."""
+        if cmd[:1] == ["gh"]:
+            return (0, '{"nameWithOwner": "o/r"}') if cmd[:2] == ["gh", "repo"] else (0, "[]")
+        return _SS._run(cmd, cwd, timeout)
+
+    # ── rows 1, 2, 5, 6 and the first-parent variant: a REAL repository, read through main
+    real: dict = {}
+    try:
+        with tempfile.TemporaryDirectory() as dx:
+            base = pathlib.Path(dx).resolve()
+            remote, seed, m = base / "remote.git", base / "seed", base / "main"
+            clock = iter(range(1_700_000_000, 1_800_000_000, 100))
+
+            def git(*args, cwd=base):
+                t = next(clock)
+                env = dict(os.environ, GIT_COMMITTER_DATE=f"@{t} +0000", GIT_AUTHOR_DATE=f"@{t} +0000")
+                p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                            "-C", str(cwd), *args], capture_output=True, text=True, timeout=60, env=env)
+                if p.returncode != 0:
+                    raise RuntimeError(f"git {' '.join(args)}: {p.stderr.strip()[:200]}")
+                return p.stdout.strip()
+
+            def push_commits(n, msg="step"):
+                for i in range(n):
+                    (seed / "f.txt").write_text(f"{msg} {i} {next(clock)}\n")
+                    git("add", "-A", cwd=seed)
+                    git("commit", "-q", "-m", f"{msg} {i}", cwd=seed)
+                git("push", "-q", "origin", "HEAD:refs/heads/master", cwd=seed)
+
+            git("init", "-q", "--bare", "-b", "master", str(remote))
+            git("clone", "-q", str(remote), str(seed))
+            git("checkout", "-q", "-B", "master", cwd=seed)
+            push_commits(1, "base")
+            git("clone", "-q", str(remote), str(m))
+            (m / ".claude").mkdir()
+            (m / ".claude" / "inflight.jsonl").write_text("")
+            (m / ASKS_REL).mkdir(parents=True)
+            (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+            _write_world(m, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+            push_commits(3)   # the clone's origin/master is stale until collect's fetch: 3 behind after it
+            argv = ["--snapshot", "--print", "--out", str(base / "p.html")]
+            real["3"] = _t8_main(argv, m, hybrid)[1]
+            real["3 seam"] = behind_line(collect(m, hybrid))
+            git("reset", "-q", "--hard", "origin/master~1", cwd=m)
+            real["1"] = _t8_main(argv, m, hybrid)[1]
+            git("reset", "-q", "--hard", "origin/master", cwd=m)
+            real["0"] = _t8_main(argv, m, hybrid)[1]
+            # the first-parent variant: origin/master gains ONE merge of a two-commit side branch
+            git("checkout", "-q", "-b", "side", cwd=seed)
+            for i in range(2):
+                (seed / f"s{i}.txt").write_text(f"side {i}\n")
+                git("add", "-A", cwd=seed)
+                git("commit", "-q", "-m", f"side {i}", cwd=seed)
+            git("checkout", "-q", "master", cwd=seed)
+            git("merge", "-q", "--no-ff", "side", "-m", "merge side", cwd=seed)
+            git("push", "-q", "origin", "HEAD:refs/heads/master", cwd=seed)
+            real["merge"] = _t8_main(argv, m, hybrid)[1]
+            # row 5: a linked worktree of the clone, at the clone's HEAD (1 first-parent commit behind)
+            git("worktree", "add", "-q", "-b", "wtb", str(base / "wt"), "HEAD", cwd=m)
+            # r2 CX-2: the worktree's branch carries its own commit, so it has DIVERGED from origin/master (a
+            # fast-forward is refused) — the remedy is chosen from that ancestry, never from the checkout's label
+            (base / "wt" / "w.txt").write_text("wt own\n")
+            git("add", "-A", cwd=base / "wt")
+            git("commit", "-q", "-m", "wt own", cwd=base / "wt")
+            real["wt"] = behind_line(collect(base / "wt", hybrid))
+            # row 7 (r1 CX-2): the regeneration clone — a `clone --shared` of the main checkout, its origin pointed at
+            # the remote (as regen-pages points it at GitHub), told the main checkout in REGEN_MAIN_CHECKOUT. --print
+            # there says the line; the page it writes does not carry it.
+            rg = base / "regen"
+            git("clone", "-q", "--shared", str(m), str(rg))
+            git("remote", "set-url", "origin", str(remote), cwd=rg)
+            (rg / ".claude").mkdir(exist_ok=True)
+            (rg / ".claude" / "inflight.jsonl").write_text("")
+            (rg / ASKS_REL).mkdir(parents=True, exist_ok=True)
+            (rg / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+            _write_world(rg, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
+            env_was = os.environ.get(_SS.MAIN_CHECKOUT_ENV)
+            os.environ[_SS.MAIN_CHECKOUT_ENV] = str(m)
+            try:
+                out_rg = _t8_main(["--snapshot", "--page", "--print", "--out", str(base / "rg.html")], rg, hybrid)[1]
+            finally:
+                os.environ.pop(_SS.MAIN_CHECKOUT_ENV, None)
+                if env_was is not None:
+                    os.environ[_SS.MAIN_CHECKOUT_ENV] = env_was
+            page_rg = (base / "rg.html").read_text(encoding="utf-8") if (base / "rg.html").is_file() else None
+            real["regen"] = (out_rg, page_rg)
+            # r2 CX-1: a depth-1 clone of a feature branch that diverged from master after a shared base. The fetch
+            # brings master, but the shallow boundary hides the shared base, so the count would take it (and more)
+            # as commits HEAD lacks: the line must say NOT READ, never that inflated number.
+            git("checkout", "-q", "-b", "feat", cwd=seed)
+            (seed / "feat.txt").write_text("feat\n")
+            git("add", "-A", cwd=seed)
+            git("commit", "-q", "-m", "feat", cwd=seed)
+            git("push", "-q", "origin", "HEAD:refs/heads/feat", cwd=seed)
+            git("checkout", "-q", "master", cwd=seed)
+            push_commits(1, "after feat")
+            git("clone", "-q", "--depth", "1", "-b", "feat", f"file://{remote}", str(base / "sh"))
+            real["shallow"] = behind_line(collect(base / "sh", hybrid))
+            # r3 CL-1: a depth-1 clone of master, LEVEL with origin/master. Shallow grafts only remove parent edges, so
+            # a count of 0 is still true there: the line stays silent. The clone's shallowness is read back, so the
+            # case cannot pass on a full clone.
+            git("clone", "-q", "--depth", "1", "-b", "master", f"file://{remote}", str(base / "sh0"))
+            real["shallow level is shallow"] = sp.run(
+                ["git", "-C", str(base / "sh0"), "rev-parse", "--is-shallow-repository"],
+                capture_output=True, text=True, timeout=60).stdout.strip()
+            real["shallow level"] = behind_line(collect(base / "sh0", hybrid))
+            # r2 CX-2: the MAIN checkout on a branch with its own commit — diverged from origin/master, so `git merge
+            # --ff-only origin/master` is refused there (checked below); the line must not advise it.
+            git("checkout", "-q", "-b", "mfeat", cwd=m)
+            (m / "m.txt").write_text("main own\n")
+            git("add", "m.txt", cwd=m)
+            git("commit", "-q", "-m", "main own", cwd=m)
+            real["mdiv"] = _t8_main(argv, m, hybrid)[1]
+            real["mdiv ff refused"] = sp.run(["git", "-C", str(m), "merge", "--ff-only", "-q", "origin/master"],
+                                             capture_output=True, text=True, timeout=60).returncode != 0
+            git("checkout", "-q", "master", cwd=m)
+            # r1 CX-1: remote master DELETED while another branch stays — a wildcard fetch succeeds and leaves the
+            # local origin/master stale; the count must not read it. The clone is made level first, so a stale read
+            # would be SILENT.
+            git("reset", "-q", "--hard", "origin/master", cwd=m)
+            git("update-ref", "refs/heads/other", "refs/heads/master", cwd=remote)
+            git("symbolic-ref", "HEAD", "refs/heads/other", cwd=remote)
+            git("update-ref", "-d", "refs/heads/master", cwd=remote)
+            real["gone"] = _t8_main(argv, m, hybrid)[1]
+    except Exception as exc:   # noqa: BLE001 - a fixture that did not build is a red, by its type
+        real["raised"] = f"{type(exc).__name__}: {_SS.clean(exc, 200)}"
+    finally:
+        globals()["_git_batch"] = held
+
+    def placed(lines):
+        """(the behind lines, True when the first one sits before the tree's first goal line)."""
+        b = behind(lines)
+        goal = next((i for i, ln in enumerate(lines) if ln.startswith("GOAL ")), None)
+        return b, bool(b) and goal is not None and lines.index(b[0]) < goal
+    want3 = ("⚠ main checkout 3 merges behind origin/master — ")
+    got1 = (real.get("raised"), placed(real.get("3", [])), placed(real.get("1", [])))
+    case("⭐ backlog #1000 T8 row 1: a real clone 3 first-parent commits behind origin/master prints `main checkout 3 "
+         "merges behind origin/master` before the tree, then `1 merge` at 1 behind; the seam returns the same sentence",
+         (got1[0], [ln.startswith(want3) for ln in got1[1][0]], got1[1][1],
+          [ln.startswith("⚠ main checkout 1 merge behind origin/master — ") for ln in got1[2][0]], got1[2][1],
+          real.get("3 seam") == (got1[1][0] or [None])[0]),
+         (None, [True], True, [True], True, True))
+    case("⭐ backlog #1000 T8 row 1 variant: origin/master gaining ONE merge of a two-commit branch is 1 merge behind, "
+         "never 3 (--first-parent)",
+         [ln.startswith("⚠ main checkout 1 merge behind origin/master — ") for ln in behind(real.get("merge", []))],
+         [True])
+    case("⭐ backlog #1000 T8 row 2: a checkout level with origin/master prints no behind line",
+         (real.get("raised"), behind(real.get("0", ["(not run)"])) if "0" in real else ["(not run)"]), (None, []))
+    case("⭐ backlog #1000 T8 row 5: a linked worktree says `this checkout (<dir name>)`, never `main checkout`",
+         (str(real.get("wt") or "").startswith("⚠ this checkout (wt) 1 merge behind origin/master — "),
+          "main checkout" in str(real.get("wt"))), (True, False))
+    case("⭐ backlog #1000 T8 row 6: the behind line names both remedies — the page's Refresh and `git merge --ff-only "
+         "origin/master`",
+         [all(x in ln for x in REMEDIES) for ln in behind(real.get("3", []))], [True])
+    gone = placed(real.get("gone", []))
+    case("⭐ backlog #1000 T8 r1 CX-1: remote master DELETED (another branch kept) — the fetch fails, so the behind line "
+         "is NOT READ naming the fetch, before the tree; never a number, never silent over a stale origin/master",
+         (real.get("raised"),
+          [ln.startswith("⚠ main checkout: distance from origin/master NOT READ (the fetch failed") for ln in gone[0]],
+          gone[1]), (None, [True], True))
+    out_rg, page_rg = real.get("regen", ([], None))
+    case("⭐ backlog #1000 T8 row 7 (r1 CX-2): inside the regeneration clone (REGEN_MAIN_CHECKOUT set), --print says "
+         "`this checkout (regen) 1 merge behind`, and the page it writes carries no behind line",
+         ([ln.startswith("⚠ this checkout (regen) 1 merge behind origin/master — ") for ln in behind(out_rg)],
+          page_rg is not None, any(x in (page_rg or "") for x in ("behind origin/master", "distance from origin/master"))),
+         ([True], True, False))
+    wt_line, main_line = str(real.get("wt") or ""), str((behind(real.get("3", [])) or [""])[0])
+    case("⭐ backlog #1000 T8 r1 CL-2: off the main checkout the remedy is to merge origin/master in (no --ff-only, which "
+         "a feature branch refuses); the main checkout keeps `git merge --ff-only origin/master`",
+         ("`git merge origin/master`" in wt_line, "--ff-only" in wt_line,
+          "`git merge --ff-only origin/master`" in main_line), (True, False, True))
+    sh = str(real.get("shallow") or "")
+    case("⭐ backlog #1000 T8 r2 CX-1: a depth-1 clone of a feature branch diverged from master — the behind line is "
+         "`main checkout: distance from origin/master NOT READ (shallow history …)`, never the count the shallow "
+         "boundary inflates",
+         (real.get("raised"), sh.startswith("⚠ main checkout: distance from origin/master NOT READ (shallow history"),
+          bool(re.search(r"[0-9]+ merges? behind", sh))), (None, True, False))
+    case("⭐ backlog #1000 T8 r3 CL-1: a depth-1 clone LEVEL with origin/master prints no behind line — a shallow count "
+         "of 0 is trusted; only a positive one is NOT READ",
+         (real.get("raised"), real.get("shallow level is shallow"), real.get("shallow level", "(not run)")),
+         (None, "true", None))
+    mdiv = behind(real.get("mdiv", []))
+    case("⭐ backlog #1000 T8 r2 CX-2: the MAIN checkout on a branch diverged from origin/master (where `git merge "
+         "--ff-only` is refused) is told to merge origin/master in, never to fast-forward — the remedy follows the "
+         "ancestry, not the checkout's label",
+         (real.get("raised"), real.get("mdiv ff refused"),
+          [ln.startswith("⚠ main checkout ") and "`git merge origin/master`" in ln and "--ff-only" not in ln
+           for ln in mdiv]), (None, True, [True]))
+
+    # ── rows 3, 4, 7, 8: a fake run, through main
+    def said(argv=None, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            r, run, _g = _t8_fake_world(d, **kw)
+            globals()["_git_batch"] = _missing_batch
+            try:
+                return _t8_main(argv or ["--snapshot", "--print", "--out", str(r / "p.html")], r, run)[1]
+            finally:
+                globals()["_git_batch"] = held
+    nr = "⚠ main checkout: distance from origin/master NOT READ ("
+    rc1, word = behind(said(count=(1, "fatal: bad revision"))), behind(said(count=(0, "three\n")))
+    case("⭐ backlog #1000 T8 row 3: a count that exits non-zero, or prints no number, is `main checkout: distance from "
+         "origin/master NOT READ (<why>)` — never silent, never 0",
+         ([ln.startswith(nr) and "exited 1" in ln for ln in rc1], [ln.startswith(nr) and "'three'" in ln for ln in word],
+          any(" 0 merge" in ln for ln in rc1 + word)), ([True], [True], False))
+    sh_true, sh_fail = (behind(said(count=(0, "2\n"), shallow=(0, "true\n"))),
+                        behind(said(count=(0, "2\n"), shallow=(128, "SHALLOW PROBE WENT AWAY"))))
+    case("⭐ backlog #1000 T8 r2 CX-1: a shallow repository, or a shallow probe that fails, is NOT READ naming why — never "
+         "the count",
+         ([ln.startswith(nr + "shallow history") for ln in sh_true],
+          [ln.startswith(nr) and "SHALLOW PROBE WENT AWAY" in ln for ln in sh_fail],
+          any(" merges behind" in ln for ln in sh_true + sh_fail)), ([True], [True], False))
+    anc = {k: behind(said(count=(0, "2\n"), ancestor=v)) for k, v in
+           {"ancestor": (0, ""), "diverged": (1, ""), "probe failed": (128, "fatal: x")}.items()}
+    case("⭐ backlog #1000 T8 r2 CX-2: the ancestry probe picks the remedy — exit 0 (HEAD an ancestor) is `git merge "
+         "--ff-only origin/master`; exit 1 (diverged) and any other exit are `git merge origin/master`, no --ff-only",
+         {k: [("--ff-only" in ln, "`git merge origin/master`" in ln) for ln in v] for k, v in anc.items()},
+         {"ancestor": [(True, False)], "diverged": [(False, True)], "probe failed": [(False, True)]})
+    fetched = behind(said(fetch=(1, "FETCH WENT AWAY")))
+    case("⭐ backlog #1000 T8 row 4: the fetch failed — the behind line is NOT READ and names the fetch",
+         [ln.startswith(nr) and "git fetch origin exited 1" in ln for ln in fetched], [True])
+    # row 7: two srcs equal but for `behind` (0, then 3) derive equal, so their fingerprints are; the sentence is in
+    # neither render; and through main --page, the page written beside a printed `3 merges` does not carry it
+    got7 = "not run"
+    with tempfile.TemporaryDirectory() as d:
+        r, run, goals = _t8_fake_world(d)
+        globals()["_git_batch"] = _missing_batch
+        try:
+            s0 = collect(r, run)
+            s3 = dict(copy.deepcopy(s0), behind=3)
+            d0, d3 = derive(goals, s0, "2026-11-04 12:02"), derive(goals, s3, "2026-11-04 12:02")
+            got7 = (s0.get("behind"), d0 == d3, fingerprint(d0) == fingerprint(d3),
+                    "origin/master" in render_page([d3], "2026-11-04 12:02") + render_text(d3, "2026-11-04 12:02"))
+        except Exception as exc:   # noqa: BLE001 - a red, by its type
+            got7 = f"raised {type(exc).__name__}: {exc}"
+        finally:
+            globals()["_git_batch"] = held
+    with tempfile.TemporaryDirectory() as d:
+        r, run, _g = _t8_fake_world(d, count=(0, "3\n"))
+        globals()["_git_batch"] = _missing_batch
+        try:
+            p = r / "p.html"
+            _rc, out7 = _t8_main(["--snapshot", "--page", "--print", "--out", str(p)], r, run)
+            page7 = (len(behind(out7)), p.is_file() and "behind origin/master" in p.read_text(encoding="utf-8"),
+                     "behind" in (r / LOG_REL).read_text(encoding="utf-8") if (r / LOG_REL).is_file() else "no log")
+        finally:
+            globals()["_git_batch"] = held
+    case("⭐ backlog #1000 T8 row 7: the snapshot never holds the count — derive of two srcs equal but for `behind` is "
+         "equal (so are the fingerprints), the sentence is in neither render, and main --page writes a page without it",
+         (got7, page7), ((0, True, True, False), (1, False, False)))
+    # row 8: a run that read no source says so — main --print over a logged snapshot, and the seam with no src
+    with tempfile.TemporaryDirectory() as d:
+        r, run, _g = _t8_fake_world(d)
+        globals()["_git_batch"] = _missing_batch
+        try:
+            _t8_main(["--snapshot", "--out", str(r / "p.html")], r, run)   # logs the snapshot --print then reads
+            out8 = behind(_t8_main(["--print"], r, run)[1])
+        finally:
+            globals()["_git_batch"] = held
+    none8 = "distance from origin/master NOT READ (this run read no source — add --snapshot)"
+    case("⭐ backlog #1000 T8 row 8: a --print that read no source says the distance is NOT READ, never silent and never "
+         "a number; behind_line(None) returns the same sentence",
+         ([none8 in ln for ln in out8], none8 in str(behind_line(None)),
+          (out8 or [None])[0] == behind_line(None)), ([True], True, True))
+
+
+def _cases_1000_t6(case) -> None:
+    """backlog #1000 Task 6 (goal-tree true status S2): every line kind is classed in `PROVENANCE` (derived, hand or
+    label), and every rendered HAND line carries `NOT VERIFIED`, in --print and on the page. Its own world: goal `g`
+    (backlog #12, a declared wait), goal `h` (merged PR #442), a ledger entry that declares a wait, an Owed entry that
+    declares one, an agenda with a step naming backlog #12 and two free steps (one ticked), a plan record and a node
+    marked done. FAILS IF: any rendered hand line lacks NOT VERIFIED."""
+    import copy
+    import html as _h
+    NOW = "2026-11-02 10:00"
+    AT = "10-30 08:00"
+    G = ('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #12 · split it · waits on the owner\n'
+         '## GOAL h\n> 2026-01-01 00:00 "q2"\n- side · PR #442 · old work\n- fix · PR #443 · try it\n')
+    goals = parse_threads(G)
+
+    def s(**kw):
+        base = {"merged_by_pr": {442: "cccc333"}, "merged_rows": [("cccc333", 442, "kinds (#442)")],
+                "merged_at": {"cccc333": "2026-10-30 09:00"},
+                "open": {443: {"number": 443, "title": "try it", "isDraft": False}},
+                "all": {442: "MERGED", 443: "OPEN"}, "all_merge_sha": {}, "all_merged_at": {}, "all_closed_at": {},
+                "ledger": [], "ledger_problems": [], "head": "cccc333", "repo": "o/r", "errors": {},
+                "fates_error": None, "fates": {n: None for n in range(1, 100)}, "closed_rows": set(), "branch_rows": {}}
+        base.update(kw)
+        return base
+    # r1 CL-2 / CX-1: `ou-1` is an Owed entry whose ONLY recorded reason is a declared `--until` date
+    LEDGER = [{"id": "lw-1", "what": "build backlog #12 split", "at": AT, "waits": "the reviewer",
+               "done_when": ["backlog #12"]},
+              {"id": "ow-1", "what": "tidy the side notes", "goal": "h", "at": AT, "waits": "the vendor",
+               "done_when": ["backlog #12"]},
+              {"id": "ou-1", "what": "chase the invoice", "goal": "g", "at": AT, "until": "2026-11-20",
+               "done_when": ["backlog #12"]}]
+    AGT = "window: w\n## today\n- backlog #12 · fix it\n- restart the server\n- tidy the notes\n"
+
+    def agenda_log(at, tick_at, agt=AGT):
+        rec = dict(parse_agenda(agt), kind="agenda", id=1, at=at)
+        return [rec] + ([{"kind": "tick", "at": tick_at, "of": 1, "step": 2}] if tick_at is not None else [])
+
+    # r1 CL-1: an EARLIER agenda, replaced with its step 2 ticked by hand (`ticked` in the frozen state) — the history
+    OLD_AGT = "window: w0\n## earlier\n- PR #442 · ship it\n- water the plants\n"
+    HIST = [dict(parse_agenda(OLD_AGT), kind="agenda", id=1, at="2026-10-20 09:00"),
+            {"kind": "replaced", "at": "2026-10-25 09:00", "of": 1,
+             "states": [{"n": 1, "state": "merged"}, {"n": 2, "state": "merged", "ticked": True}]},
+            dict(parse_agenda(AGT), kind="agenda", id=2, at="2026-10-25 09:00")]
+
+    def world(ag_at="2026-10-30 09:00", tick_at="2026-11-01 10:00", ledger=LEDGER, agt=AGT):
+        src = s(ledger=copy.deepcopy(ledger))
+        sn = derive(goals, src, NOW)
+        ag = agendas(agenda_log(ag_at, tick_at, agt))[-1]
+        return dict(sn, agenda=derive_agenda(ag, src, [t for g in goals for t in g["threads"]], NOW),
+                    agenda_history=agenda_history(agendas(HIST)),
+                    plans=[{"plan": "p-alpha.md", "ticked": 2, "total": 5, "touched": "2026-11-01", "line": 3,
+                            "serving": None, "parent": None}],
+                    done_open=[{"slug": "h", "done": "2026-11-01"}])
+
+    def strip(h):
+        return _h.unescape(re.sub(r"<[^>]+>", "", h))
+
+    def text_of(sn):
+        return render_text(sn, NOW).split("\n")
+
+    def html_of(sn):
+        return [strip(u) for u in re.split(r"\n|<li[ >]|<p[ >]|</li>|</p>", render_page([sn], NOW))]
+
+    # ⛔ the hand kinds, an INDEPENDENT literal (never read off PROVENANCE): each with the anchor its line carries, and
+    # its anchor in --print (None: drawn on the page only — the Owed list and the recap) and on the page
+    HAND = {
+        "thread wait": ("waits on the owner", "waits on the owner"),
+        "ledger wait": ("waits on the reviewer", "waits on the reviewer"),
+        "owed wait": (None, "waits for: the vendor"),
+        "free step ticked": ("restart the server", "restart the server"),
+        "free step open": ("tidy the notes", "tidy the notes"),
+        "agenda focus": ("(step 1)", "Focus — the next steps, by goal"),
+        "agenda recap": (None, "the plan's next steps lean on"),
+        "plan ticked count": ("p-alpha.md", "p-alpha.md"),
+        "goal node done": ("was marked done 2026-11-01", "was marked done 2026-11-01"),
+        "owed until": (None, "waits for: until 11-20"),               # r1 CL-2 / CX-1: an until-only Owed wait
+        "agenda history tick": ("agenda #1 · set", "water the plants"),   # r1 CL-1: a hand tick frozen in the history
+    }
+    # a kind's clause: from its anchor to the next declared wait on the same line — one line can carry a thread's own
+    # wait AND an entry's, and the mark one of them carries must not stand in for the other's (r0 mutants 0 and 1)
+    clause = lambda u, a: u.split(a, 1)[1].split(" · waits ")[0]
+    w = world()
+    for form, units, i in (("text", text_of(w), 0), ("HTML", html_of(w), 1)):
+        got = {k: [u for u in units if a[i] in u] for k, a in HAND.items() if a[i] is not None}
+        case(f"⭐ backlog #1000 T6 row 1 ({form}): every hand kind's line is drawn and carries NOT VERIFIED in that "
+             "kind's OWN clause — the kinds from an independent literal, failing by name",
+             sorted(k for k, ls in got.items() if not ls or not all(NOT_VERIFIED in clause(u, HAND[k][i]) for u in ls)),
+             [])
+    case("backlog #1000 T6 row 3 (identity): the literal hand kinds equal PROVENANCE's hand keys as sets, by name; "
+         "every class is one of derived, hand, label",
+         (sorted(set(HAND) - {k for k, v in PROVENANCE.items() if v == "hand"}),
+          sorted({k for k, v in PROVENANCE.items() if v == "hand"} - set(HAND)),
+          sorted({v for v in PROVENANCE.values()} - {"derived", "hand", "label"})), ([], [], []))
+    # row 2, the adjacent negative: a MERGED thread an entry declares a wait on carries the mark only inside that clause
+    w2 = world(ledger=[{"id": "mw-1", "what": "follow PR #442 up", "at": AT, "waits": "the vendor",
+                        "done_when": ["PR #442"]}])
+    w3 = world(ledger=[])
+    # drawn the day PR #442 merged, so the leaf is recent (never folded to a count) with or without an entry
+    leaf = lambda sn: [u for u in tree_lines(sn, "2026-10-30 12:00") if "PR #442 · old work" in u]
+    l2, l3 = leaf(w2), leaf(w3)
+    case("⭐ backlog #1000 T6 row 2 (adjacent negative): a merged thread is derived — no mark on its line; with an entry "
+         "declaring a wait on it, the mark appears ONCE, inside the wait clause only",
+         (len(l2), "✅" in (l2[0] if l2 else ""), l2[0].count(NOT_VERIFIED) if l2 else None,
+          NOT_VERIFIED in (l2[0].split(" · waits on the vendor")[0] if l2 else NOT_VERIFIED),
+          "waits on the vendor (ledger entry mw-1 · declared · NOT VERIFIED)" in (l2[0] if l2 else ""),
+          len(l3), NOT_VERIFIED in (l3[0] if l3 else NOT_VERIFIED)),
+         (1, True, 1, False, True, 1, False))
+    step = lambda sn, n: next((u for u in agenda_lines(sn) if u.strip().startswith(f"{n}. ")), "")
+    case("⭐ backlog #1000 T6 row 4: a free step ticked says when it was ticked; one not ticked says it is hand-written "
+         "and nothing checks it — ages from the tick record and the agenda record",
+         (step(w, 2).endswith("NOT VERIFIED — ticked by hand 1 day ago"),
+          step(w, 3).endswith("NOT VERIFIED — hand-written 3 days ago, nothing checks it"),
+          NOT_VERIFIED in step(w, 1).split(" (declared")[0]),
+         (True, True, False))
+    w5 = world(ag_at="2026-11-01 09:00", tick_at="2026-10-30 08:00")
+    focus = lambda sn: next((u for u in agenda_lines(sn) if u.strip().startswith("focus:")), "")
+    case("⭐ backlog #1000 T6 row 5: the age is read from the record — the same agenda recorded at two times shows two "
+         "ages, the focus line and the free steps, in one case",
+         ([step(sn, 3).rsplit(" — ", 1)[-1] for sn in (w, w5)], [step(sn, 2).rsplit(" — ", 1)[-1] for sn in (w, w5)],
+          [focus(sn).endswith(not_verified(age_text(a, NOW))) for sn, a in ((w, "2026-10-30 09:00"),
+                                                                            (w5, "2026-11-01 09:00"))],
+          focus(w) != focus(w5)),
+         (["hand-written 3 days ago, nothing checks it", "hand-written 1 day ago, nothing checks it"],
+          ["ticked by hand 1 day ago", "ticked by hand 3 days ago"], [True, True], True))
+    w6 = world(ag_at="(unknown)", tick_at="never")
+    case("⭐ backlog #1000 T6 row 6: an age that cannot be read says age NOT READ — never `0 min ago`, never `0`",
+         (step(w6, 3).endswith("NOT VERIFIED — hand-written, age NOT READ, nothing checks it"),
+          step(w6, 2).endswith("NOT VERIFIED — ticked by hand, age NOT READ"),
+          focus(w6).endswith("NOT VERIFIED — hand-written, age NOT READ, nothing checks it"),
+          any("0 min" in u or " 0 days" in u for u in agenda_lines(w6))),
+         (True, True, True, False))
+    # row 7, the bound: the wait tag is STORED in the leaf's detail, so a snapshot logged before Task 6 renders as stored
+    old = copy.deepcopy(w3)
+    for g in old["goals"]:
+        for t in g["threads"]:
+            if t["detail"].endswith("(declared · NOT VERIFIED)"):
+                t["detail"] = t["detail"][:-len("(declared · NOT VERIFIED)")] + "(declared)"
+    old_ag = copy.deepcopy(old["agenda"])
+    for st in old_ag["steps"]:
+        st.pop("hand", None)
+    old["agenda"] = old_ag
+    olds = [u for u in tree_lines(old, NOW) if "split it" in u]
+    case("backlog #1000 T6 row 7 (the bound): an old snapshot whose wait detail ends `(declared)` renders exactly as "
+         "stored — the tag is stored in `detail`, not built at render",
+         (len(olds), olds[0].endswith("waits on the owner (declared)") if olds else None,
+          NOT_VERIFIED in (olds[0] if olds else "")), (1, True, False))
+    case("⭐ backlog #1000 T6 r1 CX-2: an old snapshot's free steps carry no stored hand stamp, and the mark is BUILT at "
+         "render — the open one aged from the agenda record, the ticked one `age NOT READ` (its tick time was never "
+         "stored); the derived step still carries none",
+         (step(old, 3).endswith("— names no backlog row or PR — ticked by hand · NOT VERIFIED — hand-written 3 days ago, "
+                                "nothing checks it"),
+          step(old, 2).endswith("ticked by hand (names no backlog row or PR) · NOT VERIFIED — ticked by hand, age NOT READ"),
+          NOT_VERIFIED in step(old, 1).split(" (declared")[0]),
+         (True, True, False))
+
+    # ── round 1 (r1 CL-1, CL-2, CL-3, CX-1, CX-4, CX-5) ──
+    for form, f in (("text", text_of), ("HTML", html_of)):
+        units = f(w)
+        opn = [u for u in units if "PR #443 · try it" in u]
+        b12 = [u for u in units if "backlog #12 · split it" in u]
+        case(f"⭐ backlog #1000 T6 r1 CL-3/CX-5 row 2 ({form}): an OPEN PR's leaf is derived and carries no mark; the "
+             "backlog #12 leaf's own state clause, before its first wait, carries none",
+             (len(opn) > 0, [NOT_VERIFIED in u for u in opn][:1], len(b12) > 0,
+              [NOT_VERIFIED in u.split(" · waits on ")[0] for u in b12][:1]),
+             (True, [False], True, [False]))
+    o = lambda x: owed_reason(x, NOW)[:2]
+    case("⭐ backlog #1000 T6 r1 CL-2/CX-1: every declared date on an Owed item carries the mark — a live one alone, an "
+         "unread one alone, beside a recorded wait (ONE tag after the hand part, before the derived prerequisite), and "
+         "a passed one in the alarm",
+         [o({"until": [{"date": "2026-11-20", "waits": None}]}),
+          o({"until": [{"date": "next week", "waits": None}]}),
+          o({"waits": "the owner", "until": [{"date": "2026-11-20", "waits": None}],
+             "blockers": [{"ref": "PR #451", "state": "open"}]}),
+          o({"until": [{"date": "2026-10-31", "waits": None}]})],
+         [("until 11-20 (declared · NOT VERIFIED)", None),
+          ("until next week (date not read) (declared · NOT VERIFIED)", None),
+          ("the owner; until 11-20 (declared · NOT VERIFIED); PR #451 (open)", None),
+          (None, "wait date passed 10-31 (declared · NOT VERIFIED), not started")])
+    wp = world(ledger=[{"id": "pw-1", "what": "follow PR #442 up", "at": AT, "until": "2026-10-31",
+                        "done_when": ["PR #442"]}])
+    case("⭐ backlog #1000 T6 r1 CX-1: a leaf whose entry's declared date has PASSED marks the date, in text and HTML",
+         [(lambda ls: (len(ls) > 0, all("wait date passed 10-31, not started (ledger entry pw-1 · declared · NOT VERIFIED)"
+                                        in u for u in ls)))([u for u in f(wp) if "PR #442 · old work" in u])
+          for f in (text_of, html_of)],
+         [(True, True), (True, True)])
+    LATER = "2026-11-04 10:00"
+    at_clock = lambda c, n: next((u for u in render_text(w, c).split("\n") if u.strip().startswith(f"{n}. ")), "")
+    focus_at = lambda c: next((u for u in render_text(w, c).split("\n") if u.strip().startswith("focus:")), "")
+    recap_at = lambda c: next((strip(u) for u in render_page([w], c).split("</p>") if 'class="recap"' in u), "")
+    case("⭐ backlog #1000 T6 r1 CX-4: ONE snapshot rendered at two clocks shows two ages — the free step and the focus "
+         "in --print, the recap on the page: the age is measured at RENDER time, never the snapshot's own",
+         ([at_clock(c, 3).rsplit(" — ", 1)[-1] for c in (NOW, LATER)],
+          [focus_at(c).endswith(f"hand-written {d} days ago, nothing checks it") for c, d in ((NOW, 3), (LATER, 5))],
+          [recap_at(c).endswith(f"hand-written {d} days ago, nothing checks it") for c, d in ((NOW, 3), (LATER, 5))]),
+         (["hand-written 3 days ago, nothing checks it", "hand-written 5 days ago, nothing checks it"],
+          [True, True], [True, True]))
+    _kw, _agw = snap_agenda(w)
+    case("backlog #1000 T6 (check-fixture-variation): the age helpers and the agenda's render clock, each driven at two "
+         "DISTINCT inputs in ONE case — a read age and an unread one, and two clocks over one snapshot",
+         ([age_text("2026-11-01 10:00", "2026-11-02 10:00"), age_text(None, LATER)],
+          [not_verified("2 days"), not_verified("age NOT READ")],
+          [hand_mark("2026-11-01 10:00", "2026-11-02 10:00"), hand_mark(None, LATER)],
+          _kw, [dict(agenda_context(w, _agw, c)).get("focus", "").rsplit(" — ", 1)[-1] for c in (NOW, LATER)],
+          agenda_lines(w, NOW) == agenda_lines(w, LATER)),
+         (["1 day", "age NOT READ"],
+          ["NOT VERIFIED — hand-written 2 days ago, nothing checks it",
+           "NOT VERIFIED — hand-written, age NOT READ, nothing checks it"],
+          ["NOT VERIFIED — hand-written 1 day ago, nothing checks it",
+           "NOT VERIFIED — hand-written, age NOT READ, nothing checks it"],
+          "ok", ["hand-written 3 days ago, nothing checks it", "hand-written 5 days ago, nothing checks it"], False))
+    import json as _json, pathlib as _pl, tempfile as _tf
+    with _tf.TemporaryDirectory() as d:
+        ap = _pl.Path(d) / "agenda.jsonl"
+        th = [t for g in goals for t in g["threads"]]
+        record_agenda(ap, parse_agenda(AGT), "2026-10-30 09:00", s(), th)
+        tick_agenda(ap, 2, "2026-11-01 10:00")
+        record_agenda(ap, parse_agenda(OLD_AGT), NOW, s(), th)
+        frozen = [_json.loads(ln) for ln in ap.read_text().splitlines() if '"replaced"' in ln]
+    case("⭐ backlog #1000 T6 r1 CL-1: a free step ticked by hand is frozen as TICKED when its agenda is replaced — the "
+         "derived step and the unticked free step are not",
+         [[x.get("ticked") for x in r["states"]] for r in frozen], [[None, True, None]])
+    hl = [u for u in text_of(w) if "agenda #1 · set" in u]
+    hs = [u for u in html_of(w) if "PR #442 · ship it" in u]
+    case("⭐ backlog #1000 T6 r1 CL-1: the history line says how many of its done steps were ticked by hand, marked; the "
+         "expanded history marks the ticked step only — the merged step carries no mark",
+         (len(hl), [h.split("done by then", 1)[1].startswith(" (1 of them ticked by hand · NOT VERIFIED)") for h in hl],
+          [NOT_VERIFIED in u.split("✅ PR #442 · ship it", 1)[-1] for u in hs]),
+         (1, [True], [False]))
+    done_line = lambda sn: [u for u in agenda_lines(sn) if "every step is done" in u]
+    case("⭐ backlog #1000 T6 r1 CL-1: `every step is done` says how many were ticked by hand, marked; when every step "
+         "is done by its PR, it carries no mark",
+         ([NOT_VERIFIED in u for u in done_line(world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n"))],
+          [NOT_VERIFIED in u for u in done_line(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n",
+                                                       tick_at=None))]),
+         ([True], [False]))
+
+    def pre_t6(sn):   # a snapshot logged before Task 6: its steps carry no stored `hand` stamp (r2 CX-1)
+        sn = copy.deepcopy(sn)
+        for st in sn["agenda"]["steps"]:
+            st.pop("hand", None)
+        return sn
+    old_hand = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n"))
+    old_pr = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n", tick_at=None))
+    case("⭐ backlog #1000 T6 r2 CX-1: an OLD snapshot (no stored hand stamp) whose done steps are one hand tick and one "
+         "merged PR counts the hand tick, marked, in text and HTML; one whose done steps are all merged PRs carries no "
+         "mark",
+         [[[u.split("every step is done", 1)[1].startswith(" (1 of them ticked by hand · NOT VERIFIED)")
+            for u in f(sn) if "every step is done" in u] for f in (text_of, html_of)] for sn in (old_hand, old_pr)],
+         [[[True], [True]], [[False], [False]]])
+
+    # ── round 3 (r3 CL-2, CL-3) ──
+    # r3 CL-2: the Timeline and --since (changes()) mark a hand tick through free_step_hand, and the plan's ticked count
+    # with the tree's words. Two snapshots of ONE agenda: step 1 (PR #442) moves open → merged, step 2 (free) is ticked
+    # by hand; the plan's count moves 2/5 → 3/5. The same pair with the after-snapshot logged before Task 6 (no stamp)
+    tl_b = world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n")
+    tl_a = copy.deepcopy(tl_b)
+    tl_a["agenda"]["steps"][0].update(state="open")
+    tl_a["agenda"]["steps"][1].update(state=FREE, hand={"ticked": False, "at": tl_a["agenda"]["at"]})
+    tl_a["plans"] = [dict(tl_a["plans"][0], ticked=2)]
+    tl_b["plans"] = [dict(tl_b["plans"][0], ticked=3)]
+    tl_c = dict(tl_b, plans=tl_b["plans"] + [dict(tl_b["plans"][0], plan="p-beta.md", ticked=1, total=4)])
+
+    def tl_units(a, b):
+        txt = [c for c in changes(a, b) if c.startswith(("agenda step", "plan"))]
+        page = [u for u in html_of_log([a, b]) if u.startswith(("agenda step", "plan "))]
+        return txt, page
+
+    def html_of_log(lg):
+        return [strip(u).strip() for u in re.split(r"\n|<li[ >]|</li>", render_page(lg, NOW))]
+    tl_want = sorted([f"agenda step 1: open → ✅ merged — PR #442 · ship",
+                      f"agenda step 2: free → ✅ merged — restart it · ticked by hand · {NOT_VERIFIED}",
+                      f"plan not ticked closed, new: p-beta.md (1/4 ticked by hand · {NOT_VERIFIED})",
+                      f"plan progress: p-alpha.md 2/5 → 3/5 (ticked by hand · {NOT_VERIFIED})"])
+    case("⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a "
+         "PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's "
+         "Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)",
+         [sorted(u) for sn in (tl_c, pre_t6(tl_c)) for u in tl_units(tl_a, sn)], [tl_want] * 4)
+    # r3 CL-3: an agenda replaced BEFORE Task 6 froze no `ticked` flag; its tick record (folded by agendas()) still marks it
+    HIST_OLD = [dict(parse_agenda(OLD_AGT), kind="agenda", id=1, at="2026-10-20 09:00"),
+                {"kind": "tick", "at": "2026-10-22 09:00", "of": 1, "step": 2},
+                {"kind": "replaced", "at": "2026-10-25 09:00", "of": 1,
+                 "states": [{"n": 1, "state": "merged"}, {"n": 2, "state": "merged"}]},
+                dict(parse_agenda(AGT), kind="agenda", id=2, at="2026-10-25 09:00")]
+    wh = dict(w, agenda_history=agenda_history(agendas(HIST_OLD)))
+    case("⭐ backlog #1000 T6 r3 CL-3: an agenda replaced before Task 6 (no frozen `ticked`) still counts and marks its "
+         "hand tick from the tick record, in text and HTML; its PR-merged step carries no mark",
+         ([h.split("done by then", 1)[1].startswith(" (1 of them ticked by hand · NOT VERIFIED)")
+           for h in text_of(wh) if "agenda #1 · set" in h],
+          [NOT_VERIFIED in u for u in html_of(wh) if "water the plants" in u][:1],
+          [NOT_VERIFIED in u.split("✅ PR #442 · ship it", 1)[-1] for u in html_of(wh) if "PR #442 · ship it" in u]),
+         ([True], [True], [False]))
+
+
 def _cases_650(case) -> None:
     """backlog #650 (owner 2026-11-14 21:37: "X is waiting for Y"): what an Owed item waits for is DERIVED from the
     prerequisite its ledger entry DECLARES (`after`, Phase 6 redesign — never read from prose), and one with no reason
@@ -7435,7 +9057,7 @@ def _cases_650(case) -> None:
     text2 = owed([ent("x", after=["PR #442"], waits="the weekly reset")])[0]
     case("⭐ backlog #650: a RECORDED wait is shown first and never hidden by a derived one — beside an open "
          "prerequisite and beside a finished one",
-         ("waits for: the weekly reset; PR #451 (open)" in text,
+         ("waits for: the weekly reset (declared · NOT VERIFIED); PR #451 (open)" in text,
           0 <= text2.find("waits for: the weekly reset") < text2.find("blocker done 10-30 (PR #442), not started"),
           "no reason recorded" in text + text2), (True, True, False))
     case("⭐ backlog #650: a BACKLOG prerequisite is read from the backlog — a closed row (with the day its PR merged), "
@@ -7740,22 +9362,22 @@ def _cases_650(case) -> None:
          "itself shows the wait and its date; two clocks, ONE entry",
          [(t, "waits for:" in t) if isinstance(t, str) else t for t in _seen652]
          + ['class="waits warn">wait date passed 11-06' in safe(lambda: owed([_d652()])[1])],
-         [("wait date passed 11-06, not started", False),
-          (f"waits for: {_w652}; until 11-06", True), True])
+         [("wait date passed 11-06 (declared · NOT VERIFIED), not started", False),
+          (f"waits for: {_w652}; until 11-06 (declared · NOT VERIFIED)", True), True])
     case("⭐ backlog #652: a PASSED dated wait is listed at session start; the same entry before its date is not",
          [[ln.split(" — ", 1)[1] for ln in safe(idle_of, [_d652()], now=n)] for n in ("2026-11-15 09:00", "2026-11-06 09:00")],
-         [["wait date passed 11-06, not started · split the section"], []])
+         [["wait date passed 11-06 (declared · NOT VERIFIED), not started · split the section"], []])
     case("⭐ backlog #652 r1 F1 (Codex MAJOR): the date's YEAR is the one STORED — a wait until 2026-11-20 read on "
          "2026-11-21 AND a year later on 2027-11-16 has passed, never live again; one stored date, two clocks",
          [safe(lambda n=n: owed_reason({"until": [{"date": "2026-11-20", "waits": None}]}, n)[:2])
           for n in ("2026-11-21 09:00", "2027-11-16 09:00")],
-         [(None, "wait date passed 11-20, not started")] * 2)
+         [(None, "wait date passed 11-20 (declared · NOT VERIFIED), not started")] * 2)
     case("⭐ backlog #652 r1 F1 (Claude MAJOR) / F3: a stored date AHEAD of the reader is live however far ahead — "
          "a 12-05 declared in November on an entry recorded in January, and a June date read in November",
          [safe(lambda u=u, n=n: owed_reason({"since": ["01-10 09:00"], "until": [{"date": u, "waits": None}]},
                                             n)[:2]) for u, n in (("2026-12-05", "2026-11-20 09:00"),
                                                                  ("2027-06-01", "2026-11-15 10:00"))],
-         [("until 12-05", None), ("until 06-01", None)])
+         [("until 12-05 (declared · NOT VERIFIED)", None), ("until 06-01 (declared · NOT VERIFIED)", None)])
     case("backlog #652 r1 F1: the reader takes ONLY a full `YYYY-MM-DD` — a yearless `mm-dd`, an impossible date "
          "(02-29 in 2026, 02-30), a short field or a non-text value has no date (None); a real one is its day",
          [safe(lambda u=u: (lambda d: d and d.isoformat())(until_date(u))) for u in (
@@ -7767,50 +9389,50 @@ def _cases_650(case) -> None:
     case("⭐ backlog #652: the wait ends at the END of its day — 23:59 on 11-06 is still live, 00:00 on 11-07 has passed",
          [safe(owed_reason, {"until": [{"date": "2026-11-06", "waits": None}]}, n)[:2]
           for n in ("2026-11-06 23:59", "2026-11-07 00:00")],
-         [("until 11-06", None), (None, "wait date passed 11-06, not started")])
+         [("until 11-06 (declared · NOT VERIFIED)", None), (None, "wait date passed 11-06 (declared · NOT VERIFIED), not started")])
     case("⭐ backlog #652: across the year end, end to end — an entry waiting until 2025-12-30 read 2026-01-02, and "
          "one waiting until 2026-01-02 read 2026-07-05, have both passed",
          [safe(tail, [ent("x", at=a, until=u)], at=n) for a, u, n in (("12-20 10:00", "2025-12-30", "2026-01-02 10:00"),
                                                                      ("12-31 10:00", "2026-01-02", "2026-07-05 10:00"))],
-         ["wait date passed 12-30, not started", "wait date passed 01-02, not started"])
+         ["wait date passed 12-30 (declared · NOT VERIFIED), not started", "wait date passed 01-02 (declared · NOT VERIFIED), not started"])
     case("backlog #652: a damaged `until` — prose, a number, or a YEARLESS `mm-dd` (r1 F1: never guessed a year) — is "
          "shown as `date not read` and stays a live reason, never dropped, never passed; beside another entry's PASSED "
          "date (an alarm), a live or a damaged date still keeps the item off the session-start list",
          ([safe(tail, [ent("x", until=v)]) for v in ("next week", 7, "11-06")],
           [safe(idle_of, [_d652(), ent("y", id="sub2", until=v)]) for v in ("next week", "2026-11-20")]),
-         (["waits for: until next week (date not read)", "waits for: until 7 (date not read)",
-           "waits for: until 11-06 (date not read)"], [[], []]))
+         (["waits for: until next week (date not read) (declared · NOT VERIFIED)", "waits for: until 7 (date not read) (declared · NOT VERIFIED)",
+           "waits for: until 11-06 (date not read) (declared · NOT VERIFIED)"], [[], []]))
     _two652 = [_d652(), ent("y", id="sub2", waits="the owner decides")]
     case("⭐ backlog #652: a passed date retires ONLY its own entry's wait — another entry's recorded wait on the same "
          "item still stands, so the alarm shows and the item is NOT listed at session start",
          (safe(tail, _two652), safe(idle_of, _two652)),
-         ("waits for: the owner decides wait date passed 11-06, not started", []))
+         ("waits for: the owner decides (declared · NOT VERIFIED) wait date passed 11-06 (declared · NOT VERIFIED), not started", []))
     _same652 = [_d652(), ent("y", id="sub2", waits=_w652)]
     case("⭐ backlog #652 r1 F4 (Codex MAJOR): two entries on ONE item waiting on the SAME text, only one of them "
          "passed — the other's wait still stands (a passed date retires by ENTRY, never by text), so the alarm shows "
          "beside the wait and the item is NOT listed at session start",
          (safe(tail, _same652), safe(idle_of, _same652)),
-         (f"waits for: {_w652} wait date passed 11-06, not started", []))
+         (f"waits for: {_w652} (declared · NOT VERIFIED) wait date passed 11-06 (declared · NOT VERIFIED), not started", []))
     _line652 = "- fix · backlog #11 · split the section · waits on the owner"
     _own652 = [ent("x", waits="the owner", until="2026-11-06")]
     case("backlog #652 r1 F4: the THREAD LINE's own wait is never retired by an entry's passed date on the same text",
          (safe(tail, _own652, line=_line652), safe(idle_of, _own652, line=_line652)),
-         ("waits for: the owner wait date passed 11-06, not started", []))
+         ("waits for: the owner (declared · NOT VERIFIED) wait date passed 11-06 (declared · NOT VERIFIED), not started", []))
     _same652b = [_d652(), ent("y", id="sub2", waits=_w652, until="2026-11-20")]
     case("backlog #652 r1 F4: …and the same when the other entry's date is still AHEAD — its wait and its date stand",
          (safe(tail, _same652b), safe(idle_of, _same652b)),
-         (f"waits for: {_w652}; until 11-20 wait date passed 11-06, not started", []))
+         (f"waits for: {_w652}; until 11-20 (declared · NOT VERIFIED) wait date passed 11-06 (declared · NOT VERIFIED), not started", []))
     case("backlog #652: an item that declares a worktree makes no `not started` claim for a passed date",
          safe(owed_reason, {"until": [{"date": "2026-11-06", "waits": None}],
                             "builds": [{"state": "quiet", "text": "quiet 90 min"}]}, NOW)[1],
-         "wait date passed 11-06; quiet 90 min")
+         "wait date passed 11-06 (declared · NOT VERIFIED); quiet 90 min")
     _leaf652 = lambda ledger, at: [ln.split("split the section", 1)[1] for ln in safe(
         lambda: render_text(snap(ledger, at))).splitlines() if "split the section" in ln and " — " in ln]
     case("⭐ backlog #652 r1 F5 (Codex MAJOR + Claude MINOR): the `--print` leaf of an entry whose date has PASSED reads "
          "`wait date passed <mm-dd>, not started`, never its wait as live; before the date it shows the wait and the date",
-         [any("wait date passed 11-06, not started (ledger entry sub)" in ln and "waits on the weekly" not in ln
+         [any("wait date passed 11-06, not started (ledger entry sub · declared · NOT VERIFIED)" in ln and "waits on the weekly" not in ln
               for ln in _leaf652([_d652()], "2026-11-15 09:00")),
-          any(f"waits on {_w652}, until 11-06 (ledger entry sub)" in ln for ln in _leaf652([_d652()], "2026-11-06 09:00"))],
+          any(f"waits on {_w652}, until 11-06 (ledger entry sub · declared · NOT VERIFIED)" in ln for ln in _leaf652([_d652()], "2026-11-06 09:00"))],
          [True, True])
     case("backlog #652 r1 F5: the `--print` leaf of a passed entry that declares a worktree makes no `not started` claim",
          [ln.split(" (ledger entry", 1)[0].rsplit(" · ", 1)[1] for ln in _leaf652(
@@ -9107,7 +10729,7 @@ def _cases_862_p6(case) -> None:
              ((("uncommitted, in this checkout", "edited here"), 1),) * 2)
 
 
-# The mutation harness re-runs this suite for EVERY mutant (956 rows), and the cases that build real git repositories
+# The mutation harness re-runs this suite for EVERY mutant (957 rows), and the cases that build real git repositories
 # sit at its END. So the suite opts into the harness's early stop (backlog #481): every case reports through ONE
 # reporter (`suite_stop.State.record`), and a mutant run handed `--suite-stop` ends once the cases its manifest entry
 # names have failed, instead of paying the whole suite (PR #718's CI shard ran out of its time budget without it).
@@ -9127,10 +10749,19 @@ def _self_test(stop=None) -> int:
 
 
 def _self_test_body(st) -> None:
-    """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep."""
+    """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep.
+
+    backlog #1000 Task 7 Phase 6, row 3b: every call the suite makes to the module's `collect` is tapped
+    (`_collect_tap`), and row 3b judges what they all returned AFTER the last case — structurally last, so no case
+    can run after it and set a mark it did not see."""
     outside = _sibling_outside_probe()
+    seen: list = []
     with _sibling_sweep():
-        _self_test_cases(st, outside=outside)
+        with _collect_tap(seen):
+            _self_test_cases(st, outside=outside)
+    for what, bad in _row3b(seen).items():
+        st.record(f"⭐ backlog #1000 T7 row 3b (runs LAST): no '{what}' over every collect call the suite made", not bad,
+                  None if not bad else f"got {bad!r}, want []")
 
 
 def _rewrite_same_stamp(f: pathlib.Path, text: str) -> None:
@@ -9690,10 +11321,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                '## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00")
     case("agenda: a done node with an open thread is flagged",
          _t20(lambda: (_dd.get("done_open"), agenda_lines(_dd), [g["slug"] for g in _dd["goals"]],
-          "⚠ g was marked done 2026-11-20 12:00, and a thread under it is open" in agenda_html(dict(_dd, agenda=None)),
+          "⚠ g was marked done 2026-11-20 12:00 (declared · NOT VERIFIED), and a thread under it is open" in agenda_html(dict(_dd, agenda=None)),
           "done_open" in derive(parse_threads('## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00"))),
          ([{"slug": "g", "done": "2026-11-20 12:00"}],
-          ["⚠ g was marked done 2026-11-20 12:00, and a thread under it is open"], ["g", "h"], True, False))
+          ["⚠ g was marked done 2026-11-20 12:00 (declared · NOT VERIFIED), and a thread under it is open"], ["g", "h"],
+          True, False))
 
     def one(t, s):
         return derive_thread(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n' + t)[0]["threads"][0], s)
@@ -9861,7 +11493,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          sorted((x["label"], x["goal"], x["waits"]) for x in _pd["now"] if x["label"][0] in "pq"),
          [("p1", "GOAL 2 · h", "PR #123"), ("p2", "GOAL 1 · g", None), ("q1", "no goal", "the weekly reset")])
     case("backlog #514 r1: ...and the page says the declared wait, not 'not recorded', for the placed entry",
-         '<span class="waits">waits for: <a href="https://github.com/o/r/pull/123">PR #123</a></span>' in agenda_html(
+         '<span class="waits">waits for: <a href="https://github.com/o/r/pull/123">PR #123</a> (declared · NOT VERIFIED)</span>' in agenda_html(
              dict(derive(_g2, src(ledger=[{"id": "p1", "what": "pacing work", "goal": "h", "waits": "PR #123"}]),
                          "2026-01-02 00:00"),
                   agenda={"id": 1, "at": "2026-01-02 00:00", "window": "w", "change_if": None, "steps": [
@@ -9913,7 +11545,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          ([("PR #21", False, "PR #77")], [("PR #21", False, "PR #77")], [("PR #21", False, "the owner; PR #77")],
           [("PR #21", True, None)]))
     case("backlog #514 r2: …and the tree's leaf names the entry's wait and whose it is",
-         "waits on PR #77 (ledger entry w)" in derive(_g21, src(ledger=[{"id": "w", "what": "work on PR #21",
+         "waits on PR #77 (ledger entry w · declared · NOT VERIFIED)" in derive(_g21, src(ledger=[{"id": "w", "what": "work on PR #21",
                                                                           "waits": "PR #77"}]), "T")["goals"][0]["threads"][0]["detail"],
          True)
     case("⭐ backlog #514 r2: two items joined into one keep BOTH distinct waits, never only the first",
@@ -9964,7 +11596,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              src(open={}, merged_rows=[("cccc", 5, "y (backlog #100) (#5)")]))["state"], "next")
     b = one("- fix · backlog #12 · f · waits on the owner\n", src())
     case("a declared wait on an unstarted thread is BLOCKED, and says it is declared",
-         (b["state"], b["detail"].endswith("waits on the owner (declared)")), ("blocked", True))
+         (b["state"], b["detail"].endswith("waits on the owner (declared · NOT VERIFIED)")), ("blocked", True))
     case("⛔ a declared wait never overrides a derived MERGED",
          one("- fix · PR #20 · f · waits on the owner\n", src())["state"], "merged")
     # PR #558 r1 E: the entry names its row by KIND (`backlog #12`); an id's `-12` alone names nothing
@@ -10268,7 +11900,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
           "│  ├─ ⏳ PR #21 · open one — PR #21 open · draft · clean · 1 pass",
           "│  └─ ✅ PR #20 · new merge — merged 11-05 08:00 · aaaa111",
           "├─ side",
-          "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared)",
+          "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared · NOT VERIFIED)",
           "│  └─ ⬜ parked · backlog #14 · parked one — no PR names it yet · parked: backlog #14 waits for the owner"
           " · park-14: NOT VERIFIED — hand-written, age NOT READ, nothing checks it",
           "├─ … 2 older merged or closed (collapsed on the page)",
@@ -10282,7 +11914,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("⭐ backlog #497: the bucket moves with the DRAWING time, not the snapshot — the same tree drawn 3 days on",
          tree_lines(_bsnap, "2026-11-08 19:09")[:5],
          ['GOAL 1 · mix (2026-11-01 00:00) "q"', "├─ fix", "│  └─ ⏳ PR #21 · open one — PR #21 open · draft · clean · 1 pass",
-          "├─ side", "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared)"])
+          "├─ side",
+          "│  ├─ ❌ queued · backlog #13 · waiting — no PR names it yet · waits on backlog #21 (declared · NOT VERIFIED)"])
     with tempfile.TemporaryDirectory() as d:
         _lp497 = pathlib.Path(d) / "log.jsonl"
         case("⭐ backlog #497: crossing the 48 h line with nothing else changed is NOT a new snapshot",
@@ -11293,14 +12926,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _pt = tree_lines(_ps)
     case("⭐ #389: the tree draws the plans section, one line per plan, objective included",
          ([ln for ln in _pt if ln.startswith("PLANS NOT TICKED CLOSED")][:1] != [],
-          any(ln.startswith("├─ kid · 1/2 · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
+          any(ln.startswith("├─ kid · (1/2 ticked by hand · NOT VERIFIED) · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
               for ln in _pt),
           "⚠ plans: a checkout could not be read" in _pt), (True, True, True))
     _ps2 = dict(_ps, plans=[dict(_op[0], ticked=2), {**_op[1], "plan": "new-one", "id": "new-one"}])
     case("#389: the timeline reports a plan's progress, a new owing plan, and one no longer owing",
          sorted(c for c in changes(_ps, _ps2) if c.startswith("plan")),
-         ["plan no longer owing: bare", "plan not ticked closed, new: new-one (0/3)",
-          "plan progress: kid 1/2 → 2/2"])
+         ["plan no longer owing: bare", "plan not ticked closed, new: new-one (0/3 ticked by hand · NOT VERIFIED)",
+          "plan progress: kid 1/2 → 2/2 (ticked by hand · NOT VERIFIED)"])
     # ⟳ r1 X4 (Codex's collision): `kid` held in main AND a worktree, beside a literal `kid @ main.md` in
     # main. Two records display as `kid @ main`; ticking the LITERAL file must still read as progress.
     _c1 = {**_wl.parse_plan("kid", "- [ ] a\n- [ ] b", "2026-10-01"), "key": ("/m", "kid"), "where": "main"}
@@ -11316,7 +12949,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          (["kid @ main", "kid @ main", "kid @ wt"], 3))
     case("⭐ #389 r1 X4: ticking one of two alike-labelled plans IS progress in the timeline, not a wording change",
          [c for c in changes(dict(_ps, plans=_before), dict(_ps, plans=_after)) if c.startswith("plan")],
-         ["plan progress: kid @ main 0/2 → 1/2"])
+         ["plan progress: kid @ main 0/2 → 1/2 (ticked by hand · NOT VERIFIED)"])
     case("⭐ #389: the page links the FROZEN work-lines archive",
          f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a>' in render_page([_ps], "t"), True)
 
@@ -12556,7 +14189,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
                          {"id": "park-12", "what": "backlog #12", "kind": _SS.KIND_WAIT})]
         case("⭐ backlog #689 r1 X1: a live (unparked) ledger entry naming a ✅-by-cell leaf keeps it IN FLIGHT, its declared "
              "wait said; a PARKED entry leaves it ✅ by the cell",
-             [(x["state"], x.get("by_cell"), " · waits on the owner's reply (declared)" in x["detail"]) for x in _x1],
+             [(x["state"], x.get("by_cell"), " · waits on the owner's reply (declared · NOT VERIFIED)" in x["detail"])
+              for x in _x1],
              [("inflight", None, True), ("merged", True, False)])
         # backlog #689 r1 M1: a cell-only ✅ has no merge time to age, so it is OLDER; a merged leaf with a time ages
         case("⭐ backlog #689 r1 M1: a ✅-by-cell leaf buckets OLDER at any clock; a leaf merged WITH a time is recent "
@@ -12608,10 +14242,10 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                 [{"key": "k", "refs": [["backlog", 12]], "waits": _w612},
                                  {"key": "j", "refs": [["backlog", 12]], "waits": "the owner"}], now="2026-11-20 10:00")
         case("backlog #612: a step with one live and one expired declared wait still waits on the LIVE one",
-             (_mix612["steps"][0]["state"], "waits on the owner (declared)" in _mix612["steps"][0]["detail"]),
+             (_mix612["steps"][0]["state"], "waits on the owner (declared · NOT VERIFIED)" in _mix612["steps"][0]["detail"]),
              ("blocked", True))
         case("...and EVERY distinct declared wait is said, not only the first (r2 Codex H1)",
-             ("waits on PR #20; the owner (declared)" in _both, _both.count("the owner")), (True, 1))
+             ("waits on PR #20; the owner (declared · NOT VERIFIED)" in _both, _both.count("the owner")), (True, 1))
         _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]), _s1)})
         # ⟳ backlog #509: a NOW line and a focus line now sit between `changes if` and the steps (+2 lines)
         case("agenda_lines groups by when, numbers the steps, and marks a free step ◇ until ticked",
@@ -12663,7 +14297,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
              dict(agenda_context({"agenda": _a509, "goals": [{"slug": "q", "requests": [{"when": "2026-11-01 08:00"}], "threads": []}]}, _a509))["now"],
              "now: nothing in flight")
         case("⭐ #509: focus groups the steps NOT done by goal, a step under each goal it serves; an unclaimed step is `no goal`; a free or done step is not listed",
-             _ctx["focus"], "focus: GOAL 1 · beta (steps 1, 2) · GOAL 2 · alpha (step 1) · no goal (step 5)")
+             _ctx["focus"], "focus: GOAL 1 · beta (steps 1, 2) · GOAL 2 · alpha (step 1) · no goal (step 5) · "
+             + hand_mark(_a509["at"], _sn509["at"]))
         case("⭐ #509 r1 Codex L1: the age line says how old the plan is beside the snapshot's own time; none when the "
              "snapshot is older, or either stamp is not a minute stamp",
              (_ctx.get("age"), "age" in dict(agenda_context(dict(_sn509, at="2026-11-04 08:00"), _a509)),
@@ -12700,9 +14335,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⭐ #509: a plan whose every step is done says so, and its focus line is gone",
              [k for k, _ in agenda_context(_sn509, _done)], ["now", "age", "stale"])
         _lines509 = agenda_lines(_sn509)
-        case("⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step says nothing",
+        case("⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step names no goal — "
+             "only its hand mark (backlog #1000 r1 CX-2: built at render for a step stored without a stamp)",
              [ln.rsplit(" — d", 1)[-1] for ln in _lines509 if ln.startswith("    ")],
-             [" → GOAL 1 · beta, GOAL 2 · alpha", " → GOAL 1 · beta", "", " → GOAL 1 · beta", " → no goal"])
+             [" → GOAL 1 · beta, GOAL 2 · alpha", " → GOAL 1 · beta",
+              " · NOT VERIFIED — hand-written under a day ago, nothing checks it", " → GOAL 1 · beta", " → no goal"])
         _h509 = agenda_html(dict(_sn509, repo="o/r"))
         case("⭐ #509: the page lays out what is in flight and the focus as lists above the steps, and STALE once in the warning colour",
              (_h509.count('<p class="warn">⚠ STALE'), _h509.count("<h3>Running now</h3>"), _h509.count("<h3>Focus"),
@@ -12748,7 +14385,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
               if x["goal"] == "no goal"],
              ["a b", "x" * 139 + "…"])
         case("⭐ r2 Codex M2/M3: the page SHOWS the recap sentence and the undeclared-PR count",
-             (f'<p class="recap">{html.escape(agenda_recap(_d509))}</p>' in _h509,
+             (f'<p class="recap">{html.escape(agenda_recap(_d509))} · {html.escape(hand_mark(_a509["at"], _sn509["at"]))}'
+              '</p>' in _h509,
               '<li class="warn">1 of these PRs no goal declares (UNDECLARED, below)</li>' in _h509), (True, True))
         _hf = agenda_html({"goals": [], "repo": "o/r", "agenda": dict(_a509, steps=[_a509["steps"][2]])})
         case("⭐ r2 Codex M1: with only a FREE step open, Focus says no remaining step names a goal — never 'no step left'",
@@ -12813,8 +14451,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
               [n for n in ("PR #61", "PR #62", "backlog #63", "backlog #64", "backlog #66", "PR #88") if n in _owe]),
              (["PR #61", "backlog #64", "PR #88"], ["PR #62", "backlog #63", "backlog #66"]))
         case("⭐ owner 15:45: each owed item says what it WAITS for, and one with no declared wait says so, never a guess",
-             ('<span class="waits">waits for: the owner</span>' in _owe,
-              '<span class="waits">waits for: the weekly reset</span>' in _owe,
+             ('<span class="waits">waits for: the owner (declared · NOT VERIFIED)</span>' in _owe,
+              '<span class="waits">waits for: the weekly reset (declared · NOT VERIFIED)</span>' in _owe,
               _owe.count('<span class="waits warn">no reason recorded — idle ? days</span>'), "waits for" in _run), (True, True, 1, False))
         case("owner 15:45: an open PR no goal declares is listed under Running now BY ITS TITLE — never only counted",
              ("— stray work</span>" in _run, "1 of these PRs no goal declares" in _run), (True, True))
@@ -12837,7 +14475,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                              {"label": "x", "goal": "a", "what": "", "running": True, "waits": None}]}))],
              [(False, "y"), (False, "y")])
         case("owner 15:45: a declared wait's reference LINKS and is escaped",
-             '<span class="waits">waits for: <a href="https://github.com/o/r/pull/9">PR #9</a> &lt;b&gt;</span>' in agenda_html(
+             '<span class="waits">waits for: <a href="https://github.com/o/r/pull/9">PR #9</a> &lt;b&gt; (declared · NOT VERIFIED)'
+             '</span>' in agenda_html(
                  dict(_rs, goals=[dict(_rg[0], threads=[dict(_th("fix · PR #62", "open", [["PR", 62]]), waits="PR #9 <b>")])],
                       undeclared=[])), True)
         # r1 Codex H1/M1: the two derived-state scenarios, through the REAL `derive` over parsed thread lines
@@ -12881,12 +14520,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
              # the third input is the one the owner met (PR #696, 12-04): ONE row under two goals, so both threads have one label
              [_w816(a + t)[:3] for a, t in ((_n816, _two), (_n816, _twow), (_n816.replace("PR #30", "backlog #11"), _two))],
              [(["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
-                "thread PR #30 (GOAL 1 · ga — named) waits for: the <reset>"],
+                "thread PR #30 (GOAL 1 · ga — named) waits for: the <reset> (declared · NOT VERIFIED)"],
                ["nothing owed"], "1 running and 0 owed"),
-              (["nothing running"], ["GOAL 1 · gaGOAL 2 · gb PR #30 — named waits for: the <reset>; the owner"],
+              (["nothing running"], ["GOAL 1 · gaGOAL 2 · gb PR #30 — named waits for: the <reset>; the owner (declared · NOT VERIFIED)"],
                "0 running and 1 owed"),
               (["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
-                "thread backlog #11 (GOAL 1 · ga — named) waits for: the <reset>"],
+                "thread backlog #11 (GOAL 1 · ga — named) waits for: the <reset> (declared · NOT VERIFIED)"],
                ["nothing owed"], "1 running and 0 owed")])
         # r2 X2-M1: the PR numbers under each heading, beside the text — a PR is under its own heading only
         def _h816(body):
@@ -12899,13 +14538,13 @@ def _self_test_cases(st, *, outside: dict) -> None:
              [_h816(t) for t in (_b816 + "- fix · PR #21 · solo\n", _b816 + "- fix · PR #30 · solo\n",
                                  "- fix · PR #21, backlog #11 · both · waits on the owner\n- fix · PR #30 · solo\n",
                                  _b816 + "- fix · PR #21 · solo · waits on the reset\n")],
-             [(["GOAL 1 · ga PR #21 — solo · PR #21 CI: 1 pass thread PR #21 (GOAL 1 · ga — both) waits for: the owner"],
-               ["GOAL 1 · ga PR #30 — both waits for: the owner"], "1 running and 1 owed", ["PR #21"], ["PR #30"]),
-              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread PR #30 (GOAL 1 · ga — both) waits for: the owner"],
-               ["GOAL 1 · ga PR #21 — both waits for: the owner"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
-              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread backlog #11 (GOAL 1 · ga — both) waits for: the owner"],
-               ["GOAL 1 · ga PR #21 — both waits for: the owner"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
-              (["nothing running"], ["GOAL 1 · ga PR #21, PR #30 — both waits for: the owner; the reset"],
+             [(["GOAL 1 · ga PR #21 — solo · PR #21 CI: 1 pass thread PR #21 (GOAL 1 · ga — both) waits for: the owner (declared · NOT VERIFIED)"],
+               ["GOAL 1 · ga PR #30 — both waits for: the owner (declared · NOT VERIFIED)"], "1 running and 1 owed", ["PR #21"], ["PR #30"]),
+              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread PR #30 (GOAL 1 · ga — both) waits for: the owner (declared · NOT VERIFIED)"],
+               ["GOAL 1 · ga PR #21 — both waits for: the owner (declared · NOT VERIFIED)"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
+              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread backlog #11 (GOAL 1 · ga — both) waits for: the owner (declared · NOT VERIFIED)"],
+               ["GOAL 1 · ga PR #21 — both waits for: the owner (declared · NOT VERIFIED)"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
+              (["nothing running"], ["GOAL 1 · ga PR #21, PR #30 — both waits for: the owner; the reset (declared · NOT VERIFIED)"],
                "0 running and 1 owed", [], ["PR #21", "PR #30"])])
         _l816 = [{"id": "w", "what": "held PR #30", "on_done": "d", "at": "11-01 09:00", "waits": "the cut",
                   "until": "2026-11-04"}]
@@ -12913,9 +14552,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "block does not call that PR owed and idle; with every thread's date passed it does — two inputs, ONE case",
              [(r, i) for r, _o, _c, i in (_w816("- fix · PR #30 · named\n" + t, _l816) for t in (_two, ""))],
              [(["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
-                "thread PR #30 (GOAL 1 · ga — named) wait date passed 11-04"],
+                "thread PR #30 (GOAL 1 · ga — named) wait date passed 11-04 (declared · NOT VERIFIED)"],
                []),
-              (["nothing running"], ["PR #30 — wait date passed 11-04, not started · named"])])
+              (["nothing running"], ["PR #30 — wait date passed 11-04 (declared · NOT VERIFIED), not started · named"])])
         case("⭐ r3 Codex M1: a thread whose TWO rows resolve to two open PRs owns both — the second is not stray running work",
              _rv(_rt("- fix · backlog #11, backlog #12 · two rows · waits on the owner\n"),
                  open={30: {"number": 30, "title": "a (backlog #11)"}, 31: {"number": 31, "title": "b (backlog #12)"}}),
@@ -13405,7 +15044,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ((0, 0, 0), True, True, True, True, True, False))
         _step2 = next((ln for ln in _said.splitlines() if ln.strip().startswith("2. ")), "")
         case("⭐ main lends a step the `waits on` its row's declared thread carries (r1 Codex H1, the call site)",
-             "waits on the owner (declared)" in _step2, True)
+             "waits on the owner (declared · NOT VERIFIED)" in _step2, True)
         case("the logged snapshot carries the agenda, so --page replays it",
              ((read_log(r / "main" / LOG_REL)[-1:] or [{}])[0].get("agenda") or {}).get("at"), "2026-11-04 12:00")
         _af2 = r / "agenda2.txt"
@@ -13616,6 +15255,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _cases_996_t3(case)   # backlog #996 Task 3: the verdict in place, and done_note
     _cases_996_t3_main(case)   # backlog #996 Task 3 row 13: end to end through main
     _cases_996_replay(case)   # backlog #996 Task 5: the replay, S1's acceptance
+    _cases_1000_t6(case)   # backlog #1000 Task 6: the provenance table and the mark on hand-written claims
+    _cases_1000_t7(case)   # backlog #1000 Task 7: an unread source is said, in every section it feeds
+    _cases_1000_t7_main(case)   # backlog #1000 Task 7 r1 CX-2/CL-6: an unreadable agenda log, through main
+    _cases_1000_t7_seal(case)   # backlog #1000 Task 7 Phase 6: the seal at collect's return, through main
+    _cases_1000_t8(case)   # backlog #1000 Task 8: a command-line run says how far behind master it reads
 
 
 if __name__ == "__main__":

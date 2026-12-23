@@ -15,6 +15,8 @@ python3 scripts/regen-pages.py --page goal-tree; python3 scripts/goal-tree.py --
 The first command snapshots and renders from a FRESH `origin/master` tree (backlog #408), never from this checkout;
 the second prints the snapshot it just logged. ⛔ If the first says `CANNOT RUN — pages NOT rebuilt`, nothing was
 snapshotted and the printed tree is the LAST snapshot replayed: say so above it.
+The second command's first line, `⚠ distance from origin/master NOT READ (… add --snapshot)`, is expected here and its
+advice does not apply: the snapshot was just taken from a fresh `origin/master` clone, and `--snapshot` would read this checkout instead.
 
 It reads the RELATIONS from `docs/goal-threads.md` and DERIVES every leaf's state from `git log origin/master`,
 `gh pr list` and `.claude/inflight.jsonl`; it logs the snapshot to the main checkout's git-ignored `.claude/goal-tree-log.jsonl` only when the tree
