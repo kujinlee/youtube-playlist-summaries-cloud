@@ -50,7 +50,8 @@ longer prevent LOSS (a move loses nothing); they prevent DISRUPTING work that is
      be walked: one merged under 2 h ago KEEPS every row the clause admits, naming it; an older one is
      skipped, since it could only admit, never hold (r1 CX-H2; 11 of 714 merged heads unfetched on 2026-12-12,
      all over 24 h old). ⚠ BOUND: a branch that only rebased its commits is KEPT though landed (`rebase
-     (finish)` records no commit it made), and one that landed a commit and was then moved (reset,
+     (finish)` records no commit it made); so is one whose only commits came from `git revert` or `git am`
+     (`made_here` does not count a `revert:` or `am:` entry; backlog #955 L3); and one that landed a commit and was then moved (reset,
      fast-forward) to a later commit of a merged PR reads as landed;
      A DETACHED HEAD (backlog #982) has no branch and no PR: it is archived only when HEAD is in `origin/master` or
      inside a merged PR's head, its HEAD reflog is provably complete (it starts at the worktree's creation, no gap)
@@ -1252,8 +1253,9 @@ def _self_test_body() -> int:
                                ("", "d" * 40, "KEPT")):
         r_mh = evaluate(_MadeHere(30.0, made or "x", beyond), live, no_pr, "/", [], now, landed=two) if made else \
             evaluate(Budget(30.0), live, no_pr, "/", [], now, landed=two)
-        case(f"evaluate (952 r2 CX-M1): a commit the reflog records made here, {'in' if 'c' * 40 in beyond else 'NOT in'}"
-             f" HEAD{'' if made else ' (no readable reflog)'} -> {want}",
+        case("evaluate (952 r2 CX-M1): " + (f"a commit the reflog records made here, "
+             f"{'in' if 'c' * 40 in beyond else 'NOT in'} HEAD" if made else "no readable reflog, so no commit is "
+             f"recorded as made here") + f" -> {want}",
              (r_mh.via is not None, "no commit of its own" in " ".join(r_mh.reasons)), (want == "admitted", want == "KEPT"))
     case("made_here: commit, amend, merge commits and cherry-picks count; creation, reset, fast-forward, rebase do not",
          sorted(made_here("1\tcommit: a\n2\tcommit (amend): b\n3\tcommit (merge): c\n4\tcherry-pick: d\n"
@@ -1621,6 +1623,9 @@ def _batch_world(tmp: Path, case, now) -> None:
     (p2 / "two-b.txt").write_text("b\n"); g(p2, "add", "."); g(p2, "commit", "-q", "-m", "two B")
     g(p2, "push", "-q", "origin", "br-two")
     heads["two"] = (p2, g(p2, "rev-parse", "HEAD"))
+    # backlog #955 L1: br-direct's one commit went straight to master, so every later batch is built on top of it
+    direct = wt("direct")
+    g(direct[0], "push", "-q", "origin", "HEAD:master"); g(mrepo, "merge", "-q", "--ff-only", "br-direct")
     # ... and br-bint starts at A and makes ONE commit of its own, landed inside a batch (adjacent negative)
     heads["bint"] = wt("bint", at=interior)
 
@@ -1657,6 +1662,9 @@ def _batch_world(tmp: Path, case, now) -> None:
     g(root / "freshint", "push", "-q", "origin", "br-freshint")
     g(mrepo, "worktree", "add", "-q", str(root / "freshreset"), "-b", "br-freshreset", "origin/master")
     g(root / "freshreset", "reset", "-q", "--hard", interior)
+    # backlog #955 L1: br-direct then moves to the batch head. HEAD holds the commit it made, which is in master
+    # already: no work of its own landed in a PR, and this is where new work starts.
+    g(direct[0], "reset", "-q", "--hard", land); g(direct[0], "push", "-q", "origin", "br-direct")
     # r2 CX-M1: bnolog made a commit and landed, but its reflog no longer records it: fail closed, KEPT.
     g(mrepo, "reflog", "expire", "--expire=all", "refs/heads/br-bnolog")
     prs = [_merged("land-old", land, old), _merged("land-recent", land_recent, fresh),
@@ -1699,7 +1707,8 @@ def _batch_world(tmp: Path, case, now) -> None:
                    ("freshland", "no commit of its own"),
                    ("freshint", "no commit of its own"),           # r2 CX-M1: at an INTERIOR commit
                    ("freshreset", "no commit of its own"),         # r2 CX-M1: reset there, not created there
-                   ("bnolog", "no commit of its own")):            # r2 CX-M1: reflog gone, fail closed
+                   ("bnolog", "no commit of its own"),             # r2 CX-M1: reflog gone, fail closed
+                   ("direct", "no commit of its own")):            # #955 L1: its one commit went straight to master
         case(f"952: KEPT {n} ({why})", (by.get(n, "").split()[:1], why in by.get(n, "")), (["KEPT"], True))
     # r1 CX-H2: a merged batch head this clone has NOT fetched, merged under 2 h ago, may contain HEAD: every row the
     # batch clause admits is KEPT, naming it. The adjacent negative: the same unfetched head merged 3 h ago (it could
@@ -1927,7 +1936,7 @@ class _MadeHere(Budget):
     def call(self, what, argv, cwd=None, stdin=None):
         if what == "git reflog":
             return 0, f"{self.made}\tcommit: work\n{'0' * 40}\tbranch: Created from origin/master\n", ""
-        if what == "git rev-list" and "--not" in argv:
+        if what == "git rev-list" and "--count" not in argv:   # with or without `--not`: `_batch_world` asks that
             return 0, self.beyond + "\n", ""
         return super().call(what, argv, cwd, stdin)
 

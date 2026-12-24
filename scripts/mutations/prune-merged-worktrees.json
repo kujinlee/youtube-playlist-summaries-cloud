@@ -886,7 +886,7 @@
       ]
     ],
     "expect": [
-      "evaluate (952 r2 CX-M1): a commit the reflog records made here, NOT in HEAD (no readable reflog) -> KEPT"
+      "evaluate (952 r2 CX-M1): no readable reflog, so no commit is recorded as made here -> KEPT"
     ]
   },
   {
@@ -1095,6 +1095,19 @@
     ],
     "expect": [
       "KEPT plan: work-state file .claude/plans/x.md"
+    ]
+  },
+  {
+    "name": "backlog #955 L1: a branch's own commit counts as landed even when it went straight to origin/master",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "\"rev-list\", head, \"--not\", \"refs/remotes/origin/master\", \"--\")",
+        "\"rev-list\", head, \"--\")"
+      ]
+    ],
+    "expect": [
+      "952: KEPT direct (no commit of its own)"
     ]
   }
 ]
