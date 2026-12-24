@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 347 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 348 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -3851,8 +3851,9 @@ def _self_test_body() -> int:
     # ── backlog #1045: every committed version comes from ONE git read, not one process per commit ──
     def _history_world(texts: list, working: str, batch=None, show_fails: bool = False) -> tuple:
         """`attach_history` over a real repository holding one commit per text (None deletes the file)
-        -> (each row's history with commits named c0, c1…, the git subcommands it ran). `batch`, a python
-        program, stands in for `git cat-file`; `show_fails` makes every `git show` a git that exits 128."""
+        -> (each row's history with commits named c0, c1…, the git subcommands it ran, the commit row 1 last
+        changed in when the working copy IS the last commit). `batch`, a python program, stands in for
+        `git cat-file`; `show_fails` makes every `git show` a git that exits 128."""
         import fixture_git
         keep, real_popen, ran = (REPO, BACKLOG), subprocess.Popen, []
         with tempfile.TemporaryDirectory() as td:
@@ -3884,17 +3885,20 @@ def _self_test_body() -> int:
                     super().__init__(args, *a, **k)
             f.write_text(working, encoding="utf-8")
             os.utime(f, (5000, 5000))
-            rows = [{"num": n} for n in sorted(rows_of(working))]
+            rows, clean = [{"num": 1}, {"num": 2}], [{"num": 1}]
             globals().update(REPO=root, BACKLOG=f)
             subprocess.Popen = Popen
             try:
                 attach_history(rows, working)
+                spawned = list(ran)
+                attach_history(clean, (texts[-1] or "").replace("\r", ""))
             finally:
                 subprocess.Popen = real_popen
                 globals().update(REPO=keep[0], BACKLOG=keep[1])
-        return [(r["num"], r["hist"] and (r["hist"]["first"], r["hist"]["last"],
-                                          names.get(r["hist"]["sha"], r["hist"]["sha"]), r["hist"]["prev"]))
-                for r in rows], ran
+        def told(r: dict) -> tuple:
+            h = r["hist"]
+            return r["num"], h and (h["first"], h["last"], names.get(h["sha"], h["sha"]), h["prev"])
+        return [told(r) for r in rows], spawned, told(clean[0])[1]
 
     # CRLF, a non-ASCII row, and a line spelled like a batch header: the bytes are counted, never searched.
     _HIST = ["| 1 | one |\n", "| 1 | one |\r\n| 2 | 🟡 two |\r\n" + "0" * 40 + " blob 3\n",
@@ -3903,18 +3907,21 @@ def _self_test_body() -> int:
     _HIST_NOW = "| 1 | uno |\n| 2 | 🟣 two |\n"
 
     case("backlog #1045: the history is read by two git processes, whether the file has 2 commits or 4, and it is right",
-         lambda: (_history_world(_HIST[:2], _HIST[1].replace("\r", "")), _history_world(_HIST, _HIST_NOW))
+         lambda: (_history_world(_HIST[:2], _HIST[1].replace("\r", ""))[:2],
+                  _history_world(_HIST, _HIST_NOW)[:2])
          == (([(1, (1000, 1000, "c0", None)), (2, (1001, 1001, "c1", None))], ["log", "cat-file"]),
              (_HIST_WANT, ["log", "cat-file"])))
     case("backlog #1045: a commit that deleted the file is skipped, so the version before it is the one compared",
          lambda: _history_world([_HIST[0], None, _HIST[3]], _HIST[3])[0]
          == [(1, (1000, 1002, "c2", " one |")), (2, (1002, 1002, "c2", None))])
     case("backlog #1045: a batch read that answers nothing loses no history — each version is asked of `git show`",
-         lambda: _history_world(_HIST, _HIST_NOW, batch="pass")
+         lambda: _history_world(_HIST, _HIST_NOW, batch="pass")[:2]
          == (_HIST_WANT, ["log", "cat-file"] + ["show"] * 4))
     case("backlog #1045: a batch read cut off inside a version is not taken for that version",
-         lambda: _history_world(_HIST, _HIST_NOW, batch="print('0' * 40 + ' blob 12\\n| 1 | o', end='')")[0]
-         == _HIST_WANT)
+         lambda: " o" not in [h and h[3] for _, h in _history_world(      # " o" is all the cut read gave of row 1
+             _HIST[:2], _HIST_NOW.replace("uno", "one"), batch="print('0' * 40 + ' blob 12\\n| 1 | o', end='')")[0]])
+    case("backlog #1045: a working copy equal to the last commit adds no version of its own",
+         lambda: _history_world(_HIST, _HIST_NOW)[2] == (1000, 1003, "c3", " one |"))
     case("backlog #1045: when git can read no version at all, no row claims a history (as before the batch read)",
          lambda: _history_world(_HIST, _HIST_NOW, batch="pass", show_fails=True)[0] == [(1, None), (2, None)])
     # An item can only be reported NEW or UPDATED if `first` and `last` differ where they should;
