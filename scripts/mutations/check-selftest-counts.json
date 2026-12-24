@@ -925,7 +925,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "            raise LeftRunning(exc.cmd, exc.timeout) from exc\n",
+        "            raise LeftRunning(exc.cmd, exc.timeout, exc.output, exc.stderr) from exc\n",
         "            pass\n"
       ]
     ],
@@ -1030,6 +1030,201 @@
     ],
     "expect": [
       "backlog #917: output that stops inside a UTF-8 character is not a crash of the check, whether the suite timed out or ended"
+    ]
+  },
+  {
+    "name": "backlog #1029: no verdict carries what the suite printed",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "bad[1] + evidence(out, err))",
+        "bad[1])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r2: each of the seven verdicts that are not a pass shows the suite's output, from both streams"
+    ]
+  },
+  {
+    "name": "backlog #1029: a timed-out suite shows nothing it printed",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            out, err = captured(exc)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1029: a TIMED-OUT suite's verdict carries what it printed on each stream before the kill"
+    ]
+  },
+  {
+    "name": "backlog #1029: the output is lost when the group is not seen to end",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "raise LeftRunning(exc.cmd, exc.timeout, exc.output, exc.stderr) from exc",
+        "raise LeftRunning(exc.cmd, exc.timeout) from exc"
+      ]
+    ],
+    "expect": [
+      "backlog #1029: ...and so does a suite whose process group may still be running"
+    ]
+  },
+  {
+    "name": "backlog #1029: a timed-out suite's stderr is dropped",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "for part in (exc.output, exc.stderr))",
+        "for part in (exc.output, None))"
+      ]
+    ],
+    "expect": [
+      "backlog #1029: a TIMED-OUT suite's verdict carries what it printed on each stream before the kill"
+    ]
+  },
+  {
+    "name": "backlog #1029 r2: a wrong or unread count is reported without what the suite printed",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    bad = verdict(script, env, count_drift, joined)\n",
+        "    bad = verdict(script, env, count_drift, joined)\n    if bad and \"finish\" not in bad[1] and \"exited\" not in bad[1]:\n        return bad\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r2: each of the seven verdicts that are not a pass shows the suite's output, from both streams"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the report prints only the first line of a red suite's verdict",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "print(f\"  ✗ {p}\")",
+        "print(\"  ✗ \" + p.split(\"\\n\")[0])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r1: the PRINTED report has each red suite's evidence, from both streams, under its own ✗ line"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the report prints only the first line of a CANNOT RUN verdict",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "print(f\"  ? {c}\", file=sys.stderr)",
+        "print(\"  ? \" + c.split(\"\\n\")[0], file=sys.stderr)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r1: the PRINTED report has each CANNOT RUN suite's evidence under its own ? line, and nothing of a green suite"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a finished suite's stderr is dropped",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    return proc.returncode, out, err\n",
+        "    return proc.returncode, out, \"\"\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r1: the PRINTED report has each red suite's evidence, from both streams, under its own ✗ line"
+    ]
+  },
+  {
+    "name": "backlog #1029 r2: the verdict is read from streams joined by a newline, which accepts a suite that was refused",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        return rc, out + err\n",
+        "        return rc, f\"{out}\\n{err}\"\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r2: a verdict is read from stdout + stderr joined bare, as before #1029: two counts that run together are no count, and a digit before a NOT RUN line is part of it"
+    ]
+  },
+  {
+    "name": "backlog #1029 r4: the START of a long stream is shown, not its end",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "body.append(text[cut:])",
+        "body.append(text[:SHOWN_CHARS])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
+    ]
+  },
+  {
+    "name": "backlog #1029 r4: a cut stream does not say so",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "NOT SHOWN\" if cut else \"\")",
+        "NOT SHOWN\" if False else \"\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
+    ]
+  },
+  {
+    "name": "backlog #1029 r4: a stream has no bound",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        cut = max(0, len(text) - SHOWN_CHARS)\n",
+        "        cut = 0\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
+    ]
+  },
+  {
+    "name": "backlog #1029 r4: the two streams share one bound",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "len(text) - SHOWN_CHARS)",
+        "len(text) + sum(map(len, body)) - SHOWN_CHARS)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
+    ]
+  },
+  {
+    "name": "backlog #1029 r4: an empty stream is not mentioned",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            body.append(f\"nothing on its {name}\")\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty"
+    ]
+  },
+  {
+    "name": "backlog #1029 r4: the streams are joined before they are shown",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "((\"stdout\", out), (\"stderr\", err)):",
+        "((\"stdout\", out + err),):"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty"
     ]
   }
 ]
