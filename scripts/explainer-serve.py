@@ -11465,7 +11465,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
         def _ask_silent(timeout):
             """`request_stop` against a listener that reads the request and never answers: what it said; that it came
             back while the listener still held the line; that it waited; and that no wait of its was allowed more than
-            the `timeout` it was given. ⟳ backlog #928: no UPPER limit on the clock, which a pause would break."""
+            the `timeout` it was given; and how many connections it made, since each may cost the whole `timeout`.
+            ⟳ backlog #928: no UPPER limit on the clock, which a pause would break. So a bare sleep added after the
+            exchange is NOT seen here."""
             ls = socket.socket()
             ls.bind((HOST, 0))
             ls.listen(1)
@@ -11481,7 +11483,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     pass
             th = threading.Thread(target=_hold, daemon=True)
             th.start()
-            allowed = []
+            allowed, connections = [], []
 
             class _Told(socket.socket):
                 def settimeout(self, value):
@@ -11489,6 +11491,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     super().settimeout(value)
 
             def _connect(address, timeout=None):
+                connections.append(address)
                 s = _Told(socket.AF_INET, socket.SOCK_STREAM)
                 s.settimeout(timeout)
                 s.connect(address)
@@ -11500,7 +11503,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 said = request_stop(HOST, ls.getsockname()[1], {"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a"),
                                     timeout=timeout)
                 return (said, not let_go.is_set(), time.monotonic() - t0 >= timeout * 0.9,
-                        allowed[0] == timeout and all(a is not None and 0 < a <= timeout for a in allowed))
+                        allowed[0] == timeout and all(a is not None and 0 < a <= timeout for a in allowed),
+                        len(connections))
             finally:
                 globals()["socket"] = real
                 done.set()
@@ -11508,7 +11512,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 ls.close()
         case("#748 request_stop keeps the deadline it is given: a silent listener is 'no answer' within it, at two "
              "deadlines",
-             lambda: [_ask_silent(0.2), _ask_silent(0.4)] == [("no answer", True, True, True)] * 2)
+             lambda: [_ask_silent(0.2), _ask_silent(0.4)] == [("no answer", True, True, True, 1)] * 2)
 
         # ── #748 r1 XM2: a record the stopped server cannot remove is REPORTED, never suppressed ─────────────────
         def _unremovable(tok):

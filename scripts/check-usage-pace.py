@@ -176,7 +176,7 @@ Usage:
     python3 scripts/check-usage-pace.py --hook prompt      # the UserPromptSubmit hook's output
     python3 scripts/check-usage-pace.py --hook spawn       # the PreToolUse(Agent) hook's output
     python3 scripts/check-usage-pace.py --hook wake        # the PreToolUse(SendMessage) hook's output
-    python3 scripts/check-usage-pace.py --self-test  # 449 cases
+    python3 scripts/check-usage-pace.py --self-test  # 450 cases
 """
 from __future__ import annotations
 
@@ -2979,8 +2979,9 @@ def _self_test_body() -> int:
                 return time.monotonic() - t0
 
             def held_open(name: str, weekly: float | None, payload: str,
-                          limit: float = 10) -> tuple[object, float, str]:
-                """The shipped hook with `payload` written and its stdin writer left OPEN: (rc, seconds, stdout)."""
+                          limit: float = 10, grace: float = 30) -> tuple[object, float, str]:
+                """The shipped hook with `payload` written and its stdin writer left OPEN: (rc, seconds, stdout). What
+                still runs, or still holds stdout, `grace` seconds after that is said in rc, never waited for."""
                 env = hook_env(weekly)
                 t0 = time.monotonic()  # BEFORE the spawn, as `startup` does: both clocks include fork/exec (r1 CL1-L3)
                 p = subprocess.Popen(["bash", os.path.join(wt, ".claude", "hooks", "run-hook.sh"), name], cwd=wt,
@@ -2995,14 +2996,15 @@ def _self_test_body() -> int:
                     except subprocess.TimeoutExpired:
                         # The whole GROUP: killing bash alone left python holding stdout, and the read below hung.
                         rc = f"alive past {limit:g} s"
-                        p.stdin.close()
                         try:
                             os.killpg(p.pid, signal.SIGKILL)
                         except (ProcessLookupError, PermissionError):
-                            pass    # the group is already dead: gone, or on macOS only a zombie (backlog #938)
-                        p.wait()
+                            pass    # refused: the group is dead (gone, or on macOS a zombie), or alive and not ours (#938)
                     took = time.monotonic() - t0
-                    return rc, took, p.stdout.read().decode().strip()
+                    try:
+                        return rc, took, p.communicate(timeout=grace)[0].decode().strip()
+                    except subprocess.TimeoutExpired:
+                        return f"{rc}, still running {grace:g} s later", took, ""
                 finally:
                     for f in (p.stdin, p.stdout):
                         if f is not None:
@@ -3044,6 +3046,38 @@ def _self_test_body() -> int:
             for error in (PermissionError, ProcessLookupError):
                 check(f"run-hook: a held-open run whose kill answers {error.__name__} is reported as alive past its "
                       "limit, no traceback (backlog #938)", held_when_kill_answers(error), "alive past 0.001 s")
+
+            # Backlog #938 review r1: the kill can be refused for a group that is ALIVE. The hook is a `sleep` here, and
+            # the stand-in ends it when it is asked to wait without a limit, so a wait with none is red and not slow.
+            def held_when_kill_is_refused(grace: float) -> tuple[object, str]:
+                real_killpg, real_popen, made = os.killpg, subprocess.Popen, []
+
+                class Told(real_popen):  # type: ignore[misc, valid-type]
+                    def __init__(self, _args: object, **kw: object) -> None:
+                        super().__init__(["sleep", "60"], **kw)
+                        made.append(self)
+
+                    def wait(self, timeout: float | None = None) -> int:
+                        if timeout is None:
+                            self.kill()
+                        return super().wait(timeout)
+
+                def refused(pgid: int, sig: int) -> None:
+                    raise PermissionError(f"stand-in: group {pgid} is alive and may not be signalled")
+                os.killpg, subprocess.Popen = refused, Told
+                try:
+                    rc, _took, out = held_open("usage-pace-wake.sh", 98.5, _wake_in, limit=0.001, grace=grace)
+                    return rc, out
+                except OSError as e:
+                    return f"RAISED {type(e).__name__}", ""
+                finally:
+                    os.killpg, subprocess.Popen = real_killpg, real_popen
+                    made[0].kill()
+                    made[0].wait()
+            check("run-hook: a held-open run whose group refuses the kill and lives on is waited for no longer than the "
+                  "grace, and reported as still running (backlog #938 review r1)",
+                  [held_when_kill_is_refused(g) for g in (0.1, 0.2)],
+                  [(f"alive past 0.001 s, still running {g:g} s later", "") for g in (0.1, 0.2)])
 
             def on_stdin(data: bytes, close: bool, read: object) -> tuple[object, float]:
                 """read_payload over a pipe put on fd 0; the writer is left OPEN unless `close`."""

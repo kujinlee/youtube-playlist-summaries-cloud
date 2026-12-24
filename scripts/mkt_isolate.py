@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 106 cases
+    python3 scripts/mkt_isolate.py --self-test  # 110 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -74,6 +74,8 @@ RUN_KEY = "MKT_ISOLATE_RUN"
 # beside it through ONE descriptor opened before the hook is installed (so the log's own open is not an event).
 # A failed write RAISES inside the audited operation: a lost event is never a silent gap.
 SITECUSTOMIZE = r"""# mkt_isolate.py's audit hook (marketplace-inventory plan Task 2). Generated; do not edit.
+import _thread
+import fcntl as _fcntl
 import json as _json
 import os as _os
 import sys as _sys
@@ -90,14 +92,39 @@ def _argv(a):
     return [_s(a)] if isinstance(a, (str, bytes, _os.PathLike)) else [_s(x) for x in (a or [])]
 
 
+_BUSY = set()    # the threads inside `_reached`
+
+
+# The directory a listing reaches, asked of the system NOW: a path by its real path (links before dot dot; None is the
+# cwd), a descriptor by the path the system has for it. When there is no answer: a path no world holds, so the listing
+# counts as foreign. An error in here never reaches the program, and a listing made by what this calls (a program may
+# replace os.lstat) is not resolved in turn.
+def _reached(x):
+    me = _thread.get_ident()
+    if me not in _BUSY:
+        _BUSY.add(me)
+        try:
+            if x is None or isinstance(x, (str, bytes, _os.PathLike)):
+                path = _os.fsdecode(_os.path.realpath("." if x is None else x))
+            elif hasattr(_fcntl, "F_GETPATH"):
+                path = _os.fsdecode(_fcntl.fcntl(x.__index__(), _fcntl.F_GETPATH, bytes(1024)).split(b"\0")[0])
+            else:
+                path = _os.readlink(f"/proc/self/fd/{x.__index__()}")
+            if _os.path.isabs(path):
+                return path
+        except Exception:
+            pass
+        finally:
+            _BUSY.discard(me)
+    return "/mkt_isolate: a directory was listed and its path could not be read"
+
+
 def _hook(event, args):
     if event == "open":
         if isinstance(args[0], (str, bytes, _os.PathLike)):
             _put({"ev": "open", "path": _os.path.abspath(_os.fsdecode(args[0]))})
     elif event in ("os.listdir", "os.scandir"):
-        # None is the cwd. A listing through a DESCRIPTOR names no path here; the open that made it is its own event.
-        if not isinstance(args[0], int):
-            _put({"ev": "list", "path": _os.path.abspath("." if args[0] is None else _os.fsdecode(args[0]))})
+        _put({"ev": "list", "path": _reached(args[0])})
     elif event == "subprocess.Popen":
         argv = _argv(args[1])
         _put({"ev": "exec", "via": event, "prog": _s(args[0]) if args[0] is not None else argv[0], "argv": argv})
@@ -504,8 +531,10 @@ def _event(n: int, raw: str) -> dict:
 def read_audit(text: str, top: str, run: str | None = None, alive=None) -> tuple[list[str], list[str], list[str]]:
     """PURE. (opened, executed, unobservable) from one run's audit log and the program the run started (`top`).
 
-    `opened` is every file opened and every directory LISTED, in first-seen order: a leak check reads the one list, so
-    a listing of a host directory cannot be recorded and then missed (backlog #893).
+    `opened` is every file opened and every directory LISTED, in first-seen order: a leak check reads the one list
+    (backlog #893). A listing is the directory it reached, resolved when it happened (`_reached` in the hook). An OPEN is
+    weaker: the path as given, made absolute as text (a link before `..`, or one changed later, misleads it), and one
+    relative to a descriptor (`dir_fd`) is recorded as if relative to the cwd.
 
     `executed` is `top` then every launch the hook saw; a `posix_spawn` repeating the `Popen` just before it in the
     same pid is the same launch (subprocess may spawn through it). Every non-Python program executed is named as
@@ -1049,6 +1078,62 @@ def _self_test_body() -> int:
         return rec.rc, [how for how, d in zip(LISTS, dirs) if d not in found], sorted(set(found) - set(dirs))
     case("backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path "
          "to the leak check, and nothing else is", lists, (0, [], []))
+
+    # Backlog #893 review r1: the directory a listing REACHED is recorded, resolved when it happens. In each of these the
+    # path given, or the path of the open before it, leads into the world as text, or no Python opened the directory.
+    def reached():
+        outer, a, b, c = (os.path.realpath(tempfile.mkdtemp(prefix="mkt-reached-")) for _ in range(4))
+        os.mkdir(f"{a}/sub")
+        os.mkdir(f"{b}/sub")
+        w = build_world(Path(outer) / "world", ["python3", "sh"])
+        code = ("import os, sys\nb, c = sys.argv[1:]\nprint(os.path.realpath(sys.base_prefix))\n"
+                "os.listdir(os.open('..', os.O_RDONLY, dir_fd=os.open('..', os.O_RDONLY)))\n"
+                "os.listdir(3)\n"
+                "os.scandir(os.open('sub', os.O_RDONLY, dir_fd=3))\n"
+                "os.symlink(b + '/sub', 'l1'); os.listdir('l1/..')\n"
+                "os.symlink(c, 'l2'); os.listdir('l2'); os.unlink('l2')\n")
+        rec = run(w, ["sh", "-c", 'exec 3<"$1"; shift; python3 -c "$@"', "sh", a, code, b, c])
+        found = foreign_paths(rec.opened, rec.stdout.strip(), w.root)
+        want = {"a descriptor opened relative to another": outer, "a descriptor python was given": a,
+                "a descriptor opened relative to that one": f"{a}/sub", "a link followed by ..": b,
+                "a link deleted afterwards": c}
+        return rec.rc, [how for how, d in want.items() if d not in found], sorted(set(found) - set(want.values()))
+    case("backlog #893 review r1: a listing is recorded by the directory it REACHED, when it happens: by descriptor however "
+         "that was opened, through a link and dot dot, through a link deleted afterwards", reached, (0, [], []))
+
+    def in_world(code, *flags):
+        """`code` run in a new world: (rc, the lines it printed, what the leak check finds), the base prefix taken out."""
+        w = fresh()
+        rec = run(w, ["python3", *flags, "-c", "import os, sys\nprint(os.path.realpath(sys.base_prefix), flush=True)\n" + code])
+        base, *said = rec.stdout.splitlines()
+        return rec.rc, said, foreign_paths(rec.opened, base, w.root)
+
+    UNKNOWN = ["/mkt_isolate: a directory was listed and its path could not be read"]
+    case("backlog #893 review r1: a listing through a descriptor whose path cannot be read is a foreign path, never dropped, "
+         "though the directory lies in the world",
+         lambda: in_world("import fcntl\ndef no(*a, **k): raise OSError('stand-in: refused')\n"
+                          "fd = os.open('.', os.O_RDONLY)\nfcntl.fcntl = os.readlink = no\n"
+                          "open('f', 'w').close()\nprint(os.listdir(fd))\n"), (0, ["['f']"], UNKNOWN))
+    # Without its guard the hook would call itself without end: the program's own `lstat` stops at 200 calls.
+    case("backlog #893 review r1: resolving a listing cannot call the hook again: a program whose own os.lstat lists a "
+         "directory ends as it would, and its inner listings are foreign",
+         lambda: in_world("real, calls, here = os.lstat, [], os.getcwd()\ndef lstat(*a, **k):\n    calls.append(a)\n"
+                          "    if len(calls) > 200: os._exit(7)\n    os.listdir(here)\n    return real(*a, **k)\n"
+                          "os.lstat = lstat\nprint(os.listdir(here))\n"), (0, ["[]"], UNKNOWN))
+
+    ODD = ("class N:\n    def __index__(self): return fd\n"
+           "fd = os.open('.', os.O_RDONLY)\nos.mkdir('gone')\n"
+           "def said(x):\n    for how in (os.listdir, lambda x: [e.name for e in os.scandir(x)]):\n"
+           "        try: print(how(x))\n        except Exception as e: print(type(e).__name__, e)\n"
+           "for x in (N(), 999, 'missing', b'missing/..', 'x\\0y', 2 ** 70, 1.5): said(x)\n"
+           "os.chdir('gone'); os.rmdir('../gone'); said('.'); said(None)\n")
+
+    def unchanged():
+        """The same listings with the hook and without it (`-I` loads no sitecustomize): both ended, 18 answers, equal."""
+        hooked, bare = in_world(ODD), in_world(ODD, "-I")
+        return hooked[0], bare[0], len(bare[1]), [p for p in zip(hooked[1], bare[1]) if p[0] != p[1]]
+    case("backlog #893 review r1: the hook changes neither the answer nor the error of a listing: an object with only "
+         "__index__, a bad descriptor, no such directory, a cwd that was deleted", unchanged, (0, 0, 18, []))
 
     def plain_start():
         """(what an ordinary start-up and imports leave for the leak check, that they did list directories)."""

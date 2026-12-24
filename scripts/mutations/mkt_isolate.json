@@ -1055,8 +1055,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "if not isinstance(args[0], int):",
-    "if args[0] is not None and not isinstance(args[0], int):"
+    "_put({\"ev\": \"list\", \"path\": _reached(args[0])})",
+    "args[0] is None or _put({\"ev\": \"list\", \"path\": _reached(args[0])})"
    ]
   ],
   "expect": "backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path to the leak check, and nothing else is"
@@ -1071,5 +1071,60 @@
    ]
   ],
   "expect": "read_audit: a listed directory is in `opened`, in order and once, and is no execution (backlog #893)"
+ },
+ {
+  "name": "backlog #893 review r1: a listing is recorded by its path as text, not by the directory it reached",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "_os.path.realpath(\".\" if x is None",
+    "_os.path.abspath(\".\" if x is None"
+   ]
+  ],
+  "expect": "backlog #893 review r1: a listing is recorded by the directory it REACHED, when it happens: by descriptor however that was opened, through a link and dot dot, through a link deleted afterwards"
+ },
+ {
+  "name": "backlog #893 review r1: a listing through a descriptor is dropped again",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "\"os.scandir\"):\n        _put({\"ev\": \"list\", \"path\": _reached(args[0])})",
+    "\"os.scandir\"):\n        isinstance(args[0], int) or _put({\"ev\": \"list\", \"path\": _reached(args[0])})"
+   ]
+  ],
+  "expect": "backlog #893 review r1: a listing is recorded by the directory it REACHED, when it happens: by descriptor however that was opened, through a link and dot dot, through a link deleted afterwards"
+ },
+ {
+  "name": "backlog #893 review r1: a listing whose directory could not be read is recorded as the cwd, so the leak check passes it",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    return \"/mkt_isolate: a directory was listed and its path could not be read\"\n",
+    "    return _os.path.abspath(\".\")\n"
+   ]
+  ],
+  "expect": "backlog #893 review r1: a listing through a descriptor whose path cannot be read is a foreign path, never dropped, though the directory lies in the world"
+ },
+ {
+  "name": "backlog #893 review r1: a listing made while the hook resolves one is resolved in turn, without end",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if me not in _BUSY:",
+    "    if True:"
+   ]
+  ],
+  "expect": "backlog #893 review r1: resolving a listing cannot call the hook again: a program whose own os.lstat lists a directory ends as it would, and its inner listings are foreign"
+ },
+ {
+  "name": "backlog #893 review r1: an error while the hook resolves a listing reaches the program",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        except Exception:\n            pass\n        finally:\n            _BUSY",
+    "        except ZeroDivisionError:\n            pass\n        finally:\n            _BUSY"
+   ]
+  ],
+  "expect": "backlog #893 review r1: the hook changes neither the answer nor the error of a listing: an object with only __index__, a bad descriptor, no such directory, a cwd that was deleted"
  }
 ]

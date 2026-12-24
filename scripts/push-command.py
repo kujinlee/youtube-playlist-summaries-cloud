@@ -101,7 +101,7 @@ feature branch of a repository whose default branch is master; or the bash-agree
 runs that the lexer did not report; or a feature-branch push refused.
 
     python3 scripts/push-command.py decide <current> <default> <has_remote 0|1> < command.txt
-    python3 scripts/push-command.py --self-test  # 354 cases
+    python3 scripts/push-command.py --self-test  # 355 cases
 
 ⚡ Only `re` and `sys` load on the `decide` path (PR #542 round 1, C-F8): the self-test's imports are lazy, and the
 floor's (`hashlib`, `json`, `os`, `subprocess`) load only when `decide` has allowed a command holding a push word.
@@ -484,6 +484,7 @@ def decide(cmd: str, cur: str, default: str, has_remote: bool) -> tuple[str, str
 # of `.claude/hooks/block-default-branch-push.sh` on master when this branch began (merge base `b15e4f96`).
 MASTER_FLOOR_BLOB = "ddb129b5d049daf6f0943b79b40883f4a5243f94"
 FLOOR_NAME = "push-floor-master.sh"
+FLOOR_KILL_GRACE_S = 0.25    # the wait after the kill; it fits in the 0.5 s `main` keeps out of the floor's budget
 
 
 def floor(cmd: str, cwd: str | None = None, budget: float = 2.0) -> tuple[str, str] | None:
@@ -512,8 +513,13 @@ def floor(cmd: str, cwd: str | None = None, budget: float = 2.0) -> tuple[str, s
         try:
             os.killpg(p.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
-            pass    # the group is already dead: gone, or on macOS only a zombie (backlog #938)
-        p.communicate()
+            pass    # refused: the group is dead (gone, or on macOS a zombie), or it is alive and not ours (backlog #938)
+        # So this wait has a limit too. It also ends when a process that left the group still holds the output.
+        try:
+            p.communicate(timeout=FLOOR_KILL_GRACE_S)
+        except subprocess.TimeoutExpired:
+            return "floor-not-run", (f"master's rules did not finish in {budget:.1f} s, and they, or something they "
+                                     f"started, were still running {FLOOR_KILL_GRACE_S:g} s after the kill")
         return "floor-not-run", f"master's rules did not finish in {budget:.1f} s"
     if p.returncode == 0 and not out.strip():
         return None
@@ -1151,6 +1157,38 @@ def _self_test_body() -> int:
     for error in (PermissionError, ProcessLookupError):
         case(f"floor: a timeout whose kill answers {error.__name__} still REFUSES (floor-not-run), no traceback (backlog #938)",
              floor_when_kill_answers(error), "floor-not-run")
+
+    # Backlog #938 review r1: the kill can be refused for a group that is ALIVE. The floor's child is a `sleep` here, and
+    # the stand-in ends it when it is asked to wait without a limit, so a floor with none is red and not slow.
+    def floor_when_kill_is_refused(budget: float) -> tuple:
+        real_popen, limits, made = subprocess.Popen, [], []
+
+        class Told(real_popen):
+            def __init__(self, _args, **kw):
+                super().__init__(["sleep", "60"], **kw)
+                made.append(self)
+
+            def communicate(self, input=None, timeout=None):
+                limits.append(timeout)
+                if timeout is None:
+                    self.kill()
+                return super().communicate(input, timeout)
+
+        def refused(pgid, sig):
+            raise PermissionError(f"stand-in: group {pgid} is alive and may not be signalled")
+        os.killpg, subprocess.Popen = refused, Told
+        try:
+            got = floor("git push origin feat/x", str(nogit), budget=budget) or ("none", "")
+        except OSError as e:
+            got = (f"RAISED {type(e).__name__}", "")
+        finally:
+            os.killpg, subprocess.Popen = real_killpg, real_popen
+            made[0].kill()
+            made[0].wait()
+        return got[0], "still running" in got[1], limits[0] == budget, [x is not None and 0 < x < 0.5 for x in limits[1:]]
+    case("floor: a timed-out group that refuses the kill and lives on is waited for less than the 0.5 s `main` keeps, and "
+         "REFUSES in words (backlog #938 review r1)",
+         [floor_when_kill_is_refused(b) for b in (0.01, 0.02)], [("floor-not-run", True, True, [True])] * 2)
     case("floor: master's hook allows a feature push where there is no repository (the floor is not a blanket deny)",
          floor("git push origin feat/x", str(nogit)), None)
     # The floor and `verdict` in a repository whose default branch is master, and where there is none.

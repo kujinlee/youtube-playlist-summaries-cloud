@@ -1224,10 +1224,21 @@
   "file": "scripts/push-command.py",
   "edits": [
    [
-    "        except (ProcessLookupError, PermissionError):\n            pass    # the group is already dead",
-    "        except ProcessLookupError:\n            pass    # the group is already dead"
+    "        except (ProcessLookupError, PermissionError):\n            pass    # refused",
+    "        except ProcessLookupError:\n            pass    # refused"
    ]
   ],
   "expect": "floor: a timeout whose kill answers PermissionError still REFUSES (floor-not-run), no traceback (backlog #938)"
+ },
+ {
+  "name": "backlog #938 review r1: the floor waits without a limit after a kill that can be refused",
+  "file": "scripts/push-command.py",
+  "edits": [
+   [
+    "p.communicate(timeout=FLOOR_KILL_GRACE_S)",
+    "p.communicate()"
+   ]
+  ],
+  "expect": "floor: a timed-out group that refuses the kill and lives on is waited for less than the 0.5 s `main` keeps, and REFUSES in words (backlog #938 review r1)"
  }
 ]
