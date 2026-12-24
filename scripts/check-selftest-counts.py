@@ -790,7 +790,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "goal-tree.py": f"{_NOT_ARGV} — a goal-tree node key",
     "page_chrome.py": _BINARY,
     "page_markup.py": f"{_NOT_ARGV} — a goal-tree node key",
-    "pre-ci-gates.py": f"{_EXCLUDES} — paths whose absence makes a step NOT RUN (79/79 with none, 2026-12-24)",
+    "pre-ci-gates.py": f"{_EXCLUDES} — paths whose absence makes a step NOT RUN (84/84 with none, 2026-12-24)",
     "push-command.py": f"{_NOT_ARGV} — an interpreter-name list",
     "strace_reads.py": f"{_EXCLUDES} — a path inside a fixture trace line",
 }

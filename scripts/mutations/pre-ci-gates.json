@@ -455,8 +455,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "                g._kill(p)\n                _RUNNING",
-    "                g._kill(p) if timed_out else p.wait()\n                _RUNNING"
+    "                _kill_tree(p)\n                _RUNNING",
+    "                _kill_tree(p) if timed_out else p.wait()\n                _RUNNING"
    ]
   ],
   "expect": "a child left behind by a step that passed is killed"
@@ -466,11 +466,44 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "after a normal end (a child it left behind)\n                g._kill(p)",
-    "after a normal end (a child it left behind)\n                (p.kill(), p.wait()) if timed_out else g._kill(p)"
+    "after a normal end (a child it left behind)\n                _kill_tree(p)",
+    "after a normal end (a child it left behind)\n                (p.kill(), p.wait()) if timed_out else _kill_tree(p)"
    ]
   ],
   "expect": "a child of a timed-out step is killed with it"
+ },
+ {
+  "name": "a child in its own session outlives the limit",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    for g in groups:\n",
+    "    for g in ():\n"
+   ]
+  ],
+  "expect": "a child in its OWN session is killed at the limit too"
+ },
+ {
+  "name": "the counts step runs although git gave no list",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "        if s.name == COUNTS and s.argv:",
+    "        if s.name == COUNTS and s.argv and changed is not None:"
+   ]
+  ],
+  "expect": "without a list of changed files the self-test counts step does not run"
+ },
+ {
+  "name": "the counts step is not narrowed",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    steps = narrow(steps, _changed(root), ",
+    "    narrow(steps, _changed(root), "
+   ]
+  ],
+  "expect": "the self-test counts step takes the scripts this branch changed, and no others"
  },
  {
   "name": "the limit is read as an ordinary death",

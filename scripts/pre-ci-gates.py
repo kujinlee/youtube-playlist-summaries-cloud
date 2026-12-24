@@ -5,7 +5,7 @@
     python3 scripts/pre-ci-gates.py --pr-body-file <path>  # ...and check-review-recorded against that PR body
     python3 scripts/pre-ci-gates.py --list                 # the plan; runs nothing
     python3 scripts/pre-ci-gates.py --only <text>          # the steps whose name or command contains <text>
-    python3 scripts/pre-ci-gates.py --self-test            # 79 cases
+    python3 scripts/pre-ci-gates.py --self-test            # 84 cases
 
     0 = every step that ran PASSED   1 = a step FAILED
     2 = CANNOT RUN: the plan could not be derived, nothing ran, or a step ended CANNOT RUN / TIMEOUT / KILLED
@@ -42,6 +42,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,9 @@ DEFAULT_JOBS = 4
 TAIL_LINES = 25
 
 
+COUNTS = "Declared self-test counts match the suites"
+
+
 class Rules(NamedTuple):
     """Every hand-written list the plan uses. Each key must match a step of ci.yml, or the plan is refused."""
     never: dict[str, str]                       # script -> reason. In ANY job; never runs, whatever its arguments
@@ -70,11 +74,11 @@ class Rules(NamedTuple):
 
 
 # WHAT IS SLOW: a step that took 40 s or more on 2026-12-24, one at a time, stopped at 60 s (one at 240), on 12 CPUs shared
-# with other agents (load average 7 to 76, rounded, written beside each number: read it as "at that load", not as the step's own cost).
+# with other agents (load average 7 to 76; read each number as "at the load beside it", not as the step's own cost).
 # Four such steps RUN all the same, because each reads the whole repository and no other step answers for it: the
 # parameter-variation gate (the red of PR #795), the self-test counts, the component map and the decision scheme.
-# A slow self-test left out here is still run when the branch changes ITS script: "Declared self-test counts match the
-# suites" runs the self-test of every changed script on its list. A change to a library it imports is not covered.
+# A slow self-test left out here is still run when the branch changes ITS script, by the self-test counts step (see
+# `narrow`). A change to a library it imports is not covered.
 LIVE = Rules(
     never={"scripts/sweep-red-alert.py": "it writes a label and an issue on GitHub; never run it from here"},
     excluded={
@@ -362,6 +366,28 @@ _RUNNING: set = set()
 _STOP = threading.Event()
 
 
+def _kill_tree(p: subprocess.Popen) -> None:
+    """Kill `p`'s process group, and the group of every descendant `ps` still links to it. A gate here starts each suite
+    in its own session (check-selftest-counts.py), and those outlived the step's group on 2026-12-24.
+    ⚠ BOUND: a process whose parent has already ended is no longer linked to `p`, so one in its own session lives on."""
+    groups: set[int] = set()
+    if p.poll() is None:         # read the tree BEFORE the kill: afterwards every child's parent is process 1
+        try:
+            ps = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid="], capture_output=True, text=True, timeout=30).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            ps = ""
+        rows = [tuple(map(int, ln.split())) for ln in ps.splitlines()]
+        tree, size = {p.pid}, 0
+        while len(tree) > size:
+            size = len(tree)
+            tree |= {pid for pid, parent, _ in rows if parent in tree}
+        groups = {pgid for pid, _, pgid in rows if pid in tree} - {p.pid, os.getpgrp()}
+    _gates()._kill(p)
+    for g in groups:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(g, signal.SIGKILL)
+
+
 def run_step(step: Step, root: Path, timeout: float, logs: Path, index: int) -> Done:
     """Run one step in its own process group, HOME and TMPDIR. Every way out is a status."""
     g = _gates()
@@ -392,7 +418,7 @@ def run_step(step: Step, root: Path, timeout: float, logs: Path, index: int) -> 
             except subprocess.TimeoutExpired:
                 timed_out = True
             finally:             # at the limit, on an interrupt, and after a normal end (a child it left behind)
-                g._kill(p)
+                _kill_tree(p)
                 _RUNNING.discard(p)
         rc = p.returncode
         status = g.status_of(0 if rc in step.ok else rc, timed_out)
@@ -420,7 +446,7 @@ def run_all(steps: list[Step], root: Path, timeout: float, jobs: int, logs: Path
             with _LIVE_LOCK:     # an interrupt: nothing new starts, and nothing started is left running
                 _STOP.set()
                 for p in list(_RUNNING):
-                    _gates()._kill(p)
+                    _kill_tree(p)
             raise
     done += [go(s) for s in steps if s.name in serial]
     return sorted(done, key=lambda d: order[id(d.step)])
@@ -452,6 +478,30 @@ def _git(root: Path, *a: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", str(root), *a], capture_output=True, text=True, timeout=120)
 
 
+def narrow(steps: list[Step], changed: set[str] | None, pinned: frozenset[str]) -> list[Step]:
+    """PURE. The self-test counts step, cut to the suites whose OWN script the branch changed (`None`: git could not
+    say). Its `--changed` follows imports and names, and on 2026-12-24 any one script reached 65 suites, over 240 s."""
+    out = []
+    for s in steps:
+        if s.name == COUNTS and s.argv:
+            own = sorted(n for n in pinned if changed is not None and f"scripts/{n}" in changed)
+            why = "git could not list what this branch changed" if changed is None else \
+                "this branch changes no script on check-selftest-counts.py's list"
+            s = s._replace(argv=(*s.argv[:2], "--only", *own),
+                           reason=f"ONLY the {len(own)} suite(s) whose own script changed; CI runs every suite") if own \
+                else s._replace(argv=(), reason=why)
+        out.append(s)
+    return out
+
+
+def _changed(root: Path) -> set[str] | None:
+    counts = _load("_preci_counts", "check-selftest-counts.py")
+    try:
+        return counts.changed_paths(root, _gates()._merge_ready().BASE_REF)
+    except counts.CannotScope:
+        return None
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT, rules: Rules = LIVE) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "pre-ci-gates").split("\n")[0])
     ap.add_argument("--pr-body-file", type=Path, help="the body the PR will carry, for check-review-recorded")
@@ -479,6 +529,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT, rules: Rules = LIVE) 
     steps, err = plan(wf.read_bytes().decode(errors="replace"), root, body, rules)
     if err:
         return cannot(err)
+    steps = narrow(steps, _changed(root), _load("_preci_counts", "check-selftest-counts.py").POPULATION)
     if a.only:
         steps = [s for s in steps if a.only in s.name or a.only in " ".join(s.argv)]
     runs = [s for s in steps if s.argv]
@@ -509,7 +560,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT, rules: Rules = LIVE) 
     done = run_all(runs, root, a.timeout, a.jobs, logs, rules.serial)
     print("\n| step | result | seconds |\n|---|---|---|")
     for d in done:
-        print(f"| {d.step.name} | {d.status}{f' (rc {d.rc})' if d.rc else ''} | {d.secs:.1f} |")
+        print(f"| {d.step.name}{f' ({d.step.reason})' if d.step.reason else ''} | {d.status}{f' (rc {d.rc})' if d.rc else ''} | {d.secs:.1f} |")
     for s in skipped:
         print(f"| {s.name} | NOT RUN: {s.reason} | |")
     tally: dict[str, int] = {}
@@ -793,6 +844,11 @@ def _plan_cases(case, tmp: Path) -> None:
     scoped = p["Declared self-test counts match the suites"]
     case("a scoped step says it is scoped, and takes gates-for-pr's arguments", (scoped.argv[2:], "SCOPED" in scoped.reason),
          (("--changed", "--base", "origin/master"), True))
+    case("without a list of changed files the self-test counts step does not run", narrow([scoped], None, frozenset())[0].argv, ())
+    case("only a changed script that is on the list is named",
+         [narrow([scoped], {"scripts/a.py", "scripts/b.py", "lib/c.ts"}, frozenset(pinned))[0].argv[2:]
+          for pinned in (("a.py", "z.py"), ("z.py",))], [("--only", "a.py"), ()])
+    case("only the self-test counts step is narrowed", narrow([p["ok one"]], None, frozenset()), [p["ok one"]])
     case("a replayed block keeps the exit codes CI reads as green", (p["three is fine"].argv, p["three is fine"].ok),
          (("python3", "scripts/three.py"), (0, 3)))
     case("a replayed block whose exit-code line changed does not run",
@@ -836,6 +892,8 @@ def _run_cases(case, tmp: Path) -> None:
         "ok": ("", 0), "bad": ('print("the reason it failed")', 1), "cannot": ("", 2), "three": ("", 3),
         "nap": ("time.sleep(0.6)", 0), "nap2": ("time.sleep(0.6)", 0), "alone": ("time.sleep(0.1)", 0),
         "hang": (child.replace("PID", "hang.pid") + "time.sleep(60)", 0), "leaves": (child.replace("PID", "leaves.pid"), 0),
+        "escapes": (child.replace("PID", "escapes.pid").replace("Popen(", "Popen(start_new_session=True, args=")
+                    + "time.sleep(60)", 0),
         "env": ('(ran / "env.json").write_text(json.dumps(dict(os.environ)))\n'
                 '(ran / "gh.rc").write_text(str(subprocess.run(["g" + "h", "api"], capture_output=True).returncode))', 0)}, WF)
     ran, logs = tmp / "run" / "ran", tmp / "logs"
@@ -853,6 +911,8 @@ def _run_cases(case, tmp: Path) -> None:
     d = run_step(st("hang"), repo, 3, logs, 6)
     case("a step over its limit is TIMEOUT", (d.status, d.secs < 30), ("TIMEOUT", True))
     case("a child of a timed-out step is killed with it", _gone(ran / "hang.pid"), True)
+    run_step(st("escapes"), repo, 3, logs, 10)
+    case("a child in its OWN session is killed at the limit too", _gone(ran / "escapes.pid"), True)
     d = run_step(st("ok"), tmp / "no-such-dir", 30, logs, 8)
     case("a step that cannot be started is CANNOT RUN, and the log says why",
          (d.status, "could not be started" in d.log.read_text()), ("CANNOT RUN", True))
@@ -930,6 +990,16 @@ def _main_cases(case, tmp: Path) -> None:
     rc, out = cli("--only", "ok one")
     case("--only runs the matching steps alone, and all passing is exit 0",
          (rc, "pre-ci-gates: 1 passed · 0 failed · 0 NOT RUN here" in out), (0, True))
+    counts = wf.replace("name: ok one\n        run: python3 scripts/ok.py --self-test", f"name: {COUNTS}\n        run: python3 scripts/ok.py")
+    (repo / _gates().WORKFLOW).write_text(counts)
+    own = [cli("--list", "--only", "Declared")[1]]
+    (repo / "scripts" / "check-docs.py").write_text("")
+    own.append(cli("--list", "--only", "Declared")[1])
+    (repo / "scripts" / "check-docs.py").unlink()
+    (repo / _gates().WORKFLOW).write_text(wf)
+    case("the self-test counts step takes the scripts this branch changed, and no others",
+         [o.split("`")[1] if "`" in o else o.split(" — ")[0] for o in own],
+         [f"NOT RUN  {COUNTS}", "python3 scripts/ok.py --only check-docs.py"])
     rc, out = cli("--only", "nap", "--timeout", "0.3")
     case("--timeout reaches the steps, and a step over it is exit 2", (rc, "1 timed out" in out), (2, True))
     (repo / _gates().WORKFLOW).write_text(wf.replace("scripts/ok.py --self-test", "scripts/cannot.py --self-test"))
