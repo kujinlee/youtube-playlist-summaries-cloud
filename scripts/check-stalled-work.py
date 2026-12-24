@@ -62,9 +62,16 @@ THE SIX SIGNALS:
       ci-capacity's own `_union`, so it is the set the gate counts and costs no query more. It reports what GitHub is running; reservations are
       not counted. The line names every heavy run in KEEP order and says to cancel down to the limit: it keeps
       `limit` runs and names only the excess for `gh run cancel` (#811 T8 r1, R1-CX-B2 + R1-CL-M3). Keep order:
-      a run whose status word is `in_progress` before any other (queued, waiting, requested, pending), then the
-      earlier `createdAt`, then the lower run id. ⚠ BOUND: `gh_in_flight` returns no `startedAt`, so "already
-      running" is read from the status word alone, and two running runs are ordered by creation, not by start.
+      a run with a job that a runner took before one with none, then the earlier `createdAt`, then the lower run id.
+      ⟳ backlog #1010: "a runner took it" is read from the run's JOBS (`gh run view`, one query per counted run, asked
+      only when the count is over the limit and no run is in doubt), by ci-capacity's own rule (`_sample_shape`). The
+      run's status word cannot say it: measured 2026-12-19, a run with 19 jobs in progress read `queued`, and the held
+      re-run beside it kept its first attempt's older `createdAt`, so the line named the working run for cancelling.
+      ONLY a run with no started job is ever named for `gh run cancel`; when more runs than the limit have started, the
+      line says how many are too many and leaves that choice to a person. When one run's jobs cannot be read, or that
+      read says the run has ended, NO run is named and the line says why. ⚠ BOUND: a run named as not started can start
+      between this read and the cancel. ⚠ BOUND: a run whose status word is `in_progress` with no started job is two
+      answers that disagree, so it is not read.
       The answers are taken at different moments (backlog #840 r1 to r3). A counted run that two answers give
       DIFFERENT status words, the five among themselves included, or, when there is a recent answer, that is not in both
       the five and it, is in doubt (`unsure_runs`): the count stays the gate's, and the line names that run to check
@@ -152,7 +159,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 349 cases
+    python3 scripts/check-stalled-work.py --self-test  # 359 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -858,12 +865,23 @@ def capacity_item(f: dict, now: float) -> Item:
     a clock-skewed future createdAt is 0, never negative (R1-CL-L1). Every branch name passes through `shape`.
     When a counted run is in doubt (`unsure`), NO run is named for cancelling: the one kept may have ended, and the one
     named may be the only live one (backlog #840 r1). Some runs stay in doubt on every run of this check
-    (`unsure_runs`), so the line hands the choice to a person and never says to run the check again."""
-    runs, limit = f["runs"], f["limit"]
+    (`unsure_runs`), so the line hands the choice to a person and never says to run the check again.
+    backlog #1010: a run in `started` (a runner took one of its jobs) is never named for cancelling, and when the jobs
+    could not be read (`unread`, the reason) no run is."""
+    runs, limit, started = f["runs"], f["limit"], f["started"]
     named = ", ".join(f"{shape(br, 'branch name')} run {rid}" for br, rid, _ in runs)
     keep = ", ".join(f"run {rid}" for _, rid, _ in runs[:limit])
-    cancel = "; ".join(f"gh run cancel {rid}" for _, rid, _ in runs[limit:])
+    cancel = "; ".join(f"gh run cancel {rid}" for _, rid, _ in runs[limit:] if rid not in started)
     action = f"cancel down to the limit, keeping {keep} (running first, then oldest): {cancel}"
+    if len(started) > limit:
+        action = (f"{', '.join(f'run {rid}' for rid in started)} each have a job a runner took, so cancelling one throws "
+                  f"work away: choose by hand which {len(started) - limit} to stop"
+                  + (f". Not started, so safe to cancel now: {cancel}" if cancel else ""))
+    if f["unread"]:
+        look = "; ".join(f"gh run view {rid} --json status,jobs" for _, rid, _ in runs)
+        action = (f"cancel nothing yet: which run is doing work could not be read "
+                  f"({shape(f['unread'], 'error', 200, free=True)}). Check, and if the count is really over the limit, "
+                  f"choose and cancel the extra by hand: {look}")
     if f["unsure"]:
         doubt = ", ".join(f"run {rid}" for rid in f["unsure"])
         look = "; ".join(f"gh run view {rid} --json status" for rid in f["unsure"])
@@ -1287,6 +1305,46 @@ def recent_read(recent, repo: str, b: Budget) -> tuple[list, list[str]]:
         return [], [f"recent-unread:{exc}"]
 
 
+def run_started(rid: int, answer: tuple) -> bool:
+    """PURE. One `gh run view <rid> --json status,jobs` answer -> has a runner taken a job of this run? The rule is
+    ci-capacity's (`_sample_shape` over its `STARTED`; a skipped job never ran). CannotRun, never a guess, when the answer
+    cannot be read, when the run has ended since it was counted (the run kept might be the ended one), and when the run
+    reads `in_progress` while no job has started, two halves of one answer that disagree (backlog #1010)."""
+    cc = ci_capacity()
+    rc, out, err = answer
+    if rc != 0:
+        raise CannotRun(f"gh exited {rc} reading the jobs of run {rid}: {' '.join(str(err).split())[:100]}")
+    try:
+        view = json.loads(out)
+    except (ValueError, RecursionError):
+        raise CannotRun(f"gh printed something that is not JSON reading the jobs of run {rid}") from None
+    if not isinstance(view, dict) or not isinstance(view.get("jobs"), list) or not isinstance(view.get("status"), str):
+        raise CannotRun(f"gh's answer for run {rid} has no status word or no job list")
+    fault = next(filter(None, map(cc._job_fault, view["jobs"])), None)
+    if fault:
+        raise CannotRun(f"run {rid} holds {fault}")
+    if view["status"] == "completed":
+        raise CannotRun(f"run {rid} has ended since it was counted")
+    started = cc._sample_shape(view) == cc.RUNNING
+    if view["status"] == "in_progress" and not started:
+        raise CannotRun(f"run {rid} reads in_progress but none of its jobs has started")
+    return started
+
+
+def gh_started(repo: str, b: Budget, ids: list) -> list[int]:
+    """The `ids` whose run has a started job: one `gh run view` each, asked together through THIS measurement's `Budget`.
+    One that cannot be read raises: a partial answer could still name the working run (backlog #1010)."""
+    def ask(rid):
+        return run_started(rid, b.call(f"gh run view {rid}", ["gh", "run", "view", str(rid), "--json", "status,jobs"],
+                                       cwd=repo))
+    return [rid for rid, yes in zip(ids, ci_capacity().run_all(ask, ids)) if yes]
+
+
+def _no_started(repo, b, ids) -> list:
+    """The default for a caller that injects its runs: it reads no jobs, so no run may be named for cancelling."""
+    raise CannotRun("no job reader was given")
+
+
 def unsure_runs(five: list, newest: list, counted: list) -> list[int]:
     """PURE. The ids, in `counted`'s order, of the counted runs whose copies carry more than one status word, in the five
     (not yet joined) and the recent answer together, or that are not in both reads (backlog #840 r1 to r3). With an empty
@@ -1298,12 +1356,15 @@ def unsure_runs(five: list, newest: list, counted: list) -> list[int]:
     return [r.id for r in counted if sum(i == r.id for i, _ in copies) > 1 or (newest and r.id not in both)]
 
 
-def capacity_facts(runs, repo: str, b: "Budget | None", table, recent=list) -> tuple[list[dict], list[str]]:
+def capacity_facts(runs, repo: str, b: "Budget | None", table, recent=list,
+                   started=_no_started) -> tuple[list[dict], list[str]]:
     """-> (facts, note codes). ONE `capacity` fact when more heavy runs are in flight than `table`'s limit; none at
     or under it. The count is ci-capacity's `heavy_in_flight` (one rule, one place). Either `CannotRun` — this
     check's (the deadline) or ci-capacity's (gh failed, a list that may be truncated, an unreadable table) — is ONE
     NOT RUN note, and every other line of the check is unchanged. `recent()` is the recent answer's runs, joined by the
-    gate's `_union` (backlog #840); the counted runs in doubt are the fact's `unsure`."""
+    gate's `_union` (backlog #840); the counted runs in doubt are the fact's `unsure`. `started(repo, b, ids)` answers
+    which counted runs have a started job (backlog #1010), asked only over the limit with no run in doubt; when it raises
+    the fact stands, with the reason as its `unread`."""
     cc = ci_capacity()
     try:
         limit = cc.load_table(table)["heavy_runs_in_flight"]["limit"]
@@ -1312,14 +1373,20 @@ def capacity_facts(runs, repo: str, b: "Budget | None", table, recent=list) -> t
     except (CannotRun, cc.CannotRun) as exc:
         return [], [f"capacity-unread:{exc}"]
     if len(heavy) > limit:
-        # KEEP order: a running run before a queued one (cancelling it throws its work away), then the earlier
-        # createdAt, then the lower id. BOUND: ci-capacity's run fields carry no startedAt, so "running" is the
-        # status word `in_progress` alone and "earlier" is createdAt.
-        keep = sorted(heavy, key=lambda r: (r.status != "in_progress", r.created, r.id))
+        # KEEP order: a run with a started job before one with none (cancelling it throws its work away), then the
+        # earlier createdAt, then the lower id. Never the run's status word (backlog #1010).
+        aged = sorted(heavy, key=lambda r: (r.created, r.id))
+        unsure, took, unread = unsure_runs(five, newest, aged), [], ""
+        if not unsure:
+            try:
+                took = started(repo, b, [r.id for r in aged])
+            except (CannotRun, cc.CannotRun) as exc:
+                unread = str(exc)
+        keep = sorted(aged, key=lambda r: r.id not in took)
         return [{"kind": "capacity", "n": len(heavy), "limit": limit,
                  "since": sorted(r.created for r in heavy)[limit],
                  "runs": [(r.branch, r.id, r.created) for r in keep],
-                 "unsure": unsure_runs(five, newest, keep)}], []
+                 "unsure": unsure, "started": took, "unread": unread}], []
     return [], []
 
 
@@ -1486,6 +1553,7 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
 def _collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: int,
              prs, runs, held: dict) -> tuple[list[dict], dict[str, int], list[str]]:
     recent = gh_recent_runs if runs is gh_heavy_runs else _no_recent
+    started = gh_started if runs is gh_heavy_runs else _no_started
     notes = []
     builder_future = None
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
@@ -1496,7 +1564,7 @@ def _collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: 
             CANCELLED_UNREAD])))
         # backlog #840: the recent answer joins the count; one that is late or failed is [] here
         capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
-            CAPACITY_UNREAD]), ci_capacity().TABLE, lambda: recent_future.result()[0]))
+            CAPACITY_UNREAD]), ci_capacity().TABLE, lambda: recent_future.result()[0], started))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
         # backlog #849: the ledger lives in the MAIN checkout, which porcelain lists FIRST. The pass gets a deadline
         # of its OWN (r1 R1-CL-M1), so a slow worktree costs its NOT READ notes and never the git calls below
@@ -2863,11 +2931,14 @@ def _self_test_body() -> int:
         def _wr(i, branch="feat-a", event="pull_request", status="in_progress", age=600, workflow="CI"):
             return ci_capacity().WorkflowRun(i, workflow, event, branch, "a" * 40, status, "", NOW - age)
 
-        def _over(listed, table=None, recent=()):
+        def _over(listed, table=None, recent=(), took=None):
             """The OVER-CAPACITY lines `render` prints when the five --status answers hold `listed` and the recent
-            answer holds `recent`, the heavy-run limit read from `table`."""
+            answer holds `recent`, the heavy-run limit read from `table`. The runs in `took` have a started job (the
+            ones whose status word is in_progress when it is not given)."""
+            took = [r.id for r in listed if r.status == "in_progress"] if took is None else took
             facts, notes = capacity_facts(lambda repo, b=None: list(listed), str(QUIET), None,
-                                          table or ci_capacity().TABLE, lambda: list(recent))
+                                          table or ci_capacity().TABLE, lambda: list(recent),
+                                          lambda repo, b, ids: [i for i in ids if i in took])
             lines = render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, note_lines(notes, None))[1]
             return [ln for ln in lines if ln.startswith("OVER-CAPACITY")]
         T2 = tmp / "table-limit-2.json"
@@ -2878,7 +2949,7 @@ def _self_test_body() -> int:
             T2.write_text(json.dumps(doc))
             return T2
         check("811 T8 row 1: two heavy runs in flight, limit 1 — ONE OVER-CAPACITY line naming both, the older kept",
-              lambda: _over([_wr(11, "feat-a", age=900), _wr(12, "feat-b", age=300)]),
+              lambda: _over([_wr(11, "feat-a", age=900), _wr(12, "feat-b", age=300)], took=[11]),
               ["OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: feat-a run 11, feat-b run 12 — cancel down "
                "to the limit, keeping run 11 (running first, then oldest): gh run cancel 12"])
         check("811 T8 row 2: one heavy run in flight is no line", lambda: _over([_wr(21)]), [])
@@ -2981,10 +3052,13 @@ def _self_test_body() -> int:
             return len({tuple(_over(list(p))) for p in itertools.permutations(listed)})
         check("811 T8 r1 B2: the line is ONE line for all 24 orders of a listing whose four runs tie on status rank "
               "and createdAt (the run id decides)", _r1_orders, 1)
-        check("811 T8 r1 M3: limit 2 with three running runs — keeps the two oldest, names ONLY the third for cancel",
-              lambda: _over([_wr(7, "m-a", age=300), _wr(8, "m-b", age=900), _wr(9, "m-c", age=600)], _table2()),
+        check("811 T8 r1 M3: limit 2 with three runs, two started then one started — keeps two, names ONLY the third for cancel",
+              lambda: [ln for took in ([8, 9], [9]) for ln in _over(
+                  [_wr(7, "m-a", age=300), _wr(8, "m-b", age=900), _wr(9, "m-c", age=600)], _table2(), took=took)],
               ["OVER-CAPACITY ci       3 heavy CI runs in flight, limit 2: m-b run 8, m-c run 9, m-a run 7 — cancel "
-               "down to the limit, keeping run 8, run 9 (running first, then oldest): gh run cancel 7"])
+               "down to the limit, keeping run 8, run 9 (running first, then oldest): gh run cancel 7",
+               "OVER-CAPACITY ci       3 heavy CI runs in flight, limit 2: m-c run 9, m-b run 8, m-a run 7 — cancel "
+               "down to the limit, keeping run 9, run 8 (running first, then oldest): gh run cancel 7"])
 
         # R1-CL-L1: the age is since the (limit+1)-th oldest createdAt of the runs in flight now, whatever the keep
         # order (backlog #842: not since the limit was first exceeded) — and a clock-skewed future createdAt is 0, never negative.
@@ -3053,14 +3127,15 @@ def _self_test_body() -> int:
         ADVICE = ["OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: b1 run 1, b2 run 2 — cancel down to the limit, "
                   "keeping run 1 (running first, then oldest): gh run cancel 2"]
         check("#840 r2: an EMPTY recent answer (failed, late or really empty) puts no run in doubt by itself — the cancel advice "
-              "is unchanged", lambda: _over([ONE, TWO], recent=[]), ADVICE)
+              "is unchanged", lambda: _over([ONE, TWO], recent=[], took=[1]), ADVICE)
 
         def _840_agree():
             """The whole line when both reads hold every counted run in one word: the same two runs; and reads that differ
             about light runs only (8 ended, 9 only recent), which are not counted."""
             light = [_wr(i, "master", event="push") for i in (8, 9)]
-            return [_over([ONE, TWO], recent=[ONE, TWO]),
-                    _over([ONE, TWO, light[0]], recent=[ONE, TWO, light[0]._replace(status="completed"), light[1]])]
+            return [_over([ONE, TWO], recent=[ONE, TWO], took=[1]),
+                    _over([ONE, TWO, light[0]], recent=[ONE, TWO, light[0]._replace(status="completed"), light[1]],
+                          took=[1])]
         check("#840 r1: reads that agree about every counted run keep the cancel advice, the line unchanged — a light run "
               "they differ about is not counted, so not in doubt", _840_agree, [ADVICE] * 2)
 
@@ -3087,6 +3162,7 @@ def _self_test_body() -> int:
         wbin = tmp / "bin-runs"
         wbin.mkdir()
         (wbin / "gh").write_text('#!/bin/sh\nd="$(dirname "$0")"\necho "$*" >> "$d/log"\ns=""; p=""\n'
+                                 'if [ "$1 $2" = "run view" ]; then cat "$d/view-$3"; exit; fi\n'
                                  'for a in "$@"; do [ "$p" = "--status" ] && s="$a"; p="$a"; done\n'
                                  'if [ -f "$d/fail-$s" ]; then cat "$d/fail-$s" >&2; exit 1; fi\n'
                                  'if [ -f "$d/runs-$s" ]; then cat "$d/runs-$s"; else echo "[]"; fi\n')
@@ -3095,6 +3171,8 @@ def _self_test_body() -> int:
             {"databaseId": 501 + k, "workflowName": "CI", "event": "pull_request", "headBranch": f"wire-{k}",
              "headSha": "a" * 40, "status": "in_progress", "conclusion": "",
              "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 900 + 600 * k))} for k in range(2)]))
+        (wbin / "view-501").write_text('{"status": "in_progress", "jobs": [{"status": "in_progress"}]}')
+        (wbin / "view-502").write_text('{"status": "queued", "jobs": []}')
         subprocess.run([str(wbin / "gh")], capture_output=True, timeout=60)  # macOS scans a new executable's 1st exec
 
         def _r1_wiring():
@@ -3118,6 +3196,117 @@ def _self_test_body() -> int:
             return got
         check("811 T8 r1 M1: with NO runs=, main --hook, main, run and hook_output each reach the stub gh on PATH and "
               "print the OVER-CAPACITY line", _r1_wiring, [(True, True)] * 4)
+
+        # ── backlog #1010, END TO END: the two runs measured on PR #780 (2026-12-19), through main and the stub gh.
+        # GitHub's run status said `queued` for both; the newer one had jobs in progress, the older (a re-run, which
+        # keeps its first createdAt) had none.
+        WORKING, HELD = 50574519717, 50572815942
+
+        def _1010_measured():
+            five0, path0 = (wbin / "runs-in_progress").read_text(), os.environ.get("PATH", "")
+            (wbin / "runs-in_progress").write_text("[]")
+            (wbin / "runs-queued").write_text(json.dumps([
+                {"databaseId": i, "workflowName": "CI", "event": "pull_request", "headBranch": "pr-780",
+                 "headSha": "a" * 40, "status": "queued", "conclusion": "", "createdAt": at}
+                for i, at in ((WORKING, "2026-12-19T03:14:00Z"), (HELD, "2026-12-19T02:55:00Z"))]))
+            (wbin / f"view-{WORKING}").write_text(json.dumps(
+                {"status": "queued", "jobs": [{"status": "in_progress", "conclusion": ""}] * 19}))
+            (wbin / f"view-{HELD}").write_text(json.dumps({"status": "queued", "jobs": []}))
+            os.environ["PATH"] = f"{wbin}{os.pathsep}{path0}"
+            try:
+                text = _drive_main(["--repo", str(QUIET)], None, [], NOW, runs=None)[1]
+            finally:
+                os.environ["PATH"] = path0
+                (wbin / "runs-in_progress").write_text(five0)
+                (wbin / "runs-queued").unlink()
+            return [ln for ln in text.splitlines() if ln.startswith("OVER-CAPACITY")]
+        check("#1010: the measured runs — the working one reads queued and is newer, the held re-run has no jobs and is "
+              "older — keep the working one and name the held one for cancel", _1010_measured,
+              [f"OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: pr-780 run {WORKING}, pr-780 run {HELD} — "
+               f"cancel down to the limit, keeping run {WORKING} (running first, then oldest): gh run cancel {HELD}"])
+
+        # #1010's neighbours: run 1 is OLDER than run 2 and both status words say queued; the real job reader runs
+        # over a fake `gh run view`.
+        asked = []
+
+        def _1010(answers, listed=None, recent=()):
+            """What the line advises (after its dash) when `gh run view <id>` answers `answers[id]`: (run status, jobs)
+            is a view, a string is raw output, a callable is called."""
+            class ViewBudget:
+                def call(self, what, argv, cwd=None, stdin=None):
+                    asked.append(argv)
+                    a = answers[int(argv[3])]
+                    if callable(a):
+                        return a()
+                    return 0, a if isinstance(a, str) else json.dumps({"status": a[0], "jobs": a[1]}), ""
+            facts = capacity_facts(lambda repo, b=None: listed or [_wr(i, f"b{i}", status="queued", age=1000 - 100 * i)
+                                                                   for i in sorted(answers)],
+                                   str(QUIET), ViewBudget(), ci_capacity().TABLE, lambda: list(recent), gh_started)[0]
+            return [ln.split(" — ", 1)[1] for ln in render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, [])[1]
+                    if ln.startswith("OVER-CAPACITY")]
+
+        def _job(status, conclusion=""):
+            return {"status": status, "conclusion": conclusion}
+        WORKS, WAITS = ("queued", [_job("in_progress")]), ("queued", [])
+        KEEP_1 = ["cancel down to the limit, keeping run 1 (running first, then oldest): gh run cancel 2"]
+        KEEP_2 = ["cancel down to the limit, keeping run 2 (running first, then oldest): gh run cancel 1"]
+        check("#1010: neither run has started — the older is kept and the newer named for cancel",
+              lambda: _1010({1: WAITS, 2: ("queued", [_job("queued")])}), KEEP_1)
+        check("#1010: both runs have started — neither is named for cancel, a person chooses which one to stop",
+              lambda: _1010({1: WORKS, 2: WORKS}),
+              ["run 1, run 2 each have a job a runner took, so cancelling one throws work away: choose by hand which 1 "
+               "to stop"])
+        check("#1010: two runs started and one held, limit 1 — only the held one is named for cancel",
+              lambda: _1010({1: WAITS, 2: WORKS, 3: WORKS}),
+              ["run 2, run 3 each have a job a runner took, so cancelling one throws work away: choose by hand which 1 "
+               "to stop. Not started, so safe to cancel now: gh run cancel 1"])
+        check("#1010: a run between jobs (one completed, one queued) has started; a run whose only finished job was "
+              "skipped has not",
+              lambda: _1010({1: ("queued", [_job("completed", "skipped"), _job("queued")]),
+                             2: ("queued", [_job("completed", "success"), _job("queued")])}), KEEP_2)
+
+        def _late():
+            raise CannotRun("the heavy CI run count passed its 7.5s deadline during gh run view 1")
+        UNREAD = {
+            "gh failed": (lambda: (1, "", "HTTP 502"), "gh exited 1 reading the jobs of run 1: HTTP 502"),
+            "deadline": (_late, "the heavy CI run count passed its 7.5s deadline during gh run view 1"),
+            "not JSON": ("{bad", "gh printed something that is not JSON reading the jobs of run 1"),
+            "no job list": ('{"status": "queued"}', "gh's answer for run 1 has no status word or no job list"),
+            "no status": ('{"jobs": []}', "gh's answer for run 1 has no status word or no job list"),
+            "unknown job word": (("queued", [_job("new_word")]), "run 1 holds a job whose status 'new_word' is not one of "
+                                 "in_progress, completed, queued, waiting, pending, requested")}
+
+        def _unread(why):
+            return [f"cancel nothing yet: which run is doing work could not be read ({why}). Check, and if the count is "
+                    "really over the limit, choose and cancel the extra by hand: gh run view 1 --json status,jobs; "
+                    "gh run view 2 --json status,jobs"]
+        check("#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and "
+              "the line says why, for each way the read fails",
+              lambda: {k: _1010({1: a, 2: WORKS}) for k, (a, _) in UNREAD.items()},
+              {k: _unread(why) for k, (_, why) in UNREAD.items()})
+        check("#1010: a run that has ended since it was counted leaves NO run named for cancel (the other may be the only "
+              "live one)", lambda: _1010({1: ("completed", [_job("completed", "success")]), 2: WAITS}),
+              _unread("run 1 has ended since it was counted"))
+        check("#1010: a run that reads in_progress with no started job is two answers that disagree, so NO run is named",
+              lambda: _1010({1: ("in_progress", [_job("queued")]), 2: WORKS}),
+              _unread("run 1 reads in_progress but none of its jobs has started"))
+
+        def _1010_asked():
+            """The runs whose jobs are asked for: at the limit, over it, and over it with a run in doubt."""
+            out = []
+            one, two = _wr(1, status="queued"), _wr(2, status="queued")
+            for listed, recent in (([one], ()), ([one, two], ()), ([one, two], [one])):
+                asked.clear()
+                _1010({1: WAITS, 2: WAITS}, listed, recent)
+                out.append(sorted(argv[3] for argv in asked))
+            return out
+        check("#1010: the jobs are asked for only over the limit with no run in doubt, one query per counted run",
+              _1010_asked, [[], ["1", "2"], []])
+        check("#1010: a caller that gives no job reader gets NO run named for cancel",
+              lambda: [ln.split(" — ")[1].split(" (")[0] for ln in run(
+                  ["--repo", str(QUIET)], prs=lambda repo, b=None: [], now=NOW,
+                  runs=lambda repo, b=None: [_wr(61, age=900), _wr(62, age=300)])[1] if ln.startswith("OVER-CAPACITY")],
+              ["cancel nothing yet: which run is doing work could not be read"])
 
         # ── backlog #811 Task 12 (S1b-2): a cancelled CI pull-request run on an open PR's head, with no later run on
         # that sha, is an OVER-CAPACITY line (re-run it). Rows 4-7 of the plan; the recent runs are injected.

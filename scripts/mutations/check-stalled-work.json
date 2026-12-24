@@ -2044,7 +2044,7 @@
     ],
     "expect": [
       "811 T8 row 4: the limit is the TABLE's — limit 2: two heavy runs no line, three a line saying limit 2",
-      "811 T8 r1 M3: limit 2 with three running runs — keeps the two oldest, names ONLY the third for cancel"
+      "811 T8 r1 M3: limit 2 with three runs, two started then one started — keeps two, names ONLY the third for cancel"
     ]
   },
   {
@@ -2177,8 +2177,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "(r.status != \"in_progress\", ",
-        "("
+        "keep = sorted(aged, key=lambda r: r.id not in took)",
+        "keep = aged"
       ]
     ],
     "expect": [
@@ -2203,12 +2203,12 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "for _, rid, _ in runs[limit:])",
-        "for _, rid, _ in runs[1:])"
+        "in runs[limit:] if rid not in started)",
+        "in runs[1:] if rid not in started)"
       ]
     ],
     "expect": [
-      "811 T8 r1 M3: limit 2 with three running runs — keeps the two oldest, names ONLY the third for cancel"
+      "811 T8 r1 M3: limit 2 with three runs, two started then one started — keeps two, names ONLY the third for cancel"
     ]
   },
   {
@@ -2910,8 +2910,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        ", ci_capacity().TABLE, lambda: recent_future.result()[0]))",
-        ", ci_capacity().TABLE))"
+        ", ci_capacity().TABLE, lambda: recent_future.result()[0], started))",
+        ", ci_capacity().TABLE, started=started))"
       ]
     ],
     "expect": [
@@ -3028,8 +3028,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "unsure_runs(five, newest, keep)}], []",
-        "unsure_runs(five, newest, heavy)}], []"
+        "unsure_runs(five, newest, aged), [], \"\"",
+        "unsure_runs(five, newest, heavy), [], \"\""
       ]
     ],
     "expect": [
@@ -3041,8 +3041,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "\"unsure\": unsure_runs(five, newest, keep)",
-        "\"unsure\": unsure_runs(five, newest, cc._union(five, newest))"
+        "took, unread = unsure_runs(five, newest, aged)",
+        "took, unread = unsure_runs(five, newest, cc._union(five, newest))"
       ]
     ],
     "expect": [
@@ -3151,6 +3151,188 @@
     ],
     "expect": [
       "backlog #982 r1: an archiver that cannot be read is a builder-unread note, and skips nothing"
+    ]
+  },
+  {
+    "name": "backlog #1010: the keep order reads the run's status word again, the defect as filed",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "key=lambda r: r.id not in took)",
+        "key=lambda r: r.status != \"in_progress\")"
+      ]
+    ],
+    "expect": [
+      "#1010: the measured runs — the working one reads queued and is newer, the held re-run has no jobs and is older — keep the working one and name the held one for cancel"
+    ]
+  },
+  {
+    "name": "backlog #1010: production hands the count no job reader",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    started = gh_started if runs",
+        "    started = _no_started if runs"
+      ]
+    ],
+    "expect": [
+      "#1010: the measured runs — the working one reads queued and is newer, the held re-run has no jobs and is older — keep the working one and name the held one for cancel"
+    ]
+  },
+  {
+    "name": "backlog #1010: a run whose jobs are all queued counts as started",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "started = cc._sample_shape(view) == cc.RUNNING",
+        "started = cc._sample_shape(view) != cc.NOJOB"
+      ]
+    ],
+    "expect": [
+      "#1010: neither run has started — the older is kept and the newer named for cancel"
+    ]
+  },
+  {
+    "name": "backlog #1010: a started run past the limit is named for cancel",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        " if rid not in started)",
+        ")"
+      ]
+    ],
+    "expect": [
+      "#1010: two runs started and one held, limit 1 — only the held one is named for cancel"
+    ]
+  },
+  {
+    "name": "backlog #1010: more started runs than the limit is not said, so the line keeps one and advises nothing",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if len(started) > limit:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#1010: both runs have started — neither is named for cancel, a person chooses which one to stop"
+    ]
+  },
+  {
+    "name": "backlog #1010: the advice ignores that the jobs could not be read",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if f[\"unread\"]:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010: a failed gh run view reads as not started",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"gh exited {rc} reading the jobs of run {rid}: {' '.join(str(err).split())[:100]}\")",
+        "        return False"
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010: an answer that is not JSON reads as not started",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"gh printed something that is not JSON reading the jobs of run {rid}\") from None",
+        "        return False"
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010: an answer with no job list or no status reads as not started",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"gh's answer for run {rid} has no status word or no job list\")",
+        "        return False"
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010: a job status outside the six reads as not started",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"run {rid} holds {fault}\")",
+        "        return False"
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010: a run that ended since the count reads as not started",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"run {rid} has ended since it was counted\")",
+        "        return False"
+      ]
+    ],
+    "expect": [
+      "#1010: a run that has ended since it was counted leaves NO run named for cancel (the other may be the only live one)"
+    ]
+  },
+  {
+    "name": "backlog #1010: a run that reads in_progress with no started job is named for cancel",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if view[\"status\"] == \"in_progress\" and not started:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "#1010: a run that reads in_progress with no started job is two answers that disagree, so NO run is named"
+    ]
+  },
+  {
+    "name": "backlog #1010: the jobs are asked for while a run is in doubt",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if not unsure:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "#1010: the jobs are asked for only over the limit with no run in doubt, one query per counted run"
+    ]
+  },
+  {
+    "name": "backlog #1010: the default job reader answers none started instead of refusing",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    raise CannotRun(\"no job reader was given\")",
+        "    return []"
+      ]
+    ],
+    "expect": [
+      "#1010: a caller that gives no job reader gets NO run named for cancel"
     ]
   }
 ]
