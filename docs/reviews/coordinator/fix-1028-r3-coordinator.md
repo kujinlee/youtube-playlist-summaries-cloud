@@ -21,7 +21,7 @@ findings:
     fix_induced: false
     component: lexer
     disposition: fixed
-    summary: "a for variable evaluated as arithmetic inside ${a[X]} runs a command and is read as data"
+    summary: "a for variable evaluated as arithmetic inside an array subscript runs a command and is read as data"
   - id: CL3-3
     severity: Low
     aim: deliverable
@@ -35,7 +35,7 @@ findings:
     fix_induced: true
     component: heredoc-body
     disposition: declined
-    summary: "a plain ${HOME} in an unquoted heredoc body is refused though bash only prints it"
+    summary: "a plain braced HOME in an unquoted heredoc body is refused though bash only prints it"
 ```
 
 Reviewed head: b16b4508f5ad78fd5bdf3d1de3fe7e3cfb4bf1c2 (Claude half).
