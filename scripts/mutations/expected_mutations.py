@@ -2135,7 +2135,10 @@ EXPECTED_MUTATIONS = {
     # (Codex); a shard above the total and a non-list `flaky` accepted (Claude m1).
     # ⟳ 37 -> 46, backlog #1037 (run outside CI, it wrote to a real issue): each of the four values accepted when empty,
     # an unknown SWEEP filed, a cancelled or a skipped sweep refused, the refusal not stopping, a pull request refused.
-    "scripts/sweep-red-alert.py": 46,
+    # ⟳ 46 -> 56, #1037 r1 fold: a blank value accepted, the refusal exiting 1, and eight in the reader of the alert
+    # step's `env:` and its job's `needs:` (spaces, quotes, nesting, a renamed `env:`, another job's `needs:`, a list,
+    # another step, no step).
+    "scripts/sweep-red-alert.py": 56,
     # backlog #588 (2026-11-14): the sweep's cost-table generator, pinned in the commit that creates it — the
     # log parse (the 0-based index, fractional seconds, an unfinished, selected or mismatched shard), the exact
     # attribution (a name, the count, a control's and a re-control's target), and the table (median fixed costs,

@@ -609,5 +609,135 @@
     "expect": [
       "#1037: a PULL REQUEST files nothing, so an empty value is not refused there"
     ]
+  },
+  {
+    "name": "#1037 r1: a value of only white space is accepted",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "if not value.strip()]",
+        "if not value]"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: a value of only white space is REFUSED like an empty one, each of the four, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037 r1: the refusal exits 1, as a crash does",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "        return 2\n    alert_red(",
+        "        return 1\n    alert_red("
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: run outside CI, with none of the four set, it REFUSES naming all four, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037 r1: the spaces inside `${{ }}` are compared",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "r\"${{ \\1 }}\", value)",
+        "r\"\\g<0>\", value)"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: spaces inside `${{ }}`, extra or missing, change nothing"
+    ]
+  },
+  {
+    "name": "#1037 r1: the quotes around an `env` value are compared",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "r\"\\2\", value.strip())",
+        "r\"\\g<0>\", value.strip())"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: quotes around a value change nothing"
+    ]
+  },
+  {
+    "name": "#1037 r1: a variable nested under another key of `env:` counts as set",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "                    if indent == depth:\n",
+        "                    if True:\n"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: a variable nested under another key of `env:` is not set"
+    ]
+  },
+  {
+    "name": "#1037 r1: any key of the step is read as its `env:`",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "inside = key == \"env\"",
+        "inside = True"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: a step whose `env:` is renamed, or sits under another key, sets nothing"
+    ]
+  },
+  {
+    "name": "#1037 r1: another job's `needs:` is read as the alert job's",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "needs:(.*)$\", block, re.M)",
+        "needs:(.*)$\", workflow_text, re.M)"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: `needs:` is the alert's own job's — removed, renamed or a list — never another job's"
+    ]
+  },
+  {
+    "name": "#1037 r1: a `needs:` list is read as one name",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        ".strip(\" []\").split(\",\")]",
+        ".strip(\" []\").split(\"\\n\")]"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: `needs:` is the alert's own job's — removed, renamed or a list — never another job's"
+    ]
+  },
+  {
+    "name": "#1037 r1: the first step of any job is read as the alert step",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "            if step.body[0].strip() != STEP_NAME[2:]:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: the step's own `env:` and its job's `needs:` are read, no other step's"
+    ]
+  },
+  {
+    "name": "#1037 r1: a workflow with no alert step reads as setting nothing",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "    raise ValueError(\"no job holds the alert step\")\n",
+        "    return [], {}\n"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: a workflow with no alert step RAISES"
+    ]
   }
 ]
