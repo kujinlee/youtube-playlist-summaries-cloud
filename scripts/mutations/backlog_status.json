@@ -1190,5 +1190,49 @@
       ]
     ],
     "expect": "a rebinding of the owner reaches this module's classify and reasons"
+  },
+  {
+    "name": "backlog #995: the answer pattern takes a number of any length",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWER = re.compile(rf\"^- backlog #(\\d{{1,{MAX_DIGITS}}}): ",
+        "_ANSWER = re.compile(rf\"^- backlog #(\\d+): "
+      ]
+    ],
+    "expect": "an answer line naming a number of thousands of digits is reported unread, and the rest is applied"
+  },
+  {
+    "name": "backlog #995: the answered-row pattern takes a number of any length",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWERED = re.compile(rf\"^- backlog #(\\d{{1,{MAX_DIGITS}}}):\")",
+        "_ANSWERED = re.compile(r\"^- backlog #(\\d+):\")"
+      ]
+    ],
+    "expect": "an answer line naming a number of thousands of digits is reported unread, and the rest is applied"
+  },
+  {
+    "name": "backlog #995: a row number too long to be one is handed to int()",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if len(m.group(1)) > MAX_DIGITS:",
+        "    if False:"
+      ]
+    ],
+    "expect": "a backlog row whose number has thousands of digits is refused by name, whichever reader meets it"
+  },
+  {
+    "name": "backlog #995: classify_rows leaves a too-long row number to the parser",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    GB = _load(\"gen-backlog-page\")\n    _row_index(text.split(\"\\n\"))\n",
+        "    GB = _load(\"gen-backlog-page\")\n"
+      ]
+    ],
+    "expect": "a backlog row whose number has thousands of digits is refused by name, whichever reader meets it"
   }
 ]

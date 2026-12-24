@@ -3316,7 +3316,9 @@ EXPECTED_MUTATIONS = {
     # `classify` reading a from-imported `STATUSES`; 4 re-bound to `_V.<NAME>`, same intent.
     # ⟳ 2026-12-19, explain wave 2 Task 5b r1 fold: 107 -> 108. 1 in — the `__delattr__` refusal dropped (CX-M1 /
     # CL-L1), killed by hand by its named case on a copy.
-    "scripts/backlog_status.py": 108,
+    # ⟳ 2026-12-24, backlog #995 (a number of thousands of digits): 108 -> 112. 4 in — the two answer patterns
+    # unbounded, a too-long row number handed to `int()`, `classify_rows` leaving one to the parser.
+    "scripts/backlog_status.py": 112,
     # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
     # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
     "scripts/backlog_vocab.py": 8,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 100 cases
+    python3 scripts/backlog_status.py --self-test  # 102 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -260,6 +260,22 @@ def _suite_names() -> tuple[str, ...]:
 ITEM_REASON = "item-tick-without-severity"
 ASK_DECISION = "decision: backlog #471"
 _ROW = re.compile(r"^\|\s*(\d+)\s*\|")
+# A backlog number has at most this many digits (`gen-backlog-page.ROW_KEY`'s bound). A longer one read from a file is
+# never handed to `int()`, which raises past 4,300 digits (backlog #995): an answer line carrying one is unreadable
+# (`_ANSWER`, `_ANSWERED`), and a backlog row carrying one is refused by name (`_row_number`).
+MAX_DIGITS = 6
+
+
+def _row_number(line: str, i: int) -> int | None:
+    """PURE. The number of the table row on line `i` (counted from 1), None when the line is not one. A number of more
+    than `MAX_DIGITS` digits raises `Unread`, naming the line: it is a row, and no reader may drop it in silence."""
+    m = _ROW.match(line)
+    if not m:
+        return None
+    if len(m.group(1)) > MAX_DIGITS:
+        raise Unread(f"line {i}: its row number has {len(m.group(1))} digits, a backlog number has at most "
+                     f"{MAX_DIGITS}: {line[:70]!r}")
+    return int(m.group(1))
 
 
 def _neutral(s: str) -> str:
@@ -308,10 +324,9 @@ def row_lines(text: str) -> dict[int, str]:
     out: dict[int, str] = {}
     where: dict[int, int] = {}
     for i, line in enumerate(text.split("\n"), 1):
-        m = _ROW.match(line)
-        if not m:
+        n = _row_number(line, i)
+        if n is None:
             continue
-        n = int(m.group(1))
         if n in out:
             raise ValueError(f"row {n} appears twice: line {where[n]} and line {i}")
         out[n] = line
@@ -412,11 +427,11 @@ NO_BASE = object()                    # `pending_errors`: no base compared (the 
 # One answer line, five shapes (S2a r1 + r2 folds): `<value>`, `<value>; item <glyph>`, `item <glyph>` (the Item's
 # half alone, in a later visit), `other <words>` (the status card's ✎ Other…) and `item other <words>` (the Item
 # card's); an Other is recorded and never applied.
-_ANSWER = re.compile(r"^- backlog #(\d+): (?:item other (?P<iother>\S.*?)|item (?P<only>\S+)|other (?P<other>\S.*?)"
-                     r"|(?P<value>\S+)(?:; item (?P<item>\S+))?)\s*$")
+_ANSWER = re.compile(rf"^- backlog #(\d{{1,{MAX_DIGITS}}}): (?:item other (?P<iother>\S.*?)|item (?P<only>\S+)"
+                     r"|other (?P<other>\S.*?)|(?P<value>\S+)(?:; item (?P<item>\S+))?)\s*$")
 # A line that LOOKS like an answer: inside a fence it is not read, and is reported (never dropped in silence).
 _ANSWER_LIKE = re.compile(r"^\s*- (?:backlog\b|word map\b)")
-_ANSWERED = re.compile(r"^- backlog #(\d+):")
+_ANSWERED = re.compile(rf"^- backlog #(\d{{1,{MAX_DIGITS}}}):")
 _WORD_MAP_ANSWER = re.compile(r"^- word map: (?P<v>\S.*?)\s*$")
 # The heading answers collect under over several visits. It is NOT the ask store's closing line, so an ask holding
 # it stays OPEN (S2a r1 fold, R1-CX-H1 / R1-CL-M2); the closing line is `check-ask-store.answer_line`, called.
@@ -429,8 +444,10 @@ class Unread(ValueError):
 
 def classify_rows(text: str) -> list[Row]:
     """The classifier's only reader: `gen-backlog-page.parse` with every row pending (today's rule). Raises if the
-    parser leaves a line unread."""
+    parser leaves a line unread, or a row's number is too long to be one (`_row_number`; the parser would hand it to
+    `int()`)."""
     GB = _load("gen-backlog-page")
+    _row_index(text.split("\n"))
     unread: list[str] = []
     with bound_pending(EVERY_ROW):
         rows = GB.parse(text.split("\n"), unread)
@@ -682,7 +699,7 @@ def _token_counts(text: str, pending) -> dict:
 
 
 def _row_index(lines: list[str]) -> dict[int, int]:
-    return {int(m.group(1)): i for i, m in ((i, _ROW.match(l)) for i, l in enumerate(lines)) if m}
+    return {n: i for i, n in ((i, _row_number(l, i + 1)) for i, l in enumerate(lines)) if n is not None}
 
 
 def migrate(text: str, record, landed: bool):
@@ -1514,6 +1531,32 @@ def _self_test_cases_s2(case) -> None:
          _refusals, [({7: "done"}, {("status", 7): [(3, "open"), (5, "done")]}, ()),
                      ({}, {}, 1, True, True), ({}, {}, 1, True, True), ({}, {}, 1, True, True),
                      ({}, {}, 1, True, True)])
+
+    # Backlog #995: a number longer than a backlog number has digits is never handed to `int()` (Python refuses to
+    # convert more than 4,300 digits). On an answer line it is one more unreadable line, and the rest is applied; on a
+    # backlog row it is refused by `Unread`, which names the line and its digits.
+    def _long_numbers():
+        huge = "9" * 5000
+        r14, r15 = ln(14, "🟡 **T**", "BUILT d"), ln(15, "🟢 **U**", "OPEN u")
+        p = {"14": pin(r14), "15": pin(r15)}
+        body = f"# q\n\n{PROGRESS}\n- backlog #{huge}: open\n- backlog #{huge}: closed\n- backlog #14: done\n"
+        got = read_answers(body)
+        t, r, rep = apply(tx(r14, r15), rec(p, {A: dict(p)}), A, body)
+        return (got.values, [x.split(" is not")[0] for x in got.problems], got.unread_last, answered_rows(body),
+                status_of(row_lines(t)[14]), sorted(r["pending"]), sum("NOT READ" in x for x in rep),
+                read_answers(ask("- backlog #999999: open")).values)
+
+    case("an answer line naming a number of thousands of digits is reported unread, and the rest is applied",
+         _long_numbers, ({14: "done"}, ["line 4", "line 5"], {}, {14}, "done BUILT d", ["15"], 2, {999999: "open"}))
+
+    def _long_row():
+        t = tx(ln(14, "🟡 **T**", "BUILT d"), ln("9" * 5000, "🟡 **T**", "BUILT d"))
+        want = "Unread: line 6: its row number has 5000 digits, a backlog number has at most 6"
+        return [err(fn).startswith(want) for fn in (lambda: row_lines(t), lambda: classify_rows(t),
+                                                    lambda: _row_index(t.split("\n")))], list(row_lines(tx(ln(999999, "🟡 **T**", "OPEN"))))
+
+    case("a backlog row whose number has thousands of digits is refused by name, whichever reader meets it",
+         _long_row, ([True, True, True], [999999]))
 
     # 3.2a (backlog #994): `--apply` HOLDS BACK, per row, a pending row this ask lists whose LAST line for its status
     # or its Item is unreadable — that row is not written and stays pending, every other ready row IS written, and
@@ -3042,8 +3085,8 @@ def _self_test_body() -> int:
     _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 100:
-        print(f"  [DRIFT] the docstring declares 100 cases; the suite ran {ok + fail}")
+    if ok + fail != 102:
+        print(f"  [DRIFT] the docstring declares 102 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 
