@@ -311,7 +311,7 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "f\"<title>{title}</title>\\n{styled}\\n</head>\\n<body>\\n\"",
+        "f\"<title>{page_markup.escape(title)}</title>\\n{styled}\\n</head>\\n<body>\\n\"",
         "f\"<title>T</title>\\n{styled}\\n</head>\\n<body>\\n\""
       ]
     ],
@@ -2410,7 +2410,7 @@
     "edits": [
       [
         "        return None, f\"brief-compose: the fragment's subject is refused — {exc}\"",
-        "        subj = in_head = (\"concept\", \"\")"
+        "        subj, unread = (\"concept\", \"\"), None"
       ],
    [
     "subject_line_html(page_markup.subject(content), ",
@@ -2442,12 +2442,12 @@
     "expect": "backlog #475 2.7: an untyped fragment declaring a subject is refused, exit 2, the existing page unchanged and no fragment copy written"
   },
   {
-    "name": "backlog #475 Task 2: the head-placement check removed, so a subject after the first </style> composes",
+    "name": "backlog #475 Task 2: the head-placement check removed, so a subject after the first </style> is not refused for its place",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "        if in_head is None:",
-        "        if False:"
+        "    if unread:",
+        "    if False:"
       ]
     ],
     "expect": "backlog #475 2.12: a subject after the fragment's first </style> is refused, exit 2, the message holding </style>, the output directory unchanged"
@@ -2565,5 +2565,60 @@
       ]
     ],
     "expect": "backlog #814 H.c4: a fragment declaring historical twice is refused, exit 2, naming the mark and both reasons, nothing written"
+  },
+  {
+    "name": "backlog #958: the title is written into the page unescaped",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "<title>{page_markup.escape(title)}</title>",
+        "<title>{title}</title>"
+      ]
+    ],
+    "expect": "backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked"
+  },
+  {
+    "name": "backlog #959: the whole fragment is taken as the page's head",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "unread_declaration(content, content.split(\"</style>\", 1)[0])",
+        "unread_declaration(content, content)"
+      ]
+    ],
+    "expect": "backlog #959: a subject straight after the fragment's first </style> is refused, naming it; the same one before it composes"
+  },
+  {
+    "name": "backlog #958: only the < of a title is escaped",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "{page_markup.escape(title)}</title>",
+        "{title.replace('<', '&lt;')}</title>"
+      ]
+    ],
+    "expect": "backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked"
+  },
+  {
+    "name": "backlog #959: a replaced page's page-type outside its head is not asked for",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "if had is None and unread.startswith(page_markup.TYPE_META):",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming it; over one that writes only a historical mark there it recomposes"
+  },
+  {
+    "name": "backlog #959: any stray declaration of a replaced page stops the recompose",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "unread.startswith(page_markup.TYPE_META)",
+        "unread"
+      ]
+    ],
+    "expect": "backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming it; over one that writes only a historical mark there it recomposes"
   }
 ]

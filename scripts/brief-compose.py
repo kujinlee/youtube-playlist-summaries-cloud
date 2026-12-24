@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 343 cases
+    python3 scripts/brief-compose.py --self-test  # 347 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2042,7 +2042,7 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
     doc = (
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{title}</title>\n{styled}\n</head>\n<body>\n"
+        f"<title>{page_markup.escape(title)}</title>\n{styled}\n</head>\n<body>\n"
         f"{body}\n{markup}\n{script}\n</body>\n</html>\n"
     )
     # ⛔ THE FINISHED DOCUMENT, NOT ONLY THE FRAGMENT — r1 BLOCKING/HIGH.
@@ -2133,11 +2133,12 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
          `repo`; a topic must not declare `walks`;
       2. else `slug` is a generated type and `out` is given → `generated`, composed exactly as today;
       3. else a regular file exists at `replaces` and it declares no type → `recompose` of a legacy page. A
-         replaced page that declares a type, or whose declaration is refused, is refused: a recompose never drops
-         a type;
+         replaced page that declares a type, in its head or outside it, or whose declaration is refused, is refused:
+         a recompose never drops a type;
       4. else refused, naming the two types and the meta line to add.
+    A declaration outside what becomes the page's head is refused under every rule (`unread_declaration`).
     THE SUBJECT (backlog #475): a refused `subject` declaration is refused under every rule. A topic must declare
-    one, in what becomes the page's head (before the fragment's first `</style>`); a walkthrough and an untyped
+    one; a walkthrough and an untyped
     fragment (rules 2-4) must not — an untyped fragment with no subject composes exactly as before.
     BOUNDS: a hand-written compose naming a generated slug with `--out` composes untyped (the wrong statement is in
     the command); any untyped compose over an existing untyped file is a recompose."""
@@ -2148,9 +2149,12 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
         return None, f"brief-compose: the fragment's declaration is refused — {exc}"
     try:
         subj = page_markup.subject(content)
-        in_head = page_markup.subject(content.split("</style>", 1)[0])   # what `compose` puts in the page's head
+        unread = page_markup.unread_declaration(content, content.split("</style>", 1)[0])   # `compose` splits there
     except ValueError as exc:
         return None, f"brief-compose: the fragment's subject is refused — {exc}"
+    if unread:
+        return None, (f"brief-compose: the {unread} must sit in the page's head: before the fragment's first "
+                      "</style>, inside no other element, with every quote closed. Anywhere else no reader sees it")
     if kind == "walkthrough":
         if subj is not None:
             return None, (f"brief-compose: a walkthrough declares no {page_markup.SUBJECT_META} meta — a walkthrough's "
@@ -2172,9 +2176,6 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
                           f"{SUBJECT_LINE} — content is one of {SUBJECT_FORMS_TEXT}: `backlog #N` for a page that "
                           "explains one backlog row, `node:<slug>` for one node of docs/features.md, `PR #N` for one "
                           "pull request, `concept` for anything else")
-        if in_head is None:
-            return None, (f"brief-compose: the {page_markup.SUBJECT_META} meta must sit before the fragment's first "
-                          "</style>, in the page's head — everything after it is the page's body")
         return kind, ""
     if subj is not None:
         return None, (f"brief-compose: this fragment declares a subject ({page_markup.SUBJECT_META} meta) and no page "
@@ -2183,7 +2184,10 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
         return "generated", ""
     if replaces is not None and replaces.is_file():
         try:
-            had = page_markup.page_type(replaces.read_text(encoding="utf-8", errors="replace"))
+            old = replaces.read_text(encoding="utf-8", errors="replace")
+            had, unread = page_markup.page_type(old), page_markup.unread_declaration(old, old) or ""
+            if had is None and unread.startswith(page_markup.TYPE_META):    # asked for first, so named first
+                raise ValueError(f"no reader sees the {unread}: it is not in the page's head")
         except (OSError, ValueError) as exc:
             return None, f"brief-compose: the page this compose replaces ({replaces}) cannot be read as typed — {exc}"
         if had is None:
@@ -3541,6 +3545,13 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
                              "2026-11-12 13:14"))
     case("the requested title reaches the document's <title>, not a placeholder",
          "<title>Quarterly review</title>" in _titled)
+    # backlog #958: a title is TEXT. Read back as a browser reads a <title>: its raw text, references decoded.
+    _asked958 = 'a < b & "c" &lt; &copy; </title><b>bold</b>'
+    _got958 = re.findall(r"<title>(.*?)</title>",
+                         compose("<title>x</title><style>:root{--nobody-defines-this:#123}</style><p>p</p>", _asked958,
+                                 ocss, omk, osc), re.S)
+    case("backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked",
+         [html_unescape(t) for t in _got958] == [_asked958] and "<" not in _got958[0], repr(_got958))
     case("...and a different request gives a different document",
          _titled != compose("<title>x</title><style>" + _dark + _full
                             + ':root[data-theme="dark"]' + _tok_dark
@@ -5096,6 +5107,19 @@ const out = {};
              _res15 == [(2, False, True, None), (0, True, True, None), (2, False, True, True),
                         (0, True, True, None), (0, True, True, None), (0, True, True, None)])
 
+        # backlog #959: the replaced page's type is asked for outside its head too, and only its type: a legacy page with
+        # another stray declaration is what a recompose repairs
+        _res959 = []
+        for _m in (_TOPIC, '<meta name="historical" content="old">'):
+            _legacy.write_text(good + _m, encoding="utf-8")
+            _o959 = _dir8("private") / "p.html"
+            _rc959, _err959 = _main8(["--content", str(_untyped8), "--slug", "x", "--out", str(_o959),
+                                      "--replaces", str(_legacy)] + _src8, _dir8("served"))
+            _res959.append((_rc959, "the page-type meta ('topic')" in _err959, _o959.is_file()))
+        case("backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming "
+             "it; over one that writes only a historical mark there it recomposes",
+             _res959 == [(2, True, False), (0, False, True)], str(_res959))
+
         # ── backlog #475 Task 2: A TOPIC FRAGMENT DECLARES ITS SUBJECT, OR DOES NOT COMPOSE ─────────────────────
         # Read through `page_markup.subject`; only the page's HEAD counts (`compose` puts everything after the
         # fragment's first `</style>` in the body).
@@ -5177,6 +5201,21 @@ const out = {};
              "holding </style>, the output directory unchanged",
              (_rc212, "</style>" in _err212, _ls(_d212)) == (2, True, []), _err212)
 
+        # backlog #959: each of the four, written where no reader sees it (the topic beside it is complete), is refused
+        _r959 = [_refused8(_TOPIC + _subj("concept") + f"<template>{_m}</template>") for _m in (
+            _TOPIC, _WALKS, _subj("PR #3"), '<meta name="historical" content="old">')]
+        case("backlog #959: a page-type, walks, subject or historical declaration inside a <template> is refused, "
+             "exit 2, naming it, nothing written",
+             [(rc, f"the {n} meta (" in err, ls) for (rc, err, ls), n in
+              zip(_r959, ("page-type", "walks", "subject", "historical"))] == [(2, True, [])] * 4, str(_r959)[:300])
+        # The page's head is what `compose` puts there: the fragment up to its first </style>, not the whole fragment
+        _k959 = [_refused8(f"{_TOPIC}{a}<style>a{{}}</style>{b}") for a, b in (
+            ("", _subj("concept")), (_subj("concept"), ""))]
+        case("backlog #959: a subject straight after the fragment's first </style> is refused, naming it; the same one "
+             "before it composes",
+             [(rc, "the subject meta ('concept')" in err, bool(ls)) for rc, err, ls in _k959]
+             == [(2, True, False), (0, False, True)], str(_k959)[:300])
+
         # ── backlog #475 Task 2b: THE TOPIC PAGE SHOWS ITS SUBJECT, AS A LINK TO ITS HOME ────────────────────────
         # Every call through `_try8`: a missing name is a failing case, never an aborted suite.
         def _try8(fn):
@@ -5215,11 +5254,11 @@ const out = {};
              str(_l2b4))
         _c2b5 = _TOPIC + _subj("concept") + content
         _drawn2b5 = _try8(lambda: compose_page(with_subject_line(_c2b5, subject_line_html(_pm.subject(_c2b5), "o/r")),
-                                               None, good, "2026-01-01 00:00"))
+                                               "T", good, "2026-01-01 00:00"))
         case("backlog #475 2b.5: a concept page draws nothing — no subject-of anywhere, and the page equals the one "
              "composed with with_subject_line bypassed, byte for byte",
              "subject-of" not in _text8(_pages21["concept"][1]) and _pages21["concept"][1].is_file()
-             and _drawn2b5 == compose_page(_c2b5, None, good, "2026-01-01 00:00"))
+             and _drawn2b5 == compose_page(_c2b5, "T", good, "2026-01-01 00:00"))
         # ⟳ CI fixture-variation (PR #745): 2b.5 alone passed with_subject_line and compose_page one value each,
         # so no case could tell those parameters from constants. 2b.11 drives them at other values.
         _cp11 = lambda t, src, at: _try8(lambda: compose_page(_c2b5, t, src, at))   # noqa: E731

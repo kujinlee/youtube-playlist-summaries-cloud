@@ -1080,8 +1080,8 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "    for kind, _at, tag, attrs, _raw in _events(document):",
-    "    for kind, _at, tag, attrs, _raw in _events(document.replace(\"<!--\", \"\").replace(\"-->\", \"\")):"
+    "    found, at = [], document.startswith(\"\\ufeff\")",
+    "    document = document.replace(\"<!--\", \"\").replace(\"-->\", \"\")\n    found, at = [], document.startswith(\"\\ufeff\")"
    ]
   ],
   "expect": "page_type: a declaration inside a comment is not one"
@@ -1978,5 +1978,148 @@
   "expect": [
    "H.9: the banner drawn is the one for THIS document's own reason (two documents, two reasons)"
   ]
- }
+ },
+  {
+    "name": "backlog #959: a <template> is a token of the head, so a declaration inside one is read",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "(?P<tag>html|head|meta|link|base)",
+        "(?P<tag>html|head|meta|link|base|template)"
+      ]
+    ],
+    "expect": "1.31: subject: a declaration inside a template, noscript, svg, textarea, iframe or title, or after a body element, is none; the same one straight in the head is read"
+  },
+  {
+    "name": "backlog #959: an unquoted value may hold a quote, so a quote left open is closed by the next `>`",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "|([^\\s\"'=<>`]+)))?\"\"\"",
+        "|([^\\s=<>`]+)))?\"\"\""
+      ]
+    ],
+    "expect": "1.32: subject: a quote left open before the declaration swallows it, as in a browser"
+  },
+  {
+    "name": "backlog #959: a title, style or script runs past an end tag that has attributes",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "(?!</(?P=text)[ \\t\\n\\f\\r/>]|<!--)",
+        "(?!</(?P=text)[>]|<!--)"
+      ]
+    ],
+    "expect": "1.33: subject: a title, style or script ends at the first end tag a browser ends it at"
+  },
+  {
+    "name": "backlog #959: a script holding <!-- is read to its first end tag",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "[ \\t\\n\\f\\r/>]|<!--).)*</",
+        "[ \\t\\n\\f\\r/>]).)*</"
+      ]
+    ],
+    "expect": "1.34: subject: a script holding `<!--` may run past its end tag, so nothing after it is read"
+  },
+  {
+    "name": "backlog #959: a comment is not ended by --!>",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "(?:(?!--!?>).)*-->",
+        "(?:(?!-->).)*-->"
+      ]
+    ],
+    "expect": "1.35: subject: a comment ends where a browser ends it, so an element it no longer hides ends the head"
+  },
+  {
+    "name": "backlog #959: a comment opened as <!--> runs on to the next -->",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "<!--(?!-?>)",
+        "<!--"
+      ]
+    ],
+    "expect": "1.36: subject: a comment opened as `<!-->` or `<!--->` is already closed"
+  },
+  {
+    "name": "backlog #959: the last of an attribute written twice is read",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "a.setdefault(key.lower(), _html.unescape(\"\".join(value)))",
+        "a[key.lower()] = _html.unescape(\"\".join(value))"
+      ]
+    ],
+    "expect": "1.37: subject: of an attribute written twice the first is read"
+  },
+  {
+    "name": "backlog #959: a byte order mark ends the head before it starts",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "found, at = [], document.startswith(\"\\ufeff\")",
+        "found, at = [], 0"
+      ]
+    ],
+    "expect": "1.38: subject: read in any case, quoting and order, after a byte order mark, comments, links, a base, a title, styles and scripts, its character references decoded"
+  },
+  {
+    "name": "backlog #959: a declaration written outside the head is never named to the writer",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "        if len(written) > len(_meta_contents(head, name)):",
+        "        if False:"
+      ]
+    ],
+    "expect": "1.39: unread_declaration names a declaration written but not in the head, with every value; none for a complete head, nor for one in a comment"
+  },
+  {
+    "name": "backlog #959: a <body> tag does not end the head",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "|base)(?P<attrs>",
+        "|base|body)(?P<attrs>"
+      ]
+    ],
+    "expect": "1.42: subject: a declaration after a `<body>` tag is none"
+  },
+  {
+    "name": "backlog #959: a letter that only folds to an ASCII one spells a head tag",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "{_WS}*/?>\", re.I | re.A | re.S)",
+        "{_WS}*/?>\", re.I | re.S)"
+      ]
+    ],
+    "expect": "1.43: subject: a tag is named in ASCII letters, so one spelled with a letter that only folds to s or k ends the head"
+  },
+  {
+    "name": "backlog #959: unread_declaration reads the last of a name written twice, the reader the first",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "metas = [dict(reversed(attrs or ()))",
+        "metas = [dict(attrs or ())"
+      ]
+    ],
+    "expect": "1.41: unread_declaration: of a name written twice on one tag the first counts, as for the reader"
+  },
+  {
+    "name": "backlog #959: unread_declaration asks the kinds in the opposite order",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "in (TYPE_META, WALKS_META, SUBJECT_META, HISTORICAL_META):",
+        "in (HISTORICAL_META, SUBJECT_META, WALKS_META, TYPE_META):"
+      ]
+    ],
+    "expect": "1.40: unread_declaration answers by kind (page-type, walks, subject, historical), not by place on the page"
+  }
 ]
