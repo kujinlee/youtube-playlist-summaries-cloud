@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1096 cases
+    python3 scripts/ci-capacity.py --self-test  # 1099 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1314,7 +1314,9 @@ class _Lexer:
     def _dollar(self, i: int, in_dq: bool) -> int:
         """The `$` at i; returns the index after what it opens. backlog #1028 r1: not modelled, so the command is bad: a
         backslash-newline after the `$` (bash drops it, then reads `$(`, `${`, `$X`), `$[…]` (arithmetic, whose
-        subscripts run a quoted `$(…)`), and a `${…}` whose text to the first `}` may hide a command or an earlier `}`."""
+        subscripts run a quoted `$(…)`), and a `${…}` whose text to the first `}` may hide a command or an earlier `}`.
+        BOUND (r2, CX-2, declined): so a harmless `"$[1]"` or `"${X:-'hello'}"` beside a trigger held as data counts too.
+        It is rare and errs toward counting; telling it from a harmful one needs a reader of arithmetic and of `${…}`."""
         t, nx = self.t, self.t[i + 1:i + 2]
         if nx == "[" or t.startswith(_CONT, i + 1):
             self.bad = True
@@ -2169,7 +2171,9 @@ def _inert(ws: list) -> bool:
 
 
 _EXPANDS = re.compile(r"[$`]")
-_RUNS = re.compile(r"`|\$[(\[{]")      # backlog #1028 r1: an expansion that can run a program (`$X` alone cannot)
+# backlog #1028 r1: an expansion in a heredoc body that can run a program (`$X` alone cannot). r2 (CX-3): not one behind
+# an ODD run of backslashes, which bash prints (`\$(sh)`); an even run escapes only itself (`\\$(sh)` runs)
+_RUNS = re.compile(r"(?<!\\)(?:\\\\)*(?:`|\$[(\[{])")
 
 
 def _data(s: _Seg) -> bool:
@@ -5636,6 +5640,8 @@ def _task3_cases(case, part: str = "all") -> None:
             "the target of `>&` is expanded again after its quotes are removed":
                 ["echo hi >& '/tmp/a" + hid + ".txt'", "echo '" + push + "'; 1>&'" + hid + "'", "echo '" + push + "' >& '/tmp/$X.txt'",
                  "echo '" + push + "' >& '~/b.txt'", "echo '" + push + "' >& '/tmp/a*.txt'"],
+            "an unsafe `>&` target counts when only another segment holds the trigger":    # r2 CX-1: `sh` reads the pipe
+                ["echo '" + push + "' | 1>&'$(sh)'"],
             "a quoted `&1` after `>` is a file name, no descriptor":
                 ["echo '" + push + "' > '&1'", "echo '" + push + "' > \\&1"],
             "a quoted number before `>` is an argument":
@@ -5651,6 +5657,10 @@ def _task3_cases(case, part: str = "all") -> None:
             "a heredoc body that runs a program may run the command's own data":
                 ["echo '" + push + "' | <<EOF\n$(sh)\nEOF", "echo '" + push + "' | cat <<EOF\n`sh`\nEOF",
                  "echo '" + push + "' > /tmp/x/t.txt; cat <<EOF\n$(sh /tmp/x/t.txt)\nEOF"],
+            "an even run of backslashes before a heredoc substitution escapes only itself":    # r2 CX-3
+                ["echo '" + push + "'; cat <<EOF\n" + b + "\nEOF" for b in
+                 (r"\\$(sh)", r"\\\\$(sh)", r"\\`sh`", r"\`x`sh`", r"\$$(sh)", r"\$(x) $(sh)", r"\x$(sh)", r"\${X:-$(sh)}")]
+                + ["echo '" + push + "' `cat <<EOF\n" + r"\$(sh)" + "\nEOF\n`"],
             "a `${...}` whose text may hide a command or its own end":
                 ['echo "${Y:-' + hid + '}"', "echo ${Y:-`" + push + "`}", "echo ${X:'a[" + hid + "]'}",
                  "echo \"${Y:-${Z}\"'" + hid + "'\"}\"", "echo ${X:a[\\" + hid + "]}", "echo ${Y:-<(" + push + ")}"],
@@ -5676,6 +5686,10 @@ def _task3_cases(case, part: str = "all") -> None:
                  "echo '" + push + "' | cat <<'EOF'\n$(sh)\nEOF", "echo '" + push + "'; cat <<EOF\n$HOME $X\nEOF"]
         case("backlog #1028 r1: the ordinary spellings beside those stay data", [cl(c, cwd="/tmp/x") for c in plain],
              [[]] * len(plain))
+        # r2 CX-3: an odd run of backslashes escapes the `$` or the backtick, so bash prints it and runs nothing
+        case("backlog #1028 r2: an escaped substitution in an unquoted heredoc body stays data",
+             [cl("echo '" + push + "'; cat <<EOF\n" + b + "\nEOF", cwd="/tmp/x")
+              for b in (r"\$(sh)", r"\`sh\`", r"\\\$(sh)", r"$\$(sh)", r"\$[1] \${X}")], [[]] * 5)
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",

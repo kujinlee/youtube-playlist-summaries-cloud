@@ -5750,7 +5750,7 @@
       ]
     ],
     "expect": [
-      "backlog #1028 r1: the target of `>&` is expanded again after its quotes are removed"
+      "backlog #1028 r1: an unsafe `>&` target counts when only another segment holds the trigger"
     ]
   },
   {
@@ -5920,6 +5920,32 @@
     ],
     "expect": [
       "backlog #1028 r1: a heredoc body that runs a program may run the command's own data"
+    ]
+  },
+  {
+    "name": "b1028 r2 an escaped heredoc substitution taken for one that runs",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_RUNS = re.compile(r\"(?<!\\\\)(?:\\\\\\\\)*(?:`|\\$[(\\[{])\")",
+        "_RUNS = re.compile(r\"`|\\$[(\\[{]\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r2: an escaped substitution in an unquoted heredoc body stays data"
+    ]
+  },
+  {
+    "name": "b1028 r2 any backslash before a heredoc substitution taken for an escape",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?<!\\\\)(?:\\\\\\\\)*(?:`|",
+        "(?<!\\\\)(?:`|"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: an even run of backslashes before a heredoc substitution escapes only itself"
     ]
   }
 ]
