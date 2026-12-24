@@ -2840,8 +2840,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "            except OSError:\n                return False\n\n\ndef _gone_soon",
-        "            except OSError:\n                return True\n\n\ndef _gone_soon"
+        "            except OSError:\n                return False\n\n\ndef _stays",
+        "            except OSError:\n                return True\n\n\ndef _stays"
       ]
     ],
     "expect": "backlog #1023: a lifeline still held after the wait, or never taken, is never reported as ended; one whose holder left is"
@@ -2873,8 +2873,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "(select.select(life, [], []), os._exit(0))",
-        "(life[-1].recv(1), os._exit(0))"
+        "(life.select(), os._exit(0))",
+        "(end.recv(1), os._exit(0))"
       ]
     ],
     "expect": "backlog #1023: a stand-in server whose suite was killed, so nothing cut its lifeline or stopped it, ends by itself"
@@ -2884,10 +2884,54 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    life = [socket.create_connection((\"127.0.0.1\", SUITE_PORT)), *own]",
-        "    life = [*own]"
+        "    for end in (socket.create_connection((\"127.0.0.1\", SUITE_PORT)), *own):",
+        "    for end in own:"
       ]
     ],
     "expect": "backlog #1023 r1 CL-1: a stand-in server started with no lifeline of its own is gone soon after its suite is SIGKILLed: every stand-in holds the suite's"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a kept lifeline waits with `select`, which cannot take a descriptor above 1,023",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        held = selectors.DefaultSelector()",
+        "        held = selectors.SelectSelector()"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: with more than 1,024 descriptors open a kept lifeline keeps its holder and takes a new one, and a stand-in still ends when its own is cut"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a stand-in server waits with `select`, which cannot take a descriptor above 1,023",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    life = selectors.DefaultSelector()",
+        "    life = selectors.SelectSelector()"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: with more than 1,024 descriptors open a kept lifeline keeps its holder and takes a new one, and a stand-in still ends when its own is cut"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a failed accept ends the thread that keeps a lifeline",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                    except OSError:         # the holder left",
+        "                    except ConnectionError: # the holder left"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: a kept lifeline whose accept fails keeps the holder it has, takes the next one, and does not spin"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a failed accept is tried again at once, over and over",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                        time.sleep(0.1)     # connection can",
+        "                        pass                # connection can"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: a kept lifeline whose accept fails keeps the holder it has, takes the next one, and does not spin"
   }
 ]

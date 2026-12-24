@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 311 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 313 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import errno
 import functools
 import http.client
 import importlib.util
@@ -18,7 +19,7 @@ import io
 import json
 import os
 import re
-import select
+import selectors
 import shutil
 import signal
 import socket
@@ -2767,15 +2768,19 @@ WAVES: dict[int, Wave] = {
 SUITE_LIFE = '''
 def end_with_the_suite(*own):
     """This process ends when the suite that wrote it does, or when a case cuts a lifeline in `own`."""
-    import select, socket, threading
-    life = [socket.create_connection(("127.0.0.1", SUITE_PORT)), *own]
-    threading.Thread(target=lambda: (select.select(life, [], []), os._exit(0)), daemon=True).start()
+    import selectors, socket, threading
+    life = selectors.DefaultSelector()
+    for end in (socket.create_connection(("127.0.0.1", SUITE_PORT)), *own):
+        life.register(end, selectors.EVENT_READ)
+    threading.Thread(target=lambda: (life.select(), os._exit(0)), daemon=True).start()
 '''
 
 
 @functools.cache
 def suite_lifeline() -> int:
-    """The port of the one `Lifeline` this whole process holds until it ends, however it ends."""
+    """The port of the one `Lifeline` this whole process holds until it ends, however it ends. BOUND: the suite never
+    forks its own process (it only starts programs through `subprocess`), so a change that does must give the child a
+    lifeline of its own (backlog #1023 r2 CX-2)."""
     line = Lifeline()
     line.keep()
     return line.port
@@ -3750,17 +3755,22 @@ class Lifeline:
 
     def keep(self) -> None:
         """Never cut it: take every connection until this process ends, so the starts it serves have no limit (an
-        untaken one fills the listener's queue), and drop each one whose holder has left."""
+        untaken one fills the listener's queue), and drop each one whose holder has left. Not `select.select`: it
+        raises on a descriptor above 1,023, which ended the thread and every holder with it (backlog #1023 r2 CX-1)."""
+        held = selectors.DefaultSelector()
+        held.register(self.listener, selectors.EVENT_READ)
+
         def take():
-            held = [self.listener]
             while True:
-                for s in select.select(held, [], [])[0]:
-                    if s is not self.listener:
-                        held.remove(s)
-                        s.close()
+                for key, _ in held.select():
+                    if key.fileobj is not self.listener:
+                        held.unregister(key.fileobj)
+                        key.fileobj.close()
                         continue
-                    with contextlib.suppress(OSError):      # the holder left before it was taken
-                        held.append(s.accept()[0])
+                    try:
+                        held.register(self.listener.accept()[0], selectors.EVENT_READ)
+                    except OSError:         # the holder left before it was taken, or no descriptor is left: then the
+                        time.sleep(0.1)     # connection can stay queued, and trying again at once would spin
         threading.Thread(target=take, daemon=True).start()
 
     def end(self, wait=20.0) -> bool:
@@ -3783,6 +3793,25 @@ class Lifeline:
                 return True
             except OSError:
                 return False
+
+
+def _stays(holder, wait=0.3) -> bool:
+    """`holder`, one end of a lifeline, is not cut within `wait` s."""
+    holder.settimeout(wait)
+    try:
+        return bool(holder.recv(1))
+    except TimeoutError:
+        return True
+
+
+def _taken(port) -> bool:
+    """A new holder of the lifeline at `port` is taken: once it leaves, a `keep` that serves it closes its own end."""
+    with socket.create_connection(("127.0.0.1", port), 10) as holder:
+        holder.shutdown(socket.SHUT_WR)
+        try:
+            return holder.recv(1) == b""
+        except OSError:
+            return False
 
 
 def _gone_soon(pid, wait=10.0) -> bool:
@@ -4094,6 +4123,55 @@ def _tray_accept_cases(case):
             return stays, untaken.end(wait=0.3), left.end()
         case("backlog #1023: a lifeline still held after the wait, or never taken, is never reported as ended; one whose "
              "holder left is", lifelines, (False, False, True))
+
+        def many_descriptors():
+            """A child process with more than 1,024 descriptors open, so the suite's own limit is never changed: (its
+            rc, then what it printed). It keeps a lifeline with one holder, takes another, and then lives by the
+            stand-ins' own `end_with_the_suite` until a lifeline numbered above 1,023 is cut: rc 0, or 7 if it is not."""
+            src = ("import importlib.util, os, resource, socket, sys, time\n"
+                   "hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]\n"
+                   "try:\n    resource.setrlimit(resource.RLIMIT_NOFILE, (2048, hard))\n"
+                   "except (OSError, ValueError) as e:\n"
+                   "    sys.exit(print(f'CANNOT RUN: 2048 descriptors are not allowed here (hard limit {hard}): {e}') or 2)\n"
+                   "spec = importlib.util.spec_from_file_location('child_suite', sys.argv[1])\n"
+                   "m = sys.modules['child_suite'] = importlib.util.module_from_spec(spec)\n"
+                   "spec.loader.exec_module(m)\nline = m.Lifeline()\nline.keep()\n"
+                   "first = socket.create_connection(('127.0.0.1', line.port))\nearly = m._taken(line.port)\n"
+                   "many = [os.dup(0) for _ in range(1050)]\n"
+                   "print(early, m._taken(line.port), m._stays(first), flush=True)\n"
+                   "exec(m.SUITE_LIFE.replace('SUITE_PORT', str(line.port)))\n"
+                   "own, end = socket.socketpair()\nend_with_the_suite(own)\ntime.sleep(0.3)\n"
+                   "print('up', own.fileno() > 1023, flush=True)\nend.close()\ntime.sleep(10)\nsys.exit(7)\n")
+            r = subprocess.run([sys.executable, "-c", src, __file__], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=60, env={**os.environ, "TMPDIR": str(d)})
+            return r.returncode, r.stdout
+        case("backlog #1023 r2 CX-1: with more than 1,024 descriptors open a kept lifeline keeps its holder and takes a "
+             "new one, and a stand-in still ends when its own is cut", many_descriptors, (0, "True True True\nup True\n"))
+
+        def accept_fails():
+            """A kept lifeline whose accept fails for half a second as Linux fails one with no descriptor left, the
+            connection still queued (macOS drops it): (the holder it had stays, the queue is served afterwards, the
+            thread tried again but did not spin)."""
+            class Full(socket.socket):
+                full, tries = False, 0
+
+                def accept(self):
+                    if self.full:
+                        self.tries += 1
+                        raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+                    return super().accept()
+            line = Lifeline()
+            line.listener = Full(fileno=line.listener.detach())
+            line.keep()
+            with socket.create_connection(("127.0.0.1", line.port)) as first:
+                early = _taken(line.port)
+                line.listener.full = True
+                with socket.create_connection(("127.0.0.1", line.port)):
+                    time.sleep(0.5)
+                    line.listener.full = False
+                    return early, _taken(line.port), _stays(first), 0 < line.listener.tries < 50
+        case("backlog #1023 r2 CX-1: a kept lifeline whose accept fails keeps the holder it has, takes the next one, and "
+             "does not spin", accept_fails, (True, True, True, True))
 
         def raised_over_leftover(exc):
             """What escapes `served()` when its block raises `exc` while a listener no claim names holds the port —
@@ -5074,7 +5152,7 @@ def _self_test_body() -> int:
         s_src = sets_src()
         # The stand-in server's two loads the reader cannot resolve are LISTED (PR #673 r1 H1), then the tally.
         tally = "\n".join([f"explain-wave-1: unresolved: scripts/explainer-serve.py:{n} — a load this reader did not "
-                           "resolve to a file in the tree: listed, not checked" for n in (64, 118)]
+                           "resolve to a file in the tree: listed, not checked" for n in (66, 120)]
                           + ["explain-wave-1: 0 cwd-relative hand-off(s), 0 external read(s)"])
         case("fetch_subset_closed: the fixture's subset is closed, rc 0 `0 gaps`, and the rule says MET",
              lambda: (lambda o: (o, subset_closed_rule(o)[0]))(fetch_subset_closed(ctx(s_src))),
