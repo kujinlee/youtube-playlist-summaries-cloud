@@ -10079,11 +10079,14 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # sweep run). 10 s still cannot pass for 'under 5 s', and the honest path never comes near either bound: a
         # dead child ends the wait on the loop's first turn.
         def _after_fork_dead_child(argv):
-            child = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             real = globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"]
             try:
                 with tempfile.TemporaryDirectory() as t:
-                    _wait_until(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+                    # backlog #927: the end of its output says it exited, and leaves it for `after_fork` to reap.
+                    # `os.waitid` said the same, but macOS Python 3.12 has none.
+                    with child.stdout as said:
+                        said.read()
                     globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = pathlib.Path(t), suite_port(), 10.0
                     import io as _io, contextlib as _ctx
                     buf = _io.StringIO()
