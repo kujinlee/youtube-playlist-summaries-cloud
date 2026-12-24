@@ -1213,5 +1213,16 @@
       ]
     ],
     "expect": "P-T verdict_record writes each passed value under its own key, unchanged"
+  },
+  {
+    "name": "backlog #908: the self-test's python stub names its interpreter unquoted, so a path with a space cannot start it",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "exec {shlex.quote(python)} ",
+        "exec {python} "
+      ]
+    ],
+    "expect": "backlog #908: a python stub starts under an interpreter whose path holds a space or a quote"
   }
 ]

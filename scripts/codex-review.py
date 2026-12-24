@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900]
-  scripts/codex-review.py --self-test  # 247 cases
+  scripts/codex-review.py --self-test  # 248 cases
 
 Exit codes — what each MEANS. What to DO on each (fall back or not) is stated ONCE, in
 `docs/plugins.md`'s rc line; this block does not restate it (#793 r1 M1: a copy here said the
@@ -96,6 +96,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import importlib.util
@@ -3285,10 +3286,34 @@ def _self_test_body() -> int:
             json.dump({"models": [
                 {"slug": "pt-first", "priority": 1, "supported_in_api": True, "visibility": "list"},
                 {"slug": "pt-second", "priority": 2, "supported_in_api": True, "visibility": "list"}]}, f)
+        def _py_stub(path: str, body: str, python: str = sys.executable) -> None:
+            """Write an executable at `path` that runs the Python `body` under `python`. A shebang line cannot name
+            an interpreter whose path holds a space (backlog #908), so `sh` starts it, quoted, on `<path>.py`."""
+            with open(path + ".py", "w", encoding="utf-8") as f:
+                f.write(body)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f'#!/bin/sh\nexec {shlex.quote(python)} "$0.py" "$@"\n')
+            os.chmod(path, 0o755)
+
+        def _stub_says(folder: str) -> str:
+            """What a stub prints when its interpreter is reached through a link in a folder of this name."""
+            _d = os.path.join(td3, "stub-py", folder)
+            os.makedirs(_d)
+            _py = os.path.join(_d, "python3")
+            os.symlink(sys.executable, _py)
+            _py_stub(os.path.join(_d, "codex"), "import sys\nprint(sys.argv[1:])\n", _py)
+            try:
+                r = subprocess.run([os.path.join(_d, "codex"), folder, "-o", "a b"], capture_output=True, text=True)
+            except OSError as exc:
+                return f"did not start: {type(exc).__name__}"
+            return r.stdout.strip()
+
+        chk("backlog #908: a python stub starts under an interpreter whose path holds a space or a quote",
+            [_stub_says(_f) for _f in ("plain", "with space", "it's quoted")],
+            [str([_f, "-o", "a b"]) for _f in ("plain", "with space", "it's quoted")])
         _binpt = os.path.join(td3, "bin-pt")
         os.makedirs(_binpt)
-        with open(os.path.join(_binpt, "codex"), "w", encoding="utf-8") as f:
-            f.write(f"#!{sys.executable}\n"
+        _py_stub(os.path.join(_binpt, "codex"),
                     "import os, sys, time\n"
                     "a = sys.argv[1:]\n"
                     "o = a[a.index('-o') + 1] if '-o' in a else ''\n"
@@ -3303,7 +3328,6 @@ def _self_test_body() -> int:
                     "    open(o, 'w').write(os.environ['CR_REVIEW'] + '\\n')\n"
                     "log('end', time.time())\n"
                     "sys.exit(1 if m == 'pt-first' else 0)\n")
-        os.chmod(os.path.join(_binpt, "codex"), 0o755)
         _logpt = os.path.join(td3, "pt-calls.log")
         _rpt2 = subprocess.run(
             [sys.executable, os.path.join(_was, "codex-review.py"), "--timeout", "20",

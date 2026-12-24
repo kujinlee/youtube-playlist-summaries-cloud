@@ -1629,7 +1629,8 @@ EXPECTED_MUTATIONS = {
     #   started_at defaulted to the clock, taken before the refusal checks, re-taken per candidate.
     #   ⟳ P-T r1 (CL-M1, CL-L2): 101 -> 104 — ended_at stamped before each run_codex call, after the first candidate
     #   only; ended_at's value written under started_at.
-    "scripts/codex-review.py": 104,
+    #   ⟳ 2026-12-24 backlog #908: 104 -> 105 — the self-test's python stub naming its interpreter unquoted.
+    "scripts/codex-review.py": 105,
     # ⟳ new (review-round cap, 2026-10-31): a Claude half's verdict — one entry per refusal, plus the
     # three fields a consumer reads (gate_ran, the full head, the clean overlay). ⟳ PR #457 r2: 19 -> 21,
     # the fixed-position reads (the `\n` split, the unstripped first line); seven retargeted.
