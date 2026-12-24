@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-tool-lows-1224-r1-claude.md": "100644 14989cb262a786064f2265e93682a1f9012213e5",
+    "docs/reviews/codex/build-tool-lows-1224-r1-codex.md": "100644 23e02d65725de33b924c3d368de6ff21e63fca17",
+    "docs/reviews/verdicts/build-tool-lows-1224-r1-codex.verdict.json": "100644 043ff33ab538f90410aefb59a17cc3a3be1232e5"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "905bab20d804cc70b2f3e373baf2a1548cf6d5e4",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9500 chars, names 905bab20d804",
+  "refused": false,
+  "review": "build-tool-lows-1224-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-tool-lows-1224",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
