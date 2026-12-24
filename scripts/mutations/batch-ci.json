@@ -706,8 +706,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    failed = sorted(j.get(\"name\", \"?\") for j in jobs if j.get(\"conclusion\") == \"failure\"\n                    and j.get(\"name\") != SWEEP_AGGREGATE)\n",
-        "    failed = sorted(j.get(\"name\", \"?\") for j in jobs if j.get(\"conclusion\") == \"failure\")\n"
+        "and j.get(\"name\") != SWEEP_AGGREGATE and not (half_down",
+        "and not (half_down"
       ]
     ],
     "expect": [
@@ -2301,6 +2301,58 @@
     ],
     "expect": [
       "⛔ backlog #933 (4) CL3-L4: two printed ids whose FIRST release raises: CANNOT RUN (rc 2), the raise said in one line, and the second id is still released; nothing pushed"
+    ]
+  },
+  {
+    "name": "#1021 r1 C1-M1: the aggregate `verify` is never excluded, so a timed-out half bisects the batch",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "and j.get(\"name\") != SWEEP_AGGREGATE and not (half_down and j.get(\"name\") == VERIFY_AGGREGATE))",
+        "and j.get(\"name\") != SWEEP_AGGREGATE)"
+      ]
+    ],
+    "expect": [
+      "⛔ #1021 r1 C1-M1: a verify HALF timed out (cancelled) and the aggregate `verify` failed -> NO VERDICT, never red: the aggregate measures nothing itself"
+    ]
+  },
+  {
+    "name": "#1021 r1 C1-M1: the aggregate is excluded even when every half succeeded, so its own red is re-run forever",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    half_down = any(str(j.get(\"name\", \"\")).startswith(f\"{VERIFY_AGGREGATE}-\") and j.get(\"conclusion\") != \"success\"\n                    for j in jobs)",
+        "    half_down = True"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M1: ...but every half SUCCEEDED and the aggregate failed -> RED naming `verify` (its own red is real: re-running it forever would never pass)"
+    ]
+  },
+  {
+    "name": "#1021 r1 C1-M1: only a FAILED half excuses the aggregate; a cancelled (timed-out) half does not",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "startswith(f\"{VERIFY_AGGREGATE}-\") and j.get(\"conclusion\") != \"success\"",
+        "startswith(f\"{VERIFY_AGGREGATE}-\") and j.get(\"conclusion\") == \"failure\""
+      ]
+    ],
+    "expect": [
+      "⛔ #1021 r1 C1-M1: a verify HALF timed out (cancelled) and the aggregate `verify` failed -> NO VERDICT, never red: the aggregate measures nothing itself"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-3: a skipped half is left out of the NO VERDICT message (only cancelled or timed out listed)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "                      if j.get(\"conclusion\") not in (\"success\", \"failure\"))",
+        "                      if j.get(\"conclusion\") in (\"cancelled\", \"timed_out\"))"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-3: a SKIPPED verify half under a failed aggregate -> NO VERDICT whose message names the half as skipped, never `cancelled or timed out: none`"
     ]
   }
 ]
