@@ -1126,9 +1126,12 @@ _SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
 _FD_NUM = re.compile(r"[0-9]+")
 # backlog #1028 open body: the CLOSED list of `${…}` texts the lexer reads. Bash evaluates a subscript, a substring
 # offset and the name behind `${!X}` a second time, so a `$(…)` held in a variable's VALUE runs there: a subscript is
-# digits, `@` or `*`, and the text after an operator holds nothing that can open a command or hide the closing `}`.
+# digits, `@` or `*`, and the text after an operator holds no backslash, backtick, quote, `(`, `{` or `[`, so it opens no
+# command and hides no closing `}`. After `^` or `,` it holds no `:` either (r3, CL-1): bash 3.2 has neither operator, and
+# there `${BASH_VERSINFO[0]^:x}` ran a `$(…)` held in x (run; 4.2 and 5.3 ran nothing).
 # A positional parameter (`${1:-x}`, `${10}`) is read as a name is (r1).
-_PARAM = re.compile(r"#?(?:[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[0-9]+|[@*])\])?|[0-9]+)(?:(?::[-=?+]|[-=?+#%/^,])[^\\`'\"({\[]*)?"
+_PARAM = re.compile(r"#?(?:[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[0-9]+|[@*])\])?|[0-9]+)"
+                    r"(?:(?::[-=?+]|[-=?+#%/]|[\^,](?![^:]*:))[^\\`'\"({\[]*)?"
                     r"|[@*#?$!-]")
 
 
@@ -5734,33 +5737,37 @@ def _task3_cases(case, part: str = "all") -> None:
         case("backlog #1028 open body: the plain `${...}` spellings stay data",
              [verdict(loop + "echo " + x + ' "' + x + '"; done') for x in
               ("$x", "${x}", "${x%x}", "${a[1]}", "${x:-x}", "${x##*/}", "${#x}", "${a[@]}", "${#a[@]}")], ["data"] * 9)
-        # one row a form, one column a parameter (named, subscripted, positional; then the seven special ones): a reader
-        # wrong about ONE cell turns a table red. The first table is every text `_PARAM` reads, the second the forms
-        # beside them that bash evaluates again or that may hide a command or the closing brace
+        # one row a form, one column a parameter (named, subscripted, positional; then the seven special ones). Both tables
+        # are SAMPLES: the first of the texts `_PARAM` reads, the second of the texts it refuses. `_PARAM` reads an
+        # unbounded set, so a reader wrong about a text with no cell here can stay green. Among those left out: `#NAME`
+        # with an operator, a subscript of two or more digits, a positional of three or more, most names, and most
+        # characters after an operator. r3 (CL-1): after `^` or `,` a `:` is refused, after the other operators it is read
         params = ("X", "_Ab9", "a[1]", "a[@]", "a[*]", "1", "10") + tuple("@*#?$!-")
         ops = (":-", ":=", ":?", ":+", "-", "=", "?", "+", "#", "%", "/", "^", ",")
         grid = lambda forms: [[verdict(q + " ${" + f.replace("K", p) + "}") for p in params] for f in forms]   # noqa: E731
         case("backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter",
-             grid(["K", "#K"] + ["K" + o + w for o in ops for w in ("w", "", "a $y/b")]),
-             [["data"] * 14] + [["data"] * 7 + [True] * 7] * 40)
+             grid(["K", "#K"] + ["K" + o + w for o in ops for w in ("w", "", "a $y/b")]
+                  + ["K^^", "K,,", "K^^w", "K,,w"] + ["K" + o + ":x" for o in ops if o not in "^,"]),
+             [["data"] * 14] + [["data"] * 7 + [True] * 7] * 55)
         case("backlog #1028 open body: every form of `${...}` beside those is refused, for every kind of parameter",
-             grid(["!K", "K:2", "K:y", "K: -1", "K[y]", "K[1][1]", "K@Q", "!K*", "", "#K:2", "1y"]
+             grid(["!K", "K:2", "K:y", "K: -1", "K[y]", "K[1][1]", "K@Q", "!K*", "", "#K:2", "1y", "K[X]"]
+                  + ["K" + o + w for o in ("^", "^^", ",", ",,") for w in (":x", "y :$x", "[a]")]
                   + ["K" + o + c for o in ops for c in ("\\w", "`sh`", "'w'", '"w"', "$(sh)", "${y", "$[1]")]),
-             [[True] * 14] * 102)
+             [[True] * 14] * 115)
         case("backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only",
              [(verdict(heredoc(h, x)), verdict(heredoc(h, x, "'EOF'"))) for h in (q + " | cat", q + "; git commit -F -")
               for x in ("$(sh)", "`sh`", r"\\$(sh)", "${X:-$(sh)}", "$[a['$(sh)']]")]
              + [(verdict(loop + heredoc("cat", x) + "\ndone"), verdict(loop + heredoc("cat", x, "'EOF'") + "\ndone"))
                 for x in ("${a[x]}", "${!x}", "${HOME:x}", "${a[$x]}")], [(True, "data")] * 14)
         # the BOUND beside `_EXPANDS`: bash only prints these, and the reader refuses them on purpose
-        # one row what follows the `$` (or a backtick), one column where it stands: behind 0 to 4 backslashes, on the
+        # one row what follows the `$` (or a backtick), one column where it stands: behind 0 to 6 backslashes, on the
         # only line, the last, the first, or mid-line. Bash only prints most of these; the reader counts them all
         marks = ("$(sh)", "${X}", "$[1]", "$X", "$_", "$1", "$@", "$*", "$#", "$?", "$$", "$!", "$-", "$'q'", '$"q"', "$",
                  "`sh`", "`")
         case("backlog #1028 open body bound: a body bash would only print counts when it holds `$` or a backtick",
-             [[verdict(heredoc(h, line.replace("K", "\\" * n + x))) for n in range(5)
+             [[verdict(heredoc(h, line.replace("K", "\\" * n + x))) for n in range(7)
                for line in ("K", "a\nK", "K\nb", "a K b", "a\tK") for h in (q + "; cat", q + "; git commit -F -")]
-              for x in marks], [[True] * 50] * 18)
+              for x in marks], [[True] * 70] * 18)
         case("backlog #1028 open body: a body with neither character is text",
              [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -", "cat", "git commit -F -")
               for x in ("plain (a) {b,c} ~ 'q' \"d\"", push + " origin HEAD")], ["data"] * 8)
@@ -5781,8 +5788,10 @@ def _task3_cases(case, part: str = "all") -> None:
              [([("unread", True), ("push", False)], [("push", False)])] * 4)
         case("backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth",
              [verdict("cat <<A <<B\n" + a + "\nA\n" + b + "\nB") for a, b in ((hid, "x"), ("x", hid), (push, "x"))]
-             + [verdict(q + ' "$(' + heredoc("cat", x) + '\n)"') for x in ("$HOME", "x")],
-             [True, True, "data", True, "data"])
+             + [verdict(q + ' "$(' + heredoc("cat", x) + '\n)"') for x in ("$HOME", "x")]
+             + [verdict("cat <<A <<B <<C\nx\nA\nx\nB\n" + x + "\nC") for x in (hid, push)]
+             + [verdict(q + ' "$(echo "$(' + heredoc("cat", x) + '\n)")"') for x in ("$HOME", "x")],
+             [True, True, "data", True, "data"] + [True, "data"] * 2)
         case("backlog #1028 open body r1: a command that spells no trigger starts nothing, whatever its body holds",
              [cl(heredoc(h, x)) for h in ("cat", "python3 -", "git commit -F -", "for OPTIND in a; do cat")
               for x in ("$(sh)", "`sh`", "$HOME")], [[]] * 12)
@@ -7294,14 +7303,17 @@ def _task5_cases(case, part: str = "all") -> None:
              ("admit", True, [("pr-create", "tu1")]))
 
         # backlog #1028 open body r1: the start an expanding heredoc body adds carries the override of the command that
-        # holds the body, so the override still admits it; one on another command of the line does not
+        # holds the body, so the override still admits it; one on another command of the line does not, nor one on only
+        # the last or only the first of two commands that each hold such a body (r3, CL-3)
         body, got = '"$(cat <<EOF\nin $HOME\nEOF\n)"', []
         for cmd in (f"{OVERRIDE}=1 gh pr create --body {body}", f"gh pr create --body {body}",
-                    f"echo {body}; {OVERRIDE}=1 gh pr create"):
+                    f"echo {body}; {OVERRIDE}=1 gh pr create",
+                    f"cat <<A; {OVERRIDE}=1 cat <<B\n$(sh)\nA\n$y gh pr create\nB",
+                    f"{OVERRIDE}=1 cat <<A; cat <<B\n$y gh pr create\nA\n$(sh)\nB"):
             fresh(w)
             got.append(kind(hk(cmd))[0])
         case("backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's",
-             got, ["admit", "deny", "deny"])
+             got, ["admit"] + ["deny"] * 4)
 
         # r1 fold (CL-L1): the override counts only as an assignment prefixing the start it applies to. The same text
         # inside a commit message, a quoted argument, or prefixing a command that starts nothing does not admit.

@@ -5940,8 +5940,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "(?::[-=?+]|[-=?+#%/^,])",
-        "(?::|[-=?+#%/^,])"
+        "(?::[-=?+]|[-=?+#%/]",
+        "(?::|[-=?+#%/]"
       ]
     ],
     "expect": [
@@ -5966,8 +5966,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "#%/^,])[^\\\\`'\\\"({\\[]*)?\"",
-        "#%/^,])[^\\[]*)?\""
+        "(?![^:]*:))[^\\\\`'\\\"({\\[]*)?\"",
+        "(?![^:]*:))[^\\[]*)?\""
       ]
     ],
     "expect": [
@@ -6109,8 +6109,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "\\])?|[0-9]+)(?:(?::",
-        "\\])?)(?:(?::"
+        "\\])?|[0-9]+)\"",
+        "\\])?)\""
       ],
       [
         "r\"|[@*#?$!-]\")",
@@ -6249,6 +6249,58 @@
     ],
     "expect": [
       "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- a `:` after the ^ or , operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[\\^,](?![^:]*:)",
+        "[\\^,]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: every form of `${...}` beside those is refused, for every kind of parameter"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- a body two substitutions deep not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "for x in _walk([s]) for b",
+        "for x in [s, *(y for z in s.subs for y in z)] for b"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- the override honoured when any held body carries it",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "=all(_seg_override(s) for s in held))]",
+        "=any(_seg_override(s) for s in held))]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- the override read from the first held body only",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_replace(override=all(_seg_override(s) for s in held))",
+        "_replace(override=_seg_override(held[0]))"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
     ]
   }
 ]
