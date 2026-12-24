@@ -3680,7 +3680,12 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-23 backlog #1021 r1 fold (fix-1021-verify-split, C1-M2): 461 + 1 = 462. Gained:
         # `compaction-state.py` -> `gates-for-pr.py` (`ci_runs_real_time` holds the aggregate `verify` to gates-for-pr's
         # `aggregate_problems`, the ONE allow-list, rather than a second copy). Lost: 0.
-        pinned = (462, "070973dabc86d5e0")
+        # ⟳ 2026-12-24 backlog #1024 (build-1024-pre-ci-gates): 462 + 9 = 471. Gained: `check-selftest-counts.py` ->
+        # `pre-ci-gates.py` (its POPULATION row), and `pre-ci-gates.py` -> `fixture_git.py`, `gates-for-pr.py`,
+        # `check-selftest-counts.py` (its loads), `check-ask-store.py`, `check-fixture-variation.py`,
+        # `check-inventory.py`, `check-review-recorded.py` and `.claude/hooks/block-default-branch-push.sh` (commands
+        # it runs or names by path). Lost: 0.
+        pinned = (471, "4eb086a99d639176")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
