@@ -1342,12 +1342,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    return began + limit - timeout - KILL_DRAIN - TITLE_END_MARGIN",
-        "    return began + limit - KILL_DRAIN - TITLE_END_MARGIN"
+        "    return limit - timeout - KILL_DRAIN - TITLE_END_MARGIN",
+        "    return limit - KILL_DRAIN - TITLE_END_MARGIN"
       ]
     ],
     "expect": [
-      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_span leaves the call timeout, the kill drain and the margin"
     ]
   },
   {
@@ -1647,7 +1647,7 @@
       ]
     ],
     "expect": [
-      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, says which, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
     ]
   },
   {
@@ -1660,7 +1660,7 @@
       ]
     ],
     "expect": [
-      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, says which, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
     ]
   },
   {
@@ -1759,12 +1759,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    deadline = min(deadline, end - time.time())",
+        "    deadline = min(deadline, span)",
         "    deadline = deadline"
       ]
     ],
     "expect": [
-      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_span leaves the call timeout, the kill drain and the margin"
     ]
   },
   {
@@ -1798,12 +1798,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "repr(child_end(time.time(), limit, timeout))",
-        "repr(child_end(time.time(), TITLE_PASS_LIMIT, timeout))"
+        "repr(child_span(limit, timeout))",
+        "repr(child_span(TITLE_PASS_LIMIT, timeout))"
       ]
     ],
     "expect": [
-      "P25 limit (S2 r1 Claude L2): the end start_pass hands its child is child_end of the moment it starts and of its OWN limit — the default, and 60 s"
+      "P25 limit (S2 r1 Claude L2): the span start_pass hands its child is child_span of its OWN limit — the default, and 60 s"
     ]
   },
   {
@@ -1820,16 +1820,16 @@
     ]
   },
   {
-    "name": "pass_main accepts a non-finite --title-end (Codex M2) (backlog #967, S2 r2)",
+    "name": "pass_main accepts a non-finite --title-span (Codex M2) (backlog #967, S2 r2)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "if end is None or not math.isfinite(end):",
-        "if end is None:"
+        "if span is None or not math.isfinite(span):",
+        "if span is None:"
       ]
     ],
     "expect": [
-      "4.25 pass child (S2 r2 Codex M2): --title-end nan, inf or missing is CANNOT RUN, rc 2, names the flag, and starts no call"
+      "4.25 pass child (S2 r2 Codex M2): --title-span nan, inf or missing is CANNOT RUN, rc 2, names the flag, and starts no call"
     ]
   },
   {
@@ -1947,6 +1947,23 @@
     ],
     "expect": [
       "4.28 who calls (backlog #974): when that build outlasts the wait, the 409 SAYS the pass ran and what it made — its counts, or that they are unknown — never that they are shown, and the page is untouched"
+    ]
+  },
+  {
+    "name": "the child's cut-off is a wall-clock time again, so a clock step moves it (backlog #975)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "repr(child_span(limit, timeout))",
+        "repr(time.time() + child_span(limit, timeout))"
+      ],
+      [
+        "    deadline = min(deadline, span)\n",
+        "    deadline = min(deadline, span - time.time())\n"
+      ]
+    ],
+    "expect": [
+      "P28 limit (backlog #975): a wall-clock step between start_pass and its child does not move the child's cut-off — with no room for a call it starts none, and reports `deadline`, not `limit`"
     ]
   }
 ]

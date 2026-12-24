@@ -60,7 +60,7 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 145 cases
+    python3 scripts/transcript_browser.py --self-test  # 146 cases
 """
 from __future__ import annotations
 
@@ -760,7 +760,7 @@ def _claim_token(out: pathlib.Path, token: str | None) -> None:
 
 def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: str = "claude",
               calls: int = TITLE_CALLS, workers: int = TITLE_WORKERS, deadline: float = TITLE_DEADLINE,
-              timeout: float = TITLE_CALL_TIMEOUT, token: str | None = None, end: float | None = None) -> int:
+              timeout: float = TITLE_CALL_TIMEOUT, token: str | None = None, span: float | None = None) -> int:
     """`--title-pass`: ONE bounded pass, in its own process. Refuses unless it leads its own process group (the
     parent kills that group) and titling is on. Holds an exclusive lock on the cache directory for its WHOLE life,
     so it is the only writer of the cache; a second pass prints {"busy": true} and starts nothing. Saves every
@@ -768,10 +768,13 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
     and `why`: key -> a fixed reason, never section text. A save that raises ends the process nonzero (r3 L5).
     ⟳ S2 r1: it runs only with the one-time token `start_pass` gave it (Codex H1, `_claim_token`); it restores
     SIGCHLD to SIG_DFL before any call, so an ignored SIGCHLD inherited from its parent cannot blind a call's exit
-    code (Claude L1); and it starts no call after `end` — a wall-clock time the PARENT computed from its own limit —
-    so its last call's timeout and its final save fit inside that limit (Claude L2).
-    ⟳ S2 r2 (Codex M2): `end` must be FINITE — missing, nan or inf is CannotRun, before any call; a finite end
-    later than the child's own deadline is clamped to that deadline (`min`), so a skewed value cannot lengthen it.
+    code (Claude L1); and it starts no call once `span` seconds have passed since it began — a duration the PARENT
+    computed from its own limit — so its last call's timeout and its final save fit inside that limit (Claude L2).
+    ⟳ S2 r2 (Codex M2): `span` must be FINITE — missing, nan or inf is CannotRun, before any call; a finite span
+    longer than the child's own deadline is clamped to that deadline (`min`), so a wrong value cannot lengthen it.
+    ⟳ backlog #975: a DURATION counted on this process's monotonic clock, where it was a wall-clock time a clock
+    step between parent and child could move. BOUND: the time from the parent's start to `began` here (the
+    interpreter's own startup) is not counted; it comes out of TITLE_END_MARGIN.
     BOUND (S2 r1 Claude I2): it does not kill its own group on the way out. When its parent dies before `end_pass`,
     whatever a timed-out call started is left running in the orphaned group.
     BOUND (S2 r2 Codex H2, declined): the token stops an ACCIDENTAL `--title-pass` — a person or a script running the
@@ -784,10 +787,10 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
     if os.getpgrp() != os.getpid():
         raise CannotRun("--title-pass runs only as the leader of its own process group, as run_pass starts it")
     _claim_token(out, token)
-    if end is None or not math.isfinite(end):
-        raise CannotRun(f"--title-pass needs a finite --title-end, as start_pass gives it (got {end}) — nothing "
+    if span is None or not math.isfinite(span):
+        raise CannotRun(f"--title-pass needs a finite --title-span, as start_pass gives it (got {span}) — nothing "
                         "was called")
-    deadline = min(deadline, end - time.time())
+    deadline = min(deadline, span)
     path = titles_path(out)
     if not titles_on(path):
         raise CannotRun(f"titling is off — {titles_how(path)}")
@@ -822,19 +825,19 @@ def _sigchld_ignored() -> bool:
     return signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN
 
 
-def child_end(began: float, limit: float, timeout: float) -> float:
-    """PURE. The wall-clock time after which a pass child starts no call: the parent's own `limit`, from `began`
-    (when the parent started it), less the last call's `timeout`, its kill drain and TITLE_END_MARGIN for the save
-    and the report (S2 r1 Claude L2: the child's deadline was counted from ITS start and left no room after)."""
-    return began + limit - timeout - KILL_DRAIN - TITLE_END_MARGIN
+def child_span(limit: float, timeout: float) -> float:
+    """PURE. How many seconds a pass child may go on starting calls: the parent's own `limit`, less the last call's
+    `timeout`, its kill drain and TITLE_END_MARGIN for the child's startup, the save and the report (S2 r1 Claude
+    L2: the child's own deadline left no room after). Zero or less: it starts none."""
+    return limit - timeout - KILL_DRAIN - TITLE_END_MARGIN
 
 
 def start_pass(out: pathlib.Path, days: int, projects: pathlib.Path | None = None, *, binary: str | None = None,
                limit: float = TITLE_PASS_LIMIT, **knobs) -> subprocess.Popen:
     """Start `--title-pass` as a child in a NEW process group, which it leads. The server never calls the model.
     ⟳ S2 r1: the child gets a one-time token — a file in the cache directory, and the same text on its stdin — and
-    runs nothing without it (Codex H1); and the wall-clock `--title-end` after which it starts no call, so a pass
-    fits `limit` (Claude L2). CannotRun when this process ignores SIGCHLD: the child's exit could not be read, and
+    runs nothing without it (Codex H1); and `--title-span`, the seconds after which it starts no call, so a pass
+    fits `limit` (Claude L2; a duration since backlog #975). CannotRun when this process ignores SIGCHLD: the child's exit could not be read, and
     its pid could be reused before `end_pass` kills its group (Claude L1)."""
     if _sigchld_ignored():
         raise CannotRun("this process ignores SIGCHLD, so a title pass's exit could not be read — restart it "
@@ -849,7 +852,7 @@ def start_pass(out: pathlib.Path, days: int, projects: pathlib.Path | None = Non
         timeout = knobs.get("timeout", TITLE_CALL_TIMEOUT)
         argv = [sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out", str(out),
                 "--days", str(days), "--projects", str(projects or _projects()), "--title-token", name,
-                "--title-end", repr(child_end(time.time(), limit, timeout))]
+                "--title-span", repr(child_span(limit, timeout))]
         for flag, v in (("--suite-bin", CONFIG.get("suite_bin")), ("--title-bin", binary or CONFIG.get("title_bin"))):
             if v is not None:
                 argv += [flag, str(v)]
@@ -2518,7 +2521,7 @@ def _self_test_body() -> int:
                  (reads_l, rl.get("calls"), rl.get("stop"), started(hang_marks) - hang0,
                   time.monotonic() - began_l < 10),
                  ([1.0], 0, "deadline", 0, True))
-            # S2 r1 (Claude L2): the child stops starting calls at `child_end`, on the PARENT's clock, so a last call
+            # S2 r1 (Claude L2): the child stops starting calls after `child_span`, from the PARENT's limit, so a last call
             # that runs its whole timeout still ends — and the pass reports — inside the parent's limit. Call timeout
             # 10 s, limit 19 s: the child may start a call only in its first second; were the timeout left out of the
             # cut-off (or the cut-off ignored), a second call would start at ~10 s and end past 19 s
@@ -2526,24 +2529,37 @@ def _self_test_body() -> int:
             began_e = time.monotonic()
             re_ = run_pass(oe, 3, proj12, binary=hang_bin, workers=1, timeout=10, limit=19)
             case("P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the "
-                 "parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, "
+                 "parent's limit — no `limit` — having stopped at its deadline; child_span leaves the call timeout, "
                  "the kill drain and the margin",
                  (sorted(re_) == sorted(REPORT_KEYS) and re_.get("stop"), time.monotonic() - began_e < 19,
-                  child_end(1000.0, 140, 45), child_end(0.0, 19, 10)),
-                 ("deadline", True, 1000.0 + 140 - 45 - KILL_DRAIN - TITLE_END_MARGIN,
+                  child_span(140, 45), child_span(19, 10)),
+                 ("deadline", True, 140 - 45 - KILL_DRAIN - TITLE_END_MARGIN,
                   19 - 10 - KILL_DRAIN - TITLE_END_MARGIN))
-            # the end start_pass hands its child is the one child_end computes from start_pass's OWN limit — at the
+            # the span start_pass hands its child is the one child_span computes from start_pass's OWN limit — at the
             # default limit and at another. Titling is off here, so each child refuses and starts no call
-            ends = []
+            spans = []
             for lim in (TITLE_PASS_LIMIT, 60):
-                ol2, t0 = td / f"t4lim{lim}" / OUT_REL, time.time()
+                ol2 = td / f"t4lim{lim}" / OUT_REL
                 lp = start_pass(ol2, 3, proj3, binary=hang_bin, limit=lim)
-                ends.append(float(lp.args[lp.args.index("--title-end") + 1])
-                            - child_end(t0, lim, TITLE_CALL_TIMEOUT))
+                spans.append(float(lp.args[lp.args.index("--title-span") + 1]))
                 read_pass(lp, limit=30)
-            case("P25 limit (S2 r1 Claude L2): the end start_pass hands its child is child_end of the moment it starts "
-                 "and of its OWN limit — the default, and 60 s",
-                 [0 <= e < 5 for e in ends], [True, True])
+            case("P25 limit (S2 r1 Claude L2): the span start_pass hands its child is child_span of its OWN limit — "
+                 "the default, and 60 s",
+                 spans, [child_span(TITLE_PASS_LIMIT, TITLE_CALL_TIMEOUT), child_span(60, TITLE_CALL_TIMEOUT)])
+            # backlog #975: the machine's clock steps BACK 1000 s between start_pass and its child. A 10 s limit leaves
+            # no room for a 45 s call, so the child starts none and says so. With the cut-off sent as a wall-clock
+            # time, the child had ~960 s of it left, started calls that hang, and was killed at the limit
+            o28, real_time, hang28 = switched(td / "t4step" / OUT_REL), time.time, started(hang_marks)
+            time.time = lambda: real_time() + 1000
+            try:
+                p28 = start_pass(o28, 3, proj3, binary=hang_bin, limit=10)
+            finally:
+                time.time = real_time
+            r28 = read_pass(p28, limit=10)
+            case("P28 limit (backlog #975): a wall-clock step between start_pass and its child does not move the child's "
+                 "cut-off — with no room for a call it starts none, and reports `deadline`, not `limit`",
+                 (r28.get("stop"), r28.get("calls"), "limit" in r28, started(hang_marks) - hang28),
+                 ("deadline", 0, False, 0))
             # S2 r2 (Codex L1): a token whose write fails is removed — the failure is inside start_pass's cleanup
             ol27, real_fdopen, err27 = td / "t4tok" / OUT_REL, os.fdopen, None
 
@@ -2884,20 +2900,22 @@ def _self_test_body() -> int:
                  "CANNOT RUN, rc 2, and starts no call",
                  (r19.returncode, "own process group" in r19.stderr, started(ok_marks) - n0), (2, True, 0))
             # S2 r1 (Codex H1): a --title-pass run by hand AS ITS OWN GROUP'S LEADER — every other check passes —
-            # with no token, or with a token file whose text its stdin does not match, starts no call
+            # with no token, or with a token file whose text its stdin does not match, starts no call. ⟳ backlog
+            # #975: each is given a valid --title-span and must name ITS OWN refusal, so the token is all that stops it
             forged = out4.parent / f"{TOKEN_PREFIX}fixture.token"
             forged.write_text("fixture-token-text", encoding="utf-8")
             by_hand = [subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out",
                                        str(out4), "--projects", str(proj), "--suite-bin", str(td), "--title-bin",
-                                       ok_bin] + extra, input=stdin, capture_output=True, text=True, timeout=60,
-                                      start_new_session=True)
+                                       ok_bin, "--title-span", "60"] + extra, input=stdin, capture_output=True,
+                                      text=True, timeout=60, start_new_session=True)
                        for extra, stdin in (([], ""), (["--title-token", str(forged)], "fixture-other-text"))]
             case("4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, "
-                 "with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses "
-                 "the token up; a pass start_pass ran leaves no token behind",
-                 ([(r.returncode, "only as start_pass starts it" in r.stderr) for r in by_hand],
+                 "with no token or a token its stdin does not match, is CANNOT RUN, rc 2, says which, starts no call, "
+                 "and uses the token up; a pass start_pass ran leaves no token behind",
+                 ([(r.returncode, "(no token)" in r.stderr, "(the token does not match)" in r.stderr)
+                   for r in by_hand],
                   started(ok_marks) - n0, forged.exists(), sorted(x.name for x in out4.parent.glob(TOKEN_PREFIX + "*"))),
-                 ([(2, True), (2, True)], 0, False, []))
+                 ([(2, True, False), (2, False, True)], 0, False, []))
             # S2 r2 (Codex H1): a RELATIVE --out, as a person types it, under a cwd of the suite's own. mkstemp names the
             # token absolutely, so a parent compared against the relative cache directory refused every real pass
             here24, rel24 = os.getcwd(), pathlib.Path("t4rel") / OUT_REL
@@ -2913,19 +2931,19 @@ def _self_test_body() -> int:
                  "in a pass's shape — never broken — and leaves no token; token_dir names ONE directory for the "
                  "relative --out and its absolute form",
                  (report_ok(r24), "broken" in r24, left24, same24), (True, False, [], True))
-            # S2 r2 (Codex M2): a child whose --title-end is nan, inf or missing is CANNOT RUN before any call — even
+            # S2 r2 (Codex M2): a child whose --title-span is nan, inf or missing is CANNOT RUN before any call — even
             # with a token that passes (a forged one: the stated bound). Before the fix, min(deadline, nan) kept the
             # deadline, and the pass called the model
             n0, by_end = started(ok_marks), []
-            for i, extra in enumerate((["--title-end", "nan"], ["--title-end", "inf"], [])):
+            for i, extra in enumerate((["--title-span", "nan"], ["--title-span", "inf"], [])):
                 tok25 = out4.parent / f"{TOKEN_PREFIX}fixture{i}.token"
                 tok25.write_text(f"fixture-token-{i}", encoding="utf-8")
                 r25 = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--title-pass", "--out",
                                       str(out4), "--projects", str(proj), "--suite-bin", str(td), "--title-bin", ok_bin,
                                       "--title-token", str(tok25)] + extra, input=f"fixture-token-{i}",
                                      capture_output=True, text=True, timeout=60, start_new_session=True)
-                by_end.append((r25.returncode, "needs a finite --title-end" in r25.stderr))
-            case("4.25 pass child (S2 r2 Codex M2): --title-end nan, inf or missing is CANNOT RUN, rc 2, names the "
+                by_end.append((r25.returncode, "needs a finite --title-span" in r25.stderr))
+            case("4.25 pass child (S2 r2 Codex M2): --title-span nan, inf or missing is CANNOT RUN, rc 2, names the "
                  "flag, and starts no call",
                  (by_end, started(ok_marks) - n0), ([(2, True)] * 3, 0))
             # S2 r1 (Claude L1): SIGCHLD ignored. A process that ignores it is refused a pass outright; a pass child
@@ -3098,7 +3116,7 @@ def main(argv: list[str] | None = None) -> int:
     for k, kind in (("calls", int), ("workers", int), ("deadline", float), ("timeout", float)):
         ap.add_argument(f"--title-{k}", type=kind, help=argparse.SUPPRESS)
     ap.add_argument("--title-token", help=argparse.SUPPRESS)
-    ap.add_argument("--title-end", type=float, help=argparse.SUPPRESS)
+    ap.add_argument("--title-span", type=float, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.self_test:
         sys.path.insert(0, str(SCRIPTS))
@@ -3110,7 +3128,7 @@ def main(argv: list[str] | None = None) -> int:
             CONFIG["suite_bin"] = a.suite_bin
         try:
             return pass_main(a.out or _out(), parse_days(a.days), a.projects or _projects(), binary=a.title_bin,
-                             token=a.title_token, end=a.title_end, **knobs)
+                             token=a.title_token, span=a.title_span, **knobs)
         except (CannotRun, ValueError) as exc:
             print(f"CANNOT RUN — {exc}", file=sys.stderr)
             return 2

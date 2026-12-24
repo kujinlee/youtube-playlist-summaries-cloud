@@ -3272,7 +3272,9 @@ EXPECTED_MUTATIONS = {
     # 2026-12-24, backlog #974: +4 — a held page refused before the pass, a build taken during the pass waited for,
     # the 409 after a pass saying what it made and never that it is shown (4.26-4.28) — each seen red by hand on a
     # scratch copy via its named case; "the busy check is dropped" re-bound to the acquire with a timeout.
-    "scripts/transcript_browser.py": 149,
+    # 2026-12-24, backlog #975: +1 — the child's cut-off sent as a wall-clock time again (P28), seen red by hand on a
+    # scratch copy; the entries on the cut-off (P20, P25, 4.25) re-bound to `child_span` and `--title-span`.
+    "scripts/transcript_browser.py": 150,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's
