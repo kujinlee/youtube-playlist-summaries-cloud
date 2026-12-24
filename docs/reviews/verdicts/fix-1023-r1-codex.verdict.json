@@ -1,0 +1,52 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4273 chars"
+  ],
+  "dirty": {
+    "docs/reviews/codex/fix-1023-r1-codex.md": "100644 746dccb508219b93ff84430013be14b7a8296ce1",
+    "docs/reviews/verdicts/fix-1023-r1-codex.verdict.json": "100644 1985f44f76fc461ac7ae5f61818dcef9b26b1203"
+  },
+  "ended_at": "2026-12-24T14:43:25Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6c31ecadab6a8f5c87914e174fcaa6a0d4d65816",
+  "intrusions": [],
+  "loosening_answers": {
+    "10591c5e5d89": "not a loosening",
+    "143410033ada": "not a loosening",
+    "157366719da6": "not a loosening",
+    "1eb4a0d5b358": "not a loosening",
+    "1fee8bd65d34": "not a loosening",
+    "286927f071e0": "not a loosening",
+    "2bfa0140c60a": "not a loosening",
+    "3f8f2cba3a70": "not a loosening",
+    "4140c14830f9": "not a loosening",
+    "5b3a385b8621": "not a loosening",
+    "5c33609f8ab0": "not a loosening",
+    "6a9a7b835c10": "not a loosening",
+    "7de58335b2b5": "not a loosening",
+    "89b5db0a2827": "not a loosening",
+    "8b7ae6ef3b55": "not a loosening",
+    "8c17d8af480c": "not a loosening",
+    "9200db5c42d0": "not a loosening",
+    "9d22ff349489": "not a loosening",
+    "9f2ab16fe162": "not a loosening",
+    "acc94faed2fb": "not a loosening",
+    "b001f9e0a566": "not a loosening",
+    "b4ccdffbcd58": "not a loosening",
+    "b5625f6d6a8f": "not a loosening",
+    "c1b73e671309": "not a loosening",
+    "c288fadbf002": "not a loosening",
+    "d51e44a3b949": "not a loosening",
+    "e7bedd3b40e9": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1023-r1-codex.txt",
+  "reason": "4273 chars",
+  "refused": false,
+  "review": "fix-1023-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T14:35:18Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1023-daemon-leak"
+}
