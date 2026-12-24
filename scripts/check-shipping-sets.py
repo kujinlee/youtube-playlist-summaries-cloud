@@ -3681,7 +3681,9 @@ def _self_test_body() -> int:
         # `check-ask-store.py` (`read_asks` and `read_answered_asks`, the one reader of `docs/asks/`, by load) and ->
         # `fixture_git.py` (its suite's isolation), and `check-selftest-counts.py` -> `check-owner-stop.py` (its
         # POPULATION row). Lost: 0. The stop scripts it runs come from `STOPS`, no edge to this reader.
-        pinned = (464, "11ce20f739583f25")
+        # ⟳ 2026-12-23 backlog #998 r1 fold (build-998-owner-stop): 464 + 1 = 465. Gained: `check-owner-stop.py` ->
+        # `check-inventory.py` (a case reads the shipped declaration by an independent literal path). Lost: 0.
+        pinned = (465, "b7292a5964dd722e")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
