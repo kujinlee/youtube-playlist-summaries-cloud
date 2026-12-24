@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 961 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T04:35:46Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "97b0116a41cc4b052be116d5480e6cf1d1f8c27b",
+  "intrusions": [],
+  "loosening_answers": {
+    "45cea1cdaaf2": "not a loosening",
+    "48bac9ada42e": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-997-r2-codex.txt",
+  "reason": "961 chars",
+  "refused": false,
+  "review": "build-997-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T04:32:58Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-997-agenda-expiry"
+}
