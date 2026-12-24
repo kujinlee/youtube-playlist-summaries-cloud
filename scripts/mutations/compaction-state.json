@@ -1311,5 +1311,18 @@
     "expect": [
       "⭐ #1026 r1 CX-1: a comment after a half's job id, after `verify:` or after `needs:` is accepted, never a crash; a VALUE after a job id is refused in a sentence, split or not"
     ]
+  },
+  {
+    "name": "#1026 r2 fold: an aggregate with no `if: always()` is accepted, so a failed half skips the required check",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if (\"if\", \"always()\") not in map(key_of, own_keys(REQUIRED_JOB)):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never"
+    ]
   }
 ]

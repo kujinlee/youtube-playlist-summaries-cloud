@@ -1045,7 +1045,7 @@ def ci_runs_real_time(ci_text: str) -> str | None:
 
     Read by LINE STRUCTURE (the project is stdlib-only, so no YAML parser): the job REQUIRED_JOB, found by gates-for-pr's
     readers as every job here is — or, when it carries `needs:` (backlog #1021, the aggregate of halves), the first job it needs
-    whose steps run the self-test, the aggregate allowed `if: always()` and nothing else — that job's `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
+    whose steps run the self-test, the aggregate required to carry `if: always()` and allowed nothing else — that job's `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
     `if:` or `continue-on-error:` on that job or step.
     ⚠ BOUND, stated rather than hidden: block-style YAML as `ci.yml` is written, with the step list indented deeper
     than `steps:` (a list at the key's own indent is refused). Flow-style steps (`- {run: …}`),
@@ -1085,6 +1085,9 @@ def ci_runs_real_time(ci_text: str) -> str | None:
             if k and k != ("if", "always()"):
                 return (f"the aggregate `{REQUIRED_JOB}` carries `{k[0]}: {k[1]}`, so the required check may "
                         f"not run or not fail")
+        if ("if", "always()") not in map(key_of, own_keys(REQUIRED_JOB)):
+            return (f"the aggregate `{REQUIRED_JOB}` carries no `if: always()`: a failed half skips it, and a skipped "
+                    f"required check counts as passing")
         # r1 C1-M2: the aggregate's ALLOW-list is gates-for-pr's, never a second copy here — a `shell:` on its results
         # step or a job-level `defaults:` makes it not run `--results`, so the required check could be green anyway.
         # r3 R3-1: and the WORKFLOW's top level, gates-for-pr's `workflow_problems` — a quoted `"defaults":` there
@@ -2238,7 +2241,8 @@ def _self_test_body() -> int:
         case("#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never",
              safe(lambda: [ci_runs_real_time(split(agg_if=x, agg_extra=y)) is None for x, y in
                            (("    if: always()\n", ""), ("    if: false\n", ""), ("    if: success()\n", ""),
-                            ("    if: always()\n", "    continue-on-error: true\n"))]), [True, False, False, False])
+                            ("    if: always()\n", "    continue-on-error: true\n"), ("", ""))]),
+             [True, False, False, False, False])
         case("⭐ #1021 r1 C1-M2: ...and the aggregate held to gates-for-pr's ALLOW-list: `shell: true {0}` on its results "
              "step, `defaults:` or `env:` on the job -> refused, the base shape accepted",
              safe(lambda: [ci_runs_real_time(split(res_extra=r, agg_extra=a)) is None for r, a in
@@ -2287,12 +2291,15 @@ def _self_test_body() -> int:
              (None, [None, None], None, None, [True, True, True]))
         case("⭐ #1026 r1 CL-1: a quoted value left open across lines -> refused: a half given `continue-on-error:` behind it, "
              "the aggregate's `if:` hidden behind `\\\"`",
-             safe(lambda: ["never closes on that line" in (ci_runs_real_time(t) or "") for t in
-                           (split().replace("  verify-2:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n", "")
+             safe(lambda: [key in t and "never closes on that line" in (ci_runs_real_time(t) or "")
+                           and "never closes" not in (ci_runs_real_time(plain) or "never closes") for t, key, plain in
+                           ((split().replace("  verify-2:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n", "")
                             + "  verify-2:\n    runs-on: ubuntu-latest\n    steps:\n      - name: \"x\n  decoy:\n"
                             "    runs-on: ubuntu-latest\n    steps:\n      - run: echo\npermissions:\n  # \"\n"
-                            "        run: echo\n    continue-on-error: true\n",
-                            split(agg_if="", res_extra="        name: \"Every half\\\"\n    if: always()\n    # \"\n"))]),
+                            "        run: echo\n    continue-on-error: true\n", "    continue-on-error: true\n",
+                             split().replace("  verify-2:\n", "  verify-2:\n    continue-on-error: true\n", 1)),
+                            (split(agg_if="", res_extra="        name: \"Every half\\\"\n    if: always()\n    # \"\n"),
+                             "    if: always()\n", split(agg_if="")))]),
              [True, True])
         matrix = ("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        include:\n"
                   f"          - name: compaction-state self-test\n            run: {SELF_TEST_RUN}\n"
