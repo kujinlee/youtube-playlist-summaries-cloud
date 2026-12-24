@@ -59,19 +59,24 @@ THE SIX SIGNALS:
       `heavy_runs_in_flight.limit`. The count is ci-capacity.py's own (`gh_in_flight`, `heavy_in_flight`,
       `load_table`, loaded by path): its five `--status` queries, issued together through THIS check's deadline,
       plus (backlog #840) the runs of the recent query the cancelled-run line below already makes, joined by
-      ci-capacity's own `_union`, so it is the set the gate counts and costs no query more. It reports what GitHub is running; reservations are
-      not counted. The line names every heavy run in KEEP order and says to cancel down to the limit: it keeps
+      ci-capacity's own `_union`, so it is the set the gate counts, and counting costs no query more (the job reads
+      of #1010 below do, only over the limit). It reports what GitHub is running; reservations are not counted. The line names every heavy run in KEEP order and says to cancel down to the limit: it keeps
       `limit` runs and names only the excess for `gh run cancel` (#811 T8 r1, R1-CX-B2 + R1-CL-M3). Keep order:
       a run with a job that a runner took before one with none, then the earlier `createdAt`, then the lower run id.
-      ⟳ backlog #1010: "a runner took it" is read from the run's JOBS (`gh run view`, one query per counted run, asked
-      only when the count is over the limit and no run is in doubt), by ci-capacity's own rule (`_sample_shape`). The
+      ⟳ backlog #1010: "a runner took it" is read from the run's JOBS, by ci-capacity's own rule (`_sample_shape`), asked
+      only when the count is over the limit and no run is in doubt: per counted run its status and its first 10 jobs, and
+      the other pages only when none of those 10 has started (r1 CL-1). One started job settles a run; "none started"
+      needs every job GitHub says there is, else the run is unread. The
       run's status word cannot say it: measured 2026-12-19, a run with 19 jobs in progress read `queued`, and the held
       re-run beside it kept its first attempt's older `createdAt`, so the line named the working run for cancelling.
       ONLY a run with no started job is ever named for `gh run cancel`; when more runs than the limit have started, the
       line says how many are too many and leaves that choice to a person. When one run's jobs cannot be read, or that
       read says the run has ended, NO run is named and the line says why. ⚠ BOUND: a run named as not started can start
       between this read and the cancel. ⚠ BOUND: a run whose status word is `in_progress` with no started job is two
-      answers that disagree, so it is not read.
+      answers that disagree, so it is not read. ⚠ BOUND (r1 CL-2): a re-run of only the FAILED jobs lists the
+      jobs it carried over as `completed`, so one that is still held can read as started. It is then never named for
+      cancelling (the safe side), and the line says that a re-run lists its earlier attempt's jobs. Telling them
+      apart (by `started_at`) would need every page of such a run. The held re-run measured on 2026-12-19 listed none.
       The answers are taken at different moments (backlog #840 r1 to r3). A counted run that two answers give
       DIFFERENT status words, the five among themselves included, or, when there is a recent answer, that is not in both
       the five and it, is in doubt (`unsure_runs`): the count stays the gate's, and the line names that run to check
@@ -87,8 +92,9 @@ THE SIX SIGNALS:
       summary still counts it, and the CLI prints it. A runs query that cannot answer (gh failing, bad JSON, a list that may be
       truncated, an unreadable table, or its own share of the deadline spent) is ONE NOTE `heavy CI run count NOT
       RUN`, and the hook prints that note even when nothing is stalled, as it does the stale-agenda note. The five
-      queries get HALF the deadline (`CAPACITY_SHARE`) of their own, so a slow `gh run list` costs that note, not
-      the whole check; every other line is unchanged. The recent answer only ADDS: late or failed, the count is the
+      queries and the job reads after them get HALF the deadline (`CAPACITY_SHARE`) of their own, and the count waits
+      for the recent answer only until `JOBS_SHARE` of that is left (#1010 r1 CL-3), so a slow
+      `gh run list` costs that note, not the whole check; every other line is unchanged. The recent answer only ADDS: late or failed, the count is the
       five's alone. ⚠ BOUND: a run whose status word is not among the five is then not counted, and the only sign is
       the `cancelled CI run check NOT RUN` note.
       ⟳ #811 Task 12 (S1b-2): also an OVER-CAPACITY line per open PR whose head's newest `CI` pull-request run was
@@ -159,7 +165,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 359 cases
+    python3 scripts/check-stalled-work.py --self-test  # 369 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -298,8 +304,16 @@ HOOK_TIER = {st: i for i, tier in enumerate(HOOK_TIERS) for st in tier}
 # usually far younger, so age order put it past the cap
 HOOK_FIRST = ("OVER-CAPACITY", "STRANDED")
 # #811 T8 r1 (R1-CL-M2): the five heavy-run queries get this share of the deadline of their OWN, so a slow `gh run
-# list` costs one NOT RUN note and leaves the git calls the rest
+# list` costs one NOT RUN note and leaves the git calls the rest. The job reads (#1010) spend what the five leave of it
 CAPACITY_SHARE = 0.5
+# backlog #1010 r1 (CL-3): this part of the capacity share is kept for the job reads: the count stops waiting for the
+# recent answer when only this much is left, so a hung recent query cannot take the cancel advice with it
+JOBS_SHARE = 0.5
+# backlog #1010 r1 (CL-1): a run's jobs are read in small pages. MEASURED 2026-12-23 on finished runs of 98 to 124 jobs:
+# one page of 10 took 0.8 to 1.8 s, the 9 to 12 pages after it together 1.6 to 2.8 s, while one page of 100 took 3.0 to
+# 5.1 s, or an HTTP 502 after about 10.8 s. A run past JOBS_MAX jobs with none started on its first page is not read on
+JOBS_PAGE = 10
+JOBS_MAX = 300
 # #811 Task 12: the ONE recent-runs query (the cancelled-run line) gets a share of its OWN, beside the five, so a slow
 # answer costs its own NOT RUN note and never the heavy count's
 RECENT_SHARE = 0.5
@@ -874,11 +888,14 @@ def capacity_item(f: dict, now: float) -> Item:
     cancel = "; ".join(f"gh run cancel {rid}" for _, rid, _ in runs[limit:] if rid not in started)
     action = f"cancel down to the limit, keeping {keep} (running first, then oldest): {cancel}"
     if len(started) > limit:
-        action = (f"{', '.join(f'run {rid}' for rid in started)} each have a job a runner took, so cancelling one throws "
-                  f"work away: choose by hand which {len(started) - limit} to stop"
+        action = (f"{', '.join(f'run {rid}' for rid in started)} each show a job a runner took (a re-run also lists its "
+                  "earlier attempt's jobs), so cancelling one may throw work away: choose by hand which "
+                  f"{len(started) - limit} to stop"
                   + (f". Not started, so safe to cancel now: {cancel}" if cancel else ""))
     if f["unread"]:
-        look = "; ".join(f"gh run view {rid} --json status,jobs" for _, rid, _ in runs)
+        # one page: `gh run view --json jobs` reads 100 jobs at a time, which GitHub often answers with HTTP 502 (r1 CL-1)
+        look = "; ".join(f'gh api "repos/{{owner}}/{{repo}}/actions/runs/{rid}/jobs?per_page={JOBS_PAGE}" '
+                         "--jq '.total_count, .jobs[].status'" for _, rid, _ in runs)
         action = (f"cancel nothing yet: which run is doing work could not be read "
                   f"({shape(f['unread'], 'error', 200, free=True)}). Check, and if the count is really over the limit, "
                   f"choose and cancel the extra by hand: {look}")
@@ -1305,39 +1322,76 @@ def recent_read(recent, repo: str, b: Budget) -> tuple[list, list[str]]:
         return [], [f"recent-unread:{exc}"]
 
 
-def run_started(rid: int, answer: tuple) -> bool:
-    """PURE. One `gh run view <rid> --json status,jobs` answer -> has a runner taken a job of this run? The rule is
-    ci-capacity's (`_sample_shape` over its `STARTED`; a skipped job never ran). CannotRun, never a guess, when the answer
-    cannot be read, when the run has ended since it was counted (the run kept might be the ended one), and when the run
-    reads `in_progress` while no job has started, two halves of one answer that disagree (backlog #1010)."""
-    cc = ci_capacity()
-    rc, out, err = answer
-    if rc != 0:
-        raise CannotRun(f"gh exited {rc} reading the jobs of run {rid}: {' '.join(str(err).split())[:100]}")
+def recent_in_time(future, b: Budget) -> list:
+    """The recent answer's runs for the heavy count, waited for only while more than JOBS_SHARE of the count's share `b` is
+    left. One that has not come by then adds nothing, as a failed one does (backlog #840), and the job reads keep their
+    time (backlog #1010 r1 CL-3). The cancelled-run line still waits out its own share for the same answer."""
     try:
-        view = json.loads(out)
-    except (ValueError, RecursionError):
-        raise CannotRun(f"gh printed something that is not JSON reading the jobs of run {rid}") from None
-    if not isinstance(view, dict) or not isinstance(view.get("jobs"), list) or not isinstance(view.get("status"), str):
-        raise CannotRun(f"gh's answer for run {rid} has no status word or no job list")
-    fault = next(filter(None, map(cc._job_fault, view["jobs"])), None)
+        return future.result(timeout=max(0.0, b.left() - b.seconds * JOBS_SHARE))[0]
+    except concurrent.futures.TimeoutError:
+        return []
+
+
+def run_started(rid: int, run: dict, pages: list) -> "bool | None":
+    """PURE. A run and the pages of its jobs read so far -> has a runner taken a job of it? None when these pages cannot
+    say. One started job settles it, whatever is unread; "none started" needs EVERY job, so it is None until the pages hold
+    as many different jobs as each page's `total_count` says there are (backlog #1010 r1 CL-1). The rule for a started job
+    is ci-capacity's (`_sample_shape` over its `STARTED`; a skipped job never ran). CannotRun, never a guess, when the run's
+    status word is not one ci-capacity knows (r1 CX-1), when the run has ended since it was counted (the run kept might
+    be the ended one), and when it reads `in_progress` while no job has started, two answers that disagree."""
+    cc = ci_capacity()
+    status, known = run.get("status"), (*cc.IN_FLIGHT_STATUSES, "completed")
+    if status not in known:
+        raise CannotRun(f"run {rid} has the status {status!r}, not one of {', '.join(known)}")
+    if status == "completed":
+        raise CannotRun(f"run {rid} has ended since it was counted")
+    if not all(isinstance(p.get("jobs"), list) and type(p.get("total_count")) is int for p in pages):
+        raise CannotRun(f"gh's answer for run {rid} has no job list or no job count")
+    jobs = [j for p in pages for j in p["jobs"]]
+    fault = next(filter(None, map(cc._job_fault, jobs)), None)
     if fault:
         raise CannotRun(f"run {rid} holds {fault}")
-    if view["status"] == "completed":
-        raise CannotRun(f"run {rid} has ended since it was counted")
-    started = cc._sample_shape(view) == cc.RUNNING
-    if view["status"] == "in_progress" and not started:
+    if cc._sample_shape({"jobs": jobs}) == cc.RUNNING:
+        return True
+    if {p["total_count"] for p in pages} != {len({str(j.get("id")) for j in jobs})}:
+        return None
+    if status == "in_progress":
         raise CannotRun(f"run {rid} reads in_progress but none of its jobs has started")
-    return started
+    return False
 
 
 def gh_started(repo: str, b: Budget, ids: list) -> list[int]:
-    """The `ids` whose run has a started job: one `gh run view` each, asked together through THIS measurement's `Budget`.
-    One that cannot be read raises: a partial answer could still name the working run (backlog #1010)."""
-    def ask(rid):
-        return run_started(rid, b.call(f"gh run view {rid}", ["gh", "run", "view", str(rid), "--json", "status,jobs"],
-                                       cwd=repo))
-    return [rid for rid, yes in zip(ids, ci_capacity().run_all(ask, ids)) if yes]
+    """The `ids` whose run has a started job, asked together through THIS measurement's `Budget`: each run's status and its
+    first page of jobs, and the other pages only when that page does not settle it (`run_started`). One run that cannot
+    be read raises: a partial answer could still name the working run (backlog #1010)."""
+    cc = ci_capacity()
+
+    def one(rid):
+        def get(path):
+            rc, out, err = b.call(f"gh api run {rid}", ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{rid}{path}"],
+                                  cwd=repo)
+            if rc != 0:
+                raise CannotRun(f"gh exited {rc} reading run {rid}: {' '.join(str(err).split())[:100]}")
+            try:
+                got = json.loads(out)
+            except (ValueError, RecursionError):
+                got = None
+            if not isinstance(got, dict):
+                raise CannotRun(f"gh printed something that is not a JSON object reading run {rid}")
+            return got
+
+        def page(n):
+            return f"/jobs?per_page={JOBS_PAGE}&page={n}"
+        run, *pages = cc.run_all(get, ["", page(1)])
+        took, total = run_started(rid, run, pages), pages[0]["total_count"]
+        if took is None and JOBS_PAGE < total <= JOBS_MAX:
+            pages += cc.run_all(get, [page(n) for n in range(2, (total - 1) // JOBS_PAGE + 2)])
+            took = run_started(rid, run, pages)
+        if took is None:
+            raise CannotRun(f"gh listed {sum(len(p['jobs']) for p in pages)} of {total} jobs of run {rid} and none of them "
+                            "has started")
+        return took
+    return [rid for rid, yes in zip(ids, cc.run_all(one, ids)) if yes]
 
 
 def _no_started(repo, b, ids) -> list:
@@ -1563,8 +1617,9 @@ def _collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: 
         recent_future = pool.submit(lambda: recent_read(recent, repo, b.share(RECENT_SHARE, HOOK_UNREAD[
             CANCELLED_UNREAD])))
         # backlog #840: the recent answer joins the count; one that is late or failed is [] here
-        capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
-            CAPACITY_UNREAD]), ci_capacity().TABLE, lambda: recent_future.result()[0], started))
+        heavy_b = b.share(CAPACITY_SHARE, HOOK_UNREAD[CAPACITY_UNREAD])
+        capacity_future = pool.submit(lambda: capacity_facts(
+            runs, repo, heavy_b, ci_capacity().TABLE, lambda: recent_in_time(recent_future, heavy_b), started))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
         # backlog #849: the ledger lives in the MAIN checkout, which porcelain lists FIRST. The pass gets a deadline
         # of its OWN (r1 R1-CL-M1), so a slow worktree costs its NOT READ notes and never the git calls below
@@ -3162,17 +3217,23 @@ def _self_test_body() -> int:
         wbin = tmp / "bin-runs"
         wbin.mkdir()
         (wbin / "gh").write_text('#!/bin/sh\nd="$(dirname "$0")"\necho "$*" >> "$d/log"\ns=""; p=""\n'
-                                 'if [ "$1 $2" = "run view" ]; then cat "$d/view-$3"; exit; fi\n'
+                                 'case "$2" in\n'
+                                 '*/jobs\\?*) r="${2%/jobs*}"; : > "$d/jobs-asked"; cat "$d/jobs-${r##*/}"; exit;;\n'
+                                 '*/actions/runs/*) cat "$d/view-${2##*/}"; exit;;\nesac\n'
                                  'for a in "$@"; do [ "$p" = "--status" ] && s="$a"; p="$a"; done\n'
                                  'if [ -f "$d/fail-$s" ]; then cat "$d/fail-$s" >&2; exit 1; fi\n'
+                                 'if [ -z "$s" ] && [ -f "$d/hold-recent" ]; then\n'
+                                 '  while [ ! -f "$d/jobs-asked" ]; do sleep 0.05; done\nfi\n'
                                  'if [ -f "$d/runs-$s" ]; then cat "$d/runs-$s"; else echo "[]"; fi\n')
         (wbin / "gh").chmod(0o755)
         (wbin / "runs-in_progress").write_text(json.dumps([
             {"databaseId": 501 + k, "workflowName": "CI", "event": "pull_request", "headBranch": f"wire-{k}",
              "headSha": "a" * 40, "status": "in_progress", "conclusion": "",
              "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 900 + 600 * k))} for k in range(2)]))
-        (wbin / "view-501").write_text('{"status": "in_progress", "jobs": [{"status": "in_progress"}]}')
-        (wbin / "view-502").write_text('{"status": "queued", "jobs": []}')
+        (wbin / "view-501").write_text('{"status": "in_progress"}')
+        (wbin / "jobs-501").write_text('{"total_count": 1, "jobs": [{"id": 1, "status": "in_progress"}]}')
+        (wbin / "view-502").write_text('{"status": "queued"}')
+        (wbin / "jobs-502").write_text('{"total_count": 0, "jobs": []}')
         subprocess.run([str(wbin / "gh")], capture_output=True, timeout=60)  # macOS scans a new executable's 1st exec
 
         def _r1_wiring():
@@ -3209,9 +3270,10 @@ def _self_test_body() -> int:
                 {"databaseId": i, "workflowName": "CI", "event": "pull_request", "headBranch": "pr-780",
                  "headSha": "a" * 40, "status": "queued", "conclusion": "", "createdAt": at}
                 for i, at in ((WORKING, "2026-12-19T03:14:00Z"), (HELD, "2026-12-19T02:55:00Z"))]))
-            (wbin / f"view-{WORKING}").write_text(json.dumps(
-                {"status": "queued", "jobs": [{"status": "in_progress", "conclusion": ""}] * 19}))
-            (wbin / f"view-{HELD}").write_text(json.dumps({"status": "queued", "jobs": []}))
+            for i, n in ((WORKING, 19), (HELD, 0)):
+                (wbin / f"view-{i}").write_text('{"status": "queued"}')
+                (wbin / f"jobs-{i}").write_text(json.dumps({"total_count": n, "jobs": [
+                    {"id": k, "status": "in_progress", "conclusion": None} for k in range(min(n, 10))]}))
             os.environ["PATH"] = f"{wbin}{os.pathsep}{path0}"
             try:
                 text = _drive_main(["--repo", str(QUIET)], None, [], NOW, runs=None)[1]
@@ -3225,20 +3287,62 @@ def _self_test_body() -> int:
               [f"OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: pr-780 run {WORKING}, pr-780 run {HELD} — "
                f"cancel down to the limit, keeping run {WORKING} (running first, then oldest): gh run cancel {HELD}"])
 
+        # r1 CL-3: the stub holds the recent answer until some run's jobs were asked for. A count that waits out the
+        # recent query's whole share never asks. JOBS_SHARE is raised so that this case waits 0.75 s, not 3.75 s.
+        def _1010_recent_hung():
+            global JOBS_SHARE
+            share0 = JOBS_SHARE
+            (wbin / "jobs-asked").unlink(missing_ok=True)
+            (wbin / "hold-recent").write_text("")
+            try:
+                JOBS_SHARE = 0.9
+                return _1010_measured()
+            finally:
+                JOBS_SHARE = share0
+                (wbin / "hold-recent").unlink()
+        check("#1010 r1 CL-3: a recent-runs query that does not answer leaves the job reads their time — the held run is "
+              "still named for cancel", lambda: [ln.split("): ")[-1] for ln in _1010_recent_hung()],
+              [f"gh run cancel {HELD}"])
+
+        def _recent_wait(left):
+            """How long the count waits for the recent answer when `left` of its 10 s share is left, and what it takes
+            from an answer that has not come."""
+            waits = []
+
+            class Pending:
+                def result(self, timeout=None):
+                    waits.append(timeout)
+                    raise concurrent.futures.TimeoutError()
+            b = Budget(10)
+            b.left = lambda: left
+            return recent_in_time(Pending(), b), waits
+        check("#1010 r1 CL-3: the count waits for the recent answer only while half of its own share is left, then goes on "
+              "without it", lambda: [_recent_wait(left) for left in (9.0, 3.0)], [([], [4.0]), ([], [0.0])])
+
         # #1010's neighbours: run 1 is OLDER than run 2 and both status words say queued; the real job reader runs
         # over a fake `gh run view`.
         asked = []
 
-        def _1010(answers, listed=None, recent=()):
-            """What the line advises (after its dash) when `gh run view <id>` answers `answers[id]`: (run status, jobs)
-            is a view, a string is raw output, a callable is called."""
+        def _1010(answers, listed=None, recent=(), meet=None):
+            """What the line advises (after its dash) when GitHub answers `answers[id]` about run id: (run status, jobs)
+            or (run status, jobs, the total it claims), its jobs served in pages of 10; a string is the raw output of
+            both reads, a callable is called for both."""
             class ViewBudget:
                 def call(self, what, argv, cwd=None, stdin=None):
                     asked.append(argv)
-                    a = answers[int(argv[3])]
+                    rid, page = re.fullmatch(r"repos/\{owner\}/\{repo\}/actions/runs/(\d+)"
+                                             r"(?:/jobs\?per_page=10&page=(\d+))?", argv[2]).groups()
+                    a = answers[int(rid)]
+                    if meet and not meet():
+                        return 1, "", "the reads do not run together"
                     if callable(a):
                         return a()
-                    return 0, a if isinstance(a, str) else json.dumps({"status": a[0], "jobs": a[1]}), ""
+                    if isinstance(a, str):
+                        return 0, a, ""
+                    if page is None:
+                        return 0, json.dumps({"status": a[0]}), ""
+                    jobs = [{"id": k, **j} for k, j in enumerate(a[1])][10 * int(page) - 10:10 * int(page)]
+                    return 0, json.dumps({"total_count": a[2] if len(a) > 2 else len(a[1]), "jobs": jobs}), ""
             facts = capacity_facts(lambda repo, b=None: listed or [_wr(i, f"b{i}", status="queued", age=1000 - 100 * i)
                                                                    for i in sorted(answers)],
                                    str(QUIET), ViewBudget(), ci_capacity().TABLE, lambda: list(recent), gh_started)[0]
@@ -3249,37 +3353,42 @@ def _self_test_body() -> int:
             return {"status": status, "conclusion": conclusion}
         WORKS, WAITS = ("queued", [_job("in_progress")]), ("queued", [])
         KEEP_1 = ["cancel down to the limit, keeping run 1 (running first, then oldest): gh run cancel 2"]
+        MANY = ("{} each show a job a runner took (a re-run also lists its earlier attempt's jobs), so cancelling one may "
+                "throw work away: choose by hand which {} to stop")
         KEEP_2 = ["cancel down to the limit, keeping run 2 (running first, then oldest): gh run cancel 1"]
         check("#1010: neither run has started — the older is kept and the newer named for cancel",
               lambda: _1010({1: WAITS, 2: ("queued", [_job("queued")])}), KEEP_1)
         check("#1010: both runs have started — neither is named for cancel, a person chooses which one to stop",
               lambda: _1010({1: WORKS, 2: WORKS}),
-              ["run 1, run 2 each have a job a runner took, so cancelling one throws work away: choose by hand which 1 "
-               "to stop"])
+              [MANY.format("run 1, run 2", 1)])
+        check("#1010 r1 CL-4: three runs have started and the limit is 1 — the line says that 2 must stop",
+              lambda: _1010({1: WORKS, 2: WORKS, 3: WORKS}), [MANY.format("run 1, run 2, run 3", 2)])
         check("#1010: two runs started and one held, limit 1 — only the held one is named for cancel",
               lambda: _1010({1: WAITS, 2: WORKS, 3: WORKS}),
-              ["run 2, run 3 each have a job a runner took, so cancelling one throws work away: choose by hand which 1 "
-               "to stop. Not started, so safe to cancel now: gh run cancel 1"])
+              [MANY.format("run 2, run 3", 1) + ". Not started, so safe to cancel now: gh run cancel 1"])
         check("#1010: a run between jobs (one completed, one queued) has started; a run whose only finished job was "
               "skipped has not",
               lambda: _1010({1: ("queued", [_job("completed", "skipped"), _job("queued")]),
                              2: ("queued", [_job("completed", "success"), _job("queued")])}), KEEP_2)
 
         def _late():
-            raise CannotRun("the heavy CI run count passed its 7.5s deadline during gh run view 1")
+            raise CannotRun("the heavy CI run count passed its 7.5s deadline during gh api run 1")
         UNREAD = {
-            "gh failed": (lambda: (1, "", "HTTP 502"), "gh exited 1 reading the jobs of run 1: HTTP 502"),
-            "deadline": (_late, "the heavy CI run count passed its 7.5s deadline during gh run view 1"),
-            "not JSON": ("{bad", "gh printed something that is not JSON reading the jobs of run 1"),
-            "no job list": ('{"status": "queued"}', "gh's answer for run 1 has no status word or no job list"),
-            "no status": ('{"jobs": []}', "gh's answer for run 1 has no status word or no job list"),
+            "gh failed": (lambda: (1, "", "HTTP 502"), "gh exited 1 reading run 1: HTTP 502"),
+            "deadline": (_late, "the heavy CI run count passed its 7.5s deadline during gh api run 1"),
+            "not JSON": ("{bad", "gh printed something that is not a JSON object reading run 1"),
+            "not an object": ("[]", "gh printed something that is not a JSON object reading run 1"),
+            "no job list": ('{"status": "queued"}', "gh's answer for run 1 has no job list or no job count"),
+            "no status": ('{"jobs": [], "total_count": 0}', "run 1 has the status None, not one of queued, in_progress, "
+                          "waiting, requested, pending, completed"),
             "unknown job word": (("queued", [_job("new_word")]), "run 1 holds a job whose status 'new_word' is not one of "
                                  "in_progress, completed, queued, waiting, pending, requested")}
 
         def _unread(why):
             return [f"cancel nothing yet: which run is doing work could not be read ({why}). Check, and if the count is "
-                    "really over the limit, choose and cancel the extra by hand: gh run view 1 --json status,jobs; "
-                    "gh run view 2 --json status,jobs"]
+                    "really over the limit, choose and cancel the extra by hand: "
+                    + "; ".join(f'gh api "repos/{{owner}}/{{repo}}/actions/runs/{i}/jobs?per_page=10" '
+                                "--jq '.total_count, .jobs[].status'" for i in (1, 2))]
         check("#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and "
               "the line says why, for each way the read fails",
               lambda: {k: _1010({1: a, 2: WORKS}) for k, (a, _) in UNREAD.items()},
@@ -3290,6 +3399,47 @@ def _self_test_body() -> int:
         check("#1010: a run that reads in_progress with no started job is two answers that disagree, so NO run is named",
               lambda: _1010({1: ("in_progress", [_job("queued")]), 2: WORKS}),
               _unread("run 1 reads in_progress but none of its jobs has started"))
+        check("#1010 r1 CX-1: a run status outside the known words is not read — NO run is named, whether or not that run "
+              "shows a started job", lambda: [_1010({1: ("new_status", jobs), 2: WAITS}) for jobs in ([], WORKS[1])],
+              [_unread("run 1 has the status 'new_status', not one of queued, in_progress, waiting, requested, pending, "
+                       "completed")] * 2)
+
+        # r1 CL-1: the jobs come in pages of 10. A started job on any page read settles it; "none started" needs them all.
+        def _paged(jobs, *total):
+            """The advice when run 1 (older) lists `jobs` and run 2 none, and the pages of run 1 that were asked for."""
+            asked.clear()
+            got = _1010({1: ("queued", jobs, *total), 2: WAITS})
+            return got, sorted(int(argv[2].rsplit("=", 1)[1]) for argv in asked if "/runs/1/jobs" in argv[2])
+        Q = _job("queued")
+        check("#1010 r1 CL-1: a started job on the first page of 122 settles the run — no other page is asked for",
+              lambda: _paged([Q] * 9 + [_job("in_progress")] + [Q] * 112), (KEEP_1, [1]))
+        check("#1010 r1 CL-1: a first page with no started job settles nothing — the rest is read, and a started job on the "
+              "last page means the run is NOT named",
+              lambda: _1010({1: WAITS, 2: ("queued", [Q] * 24 + [_job("in_progress")])}), KEEP_2)
+        check("#1010 r1 CL-1: 25 jobs, none started, every one of them listed — the run is not started, so it can be named",
+              lambda: _1010({1: WAITS, 2: ("queued", [Q] * 25)}), KEEP_1)
+        check("#1010 r1 CL-1: none started among 25 jobs when GitHub says there are 26, or gives no whole number — NO run is "
+              "named", lambda: [_paged([Q] * 25, n)[0] for n in (26, None)],
+              [_unread("gh listed 25 of 26 jobs of run 1 and none of them has started"),
+               _unread("gh's answer for run 1 has no job list or no job count")])
+        check("#1010 r1 CL-1: none started on the first page of a run past JOBS_MAX jobs — the rest is not asked for, and NO "
+              "run is named", lambda: _paged([Q] * 10, 301),
+              (_unread("gh listed 10 of 301 jobs of run 1 and none of them has started"), [1]))
+
+        def _1010_together():
+            """Two undecided runs of 30 jobs: 4 first reads (a status and a page each), then 4 more pages. Every read
+            waits until 4 are in flight, so any part made one after another breaks the barrier. No clock is compared."""
+            gate = threading.Barrier(4)
+
+            def meet():
+                try:
+                    gate.wait(10)
+                except threading.BrokenBarrierError:
+                    return False
+                return True
+            return _1010({1: ("queued", [Q] * 30), 2: ("queued", [Q] * 30)}, meet=meet)
+        check("#1010 r1 CL-4: the runs, and each run's status and pages, are read together, not one after another",
+              _1010_together, KEEP_1)
 
         def _1010_asked():
             """The runs whose jobs are asked for: at the limit, over it, and over it with a run in doubt."""
@@ -3298,10 +3448,11 @@ def _self_test_body() -> int:
             for listed, recent in (([one], ()), ([one, two], ()), ([one, two], [one])):
                 asked.clear()
                 _1010({1: WAITS, 2: WAITS}, listed, recent)
-                out.append(sorted(argv[3] for argv in asked))
+                out.append(sorted(asked))
             return out
-        check("#1010: the jobs are asked for only over the limit with no run in doubt, one query per counted run",
-              _1010_asked, [[], ["1", "2"], []])
+        check("#1010: the jobs are asked for only over the limit with no run in doubt, a status read and one page of 10 per "
+              "counted run", _1010_asked, [[], [["gh", "api", "repos/{owner}/{repo}/actions/runs/" + q] for q in (
+                  "1", "1/jobs?per_page=10&page=1", "2", "2/jobs?per_page=10&page=1")], []])
         check("#1010: a caller that gives no job reader gets NO run named for cancel",
               lambda: [ln.split(" — ")[1].split(" (")[0] for ln in run(
                   ["--repo", str(QUIET)], prs=lambda repo, b=None: [], now=NOW,
