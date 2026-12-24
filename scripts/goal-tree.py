@@ -6,7 +6,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1075 cases
+    python3 scripts/goal-tree.py --self-test                 # 1080 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -83,7 +83,8 @@ page and into a `… N older` / `… N later` count line in --print, from ONE bl
 computed when the tree is DRAWN and never stored, so a merge crossing the 48 h line logs no snapshot.
 
 THE PAGE IS A REPLAY (round 2 Y7): the tree and the timeline are the stored snapshots, and the page says
-which snapshot and how to refresh it; NEEDS YOU is read live whenever this run took a snapshot.
+which snapshot and how to refresh it; NEEDS YOU and the AGENDA are read live, together, whenever this run took a
+snapshot (backlog #1030).
 
 TRIGGERS: `/goal-tree` (`.claude/commands/goal-tree.md`) runs it before printing; the PostToolUse hook
 `.claude/hooks/regen-pages.sh` (`scripts/regen-pages.py`) runs it — with every other generated page —
@@ -4821,11 +4822,16 @@ def agenda_expiry(ag: dict, now) -> tuple:
 
 
 def agenda_note(snap: dict, now) -> str | None:
-    """PURE (backlog #997). What NEEDS YOU says of an agenda past its end; None for any other. SAID, never counted: the
-    remedy, recording the next agenda, is the assistant's, so it is not a decision that waits on the owner."""
+    """PURE (backlog #997). What NEEDS YOU says of an agenda past its end, or (backlog #1030) of one whose expiry this
+    reading cannot tell: the agenda was not read, or the clock is no time. None for any other: current, no end declared,
+    none recorded, or a snapshot older than agendas. SAID, never counted: the remedy, recording the next agenda, is the
+    assistant's, so it is not a decision that waits on the owner."""
     kind, ag = snap_agenda(snap)
-    state, until = agenda_expiry(ag, now) if kind == "ok" else (None, None)
-    return f"the agenda EXPIRED {until} — no current agenda" if state == "expired" else None
+    if kind == "malformed":
+        return "the agenda was NOT READ, so whether it is past its end is not known"
+    state, detail = agenda_expiry(ag, now) if kind == "ok" else (None, None)
+    return {"expired": f"the agenda EXPIRED {detail} — no current agenda",
+            "unread": f"the agenda's expiry was NOT READ ({detail})"}.get(state)
 
 
 def agenda_heading(snap: dict, ag: dict, now) -> tuple:
@@ -6023,9 +6029,14 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                 answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None) -> str:
     """PURE. The page body: the newest snapshot as the current tree, then the timeline newest first.
 
-    `live` is this run's derivation when it could not be logged (its `cannot` is non-empty), so the
-    reader is told the tree below is older than the attempt, and why."""
+    `live` is this run's derivation, None when it derived nothing (a bare --page). When it could not be logged (its
+    `cannot` is non-empty) the reader is told the tree below is older than the attempt, and why.
+
+    ⛔ backlog #1030: `head` is the ONE choice of what the page's head speaks from. NEEDS YOU judges the agenda, so it
+    and the agenda section read the same snapshot: this run's, complete or not, else the newest logged. Chosen apart,
+    one said "nothing" over the other's EXPIRED, in both directions (a log unread, an agenda recorded since)."""
     newest = log[-1]
+    head = live if live is not None else newest
     parts = ['<main>', '<p class="meta">DECLARED IN docs/goal-threads.md · STATES DERIVED FROM GIT, '
              'GH AND THE IN-FLIGHT LEDGER</p>', '<h1>Goal tree</h1>',
              page_chrome.chrome_bar("goal-tree", built),
@@ -6038,7 +6049,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              f'<time class="replayed">{html.escape(newest["at"])}</time>.</b> NEEDS YOU is '
              + (f'read live at <time>{html.escape(live["at"])}</time>' if live is not None
                 else 'from that snapshot too')
-             + '. To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the '
+             + ', and the AGENDA with it. To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the '
              'Refresh button.</p>',
              '<p class="lede">Each thread hangs under the owner request it serves. The relation '
              '(fix, blocker, bookkeeping, side) is declared by hand; the state is read from git and gh '
@@ -6051,13 +6062,16 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                      '. The tree below is the newest COMPLETE snapshot.</p>')
     # ⭐ NEEDS YOU FIRST, above the tree (owner decision D1): read from THIS run when there was one,
     # complete or not, because a decision that appeared since the newest snapshot is the one to see.
-    parts.insert(6, needs_html(live if live is not None else newest, built))
-    # backlog #499: the AGENDA under NEEDS YOU — from the snapshot the tree below is, so step and leaf agree
-    parts.insert(7, agenda_html(newest, built if judge is None else judge))   # PR #606 r1 Codex MAJOR 1: the BUILD's clock
+    parts.insert(6, needs_html(head, built))
+    # backlog #499: the AGENDA under NEEDS YOU. On an incomplete run a step here may read CANNOT RUN over a leaf that
+    # keeps its last complete state; the warning above the tree says why.
+    parts.insert(7, agenda_html(head, built if judge is None else judge))   # PR #606 r1 Codex MAJOR 1: the BUILD's clock
     # backlog #497: the current tree is bucketed at the BUILD time, as --print is at its run, so the two agree.
     qa, seen = answers_by_key(list(answers)), set()
     parts.append(since_html())    # backlog #392: "what changed since T", asked of the server, above the tree
-    parts += ['<h2>Now</h2>', render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,
+    # backlog #1030: a goal's `agenda step N` tag numbers the steps of the agenda drawn above, so it reads that one
+    tree = {k: v for k, v in newest.items() if k != "agenda"} | ({"agenda": head["agenda"]} if "agenda" in head else {})
+    parts += ['<h2>Now</h2>', render_tree_html(tree, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,
                                                      open_rows=open_rows)]
     if answers_error:
         parts.append(f'<p class="warn">⚠ Answers to questions asked here are NOT shown: {html.escape(answers_error)}</p>')
@@ -14886,10 +14900,41 @@ def _self_test_cases(st, *, outside: dict) -> None:
               _note997 in html.unescape(_title997.group(1) if _title997 else "")), ([(True, False)] * 3, True))
         _kinds997 = [{}, {"agenda": None}, {"agenda": {"malformed": "m"}}]
         case("backlog #997: an agenda not captured, not recorded or malformed is never called expired; its headings are as before",
-             [(_t20(lambda: agenda_note(sn, _late997)), agenda_lines(sn, _late997),
+             [("EXPIRED" in str(_t20(lambda: agenda_note(sn, _late997))), agenda_lines(sn, _late997),
                re.search(r"<h2[^>]*>(.*?)</h2>", agenda_html(sn, _late997)).group(1)) for sn in _kinds997],
-             [(None, [], "AGENDA — not captured in this snapshot"), (None, [], "AGENDA — none recorded"),
-              (None, ["AGENDA — NOT READ: MALFORMED — m"], "AGENDA — NOT READ: MALFORMED — m")])
+             [(False, [], "AGENDA — not captured in this snapshot"), (False, [], "AGENDA — none recorded"),
+              (False, ["AGENDA — NOT READ: MALFORMED — m"], "AGENDA — NOT READ: MALFORMED — m")])
+        # backlog #1030: what cannot be judged is NOT READ, in NEEDS YOU too — never "nothing"
+        _quiet1030 = lambda sn, t: re.sub(r"<[^>]*>", "", _t20(lambda: needs_html(sn, t))).strip()
+        _bad1030 = dict(_sn997, agenda={"malformed": "m"})
+        _nr1030 = "the agenda was NOT READ, so whether it is past its end is not known"
+        case("⛔ backlog #1030: over an agenda that could not be read NEEDS YOU says so, in text and on the page, whatever "
+             "else waits; with none recorded it says nothing of it",
+             ([(_nl997(sn, _late997)[0], html.unescape(_quiet1030(sn, _late997)))
+               for sn in (_bad1030, dict(_sn997, agenda=None))],
+              _nr1030 in _nl997(dict(_items997, agenda={"malformed": "m"}), _late997)),
+             ([(f"NEEDS YOU — no decision waits on you, and {_nr1030}", f"Needs you — no decision waits on you, and {_nr1030}"),
+               (needs_lines(_bare997(_sn997))[0], "Needs you — nothing")], True))
+        case("⛔ backlog #1030: over a declared end the clock could not judge, NEEDS YOU says the expiry was NOT READ and why",
+             [_nl997(sn, t)[0] for sn, t in ((_sn997, "yesterday"), (_noat997, None))],
+             ["NEEDS YOU — no decision waits on you, and the agenda's expiry was NOT READ (the clock reads 'yesterday', which "
+              "is no time)", "NEEDS YOU — no decision waits on you, and the agenda's expiry was NOT READ (no clock to judge "
+              "it by)"])
+        # the goal's `agenda step N` tag names a step of the agenda DRAWN: logged step 1 names PR #20, the live one #21
+        _tags1030 = lambda pg: sorted(set(re.findall(r"agenda step [\d, ]+",
+                                                  pg.split("<h2>Now</h2>")[1].split("<h2>Timeline</h2>")[0])))
+        _two1030 = [dict(_sn997, agenda=derive_agenda(dict(_rec997, until=_end997, ticked=[], steps=st), src()))
+                    for st in (ag["steps"][:1], ag["steps"][2:3] + ag["steps"][:1])]
+        case("⛔ backlog #1030: the current tree's agenda tags number the steps of the agenda drawn above it, the live one when "
+             "this run read one",
+             [_t20(lambda: _tags1030(render_page([_two1030[0]], _early997, lv))) for lv in
+              (None, dict(_two1030[1], cannot=["gh"]), dict(_bare997(_sn997), cannot=["gh"]))],
+             [["agenda step 1"], ["agenda step 2"], []])
+        case("backlog #1030: the page says which reading its agenda is, beside NEEDS YOU's — this run's, or the snapshot's",
+             [_t20(lambda: html.unescape(re.sub(r"<[^>]*>", "", re.search(r"NEEDS YOU is .*?\. To refresh",
+                   render_page([_sn997], _early997, lv)).group(0)))) for lv in (dict(_sn997, at="t2"), None)],
+             ["NEEDS YOU is read live at t2, and the AGENDA with it. To refresh",
+              "NEEDS YOU is from that snapshot too, and the AGENDA with it. To refresh"])
         case("backlog #997: whatever the agenda's state, its section still opens with the mark check-page-types reads",
              [agenda_html(sn, t).startswith('<section class="agenda') for sn, t in
               [(k, _late997) for k in _kinds997] + [(_sn997, _late997), (_sn997, _early997), (_old997, _late997),
@@ -16246,6 +16291,29 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "(r2 Codex M4) — a record MISSING a field included (r3 Codex M3)",
              (_rc_old, "AGENDA — NOT READ: MALFORMED" in _b3.getvalue(), len(read_log(r / "main" / LOG_REL)) - _n_before,
               "GOAL 1 ·" in _b3.getvalue()), (1, True, 1, True))
+        # backlog #1030, through main: an agenda that ends 12-18 02:00 is logged, then a run at 03:00 is INCOMPLETE. What
+        # each head section then says of the agenda: (NEEDS YOU says EXPIRED, how the agenda section opens).
+        (r / "main" / AGENDA_REL).unlink()
+
+        def _pg1030(now, *argv, down=True):
+            with contextlib.redirect_stdout(io.StringIO()):
+                main([*argv, "--snapshot", "--page", "--out", str(out)], root=r, now=now,
+                     run=fake(([(["git", "fetch"], (128, "offline"))] if down else []) + ok)[0])
+            nd, ag_ = [re.search(rf'(?s)<section class="{c}.*?</section>', out.read_text()).group(0)
+                       for c in ("needs", "agenda")]
+            return "EXPIRED" in nd, re.search(r"AGENDA — NOT READ|EXPIRED|the current plan", ag_).group(0)
+        for _n1030, _u1030 in ((1, "2026-12-18 02:00"), (2, "2026-12-25 02:00")):
+            (r / f"a1030-{_n1030}.txt").write_text(f"window: w{_n1030}\nuntil: {_u1030}\n## g\n- backlog #12 · go\n")
+        _w1030 = [_t20(lambda: _pg1030("2026-12-17 20:00", "--record-agenda", str(r / "a1030-1.txt"), down=False)),
+                  _t20(lambda: _pg1030("2026-12-18 03:00")),
+                  _t20(lambda: _pg1030("2026-12-18 03:00", "--record-agenda", str(r / "a1030-2.txt")))]
+        (r / "main" / AGENDA_REL).write_text("not json\n")
+        _w1030.append(_t20(lambda: _pg1030("2026-12-18 03:00")))
+        case("⭐ backlog #1030: on an incomplete run NEEDS YOU and the agenda are ONE reading, this run's — the logged agenda "
+             "expired, one recorded since, and an agenda log that cannot be read",
+             (_w1030, (read_log(r / "main" / LOG_REL)[-1].get("agenda") or {}).get("until")),
+             ([(False, "the current plan"), (True, "EXPIRED"), (False, "the current plan"), (False, "AGENDA — NOT READ")],
+              "2026-12-18 02:00"))
         (r / "main" / AGENDA_REL).unlink()
         if _log_before is not None:
             _log_p.write_text(_log_before)

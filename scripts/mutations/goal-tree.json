@@ -372,7 +372,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.insert(6, needs_html(live if live is not None else newest, built))",
+        "    parts.insert(6, needs_html(head, built))",
         "    parts.insert(6, needs_html(newest, built))"
       ]
     ],
@@ -1455,8 +1455,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "render_tree_html(newest, ids=True,",
-        "render_tree_html(newest, ids=False,"
+        "render_tree_html(tree, ids=True,",
+        "render_tree_html(tree, ids=False,"
       ]
     ],
     "expect": [
@@ -1651,8 +1651,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,",
-        "render_tree_html(newest, ids=True, qa=qa, seen=seen, nodes=nodes,"
+        "render_tree_html(tree, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,",
+        "render_tree_html(tree, ids=True, qa=qa, seen=seen, nodes=nodes,"
       ]
     ],
     "expect": [
@@ -2422,7 +2422,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.insert(7, agenda_html(newest, built if judge is None else judge))",
+        "    parts.insert(7, agenda_html(head, built if judge is None else judge))",
         "    pass"
       ]
     ],
@@ -5928,7 +5928,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "agenda_html(newest, built if judge is None else judge)",
+        "agenda_html(head, built if judge is None else judge)",
         "agenda_html(newest)"
       ]
     ],
@@ -12739,8 +12739,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "needs_html(live if live is not None else newest, built)",
-        "needs_html(live if live is not None else newest)"
+        "needs_html(head, built)",
+        "needs_html(head)"
       ]
     ],
     "expect": [
@@ -13928,6 +13928,84 @@
     ],
     "expect": [
       "backlog #1036 r1 CL-4: a range may reach 20 past its low end, and no further"
+    ]
+  },
+  {
+    "name": "backlog #1030: the page draws the newest LOGGED agenda under a NEEDS YOU read from this run",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "agenda_html(head, built",
+        "agenda_html(newest, built"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1030: on an incomplete run NEEDS YOU and the agenda are ONE reading, this run's — the logged agenda expired, one recorded since, and an agenda log that cannot be read"
+    ]
+  },
+  {
+    "name": "backlog #1030: over an agenda that was not read NEEDS YOU says nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"the agenda was NOT READ, so whether it is past its end is not known\"",
+        "        return None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: over an agenda that could not be read NEEDS YOU says so, in text and on the page, whatever else waits; with none recorded it says nothing of it"
+    ]
+  },
+  {
+    "name": "backlog #1030: over an end the clock could not judge NEEDS YOU says nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"unread\": f\"the agenda's expiry was NOT READ ({detail})\"}",
+        "            }"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: over a declared end the clock could not judge, NEEDS YOU says the expiry was NOT READ and why"
+    ]
+  },
+  {
+    "name": "backlog #1030: the tree's agenda tags number the logged agenda's steps, not the drawn one's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "render_tree_html(tree, ids",
+        "render_tree_html(newest, ids"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: the current tree's agenda tags number the steps of the agenda drawn above it, the live one when this run read one"
+    ]
+  },
+  {
+    "name": "backlog #1030: a head with no agenda leaves the logged one's tags on the tree",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for k, v in newest.items() if k != \"agenda\"}",
+        "for k, v in newest.items()}"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: the current tree's agenda tags number the steps of the agenda drawn above it, the live one when this run read one"
+    ]
+  },
+  {
+    "name": "backlog #1030: the page does not say which reading its agenda is",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "             + ', and the AGENDA with it. To refresh",
+        "             + '. To refresh"
+      ]
+    ],
+    "expect": [
+      "backlog #1030: the page says which reading its agenda is, beside NEEDS YOU's — this run's, or the snapshot's"
     ]
   }
 ]
