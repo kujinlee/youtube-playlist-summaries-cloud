@@ -1928,7 +1928,7 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "(held if report is None\n                     else json.dumps({\"ok\": False, \"error\": pass_unshown(report)}).encode())",
+        "held if report is None else json.dumps({\"ok\": False, \"error\": (\n            f\"another build has held the page for over {BUILD_WAIT} s, so the page was NOT rebuilt — \"\n            f\"{pass_account(report)}\")}).encode()",
         "held"
       ]
     ],
@@ -1964,6 +1964,84 @@
     ],
     "expect": [
       "P28 limit (backlog #975): a wall-clock step between start_pass and its child does not move the child's cut-off — with no room for a call it starts none, and reports `deadline`, not `limit`"
+    ]
+  },
+  {
+    "name": "a rebuild that fails after a pass does not say what the pass made (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "_failed(exc, report)",
+        "_failed(exc)"
+      ]
+    ],
+    "expect": [
+      "4.30 who calls (backlog #974): a rebuild that FAILS after the pass answers 500 with its own error AND the same account, for every shape of report — and the page still served says both"
+    ]
+  },
+  {
+    "name": "the account of a pass that made no title says the titles it saved are kept (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "press Refresh again to show them\" if new\n",
+        "press Refresh again to show them\" if True\n"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+    ]
+  },
+  {
+    "name": "the account of a pass that failed says the pass ran (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "f\"{pass_note(report).partition(' — ')[0]}; how",
+        "f\"the title pass ran; how"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+    ]
+  },
+  {
+    "name": "the account of a pass drops its note (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            + (f\" · ⚠ {report['note']}\" if report[\"note\"] else \"\"))",
+        "            )"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+    ]
+  },
+  {
+    "name": "the account of a pass does not say that another press calls the failed ones again (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " if failed else \"\")",
+        " if False else \"\")"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+    ]
+  },
+  {
+    "name": "the button promises 140 s even while another build has the page (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        ", longer while another build has \"\n               \"the page)\")",
+        ")\")"
+      ]
+    ],
+    "expect": [
+      "5.11 page (titling on): the button's busy label says how long new titles can take, and that a build that has the page makes it longer"
     ]
   }
 ]

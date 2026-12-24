@@ -60,7 +60,7 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 146 cases
+    python3 scripts/transcript_browser.py --self-test  # 149 cases
 """
 from __future__ import annotations
 
@@ -828,7 +828,10 @@ def _sigchld_ignored() -> bool:
 def child_span(limit: float, timeout: float) -> float:
     """PURE. How many seconds a pass child may go on starting calls: the parent's own `limit`, less the last call's
     `timeout`, its kill drain and TITLE_END_MARGIN for the child's startup, the save and the report (S2 r1 Claude
-    L2: the child's own deadline left no room after). Zero or less: it starts none."""
+    L2: the child's own deadline left no room after). Zero or less: it starts none.
+    BOUND (backlog #975): the child counts the span from its own start, so its startup is not in it. A startup longer
+    than the slack — TITLE_END_MARGIN, plus the KILL_DRAIN when the last call needs none: about 8 s — can let it start
+    a call the parent then ends at `limit`: that call is spent and its title lost. The parent's limit still holds."""
     return limit - timeout - KILL_DRAIN - TITLE_END_MARGIN
 
 
@@ -1215,8 +1218,12 @@ def write_private(out: pathlib.Path, page: str) -> None:
         raise
 
 
-def _failed(exc: BaseException) -> str:
+def _failed(exc: BaseException, report: dict | None = None) -> str:
+    """The error text of a failed build, kept for the page's bar too. `report` is the title pass that ran before it,
+    if one did: its account follows the error, because its calls are spent (backlog #974)."""
     msg = f"{type(exc).__name__}: {exc}" if not isinstance(exc, CannotRun) else f"CANNOT RUN — {exc}"
+    if report is not None:
+        msg += " — " + pass_account(report)
     STATE["error"] = (now().strftime("%m-%d %H:%M"), msg)
     return msg
 
@@ -1241,7 +1248,8 @@ document.getElementById('tb-refresh').onclick=async()=>{
 };
 </script>"""
 BUSY_PLAIN = "Refreshing…"     # FIXED strings: no transcript or environment text reaches the JS literal
-BUSY_TITLES = f"Refreshing… (new titles can take up to {TITLE_PASS_LIMIT:g} s)"
+BUSY_TITLES = (f"Refreshing… (new titles can take up to {TITLE_PASS_LIMIT:g} s, longer while another build has "
+               "the page)")
 
 
 def _error_page(msg: str) -> bytes:
@@ -1323,13 +1331,20 @@ def page_response() -> tuple[int, bytes, dict]:
     return 200, (page if n else page + bar).encode(), headers
 
 
-def pass_unshown(report: dict) -> str:
-    """The error of a Refresh whose pass RAN and whose rebuild could not start (backlog #974): what the pass made,
-    that it is kept, and what to press. The page was not rebuilt, so nothing else would say it."""
-    made = (f"{report['new']} new, {report['failed']} failed, {report['pending']} still due" if "new" in report
-            else f"how many it made is unknown: {pass_note(report).partition(' — ')[0]}")
-    return (f"the title pass ran ({made}) and the titles it saved are kept, but another build has held the page for over "
-            f"{BUILD_WAIT} s, so the page was NOT rebuilt — press Refresh again to show them")
+def pass_account(report: dict) -> str:
+    """PURE. The ONE account of a title pass whose page was not rebuilt after it (backlog #974); the 409 and the 500
+    of a Refresh both give it, because nothing else would. It claims only what `report` supports: counts and "ran"
+    from a pass that printed them; kept titles when it made some; and for a pass that gave no counts, that they are
+    unknown. {"broken": 2} is a child that refused to start OR one whose save was refused, so it says neither."""
+    if "new" not in report:
+        return (f"{pass_note(report).partition(' — ')[0]}; how many titles it made is unknown (perhaps none), and any "
+                "it saved are kept — press Refresh again to show them")
+    new, failed = report["new"], report["failed"]
+    return (f"the title pass ran ({new} new, {failed} failed, {report['pending']} still due)"
+            + ("; the titles it saved are kept — press Refresh again to show them" if new
+               else " — press Refresh again to rebuild the page")
+            + (f" (that calls the model again for the {failed} that failed)" if failed else "")
+            + (f" · ⚠ {report['note']}" if report["note"] else ""))
 
 
 def refresh_response(payload: dict) -> tuple[int, bytes]:
@@ -1338,7 +1353,8 @@ def refresh_response(payload: dict) -> tuple[int, bytes]:
     build already running), 500 failed. ⟳ Phase 6 (2026-12-15): the server never calls the model itself.
     ⟳ backlog #974: a build that already holds the page is refused BEFORE the pass, so a refusal has spent no call.
     The lock is only TESTED there, never held through the calls: a build may still take it during the pass, and that
-    one is WAITED for, up to BUILD_WAIT, because the calls are spent. Past the wait the 409 says what the pass made."""
+    one is WAITED for, up to BUILD_WAIT, because the calls are spent. A 409 past the wait, and a 500 from the rebuild,
+    both give the pass's account (`pass_account`)."""
     try:
         days = parse_days(payload.get("days"))
     except ValueError as exc:
@@ -1355,13 +1371,14 @@ def refresh_response(payload: dict) -> tuple[int, bytes]:
         if report.get("busy"):
             return 409, json.dumps({"ok": False, "error": "a title pass is already running — one at a time"}).encode()
     if not LOCK.acquire(timeout=0 if report is None else BUILD_WAIT):
-        return 409, (held if report is None
-                     else json.dumps({"ok": False, "error": pass_unshown(report)}).encode())
+        return 409, (held if report is None else json.dumps({"ok": False, "error": (
+            f"another build has held the page for over {BUILD_WAIT} s, so the page was NOT rebuilt — "
+            f"{pass_account(report)}")}).encode())
     try:
         info = build(days, report=report)
         STATE["error"] = None
     except Exception as exc:  # noqa: BLE001 — said in the response AND on the page, never swallowed
-        return 500, json.dumps({"ok": False, "error": _failed(exc)}).encode()
+        return 500, json.dumps({"ok": False, "error": _failed(exc, report)}).encode()
     finally:
         LOCK.release()
     return 200, json.dumps({"ok": True, **info}).encode()
@@ -2883,6 +2900,67 @@ def _self_test_body() -> int:
                     "unknown" in str(b.get("error")), "are shown" in str(b.get("error"))) for c, b in got28],
                   out4.read_bytes() == page28),
                  ([(409, True, True, False, False), (409, True, False, True, False)], True))
+
+            def refresh_failing(rep: dict) -> tuple[int, str, bool]:
+                """A Refresh whose pass reports `rep` and whose rebuild raises: its status, its error, and whether
+                the page still served carries that same error in its bar."""
+                def no_room(*a, **k):
+                    raise OSError(28, "fixture disk full")
+                real_build, err = globals()["build"], STATE["error"]
+                globals()["run_pass"], globals()["build"] = (lambda *a, **k: dict(rep)), no_room
+                try:
+                    code, body = refresh_response({"days": 3})
+                    said = str(json.loads(body).get("error"))
+                    bar = html.unescape(page_response()[1].decode())
+                    return code, said, f": {said} — the page below is from" in bar
+                finally:
+                    globals()["run_pass"], globals()["build"] = real_run_pass, real_build
+                    STATE["error"] = err
+            # EVERY shape a pass report can have (`report_ok`, `read_pass`; `busy` is 4.18's), and the account of each,
+            # written out by hand. {"broken": 2} is a child that refused to start OR one whose save was refused
+            full29 = {"new": 2, "failed": 0, "calls": 2, "pending": 0, "stop": "", "why": {}, "note": ""}
+            some_kept = ("how many titles it made is unknown (perhaps none), and any it saved are kept — press Refresh "
+                         "again to show them")
+            accounts29 = [
+                (full29, "the title pass ran (2 new, 0 failed, 0 still due); the titles it saved are kept — press "
+                         "Refresh again to show them"),
+                (rep27, "the title pass ran (2 new, 1 failed, 0 still due); the titles it saved are kept — press "
+                        "Refresh again to show them (that calls the model again for the 1 that failed)"),
+                ({**full29, "pending": 3, "stop": "calls"},
+                 "the title pass ran (2 new, 0 failed, 3 still due); the titles it saved are kept — press Refresh "
+                 "again to show them"),
+                ({**full29, "new": 1, "failed": 5, "calls": 6, "pending": 4, "stop": "failures",
+                  "why": {k: "fixture" for k in "abcde"}},
+                 "the title pass ran (1 new, 5 failed, 4 still due); the titles it saved are kept — press Refresh "
+                 "again to show them (that calls the model again for the 5 that failed)"),
+                ({**full29, "new": 0, "failed": 3, "calls": 3, "why": {k: "fixture" for k in "abc"}},
+                 "the title pass ran (0 new, 3 failed, 0 still due) — press Refresh again to rebuild the page (that "
+                 "calls the model again for the 3 that failed)"),
+                ({**full29, "new": 0, "calls": 0},
+                 "the title pass ran (0 new, 0 failed, 0 still due) — press Refresh again to rebuild the page"),
+                ({**full29, "new": 0, "calls": 0, "pending": 3, "stop": "deadline"},
+                 "the title pass ran (0 new, 0 failed, 3 still due) — press Refresh again to rebuild the page"),
+                ({**full29, "note": "fixture note"},
+                 "the title pass ran (2 new, 0 failed, 0 still due); the titles it saved are kept — press Refresh "
+                 "again to show them · ⚠ fixture note"),
+                ({"limit": True}, "the title pass ran past its 140 s limit and was ended; " + some_kept),
+                ({"broken": 2}, "the title pass FAILED (exit 2); " + some_kept),
+                ({"broken": -9}, "the title pass FAILED (exit -9); " + some_kept),
+                ({"broken": None}, "the title pass FAILED (it did not exit when killed); " + some_kept),
+                ({"broken": None, "unread": True}, "the title pass FAILED (its exit could not be read); " + some_kept),
+                ({"broken": -9, "big": True}, "the title pass FAILED (its report was over 1048576 bytes); " + some_kept),
+                ({"broken": 0, "shape": True},
+                 "the title pass FAILED (its report was not the shape a pass prints); " + some_kept)]
+            case("4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — "
+                 "kept titles only when it made some or that is unknown, a failed pass never said to have run, its "
+                 "note, and that another press calls the failed ones again",
+                 [(c, b.get("error")) for c, b in (refresh_with(r, 0.02, None) for r, _ in accounts29)],
+                 [(409, "another build has held the page for over 0.02 s, so the page was NOT rebuilt — " + words)
+                  for _, words in accounts29])
+            case("4.30 who calls (backlog #974): a rebuild that FAILS after the pass answers 500 with its own error AND "
+                 "the same account, for every shape of report — and the page still served says both",
+                 [refresh_failing(r) for r, _ in accounts29],
+                 [(500, "OSError: [Errno 28] fixture disk full — " + words, True) for _, words in accounts29])
             err15 = io.StringIO()
             with contextlib.redirect_stderr(err15):
                 rc15 = main(["--title-rounds", "1", "--out", str(td / "t4f" / OUT_REL), "--projects", str(proj)])
@@ -3070,6 +3148,10 @@ def _self_test_body() -> int:
                   "Refresh titles" in off_line, f"'{BUSY_PLAIN}'" in bar_off, BUSY_TITLES in bar_off,
                   BUSY_TITLES in bar_on, str(out4.parent / "elsewhere" / "titles.on") in how_other,
                   str(titles_switch(out4)) in how_other), (True, False, True, False, True, True, False))
+            case("5.11 page (titling on): the button's busy label says how long new titles can take, and that a build "
+                 "that has the page makes it longer",
+                 "'Refreshing… (new titles can take up to 140 s, longer while another build has the page)'" in bar_on,
+                 True)
             built10 = _T0 + dt.timedelta(hours=5, minutes=7)
             rp10 = render(rs, 7, built10, "fixture marked</script>", ["fixture-bad.jsonl (PermissionError)"])
             case("5.10 page: the head meta and the header carry the page's OWN days and build time, the vendored "
