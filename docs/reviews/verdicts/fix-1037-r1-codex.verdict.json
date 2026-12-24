@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3000 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T09:05:03Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "168573c15ca5a085b442eb7fbc72c3e17af0f4c6",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1037-r1-codex.txt",
+  "reason": "3000 chars",
+  "refused": false,
+  "review": "fix-1037-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T09:03:10Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1037-alert-outside-ci"
+}

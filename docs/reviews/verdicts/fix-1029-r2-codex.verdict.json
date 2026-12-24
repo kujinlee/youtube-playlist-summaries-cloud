@@ -1,0 +1,29 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4013 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T03:56:15Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "64cb8509c2558c88f27f0fb1117124540898fe4b",
+  "intrusions": [],
+  "loosening_answers": {
+    "203159bdf6e4": "not a loosening",
+    "254b2bf20065": "not a loosening",
+    "26e5c83c94f1": "not a loosening",
+    "4fc60112da79": "not a loosening",
+    "57865488763f": "finding",
+    "a57f45f49f44": "not a loosening",
+    "e5f632575a29": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1029-r2-codex.txt",
+  "reason": "4013 chars",
+  "refused": false,
+  "review": "fix-1029-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T03:54:04Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1029-selftest-fail-lines"
+}

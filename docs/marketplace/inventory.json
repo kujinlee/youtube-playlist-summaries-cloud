@@ -18,7 +18,7 @@
     "recorded_in": [
       "docs/superpowers/plans/2026-11-11-marketplace-inventory.md"
     ],
-    "note": "The owner's answer to the D1 checkpoint (plan Human step H4, answered 2026-11-23 21:31 in chat), with the plan's exceptions (a component whose public bar is within 1 h of its next-project bar pays the public bar). Re-affirmed 2026-12-18 over exactly the fired_over below (22 of 33 phase-1 rows at >= 3x), in docs/asks/2026-12-18-marketplace-d1-public-bar.md. Re-affirmed again 2026-12-19 over 34 phase-1 rows (backlog-vocab added by wave-2 Task 5b; still 22 at >= 3x), in docs/asks/2026-12-19-d1-answer-over-backlog-vocab.md. fired_over binds the answer: check-inventory.py asks again (rc 3) if a phase-1 row joins or leaves, or crosses the 3x line (backlog #1001).",
+    "note": "The owner's answer to the D1 checkpoint (plan Human step H4, answered 2026-11-23 21:31 in chat), with the plan's exceptions (a component whose public bar is within 1 h of its next-project bar pays the public bar). Re-affirmed 2026-12-18 over exactly the fired_over below (22 of 33 phase-1 rows at >= 3x), in docs/asks/2026-12-18-marketplace-d1-public-bar.md. Re-affirmed again 2026-12-19 over 34 phase-1 rows (backlog-vocab added by wave-2 Task 5b; still 22 at >= 3x), in docs/asks/2026-12-19-d1-answer-over-backlog-vocab.md. fired_over binds the answer: check-inventory.py stops again (rc 4 until an ask is open, then rc 3) if a phase-1 row joins or leaves, or crosses the 3x line (backlog #1001).",
     "fired_over": {
       "phase1": [
         "agent-watchdog",

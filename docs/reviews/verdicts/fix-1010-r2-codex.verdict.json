@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2981 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T04:55:27Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "fa2b560c10e15334c5981522b0d7313350492a2a",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1010-r2-codex.txt",
+  "reason": "2981 chars",
+  "refused": false,
+  "review": "fix-1010-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T04:53:32Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1010-held-run"
+}
