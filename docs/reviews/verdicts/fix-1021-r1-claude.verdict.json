@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1021-r1-claude.md": "100644 4f57f913d8fff8721aa0b19945ffbcd6c50ab38b",
+    "docs/reviews/codex/fix-1021-r1-codex.md": "100644 d62f181f8a2ffea294c0f92bb2a562800a772aa6",
+    "docs/reviews/verdicts/fix-1021-r1-codex.verdict.json": "100644 a923241aadacde35208f98239b18ccf75327b550"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "871a5ea5107ec91140dba8c88a1d2b71b4aa3395",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1021-r1-codex.txt",
+  "reason": "claude half filed: 8331 chars, names 871a5ea5107e",
+  "refused": false,
+  "review": "fix-1021-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1021-verify-split",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
