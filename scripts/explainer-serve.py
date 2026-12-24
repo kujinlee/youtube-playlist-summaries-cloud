@@ -7001,6 +7001,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
     def case(name, fn):
         cases.append((name, fn))
 
+    def _module_with(module, **stand_ins):
+        """A copy of `module`'s names with `stand_ins` in place of some, for a case to put in this file's globals."""
+        import types
+        return types.SimpleNamespace(**{**vars(module), **stand_ins})
+
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
         # fix-493 r1: a Refresh timeout writes a failed-rebuild marker beside `generated_page` — in the suite, here.
@@ -9140,34 +9145,51 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("…and a bounded page's timeout names the 45 s it actually waited",
              lambda: b"did not finish in 45s" in _drive_regen({"page": _SUITE_BOUNDED}, _timeout_runner)[1])
         # ⛔ review r2 X2 (Codex's input, scaled): two overlapping clicks. The second waited for the lock and then
-        # got a FULL bound of its own — 79 ms and 159 ms at a 100 ms limit. Scaled to a 1.0 s limit and 0.75 s
-        # rebuilds (the second click 50 ms after the first), unfixed is ~1.45 s; the bound with slack is 1.25 s.
-        def _overlap(limit=1.0, build=0.75):
-            def _sleepy(*_a, timeout=None, **_k):
-                if timeout is not None and timeout < build:
-                    time.sleep(max(timeout, 0))
+        # got a FULL bound of its own — 79 ms and 159 ms at a 100 ms limit.
+        # ⟳ backlog #928: the two clicks and the lock are real, the clock is a MODEL that only the rebuilds move, so a
+        # pause of this machine costs nothing. The first click's rebuild ends once the second click asks for the lock.
+        # Returned: each answer with the model time it came at, what each lock wait was allowed, and each rebuild.
+        def _overlap(build):
+            now, got, waits, allowed = [1000.0], [], [], []
+            running, second_waits = threading.Event(), threading.Event()
+            held = threading.Lock()
+
+            class _Lock:
+                def acquire(self, timeout=None):
+                    waits.append(timeout)
+                    if len(waits) == 2:
+                        second_waits.set()
+                    return held.acquire(timeout=-1 if timeout is None else timeout)
+                release = staticmethod(held.release)
+
+            def _rebuild(*_a, timeout, **_k):
+                allowed.append(timeout)
+                running.set()
+                second_waits.wait(15)
+                now[0] += min(timeout, build)
+                if timeout < build:
                     raise subprocess.TimeoutExpired(cmd="x", timeout=timeout)
-                time.sleep(build)
                 return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-            got: list = []
+
             def _click():
                 h = object.__new__(Handler)
-                t0 = time.monotonic()
-                h._send = lambda code, body, ctype: got.append((code, time.monotonic() - t0, body))
+                h._send = lambda code, body, ctype: got.append((code, now[0] - 1000.0))
                 Handler._regenerate(h, {"page": _SUITE_BOUNDED})
-            _real, _bound = globals()["REGEN_EXEC"], REGEN_TIMEOUTS[_SUITE_BOUNDED]
+            real = globals()["REGEN_EXEC"], globals()["REGEN_LOCKS"], globals()["time"]
             try:
-                globals()["REGEN_EXEC"], REGEN_TIMEOUTS[_SUITE_BOUNDED] = _sleepy, limit
+                globals().update(REGEN_EXEC=_rebuild, REGEN_LOCKS={_SUITE_BOUNDED: _Lock()},
+                                 time=_module_with(real[2], monotonic=lambda: now[0]))
                 ts = [threading.Thread(target=_click) for _ in range(2)]
-                ts[0].start(); time.sleep(0.05); ts[1].start()
+                ts[0].start(); running.wait(15); ts[1].start()
                 for t in ts:
                     t.join()
             finally:
-                globals()["REGEN_EXEC"], REGEN_TIMEOUTS[_SUITE_BOUNDED] = _real, _bound
-            return sorted(c for c, _, _ in got), max(e for _, e, _ in got) <= limit + 0.25, got
+                globals().update(REGEN_EXEC=real[0], REGEN_LOCKS=real[1], time=real[2])
+            return got, waits, allowed
         case("⛔ review r2 X2: two overlapping Refresh clicks BOTH answer within the bound — the deadline is taken "
              "before the lock, and a click that cannot finish answers with the timeout",
-             lambda: _overlap()[:2] == ([200, 504], True))
+             lambda: [_overlap(b) for b in (30.0, 40.0)]
+             == [([(200, b), (504, 45.0)], [45, 45], [45.0, 45.0 - b]) for b in (30.0, 40.0)])
         # ⛔ THE 500 ARM IS THE SIBLING OF ROUND 1'S OWN HEADLINE, three lines below it, and it was
         # left uncased — *after fixing, SEARCH for the class*, failing one `if` later. A generator
         # that exits non-zero must not report a rebuild.
@@ -9216,32 +9238,58 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: _gt[3] is False)
         # ⛔⛔ review r2 F4: a runner whose descendant LEFT the group (`setsid`) and holds its pipes. The Refresh
         # timeout must still come back within its bounds, never when that descendant chooses to exit.
+        # ⟳ backlog #928: judged by what each wait was ALLOWED and by the descendant still running when the timeout
+        # came back, never by the clock. The runner's own 0.8 s starts once the descendant exists.
         (_gd / "escaper.py").write_text(
             "import os, subprocess, sys, time\nd = sys.argv[1]\n"
             "q = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], start_new_session=True)\n"
             "open(os.path.join(d, 'escaped.pid'), 'w').write(str(q.pid))\ntime.sleep(30)\n")
 
         def _escaped_timeout():
-            saved = (globals()["REGEN_GRACE"], globals()["REGEN_DRAIN"])
-            globals()["REGEN_GRACE"], globals()["REGEN_DRAIN"] = 0.3, 0.3
-            t0 = time.monotonic()
+            pid_file, allowed = _gd / "escaped.pid", []
+
+            class _Told(subprocess.Popen):
+                inside = False                          # `communicate` calls `wait` itself: only ours are recorded
+
+                def _tell(self, name, timeout, call):
+                    if self.inside:
+                        return call(timeout=timeout)
+                    if not allowed:
+                        ceiling = time.monotonic() + 15
+                        while not (pid_file.exists() and pid_file.read_text()) and time.monotonic() < ceiling:
+                            time.sleep(0.02)
+                    allowed.append((name, timeout))
+                    self.inside = True
+                    try:
+                        return call(timeout=timeout)
+                    finally:
+                        self.inside = False
+
+                def communicate(self, input=None, timeout=None):
+                    return self._tell("communicate", timeout, super().communicate)
+
+                def wait(self, timeout=None):
+                    return self._tell("wait", timeout, super().wait)
+            real = globals()["REGEN_GRACE"], globals()["REGEN_DRAIN"], globals()["subprocess"]
+            globals().update(REGEN_GRACE=0.3, REGEN_DRAIN=0.4, subprocess=_module_with(real[2], Popen=_Told))
             try:
                 run_in_group([sys.executable, str(_gd / "escaper.py"), str(_gd)], timeout=0.8)
                 raised = False
             except subprocess.TimeoutExpired:
                 raised = True
             finally:
-                globals()["REGEN_GRACE"], globals()["REGEN_DRAIN"] = saved
-            took = time.monotonic() - t0
+                globals().update(REGEN_GRACE=real[0], REGEN_DRAIN=real[1], subprocess=real[2])
             try:
-                os.kill(int((_gd / "escaped.pid").read_text()), signal.SIGKILL)
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)
+                outlived = True
             except (OSError, ValueError):
-                pass
-            return raised, (_gd / "escaped.pid").exists(), took < 5
+                outlived = False
+            return raised, outlived, allowed
         _esc = _escaped_timeout()
         case("⛔⛔ review r2 F4: a Refresh timeout whose runner left a descendant OUTSIDE its group holding the pipes "
              "still raises within its bounds — the drain is bounded, never a wait for that descendant's EOF",
-             lambda: _esc == (True, True, True))
+             lambda: _esc == (True, True, [("communicate", 0.8), ("communicate", 0.3), ("communicate", 0.4),
+                                           ("wait", 0.4)]))
         case("review r1 X3: run_in_group returns what subprocess.run would — exit code, stdout, stderr",
              lambda: (lambda r: (r.returncode, r.stdout, r.stderr))(run_in_group(
                  [sys.executable, "-c", "import sys; print('o'); print('e', file=sys.stderr); sys.exit(4)"],
@@ -11415,34 +11463,52 @@ def _self_test_body(shard: "str | None" = None) -> int:
              == [(("acked", True),) + (("refused", False),) * 4] * 2)
 
         def _ask_silent(timeout):
-            """`request_stop` against a listener that reads the request and never answers: "no answer", and back within
-            the `timeout` it was given rather than the 3 s default."""
+            """`request_stop` against a listener that reads the request and never answers: what it said; that it came
+            back while the listener still held the line; that it waited; and that no wait of its was allowed more than
+            the `timeout` it was given. ⟳ backlog #928: no UPPER limit on the clock, which a pause would break."""
             ls = socket.socket()
             ls.bind((HOST, 0))
             ls.listen(1)
-            done = threading.Event()
+            done, let_go = threading.Event(), threading.Event()
 
             def _hold():
                 try:
                     c, _a = ls.accept()
                     with c:
-                        done.wait(5)
+                        if not done.wait(20):
+                            let_go.set()
                 except OSError:
                     pass
             th = threading.Thread(target=_hold, daemon=True)
             th.start()
+            allowed = []
+
+            class _Told(socket.socket):
+                def settimeout(self, value):
+                    allowed.append(value)
+                    super().settimeout(value)
+
+            def _connect(address, timeout=None):
+                s = _Told(socket.AF_INET, socket.SOCK_STREAM)
+                s.settimeout(timeout)
+                s.connect(address)
+                return s
+            real = globals()["socket"]
             t0 = time.monotonic()
             try:
+                globals()["socket"] = _module_with(real, create_connection=_connect)
                 said = request_stop(HOST, ls.getsockname()[1], {"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a"),
                                     timeout=timeout)
-                return said, timeout * 0.9 <= time.monotonic() - t0 < timeout + 0.5
+                return (said, not let_go.is_set(), time.monotonic() - t0 >= timeout * 0.9,
+                        allowed[0] == timeout and all(a is not None and 0 < a <= timeout for a in allowed))
             finally:
+                globals()["socket"] = real
                 done.set()
                 th.join(3)
                 ls.close()
         case("#748 request_stop keeps the deadline it is given: a silent listener is 'no answer' within it, at two "
              "deadlines",
-             lambda: [_ask_silent(0.2), _ask_silent(0.4)] == [("no answer", True)] * 2)
+             lambda: [_ask_silent(0.2), _ask_silent(0.4)] == [("no answer", True, True, True)] * 2)
 
         # ── #748 r1 XM2: a record the stopped server cannot remove is REPORTED, never suppressed ─────────────────
         def _unremovable(tok):
