@@ -3514,7 +3514,7 @@
       ]
     ],
     "expect": [
-      "#1010 r1 CL-3: the count waits for the recent answer only while half of its own share is left, then goes on without it"
+      "#1010 r1 CL-3: the count waits for the recent answer only while half of its own share is left, then goes on without it; one that has come is used"
     ]
   }
 ]

@@ -3316,8 +3316,12 @@ def _self_test_body() -> int:
             b = Budget(10)
             b.left = lambda: left
             return recent_in_time(Pending(), b), waits
+        came = concurrent.futures.Future()
+        came.set_result((["a run"], []))
         check("#1010 r1 CL-3: the count waits for the recent answer only while half of its own share is left, then goes on "
-              "without it", lambda: [_recent_wait(left) for left in (9.0, 3.0)], [([], [4.0]), ([], [0.0])])
+              "without it; one that has come is used",
+              lambda: [*(_recent_wait(left) for left in (9.0, 3.0)), recent_in_time(came, Budget(4))],
+              [([], [4.0]), ([], [0.0]), ["a run"]])
 
         # #1010's neighbours: run 1 is OLDER than run 2 and both status words say queued; the real job reader runs
         # over a fake `gh run view`.
