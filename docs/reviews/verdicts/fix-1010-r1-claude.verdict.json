@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1010-r1-claude.md": "100644 35146002bb8fe8f9d611be2c387865217cc7a600",
+    "docs/reviews/codex/fix-1010-r1-codex.md": "100644 233ee65c601eb6cf72f8783b276bbdc848d059b3",
+    "docs/reviews/verdicts/fix-1010-r1-codex.verdict.json": "100644 b239907a05af462b4647c445abb8885db9482006"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "62d515918745c82ddd9229949ab31dd7006848d8",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8838 chars, names 62d515918745",
+  "refused": false,
+  "review": "fix-1010-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1010-held-run",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
