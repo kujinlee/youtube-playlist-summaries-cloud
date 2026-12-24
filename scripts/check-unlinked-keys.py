@@ -391,6 +391,12 @@ def _self_test_body() -> int:
           labels("<p>docs/<b>#12/#13</b></p>")),
          ([], [], ["line 1: #1000", "line 1: #1001", "line 1: backlog #1002", "line 1: backlog #1003"],
           ["line 1: #2", "line 1: #4"], ["line 1: #12", "line 1: #13"]))
+    # Backlog #945: a URL's fragment after `=`, `?` or `&` anchors no list, linked or not. The linked root is the input
+    # the other two readers cannot show: a linked key is not reported, and the list after it used to be.
+    case("#945: a URL fragment after `=` is no key and anchors no list, inside a link too; `x = #12` still is",
+         (labels('<p><a href="u">https://example.com/?q=#12</a>/#13</p>'), labels("<p>https://example.com/?q=#12/#13</p>"),
+          labels('<p><a href="u">#12</a>/#13</p>'), labels("<p>x = #12/#14</p>")),
+         ([], [], ["line 1: #13"], ["line 1: #12", "line 1: #14"]))
     # ── adjacent negatives: the same key, one thing changed ───────────────────────────────────
     case("a key inside <a> is linked, not reported",
          labels('<p><a href="b.html#r12">backlog #12</a> and <a href="x">#3</a></p>'), [])

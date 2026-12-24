@@ -328,5 +328,16 @@
       ]
     ],
     "expect": "R4-M1: once a digit precedes a tag that ends the block, the key ends at that tag"
+  },
+  {
+    "name": "backlog #945: the reader hides the `=` before a `#` from the shared rule",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "else ns.list_head(text, here, head_at)",
+        "else ns.list_head(text.replace(\"=\", \" \"), here, head_at)"
+      ]
+    ],
+    "expect": "#945: a URL fragment after `=` is no key and anchors no list, inside a link too; `x = #12` still is"
   }
 ]

@@ -152,6 +152,16 @@ SCOPE: tuple[str, ...] = (
 BARE = re.compile(r"(?<![\w#])#(\d{1,4})\b")
 
 
+# What ends a URL that `://` began: whitespace, or a character no URL holds (`<https://a.b/?q>`, `href="..."`).
+URL_END = re.compile(r'[\s<>"]')
+
+
+def in_url(text: str, at: int) -> bool:
+    """True if offset `at` is inside a URL: a `://` before it with nothing between that ends a URL. PURE."""
+    scheme = text.rfind("://", 0, at)
+    return scheme != -1 and URL_END.search(text, scheme, at) is None
+
+
 def list_head(text: str, at: int, head_at: dict[int, int]) -> int | None:
     """The offset of the FIRST key of the list the `BARE` match at `at` belongs to, or None when it is no key. PURE.
 
@@ -161,12 +171,19 @@ def list_head(text: str, at: int, head_at: dict[int, int]) -> int | None:
     other `BARE` match is a key that heads its own list. `head_at` maps the END of each key already accepted, in
     text order, to its list's head; the caller records every key it accepts, so a list costs one lookup per key.
 
+    A `#` straight after `=`, `?` or `&` inside a URL (`https://example.com/?q=#12`) is that URL's fragment: no key,
+    so it heads no list either (backlog #945). It is refused HERE, not by each reader, because a reader records the
+    head before it asks whether the key is linked. `x = #12` in prose is a key.
+    ⚠ BOUND, toward a false key: a URL written with no scheme (`example.com/?q=#12`) is not seen as one.
+
     A qualifier is written once before a list — `backlog #201/#202` — so it is looked for before the head this
     returns, never between two of its keys.
     ⚠ BOUND, toward a miss: the `/` must touch the key before it, so an emphasised head (`**#12**/#13`) or a
     spaced one (`#12 / #13`) reads only the first key."""
     if at and text[at - 1] == "/":
         return head_at.get(at - 1)
+    if at and text[at - 1] in "=?&" and in_url(text, at):
+        return None
     return at
 
 
@@ -590,6 +607,14 @@ def _self_test_body() -> int:
     case("#943 r1: a 3000-key list is read whole, and the qualifier before its head covers its last key",
          (len(keys("#1" + "/#2" * 2999)), _v(SPINE, "backlog #1" + "/#2" * 2999)),
          (3000, []))
+
+    # Backlog #945: a `#` straight after `=`, `?` or `&` inside a URL is that URL's fragment. It is no key and heads no
+    # list. In the same case the shapes that stay keys: `x = #12`, `x=#12`, one after a URL has ended, and a list.
+    case("#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key",
+         ([_keys(f"see https://example.com/{q}#12/#13 now") for q in ("?q=", "?", "?a=b&")],
+          _v(SPINE, "see https://example.com/?q=#12/#13"),
+          [_keys(t) for t in ("x = #12", "x=#12/#13", "https://example.com/?q=1 then x=#14", "<https://example.com/?q>=#15")]),
+         ([[], [], []], [], [["#12"], ["#12", "#13"], ["#14"], ["#15"]]))
 
     # ── SCOPE, in both directions, which is the axis the measurement chose ────────────────
     case("⭐ a bare #N in scripts/ is OUT of scope — 87% of firings lived there",

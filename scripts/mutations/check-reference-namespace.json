@@ -554,5 +554,49 @@
       ]
     ],
     "expect": "the status module is the migration's owner, the one `backlog_status` object every importer shares"
+  },
+  {
+    "name": "backlog #945: a URL's fragment after `=`, `?` or `&` is a key again",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "    if at and text[at - 1] in \"=?&\" and in_url(text, at):",
+        "    if False:"
+      ]
+    ],
+    "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
+  },
+  {
+    "name": "backlog #945: only `=` is refused, not `?` or `&`",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "text[at - 1] in \"=?&\" and",
+        "text[at - 1] in \"=\" and"
+      ]
+    ],
+    "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
+  },
+  {
+    "name": "backlog #945: a `#` after `=` is refused outside a URL too",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        " in \"=?&\" and in_url(text, at):",
+        " in \"=?&\":"
+      ]
+    ],
+    "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
+  },
+  {
+    "name": "backlog #945: a URL never ends, so every later `x=#14` on the line is inside it",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "    return scheme != -1 and URL_END.search(text, scheme, at) is None",
+        "    return scheme != -1"
+      ]
+    ],
+    "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
   }
 ]
