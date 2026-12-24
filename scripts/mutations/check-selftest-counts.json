@@ -1490,5 +1490,18 @@
     "expect": [
       "⭐ backlog #1033 r1: ...and so does each CANNOT RUN line of `main`, over the error it quotes"
     ]
+  },
+  {
+    "name": "backlog #1033 r2: the line that says there is nothing to check shows the base raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        print(neutral(f\"self-test counts: nothing to check",
+        "        print((f\"self-test counts: nothing to check"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r2: the line that says there is nothing to check breaks a workflow command in the `--base` it quotes"
+    ]
   }
 ]

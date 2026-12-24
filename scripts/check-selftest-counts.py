@@ -128,7 +128,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 126 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 127 cases
 """
 from __future__ import annotations
 
@@ -1119,8 +1119,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"self-test counts: {len(POPULATION)} script(s) declare a count, "
               f"every one verified by running it ({jobs} at a time)")
     elif not only:
-        print(f"self-test counts: nothing to check{scope} — no changed file reaches a pinned suite; "
-              f"the population ratchet passed over all {len(POPULATION)}. The full run is CI's.")
+        print(neutral(f"self-test counts: nothing to check{scope} — no changed file reaches a pinned suite; "
+                      f"the population ratchet passed over all {len(POPULATION)}. The full run is CI's."))
     else:
         print(neutral(f"self-test counts: {len(only)} of {len(POPULATION)} pinned suite(s) verified by running "
                       f"them{scope}: {', '.join(sorted(only))}. The full run is CI's."))
@@ -1923,8 +1923,8 @@ def _self_test_body() -> int:
               [under(" \t\n"), under("\n"), under("[FAIL] a \t\n\n")],
               [["its stdout, 3 character(s):", " \t", silent], ["its stdout, 1 character(s):", "", silent],
                ["its stdout, 12 character(s):", "[FAIL] a \t", "", silent]])
-        # GitHub's runner trims a line's start and obeys a `::command::`; it ends a line at a carriage return too, which
-        # only a timed-out suite's output still holds.
+        # GitHub's runner trims a line's start and obeys a `::command::`; it ends a line at a carriage return too, and
+        # a suite's output keeps its own, whether the suite ended or timed out.
         check("⭐ backlog #1033: every quoted line starts with a visible bar, a line that follows a carriage return "
               "included, so CI's runner obeys no `::` command in it",
               past(check_one(root / "drifts.py", {}, cd, run=lambda script, env: (
@@ -2141,7 +2141,8 @@ def _self_test_body() -> int:
         seen_node.append(node_suites)
         return [], [], 0
     import types
-    saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count, globals()["POPULATION"])
+    saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count, globals()["POPULATION"],
+             globals()["changed_scope"])
     globals()["audit"] = fake_audit
     globals()["_load_plan_code"] = lambda: types.SimpleNamespace(count_drift=cd, child_env=pc.child_env,
                                                                       summary_total=pc.summary_total)
@@ -2166,6 +2167,12 @@ def _self_test_body() -> int:
             rc = main(["--only", odd_name])
         check("⭐ backlog #1033 r1: the line that names the suites a green scoped run verified breaks a workflow command in a name",
               (rc, said.getvalue().split(" (scope: --only): ")[-1]), (0, "##[\\error]x.py. The full run is CI's.\n"))
+        globals()["changed_scope"] = lambda root, pinned, base: frozenset()
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rc = main(["--changed", "--base", "HEAD^{/##[error]}"])
+        check("⭐ backlog #1033 r2: the line that says there is nothing to check breaks a workflow command in the `--base` it "
+              "quotes", (rc, said.getvalue().split(" — ")[0]),
+              (0, "self-test counts: nothing to check (scope: --changed against HEAD^{/##[\\error]})"))
 
         def unloadable():
             raise ImportError("a\n::error::b")
@@ -2179,7 +2186,8 @@ def _self_test_body() -> int:
                    "check-run-hook.py). Treat this as NOT RUN.\n"),
                (2, "CANNOT RUN — a\n      | ::error::b. Treat this as NOT RUN.\n")])
     finally:
-        globals()["audit"], globals()["_load_plan_code"], os.cpu_count, globals()["POPULATION"] = saved
+        globals()["audit"], globals()["_load_plan_code"], os.cpu_count, globals()["POPULATION"], \
+            globals()["changed_scope"] = saved
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
