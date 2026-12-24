@@ -149,12 +149,12 @@
     ]
   },
   {
-    "name": "#1021: a `verify-*` job the aggregate does not need stops being a problem",
+    "name": "#1021: a lower-case `verify-*` job the aggregate does not need stops being a problem",
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "for j in blocks if j.startswith(f\"{CI_JOB}-\") and j not in halves]",
-        "for j in blocks if False]"
+        "and j not in halves]",
+        "and j not in halves and not j.islower()]"
       ]
     ],
     "expect": [
@@ -162,12 +162,12 @@
     ]
   },
   {
-    "name": "#1021: a half's `if:`/`needs:`/`continue-on-error:` stops being refused",
+    "name": "#1021: a half's plain `if:`/`needs:`/`continue-on-error:` stops being refused",
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "non-fatal\" for k in HALF_REFUSED_KEYS",
-        "non-fatal\" for k in ()"
+        "HALF_JOB_KEYS = frozenset({\"runs-on\", \"timeout-minutes\", \"steps\"})",
+        "HALF_JOB_KEYS = frozenset({\"runs-on\", \"timeout-minutes\", \"steps\", \"if\", \"needs\", \"continue-on-error\"})"
       ]
     ],
     "expect": [
@@ -179,8 +179,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "int(tm) > HALF_MAX_MINUTES",
-        "int(tm) > HALF_MAX_MINUTES + 1000"
+        "if int(value) > HALF_MAX_MINUTES:",
+        "if job == CI_JOB and int(value) > HALF_MAX_MINUTES:"
       ]
     ],
     "expect": [
@@ -478,8 +478,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "    out, _ = allow_level(workflow.split(\"\\n\"), 0,",
-        "    out, _ = allow_level([ln for ln in workflow.split(\"\\n\") if ln[:1] in (\"\", \" \", \"#\") or _PLAIN_KEY.match(ln)], 0,"
+        "    out, top = allow_level(workflow.split(\"\\n\"), 0,",
+        "    out, top = allow_level([ln for ln in workflow.split(\"\\n\") if ln[:1] in (\"\", \" \", \"#\", \"\\t\") or _PLAIN_KEY.match(ln)], 0,"
       ]
     ],
     "expect": [
@@ -536,6 +536,97 @@
     ],
     "expect": [
       "#1021 r4 C4-1: the rule is `splitlines()` against `split('\\n')` — a text ending in `\\n`, one not ending in it and the empty text read clean; a CRLF line (the pure reader is never handed `read_text()`'s output) and a lone `\\r` do not"
+    ]
+  },
+  {
+    "name": "#1026 C4-2: a half is refused only the four plain keys the old deny-list named",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    return allow_level(block.split(\"\\n\"), 4, HALF_JOB_KEYS, f\"`{half}`\", parents=frozenset({\"steps\"}))[0]",
+        "    return [p for p in allow_level(block.split(\"\\n\"), 4, HALF_JOB_KEYS, f\"`{half}`\", parents=frozenset({\"steps\"}))[0] if re.search(r\"`(if|needs|continue-on-error|strategy):\", p)]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 C4-2: a half given `continue-on-error: true` under a QUOTED key -> UNREADABLE, and `defaults:` (its `shell: true {0}` runs no gate), `env:` or `container:` -> outside the half's allow-list"
+    ]
+  },
+  {
+    "name": "#1026 C4-3: a job may carry `name:`, so a second one can report as `verify`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "HALF_JOB_KEYS | {\"permissions\", \"strategy\"}",
+        "HALF_JOB_KEYS | {\"permissions\", \"strategy\", \"name\"}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 C4-3: a second job whose `name:` is `verify` (plain, quoted value, quoted key, a space before the colon, an expression, a body at another indent) -> a problem naming that job; the same job with no `name:` reads clean (the adjacent negative)"
+    ]
+  },
+  {
+    "name": "#1026 C4-3: an entry of `jobs:` the reader cannot place is skipped silently",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out += probs\n    for j, body",
+        "    for j, body"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-3: an entry of `jobs:` that is not a plain job id opening its own block (flow-style, an alias, a quoted id, an id at another indent) -> UNREADABLE, so no job is invisible to the reader"
+    ]
+  },
+  {
+    "name": "#1026 C4-4: a `needs:` with no brackets is split on its commas",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "if m else [needs]",
+        "if m else [n.strip() for n in needs.split(\",\")]"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-4: the aggregate's `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) -> refused, while a bare single id is read as that one half"
+    ]
+  },
+  {
+    "name": "#1026 C4-5: the aggregate's `timeout-minutes:` is not read",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out += minutes_problems(CI_JOB, agg.get(\"timeout-minutes\"))\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1026 C4-5: the aggregate's `timeout-minutes:` absent, 0, over the cap or not a number -> a problem each"
+    ]
+  },
+  {
+    "name": "#1026 C4-5: `timeout-minutes: 0` passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "re.fullmatch(r\"[1-9][0-9]*\", value)",
+        "re.fullmatch(r\"[0-9]+\", value)"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-5: the aggregate's `timeout-minutes:` absent, 0, over the cap or not a number -> a problem each"
+    ]
+  },
+  {
+    "name": "#1026 C4-6: the `verify-` prefix is read in lower case only",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for j in blocks if j.lower().startswith(f\"{CI_JOB}-\") and j not in halves]",
+        "for j in blocks if j.startswith(f\"{CI_JOB}-\") and j not in halves]"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-6: a job `Verify-3` the aggregate does not need -> a problem: the prefix is read in any letter case"
     ]
   }
 ]

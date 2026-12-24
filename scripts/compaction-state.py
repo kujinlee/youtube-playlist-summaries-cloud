@@ -84,7 +84,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
 
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
-    python3 scripts/compaction-state.py --self-test  # 140 cases
+    python3 scripts/compaction-state.py --self-test  # 142 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -1052,10 +1052,9 @@ def ci_runs_real_time(ci_text: str) -> str | None:
     anchors and aliases, a folded `run: >`, and an `if:` whose expression is always true are not modelled — any
     `if:` is refused, and `continue-on-error:` is refused unless literally `false`. The marker is caught only by its
     NAME anywhere in the file, so one assembled from `vars` or `fromJSON` is not seen. Also NOT seen (r3, F2): a
-    `needs:` on a job that is skipped (GitHub then skips `verify` too), a step-level `shell:`, and a job-level or
-    workflow-level `defaults.run.shell`, any of which can make the step not run the script — on the job holding the
-    self-test; the AGGREGATE (backlog #1021 r1) is held to gates-for-pr.py `aggregate_problems`, its allow-list, and
-    (r3) the workflow's top level to its `workflow_problems`."""
+    step-level `shell:` on the self-test's step, which can make it not run the script; and, only when `verify` is NOT
+    split, a job-level or workflow-level `defaults.run.shell`. A SPLIT workflow is held to gates-for-pr.py's allow-lists:
+    `aggregate_problems` (backlog #1021 r1), `workflow_problems` (r3) and, for every half, `half_problems` (#1026)."""
     lines = ci_text.splitlines()
     try:
         top = next(i for i, l in enumerate(lines) if l.rstrip() == "jobs:")
@@ -1085,19 +1084,19 @@ def ci_runs_real_time(ci_text: str) -> str | None:
             if m and not (m.group(1) == "if" and m.group(2) == "always()"):
                 return (f"the aggregate `{REQUIRED_JOB}` carries `{m.group(1)}: {m.group(2)}`, so the required check may "
                         f"not run or not fail")
-        fm = re.fullmatch(r"\[([^\]]*)\]", needs)
-        holders = [n.strip() for n in (fm.group(1) if fm else needs).split(",")]
-        missing = [n for n in holders if job_at(n) is None]
-        if missing:
-            return f"the aggregate `{REQUIRED_JOB}` needs `{missing[0]}`, which the workflow does not define"
+        # backlog #1026: `needs:` is read by gates-for-pr's `verify_halves`, never by a second parser here
+        holders, err = _gates().verify_halves(ci_text)
+        if err:
+            return f"the aggregate `{REQUIRED_JOB}`: {err}"
         # r1 C1-M2: the aggregate's ALLOW-list is gates-for-pr's, never a second copy here — a `shell:` on its results
         # step or a job-level `defaults:` makes it not run `--results`, so the required check could be green anyway.
         # r3 R3-1: and the WORKFLOW's top level, gates-for-pr's `workflow_problems` — a quoted `"defaults":` there
-        # reaches the results step's shell as surely as one on the job.
-        allow = _gates().workflow_problems(ci_text) + _gates().aggregate_problems(
-            _gates()._pin().job_blocks(ci_text).get(REQUIRED_JOB, ""))
+        # reaches the results step's shell as surely as one on the job. Backlog #1026 C4-2: and each half's job level.
+        blocks = _gates()._pin().job_blocks(ci_text)
+        allow = _gates().workflow_problems(ci_text) + _gates().aggregate_problems(blocks.get(REQUIRED_JOB, ""))
+        allow += [p for h in holders for p in _gates().half_problems(h, blocks[h])]
         if allow:
-            return f"the aggregate `{REQUIRED_JOB}` fails gates-for-pr.py's allow-list: {allow[0]}"
+            return f"the aggregate `{REQUIRED_JOB}` or a half fails gates-for-pr.py's allow-list: {allow[0]}"
     found = None
     for name in holders:
         hit = _self_test_step(lines, job_at(name), name)
@@ -2265,7 +2264,14 @@ def _self_test_body() -> int:
                  f"{{0}}` behind {label} after its `runs-on:` -> refused (gates-for-pr's workflow_problems)",
                  safe(lambda c=c: (hidden(c) != split(), ci_runs_real_time(hidden(c)) is None)), (True, False))
         case("#1021: ...and the aggregate's `needs:` naming a job the workflow lacks is refused",
-             safe(lambda: ci_runs_real_time(split(needs="[verify-1, verify-9]")) is None), False)
+             safe(lambda: "`verify-9`" in (ci_runs_real_time(split(needs="[verify-1, verify-9]")) or "")), True)
+        case("#1026 C4-4: ...and `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) is refused",
+             safe(lambda: ci_runs_real_time(split(needs="verify-1, verify-2")) is None), False)
+        case("⭐ #1026 C4-2: ...and EVERY half is held to gates-for-pr's half allow-list, the one without the self-test "
+             "too: a `strategy:`, `permissions:` or `needs:` there -> refused, the base shape accepted",
+             safe(lambda: [ci_runs_real_time(split().replace("  verify-2:\n", f"  verify-2:\n{k}", 1)) is None for k in
+                           ("", "    strategy:\n      x: y\n", "    permissions:\n      x: y\n", "    needs: x\n")]),
+             [True, False, False, False])
         matrix = ("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        include:\n"
                   f"          - name: compaction-state self-test\n            run: {SELF_TEST_RUN}\n"
                   "    steps:\n      - run: echo no self-test\n")

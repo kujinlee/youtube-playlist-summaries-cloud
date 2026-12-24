@@ -1209,11 +1209,11 @@
     ]
   },
   {
-    "name": "#1021: a `needs:` job the workflow lacks is not refused",
+    "name": "#1021: a `needs:` job the workflow lacks is not refused by name",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        if missing:\n            return f\"the aggregate",
+        "        if err:\n            return f\"the aggregate",
         "        if False:\n            return f\"the aggregate"
       ]
     ],
@@ -1252,8 +1252,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        if allow:\n            return f\"the aggregate `{REQUIRED_JOB}` fails",
-        "        if False:\n            return f\"the aggregate `{REQUIRED_JOB}` fails"
+        "_gates().workflow_problems(ci_text) + _gates().aggregate_problems(blocks.get(REQUIRED_JOB, \"\"))\n",
+        "_gates().workflow_problems(ci_text)\n"
       ]
     ],
     "expect": [
@@ -1271,6 +1271,32 @@
     ],
     "expect": [
       "⭐ #1021 r3 R3-1: ...and the WORKFLOW's top level held to gates-for-pr's allow-list: a quoted `\"defaults\":` (`run: shell: true {0}` reaches the results step), `env:` or `---` -> refused"
+    ]
+  },
+  {
+    "name": "#1026 C4-4: a `needs:` with no brackets is read as a list",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "_gates().verify_halves(ci_text)",
+        "_gates().verify_halves(ci_text.replace(\"needs: verify-1, verify-2\", \"needs: [verify-1, verify-2]\"))"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-4: ...and `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) is refused"
+    ]
+  },
+  {
+    "name": "#1026 C4-2: the halves are not held to gates-for-pr's half allow-list",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        allow += [p for h in holders for p in _gates().half_problems(h, blocks[h])]\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 C4-2: ...and EVERY half is held to gates-for-pr's half allow-list, the one without the self-test too: a `strategy:`, `permissions:` or `needs:` there -> refused, the base shape accepted"
     ]
   }
 ]

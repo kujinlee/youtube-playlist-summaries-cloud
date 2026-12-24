@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 84 cases
+    python3 scripts/gates-for-pr.py --self-test  # 90 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -101,7 +101,13 @@ AGG_USES_KEYS = frozenset({"uses", "timeout-minutes", "with"})
 AGG_RESULTS_KEYS = frozenset({"name", "env", "run"})
 _PLAIN_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$")
 _UNREADABLE_VALUE = ("&", "*", "!", "{", "[", "|", ">")
-HALF_REFUSED_KEYS = ("if", "needs", "continue-on-error", "strategy")
+# ── backlog #1026: EVERY job's keys are a closed set, read by the one reader (`allow_level`), which never decodes a quoted
+# key: it is UNREADABLE. A HALF holds only these three, because any other job key can mask every step in it at once
+# (`if:`, `needs:`, `continue-on-error:`, a `defaults:` shell, `env: BASH_ENV`).
+HALF_JOB_KEYS = frozenset({"runs-on", "timeout-minutes", "steps"})
+# Any job at all: the keys ci.yml uses. NOT `name:` — a check run is named by it, so a second job with `name: verify`
+# would report under the required check's name; an expression there cannot be compared, so no value is allowed.
+JOB_KEYS = AGG_JOB_KEYS | HALF_JOB_KEYS | {"permissions", "strategy"}
 
 
 def _load(alias: str, filename: str):
@@ -168,7 +174,8 @@ def verify_halves(workflow: str) -> tuple[list[str], str | None]:
     if needs is None:
         return [CI_JOB], None
     m = re.fullmatch(r"\[([^\]]*)\]", needs)
-    halves = [n.strip() for n in (m.group(1) if m else needs).split(",")]
+    # backlog #1026 C4-4: only a `[...]` list is split; YAML reads a bare `a, b` as ONE job id
+    halves = [n.strip() for n in m.group(1).split(",")] if m else [needs]
     if not all(re.fullmatch(r"[A-Za-z_][\w-]*", n) for n in halves):
         return [], f"`{CI_JOB}`'s `needs: {needs}` is not a one-line list of job names"
     for n in halves:
@@ -287,11 +294,13 @@ def workflow_problems(workflow: str) -> list[str]:
     """PURE. The workflow-level shapes `--results` refuses ITSELF rather than relying on `--anchors` in a half: (r4 C4-1)
     a line break other than `\\n` (`line_break_problems`, the whole text refused, nothing else read); (r3 R3-1)
     a top-level line that is not a PLAIN key of WORKFLOW_TOP_KEYS, or a key given twice (`allow_level`, FAILS CLOSED);
-    (r2 C2-2) a job id given twice under `jobs:`."""
+    (r2 C2-2) a job id given twice under `jobs:`; (backlog #1026 C4-3) an entry of `jobs:` that is not a plain job id
+    opening its own block, or a job key outside JOB_KEYS — so no job is unread and none renames its check.
+    ⚠ BOUND: THIS file only. A job named `verify` in ANOTHER workflow file is not seen."""
     if (lb := line_break_problems(workflow)):
         return lb
-    out, _ = allow_level(workflow.split("\n"), 0, WORKFLOW_TOP_KEYS, "the workflow's top level",
-                         parents=WORKFLOW_TOP_KEYS, flow_ok=frozenset({"on"}))
+    out, top = allow_level(workflow.split("\n"), 0, WORKFLOW_TOP_KEYS, "the workflow's top level",
+                           parents=WORKFLOW_TOP_KEYS, flow_ok=frozenset({"on"}))
     ids: list[str] = []
     in_jobs = False
     for ln in workflow.split("\n"):
@@ -301,14 +310,40 @@ def workflow_problems(workflow: str) -> list[str]:
             ids.append(m.group(1))
     out += [f"the workflow's `jobs:` names `{j}` {ids.count(j)} times; the reader cannot tell which one GitHub runs"
             for j in dict.fromkeys(ids) if ids.count(j) > 1]
+    probs, jobs = allow_level(top.get("jobs", []), 2, frozenset(ids), "the workflow's `jobs:`", parents=frozenset(ids))
+    out += probs
+    for j, body in jobs.items():
+        out += allow_level(body, 4, JOB_KEYS, f"the workflow's job `{j}`",
+                           parents=frozenset({"permissions", "strategy", "steps"}),
+                           flow_ok=frozenset({"needs", "timeout-minutes"}))[0]
     return out
+
+
+def half_problems(half: str, block: str) -> list[str]:
+    """PURE. Backlog #1026 C4-2: one half's job level held to HALF_JOB_KEYS by `allow_level` (FAILS CLOSED), so no key can
+    skip it, make it non-fatal or change the shell its gates run under. compaction-state calls this too.
+    ⚠ BOUND: the JOB level. A key on ONE step (`continue-on-error:`, `if: false`, `shell:`) is not refused: it silences
+    one gate, as deleting the step would, and no reader here sees a deleted step either."""
+    return allow_level(block.split("\n"), 4, HALF_JOB_KEYS, f"`{half}`", parents=frozenset({"steps"}))[0]
+
+
+def minutes_problems(job: str, value: str | None) -> list[str]:
+    """PURE. A job's `timeout-minutes:` must be a plain number from 1 to HALF_MAX_MINUTES (backlog #1026 C4-5: the
+    aggregate's too)."""
+    if value is None:
+        return [f"`{job}` has no `timeout-minutes:`"]
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        return [f"`{job}` has `timeout-minutes: {value}`, not a plain number of minutes"]
+    if int(value) > HALF_MAX_MINUTES:
+        return [f"`{job}` has `timeout-minutes: {value}`, over the cap of {HALF_MAX_MINUTES}"]
+    return []
 
 
 def split_problems(workflow: str) -> list[str]:
     """PURE. Backlog #1021's guard: `[]` when `verify` is an aggregate that can be green ONLY when every half succeeded.
     FAILS IF: the aggregate lacks `if: always()`, joins fewer than two halves, or runs anything but the ONE results
-    step reading `${{ toJSON(needs) }}`; a `verify-*` job is not in its `needs:`; a half can be skipped or made
-    non-fatal (`if:`, `needs:`, `continue-on-error:`, `strategy:`) or has no `timeout-minutes:` at or under 30; or a
+    step reading `${{ toJSON(needs) }}`; a `verify-*` job is not in its `needs:`; a half carries any job key
+    outside HALF_JOB_KEYS (`half_problems`); a half or the aggregate has no `timeout-minutes:` from 1 to 30; or a
     check step — by name or by command — appears twice across the halves (SETUP_STEPS excepted); or (r2 C2-2,
     `workflow_problems`) a top-level line outside the workflow's allow-list (r3 R3-1: a quoted key, an alias, a
     document marker), a second `jobs:` or a job id twice.
@@ -324,7 +359,7 @@ def split_problems(workflow: str) -> list[str]:
     if len(halves) < 2:
         out.append(f"the aggregate `{CI_JOB}` needs one half ({halves[0]}); it must join at least two")
     out += [f"`{j}` is not in the aggregate `{CI_JOB}`'s `needs:`, so its result reaches no required check"
-            for j in blocks if j.startswith(f"{CI_JOB}-") and j not in halves]
+            for j in blocks if j.lower().startswith(f"{CI_JOB}-") and j not in halves]
     agg = job_keys(blocks[CI_JOB])
     if agg.get("if") != "always()":
         out.append(f"the aggregate `{CI_JOB}` must carry `if: always()` (it carries {agg.get('if')!r}): without it a "
@@ -334,17 +369,12 @@ def split_problems(workflow: str) -> list[str]:
     if len(runs) != 1 or step_keys(runs[0])["run"] != RESULTS_RUN:
         out.append(f"the aggregate `{CI_JOB}` must have exactly one step running `{RESULTS_RUN}`; it has "
                    f"{[step_keys(st)['run'] for st in runs]}")
+    out += minutes_problems(CI_JOB, agg.get("timeout-minutes"))
     where_name: dict[str, str] = {}
     where_run: dict[str, str] = {}
     for h in halves:
-        hk = job_keys(blocks[h])
-        out += [f"`{h}` carries `{k}: {hk[k]}`, so it can be skipped or made non-fatal" for k in HALF_REFUSED_KEYS
-                if k in hk]
-        tm = hk.get("timeout-minutes")
-        if tm is None:
-            out.append(f"`{h}` has no `timeout-minutes:`")
-        elif not tm.isdigit() or int(tm) > HALF_MAX_MINUTES:
-            out.append(f"`{h}` has `timeout-minutes: {tm}`, over the cap of {HALF_MAX_MINUTES}")
+        out += half_problems(h, blocks[h])
+        out += minutes_problems(h, job_keys(blocks[h]).get("timeout-minutes"))
         for st in _pin()._steps(blocks[h]):
             k = step_keys(st)
             if "run" not in k or SETUP_STEPS.get(k.get("name") or k["run"]) == k["run"]:
@@ -859,6 +889,42 @@ def _self_test_body(nested: bool) -> int:
                "names `verify-2` 2 times"), True)
     case("#1021 r2 C2-2: a second top-level `jobs:` key -> a problem",
          names(split_problems(live_ci + "jobs:\n  x:\n    runs-on: y\n"), "a second `jobs:`"), True)
+    # ── backlog #1026 (#1021 r4 C4-2..C4-6): every job is held to a closed key set, a half to the narrowest one ──
+    _half2 = "  verify-2:\n    runs-on: ubuntu-latest\n"
+    case("⭐ #1026 C4-2: a half given `continue-on-error: true` under a QUOTED key -> UNREADABLE, and `defaults:` (its "
+         "`shell: true {0}` runs no gate), `env:` or `container:` -> outside the half's allow-list",
+         [names(lv(_half2, _half2 + f"    {q}continue-on-error{q}: true\n"), "UNREADABLE: `verify-2` carries")
+          for q in ('"', "'")]
+         + [any(p.startswith(f"`verify-2` carries `{k.split()[0]}") for p in lv(_half2, _half2 + f"    {k}\n"))
+            for k in ("defaults:\n      run:\n        shell: true {0}", "env:\n      BASH_ENV: x", "container: x")],
+         [True] * 5)
+
+    def shadow(job: str) -> list[str]:
+        return lv("\n  mutation-sweep:\n", f"\n{job}\n  mutation-sweep:\n")
+    _sh = "    runs-on: ubuntu-latest\n    steps:\n      - run: true"
+    case("⭐ #1026 C4-3: a second job whose `name:` is `verify` (plain, quoted value, quoted key, a space before the "
+         "colon, an expression, a body at another indent) -> a problem naming that job; the same job with no `name:` "
+         "reads clean (the adjacent negative)",
+         [names(shadow(f"  shadow:\n{b}"), "the workflow's job `shadow` carries") for b in
+          (f"    name: verify\n{_sh}", f"    name: 'verify'\n{_sh}", f'    "name": verify\n{_sh}',
+           f"    name : verify\n{_sh}", f"    name: ${{{{ 'verify' }}}}\n{_sh}",
+           "      name: verify\n      runs-on: ubuntu-latest\n      steps:\n        - run: true")]
+         + [shadow(f"  shadow:\n{_sh}")], [True] * 6 + [[]])
+    case("#1026 C4-3: an entry of `jobs:` that is not a plain job id opening its own block (flow-style, an alias, a "
+         "quoted id, an id at another indent) -> UNREADABLE, so no job is invisible to the reader",
+         [names(shadow(j), "UNREADABLE: the workflow's `jobs:` carries") for j in
+          ("  shadow: {name: verify, runs-on: x, steps: [{run: 'true'}]}", "  shadow: *v", f'  "shadow":\n{_sh}',
+           " shadow:\n   name: verify")], [True] * 4)
+    case("#1026 C4-4: the aggregate's `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) -> refused, "
+         "while a bare single id is read as that one half",
+         (lv("    needs: [verify-1, verify-2]\n", "    needs: verify-1, verify-2\n"),
+          verify_halves(WF_SPLIT.replace("[verify-1, verify-2]", "verify-1")), verify_halves(WF_FIXTURE)),
+         (["`verify`'s `needs: verify-1, verify-2` is not a one-line list of job names"], (["verify-1"], None), (["verify"], None)))
+    case("#1026 C4-5: the aggregate's `timeout-minutes:` absent, 0, over the cap or not a number -> a problem each",
+         [names(sp("    timeout-minutes: 5\n", t), "`verify` has") for t in
+          ("", "    timeout-minutes: 0\n", "    timeout-minutes: 31\n", "    timeout-minutes: soon\n")], [True] * 4)
+    case("#1026 C4-6: a job `Verify-3` the aggregate does not need -> a problem: the prefix is read in any letter case",
+         names(shadow(f"  Verify-3:\n{_sh}"), "`Verify-3` is not in the aggregate `verify`'s `needs:`"), True)
     case("#1021: a verify that is NOT split (no `needs:`) is a problem for the split guard, never a pass",
          split_problems(WF_FIXTURE), ["the `verify` job is not split: it names no halves in `needs:`"])
     case("#1021: the aggregate's `needs:` naming a job the workflow does not define -> the set is underivable",
