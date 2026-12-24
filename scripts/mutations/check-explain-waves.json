@@ -2823,5 +2823,60 @@
       ]
     ],
     "expect": "a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'"
+  },
+  {
+    "name": "backlog #1023: a case leaves its interrupted start's daemon alive (the lifeline is never cut)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                cut = line.end()\n            return *left",
+        "                cut = True\n            return *left"
+      ]
+    ],
+    "expect": "backlog #1023: a start that dies BEFORE its claim leaves a daemon the teardown can only report (no claim names it) — and that daemon is gone, its port silent, when the case that started it ends"
+  },
+  {
+    "name": "backlog #1023: a lifeline that a process still holds is reported as ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except OSError:\n                return False\n\n\ndef _gone_soon",
+        "            except OSError:\n                return True\n\n\ndef _gone_soon"
+      ]
+    ],
+    "expect": "backlog #1023: a lifeline still held after the wait, or never taken, is never reported as ended; one whose holder left is"
+  },
+  {
+    "name": "backlog #1023: a lifeline nothing ever took is reported as ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                conn = self.listener.accept()[0]\n            except OSError:\n                return False",
+        "                conn = self.listener.accept()[0]\n            except OSError:\n                return True"
+      ]
+    ],
+    "expect": "backlog #1023: a lifeline still held after the wait, or never taken, is never reported as ended; one whose holder left is"
+  },
+  {
+    "name": "backlog #1023: a server left up by its case is not stopped",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if socket_answers(port):\n        with contextlib.suppress(OSError, subprocess.SubprocessError):\n            subprocess.run([sys.executable, SERVER, \"--stop\"]",
+        "    if False:\n        with contextlib.suppress(OSError, subprocess.SubprocessError):\n            subprocess.run([sys.executable, SERVER, \"--stop\"]"
+      ]
+    ],
+    "expect": "step 3: the stand-in server writes a claim, in the server's format and from the parent side, that the borrowed read_claim reads and whose stamp names the live stand-in; with no claim env it writes none"
+  },
+  {
+    "name": "backlog #1023: a killed suite's stand-in server dies only on a clean close, and a reset is not one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(select.select([life], [], []), os._exit(0))",
+        "(life.recv(1), os._exit(0))"
+      ]
+    ],
+    "expect": "backlog #1023: a stand-in server whose suite was killed, so nothing cut its lifeline or stopped it, ends by itself"
   }
 ]

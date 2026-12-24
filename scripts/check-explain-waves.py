@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 307 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 310 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2827,6 +2827,11 @@ def serve(table):
             if not (TREE / "scripts" / table[page]).is_file():
                 return self.answer(404, f"not installed: {page} — NOT REBUILT.\n")
             return self.answer(200, "rebuilt")
+    fd = os.environ.get("STANDIN_LIFE_FD")
+    if fd:
+        import select, threading
+        life = socket.socket(fileno=int(fd))
+        threading.Thread(target=lambda: (select.select([life], [], []), os._exit(0)), daemon=True).start()
     http.server.HTTPServer(("127.0.0.1", PORT), H).serve_forever()
 
 
@@ -2873,9 +2878,12 @@ except ValueError as e:
     print(f"FAIL: {e}", file=sys.stderr)
     sys.exit(2)
 import subprocess
+# Backlog #1023: a case's `Lifeline`, connected before the fork and inherited, so the server ends when the case does.
+life = [socket.create_connection(("127.0.0.1", int(os.environ[k]))) for k in ("STANDIN_LIFELINE",) if k in os.environ]
 p = subprocess.Popen([sys.executable, __file__, "--serve"], start_new_session=True, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     env={**os.environ, "STANDIN_TABLE": json.dumps(table)})
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pass_fds=[s.fileno() for s in life],
+                     env={**os.environ, "STANDIN_TABLE": json.dumps(table),
+                          "STANDIN_LIFE_FD": "".join(str(s.fileno()) for s in life)})
 
 
 def claim():
@@ -3692,6 +3700,64 @@ def _standin_drive(sentnote=SENT_FULL, post=True, polls=(), calls=None):
     return drive
 
 
+# A `--world` inside this repository that nothing can make: its parent is this FILE. A mutant that skips the refusal, or
+# makes the directory first, fails on the mkdir (a red case) and leaves nothing in the tree, even when it is SIGKILLed
+# (backlog #1027 C6-2; a directory that could be made, and was left, turned the next run's control red twice).
+UNMAKEABLE = REPO / "scripts" / Path(__file__).name / "never-made"
+
+
+class Lifeline:
+    """What ends a daemon a self-test case started, whatever became of its start (backlog #1023: a start interrupted
+    before its claim, or a mutant without the teardown, left one alive — nothing named it). The start connects to
+    `port` BEFORE it forks and its daemon inherits the connection, so no window exists in which the daemon is alive
+    and this case cannot reach it; the daemon exits when the connection ends. No signal is sent and no pid is looked
+    up. A suite that is itself SIGKILLed closes it too."""
+    def __init__(self):
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+
+    def end(self, wait=20.0) -> bool:
+        """Cut it. True when every process that held it is gone (EOF); False when one still holds it after `wait`
+        seconds, or none ever took it: then nothing was checked."""
+        with self.listener:
+            try:
+                self.listener.settimeout(min(wait, 2))
+                conn = self.listener.accept()[0]
+            except OSError:
+                return False
+        with conn:
+            conn.settimeout(wait)
+            try:
+                with contextlib.suppress(OSError):      # already closed at the other end
+                    conn.shutdown(socket.SHUT_WR)
+                return conn.recv(1) == b""
+            except ConnectionResetError:
+                return True
+            except OSError:
+                return False
+
+
+def _gone_soon(pid, wait=10.0) -> bool:
+    """`pid` is gone, or goes within `wait` s: a process closes its sockets a moment before it is off the table."""
+    deadline = time.monotonic() + wait
+    while _pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return not _pid_alive(pid)
+
+
+def _stop_if_up(tree, port, wait=10.0) -> bool:
+    """`--stop` the server `tree` started if `port` still answers, for a case whose own end of it did not happen
+    (backlog #1023). True when the port is silent."""
+    if socket_answers(port):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run([sys.executable, SERVER, "--stop"], cwd=tree, env=_env(tree, port, None),
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        deadline = time.monotonic() + wait
+        while socket_answers(port) and time.monotonic() < deadline:
+            time.sleep(0.05)
+    return not socket_answers(port)
+
+
 def _tray_accept_cases(case):
     """Plan Task 15 step 4's behaviours 1-11, over stand-ins: the tray rule's prefix, `tray_drive`'s refusals,
     `serve_and_drive` over a stand-in server, and `accept_wave2` over a stand-in world, tree, generator and drive."""
@@ -3919,39 +3985,67 @@ def _tray_accept_cases(case):
         # Step 6 (architecture review 2026-12-22): the server is owned by the claim its start's parent writes. (a) A
         # start interrupted AFTER its claim — a daemon listening in a session of its own, then a hang — still gets the
         # teardown; (b) a start that succeeds and a --stop that fails still has its claimed server ended.
+        # The claimer holds a `Lifeline` from before its fork, so its daemon ends whatever became of the start; with
+        # `dies` it exits once the daemon listens, before any claim: the window a slow start (load) is interrupted in.
         claimer = ("import json, os, pathlib, socket, subprocess, sys, time\nport = int(sys.argv[1])\n"
-                   "daemon = ('import socket, sys\\ns = socket.socket()\\ns.setsockopt(socket.SOL_SOCKET, "
+                   "life = socket.create_connection(('127.0.0.1', int(sys.argv[3])))\n"
+                   "daemon = ('import select, socket, sys\\nlife = socket.socket(fileno=int(sys.argv[2]))\\n"
+                   "s = socket.socket()\\ns.setsockopt(socket.SOL_SOCKET, "
                    "socket.SO_REUSEADDR, 1)\\ns.bind((\"127.0.0.1\", int(sys.argv[1])))\\ns.listen()\\n"
-                   "while True:\\n    s.accept()[0].close()\\n')\n"
-                   "d = subprocess.Popen([sys.executable, '-c', daemon, str(port)], start_new_session=True, "
+                   "while life not in select.select([s, life], [], [])[0]:\\n    s.accept()[0].close()\\n')\n"
+                   "d = subprocess.Popen([sys.executable, '-c', daemon, str(port), str(life.fileno())], "
+                   "start_new_session=True, pass_fds=[life.fileno()], "
                    "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                   "pathlib.Path(sys.argv[2]).write_text(str(d.pid))\n"
                    "while True:\n    try:\n        socket.create_connection(('127.0.0.1', port), 0.2).close()\n"
                    "        break\n    except OSError:\n        time.sleep(0.02)\n"
+                   "if sys.argv[4] == 'dies':\n    sys.exit(5)\n"
                    "stamp = subprocess.run(['ps', '-o', 'lstart=,args=', '-p', str(d.pid)], capture_output=True, "
                    "text=True).stdout.strip()\n"
                    "pathlib.Path(os.environ['EXPLAINER_SERVE_CLAIM']).write_text(json.dumps({'pid': d.pid, "
-                   "'token': 't' * 32, 'stamp': stamp}))\n"
-                   "pathlib.Path(sys.argv[2]).write_text(str(d.pid))\ntime.sleep(60)\n")
+                   "'token': 't' * 32, 'stamp': stamp}))\ntime.sleep(60)\n")
 
-        def interrupted():
-            port, mark, stopped = free_port(), d / "interrupted.pid", d / "interrupted.stop"
+        def interrupted(how):
+            """A start whose daemon listens, then `claims` it and hangs, or `dies` unclaimed: (what `served()` raised,
+            the --stop ran, the daemon is alive, its port answers) as the teardown left them, then whether the daemon
+            is gone once this case's own `Lifeline` is cut — on every way out of the case (backlog #1023)."""
+            port, mark, stopped, line = free_port(), d / f"{how}.pid", d / f"{how}.stop", Lifeline()
 
             def launch(argv, p, is_start):
                 if is_start:
-                    return [sys.executable, "-c", claimer, str(p), str(mark)], d, dict(os.environ)
+                    return [sys.executable, "-c", claimer, str(p), str(mark), str(line.port), how], d, \
+                        dict(os.environ)
                 return [sys.executable, "-c", f"open({str(stopped)!r}, 'w').write('stop')"], d, dict(os.environ)
 
             def enter():
-                with served(d, launch=launch, find_port=lambda: port, timeout=5):
+                with served(d, launch=launch, find_port=lambda: port, timeout={"claims": 5, "dies": 60}[how]):
                     pass
-            said = str(_raised_by(enter))
-            pid = int(mark.read_text())
-            return said.startswith(f"`{SERVER}` did not finish within 5 s; it was sent SIGINT") or said, stopped.exists(), \
-                _pid_alive(pid), socket_answers(port)
+            says = {"claims": f"`{SERVER}` did not finish within 5 s; it was sent SIGINT",
+                    "dies": f"the teardown: port {port} still answers and no claim names what holds it"}[how]
+            try:
+                said = str(_raised_by(enter))
+                pid = int(mark.read_text())
+                left = said.startswith(says) or said, stopped.exists(), _pid_alive(pid), socket_answers(port)
+            finally:
+                cut = line.end()
+            return *left, cut and _gone_soon(pid) and not socket_answers(port)
         case("r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the "
              "teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun "
              "still reaches the caller",
-             interrupted, (True, True, False, False))
+             lambda: interrupted("claims"), (True, True, False, False, True))
+        case("backlog #1023: a start that dies BEFORE its claim leaves a daemon the teardown can only report (no claim "
+             "names it) — and that daemon is gone, its port silent, when the case that started it ends",
+             lambda: interrupted("dies"), (True, True, True, True, True))
+
+        def lifelines():
+            """A lifeline held by a peer that does not leave, one nothing took, and one whose peer has left."""
+            held, untaken, left = Lifeline(), Lifeline(), Lifeline()
+            with socket.create_connection(("127.0.0.1", held.port)):
+                stays = held.end(wait=0.3)
+            socket.create_connection(("127.0.0.1", left.port)).close()
+            return stays, untaken.end(wait=0.3), left.end()
+        case("backlog #1023: a lifeline still held after the wait, or never taken, is never reported as ended; one whose "
+             "holder left is", lifelines, (False, False, True))
 
         def raised_over_leftover(exc):
             """What escapes `served()` when its block raises `exc` while a listener no claim names holds the port —
@@ -4026,11 +4120,15 @@ def _tray_accept_cases(case):
             (t / "scripts").mkdir(parents=True)
             for f in (REPO / "scripts").glob("*.py"):
                 shutil.copy2(f, t / "scripts" / f.name)
-            with served(t) as st:
-                pid = int(re.search(r"\(pid (\d+)\)", st.out).group(1))
-                named = (_serve().read_claim(st.claim) or (None,))[0] == pid
-                up = socket_answers(st.port)
-            return st.rc, up, named, _pid_alive(pid), socket_answers(st.port), (t / "home").is_dir()
+            port = free_port()
+            try:
+                with served(t, find_port=lambda: port) as st:
+                    pid = int(re.search(r"\(pid (\d+)\)", st.out).group(1))
+                    named = (_serve().read_claim(st.claim) or (None,))[0] == pid
+                    up = socket_answers(st.port)
+                return st.rc, up, named, _pid_alive(pid), socket_answers(st.port), (t / "home").is_dir()
+            finally:
+                _stop_if_up(t, port)
         case("step 10: the shipped server, started through served() under a temp HOME, answers, its claim names the "
              "pid it printed, and it is gone — the port silent — the moment the block returns",
              real_server, (0, True, True, False, False, True))
@@ -4039,16 +4137,19 @@ def _tray_accept_cases(case):
             t = d / "failed-stop"
             (t / "scripts").mkdir(parents=True)
             (t / SERVER).write_text(STANDIN_SERVER)
-            port = free_port()
+            port, line = free_port(), Lifeline()
 
             def launch(argv, p, is_start):
                 if is_start:
-                    return [sys.executable, *argv], t, _env(t, p, None)
+                    return [sys.executable, *argv], t, {**_env(t, p, None), "STANDIN_LIFELINE": str(line.port)}
                 return [sys.executable, "-c", "import sys; sys.exit(1)"], t, dict(os.environ)
-            with served(t, launch=launch, find_port=lambda: port) as s:
-                pid = int(re.search(r"\(pid (\d+)\)", s.out).group(1))
-                up = socket_answers(port)
-            return up, _pid_alive(pid), socket_answers(port)
+            try:
+                with served(t, launch=launch, find_port=lambda: port) as s:
+                    pid = int(re.search(r"\(pid (\d+)\)", s.out).group(1))
+                    up = socket_answers(port)
+                return up, _pid_alive(pid), socket_answers(port)
+            finally:
+                line.end()      # backlog #1023: a teardown that left it alive is a red case, never an orphan
         case("step 6: a --stop that fails still ends the claimed server, and waits for it — gone the moment the block "
              "returns, the port silent",
              failed_stop, (True, False, False))
@@ -4270,22 +4371,12 @@ def _tray_accept_cases(case):
         busy = d / "busy"
         busy.mkdir()
         (busy / "x").write_text("x")
-        # A name of this run's own, and removed if made: a mutant that skips the refusal builds its world THERE, in
-        # the tree, and a fixed name left behind turned the next run's control red (PR #795 CI shard 11 re-control).
-        inside = REPO / "scripts" / f"never-made-by-wave-2-{os.getpid()}-{os.urandom(4).hex()}"
-
-        def refused_and_nothing_made():
-            try:
-                return (accept_wave2(busy, iso=Iso(), tree=stub_tree()).lines,
-                        accept_wave2(inside, iso=Iso(), tree=stub_tree()).lines, inside.exists(),
-                        sorted(p.name for p in busy.iterdir()))
-            finally:
-                shutil.rmtree(inside, ignore_errors=True)
         case("behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the "
              "same words — and nothing is made",
-             refused_and_nothing_made,
+             lambda: (accept_wave2(busy, iso=Iso(), tree=stub_tree()).lines,
+                      accept_wave2(UNMAKEABLE, iso=Iso(), tree=stub_tree()).lines, sorted(p.name for p in busy.iterdir())),
              ([f"CANNOT RUN: --world {busy.resolve()} is not an empty directory"],
-              [f"CANNOT RUN: --world {inside} is inside this repository; the world must lie outside it"], False, ["x"]))
+              [f"CANNOT RUN: --world {UNMAKEABLE} is inside this repository; the world must lie outside it"], ["x"]))
 
         def gen_both(world, tree):      # the page under the root AND the old <HOME>/explainers copy
             gen_at("home")(world, tree)
@@ -4869,10 +4960,19 @@ def _self_test_body() -> int:
         case("fetch_stop_under_bad: two runs, each --status 0, --stop 0, the port closed",
              lambda: [(o["variant"], o["status_rc"], o["stop_rc"], o["closed"]) for o in fetch_stop_under_bad(ctx(src))],
              [("brief-compose.py", 0, 0, True), ("gone.py", 0, 0, True)])
+
+        def refused_stop():
+            c = ctx(src_tree(defects=("STOP_READS_REGISTRATION",)))
+            try:
+                obs = fetch_stop_under_bad(c, wait=0.2)
+                return [(o["variant"], o["stop_rc"]) for o in obs], stop_rule(obs)[0]
+            finally:    # backlog #1023: only served()'s claim ends these; without it, stop them, the refusal's cause gone
+                for f in c.scratch.rglob(".standin-*.pid"):
+                    (f.parent / REGISTRATION).unlink(missing_ok=True)
+                    _stop_if_up(f.parent, int(f.stem.rpartition("-")[2]))
         case("fetch_stop_under_bad: r1 M1 — a --stop that refuses under a bad registration is seen to refuse in "
              "each run (so the fetch really made the registration bad), and target 10 is NOT MET",
-             lambda: (lambda obs: ([(o["variant"], o["stop_rc"]) for o in obs], stop_rule(obs)[0]))(
-                 fetch_stop_under_bad(ctx(src_tree(defects=("STOP_READS_REGISTRATION",))), wait=0.2)),
+             refused_stop,
              ([("brief-compose.py", 2), ("gone.py", 2)], False))
         case("fetch_stop_under_bad: a server that does not read the registration is NOT RUN (no registration exists)",
              lambda: fetch_stop_under_bad(ctx(src_today)),
@@ -4926,7 +5026,7 @@ def _self_test_body() -> int:
         s_src = sets_src()
         # The stand-in server's two loads the reader cannot resolve are LISTED (PR #673 r1 H1), then the tally.
         tally = "\n".join([f"explain-wave-1: unresolved: scripts/explainer-serve.py:{n} — a load this reader did not "
-                           "resolve to a file in the tree: listed, not checked" for n in (59, 109)]
+                           "resolve to a file in the tree: listed, not checked" for n in (59, 116)]
                           + ["explain-wave-1: 0 cwd-relative hand-off(s), 0 external read(s)"])
         case("fetch_subset_closed: the fixture's subset is closed, rc 0 `0 gaps`, and the rule says MET",
              lambda: (lambda o: (o, subset_closed_rule(o)[0]))(fetch_subset_closed(ctx(s_src))),
@@ -6247,20 +6347,12 @@ sock.serve_forever()
         full = work / "not-empty"
         full.mkdir()
         (full / "x").write_text("x")
-        inside = REPO / "scripts" / "never-made-by-acceptance"
         case("behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
              lambda: (lambda g: (g.rc, g.lines[0].startswith("CANNOT RUN: --world "), sorted(p.name for p in full.iterdir())))(
                  acceptance(stub_tree(), full, port=50999, iso=Stub())), (2, True, ["x"]))
-        # The directory is removed AFTER the reading, whatever it says: a rule that builds it anyway must not leave
-        # it in the tree for the next run to find (mutation sweep, 12-01: the re-control went red on that leftover).
-        def _inside_run():
-            try:
-                g = acceptance(stub_tree(), inside, port=50999, iso=Stub())
-                return g.rc, "inside this repository" in g.lines[0], inside.exists()
-            finally:
-                shutil.rmtree(inside, ignore_errors=True)
         case("behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made",
-             _inside_run, (2, True, False))
+             lambda: (lambda g: (g.rc, "inside this repository" in g.lines[0]))(
+                 acceptance(stub_tree(), UNMAKEABLE, port=50999, iso=Stub())), (2, True))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     _wave2_cases(case, met)
@@ -6292,16 +6384,19 @@ def _claim_cases(case):
             for f in (SERVER, "scripts/ask_answerer.py", "scripts/page_chrome.py", "scripts/page_markup.py"):
                 shutil.copy(REPO / f, t / f)
             port, claim = free_port(), d / "real.claim"
-            with tempfile.TemporaryFile("w+") as out:
-                rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
-                                    stderr=subprocess.STDOUT, timeout=60,
-                                    env={**_env(t, port, None), _serve().CLAIM_ENV: str(claim)}).returncode
-            got = _serve().read_claim(claim)
-            if got is None:
-                return rc, "no claim"
-            srv = _serve().Server(*got, str(t / "explainers"), port)
-            alive = _serve().process_stamp(srv.pid) == srv.stamp
-            return rc, alive, _serve().end_server(srv, None), socket_answers(port)
+            try:
+                with tempfile.TemporaryFile("w+") as out:
+                    rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
+                                        stderr=subprocess.STDOUT, timeout=60,
+                                        env={**_env(t, port, None), _serve().CLAIM_ENV: str(claim)}).returncode
+                got = _serve().read_claim(claim)
+                if got is None:
+                    return rc, "no claim"
+                srv = _serve().Server(*got, str(t / "explainers"), port)
+                alive = _serve().process_stamp(srv.pid) == srv.stamp
+                return rc, alive, _serve().end_server(srv, None), socket_answers(port)
+            finally:
+                _stop_if_up(t, port)
         case("step 2: a real start's claim round-trips through the borrowed reader — it names the live server by its "
              "stamp, and the borrowed end_server ends it",
              real_claim, (0, True, ("alive", "gone"), False))
@@ -6310,20 +6405,44 @@ def _claim_cases(case):
             t = d / f"standin-{env_claim}"
             (t / "scripts").mkdir(parents=True)
             (t / SERVER).write_text(STANDIN_SERVER)
-            port, claim = free_port(), d / f"standin-{env_claim}.claim"
-            extra = {_serve().CLAIM_ENV: str(claim)} if env_claim else {}
-            with tempfile.TemporaryFile("w+") as out:
-                rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
-                                    stderr=subprocess.STDOUT, timeout=60, env={**_env(t, port, None), **extra}).returncode
+            port, claim, line = free_port(), d / f"standin-{env_claim}.claim", Lifeline()
+            extra = {"STANDIN_LIFELINE": str(line.port), **({_serve().CLAIM_ENV: str(claim)} if env_claim else {})}
             try:
+                with tempfile.TemporaryFile("w+") as out:
+                    rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
+                                        stderr=subprocess.STDOUT, timeout=60,
+                                        env={**_env(t, port, None), **extra}).returncode
                 got = _serve().read_claim(claim)
-                return rc, got is not None and _serve().process_stamp(got[0]) == got[2]
+                claimed = got is not None and _serve().process_stamp(got[0]) == got[2]
+                # backlog #1023: each of the two ends the other cases rely on, driven alone; `finally` runs both
+                return rc, claimed, line.end() if env_claim else _stop_if_up(t, port), socket_answers(port)
             finally:
-                subprocess.run([sys.executable, SERVER, "--stop"], cwd=t, env=_env(t, port, None),
-                               capture_output=True, timeout=30)
+                _stop_if_up(t, port)
+                line.end()
         case("step 3: the stand-in server writes a claim, in the server's format and from the parent side, that the "
              "borrowed read_claim reads and whose stamp names the live stand-in; with no claim env it writes none",
-             lambda: (standin_claim(), standin_claim(env_claim=False)), ((0, True), (0, False)))
+             lambda: (standin_claim(), standin_claim(env_claim=False)), ((0, True, True, False), (0, False, True, False)))
+
+        def suite_killed():
+            """What the kernel does for a SIGKILLed suite: the lifeline's listener closes with the connection never
+            accepted, so the server's end is RESET, not closed. (rc, up before, up after)."""
+            t, port, line = d / "standin-orphan", free_port(), Lifeline()
+            (t / "scripts").mkdir(parents=True)
+            (t / SERVER).write_text(STANDIN_SERVER)
+            try:
+                rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, timeout=60,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    env={**_env(t, port, None), "STANDIN_LIFELINE": str(line.port)}).returncode
+                up = socket_answers(port)
+                line.listener.close()
+                deadline = time.monotonic() + 10
+                while socket_answers(port) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                return rc, up, socket_answers(port)
+            finally:
+                _stop_if_up(t, port)
+        case("backlog #1023: a stand-in server whose suite was killed, so nothing cut its lifeline or stopped it, ends by "
+             "itself", suite_killed, (0, True, False))
 
         def start(name, body, timeout=30, grace=5.0, label="scripts/x.py"):
             """(rc, out) of `start_owned` over a `python3 -c body` start, or ("RAISED", message); `body` sees
