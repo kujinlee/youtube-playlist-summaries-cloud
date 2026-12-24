@@ -987,8 +987,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    signal.signal(signal.SIGTERM, signal.default_int_handler)",
-    "    None"
+    "(signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):      # each",
+    "(signal.SIGHUP, signal.SIGQUIT):      # each"
    ]
   ],
   "expect": "a SIGTERM kills the running step and starts no other"
@@ -1062,5 +1062,159 @@
    ]
   ],
   "expect": "npm ci never runs, and another command under its step's name is judged as itself"
+ },
+ {
+  "name": "a line no splitter knows is planned",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    if odd is not None:\n",
+    "    if False:\n"
+   ]
+  ],
+  "expect": "a line at job or step depth that this script does not know refuses the plan, and is quoted"
+ },
+ {
+  "name": "a line at job depth that opens no known job is read as part of the job above",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "            if not ln.startswith(opens):",
+    "            if False:"
+   ]
+  ],
+  "expect": "a line at job or step depth that this script does not know refuses the plan, and is quoted"
+ },
+ {
+  "name": "a line at step depth that opens no step is read as part of the step above",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "        elif in_steps and depth < 7 and not re",
+    "        elif False and not re"
+   ]
+  ],
+  "expect": "a line at job or step depth that this script does not know refuses the plan, and is quoted"
+ },
+ {
+  "name": "a dash alone on its line opens a step",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "r\"      - +\\S\"",
+    "r\"      -\""
+   ]
+  ],
+  "expect": "a line at job or step depth that this script does not know refuses the plan, and is quoted"
+ },
+ {
+  "name": "only a line at exactly step depth is asked about",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "in_steps and depth < 7 and",
+    "in_steps and depth == 6 and"
+   ]
+  ],
+  "expect": "a line at job or step depth that this script does not know refuses the plan, and is quoted"
+ },
+ {
+  "name": "a `jobs:` on the first line is not read",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "f\"\\n{workflow}\".partition(\"\\njobs:\")",
+    "workflow.partition(\"\\njobs:\")"
+   ]
+  ],
+  "expect": "a line at job or step depth that this script does not know refuses the plan, and is quoted"
+ },
+ {
+  "name": "a comment between job and step depth refuses the plan",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "        if ln[depth:][:1] in (\"\", \"#\"):",
+    "        if ln[depth:][:1] in (\"\", \"#\") and (depth != 5 or not ln[depth:]):"
+   ]
+  ],
+  "expect": "a comment or a blank line at any depth refuses nothing"
+ },
+ {
+  "name": "a script name is cut after `.py`",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    if words[1] != m.group(1):",
+    "    if False:"
+   ]
+  ],
+  "expect": "a command whose words the shell reads otherwise does not run"
+ },
+ {
+  "name": "the pin step does not say it only advises",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "            if step.argv[1:] == (\"scripts/check-python-pin.py\",)",
+    "            if step.argv[1:] == (None,)"
+   ]
+  ],
+  "expect": "the Python pin step says when this machine's Python is not CI's"
+ },
+ {
+  "name": "the pin step's note does not look at this machine's Python",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "and pins and here not in pins:",
+    "and pins:"
+   ]
+  ],
+  "expect": "the Python pin step says when this machine's Python is not CI's"
+ },
+ {
+  "name": "a file that is not UTF-8 ends the run",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "*a], capture_output=True, timeout=120)",
+    "*a], capture_output=True, text=True, timeout=120)"
+   ]
+  ],
+  "expect": "a changed file that is not UTF-8 is compared like any other"
+ },
+ {
+  "name": "a closed terminal ends the runner alone",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "signal.SIGHUP, signal.SIGQUIT):      # each",
+    "signal.SIGQUIT):      # each"
+   ]
+  ],
+  "expect": "a SIGHUP kills the running step and starts no other"
+ },
+ {
+  "name": "a SIGQUIT ends the runner alone",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    ", signal.SIGQUIT):      # each",
+    "):      # each"
+   ]
+  ],
+  "expect": "a SIGQUIT kills the running step and starts no other"
+ },
+ {
+  "name": "`nohup` does not keep the run alive",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "        if signal.getsignal(sig) != signal.SIG_IGN:",
+    "        if True:"
+   ]
+  ],
+  "expect": "under `nohup` a SIGHUP ends nothing"
  }
 ]

@@ -1687,7 +1687,7 @@ EXPECTED_MUTATIONS = {
     # 2026-12-24, backlog #1024: the before-a-push runner of verify's fast steps, a NEW manifest: what may never run, each
     # NOT RUN reason, a stale hand-written entry, an unreadable plan, the step's isolation (environment, HOME, `gh`, the
     # limit and its group kill), serial steps, and every refusal and exit code of `main`.
-    "scripts/pre-ci-gates.py": 96,  # r2 fold: 91 -> 96 (CX2-1: a repeated setup step by its text and its command, the counts scoping by its command, no exclusion by the setup name)
+    "scripts/pre-ci-gates.py": 110,  # r3 fold: 96 -> 110 (CL3-1 and CL3-4: a line the splitter does not know refuses the plan; CL3-2: the shell's own words; CL3-3, CL3-5, CL3-6: the pin note, non-UTF-8 files, SIGHUP and SIGQUIT)
     # ⟳ 2026-08-31, backlog #76/#77: the shared page chrome. Adding it found TWO
     # vacuous cases of my own — a "dirty tree" assertion compared against a
     # NON-repo, so it differed by the UNKNOWN text and never by the dirty flag,
