@@ -6,7 +6,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1046 cases
+    python3 scripts/goal-tree.py --self-test                 # 1047 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -11113,19 +11113,20 @@ def _plan_landed_cases(case) -> None:
          [tasks_named(s, phrase) for s in
           ("Explain wave 1 S5 (plan Task 6): the wave-1 subset closure gate (--closure --subset) in CI (backlog #762) "
            "(#673)", "Explain wave 21 Task 6: x (#9)", "Unexplain wave 2 Task 6: x (#9)",
-           "Explain wave 2 S5 (plan Task 6): x (#673)", "explain WAVE 2 Task 6: x (#9)")],
-         [[], [], [], ["6"], ["6"]])
+           "Explain wave 2 S5 (plan Task 6): x (#673)", "explain WAVE 2 Task 6: x (#9)")]
+         + [tasks_named("Explain wave 1 S5 (plan Task 6): x (#673)", "explain wave 1")],
+         [[], [], [], ["6"], ["6"], ["6"]])
     case("backlog #999: the phrase is matched LITERALLY, so the hyphenated `wave-2` subject names nothing — this pins "
          "a stated bound, not a design goal",
          tasks_named("Explain wave-2 plan amendment: Tasks 5b/5c unblock Task 6 (status vocab split, cut E); checker "
                      "reads lettered tasks (#778)", phrase), [])
     case("⛔ backlog #999: a subject WITHOUT the phrase names nothing, whatever `Task N` it carries",
-         plan_landed(phrase, WAVE2_IDS, _merged_rows([
+         [plan_landed(phrase, WAVE2_IDS, others := _merged_rows([
              "CI capacity gate S1 Task 9 (backlog #811): register the hook, price it in the sweep, the checklists row "
              "names deciding symbols; S1 done (#708)",
              "Backlog #811 Task 13: steps 1, 2 and 4 observed on GitHub; the OVER-CAPACITY line names the wrong run "
-             "(backlog #1010) (#781)"])),
-         {"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": []})
+             "(backlog #1010) (#781)"])), plan_landed("backlog #811", ["9", "13"], others)["named"]],
+         [{"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": []}, [["9", 708], ["13", 781]]])
     case("⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`",
          [plan_landed(phrase, ids, _merged_rows([f"Explain wave 2 Task {t}: x (#9)"]))["named"]
           for t, ids in (("13", ["1", "13"]), ("5b", ["5", "5b"]))], [[["13", 9]], [["5b", 9]]])
@@ -11151,10 +11152,11 @@ def _plan_landed_cases(case) -> None:
          [["5", 9], ["9", 9]])
     case("backlog #999: parse_merged_log gives the three values `collect` built inline — by PR (the newest sha), rows "
          "newest first, every sha's minute",
-         parse_merged_log("aaa1\t2026-12-02 10:00\ttwo (#7)\nbbb2\t2026-12-01 09:00\tno pr\nccc3\t2026-11-30 08:00"
-                          "\tone (backlog #4) (#7)\n"),
-         ({7: "aaa1"}, [("aaa1", 7, "two (#7)"), ("ccc3", 7, "one (backlog #4) (#7)")],
-          {"aaa1": "2026-12-02 10:00", "bbb2": "2026-12-01 09:00", "ccc3": "2026-11-30 08:00"}))
+         [parse_merged_log("ddd4\t2026-12-03 11:00\tother (#8)\n"), parse_merged_log(
+             "aaa1\t2026-12-02 10:00\ttwo (#7)\nbbb2\t2026-12-01 09:00\tno pr\nccc3\t2026-11-30 08:00"
+             "\tone (backlog #4) (#7)\n")],
+         [({8: "ddd4"}, [("ddd4", 8, "other (#8)")], {"ddd4": "2026-12-03 11:00"}), ({7: "aaa1"}, [("aaa1", 7, "two (#7)"), ("ccc3", 7, "one (backlog #4) (#7)")],
+          {"aaa1": "2026-12-02 10:00", "bbb2": "2026-12-01 09:00", "ccc3": "2026-11-30 08:00"})])
 
     # ── through `collect`: real plan files under a checkout, git answered by a stub ──
     with tempfile.TemporaryDirectory() as td:
@@ -11227,6 +11229,13 @@ def _plan_landed_cases(case) -> None:
         case("backlog #999: a declaring plan that belongs to no checkout says its file was not read",
              [land_plans(ps := [{"id": "x", "plan": "x", "lands_as": "a b"}], [], None, wl), ps[0].get("landed_why")],
              [[], "the plan belongs to no checkout, so its file was NOT READ"])
+        own = lambda: [{"id": (str(co), "own"), "plan": "own", "lands_as": phrase}]
+        land_plans(read_ok := own(), _merged_rows(["Explain wave 2 Task 12: x (#789)"]), None, _sibling("gen-work-lines"))
+        land_plans(read_no := own(), _merged_rows(["Explain wave 2 Task 13: x (#793)"]), "log gone", wl)
+        case("backlog #999: land_plans judges each plan by the rows and the log failure it is handed",
+             (read_ok[0].get("landed"), read_no[0].get("landed"), read_no[0].get("landed_why")),
+             ({"phrase": phrase, "tasks": ["12", "13"], "named": [["12", 789]], "stray": []}, None,
+              "merged log NOT READ: log gone"))
 
 
 def _plan_clause_cases(case) -> None:
@@ -11280,11 +11289,11 @@ def _plan_clause_cases(case) -> None:
     kept, said = NOT_VERIFIED, []
     try:
         for NOT_VERIFIED in ("MARK ONE", "MARK TWO"):
-            said.append(hand_count(plans[2]))
+            said += [hand_count(plans[2]), hand_count({"ticked": 5, "total": 6})]
     finally:
         NOT_VERIFIED = kept
     case("backlog #999: the hand count's label is built from the one NOT_VERIFIED constant", said,
-         ["steps ticked 2/9 (hand-written, MARK ONE)", "steps ticked 2/9 (hand-written, MARK TWO)"])
+         [f"steps ticked {n} (hand-written, {m})" for m in ("MARK ONE", "MARK TWO") for n in ("2/9", "5/6")])
 
     ten = landed([t for t, _ in full["named"][:10]])
     diff = lambda a, b: [c for c in changes(snap([a]), snap([b])) if c.startswith("plan")]
