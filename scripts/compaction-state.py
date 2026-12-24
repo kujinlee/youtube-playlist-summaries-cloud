@@ -2195,28 +2195,35 @@ def _self_test_body() -> int:
                     f"      - name: compaction-state self-test\n{step_extra}        run: {SELF_TEST_RUN}\n"
                     "      - name: after\n        if: always()\n        continue-on-error: true\n        run: true\n"
                     "  zz-other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n")
+
+        def why(text):
+            """None when `ci_runs_real_time` accepts `text`, else the key of the ONE clause that refused it, so a case cannot
+            go on passing for another clause's reason (architecture review 2026-12-24, backlog #1026). An answer holding
+            no key, or two, is returned whole and matches no expected value."""
+            got = ci_runs_real_time(text)
+            hits = [k for k in ("is not a step directly under", "the required check", "carries no `if: always()`",
+                                "allow-list", "no `run:", "may not run or not fail", "is named in the workflow")
+                    if k in (got or "")]
+            return hits[0] if len(hits) == 1 else got
         case("⭐ #407: CI's ordinary check runs this self-test in REAL time — the step is there, the marker named nowhere",
-             safe(lambda: (ci_runs_real_time(ci), ci_runs_real_time(ci.replace("run: python3 scripts/compaction-state.py "
-                                                                                "--self-test", "run: true")) is not None,
-                           ci_runs_real_time(ci.replace("run: python3 scripts/compaction-state.py --self-test",
-                                                        "# run: python3 scripts/compaction-state.py --self-test")) is not None,
-                           ci_runs_real_time(wf(f"        env: {{{M}: '1'}}\n")) is not None,
-                           ci_runs_real_time(wf()))), (None, True, True, True, None))
+             safe(lambda: (why(ci), why(ci.replace(f"run: {SELF_TEST_RUN}", "run: true")),
+                           why(ci.replace(f"run: {SELF_TEST_RUN}", f"# run: {SELF_TEST_RUN}")),
+                           why(wf(f"        env: {{{M}: '1'}}\n")), why(wf()))),
+             (None, "no `run:", "no `run:", "is named in the workflow", None))
         case("⭐ #407 r1: ...and refuses a self-test STEP that may not run or may not fail (`if:`, `continue-on-error`)",
-             safe(lambda: [ci_runs_real_time(wf(x)) is None for x in
+             safe(lambda: [why(wf(x)) for x in
                            ("        if: false\n", "        if: ${{ always() }}\n", "        continue-on-error: true\n",
-                            "        continue-on-error: false\n")]), [False, False, False, True])
+                            "        continue-on-error: false\n")]), ["may not run or not fail"] * 3 + [None])
         case("⭐ #407 r1: ...and a self-test JOB that may not run or may not fail",
-             safe(lambda: [ci_runs_real_time(wf(job_extra=x)) is None for x in
+             safe(lambda: [why(wf(job_extra=x)) for x in
                            ("    if: false\n", "    continue-on-error: true\n", "    timeout-minutes: 30\n")]),
-             [False, False, True])
+             ["may not run or not fail", "may not run or not fail", None])
         case("⭐ #407 r1: ...and a self-test step in a job OTHER than the required one",
-             safe(lambda: (ci_runs_real_time(wf(where="mutation-sweep")) is None,
-                           ci_runs_real_time("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n"
-                                             "      - run: true\n" + wf(where="mutation-sweep").split("jobs:\n", 1)[1])
-                           is None,
-                           ci_runs_real_time(wf().replace("  zz-other:", "  verify-extra:")) is None)),
-             (False, False, True))
+             safe(lambda: (why(wf(where="mutation-sweep")),
+                           why("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n"
+                               "      - run: true\n" + wf(where="mutation-sweep").split("jobs:\n", 1)[1]),
+                           why(wf().replace("  zz-other:", "  verify-extra:")))),
+             ("the required check", "no `run:", None))
         def split(half_extra="", agg_if="    if: always()\n", needs="[verify-1, verify-2]", agg_extra="", res_extra=""):
             """backlog #1021: the SPLIT shape — the self-test in half `verify-1`, an aggregate `verify` needing both."""
             return ("on: push\njobs:\n"
@@ -2229,27 +2236,27 @@ def _self_test_body() -> int:
         case("#1021: a SPLIT verify — the self-test in a half the aggregate `verify` needs — is found and accepted",
              safe(lambda: (ci_runs_real_time(split()), ci_runs_real_time(split(needs="verify-1")))), (None, None))
         case("#1021: ...and refused when that half may not run or not fail (`if:`, `continue-on-error:`)",
-             safe(lambda: [ci_runs_real_time(split(half_extra=x)) is None for x in
+             safe(lambda: [why(split(half_extra=x)) for x in
                            ("    if: false\n", "    continue-on-error: true\n", "    timeout-minutes: 30\n")]),
-             [False, False, True])
+             ["allow-list", "allow-list", None])
         case("#1021: ...and refused when the half holding it is one the aggregate does NOT need",
-             safe(lambda: ci_runs_real_time(split(needs="[verify-2]")) is None), False)
+             safe(lambda: why(split(needs="[verify-2]"))), "no `run:")
         case("#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never",
-             safe(lambda: [ci_runs_real_time(split(agg_if=x, agg_extra=y)) is None for x, y in
+             safe(lambda: [why(split(agg_if=x, agg_extra=y)) for x, y in
                            (("    if: always()\n", ""), ("    if: false\n", ""), ("    if: success()\n", ""),
                             ("    if: always()\n", "    continue-on-error: true\n"), ("", ""))]),
-             [True, False, False, False, False])
+             [None, "carries no `if: always()`", "carries no `if: always()`", "allow-list", "carries no `if: always()`"])
         case("⭐ #1021 r1 C1-M2: ...and the aggregate held to gates-for-pr's ALLOW-list: `shell: true {0}` on its results "
              "step, `defaults:` or `env:` on the job -> refused, the base shape accepted",
-             safe(lambda: [ci_runs_real_time(split(res_extra=r, agg_extra=a)) is None for r, a in
+             safe(lambda: [why(split(res_extra=r, agg_extra=a)) for r, a in
                            (("", ""), ("        shell: true {0}\n", ""),
                             ("", "    defaults:\n      run:\n        shell: true {0}\n"), ("", "    env:\n      X: y\n"))]),
-             [True, False, False, False])
+             [None] + ["allow-list"] * 3)
         case("⭐ #1021 r3 R3-1: ...and the WORKFLOW's top level held to gates-for-pr's allow-list: a quoted "
              "`\"defaults\":` (`run: shell: true {0}` reaches the results step), `env:` or `---` -> refused",
-             safe(lambda: [ci_runs_real_time(p + split()) is None for p in
+             safe(lambda: [why(p + split()) for p in
                            ("", '"defaults":\n  run:\n    shell: true {0}\n', "env:\n  X: y\n", "---\n")]),
-             [True, False, False, False])
+             [None] + ["allow-list"] * 3)
         def hidden(c):
             """backlog #1021 r4 C4-1: the reviewer's Text B — a job-level `defaults:` after the aggregate's `runs-on:`,
             joined by `c`, which PyYAML reads as new lines and a `\\n` line reader as one."""
@@ -2259,16 +2266,16 @@ def _self_test_body() -> int:
         for label, c in (("U+2028", " "), ("U+2029", " "), ("U+0085", "\x85"), ("a form feed", "\x0c")):
             case(f"{'⭐ ' if c == chr(0x2028) else ''}#1021 r4 C4-1: the aggregate hiding `defaults: run: shell: true "
                  f"{{0}}` behind {label} after its `runs-on:` -> refused (gates-for-pr's workflow_problems)",
-                 safe(lambda c=c: (hidden(c) != split(), ci_runs_real_time(hidden(c)) is None)), (True, False))
+                 safe(lambda c=c: (hidden(c) != split(), why(hidden(c)))), (True, "allow-list"))
         case("#1021: ...and the aggregate's `needs:` naming a job the workflow lacks is refused",
              safe(lambda: "`verify-9`" in (ci_runs_real_time(split(needs="[verify-1, verify-9]")) or "")), True)
         case("#1026 C4-4: ...and `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) is refused",
-             safe(lambda: ci_runs_real_time(split(needs="verify-1, verify-2")) is None), False)
+             safe(lambda: why(split(needs="verify-1, verify-2"))), "the required check")
         case("⭐ #1026 C4-2: ...and EVERY half is held to gates-for-pr's half allow-list, the one without the self-test "
              "too: a `strategy:`, `permissions:` or `needs:` there -> refused, the base shape accepted",
-             safe(lambda: [ci_runs_real_time(split().replace("  verify-2:\n", f"  verify-2:\n{k}", 1)) is None for k in
+             safe(lambda: [why(split().replace("  verify-2:\n", f"  verify-2:\n{k}", 1)) for k in
                            ("", "    strategy:\n      x: y\n", "    permissions:\n      x: y\n", "    needs: x\n")]),
-             [True, False, False, False])
+             [None] + ["allow-list"] * 3)
         def half2(k):
             return ci_runs_real_time(split().replace("  verify-2:\n", k, 1))
         case("#1026 r1 CL-3: ...a ONE-LINE `strategy:` or `permissions:` on a half too, which another job may carry",
@@ -2301,14 +2308,11 @@ def _self_test_body() -> int:
                   f"          - name: compaction-state self-test\n            run: {SELF_TEST_RUN}\n"
                   "    steps:\n      - run: echo no self-test\n")
         case("⭐ #407 r2: ...and the self-test as MATRIX data, not a step — only a list item directly under `steps:` runs",
-             safe(lambda: (ci_runs_real_time(matrix) is None,
-                           ci_runs_real_time(matrix + f"      - name: compaction-state self-test\n        run: {SELF_TEST_RUN}\n")
-                           is None,
-                           ci_runs_real_time(matrix + f"      - name: nested\n        with:\n          run: {SELF_TEST_RUN}\n")
-                           is None,
-                           ci_runs_real_time(matrix + f"      - name: nested\n        with:\n          - run: {SELF_TEST_RUN}\n")
-                           is None)),
-             (False, True, False, False))
+             safe(lambda: (why(matrix),
+                           why(matrix + f"      - name: compaction-state self-test\n        run: {SELF_TEST_RUN}\n"),
+                           why(matrix + f"      - name: nested\n        with:\n          run: {SELF_TEST_RUN}\n"),
+                           why(matrix + f"      - name: nested\n        with:\n          - run: {SELF_TEST_RUN}\n"))),
+             ("no `run:", None, "is not a step directly under", "is not a step directly under"))
         seen = []
         marker_before = os.environ.get(M)
         real_capture = globals()["run_capture"]
