@@ -1045,7 +1045,8 @@ def ci_runs_real_time(ci_text: str) -> str | None:
 
     Read by LINE STRUCTURE (the project is stdlib-only, so no YAML parser): the job REQUIRED_JOB, found by gates-for-pr's
     readers as every job here is — or, when it carries `needs:` (backlog #1021, the aggregate of halves), the first job it needs
-    whose steps run the self-test, the aggregate required to carry `if: always()` and allowed nothing else — that job's `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
+    whose steps run the self-test, the aggregate required to carry `if: always()`, any other key on it refused by
+    gates-for-pr's allow-list alone — that job's `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
     `if:` or `continue-on-error:` on that job or step.
     ⚠ BOUND, stated rather than hidden: block-style YAML as `ci.yml` is written, with the step list indented deeper
     than `steps:` (a list at the key's own indent is refused). Flow-style steps (`- {run: …}`),
@@ -1076,15 +1077,10 @@ def ci_runs_real_time(ci_text: str) -> str | None:
         return (m.group(1), gates.drop_comment(m.group(2))) if m else None
 
     # backlog #1021: `verify` may be an AGGREGATE joining halves (its `needs:`); the self-test then runs in a half. The
-    # aggregate may carry `if: always()` — it must, to report a failed half (gates-for-pr.py `split_problems`) — and
-    # nothing else that could skip it or make it non-fatal. Its verdict (red unless every half succeeded) is
+    # aggregate must carry `if: always()`, to report a failed half (gates-for-pr.py `split_problems`); a second `if:` or
+    # any key that could make it non-fatal is refused by the allow-list below. Its verdict (red unless every half succeeded) is
     # gates-for-pr.py `--results`, guarded there; this reader only finds the half that runs the step.
     if holders != [REQUIRED_JOB]:
-        for l in own_keys(REQUIRED_JOB):
-            k = key_of(l)
-            if k and k != ("if", "always()"):
-                return (f"the aggregate `{REQUIRED_JOB}` carries `{k[0]}: {k[1]}`, so the required check may "
-                        f"not run or not fail")
         if ("if", "always()") not in map(key_of, own_keys(REQUIRED_JOB)):
             return (f"the aggregate `{REQUIRED_JOB}` carries no `if: always()`: a failed half skips it, and a skipped "
                     f"required check counts as passing")

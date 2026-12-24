@@ -1196,19 +1196,6 @@
     ]
   },
   {
-    "name": "#1021: any `if:` on the aggregate passes, so `if: false` on the required check is accepted",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "            if k and k != (\"if\", \"always()\"):",
-        "            if k and k[0] != \"if\":"
-      ]
-    ],
-    "expect": [
-      "#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never"
-    ]
-  },
-  {
     "name": "#1021: a `needs:` job the workflow lacks is not refused by name",
     "file": "scripts/compaction-state.py",
     "edits": [
