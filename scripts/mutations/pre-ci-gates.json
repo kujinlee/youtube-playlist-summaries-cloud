@@ -180,8 +180,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        note = \"SCOPED to",
-    "        note = \"limited to"
+    "SCOPED = \"SCOPED to",
+    "SCOPED = \"limited to"
    ]
   ],
   "expect": "a scoped step says it is scoped, and takes gates-for-pr's arguments"
@@ -235,8 +235,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "            if name in seen and name in g.SETUP_STEPS:",
-    "            if False:"
+    "            if text in seen and f\"",
+    "            if False and f\""
    ]
   ],
   "expect": "a setup step both halves repeat is listed once"
@@ -488,8 +488,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        if s.name == COUNTS and s.argv:",
-    "        if s.name == COUNTS and s.argv and changed is not None:"
+    "        if s.reason == SCOPED:",
+    "        if s.reason == SCOPED and changed is not None:"
    ]
   ],
   "expect": "without a list of changed files the self-test counts step does not run"
@@ -778,8 +778,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        \"Install dependencies\": \"setup: `npm ci` rewrites node_modules\",\n",
-    "        \"Install dependencies\": \"setup: `npm ci` rewrites node_modules\",\n        \"Every parameter of a function under test is varied by its cases\": \"slow\",\n"
+    "        \"Unit and component tests\": \"slow",
+    "        \"Every parameter of a function under test is varied by its cases\": \"slow\",\n        \"Unit and component tests\": \"slow"
    ]
   ],
   "expect": "the real ci.yml yields the steps named here by hand"
@@ -1003,5 +1003,64 @@
    ]
   ],
   "expect": "a SIGTERM kills the running step and starts no other"
+ },
+ {
+  "name": "a repeated setup step is recognised by its name and not its text",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "            if text in seen and f\"",
+    "            if name in seen and f\""
+   ],
+   [
+    "            seen.add(text)\n",
+    "            seen.add(name)\n"
+   ]
+  ],
+  "expect": "a step under a setup step's name that differs from it in any way has its own line"
+ },
+ {
+  "name": "a repeated setup step is dropped whatever its command",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "f\"        run: {g.SETUP_STEPS.get(name)}\" in raw:",
+    "name in g.SETUP_STEPS:"
+   ]
+  ],
+  "expect": "a repeat is setup by its command too, not by its name alone"
+ },
+ {
+  "name": "a repeat is compared with the comments above the next step",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "name_of(raw), text_of(raw)",
+    "name_of(raw), \"\\n\".join(raw)"
+   ]
+  ],
+  "expect": "a setup step both halves repeat is listed once"
+ },
+ {
+  "name": "the self-test counts scoping is given by name alone",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "g.SCOPED_LOCALLY and command == COUNTS_RUN:",
+    "g.SCOPED_LOCALLY:"
+   ]
+  ],
+  "expect": "another command under the self-test counts step's name runs as written, and is not narrowed"
+ },
+ {
+  "name": "Install dependencies is excluded by its name",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    excluded={\n        \"Unit and",
+    "    excluded={\n        \"Install dependencies\": \"setup\",\n        \"Unit and"
+   ]
+  ],
+  "expect": "npm ci never runs, and another command under its step's name is judged as itself"
  }
 ]

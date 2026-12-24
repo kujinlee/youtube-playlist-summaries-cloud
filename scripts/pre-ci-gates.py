@@ -5,7 +5,7 @@
     python3 scripts/pre-ci-gates.py --pr-body-file <path>  # ...and check-review-recorded against that PR body
     python3 scripts/pre-ci-gates.py --list                 # the plan; runs nothing
     python3 scripts/pre-ci-gates.py --only <text>          # the steps whose name or command contains <text>
-    python3 scripts/pre-ci-gates.py --self-test            # 102 cases
+    python3 scripts/pre-ci-gates.py --self-test            # 106 cases
 
     0 = every step that ran PASSED   1 = a step FAILED
     2 = CANNOT RUN: the plan could not be derived, nothing ran, or a step ended CANNOT RUN / TIMEOUT / KILLED
@@ -33,6 +33,8 @@ before, outside this worktree, or one that was undone, is NOT reported.
 ⚠ BOUND, the plan: nothing is fetched, so `origin/master` is as old as the last fetch. A workflow- or job-level `env:`
 or `defaults:` is not reproduced. The steps run in THIS worktree on this machine's tools, not on a clean Ubuntu checkout.
 A line that only looks like a step, inside a multi-line quoted value, would be read as one.
+`excluded`, `needs` and `NOT_LOCAL` go by step NAME: give such a step another command and it is still listed NOT RUN, with a
+reason written for the old one.
 """
 
 from __future__ import annotations
@@ -63,7 +65,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TIMEOUT = 240            # a step that has its own `timeout-minutes` in ci.yml gets that instead
 DEFAULT_JOBS = 4
 TAIL_LINES = 25
-COUNTS = "Declared self-test counts match the suites"
+COUNTS_RUN = "python3 scripts/check-selftest-counts.py --jobs 4"     # the one step run narrower than CI, and only as this command
+SCOPED = "SCOPED to the scripts this branch changed; CI runs it in full"
 
 
 class Rules(NamedTuple):
@@ -86,7 +89,6 @@ class Rules(NamedTuple):
 LIVE = Rules(
     never={"scripts/sweep-red-alert.py": "it writes a label and an issue on GitHub; never run it from here"},
     excluded={
-        "Install dependencies": "setup: `npm ci` rewrites node_modules",
         "Unit and component tests": "slow: the whole jest suite; run the test files your change touches",
         "explain wave-1 targets hold (the ratchet)": "slow: a mutation run",
         "explain wave-2 regression guards hold (W-5)": "slow: a mutation run",
@@ -196,6 +198,10 @@ def name_of(raw: list[str]) -> str:
     return re.sub(r"^ +- (?:name: |uses: )?", "", raw[0])
 
 
+def text_of(raw: list[str]) -> str:
+    return re.sub(r"(?:\n *(?:#.*)?)+\Z", "", "\n".join(raw))      # without the comments above the NEXT step
+
+
 def python_command(command: str) -> tuple[tuple[str, ...], str]:
     """PURE. (argv, "") for one plain `python3 scripts/<x>.py ...` line, else ((), the reason it is not one)."""
     if "${{" in command:
@@ -239,7 +245,7 @@ def _one(name: str, job: str, raw: list[str], root: Path, body_file: Path | None
         return no("a `uses:` action: checkout, setup or cache")
     if not all(ln.isprintable() for ln in raw):
         return no(NOT_READ)
-    text = re.sub(r"(?:\n *(?:#.*)?)+\Z", "", "\n".join(raw))      # the comments above the NEXT step
+    text = text_of(raw)
     ok: tuple[int, ...] = (0,)
     note, limit = "", 0
     if name in rules.replayed:
@@ -268,10 +274,10 @@ def _one(name: str, job: str, raw: list[str], root: Path, body_file: Path | None
     argv, why = python_command(command)
     if not argv:
         return no(why)
-    if name in g.SCOPED_LOCALLY:
+    if name in g.SCOPED_LOCALLY and command == COUNTS_RUN:
         base = g._merge_ready().BASE_REF.split("/", 1)[1]
         argv = (*argv[:2], *(a.format(base=base) for a in g.SCOPED_LOCALLY[name]))
-        note = "SCOPED to the scripts this branch changed; CI runs it in full"
+        note = SCOPED
     script = root / argv[1]      # a missing one is run all the same: python answers exit 2, CANNOT RUN
     why = gh_reason(argv, script.read_text(errors="replace") if script.is_file() else "", rules)
     return no(why) if why else \
@@ -295,8 +301,9 @@ def stale_rules(workflow: str, rules: Rules) -> list[str]:
 
 
 def plan(workflow: str, root: Path, body_file: Path | None, rules: Rules = LIVE) -> tuple[list[Step], str | None]:
-    """(every step of every job, in ci.yml's order, an error that makes the plan underivable). A step repeated by a
-    second half (gates-for-pr's SETUP_STEPS) appears once; every job outside `verify`'s halves is one NOT RUN line."""
+    """(every step of every job, in ci.yml's order, an error that makes the plan underivable). A setup step (by
+    name AND command, gates-for-pr's SETUP_STEPS) repeated word for word appears once; any other repeat has its own line.
+    Every job outside `verify`'s halves is one NOT RUN line."""
     g = _gates()
     problems = g.workflow_problems(workflow)
     if problems:
@@ -316,10 +323,10 @@ def plan(workflow: str, root: Path, body_file: Path | None, rules: Rules = LIVE)
     seen: set[str] = set()
     for job in halves:
         for raw in steps_of(blocks[job])[0]:
-            name = name_of(raw)
-            if name in seen and name in g.SETUP_STEPS:
+            name, text = name_of(raw), text_of(raw)
+            if text in seen and f"        run: {g.SETUP_STEPS.get(name)}" in raw:
                 continue
-            seen.add(name)
+            seen.add(text)
             out.append(_one(name, job, raw, root, body_file, rules))
     if not any(s.argv for s in out):
         return [], "no step of `verify` can run here; a plan that finds nothing is not a pass"
@@ -481,7 +488,7 @@ def narrow(steps: list[Step], changed: set[str] | None, pinned: frozenset[str]) 
     say). Its `--changed` follows imports and names, and on 2026-12-24 any one script reached 65 suites, over 240 s."""
     out = []
     for s in steps:
-        if s.name == COUNTS and s.argv:
+        if s.reason == SCOPED:
             own = sorted(n for n in pinned if changed is not None and f"scripts/{n}" in changed)
             why = "git could not list what this branch changed" if changed is None else \
                 "this branch changes no script on check-selftest-counts.py's list"
@@ -596,6 +603,7 @@ REVIEW = """\
           printf '%s' "$BODY" > body.md
           python3 scripts/check-review-recorded.py --base "origin/$GITHUB_BASE_REF" --pr-body-file body.md"""
 REPLAY_REVIEW = (REVIEW, "python3 scripts/check-review-recorded.py --base origin/master --pr-body-file BODY_FILE", (0,))
+PIN = "      - name: The Python pin took effect\n        run: python3 scripts/check-python-pin.py\n"
 OK_ONE = "      - name: ok one\n        run: python3 scripts/ok.py --self-test\n"
 WF = """\
 on: [pull_request]
@@ -605,8 +613,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: fixture-setup ci
+      - name: The Python pin took effect
+        run: python3 scripts/check-python-pin.py
       - name: ok one
         run: python3 scripts/ok.py --self-test
       - name: hook suite
@@ -624,8 +632,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: fixture-setup ci
+      - name: The Python pin took effect
+        run: python3 scripts/check-python-pin.py
+      # why the next step is here
       - name: pr only
         if: github.event_name == 'pull_request'
         run: python3 scripts/ok.py --base "origin/$GITHUB_BASE_REF"
@@ -645,7 +654,7 @@ jobs:
       - name: Roadmap test counts match the suite
         run: python3 scripts/ok.py --results jest-results.json
       - name: Declared self-test counts match the suites
-        run: python3 scripts/ok.py
+        run: python3 scripts/check-selftest-counts.py --jobs 4
       - name: with a secret
         env:
           BODY: x
@@ -820,7 +829,7 @@ def _plan_cases(case, tmp: Path) -> None:
          [True, True])
     case("every step that is not selected is listed, with a reason",
          [n for n, s in p.items() if not s.argv and not s.reason]
-         + [n for n in ("Install dependencies", "typecheck", "slow suite", "alert suite", "push only", "a pipe",
+         + [n for n in ("typecheck", "slow suite", "alert suite", "push only", "a pipe",
                         "new unknown tool", "review recorded", "actions/checkout@v4") if n not in p], [])
     case("a step in the never list does not run even as a self-test", why("alert suite"), ((), "it writes a GitHub issue"))
     case("an excluded step does not run, and carries its written reason", why("slow suite"), ((), "slow: 90 s"))
@@ -897,6 +906,10 @@ def _plan_cases(case, tmp: Path) -> None:
     scoped = p["Declared self-test counts match the suites"]
     case("a scoped step says it is scoped, and takes gates-for-pr's arguments", (scoped.argv[2:], "SCOPED" in scoped.reason),
          (("--changed", "--base", "origin/master"), True))
+    case("another command under the self-test counts step's name runs as written, and is not narrowed",
+         [narrow([steps(WF.replace("check-selftest-counts.py --jobs 4", c))[scoped.name]], None, frozenset())[0].argv[1:]
+          for c in ("ok.py --scan", "check-selftest-counts.py --self-test")],
+         [("scripts/ok.py", "--scan"), ("scripts/check-selftest-counts.py", "--self-test")])
     case("without a list of changed files the self-test counts step does not run", narrow([scoped], None, frozenset())[0].argv, ())
     case("only a changed script that is on the list is named",
          [narrow([scoped], {"scripts/a.py", "scripts/b.py", "lib/c.ts"}, frozenset(pinned))[0].argv[2:]
@@ -915,7 +928,22 @@ def _plan_cases(case, tmp: Path) -> None:
     case("check-review-recorded runs against the given body", steps(body_file=body)["review recorded"].argv,
          ("python3", "scripts/check-review-recorded.py", "--base", "origin/master", "--pr-body-file", str(body)))
     listed = plan(WF, root, None, FX)[0]
-    case("a setup step both halves repeat is listed once", [s.name for s in listed].count("Install dependencies"), 1)
+    case("a setup step both halves repeat is listed once", [s.name for s in listed].count("The Python pin took effect"), 1)
+
+    def pins(first: str, second: str) -> list[str]:
+        """What becomes of each step under the pin's name, when `first` and `second` stand in the two halves."""
+        one, two, three = WF.split(PIN)
+        return [s.reason or " ".join(s.argv[1:]) for s in plan(one + first + two + second + three, root, None, FX)[0]
+                if s.name == "The Python pin took effect"]
+
+    pin, other = "scripts/check-python-pin.py", PIN.replace("check-python-pin.py", "ok.py --more")
+    keys = ("env:\n          A: b", "if: github.event_name == 'push'", "shell: python", "working-directory: lib")
+    case("a step under a setup step's name that differs from it in any way has its own line",
+         [pins(PIN, other), pins(other, PIN), pins(PIN + other, PIN), pins(PIN, other + PIN)]
+         + [pins(PIN, PIN.replace("        run", f"        {k}\n        run")) for k in keys],
+         [[pin, "scripts/ok.py --more"], ["scripts/ok.py --more", pin]] + [[pin, "scripts/ok.py --more"]] * 2
+         + [[pin, NOT_READ], [pin, "it runs only when `github.event_name == 'push'`"], [pin, NOT_READ], [pin, NOT_READ]])
+    case("a repeat is setup by its command too, not by its name alone", pins(other, other), ["scripts/ok.py --more"] * 2)
     case("each job outside the halves is listed and never selected",
          [(s.job, s.argv) for s in listed if s.name.startswith("every step of the job")], [("verify", ()), ("mutation-sweep", ())])
     case("the sweep's reason says that nothing of it runs here", "NOTHING of it runs here" in listed[-1].reason, True)
@@ -928,7 +956,7 @@ def _plan_cases(case, tmp: Path) -> None:
         err = error(rules=FX._replace(**{label: {**getattr(FX, label), **value}}))
         case(f"a stale {label} entry refuses the plan", (err.split(" ")[0], err.endswith(": gone")), (label, True))
     case("a workflow the shared reader calls unsound refuses the plan",
-         error(WF.replace("run: fixture-setup ci", "run: fixture-setup ci\r", 1)).startswith("ci.yml cannot be read soundly: "), True)
+         error(WF.replace(OK_ONE, OK_ONE.replace("\n", "\r\n"))).startswith("ci.yml cannot be read soundly: "), True)
     case("a `verify` that needs a job ci.yml does not define refuses the plan",
          error(WF.replace("[verify-1, verify-2]", "[verify-1, verify-9]")),
          "`verify` needs `verify-9`, which the workflow does not define")
@@ -1080,7 +1108,8 @@ def _main_cases(case, tmp: Path) -> None:
         (repo / "made.txt").unlink(missing_ok=True)
     case("a step that writes to the worktree is reported, in a clean tree and in a file already modified", said,
          [[True, True], [False]] * 2)
-    counts = wf.replace("name: ok one\n        run: python3 scripts/ok.py --self-test", f"name: {COUNTS}\n        run: python3 scripts/ok.py")
+    name = "Declared self-test counts match the suites"
+    counts = wf.replace("name: ok one\n        run: python3 scripts/ok.py --self-test", f"name: {name}\n        run: {COUNTS_RUN}")
     (repo / _gates().WORKFLOW).write_text(counts)
     own = [cli("--list", "--only", "Declared")[1]]
     (repo / "scripts" / "check-docs.py").write_text("")
@@ -1089,7 +1118,7 @@ def _main_cases(case, tmp: Path) -> None:
     (repo / _gates().WORKFLOW).write_text(wf)
     case("the self-test counts step takes the scripts this branch changed, and no others",
          [o.split("`")[1] if "`" in o else o.split(" — ")[0] for o in own],
-         [f"NOT RUN  {COUNTS}", "python3 scripts/ok.py --only check-docs.py"])
+         [f"NOT RUN  {name}", "python3 scripts/check-selftest-counts.py --only check-docs.py"])
     rc, out = cli("--only", "nap", "--timeout", "0.3")
     case("--timeout reaches the steps, and a step over it is exit 2", (rc, "1 timed out" in out), (2, True))
     (repo / _gates().WORKFLOW).write_text(wf.replace("scripts/ok.py --self-test", "scripts/cannot.py --self-test"))
@@ -1166,6 +1195,10 @@ def _live_cases(case) -> None:
                                                   "--pr-body-file", "/the/body.md"),
               "block-default-branch-push hook self-test": ("bash", ".claude/hooks/block-default-branch-push.sh", "--self-test")}
     case("the real ci.yml yields the steps named here by hand", {n: picked.get(n) for n in wanted}, wanted)
+    swapped = text.replace("        run: npm ci\n", "        run: python3 scripts/check-docs.py\n", 1)
+    case("npm ci never runs, and another command under its step's name is judged as itself",
+         [s.reason or s.argv[1] for s in plan(swapped, ROOT, None)[0] if s.name == "Install dependencies"],
+         ["scripts/check-docs.py", "not a command this script knows is safe to run here: `npm ci`"])
     planted = text.replace("run: python3 scripts/gates-for-pr.py --self-test", "run: python3 scripts/sweep-red-alert.py --self-test", 1)
     case("sweep-red-alert never runs: not from the real ci.yml, and not when moved into a half of verify",
          ("scripts/sweep-red-alert.py" in text, planted != text,
