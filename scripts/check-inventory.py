@@ -67,7 +67,9 @@ names every set of ids as a JSON array (`_ids`), since an id may hold a comma (b
 exception nothing anticipated is rc 2 with `INTERNAL ERROR`, never Python's own exit 1, which is this guard's code for
 "row errors". ⚠ ACCEPTED BOUND (backlog #1035): the net has to be able to write that message. When the stream it goes
 to cannot be written (stdout is a pipe whose reader has closed) the exit is Python's own: 1 when the output is
-unbuffered, 120 when it is buffered. Adding a rule that reads a new input field means adding that field to FILE_SHAPES
+unbuffered, 120 when it is buffered. A buffered `--render` whose stdout's reader has closed exits 120 as well, though the
+net's stream is then stderr; and with stderr closed from the start (`2>&-`) Python has no stderr, so the lines `--render`
+sends there land in the table on stdout. Adding a rule that reads a new input field means adding that field to FILE_SHAPES
 in the same commit.
 
 Every error is printed as `<row id>: [<rule>] <why>`; the rule tag names which falsifier refused it.

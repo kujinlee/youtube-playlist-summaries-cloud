@@ -117,7 +117,8 @@ No line is chosen, because every rule that chose lines hid a cause
 suite's own step never runs, and the bare "exited 1" was the only trace (PR #795). EVERY verdict on a suite that ran
 carries this, a wrong or unread count included; a suite whose count agrees shows nothing.
 ⚠ STATED BOUNDS: text before the last 200,000 characters of a stream is not shown. On a timeout, what the suite had not
-flushed is lost, and what it flushes after SIGTERM is not shown. That a stream did not end with a line end is not said,
+flushed is lost, and what it flushes after SIGTERM is not shown; and a suite that had closed BOTH its streams and then
+hung is reported as having printed nothing, whatever it had flushed. That a stream did not end with a line end is not said,
 and a byte that is no UTF-8 is shown and counted as U+FFFD. What `argparse` or a Python traceback prints is not this
 report's and is not changed. Nothing is redacted, so a red suite that prints its
 environment (`PATH`, say) puts it in this log, as running that suite does.
@@ -128,7 +129,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 127 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 129 cases
 """
 from __future__ import annotations
 
@@ -1955,31 +1956,32 @@ def _self_test_body() -> int:
                          run=lambda script, env, out=out: (0, out, ""))[1].split("\n")[0]
                for out in ("7/7 passed\r\n", "10%\r8/8 passed\r")],
               ["drifts.py: printed 7", "drifts.py: printed 8"])
-        # CX-2: whatever the report prints that it did not write itself. A name or an exception's text can hold a line end
-        # as well, and what follows it would start a line.
+        # CX-2: whatever the report prints that it did not write itself. ⛔ ONE sample for EVERY place that prints such a
+        # text, holding all that `neutral` changes: a lone carriage return, a line feed and a `##[`. With a value picked
+        # per case, a place could lose half of `neutral` and stay green (5 of 9 did; the round 3 architecture review).
+        hostile = "a\r::error::b ##[error]c\nd"
+        safe = "a\n      | ::error::b ##[\\error]c\n      | d"
         check("⭐ backlog #1033 r1: the verdict line shows the suite's own NAME with its workflow commands broken",
-              [check_one(root / name, {}, cd, run=lambda script, env: (1, "ok", ""))[1].split(": --self-test")[0]
-               for name in ("##[error]bad.py", "a\r\n::error::b.py")],
-              ["##[\\error]bad.py", "a\n      | ::error::b.py"])
+              check_one(root / f"{hostile}.py", {}, cd, run=lambda script, env: (1, "ok", ""))[1].split(": --self-test")[0],
+              f"{safe}.py")
 
         def dies_saying(name: str):
-            raise RuntimeError("x\n::error::y ##[error]z")
+            raise RuntimeError(hostile)
         check("⭐ backlog #1033 r1: ...and so does the line for a check that crashed, its exception's text included",
-              run_suites(["##[error]c.py"], dies_saying, 1),
-              [("cannot", "##[\\error]c.py: the check itself crashed (RuntimeError: x\n      | ::error::y ##[\\error]z). "
-                          "NOT CHECKED.")])
+              run_suites([f"{hostile}.py"], dies_saying, 1),
+              [("cannot", f"{safe}.py: the check itself crashed (RuntimeError: {safe}). NOT CHECKED.")])
         odd = root / "odd"
         (odd / "scripts").mkdir(parents=True)
-        for name in ("##[error]new.py", "##[error]node.py"):
+        for name in (f"{hostile}new.py", f"{hostile}node.py"):
             (odd / "scripts" / name).write_text('"""x\n\n    --self-test  # 1 cases\n"""\n')
-        problems, cannot, _ = audit(odd, frozenset({"##[error]node.py", "##[error]gone.py"}), cd, pc.child_env,
-                                    node_suites=frozenset({"##[error]node.py"}))
+        problems, cannot, _ = audit(odd, frozenset({f"{hostile}node.py", f"{hostile}gone.py"}), cd, pc.child_env,
+                                    node_suites=frozenset({f"{hostile}node.py"}))
         check("⭐ backlog #1033 r1: ...and so does a line about a suite that was not run: one missing from the population, "
               "one missing on disk, one that needs `node_modules`",
               [line.split(": ")[0] for line in problems + cannot],
-              ["##[\\error]gone.py", "##[\\error]new.py", "##[\\error]node.py"])
-        check("⭐ backlog #1033 r1: ...and so does the heartbeat line", still_running({"##[error]a.py": 0.0}, 1.0),
-              "still running: ##[\\error]a.py (1 s)")
+              [f"{safe}gone.py", f"{safe}new.py", f"{safe}node.py"])
+        check("⭐ backlog #1033 r1: ...and so does the heartbeat line", still_running({f"{hostile}.py": 0.0}, 1.0),
+              f"still running: {safe}.py (1 s)")
 
         def long(n: int, m: int) -> list[str | tuple[int, str, str]]:
             """`under` for an `n`-character stdout and an `m`-character stderr, a long line as (length, first, last)."""
@@ -1993,6 +1995,13 @@ def _self_test_body() -> int:
                 "its stderr, 200000 character(s):", (200_000, "<", ">")],
                ["its stdout, 150000 character(s):", (150_000, "<", ">"),
                 "its stderr, 200345 character(s), the first 345 NOT SHOWN:", (200_000, "x", ">")]])
+        # Round 3 (CL-2): 200,012 characters as printed and 200,010 once each CRLF is one line break. The cut is of the
+        # first, so what is shown starts exactly at the `<`.
+        check("backlog #1033 r3: the cut too is of the text as it came: carriage returns move neither where it falls nor how "
+              "many characters it says are not shown",
+              [(len(ln), ln[0], ln[-1]) if len(ln) > 99 else ln
+               for ln in under("0123456789\r\n<" + "x" * 199_995 + ">\r\nz")],
+              ["its stdout, 200012 character(s), the first 12 NOT SHOWN:", (199_997, "<", ">"), "z", silent])
         check("backlog #1029: a suite whose count agrees shows none of its output, even a [FAIL] line",
               check_one(root / "drifts.py", {}, lambda doc, total: None,
                         run=lambda script, env: (0, "[FAIL] a demo of the failure line\n1/1 passed\n", "a warning")), None)
@@ -2161,33 +2170,54 @@ def _self_test_body() -> int:
                 code = exc.code
         check("--jobs 0 is refused before anything runs", (code, seen_jobs), (2, []))
         # backlog #1033 review r1: what `main` itself prints that it did not write.
-        odd_name = "##[error]x.py"
+        odd_name = f"{hostile}x.py"
         globals()["POPULATION"] = frozenset({odd_name})
         with contextlib.redirect_stdout(io.StringIO()) as said:
             rc = main(["--only", odd_name])
         check("⭐ backlog #1033 r1: the line that names the suites a green scoped run verified breaks a workflow command in a name",
-              (rc, said.getvalue().split(" (scope: --only): ")[-1]), (0, "##[\\error]x.py. The full run is CI's.\n"))
+              (rc, said.getvalue().split(" (scope: --only): ")[-1]), (0, f"{safe}x.py. The full run is CI's.\n"))
         globals()["changed_scope"] = lambda root, pinned, base: frozenset()
         with contextlib.redirect_stdout(io.StringIO()) as said:
-            rc = main(["--changed", "--base", "HEAD^{/##[error]}"])
+            rc = main(["--changed", "--base", hostile])
         check("⭐ backlog #1033 r2: the line that says there is nothing to check breaks a workflow command in the `--base` it "
               "quotes", (rc, said.getvalue().split(" — ")[0]),
-              (0, "self-test counts: nothing to check (scope: --changed against HEAD^{/##[\\error]})"))
+              (0, f"self-test counts: nothing to check (scope: --changed against {safe})"))
 
         def unloadable():
-            raise ImportError("a\n::error::b")
+            raise ImportError(hostile)
         stops = []
-        for load, only in ((globals()["_load_plan_code"], "##[error]y.py"), (unloadable, odd_name)):
+        for load, only in ((globals()["_load_plan_code"], f"{hostile}y.py"), (unloadable, odd_name)):
             globals()["_load_plan_code"] = load
             with contextlib.redirect_stderr(io.StringIO()) as said:
                 stops.append((main(["--only", only]), said.getvalue()))
         check("⭐ backlog #1033 r1: ...and so does each CANNOT RUN line of `main`, over the error it quotes", stops,
-              [(2, "CANNOT RUN — not in POPULATION: ##[\\error]y.py — no declared count to check (a name, e.g. "
+              [(2, f"CANNOT RUN — not in POPULATION: {safe}y.py — no declared count to check (a name, e.g. "
                    "check-run-hook.py). Treat this as NOT RUN.\n"),
-               (2, "CANNOT RUN — a\n      | ::error::b. Treat this as NOT RUN.\n")])
+               (2, f"CANNOT RUN — {safe}. Treat this as NOT RUN.\n")])
     finally:
         globals()["audit"], globals()["_load_plan_code"], os.cpu_count, globals()["POPULATION"], \
             globals()["changed_scope"] = saved
+
+    def print_sites(node: ast.AST, inside: str = "<module>") -> list[str]:
+        """The function around each place under `node` that names `print`, `sys.stdout`, `sys.stderr`, `os.write` or a
+        `print_*` method. The `file=` of a `print` is part of that place. The self-test's own functions are left out.
+        ⚠ Not seen: a stream reached under another name, a child that inherits it, an exception that ends the script."""
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name in ("self_test", "_self_test_body"):
+                return []
+            inside = node.name
+        name = ast.unparse(node) if isinstance(node, (ast.Name, ast.Attribute)) else ""
+        found = [inside] if (name in ("print", "sys.stdout", "sys.stderr", "sys.__stdout__", "sys.__stderr__", "os.write")
+                             or isinstance(node, ast.Attribute) and node.attr.startswith("print_")) else []
+        for child in ast.iter_child_nodes(node):
+            if not (isinstance(child, ast.keyword) and child.arg == "file" and ast.unparse(node).startswith("print(")):
+                found += print_sites(child, inside)
+        return found
+    # Two review rounds each found a place that printed a foreign text raw. A NEW place is red here until someone has read
+    # it: does it print a value this script did not write? Then through `neutral`, with a case over `hostile`. Then list it.
+    check("⭐ backlog #1033 r3: the places outside the self-test that print, by function, are these and no others",
+          sorted(print_sites(ast.parse(Path(__file__).read_text(encoding="utf-8")))),
+          ["beat", "cannot_run", "main", "main", "main", "report", "report", "report", "report", "report"])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

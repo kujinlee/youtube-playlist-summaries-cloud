@@ -1503,5 +1503,18 @@
     "expect": [
       "⭐ backlog #1033 r2: the line that says there is nothing to check breaks a workflow command in the `--base` it quotes"
     ]
+  },
+  {
+    "name": "backlog #1033 r3: a full run prints a new line, and its `--base` goes out raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "              f\"every one verified by running it ({jobs} at a time)\")",
+        "              f\"every one verified by running it ({jobs} at a time)\")\n        print(f\"base: {args.base}\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r3: the places outside the self-test that print, by function, are these and no others"
+    ]
   }
 ]
