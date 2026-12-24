@@ -629,7 +629,7 @@ still holds. Over the 1,992 subjects of `origin/master` the ids named are the sa
 a whole word of at most four digits, an accent being part of the word, so `Task 3rd` names nothing. A range names nothing
 in two cases. Its high end cannot be read (too many digits, glued to more letters, or the start of a date): the list
 ends there and the ids before it stay, so `Tasks 12-9B` names nothing and `Tasks 2, 1-12026` names 2. Or it is readable
-but descending or too wide: the list goes on, so `Tasks 9-3, 5` names 5, as before. Every assertion above still holds,
+but not ascending, or too wide: the list goes on, so `Tasks 9-3, 5` names 5, as before. Every assertion above still holds,
 and so does the count over those 1,992 subjects.
 
 **The corpus** is an INDEPENDENT literal in the self-test, copied from `git log origin/master` and not computed by
@@ -840,7 +840,7 @@ the merge.
   phrase or the word `Task` is not seen: Tasks 1 and 2 of the wave-2 plan read as not named today, and whether
   they landed is not established by this plan. A task named by a merge that was later reverted still counts, through
   the original merge; only git's own `Revert "` form is recognised, and it names nothing. A subject that carries the phrase and ANOTHER plan's `Task N`
-  credits that number to this plan (Task 8 row 16). A range that is descending or wider than 20 (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only `Tasks` opens a list, joined by
+  credits that number to this plan (Task 8 row 16). A range that is not ascending, or wider than 20, (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only `Tasks` opens a list, joined by
   commas, `and`, `/`, `&`, `+` or a dash; a singular `Task` names one id, so `Task 5 and 6` names 5 alone. `Tasks 3 to 5`
   names 3 alone, and a count that ends a `Tasks` list is read as a task (`Tasks 1, 2 and 3 fixes` names 3 too). A date
   written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read as numbers, so `Tasks 12-23` is a range. The list also ends at a

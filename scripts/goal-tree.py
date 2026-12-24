@@ -11380,8 +11380,9 @@ def _plan_landed_cases(case) -> None:
          [[], [], [], ["2"], [], ["2"], ["1202"], ["1201", "1202"]])
     case("⛔ backlog #1036: a second dash ends the list, so a refused range leaves no endpoint and no number is the end of "
          "two ranges; a comma after a range goes on",
-         [read_tail(t) for t in ("Tasks 1-1-1", "Tasks 2, 1-1-5", "Tasks 1-3-5", "Tasks 5b-5c-7", "Tasks 1-3, 5")],
-         [[], ["2"], ["1", "2", "3"], ["5b", "5c"], ["1", "2", "3", "5"]])
+         [read_tail(t) for t in ("Tasks 1-1-1", "Tasks 2, 1-1-5", "Tasks 1-3-5", "Tasks 5b-5c-7", "Tasks 1-3, 5",
+                                 "Tasks 9-3, 5", "Tasks 1-30, 5")],
+         [[], ["2"], ["1", "2", "3"], ["5b", "5c"], ["1", "2", "3", "5"], ["5"], ["5"]])
     revert = 'Revert "Explain wave 2 Task 5: x (#776)" (#801)'
     case("⛔ backlog #999 r1 CL-6: git's `Revert \"…\"` subject names no task, though it carries the phrase; the merge it "
          "takes back still names its own (a stated BOUND), and a subject that only says Revert is read as any other",
