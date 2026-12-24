@@ -2,7 +2,7 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 90 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 100 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
@@ -17,17 +17,21 @@ Nothing else is read: no title, no verdict line, no prose. THE RULE. A plan is f
 origin/master records it, and
   (a) the recorded id is the plan's id on origin/master and of the file on disk;
   (b) that round's header reads, and `check-review-decision.round_blocker` finds nothing open in it;
-  (c) no other coordinator round of the same subject on origin/master is as new or newer, or cannot be placed.
+  (c) no other coordinator round of the same subject on origin/master is as new or newer, or cannot be placed. A file
+      that is not named as a round, and whose header names the subject, is one that cannot be placed.
 Of several records in one subject the newest counts. When several subjects record the plan, (b) and (c) hold for each.
 A record that is malformed, repeated, or in a round whose header does not read counts for nothing. It refuses the plan
 it names, and it is shown for any plan without a record.
 
 ⚠ NOT RETROACTIVE. A plan that converged before this rule has no record, so it is not finished. A note written into a
-plan later gives it another id, so it is unfinished until a coordinator round records the new one. For a plan checked by
-hand, delete ITS `plan: ` line from the marker, and the file only when no such line is left: it may name other plans.
+plan later gives it another id, so it is unfinished until a coordinator round records the new one. A plan that went ahead
+at round 3 with filed findings, or whose worktree was removed, stays unfinished. The way out of all of these is a check by
+hand; the hook's refusal text says which line to delete then, and when the file itself may go.
 
 THE MARKER. A line that is not empty, `plan: `, `armed: ` or `clears when: ` refuses. So does a plan path with a control
-character or a line or paragraph separator; the writing hook puts `unreadable plan path` in place of such a path.
+character or a line or paragraph separator; the writing hook puts `unreadable plan path` in place of such a path. No
+wrong pass depends on `plan_rel` refusing the bare folder, a path that climbs or such a character: no such path is a plan
+on origin/master. Those clauses are there to give the reader the true reason.
 
 EXIT CODES: 0 = every plan is finished, and the last line starts with FINISHED · 1 = one is not, or it could not be
 determined · 2 = usage. The hook wants 0 AND that line, so a crash refuses.
@@ -35,8 +39,10 @@ determined · 2 = usage. The hook wants 0 AND that line, so a crash refuses.
 ⚠ BOUNDS. origin/master is this clone's last fetch. A review half newer than the round is not looked at: it reviews the
 same bytes, and the record is about bytes that did converge. A redesign under another subject is not looked at either. A
 symlink in the plan's place on disk refuses; the file's mode is not compared. The disk file is hashed without git's
-filters. The first yaml block of a round is its header, as `check-review-decision.py` reads it. The round NUMBER stands
-in for the count of bug hunts in `round_blocker`. A coordinator who records an unreviewed plan is believed.
+filters. The first yaml block of a round is its header, as `check-review-decision.py` reads it. It is read line by line
+and not as YAML, so a second record in another YAML spelling (an escape in the key, `? key`, braces) is not seen, and a
+record line inside a quoted value of several lines counts. The round NUMBER stands in for the count of bug hunts in
+`round_blocker`. A coordinator who records an unreviewed plan is believed.
 
 FAILS IF: a dispatch is allowed for a plan that no round records in its present bytes; or a marker refuses although
 every plan it names is recorded as converged in its present bytes.
@@ -133,6 +139,7 @@ def read_round(name: str, text: "str | None") -> Round:
             elif base == f"{owner[0]}-r{named}-coordinator.md":
                 number = named
         else:
+            subjects = tuple(filter(None, [_crd.declared_subject(text or "")]))
             raise ValueError("it is not named <subject>-rN-coordinator.md")
         head = read_head(text)
         found = [RECORD.fullmatch(l) for l in said]
@@ -174,7 +181,7 @@ def lacks(rel: str, disk: str, master: "str | None", rounds: "list[Round]") -> "
 
 def git(root: Path, *args: str, stdin: bytes = b"") -> bytes:
     """What git printed. RAISES Unknown rather than answering when git did not."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"GIT_NO_REPLACE_OBJECTS": "1"}
     try:
         p = subprocess.run(["git", "-C", str(root), *args], input=stdin, capture_output=True, env=env, timeout=GIT_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -193,7 +200,10 @@ def on_master(root: Path) -> "tuple[dict[str, str], list[Round]]":
     data, at, rounds = git(root, "cat-file", "--batch", stdin="".join(f"{ids[p]}\n" for p in names).encode()), 0, []
     for p in names:
         end = data.index(b"\n", at)
-        size = int(data[at:end].split()[2])
+        found = data[at:end].decode("utf-8", "replace")
+        if not re.fullmatch(r"[0-9a-f]+ blob \d+", found):
+            raise Unknown(f"git has no file content for {p}: {found}")
+        size = int(found.split()[2])
         raw, at = data[end + 1:end + 1 + size], end + size + 2
         try:
             text = raw.decode("utf-8")
@@ -264,6 +274,10 @@ _HOOK_CLAUSES = [
     (_BLOCK, "$RC -eq 0 && ", "", False),
     (_BLOCK, "\"${FOUND##*$'\\n'}\" == \"FINISHED: \"*", '"$FOUND" == *"FINISHED: "*', False),
     (_BLOCK, '\n$(cat "$SENTINEL")\n', "\n", False),
+    (_BLOCK, ' and no "unreadable plan path" line', "", False),
+    (_BLOCK, "Find those files, check them by hand", "", False),
+    (_BLOCK, "proceeded at round 3 with filed findings", "", False),
+    (_BLOCK, "worktree was removed", "", False),
     (_BLOCK, "${FOUND:-nothing: the check printed no answer}", "", False),
     (_BLOCK, "    exit 2\n", "    exit 0\n", False),
 ]
@@ -324,7 +338,7 @@ class _World:
         shutil.rmtree(self.root / "docs", ignore_errors=True)
         for rel, body in files.items():
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / rel).write_bytes(body.encode())
+            (self.root / rel).write_bytes(body.encode("utf-8", "surrogateescape"))
         self.git("add", "-A", "docs")
         self.git("commit", "-q", "--allow-empty", "-m", "c")
         if merged:
@@ -398,9 +412,8 @@ def _self_test_body() -> int:
     check("a plan path that is relative is refused", lambda: plan_rel(f"r/{_REL}"), None)
     check("a plan path outside the plans folder is refused", lambda: [plan_rel("/r/docs/x.md"), plan_rel(f"/r/{PLANS}")], [None, None])
     check("a plan path that climbs is refused", lambda: plan_rel(f"/r/{PLANS}../x.md"), None)
-    check("a plan path with a control character is refused", lambda: [plan_rel(f"/r/{_REL}{c}") for c in "\r\t\x85"], [None] * 3)
-    check("a plan path with a line separator is refused", lambda: plan_rel(f"/r/{_REL}\u2028"), None)
-    check("a plan path with a paragraph separator is refused", lambda: plan_rel(f"/r/{_REL}\u2029"), None)
+    check("a plan path with a control or separator character is refused",
+          lambda: [plan_rel(f"/r/{_REL}{c}") for c in "\r\t\x85\u2028\u2029"], [None] * 5)
 
     # the record
     check("a recorded plan, unchanged, lacks nothing", lambda: why({_coord(1): _round(1), _coord(2): _round(2, _rec())}), [])
@@ -494,6 +507,11 @@ def _self_test_body() -> int:
     check("a name that disagrees with its header cannot be placed",
           lambda: says(beside("demo-plan-r8-coordinator.md", _round(10)), NEWER))
     check("a newer round of another subject costs nothing", lambda: beside(_coord(10, "b")[len(ROUNDS):], _round(10, subject="b")), [])
+    off = ("demo-plan-R10-coordinator.md", "demo-plan-r10.md", "demo-plan-phase6-coordinator.md", "demo-plan-r10-coordinator-more.md")
+    check("a file not named as a round cannot be placed when its header names the subject",
+          lambda: [says(beside(n, _round(10)), NEWER) for n in off], [True] * 4)
+    check("a file not named as a round costs nothing when its header names another subject, or none",
+          lambda: [beside(off[0], t) for t in (_round(10, subject="b"), "# no header", None)], [[]] * 3)
 
     # two subjects record it
     def two(record: str, **b) -> "list[str]":
@@ -618,6 +636,14 @@ def _self_test_body() -> int:
             text = w.at({**good, _OTHER: "x\n"}).dispatch(_OTHER)[1]
             return [t in text for t in (f"\nplan: {w.root / _OTHER}\n", NONE, "converged_plan: docs/", "git hash-object")]
         check("the refusal shows the marker, what is missing and how to record it", refusal, [True] * 4)
+        def tells(*each: str) -> "list[bool]":
+            text = " ".join(w.dispatch(_OTHER)[1].split())
+            return [t in text for t in each]
+        check("the refusal keeps the marker while an unreadable line is in it, and says how to resolve one", lambda: tells(
+            'only when it has no "plan: " line and no "unreadable plan path" line left', "Find those files, check them by hand"),
+            [True] * 2)
+        check("the refusal names the plans that only a check by hand clears", lambda: tells(
+            "proceeded at round 3 with filed findings", "worktree was removed", 'by hand, then delete ITS "plan: " line'), [True] * 3)
         check("a review agent goes through for an unfinished plan", lambda: w.dispatch(_OTHER, prompt="Review the plan")[0], 0)
         check("an execution skill is refused for an unfinished plan",
               lambda: (w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill="superpowers:executing-plans", args="review")[0])[1], 2)
@@ -640,6 +666,44 @@ def _self_test_body() -> int:
         check("FINISHED with another exit code refuses", lambda: instead("print('FINISHED: x'); raise SystemExit(1)")[0], 2)
         check("FINISHED anywhere but at the start of the last line refuses",
               lambda: [instead(b)[0] for b in ("print('FINISHED: x\\nmore')", "print('NOT FINISHED: x')")], [2, 2])
+
+        def refuses(files: dict, *reasons: str) -> object:
+            """`report` over a repository whose origin/master holds the plan and these files."""
+            w.at({_REL: _PLAN, **files})
+            return says(judged(), "NOT FINISHED", *reasons)
+        filed = "\n  - " + _finding(), "\n  - " + _finding("Medium").replace("instrument", "deliverable")
+        check("on origin/master, a newer round that is not UTF-8 refuses",
+              lambda: refuses({_coord(2): _round(2, _rec()), _coord(3): "\udcff"}, NEWER))
+        check("on origin/master, a High filed at round 3 is still open",
+              lambda: refuses({_coord(3): _round(3, _rec(), findings=filed[0]).replace("s: \n", "s:\n")}, "leaves work open"))
+        check("on origin/master, a defect of the deliverable filed at round 2 is still open",
+              lambda: refuses({_coord(2): _round(2, _rec(), findings=filed[1]).replace("s: \n", "s:\n")}, "leaves work open"))
+        check("on origin/master, a header key repeated in quotes is one key twice",
+              lambda: refuses({_coord(2): _round(2, _rec() + '"fixes_nontrivial": true\n')}, NONE, "one key twice"))
+        check("on origin/master, a round that could be of two subjects cannot be placed in either",
+              lambda: refuses({_coord(2, "demo-r4-plan"): _round(2, _rec(), subject="demo-r4-plan"),
+                               _coord(3, "demo-r4-plan"): "# no header"}, NEWER))
+
+        def replaced(what: str) -> object:
+            """`refuses`, while a local replacement ref gives git the recording version of `what` for the one it holds."""
+            bare = {_REL: _PLAN, _coord(2): _round(2)}
+            new = w.at(good).git("rev-parse", what)
+            w.git("replace", w.at(bare).git("rev-parse", what), new)
+            try:
+                return says(judged(), "NOT FINISHED", NONE)
+            finally:
+                w.git("replace", "-d", w.git("--no-replace-objects", "rev-parse", what))
+        check("a local replacement of a round is not read", lambda: replaced(f"HEAD:{_coord(2)}"))
+        check("a local replacement of the commit is not read", lambda: replaced("HEAD"))
+
+        def unreadable(mode: str, oid: str) -> object:
+            """`report` when origin/master holds this object, which is no file's content, among the rounds."""
+            w.at(good).git("update-index", "--add", "--cacheinfo", f"{mode},{oid},{ROUNDS}odd")
+            w.git("update-ref", MASTER, w.git("commit-tree", "-m", "c", w.git("write-tree", "--missing-ok")))
+            return says(judged(), f"could not determine: git has no file content for {ROUNDS}odd: {oid}")
+        check("a round whose content is missing, or a submodule in its place, could not be determined",
+              lambda: [unreadable("100644", "1" * 40), unreadable("160000", "1" * 40),
+                       unreadable("160000", w.at(good).git("rev-parse", "HEAD"))], [True] * 3)
 
         def long_ids() -> "tuple[int, int]":
             """The plan's name holds a space and a letter that git quotes in its listings."""

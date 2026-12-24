@@ -113,7 +113,7 @@
       ]
     ],
     "expect": [
-      "a plan path with a control character is refused"
+      "a plan path with a control or separator character is refused"
     ]
   },
   {
@@ -126,7 +126,7 @@
       ]
     ],
     "expect": [
-      "a plan path with a line separator is refused"
+      "a plan path with a control or separator character is refused"
     ]
   },
   {
@@ -139,7 +139,7 @@
       ]
     ],
     "expect": [
-      "a plan path with a paragraph separator is refused"
+      "a plan path with a control or separator character is refused"
     ]
   },
   {
@@ -1011,6 +1011,175 @@
     ],
     "expect": [
       "of two plans, one unfinished refuses, in either order"
+    ]
+  },
+  {
+    "name": "a round that is not UTF-8 is skipped",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "        except UnicodeDecodeError:\n            text = None\n",
+        "        except UnicodeDecodeError:\n            continue\n"
+      ]
+    ],
+    "expect": [
+      "on origin/master, a newer round that is not UTF-8 refuses"
+    ]
+  },
+  {
+    "name": "a High filed one round early is answered",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "round_blocker(r.head, r.number,",
+        "round_blocker(r.head, r.number + 1,"
+      ]
+    ],
+    "expect": [
+      "on origin/master, a High filed at round 3 is still open"
+    ]
+  },
+  {
+    "name": "a filed defect of the deliverable is answered in any round",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "r.head, r.number, r.number)",
+        "r.head, r.number, 99)"
+      ]
+    ],
+    "expect": [
+      "on origin/master, a defect of the deliverable filed at round 2 is still open"
+    ]
+  },
+  {
+    "name": "a key repeated in quotes is another key",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "[_crd._norm_key(m[\"k\"]) for m",
+        "[m[\"k\"] for m"
+      ]
+    ],
+    "expect": [
+      "on origin/master, a header key repeated in quotes is one key twice"
+    ]
+  },
+  {
+    "name": "a round that could be of two subjects counts for the first alone",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "return Round(name, exc.candidates, None",
+        "return Round(name, exc.candidates[:1], None"
+      ]
+    ],
+    "expect": [
+      "on origin/master, a round that could be of two subjects cannot be placed in either"
+    ]
+  },
+  {
+    "name": "a file not named as a round is passed over",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "subjects = tuple(filter(None, [_crd.declared_subject(text or \"\")]))",
+        "subjects = ()"
+      ]
+    ],
+    "expect": [
+      "a file not named as a round cannot be placed when its header names the subject"
+    ]
+  },
+  {
+    "name": "a local replacement ref is followed",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        " | {\"GIT_NO_REPLACE_OBJECTS\": \"1\"}",
+        ""
+      ]
+    ],
+    "expect": [
+      "a local replacement of a round is not read"
+    ]
+  },
+  {
+    "name": "an object git does not have is not noticed",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if not re.fullmatch(r\"[0-9a-f]+ blob \\d+\", found):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a round whose content is missing, or a submodule in its place, could not be determined"
+    ]
+  },
+  {
+    "name": "a commit in a round's place is read as a round",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "[0-9a-f]+ blob \\d+",
+        "[0-9a-f]+ \\w+ \\d+"
+      ]
+    ],
+    "expect": [
+      "a round whose content is missing, or a submodule in its place, could not be determined"
+    ]
+  },
+  {
+    "name": "the refusal lets the marker go with an unreadable line in it",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, ' and no \"unreadable plan path\" line', \"\", False),",
+        "    (_BLOCK, ' and no \"unreadable plan path\" line', \"\", True),"
+      ]
+    ],
+    "expect": [
+      "the refusal keeps the marker while an unreadable line is in it, and says how to resolve one"
+    ]
+  },
+  {
+    "name": "the refusal does not say how to resolve an unreadable line",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"Find those files, check them by hand\", \"\", False),",
+        "    (_BLOCK, \"Find those files, check them by hand\", \"\", True),"
+      ]
+    ],
+    "expect": [
+      "the refusal keeps the marker while an unreadable line is in it, and says how to resolve one"
+    ]
+  },
+  {
+    "name": "the refusal does not name a plan with filed findings",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"proceeded at round 3 with filed findings\", \"\", False),",
+        "    (_BLOCK, \"proceeded at round 3 with filed findings\", \"\", True),"
+      ]
+    ],
+    "expect": [
+      "the refusal names the plans that only a check by hand clears"
+    ]
+  },
+  {
+    "name": "the refusal does not name a plan whose worktree was removed",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"worktree was removed\", \"\", False),",
+        "    (_BLOCK, \"worktree was removed\", \"\", True),"
+      ]
+    ],
+    "expect": [
+      "the refusal names the plans that only a check by hand clears"
     ]
   }
 ]

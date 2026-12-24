@@ -59,7 +59,7 @@
   "hand-timed:scripts/check-inventory.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 10 (job 156995461466): 175 consecutive mutants, mean 2.002 s; per seed, as the schema reads it, control 1.986 s (median of 1.986), re-control 1.998 s (median of 1.998) and 2.002 s a mutation, the mean of 175 gaps (median 2 s), against the nightlies' 1.439 / 1.427 / 1.531 s, 1.31x; the CI timing taken whole)",
   "hand-timed:scripts/check-publishability.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 25 (job 156995464190): 253 consecutive mutants, mean 1.678 s; per seed, as the schema reads it, control 1.636 s (median of 1.636), re-control 1.621 s (median of 1.621) and 1.678 s a mutation, the mean of 253 gaps (median 1.63 s), against the nightlies' 1.173 / 1.165 / 1.285 s, 1.31x; the CI timing taken whole)",
   "hand-timed:scripts/check-goal-status.py@nightly run 50864683578 (schedule, 26308e607, TWO hash seeds, so each progress-line gap is two suite runs and is halved here, per seed as the table is) (2026-12-21, the r1 fold of branch reprice-gen-backlog-page re-reading every shard of that run for a target over 1.3x its price: shard 10 (job 156995461466): 14 consecutive mutants, mean 0.303 s; per seed, as the schema reads it, control 0.277 s (median of 0.277), re-control 0.264 s (median of 0.264) and 0.303 s a mutation, the mean of 14 gaps (median 0.301 s), against the nightlies' 0.227 / 0.238 / 0.233 s, 1.30x; the CI timing taken whole)",
-  "hand-timed:scripts/check-plan-gate-marker.py@branch build-954-plan-gate-marker (new target, backlog #954, no CI cost before it merges: its 90-case self-test runs 12.3 s real locally on a quiet machine and 14.4 to 19.9 s under load, the quiet one x1.44 for PR CI being up to 44% slower than the nightly = 17.7, rounded up to 18 s for control, re-control and each of its 78 mutations, every mutant running the whole suite)"
+  "hand-timed:scripts/check-plan-gate-marker.py@branch build-954-plan-gate-marker (new target, backlog #954, no CI cost before it merges: its self-test ran 12.3 s real locally on a quiet machine at 90 cases; at 100 cases no quiet run was had, so that figure is scaled by 1.3, the CPU time of the two suites run side by side under load, = 16.0, x1.44 for PR CI being up to 44% slower than the nightly = 23 s for control, re-control and each of its 91 mutations, every mutant running the whole suite)"
  ],
  "defaults": {
   "mutation": 11.454,
@@ -445,11 +445,11 @@
    "mutations": 54
   },
   "scripts/check-plan-gate-marker.py": {
-   "control": 18.0,
-   "recontrol": 18.0,
-   "mutation": 18.0,
+   "control": 23.0,
+   "recontrol": 23.0,
+   "mutation": 23.0,
    "samples": 1,
-   "mutations": 78
+   "mutations": 91
   },
   "scripts/check-plan-leak.py": {
    "control": 4.322,
