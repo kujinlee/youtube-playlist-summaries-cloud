@@ -556,7 +556,7 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # backlog #1024 (2026-12-24): the before-a-push runner, pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source.
     "pre-ci-gates.py": (
-        "final_line.dirty", "final_line.not_run", "final_line.tally", "gh_reason.argv",
+        "final_line.dirty", "final_line.missed", "final_line.moved", "final_line.not_run", "final_line.tally", "gh_reason.argv",
         "gh_reason.rules", "gh_reason.source", "main.argv", "main.root", "main.rules", "plan.body_file",
         "plan.root", "plan.rules", "plan.workflow", "run_all.jobs", "run_all.logs", "run_all.root",
         "run_all.serial", "run_all.steps", "run_all.timeout", "run_step.index", "run_step.logs",

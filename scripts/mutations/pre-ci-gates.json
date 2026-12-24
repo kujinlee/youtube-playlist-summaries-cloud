@@ -4,8 +4,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        if script in text:\n",
-    "        if script in text and False:\n"
+    "        if script in command:\n",
+    "        if script in command and False:\n"
    ]
   ],
   "expect": "a step in the never list does not run even as a self-test"
@@ -15,8 +15,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if name in rules.excluded:\n        return no",
-    "    if name in rules.excluded and False:\n        return no"
+    "    for table in (rules.excluded, g.NOT_LOCAL):",
+    "    for table in (g.NOT_LOCAL,):"
    ]
   ],
   "expect": "an excluded step does not run, and carries its written reason"
@@ -26,8 +26,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if name in g.NOT_LOCAL:\n",
-    "    if name in g.NOT_LOCAL and False:\n"
+    "    for table in (rules.excluded, g.NOT_LOCAL):",
+    "    for table in (rules.excluded,):"
    ]
   ],
   "expect": "a step that needs CI's own output file does not run"
@@ -37,8 +37,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "PR_ONLY_COND.fullmatch(cond)",
-    "PR_ONLY_COND.search(cond)"
+    "PR_ONLY_COND.fullmatch(m[\"cond\"])",
+    "PR_ONLY_COND.search(m[\"cond\"])"
    ]
   ],
   "expect": "a condition that only CONTAINS the pull-request test does not run"
@@ -48,8 +48,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if cond and not g.",
-    "    if False and not g."
+    "        if m[\"cond\"] and not g.",
+    "        if False and not g."
    ]
   ],
   "expect": "a step for another event does not run"
@@ -59,8 +59,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "command.replace(_gates().BASE_REF, _gates()._merge_ready().BASE_REF)",
-    "command"
+    "m[\"command\"].replace(g.BASE_REF, g._merge_ready().BASE_REF), 60",
+    "m[\"command\"], 60"
    ]
   ],
   "expect": "CI's base ref is replaced by origin/master"
@@ -70,8 +70,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    extra = sorted(set(keys) - PLAIN_KEYS)",
-    "    extra = sorted(set(keys) - PLAIN_KEYS - {'env'})"
+    "        m = STEP.fullmatch(text)",
+    "        m = STEP.fullmatch(re.sub(r\"\\n        env:\\n(?:          .*\\n)+\", \"\\n\", text))"
    ]
   ],
   "expect": "a step that sets `env:` does not run"
@@ -81,7 +81,7 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if \"${{\" in line:",
+    "    if \"${{\" in command:",
     "    if False:"
    ]
   ],
@@ -92,7 +92,7 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if SHELL_META.search(line):",
+    "    if not PLAIN_COMMAND.fullmatch(command):",
     "    if False:"
    ]
   ],
@@ -104,7 +104,7 @@
   "edits": [
    [
     "    if not m:\n        return (), f",
-    "    if not m:\n        return tuple(line.split()), f"
+    "    if not m:\n        return tuple(command.split()), f"
    ]
   ],
   "expect": "an unknown command does not run"
@@ -114,8 +114,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if len(commands) != 1:",
-    "    if not commands:"
+    "        m = STEP.fullmatch(text)",
+    "        m = STEP.match(text)"
    ]
   ],
   "expect": "a block of one Python command runs, a block of two does not"
@@ -125,8 +125,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        if CALLS_GH.search(source) else \"\"",
-    "        if False else \"\""
+    "        if any(isinstance(n, ast.Constant)",
+    "        if False and any(isinstance(n, ast.Constant)"
    ]
   ],
   "expect": "a script that calls gh does not run outside its self-test"
@@ -136,41 +136,41 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if argv[2:] == (\"--self-test\",) or argv[1] in",
-    "    if argv[1] in"
+    "    if argv[2:] == (\"--self-test\",) or \" \".join",
+    "    if \" \".join"
    ]
   ],
   "expect": "the self-test of a script that calls gh runs"
  },
  {
-  "name": "the record of a script that only names gh is not read",
+  "name": "the record of a command whose script only names gh is not read",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    " or argv[1] in rules.gh_is_data:",
+    " or \" \".join(argv[1:]) in rules.names_gh:",
     ":"
    ]
   ],
   "expect": "a script recorded as only naming gh runs"
  },
  {
-  "name": "the API address does not count as calling GitHub",
+  "name": "a github.com address does not count as calling GitHub",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "|api\\.github\\.com\"\"\"",
-    "\"\"\""
+    "(?![\\w-])|github\\.com\")",
+    "(?![\\w-])\")"
    ]
   ],
-  "expect": "an api.github.com address counts as calling GitHub"
+  "expect": "`gh` or github.com in any string of a script counts as calling GitHub"
  },
  {
   "name": "a local command runs without the file it needs",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        if need and not (root / need).exists():",
-    "        if False:"
+    "rules.needs.get(name) or rules.local_commands.get(command)",
+    "rules.needs.get(name)"
    ]
   ],
   "expect": "a local command runs only where the file it needs exists"
@@ -191,22 +191,22 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    return no(why) if why else Step(name, job, argv, note, ok)",
-    "    return no(why) if why else Step(name, job, argv, note)"
+    "else a for a in argv), note, ok, limit)",
+    "else a for a in argv), note, (0,), limit)"
    ]
   ],
   "expect": "a replayed block keeps the exit codes CI reads as green"
  },
  {
-  "name": "a replayed block whose line changed still runs",
+  "name": "a replayed step whose text changed still runs",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        if not any(c.startswith(line) for c in commands):",
+    "        if text != f\"      - name: {name}\\n{known}\":",
     "        if False:"
    ]
   ],
-  "expect": "a replayed block whose exit-code line changed does not run"
+  "expect": "a replayed step whose text changed anywhere does not run"
  },
  {
   "name": "the PR-body check without a body is not named",
@@ -224,8 +224,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        return Step(name, job, tuple(cmd), \"\") if cmd else no(",
-    "        return no("
+    "        if \"BODY_FILE\" in command and body_file is None:",
+    "        if \"BODY_FILE\" in command:"
    ]
   ],
   "expect": "check-review-recorded runs against the given body"
@@ -290,8 +290,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "for c in rules.local_commands if c not in runs]",
-    "for c in rules.local_commands if False]"
+    "(\"local_commands\", rules.local_commands, ",
+    "(\"local_commands\", {}, "
    ]
   ],
   "expect": "a stale local_commands entry refuses the plan"
@@ -301,8 +301,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    if name in rules.needs and not (root / rules.needs[name]).exists():",
-    "    if False:"
+    "rules.needs.get(name) or rules.local_commands.get(command)",
+    "rules.local_commands.get(command)"
    ]
   ],
   "expect": "a step whose needed file is absent does not run, and runs where the file is"
@@ -323,22 +323,22 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "(\"never\", rules.never)",
-    "(\"never\", {})"
+    "(\"never\", rules.never, ",
+    "(\"never\", {}, "
    ]
   ],
   "expect": "a stale never entry refuses the plan"
  },
  {
-  "name": "a stale gh_is_data entry is accepted",
+  "name": "a stale names_gh entry is accepted",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "(\"gh_is_data\", rules.gh_is_data))",
-    "(\"gh_is_data\", {}))"
+    "(\"names_gh\", rules.names_gh, ",
+    "(\"names_gh\", {}, "
    ]
   ],
-  "expect": "a stale gh_is_data entry refuses the plan"
+  "expect": "a stale names_gh entry refuses the plan"
  },
  {
   "name": "an unsound workflow is planned",
@@ -352,18 +352,18 @@
   "expect": "a workflow the shared reader calls unsound refuses the plan"
  },
  {
-  "name": "an unread step line is accepted",
+  "name": "a line before the first step is accepted",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "len(starts) != len(steps) or ",
+    " or re.search(r\"^ *[^ #\\n]\", lead, re.M)",
     ""
    ]
   ],
-  "expect": "a line where a step should start, that the reader opened no step for, is an error"
+  "expect": "a job whose steps cannot be placed is an error"
  },
  {
-  "name": "a half with an unread step is planned",
+  "name": "a half with no readable steps is planned",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
@@ -371,7 +371,7 @@
     "        if False:\n"
    ]
   ],
-  "expect": "a half with an unread step refuses the plan"
+  "expect": "a half with no readable steps refuses the plan"
  },
  {
   "name": "an empty plan is a plan",
@@ -440,15 +440,15 @@
   "expect": "`gh` is the refusal, whatever the machine has installed"
  },
  {
-  "name": "git may use ssh",
+  "name": "git may use https",
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "GIT_SSH_COMMAND=\"false\"",
-    "GIT_SSH_COMMAND=\"ssh\""
+    "GIT_ALLOW_PROTOCOL=\"file\"",
+    "GIT_ALLOW_PROTOCOL=\"file:https\""
    ]
   ],
-  "expect": "git gets no system config, no prompt and no ssh"
+  "expect": "git refuses https, even where the repository's own config allows it"
  },
  {
   "name": "a passing step's leftover children live on",
@@ -805,5 +805,214 @@
    ]
   ],
   "expect": "--timeout reaches the steps, and a step over it is exit 2"
+ },
+ {
+  "name": "a tab or a no-break space is read as a blank",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    if not all(ln.isprintable() for ln in raw):",
+    "    if False:"
+   ]
+  ],
+  "expect": "any other shape does not run, and says it is not read"
+ },
+ {
+  "name": "a quoted or anchored value is read as plain text",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "_TEXT = r\"[A-Za-z0-9]",
+    "_TEXT = r\"[^\\n]"
+   ]
+  ],
+  "expect": "any other shape does not run, and says it is not read"
+ },
+ {
+  "name": "a value that holds a second key is read as plain text",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "(?:(?!: ).)*(?<![: ])\"",
+    ".*(?<![: ])\""
+   ]
+  ],
+  "expect": "any other shape does not run, and says it is not read"
+ },
+ {
+  "name": "a key name in any place gives the `uses:` reason",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "re.match(r\"      (?:- |  )uses: \", ln)",
+    "\"uses:\" in ln"
+   ]
+  ],
+  "expect": "`uses:` is given as the reason only for a step that has that key"
+ },
+ {
+  "name": "a replayed step is compared by its beginning",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "        if text != f\"      - name: {name}\\n{known}\":",
+    "        if not text.startswith(f\"      - name: {name}\\n{known}\"):"
+   ]
+  ],
+  "expect": "a replayed step whose text changed anywhere does not run"
+ },
+ {
+  "name": "a docstring that names gh refuses the step",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    " and id(n) not in docs\n",
+    "\n"
+   ]
+  ],
+  "expect": "a comment, a docstring, a longer word or a file python refuses does not count as calling GitHub"
+ },
+ {
+  "name": "a script recorded for one command is allowed in every mode",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    " or \" \".join(argv[1:]) in rules.names_gh:",
+    " or argv[1] in \" \".join(rules.names_gh):"
+   ]
+  ],
+  "expect": "a script is recorded for ONE command, not for every mode"
+ },
+ {
+  "name": "a step's own limit is not read from ci.yml",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "60 * int(m[\"minutes\"] or 0)",
+    "0"
+   ]
+  ],
+  "expect": "a step's own `timeout-minutes` is its limit"
+ },
+ {
+  "name": "a step's own limit is not applied",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "timeout=step.limit or timeout)",
+    "timeout=timeout)"
+   ]
+  ],
+  "expect": "a step's own limit comes before the run's"
+ },
+ {
+  "name": "the sweep's reason is the shared one",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    others = {**g.OTHER_JOBS, \"mutation-sweep\": ",
+    "    others = {**g.OTHER_JOBS, \"no-such-job\": "
+   ]
+  ],
+  "expect": "the sweep's reason says that nothing of it runs here"
+ },
+ {
+  "name": "the repository's own credential helper answers",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "GIT_CONFIG_COUNT=\"1\"",
+    "GIT_CONFIG_COUNT=\"0\""
+   ]
+  ],
+  "expect": "a credential helper in the repository's own config gives a step nothing"
+ },
+ {
+  "name": "git reads the system config",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "GIT_CONFIG_NOSYSTEM=\"1\"",
+    "GIT_CONFIG_NOSYSTEM=\"0\""
+   ]
+  ],
+  "expect": "git gets no system config and no prompt"
+ },
+ {
+  "name": "the PR body does not reach the plan",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "errors=\"replace\"), root, body, rules)",
+    "errors=\"replace\"), root, None, rules)"
+   ]
+  ],
+  "expect": "the PR body given to `main` reaches check-review-recorded"
+ },
+ {
+  "name": "a write to the worktree is not reported",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    if moved:\n",
+    "    if False:\n"
+   ]
+  ],
+  "expect": "a step that writes to the worktree is reported, in a clean tree and in a file already modified"
+ },
+ {
+  "name": "a write to an already modified file is not seen",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "st.stdout + diff.stdout",
+    "st.stdout"
+   ]
+  ],
+  "expect": "a step that writes to the worktree is reported, in a clean tree and in a file already modified"
+ },
+ {
+  "name": "the last line does not name a replayed step that did not run",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    text += \"\".join(f\" · ⚠ {m}\" for m in missed)\n",
+    ""
+   ]
+  ],
+  "expect": "the final line gives the counts and speaks only of this run"
+ },
+ {
+  "name": "a SIGTERM ends the runner alone",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "    signal.signal(signal.SIGTERM, signal.default_int_handler)",
+    "    None"
+   ]
+  ],
+  "expect": "a SIGTERM kills the running step and starts no other"
+ },
+ {
+  "name": "an interrupt kills no running step",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "                for p in list(_RUNNING):",
+    "                for p in ():"
+   ]
+  ],
+  "expect": "a SIGTERM kills the running step and starts no other"
+ },
+ {
+  "name": "an interrupt lets the queue go on",
+  "file": "scripts/pre-ci-gates.py",
+  "edits": [
+   [
+    "                _STOP.set()\n                for p",
+    "                for p"
+   ]
+  ],
+  "expect": "a SIGTERM kills the running step and starts no other"
  }
 ]

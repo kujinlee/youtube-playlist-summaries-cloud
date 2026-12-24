@@ -5,7 +5,7 @@
     python3 scripts/pre-ci-gates.py --pr-body-file <path>  # ...and check-review-recorded against that PR body
     python3 scripts/pre-ci-gates.py --list                 # the plan; runs nothing
     python3 scripts/pre-ci-gates.py --only <text>          # the steps whose name or command contains <text>
-    python3 scripts/pre-ci-gates.py --self-test            # 84 cases
+    python3 scripts/pre-ci-gates.py --self-test            # 102 cases
 
     0 = every step that ran PASSED   1 = a step FAILED
     2 = CANNOT RUN: the plan could not be derived, nothing ran, or a step ended CANNOT RUN / TIMEOUT / KILLED
@@ -13,26 +13,32 @@
 WHY. On 2026-12-22 two branches went red in CI on steps a laptop runs in seconds (PR #795 check-fixture-variation,
 PR #796 check-review-recorded). The steps are DERIVED from ci.yml on every run, over each job `verify` joins.
 
-READERS ARE SHARED, NEVER REWRITTEN: `gates-for-pr.py` (the halves, step keys, workflow soundness, local scoping,
-statuses) and `check-merge-ready.py` (the PR-only condition, the review-recorded command). HOW IT DIFFERS from
-`gates-for-pr.py`, which runs every Python gate serially plus the mutation slices of moved files, in the caller's
-own environment: this one leaves out what is slow, runs in parallel in an isolated environment, reads one-command
-blocks, and takes the PR body. It is the quick check before a push, not a replacement.
+SHARED with `gates-for-pr.py`: the halves, workflow soundness, local scoping, statuses. HOW IT DIFFERS: that one runs
+every Python gate serially plus the mutation slices of moved files, in the caller's own environment; this one leaves
+out what is slow, runs in parallel in an isolated environment, and takes the PR body. A quick check, not a replacement.
 
 WHAT MAY RUN is an allow rule; anything else is listed NOT RUN with its reason, so a step added to ci.yml tomorrow is
 either plainly runnable or visibly absent:
-  * ONE `python3 scripts/<x>.py ...` command with plain arguments, no `env:`/`shell:`/`${{ }}`, and either
-    `--self-test` alone or a script that does not call `gh` or the GitHub API; or a command in `LIVE.local_commands`;
-  * run with no GitHub token, an empty HOME, `gh` replaced by a refusal, and git given no credential helper or ssh.
-⚠ BOUND: the script text is read for `gh` in that one file, not in what it imports; past that the missing credentials
-are what stops a write. A program that carries its own credentials, or an anonymous network call, is not stopped.
-⚠ BOUND: nothing is fetched, so `origin/master` is as old as the last fetch. A workflow- or job-level `env:` or
-`defaults:` is not reproduced. The steps run in THIS worktree on this machine's tools, not on a clean Ubuntu checkout.
+  * EVERY line of the step is read: it matches `STEP`, or the step's whole text equals its entry in `LIVE.replayed`;
+  * its command is one `python3 scripts/<x>.py ...` with plain arguments, or is in `LIVE.local_commands`;
+  * a Python script runs as `--self-test` alone, or holds no `gh` or github.com in a string, or is in `LIVE.names_gh`;
+  * it runs with no GitHub token, an empty HOME and `gh` replaced by a refusal, and git gets no credential helper
+    (the repository's own config included) and refuses every transport but local files.
+⚠ BOUND, GitHub: only that one script's strings are read, not what it imports or builds from parts. A `gh` started by an
+absolute path is not stopped by the refusal on PATH, only by having no credentials. A token inside `.git/config` can
+still be read by a program that opens the file, and an anonymous network call is not stopped.
+⚠ BOUND, writes: a step runs with your permissions. The last line says so when git sees this worktree change during the
+run (its status, or the content of a tracked file). A write to an ignored file, to an untracked file that was there
+before, outside this worktree, or one that was undone, is NOT reported.
+⚠ BOUND, the plan: nothing is fetched, so `origin/master` is as old as the last fetch. A workflow- or job-level `env:`
+or `defaults:` is not reproduced. The steps run in THIS worktree on this machine's tools, not on a clean Ubuntu checkout.
+A line that only looks like a step, inside a multi-line quoted value, would be read as one.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import importlib.util
@@ -54,11 +60,9 @@ from typing import NamedTuple
 import fixture_git
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_TIMEOUT = 240
+DEFAULT_TIMEOUT = 240            # a step that has its own `timeout-minutes` in ci.yml gets that instead
 DEFAULT_JOBS = 4
 TAIL_LINES = 25
-
-
 COUNTS = "Declared self-test counts match the suites"
 
 
@@ -67,10 +71,10 @@ class Rules(NamedTuple):
     never: dict[str, str]                       # script -> reason. In ANY job; never runs, whatever its arguments
     excluded: dict[str, str]                    # step name -> reason
     local_commands: dict[str, str]              # exact non-Python command -> a file it needs ("" = none)
-    replayed: dict[str, tuple[str, tuple[int, ...]]]   # multi-line step -> (a line its body must hold, codes that pass)
+    replayed: dict[str, tuple[str, str, tuple[int, ...]]]  # step name -> (its whole text, what runs here, codes that pass)
     serial: dict[str, str]                      # step name -> why it may not run beside another step
     needs: dict[str, str]                       # step name -> a file it cannot run without; absent here = NOT RUN
-    gh_is_data: dict[str, str]                  # script that names `gh` without calling it -> how that was checked
+    names_gh: dict[str, str]                    # command whose script holds `gh` or github.com -> why it calls neither
 
 
 # WHAT IS SLOW: a step that took 40 s or more on 2026-12-24, one at a time, stopped at 60 s (one at 240), on 12 CPUs shared
@@ -108,12 +112,32 @@ LIVE = Rules(
         "npm run check:confinement": "node_modules/.bin/ts-node",
         "bash .claude/hooks/block-default-branch-push.sh --self-test": "",
     },
-    replayed={"check-inventory (live)": ('if [ "$rc" -eq 3 ]; then', (0, 3))},
+    replayed={
+        "check-inventory (live)": ("""\
+        run: |
+          set +e
+          python3 scripts/check-inventory.py
+          rc=$?
+          if [ "$rc" -eq 3 ]; then echo "::warning::check-inventory rc 3: the D1 checkpoint fired, unanswered or answered over a different checkpoint (owner's stop, not a CI failure)"; exit 0; fi
+          exit "$rc\"""", "python3 scripts/check-inventory.py", (0, 3)),
+        "check-review-recorded (PR only)": ("""\
+        if: github.event_name == 'pull_request'
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$BODY" > /tmp/review-pr-body.md
+          python3 scripts/check-review-recorded.py \\
+            --base "origin/$GITHUB_BASE_REF" --pr-body-file /tmp/review-pr-body.md""",
+                                            "python3 scripts/check-review-recorded.py --base origin/master --pr-body-file BODY_FILE", (0,)),
+    },
     serial={"Reader sentences guard self-test": "it writes fixture files in .claude/hooks, which other steps read"},
     needs=dict.fromkeys(("build-shipped-corpus self-test", "shipping-set declaration is closed"),
                         "node_modules/markdown-it/dist/markdown-it.min.js"),
-    gh_is_data={"scripts/check-publishability.py":
-                "names `gh` in its list of programs to look for in other files; it starts only `git` and `claude --version`"},
+    names_gh={
+        "scripts/check-fixture-variation.py": "the names of parameters called `gh`; it starts no process",
+        "scripts/check-page-links.py --sources": "a self-test string; this mode reads the generators' text and returns",
+        "scripts/check-reference-namespace.py --base origin/master": "a self-test string; it starts only `git`",
+    },
 )
 
 
@@ -142,160 +166,132 @@ class Step(NamedTuple):
     argv: tuple[str, ...]        # empty = NOT RUN
     reason: str                  # why it is NOT RUN; for a step that runs, a note or ""
     ok: tuple[int, ...] = (0,)   # the exit codes CI's step reads as green
+    limit: float = 0             # seconds, from the step's own `timeout-minutes`; 0 = the run's `--timeout`
 
 
-# The keys a step may carry and still mean what its `run:` says. `env:`, `shell:`, `working-directory:` and any other
-# change what runs, so a step carrying one is not reproduced here.
-PLAIN_KEYS = frozenset({"name", "run", "if", "timeout-minutes"})
-SHELL_META = re.compile(r"[|&;<>()$`\\*?\[\]{}#~!\n]")
-CALLS_GH = re.compile(r"""["']gh["']|api\.github\.com""")
-REVIEW_SCRIPT = "scripts/check-review-recorded.py"
+# THE ONLY SHAPE THAT IS READ, as ci.yml writes its steps today: `name:`, perhaps `if:` and `timeout-minutes:`, then `run:`
+# with one command, on its line or alone in a `|` block. Every raw line must match, so a quoted key, a continued line, an
+# `env:` or a wide dash is NOT RUN, never half read. `isprintable()` also refuses a tab, a no-break space and U+2028.
+_TEXT = r"[A-Za-z0-9](?:(?!: ).)*(?<![: ])"            # plain YAML on one line: no quote, `&`, `*`, `{` or `|` opens it
+_NOTE = r"(?: *(?:#.*)?\n)*"                           # blank and comment lines, only between keys
+STEP = re.compile(rf"      - name: {_TEXT}\n{_NOTE}(?:        if: (?P<cond>{_TEXT})\n{_NOTE})?"
+                  rf"(?:        timeout-minutes: (?P<minutes>\d+)\n{_NOTE})?"
+                  rf"        run: (?:\|\n          )?(?P<command>{_TEXT})")
+NOT_READ = "not a shape this script reads"
+PLAIN_COMMAND = re.compile(r"""[A-Za-z0-9 "'=,./:_-]+""")
+CALLS_GH = re.compile(r"(?<![\w-])gh(?![\w-])|github\.com")
 
 
-def steps_of(block: str) -> tuple[list[tuple], str | None]:
-    """PURE. ([(step, its raw lines)], an error) for one job's text. The shared reader blanks a `run: |` body, so the
-    raw lines are paired with its steps BY POSITION, and only when both see the same number of step lines: a step the
-    reader cannot see would otherwise be dropped silently."""
-    steps = _gates()._pin()._steps(block)
-    lines = block.split("\n")
-    at = next((i for i, ln in enumerate(lines) if re.match(r"^    steps:\s*$", ln)), None)
-    if at is None:
+def steps_of(block: str) -> tuple[list[list[str]], str | None]:
+    """PURE. (each step's raw lines, an error) for one job's text. A step runs from its `- ` at indent 6 to the next, so
+    a line that belongs to no step lands in the one above it, which `STEP` then refuses."""
+    _, found, body = f"\n{block}".partition("\n    steps:\n")
+    lead, *steps = re.split(r"\n(?=      - )", f"\n{body}")
+    if not found or not steps or re.search(r"^ *[^ #\n]", lead, re.M):
         return [], "it has no `steps:` list this reader can place"
-    indents = [len(ln) - len(ln.lstrip()) if ln.strip() and not ln.strip().startswith("#") else -1 for ln in lines]
-    dash = min((n for n in indents[at + 1:] if n >= 0), default=0)
-    starts = [i for i in range(at + 1, len(lines)) if indents[i] == dash]
-    if not starts or len(starts) != len(steps) or any(st.indent != dash for st in steps):
-        return [], f"it holds {len(starts)} step line(s) and the reader opened {len(steps)}"
-    ends = [*starts[1:], len(lines)]
-    return [(st, lines[i:j]) for st, i, j in zip(steps, starts, ends)], None
+    return [s.split("\n") for s in steps], None
 
 
-def commands_of(step, raw: list[str]) -> list[str]:
-    """PURE. A step's command lines: its one-line `run:`, or each line of its block that is neither blank nor a comment."""
-    run = _gates().step_keys(step)["run"]
-    if run[:1] not in ("|", ">"):
-        return [run]
-    out: list[str] = []
-    inside = False
-    for ln in raw:
-        if inside:
-            if ln.strip() and len(ln) - len(ln.lstrip()) <= step.indent + 2:
-                break
-            if ln.strip() and not ln.strip().startswith("#"):
-                out.append(ln.strip())
-        elif re.match(r"^\s*(?:-\s+)?run:\s*[|>]", ln):
-            inside = True
-    return out
+def name_of(raw: list[str]) -> str:
+    return re.sub(r"^ +- (?:name: |uses: )?", "", raw[0])
 
 
 def python_command(command: str) -> tuple[tuple[str, ...], str]:
     """PURE. (argv, "") for one plain `python3 scripts/<x>.py ...` line, else ((), the reason it is not one)."""
-    line = command.replace(_gates().BASE_REF, _gates()._merge_ready().BASE_REF)
-    if "${{" in line:
+    if "${{" in command:
         return (), "it holds a `${{ }}` expression, which only GitHub resolves"
-    if SHELL_META.search(line):
+    if not PLAIN_COMMAND.fullmatch(command):
         return (), "it is not one plain command (shell syntax, or a variable only CI sets)"
-    m = _gates().PY_RUN.match(line)
+    m = _gates().PY_RUN.match(command)
     if not m:
-        return (), f"not a command this script knows is safe to run here: `{line[:80]}`"
+        return (), f"not a command this script knows is safe to run here: `{command[:80]}`"
     try:
         return ("python3", m.group(1), *shlex.split(m.group(2))), ""
     except ValueError as e:
         return (), f"its arguments cannot be read ({e})"
 
 
-def gh_reason(argv: tuple[str, ...], source: str | None, rules: Rules) -> str:
-    """PURE. Why a Python step may write to GitHub, or "". `--self-test` alone drives fixtures and stubs; any other
-    mode of a script that names `gh` is refused unless `gh_is_data` records that it only mentions it."""
-    if argv[2:] == ("--self-test",) or argv[1] in rules.gh_is_data:
+def gh_reason(argv: tuple[str, ...], source: str, rules: Rules) -> str:
+    """PURE. Why a Python step may reach GitHub, or "". `--self-test` alone drives fixtures and stubs; any other mode of a
+    script with `gh` (as a word, so in a path too) or github.com in a string is refused unless `names_gh` holds it."""
+    if argv[2:] == ("--self-test",) or " ".join(argv[1:]) in rules.names_gh:
         return ""
-    if source is None:
-        return ""                # no such file: python itself answers exit 2, CANNOT RUN
-    return "its script calls `gh` or the GitHub API, and this mode is not its self-test" \
-        if CALLS_GH.search(source) else ""
+    try:
+        nodes = list(ast.walk(ast.parse(source)))
+    except (SyntaxError, ValueError):
+        return ""                # python refuses it too: the step runs none of it and is red
+    docs = {id(n.value) for n in nodes if isinstance(n, ast.Expr)}
+    return "its script holds `gh` or github.com in a string, and this mode is not its self-test nor in `names_gh`" \
+        if any(isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)) and id(n) not in docs
+               and CALLS_GH.search(str(n.value)) for n in nodes) else ""
 
 
-def _source(root: Path, script: str) -> str | None:
-    p = root / script
-    return p.read_text(errors="replace") if p.is_file() else None
-
-
-def _one(name: str, job: str, step, raw: list[str], root: Path, body_file: Path | None, rules: Rules) -> Step:
+def _one(name: str, job: str, raw: list[str], root: Path, body_file: Path | None, rules: Rules) -> Step:
     g = _gates()
-    keys = g.step_keys(step)
-    run = keys["run"]
-    commands = commands_of(step, raw)
-    text = "\n".join(commands)
 
     def no(reason: str) -> Step:
         return Step(name, job, (), reason)
 
-    for script, why in rules.never.items():
-        if script in text:
-            return no(why)
-    if name in rules.excluded:
-        return no(rules.excluded[name])
-    if name in g.NOT_LOCAL:
-        return no(g.NOT_LOCAL[name])
-    cond = re.sub(r"^\$\{\{\s*(.*?)\s*\}\}$", r"\1", keys.get("if", ""))
-    if cond and not g._merge_ready().PR_ONLY_COND.fullmatch(cond):
-        return no(f"it runs only when `{cond}`")
-    if any(REVIEW_SCRIPT in c and "--self-test" not in c for c in commands):
-        if body_file is None:
-            return no("it reads the PR body: pass --pr-body-file <path>")
-        cmd = next((c for label, c in g._merge_ready().replayed_gates(body_file) if label == "review recorded"), None)
-        return Step(name, job, tuple(cmd), "") if cmd else no("check-merge-ready.py no longer replays it")
-    if name in rules.needs and not (root / rules.needs[name]).exists():
-        return no(f"it needs {rules.needs[name]}, absent from this worktree (npm ci)")
-    extra = sorted(set(keys) - PLAIN_KEYS)
-    if extra:
-        return no(f"it carries `{extra[0]}:`, which changes what runs or how its result is read")
-    if run in rules.local_commands:
-        need = rules.local_commands[run]
-        if need and not (root / need).exists():
-            return no(f"it needs {need}, which this worktree does not have (npm ci)")
-        return Step(name, job, tuple(shlex.split(run)), "")
+    for table in (rules.excluded, g.NOT_LOCAL):
+        if name in table:
+            return no(table[name])
+    if any(re.match(r"      (?:- |  )uses: ", ln) for ln in raw):
+        return no("a `uses:` action: checkout, setup or cache")
+    if not all(ln.isprintable() for ln in raw):
+        return no(NOT_READ)
+    text = re.sub(r"(?:\n *(?:#.*)?)+\Z", "", "\n".join(raw))      # the comments above the NEXT step
     ok: tuple[int, ...] = (0,)
-    note = ""
+    note, limit = "", 0
     if name in rules.replayed:
-        line, ok = rules.replayed[name]
-        if not any(c.startswith(line) for c in commands):
-            return no(f"its block changed: it no longer holds `{line}`, so its exit codes cannot be read here")
-        commands = [c for c in commands if c.startswith("python3 ")]
-        note = f"exit codes read as green: {', '.join(map(str, ok))}"
-    if len(commands) != 1:
-        return no(f"a multi-line step of {len(commands)} commands, not one")
-    argv, why = python_command(commands[0])
+        known, command, ok = rules.replayed[name]
+        if text != f"      - name: {name}\n{known}":
+            return no(f"{NOT_READ}: its text is no longer the one recorded in `replayed`")
+        if "BODY_FILE" in command and body_file is None:
+            return no("it reads the PR body: pass --pr-body-file <path>")
+        if ok != (0,):
+            note = f"exit codes read as green: {', '.join(map(str, ok))}"
+    else:
+        m = STEP.fullmatch(text)
+        if not m:
+            return no(NOT_READ)
+        if m["cond"] and not g._merge_ready().PR_ONLY_COND.fullmatch(m["cond"]):
+            return no(f"it runs only when `{m['cond']}`")
+        command, limit = m["command"].replace(g.BASE_REF, g._merge_ready().BASE_REF), 60 * int(m["minutes"] or 0)
+    for script, why in rules.never.items():
+        if script in command:
+            return no(why)
+    need = rules.needs.get(name) or rules.local_commands.get(command)
+    if need and not (root / need).exists():
+        return no(f"it needs {need}, absent from this worktree (npm ci)")
+    if command in rules.local_commands:
+        return Step(name, job, tuple(shlex.split(command)), "", ok, limit)
+    argv, why = python_command(command)
     if not argv:
         return no(why)
     if name in g.SCOPED_LOCALLY:
         base = g._merge_ready().BASE_REF.split("/", 1)[1]
         argv = (*argv[:2], *(a.format(base=base) for a in g.SCOPED_LOCALLY[name]))
         note = "SCOPED to the scripts this branch changed; CI runs it in full"
-    why = gh_reason(argv, _source(root, argv[1]), rules)
-    return no(why) if why else Step(name, job, argv, note, ok)
+    script = root / argv[1]      # a missing one is run all the same: python answers exit 2, CANNOT RUN
+    why = gh_reason(argv, script.read_text(errors="replace") if script.is_file() else "", rules)
+    return no(why) if why else \
+        Step(name, job, tuple(str(body_file) if a == "BODY_FILE" else a for a in argv), note, ok, limit)
 
 
 def stale_rules(workflow: str, rules: Rules) -> list[str]:
-    """PURE. Every hand-written entry that matches no step in ci.yml. A dead entry is an error, never ignored."""
+    """PURE. Every hand-written entry that matches nothing in ci.yml. A dead entry is an error, never ignored."""
     g = _gates()
-    names: set[str] = set()
-    runs: list[str] = []
-    for block in g._pin().job_blocks(workflow).values():
-        for st, raw in steps_of(block)[0]:
-            k = g.step_keys(st)
-            if "run" in k:
-                names.add(k.get("name") or k["run"])
-                runs += commands_of(st, raw)
+    names = {name_of(raw) for block in g._pin().job_blocks(workflow).values() for raw in steps_of(block)[0]}
+    code = "".join(f"{ln}\n" for ln in workflow.split("\n") if not ln.lstrip().startswith("#")) \
+        .replace(g.BASE_REF, g._merge_ready().BASE_REF)
     out = [f"{label} names a step ci.yml does not have: {n}"
            for label, table in (("excluded", rules.excluded), ("replayed", rules.replayed), ("serial", rules.serial),
-                             ("needs", rules.needs))
+                                ("needs", rules.needs))
            for n in table if n not in names]
-    out += [f"local_commands names a command ci.yml does not run: {c}" for c in rules.local_commands if c not in runs]
-    out += [f"{label} names a script ci.yml does not run: {s}"
-            for label, table in (("never", rules.never), ("gh_is_data", rules.gh_is_data))
-            for s in table if not any(s in r for r in runs)]
-    return out
+    return out + [f"{label} names a command ci.yml does not run: {c}"
+                  for label, table, form in (("local_commands", rules.local_commands, " {}\n"),
+                                             ("names_gh", rules.names_gh, " python3 {}\n"), ("never", rules.never, "{}"))
+                  for c in table if form.format(c) not in code]
 
 
 def plan(workflow: str, root: Path, body_file: Path | None, rules: Rules = LIVE) -> tuple[list[Step], str | None]:
@@ -319,20 +315,17 @@ def plan(workflow: str, root: Path, body_file: Path | None, rules: Rules = LIVE)
     out: list[Step] = []
     seen: set[str] = set()
     for job in halves:
-        for st, raw in steps_of(blocks[job])[0]:
-            keys = g.step_keys(st)
-            if "run" not in keys:
-                out.append(Step(keys.get("name") or keys.get("uses", "(unnamed step)"), job, (),
-                                "a `uses:` action: checkout, setup or cache"))
-                continue
-            name = keys.get("name") or keys["run"]
+        for raw in steps_of(blocks[job])[0]:
+            name = name_of(raw)
             if name in seen and name in g.SETUP_STEPS:
                 continue
             seen.add(name)
-            out.append(_one(name, job, st, raw, root, body_file, rules))
+            out.append(_one(name, job, raw, root, body_file, rules))
     if not any(s.argv for s in out):
         return [], "no step of `verify` can run here; a plan that finds nothing is not a pass"
-    out += [Step(f"every step of the job `{j}`", j, (), g.OTHER_JOBS.get(j, "not one of the jobs `verify` joins"))
+    others = {**g.OTHER_JOBS, "mutation-sweep": "the mutation sweep; NOTHING of it runs here (`gates-for-pr.py` runs the "
+                                                "slices for moved files)"}
+    out += [Step(f"every step of the job `{j}`", j, (), others.get(j, "not one of the jobs `verify` joins"))
             for j in blocks if j not in halves]
     return out, None
 
@@ -345,11 +338,13 @@ FAKE_GH = "#!/bin/sh\necho 'gh: refused by pre-ci-gates.py (no GitHub access her
 
 def step_env(parent: dict[str, str], work: Path) -> dict[str, str]:
     """PURE. A step's environment, built from an ALLOW-list, so no token of any name reaches it. HOME and TMPDIR are
-    the step's own; `gh` is a refusal; git gets no system config (where a credential helper lives) and no ssh."""
+    the step's own; `gh` is a refusal. GIT_ALLOW_PROTOCOL outranks every config file, so git refuses https and ssh; the
+    empty credential.helper, read last, clears the helpers the repository's own config names."""
     env = {k: parent[k] for k in ENV_KEPT if k in parent}
     env.update(HOME=str(work / "home"), TMPDIR=str(work / "tmp"), GH_CONFIG_DIR=str(work / "home" / "gh"),
                PATH=f"{work / 'bin'}{os.pathsep}{parent.get('PATH', os.defpath)}",
-               GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="false")
+               GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file",
+               GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="credential.helper", GIT_CONFIG_VALUE_0="")
     return env
 
 
@@ -414,7 +409,7 @@ def run_step(step: Step, root: Path, timeout: float, logs: Path, index: int) -> 
                 out.write(f"pre-ci-gates: the step could not be started: {e}\n".encode())
                 return Done(step, "CANNOT RUN", None, time.monotonic() - start, log)
             try:
-                p.wait(timeout=timeout)
+                p.wait(timeout=step.limit or timeout)
             except subprocess.TimeoutExpired:
                 timed_out = True
             finally:             # at the limit, on an interrupt, and after a normal end (a child it left behind)
@@ -460,12 +455,15 @@ def tail(log: Path) -> str:
     return "\n".join(f"    {ln[:300]}" for ln in lines[-TAIL_LINES:])
 
 
-def final_line(tally: dict[str, int], not_run: int, dirty: int | None) -> str:
-    """PURE. The counts. It speaks of the steps that ran and of nothing CI will do."""
+def final_line(tally: dict[str, int], not_run: int, dirty: int | None, moved: bool, missed: list[str]) -> str:
+    """PURE. The counts, and what the reader must not miss. It says nothing of what CI will do."""
     names = (("PASS", "passed"), ("FAIL", "failed"), ("CANNOT RUN", "CANNOT RUN"), ("TIMEOUT", "timed out"),
              ("KILLED", "killed"))
     text = "pre-ci-gates: " + " · ".join(f"{tally.get(s, 0)} {w}" for s, w in names
                                          if tally.get(s) or s in ("PASS", "FAIL")) + f" · {not_run} NOT RUN here"
+    text += "".join(f" · ⚠ {m}" for m in missed)
+    if moved:
+        text += " · ⚠ this worktree CHANGED during the run (a step wrote to it, or you did): see `git status`"
     if dirty is None:
         return text + " · ⚠ git could not say whether the worktree is clean"
     if dirty:
@@ -508,7 +506,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT, rules: Rules = LIVE) 
     ap.add_argument("--list", action="store_true", help="print the plan and run nothing")
     ap.add_argument("--only", metavar="TEXT", help="only the steps whose name or command contains TEXT")
     ap.add_argument("--jobs", type=int, default=DEFAULT_JOBS)
-    ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per step")
+    ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per step without its own `timeout-minutes`")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
@@ -549,14 +547,15 @@ def main(argv: list[str] | None = None, root: Path = ROOT, rules: Rules = LIVE) 
     if _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode:
         return cannot(f"{base}, the local stand-in for the PR's base, does not resolve here")
 
-    def dirty_paths() -> int | None:
-        st = _git(root, "status", "--porcelain")
-        return len(st.stdout.splitlines()) if st.returncode == 0 else None
+    def worktree() -> tuple[int | None, str]:
+        st, diff = _git(root, "status", "--porcelain"), _git(root, "diff", "HEAD")
+        return (None if st.returncode or diff.returncode else len(st.stdout.splitlines())), st.stdout + diff.stdout
 
-    dirty = dirty_paths()
+    before = worktree()
     logs = Path(tempfile.mkdtemp(prefix="pre-ci-gates-logs-"))
     start = time.monotonic()
     print(f"pre-ci-gates: {len(runs)} steps, {a.jobs} at a time · logs {logs} (kept unless all pass)", flush=True)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)    # a kill cleans up as Ctrl-C does: no step is left running
     done = run_all(runs, root, a.timeout, a.jobs, logs, rules.serial)
     print("\n| step | result | seconds |\n|---|---|---|")
     for d in done:
@@ -571,8 +570,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT, rules: Rules = LIVE) 
     if set(tally) == {"PASS"}:
         shutil.rmtree(logs, ignore_errors=True)
     print(f"\ntotal {time.monotonic() - start:.0f}s")
-    after = dirty_paths()
-    print(final_line(tally, len(skipped), None if dirty is None or after is None else max(dirty, after)))
+    after = worktree()
+    print(final_line(tally, len(skipped), after[0], after != before,
+                     [f"{s.name} did NOT run: {s.reason}" for s in skipped if s.name in rules.replayed]))
     return _gates().exit_code(tally)
 
 
@@ -581,6 +581,22 @@ def self_test() -> int:
         return _self_test_body()
 
 
+THREE = """\
+        run: |
+          set +e
+          python3 scripts/three.py
+          rc=$?
+          if [ "$rc" -eq 3 ]; then exit 0; fi
+          exit "$rc\""""
+REVIEW = """\
+        if: github.event_name == 'pull_request'
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$BODY" > body.md
+          python3 scripts/check-review-recorded.py --base "origin/$GITHUB_BASE_REF" --pr-body-file body.md"""
+REPLAY_REVIEW = (REVIEW, "python3 scripts/check-review-recorded.py --base origin/master --pr-body-file BODY_FILE", (0,))
+OK_ONE = "      - name: ok one\n        run: python3 scripts/ok.py --self-test\n"
 WF = """\
 on: [pull_request]
 jobs:
@@ -602,13 +618,7 @@ jobs:
       - name: alert suite
         run: python3 scripts/alert.py --self-test
       - name: three is fine
-        run: |
-          # a comment
-          set +e
-          python3 scripts/three.py
-          rc=$?
-          if [ "$rc" -eq 3 ]; then exit 0; fi
-          exit "$rc"
+""" + THREE + """
   verify-2:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -653,13 +663,9 @@ jobs:
       - name: only names github
         run: python3 scripts/names.py --scan
       - name: review recorded
-        if: github.event_name == 'pull_request'
-        env:
-          BODY: ${{ github.event.pull_request.body }}
-        run: |
-          printf '%s' "$BODY" > body.md
-          python3 scripts/check-review-recorded.py --base "origin/$GITHUB_BASE_REF" \\
-            --pr-body-file body.md
+""" + REVIEW + """
+
+      # ── a comment above the next job
   verify:
     needs: [verify-1, verify-2]
     if: always()
@@ -681,9 +687,9 @@ jobs:
 FX = Rules(never={"scripts/alert.py": "it writes a GitHub issue"},
            excluded={"slow suite": "slow: 90 s"},
            local_commands={"bash hooks/h.sh --self-test": "", "npx tsc --noEmit": "node_modules/.bin/tsc"},
-           replayed={"three is fine": ('if [ "$rc" -eq 3 ]; then', (0, 3))},
+           replayed={"three is fine": (THREE, "python3 scripts/three.py", (0, 3)), "review recorded": REPLAY_REVIEW},
            serial={"one in a block": "writes the tree"}, needs={},
-           gh_is_data={"scripts/names.py": "data only"})
+           names_gh={"scripts/names.py --scan": "data only"})
 
 # A small one for the runs of `main`, so a wrong selection rule reddens its own case above and not these.
 # ⛔ `main` RUNS this workflow's steps, and under a mutant any of them, so it names only stub scripts. On 2026-12-24 a
@@ -709,6 +715,8 @@ jobs:
         run: python3 scripts/bad.py --self-test
       - name: nap
         run: python3 scripts/nap.py
+      - name: review recorded
+""" + REVIEW + """
   verify:
     needs: [verify-1, verify-2]
     if: always()
@@ -718,7 +726,8 @@ jobs:
         run: python3 scripts/gates-for-pr.py --results
 """
 FX_MAIN = Rules(never={"scripts/alert.py": "it writes a GitHub issue"}, excluded={"slow suite": "slow: 90 s"},
-                local_commands={}, replayed={}, serial={"alone": "writes the tree"}, needs={}, gh_is_data={})
+                local_commands={}, replayed={"review recorded": REPLAY_REVIEW}, serial={"alone": "writes the tree"},
+                needs={}, names_gh={})
 
 # Each stub leaves a file in ../ran, so a case can tell which steps RAN from which were only listed.
 STUB = """\
@@ -785,8 +794,10 @@ def _self_test_body() -> int:
     return 0 if all(results) else 1
 
 
-STUBS = {"ok": ("", 0), "slow": ("", 0), "alert": ("", 0), "three": ("", 3), "names": ('X = "gh"', 0),
-         "talks": ('X = ["gh", "issue"]', 0), "check-review-recorded": ("", 0)}
+# `ok` also changes the file `../write` names, if there is one: a step that writes to the worktree.
+STUBS = {"ok": ('w = ran.parent / "write"\nif w.exists():\n    Path(w.read_text()).write_text("changed")', 0), "slow": ("", 0), "alert": ("", 0), "three": ("", 3), "names": ('X = "gh"', 0),
+         "talks": ('X = ["gh", "issue"]', 0), 
+         "check-review-recorded": ('(ran / "body").write_text(json.dumps([sys.argv[1:4], Path(sys.argv[-1]).read_text()]))', 0)}
 
 
 def _plan_cases(case, tmp: Path) -> None:
@@ -819,11 +830,47 @@ def _plan_cases(case, tmp: Path) -> None:
     case("a condition that only CONTAINS the pull-request test does not run", p["pr and more"].argv, ())
     case("CI's base ref is replaced by origin/master", p["pr only"].argv,
          ("python3", "scripts/ok.py", "--base", "origin/master"))
-    case("a step that sets `env:` does not run", why("with a secret"),
-         ((), "it carries `env:`, which changes what runs or how its result is read"))
+    case("a step that sets `env:` does not run", why("with a secret"), ((), NOT_READ))
+
+    def shape(text: str) -> str:
+        """What becomes of verify-1's third step when `text` stands in its place."""
+        got, err = plan(WF.replace(OK_ONE, text + "\n"), root, None, FX)
+        return err or got[2].reason or " ".join(got[2].argv[1:])
+
+    run, cmd = "        run: python3 scripts/ok.py --self-test", "python3 scripts/ok.py --self-test"
+    head = "      - name: ok one\n"
+    case("every shape ci.yml uses for a plain step is read", {t: shape(t) for t in (
+        head + run, f"{head}        run: |\n          {cmd}", f"      - name: ok — one (warn-only, backlog #98)\n{run}",
+        f"{head}        # why\n\n        timeout-minutes: 4\n{run}\n\n      # ── the next part",
+        f"{head}        if: github.event_name == 'pull_request'\n{run}") if shape(t) != cmd.replace("python3 ", "")}, {})
+    odd = {
+        "quoted key": f'{head}        "env": {{A: b}}\n{run}', "quoted if": f"{head}        'if': false\n{run}",
+        "space before the colon": f"{head}        env : {{A: b}}\n{run}", "wide dash": f"      -   name: ok one\n          {run.strip()}",
+        "continued run": f"{head}{run}\n          --more", "continued name": f"{head}          and more\n{run}",
+        "shell": f"{head}        shell: python\n{run}", "working-directory": f"{head}        working-directory: lib\n{run}",
+        "continue-on-error": f"{head}        continue-on-error: true\n{run}", "with": f"{head}        with: x\n{run}",
+        "id": f"{head}        id: x\n{run}", "key after run": f"{head}{run}\n        if: false",
+        "a key twice": f"{head}{run}\n{run}", "quoted run": f'{head}        run: "{cmd}"', "folded run": f"{head}        run: >\n          {cmd}",
+        "chomped block": f"{head}        run: |-\n          {cmd}", "comment in a block": f"{head}        run: |\n          # x\n          {cmd}",
+        "deeper block": f"{head}        run: |\n            {cmd}", "anchor": f"{head}        run: &a {cmd}",
+        "alias": "      - *step", "flow step": f"      - {{name: ok one, run: {cmd}}}", "no name": f"      - run: {cmd}",
+        "tab": f"{head}{run}\t", "tab in a comment": f"{head}        #\tx\n{run}", "no-break space": f"{head}        run:\u00a0{cmd}",
+        "zero-width space": f"{head}{run}\u200b", "`: ` in a value": f"{head}{run} a: b", "`uses:` inside a block": f"{head}        run: |\n          uses: x",
+        "less indent": f"{head}       run: {cmd}", "key of the job": f"{head}{run}\n    env: x"}
+    case("any other shape does not run, and says it is not read", {k: s for k, t in odd.items() if (s := shape(t)) != NOT_READ}, {})
+    case("a line break only YAML knows refuses the plan or the step",
+         [c for c in ("\r", "\x85", "\u2028", "\u2029") if shape(f"{head}        # x{c}        env: y\n{run}").startswith("scripts/")], [])
+    case("`uses:` is given as the reason only for a step that has that key",
+         ["`uses:` action" in shape(t) for t in (f"{head}        uses: a/b@v1", "      - uses: a/b@v1", f"{head}{run} uses:x")], [True, True, False])
+    case("a step's own `timeout-minutes` is its limit",
+         [next(s.limit for s in steps(w).values() if s.name == "ok one") for w in (WF, WF.replace(OK_ONE, f"{head}        timeout-minutes: 15\n{run}\n"))],
+         [0, 900])
     case("an unresolved expression does not run, and says so", why("an expression"),
          ((), "it holds a `${{ }}` expression, which only GitHub resolves"))
-    case("shell syntax does not run", p["a pipe"].argv, ())
+    case("shell syntax does not run", [x for x in ("&& b", "; b", "$X", "> f", "| b", "`b`", "(b)", "*", "?", "~", "{a,b}", "\\\\", "# b", "&", "!b", "< f")
+                                       if python_command(f"python3 scripts/ok.py --a {x}")[0]], [])
+    case("a plain argument in quotes is one argument", python_command("python3 scripts/ok.py --a 'b c' x/y.json")[0],
+         ("python3", "scripts/ok.py", "--a", "b c", "x/y.json"))
     case("an unknown command does not run", p["new unknown tool"].argv, ())
     case("a block of one Python command runs, a block of two does not",
          (p["one in a block"].argv, p["two in a block"].argv), (("python3", "scripts/ok.py", "--block"), ()))
@@ -831,9 +878,15 @@ def _plan_cases(case, tmp: Path) -> None:
     case("the self-test of a script that calls gh runs", p["talks to github, suite"].argv,
          ("python3", "scripts/talks.py", "--self-test"))
     case("a script recorded as only naming gh runs", p["only names github"].argv, ("python3", "scripts/names.py", "--scan"))
-    case("an api.github.com address counts as calling GitHub",
-         [bool(x) for x in (gh_reason(("python3", "scripts/x.py", "--go"), "u = 'https://api.github.com/x'", FX),
-                            gh_reason(("python3", "scripts/x.py", "--stop"), "u = 1", LIVE))], [True, False])
+    said = [gh_reason(("python3", "scripts/x.py", "--go"), s, FX) != "" for s in (
+        "x = 'gh'", 'x = "gh issue create"', "x = '/usr/local/bin/gh'", "x = f'gh {y}'", "x = b'gh'", "x = 'https://api.github.com/x'",
+        "x = 'https://github.com/api/graphql'", "def f():\n    '''Doc.'''\n    return ['gh']")]
+    case("`gh` or github.com in any string of a script counts as calling GitHub", said, [True] * 8)
+    case("a comment, a docstring, a longer word or a file python refuses does not count as calling GitHub",
+         [gh_reason(("python3", "scripts/x.py", "--stop"), s, LIVE) for s in
+          ("x = 1  # gh", "'''Runs gh.'''", "x = 'high gh_x gh-pages'", "x = 'gh")], [""] * 4)
+    case("a script is recorded for ONE command, not for every mode",
+         [bool(gh_reason(("python3", "scripts/names.py", a), "x = 'gh'", FX)) for a in ("--scan", "--other")], [False, True])
     case("a local command runs only where the file it needs exists", (p["typecheck"].argv, p["hook suite"].argv),
          ((), ("bash", "hooks/h.sh", "--self-test")))
     with_tsc = tmp / "with-tsc"
@@ -851,8 +904,12 @@ def _plan_cases(case, tmp: Path) -> None:
     case("only the self-test counts step is narrowed", narrow([p["ok one"]], None, frozenset()), [p["ok one"]])
     case("a replayed block keeps the exit codes CI reads as green", (p["three is fine"].argv, p["three is fine"].ok),
          (("python3", "scripts/three.py"), (0, 3)))
-    case("a replayed block whose exit-code line changed does not run",
-         steps(WF.replace('"$rc" -eq 3', '"$rc" -eq 4'))["three is fine"].argv, ())
+    changed = [("-eq 3", "-eq 4"), ("exit 0; fi", "exit 1; fi"), ('exit "$rc"', "exit 0"), ("rc=$?", "rc=$?\n          # x"),
+               ("BODY: ${{", "BODY: x${{"), ("        env:\n          BODY", "        env:\n          SECRET: x\n          BODY"),
+               ("== 'pull_request'\n        env", "== 'push'\n        env"), (" --pr-body-file body.md", " --pr-body-file body.md --more")]
+    case("a replayed step whose text changed anywhere does not run", [
+        old for old, new in changed for wf in (WF.replace(old, new),) for q in (steps(wf, body),)
+        if wf == WF or sum(q[n].reason.startswith(NOT_READ) for n in ("three is fine", "review recorded")) != 1], [])
     case("check-review-recorded without a body does not run, and asks for one", why("review recorded"),
          ((), "it reads the PR body: pass --pr-body-file <path>"))
     case("check-review-recorded runs against the given body", steps(body_file=body)["review recorded"].argv,
@@ -861,12 +918,13 @@ def _plan_cases(case, tmp: Path) -> None:
     case("a setup step both halves repeat is listed once", [s.name for s in listed].count("Install dependencies"), 1)
     case("each job outside the halves is listed and never selected",
          [(s.job, s.argv) for s in listed if s.name.startswith("every step of the job")], [("verify", ()), ("mutation-sweep", ())])
+    case("the sweep's reason says that nothing of it runs here", "NOTHING of it runs here" in listed[-1].reason, True)
 
     case("a step whose needed file is absent does not run, and runs where the file is",
          [bool(s.argv) for need in ("no/such/file", "scripts/ok.py")
           for s in plan(WF, root, None, FX._replace(needs={"ok one": need}))[0] if s.name == "ok one"], [False, True])
-    for label, value in (("excluded", {"gone": "r"}), ("replayed", {"gone": ("x", (0,))}), ("serial", {"gone": "r"}), ("needs", {"gone": "f"}),
-                         ("local_commands", {"gone": ""}), ("never", {"gone": "r"}), ("gh_is_data", {"gone": "r"})):
+    for label, value in (("excluded", {"gone": "r"}), ("replayed", {"gone": ("x", "y", (0,))}), ("serial", {"gone": "r"}), ("needs", {"gone": "f"}),
+                         ("local_commands", {"gone": ""}), ("never", {"gone": "r"}), ("names_gh", {"gone": "r"})):
         err = error(rules=FX._replace(**{label: {**getattr(FX, label), **value}}))
         case(f"a stale {label} entry refuses the plan", (err.split(" ")[0], err.endswith(": gone")), (label, True))
     case("a workflow the shared reader calls unsound refuses the plan",
@@ -874,12 +932,15 @@ def _plan_cases(case, tmp: Path) -> None:
     case("a `verify` that needs a job ci.yml does not define refuses the plan",
          error(WF.replace("[verify-1, verify-2]", "[verify-1, verify-9]")),
          "`verify` needs `verify-9`, which the workflow does not define")
-    odd = "    steps:\n      - name: a\n        run: x\n      ? odd\n"
-    case("a line where a step should start, that the reader opened no step for, is an error",
-         [steps_of(odd)[1], steps_of(odd.replace("      ? odd\n", ""))[1], steps_of("    x: 1\n")[1]],
-         ["it holds 2 step line(s) and the reader opened 1", None, "it has no `steps:` list this reader can place"])
-    err = error(WF.replace("      - name: slow suite\n", "      ? odd\n      - name: slow suite\n"))
-    case("a half with an unread step refuses the plan", err.split(": it holds")[0], "the job `verify-1` cannot be read")
+    case("a step is every raw line from its dash to the next", steps_of("    steps:\n      - name: a\n        ? odd\n      - b"),
+         ([["      - name: a", "        ? odd"], ["      - b"]], None))
+    case("a job whose steps cannot be placed is an error", [steps_of(b)[1] is None for b in (
+        "    steps:\n      - name: a\n", "    x: 1\n", "    steps:\n", "    steps:\n      ? odd\n      - name: a\n", "    steps:\n      # x\n\n      - a\n")],
+        [True, False, False, False, True])
+    case("a half with no readable steps refuses the plan",
+         error(WF.replace("    steps:\n", "    steps: \n", 1)).split(": it has")[0], "the job `verify-1` cannot be read")
+    case("a line that opens no step is refused with the step above it",
+         steps(WF.replace(OK_ONE, OK_ONE + "      ? odd\n"))["ok one"].reason, NOT_READ)
     none = FX._replace(excluded={n: "r" for n, s in p.items() if s.argv or n == "slow suite"})
     case("a plan that selects nothing is an error, not an empty pass", error(rules=none),
          "no step of `verify` can run here; a plan that finds nothing is not a pass")
@@ -894,7 +955,11 @@ def _run_cases(case, tmp: Path) -> None:
         "hang": (child.replace("PID", "hang.pid") + "time.sleep(60)", 0), "leaves": (child.replace("PID", "leaves.pid"), 0),
         "escapes": (child.replace("PID", "escapes.pid").replace("Popen(", "Popen(start_new_session=True, args=")
                     + "time.sleep(60)", 0),
-        "env": ('(ran / "env.json").write_text(json.dumps(dict(os.environ)))\n'
+        "env": ('askless = {k: v for k, v in os.environ.items() if "ASKPASS" not in k}   # never open a prompt\n'
+                'def git(*a, text=""): return subprocess.run(["git", *a], input=text, env=askless, capture_output=True, text=True, timeout=20)\n'
+                '(ran / "git.json").write_text(json.dumps([git("credential", "fill", text="protocol=https\\nhost=example.invalid\\n\\n").stdout,'
+                ' "not allowed" in git("ls-remote", "https://example.invalid/x").stderr]))\n'
+                '(ran / "env.json").write_text(json.dumps(dict(os.environ)))\n'
                 '(ran / "gh.rc").write_text(str(subprocess.run(["g" + "h", "api"], capture_output=True).returncode))', 0)}, WF)
     ran, logs = tmp / "run" / "ran", tmp / "logs"
     logs.mkdir()
@@ -910,6 +975,8 @@ def _run_cases(case, tmp: Path) -> None:
          (tail(got[1].log), tail(logs / "none.log")), ("    the reason it failed", ""))
     d = run_step(st("hang"), repo, 3, logs, 6)
     case("a step over its limit is TIMEOUT", (d.status, d.secs < 30), ("TIMEOUT", True))
+    own = run_step(st("nap")._replace(limit=0.2), repo, 30, logs, 11)
+    case("a step's own limit comes before the run's", own.status, "TIMEOUT")
     case("a child of a timed-out step is killed with it", _gone(ran / "hang.pid"), True)
     run_step(st("escapes"), repo, 3, logs, 10)
     case("a child in its OWN session is killed at the limit too", _gone(ran / "escapes.pid"), True)
@@ -921,6 +988,8 @@ def _run_cases(case, tmp: Path) -> None:
     case("a child left behind by a step that passed is killed", (d.status, _gone(ran / "leaves.pid")), ("PASS", True))
 
     os.environ["GH_TOKEN"] = os.environ["A_NEW_SECRET"] = "x"      # isolated() restores the environment
+    for k, v in (("credential.helper", "!f() { echo username=u; echo password=FAKE; }; f"), ("protocol.https.allow", "always")):
+        subprocess.run(["git", "config", "--local", k, v], cwd=repo, env=fixture_git.env(), check=True)
     run_step(st("env"), repo, 30, logs, 9)
     env = json.loads((ran / "env.json").read_text())
     case("no token, under any name, reaches a step", [k for k in ("GH_TOKEN", "A_NEW_SECRET") if k in env], [])
@@ -929,9 +998,11 @@ def _run_cases(case, tmp: Path) -> None:
     case("a step's TMPDIR is its own, removed afterwards",
          (env.get("TMPDIR") not in (None, os.environ.get("TMPDIR")), Path(env.get("TMPDIR", "/")).exists()), (True, False))
     case("`gh` is the refusal, whatever the machine has installed", (ran / "gh.rc").read_text(), "4")
-    case("git gets no system config, no prompt and no ssh",
-         [step_env({"PATH": "/x"}, tmp).get(k) for k in ("GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_SSH_COMMAND")],
-         ["1", "0", "false"])
+    password, refused = json.loads((ran / "git.json").read_text())
+    case("a credential helper in the repository's own config gives a step nothing", password, "")
+    case("git refuses https, even where the repository's own config allows it", refused, True)
+    case("git gets no system config and no prompt",
+         [step_env({"PATH": "/x"}, tmp).get(k) for k in ("GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT")], ["1", "0"])
     case("the refusal comes first on PATH, before the caller's own",
          step_env({"PATH": "/y", "HTTPS_PROXY": "z"}, Path("/w"))["PATH"], f"/w/bin{os.pathsep}/y")
 
@@ -961,7 +1032,8 @@ def _main_cases(case, tmp: Path) -> None:
     wf = WF_MAIN
     repo = _fixture_repo(tmp / "main", {**STUBS, "bad": ('print("the reason it failed")', 1), "cannot": ("", 2),
                                         "alone": ("", 0), "nap": ("time.sleep(1)", 0)}, wf)
-    ran = tmp / "main" / "ran"
+    ran, write, body = tmp / "main" / "ran", tmp / "main" / "write", tmp / "the-body.md"
+    body.write_text("REVIEW GAP: claude")
 
     def cli(*argv: str, root: Path = repo) -> tuple[int, str]:
         for x in ran.iterdir():
@@ -972,7 +1044,12 @@ def _main_cases(case, tmp: Path) -> None:
         return rc, buf.getvalue()
 
     case("the workflow whose steps are run here names only stub scripts",
-         [c for c in re.findall(r"run: (.*)", wf) if not c.startswith("python3 scripts/")], [])
+         [c for c in re.findall(r"run: (.*)", wf.replace(REVIEW, "")) + [r[1] for r in FX_MAIN.replayed.values()]
+          if not c.startswith("python3 scripts/")], [])
+    rc, out = cli("--only", "review recorded", "--pr-body-file", str(body))
+    case("the PR body given to `main` reaches check-review-recorded",
+         (rc, json.loads((ran / "body").read_text()) if (ran / "body").exists() else out),
+         (0, [["--base", "origin/master", "--pr-body-file"], "REVIEW GAP: claude"]))
     rc, out = cli("--list")
     case("--list runs nothing and names every step",
          (rc, list(ran.iterdir()), "NOT RUN  slow suite — slow: 90 s" in out,
@@ -984,12 +1061,25 @@ def _main_cases(case, tmp: Path) -> None:
     alone, nap = (json.loads((ran / n).read_text()) for n in ("alone", "nap"))
     case("a run keeps its serial steps apart from the others", alone[0] >= nap[1], True)
     case("the final line gives the counts and speaks only of this run", out.rstrip().split("\n")[-1],
-         "pre-ci-gates: 3 passed · 1 failed · 4 NOT RUN here")
+         "pre-ci-gates: 3 passed · 1 failed · 5 NOT RUN here · ⚠ review recorded did NOT run: it reads the PR body: "
+         "pass --pr-body-file <path>")
     case("the table lists a step that ran and one that did not",
          ("| slow suite | NOT RUN: slow: 90 s | |" in out, "| bad suite | FAIL (rc 1) | " in out), (True, True))
     rc, out = cli("--only", "ok one")
     case("--only runs the matching steps alone, and all passing is exit 0",
          (rc, "pre-ci-gates: 1 passed · 0 failed · 0 NOT RUN here" in out), (0, True))
+    said = []
+    for path, before in (("made.txt", None), ("scripts/names.py", "mine")):
+        if before:
+            (repo / path).write_text(before)
+        write.write_text(path)
+        said.append([w in cli("--only", "ok one")[1].rstrip().split("\n")[-1] for w in ("CHANGED", "DIRTY (1 path(s))")])
+        write.unlink()
+        said.append(["CHANGED" in cli("--only", "ok one")[1]])
+        subprocess.run(["git", "checkout", "-q", "."], cwd=repo, env=fixture_git.env(), check=True)
+        (repo / "made.txt").unlink(missing_ok=True)
+    case("a step that writes to the worktree is reported, in a clean tree and in a file already modified", said,
+         [[True, True], [False]] * 2)
     counts = wf.replace("name: ok one\n        run: python3 scripts/ok.py --self-test", f"name: {COUNTS}\n        run: python3 scripts/ok.py")
     (repo / _gates().WORKFLOW).write_text(counts)
     own = [cli("--list", "--only", "Declared")[1]]
@@ -1009,9 +1099,34 @@ def _main_cases(case, tmp: Path) -> None:
     case("a dirty worktree is a warning in the final line", "the worktree is DIRTY (1 path(s))" in out.rstrip().split("\n")[-1],
          True)
     case("a worktree git cannot read is a warning too",
-         final_line({"PASS": 1}, 0, None).endswith("⚠ git could not say whether the worktree is clean"), True)
-    case("the final line counts every status that is not a pass", final_line({"FAIL": 2, "TIMEOUT": 1, "KILLED": 3}, 4, 0),
+         final_line({"PASS": 1}, 0, None, False, []).endswith("⚠ git could not say whether the worktree is clean"), True)
+    case("the final line names each replayed step that did not run, then a changed worktree",
+         final_line({"PASS": 1}, 2, 0, True, ["a", "b"]).split(" · ")[2:],
+         ["2 NOT RUN here", "⚠ a", "⚠ b", "⚠ this worktree CHANGED during the run (a step wrote to it, or you did): see `git status`"])
+    case("the final line counts every status that is not a pass", final_line({"FAIL": 2, "TIMEOUT": 1, "KILLED": 3}, 4, 0, False, []),
          "pre-ci-gates: 0 passed · 2 failed · 1 timed out · 3 killed · 4 NOT RUN here")
+    (repo / _gates().WORKFLOW).write_text(wf)
+
+    (repo / _gates().WORKFLOW).write_text(wf.replace("scripts/ok.py --self-test", "scripts/hang.py"))
+    (repo / "scripts" / "hang.py").write_text(STUB + '(ran / "hang.pid").write_text(str(os.getpid()))\ntime.sleep(60)\n')
+    for x in ran.iterdir():
+        x.unlink()
+    code = "import importlib.util as u, sys, pathlib\ns = u.spec_from_file_location('m', sys.argv[1]); m = u.module_from_spec(s)\n" \
+           "sys.modules['m'] = m; s.loader.exec_module(m); m.main(['--jobs', '1'], root=pathlib.Path(sys.argv[2]), rules=m.FX_MAIN)"
+    runner = subprocess.Popen([sys.executable, "-c", code, __file__, str(repo)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              env={**os.environ, "TMPDIR": str(tmp), "PYTHONPATH": str(Path(__file__).resolve().parent)})
+    end = time.monotonic() + 30
+    while time.monotonic() < end and not ((ran / "hang.pid").exists() and (ran / "hang.pid").read_text()):
+        time.sleep(0.05)
+    runner.terminate()
+    gone = _gone(ran / "hang.pid")
+    if not gone and (ran / "hang.pid").exists():       # leave nothing behind when the case is red
+        os.kill(int((ran / "hang.pid").read_text()), signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        runner.wait(timeout=20)
+    runner.kill()
+    case("a SIGTERM kills the running step and starts no other", (gone, sorted(x.name for x in ran.iterdir())), (True, ["hang.pid"]))
+    (repo / "scripts" / "hang.py").unlink()
     (repo / _gates().WORKFLOW).write_text(wf)
 
     def refused(*argv: str, root: Path = repo) -> tuple[int, bool, int]:
@@ -1038,7 +1153,7 @@ def _main_cases(case, tmp: Path) -> None:
 
 def _live_cases(case) -> None:
     text = (ROOT / _gates().WORKFLOW).read_text()
-    steps, err = plan(text, ROOT, None)
+    steps, err = plan(text, ROOT, Path("/the/body.md"))
     case("the real ci.yml yields a plan", err, None)
     picked = {s.name: s.argv for s in steps if s.argv}
     # An independent list, written by hand: the red of 2026-12-22 (PR #795) and one step of each other kind.
@@ -1047,6 +1162,8 @@ def _live_cases(case) -> None:
               "Declared self-test counts match the suites":
                   ("python3", "scripts/check-selftest-counts.py", "--changed", "--base", "origin/master"),
               "check-inventory (live)": ("python3", "scripts/check-inventory.py"),
+              "check-review-recorded (PR only)": ("python3", "scripts/check-review-recorded.py", "--base", "origin/master",
+                                                  "--pr-body-file", "/the/body.md"),
               "block-default-branch-push hook self-test": ("bash", ".claude/hooks/block-default-branch-push.sh", "--self-test")}
     case("the real ci.yml yields the steps named here by hand", {n: picked.get(n) for n in wanted}, wanted)
     planted = text.replace("run: python3 scripts/gates-for-pr.py --self-test", "run: python3 scripts/sweep-red-alert.py --self-test", 1)
