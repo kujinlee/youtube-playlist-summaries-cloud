@@ -9,7 +9,7 @@ page and declares the `explain-wave-3` subset. **This spec waits for the page sp
 Open decisions are the questions of §5.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of §3, cited as `[F19]`,
-run on 2026-12-24 at commit `8f77bff09`. All else says what a person will observe after the work, what is
+run on 2026-12-24 at the commit §3 names. All else says what a person will observe after the work, what is
 decided, or what it costs. The hours are argued, not run.
 
 ## In plain words
@@ -20,14 +20,15 @@ things true there.
 
 | # | In a new project today | After this spec is built | Files | Hours |
 |---|---|---|---|---|
-| L | `check-features` refuses unless two goal-tree files exist, whatever the tree holds [F19] [F20] [F21] [F22] | a project with neither file keeps no goal tree: the checker says so, and checks the tree | `check-features.py`, its mutation list, one CI step | 1.5 |
-| N | each of the three suites exits 1 [F31] [F32] [F33] | each suite builds its own fixtures and exits 0, or exits 4 naming the cases that need one of this repository's real files; no case is deleted | the three scripts and their mutation lists | 3.5 |
+| L | `check-features` refuses unless two goal-tree files exist, whatever the tree holds [F19] [F20] [F21] [F22] | a project with neither file keeps no goal tree: the checker says so, and checks the tree | `check-features.py`, its mutation list `scripts/mutations/check-features.json`, the pin file `scripts/mutations/expected_mutations.py`, one CI step | 1.5 |
+| N | each of the three suites exits 1 [F31] [F32] [F33] | each suite builds its own fixtures and exits 0, or exits 4 naming the cases that need one of this repository's real files; no case is deleted | the three scripts, their mutation lists, the pin file, one line of `scripts/sweep-growth.jsonl` [F72] | 4.0 |
 
 - **Subset**: the named list of components a wave ships, declared in `docs/marketplace/components.json`.
 - **Goal-tree files**: `docs/goal-threads.md` and `docs/goal-tree-answers.json`. The goal tree is wave 4.
 - **Fixture**: an input a suite makes for itself in a scratch folder.
 - **NOT RUN**: a case that was skipped and says so by name; a suite with any such case exits 4, not 0.
-- **Mutation**: a deliberate fault a suite must catch; each script has a list of them, each naming its case.
+- **Mutation**: a deliberate fault a suite must catch. Each script has a list of them, each naming its case; the
+  **pin file** holds each list's count, and CI's **mutation sweep** applies the entries and runs the suites.
 
 `check-anchors` stays a library (Q1): its suite is claimed, its plain run in another project is not.
 
@@ -45,31 +46,65 @@ world" is the page spec's: an empty git repository holding only the files of the
 
 - **C1. The tree checker runs with no goal tree.** The world holds neither goal-tree file.
   (a) `python3 scripts/check-features.py` exits 0 and prints one line that begins `feature map: ` with the
-  template tree's node count and ends by saying no goal tree is kept.
+  template tree's node count and holds the words `no goal tree`.
   (b) With one more node added to the tree, it exits 0 and the count is one higher.
   Before: (a) red, exit 2 [F19]. (b) NOT RUN.
-- **C2. Saying "no goal tree" loosened nothing else.** For each situation named in a row of Q2's table, one run
-  of `check-features.py` in a fresh copy of the world gives the exit code of column A, and where the cell says
-  "naming", the output holds that name. A row that names two situations is two runs.
-  Before: the table's "Today" column. Red: the rows with neither file and a fault in the tree.
+- **C2. Saying "no goal tree" loosened nothing else.** Each numbered situation below is one run of
+  `check-features.py` in a fresh copy of the world. FAILS IF a run's exit code is not the one in column A, or
+  its output lacks the words column A gives. Before: the Today column; red: 1 to 6. B and C are Q2's options.
+
+| # | The goal-tree files, and the tree | Today | A (recommended): exit code; words the output must hold | B — ship two empty files | C — stays a library |
+|---|---|---|---|---|---|
+| 1 | neither file; a sound tree | Exit 2 [F19]. | 0; `feature map: ` and `no goal tree` | Exit 2, naming the two shipped files. Once both are copied: exit 0 [F78]. | As today. |
+| 2 | neither; an area claimed by two nodes | Exit 2 [F20]. | 1; `onboarding` | Exit 2, as row 1. Once both are copied: exit 1, naming it [F79]. | As today. |
+| 3 | neither; a backlog row whose area no node claims | Exit 2 [F21]. | 1; `billing` | As row 2 [F79]. | As today. |
+| 4 | neither; a `state:` value outside the grammar | Exit 2 [F74]. | 1; `state 'weird'` | As row 2 [F79]. | As today. |
+| 5 | neither; a node with no `for:` line | Exit 2 [F74]. | 1; ``no `for:` line`` | As row 2 [F79]. | As today. |
+| 6 | neither; a malformed `done:` line | Exit 2 [F22]. | 1; ``malformed `done:` line`` | As row 2 [F79]. | As today. |
+| 7 | neither; a well-formed `done:` line | Exit 2, naming the threads file [F56]. | 2; `goal-threads.md`. A `done:` line cites a request recorded in the threads file, so it cannot be checked without one: the one case where a project with no goal tree is refused. | Exit 2, as row 1. Once both are copied: still exit 2, the empty threads file holding no `## GOAL` heading [F78]; with a heading, exit 1 until the file records the request [F56]. | As today. |
+| 8 | the threads file only | Exit 2, naming the answers file [F23]. | 2; `goal-tree-answers.json` | As today. | As today. |
+| 9 | the answers file only | Exit 2, naming the threads file [F24]. | 2; `goal-threads.md` | As today. | As today. |
+| 10 | both, sound | Exit 0; the line says nothing of a goal tree [F25]. | 0; `feature map: `, and not `no goal tree` | As today. | As today. |
+| 11 | both; the threads file names a node the tree lacks | Exit 1 [F26]. | 1; `omega-node` | As today. | As today. |
+| 12 | both; the answers file names a node the tree lacks | Exit 1 [F27]. | 1; `omega-node` | As today. | As today. |
+| 13 | both; the answers file is not JSON | Exit 2 [F28]. | 2; `is not JSON` | As today. | As today. |
+| 14 | both; the answers file is JSON with no `answers` list | Exit 2 [F75]. | 2; ``holds no `answers` list`` | As today. | As today. |
+| 15 | both; the answers file is not UTF-8 text | Exit 2 [F76]. | 2; `goal-tree-answers.json UnicodeDecodeError` | As today. | As today. |
+| 16 | the threads file, and a folder where the answers file belongs | Exit 2 [F76]. | 2; `goal-tree-answers.json IsADirectoryError` | As today. | As today. |
+| 17 | both; the threads file is not UTF-8 text | Exit 2 [F77]. | 2; `goal-threads.md cannot be read (UnicodeDecodeError)` | As today. | As today. |
+| 18 | the answers file, and a folder where the threads file belongs | Exit 2 [F77]. | 2; `goal-threads.md cannot be read (IsADirectoryError)` | As today. | As today. |
+| 19 | both, the threads file empty; a sound tree | Exit 0 [F78]. | 0; `feature map: ` | As today. | As today. |
+| 20 | both, the threads file empty; a well-formed `done:` line | Exit 2 [F78]. | 2; ``holds no `## GOAL` heading`` | As today. | As today. |
+| 21 | both; an area claimed by two nodes | Exit 1 [F52]. | 1; `onboarding` | As today. | As today. |
+| 22 | both; a backlog row whose area no node claims | Exit 1 [F51]. | 1; `billing` | As today. | As today. |
+| 23 | both; a `state:` value outside the grammar | Exit 1 [F53]. | 1; `state 'weird'` | As today. | As today. |
+| 24 | both; a node with no `for:` line | Exit 1 [F54]. | 1; ``no `for:` line`` | As today. | As today. |
+| 25 | both; a malformed `done:` line | Exit 1 [F55]. | 1; ``malformed `done:` line`` | As today. | As today. |
+| 26 | both; a well-formed `done:` line the threads file does not record | Exit 1 [F56]. | 1; `records no such request` | As today. | As today. |
+| — | not a run of C2 (C4 (c) observes it): this repository, if both files were deleted | NOT RUN. | The checker alone exits 0; the CI step of C4 (c) fails. | Exit 2. | Exit 2. |
+
 - **C3. Each suite answers for itself.** In the world, each of `gen-features-page.py`, `check-features.py` and
-  `check-anchors.py` is run with `--self-test`. The instrument holds, for each suite, how many cases it has and
-  the names of the cases that do not run in the world. Only a case whose point is one of this repository's real
-  files may be on that list.
-  (a) The names a suite prints as NOT RUN are exactly the names on its list.
-  (b) The cases that ran plus the cases NOT RUN are exactly its written number, and every case that ran passed.
-  (c) It exits 4 if its list is not empty and 0 if it is empty, and prints no traceback; the instrument's rule
-  for exit 4 is that of waves 1 and 2 [F50].
-  (d) Every mutation in the three suites' lists still goes red through the case it names.
-  Before: (a) to (c) red for all three, exit 1 [F31] [F32] [F33]. (d) NOT RUN; the lists hold 101, 81 and 17
-  entries [F44].
+  `check-anchors.py` is run with `--self-test`. The instrument holds, written out for each suite: its number of
+  cases; the exact names of the cases that do not run in the world (its NOT-RUN list), which may only be cases
+  whose point is one of this repository's real files; and the exact names of the cases that must run, as it
+  does for one wave-2 suite today [F81].
+  (a) The names a suite prints as NOT RUN are exactly the names on its NOT-RUN list.
+  (b) The cases that ran plus those NOT RUN are its written number; all that ran passed; every must-run name ran.
+  (c) It exits 4 if its NOT-RUN list is not empty and 0 if it is empty, and prints no traceback; the
+  instrument's rule for exit 4 is that of waves 1 and 2 [F50].
+  (d) Every case is on exactly one of the two lists, and a NOT-RUN list holds at most one case in ten.
+  (e) The list of files in the world, `__pycache__` folders set aside, is the same before and after each suite.
+  (f) On the pull request, CI's mutation sweep passes with the three lists holding no fewer entries than today,
+  each still naming a case that runs here. This is CI's observation [F72]; the instrument runs no mutation.
+  Before: (a) to (d) red for all three, exit 1 [F31] [F32] [F33]. (e) holds [F80]. (f) NOT RUN; the lists hold
+  101, 81 and 17 entries [F44].
 - **C4. This repository is unchanged, and the page is still met.**
   (a) Here, the three suites exit 0, none with fewer cases than at the merge base.
   (b) Here, `check-features.py` and `check-anchors.py` exit 0.
-  (c) A CI step FAILS IF either goal-tree file is missing from this repository.
+  (c) A CI step runs one command, which the instrument also runs on a scratch copy of this repository's
+  `docs`: it exits 0 with both goal-tree files there, and exits non-zero naming the file with either removed.
   (d) `check-explain-waves.py --wave 3 --acceptance --world <empty dir>` passes on the merged tree, the page
-  spec's eight items included, and `docs/marketplace/wave-3-acceptance.md` records this second run with its
-  commit.
+  spec's eight items included, and `docs/marketplace/wave-3-acceptance.md` records this second run, with its commit.
   Before: (b) holds [F7]; the three suites exit 0 [F6]. NOT RUN: the case counts, (c) and (d).
 
 **Not claimed by these items:** that `check-anchors` run plainly works in another project (Q1); that a case
@@ -79,16 +114,16 @@ reported NOT RUN is evidence about the new project; anything about the goal tree
 
 | Part | What | Argued hours |
 |---|---|---|
-| Set | the cases C1 to C4 in the instrument, red where §1 says red | 0.5 |
-| Cuts L, N | the table above | 5.0 |
+| Set | the cases C1 to C4 in the instrument, red where §1 says red; the 26 situations and the written lists | 1.0 |
+| Cuts L, N | the table above | 5.5 |
 | Run | the acceptance run a second time, and its record | 1.0 |
-| | **Total, this spec** | **6.5** |
-| | the page spec | 12.0 |
-| | **Both** | **18.5** |
+| | **Total, this spec** | **7.5** |
+| | the page spec | 13.0 |
+| | **Both** | **20.5** |
 
 All hours are **argued**, in the inventory's unit (agent-run hours, review to the round cap included); nothing
-was run to price them. As one document the wave was argued at 17.5 h; the 1.0 h more is this spec's own
-acceptance run.
+was run to price them. Before their first review the two specs were argued at 18.5 h; the review's fixes add
+2.0 h, 1.0 h of it here: the situations and the written lists, 0.5 h; the mutation work of cut N, 0.5 h.
 
 **Out of scope.** The page (the page spec). The goal tree and its pages (wave 4). Making the `check-anchors`
 audit configurable (Q1). Any other reader of the goal-tree files: in the world only `check-features.py` names
@@ -96,22 +131,21 @@ them [F64]. The public bar (owner, 2026-11-23, 2026-12-18, 2026-12-19: next proj
 
 **Staging.** Slices, in order: the red cases; L; N; the acceptance run; the record.
 
-- **Cut L's code may be built beside the page.** It edits `check-features.py`, which the page spec does not.
-- **The red cases wait.** They are cases of wave 3 of the instrument, which the page spec adds.
+- **The red cases and cut L wait.** The cases are cases of wave 3 of the instrument, which the page spec adds;
+  building L before them would need a plan of its own for 1.5 h of work.
 - **Cut N waits.** It edits `gen-features-page.py`, which the page spec's three cuts edit, and its world is
   staged from the subset and the template the page spec declares.
 - **The acceptance run waits.** It is the page's run with four more cases (C4 (d)).
 
 The rows of §3 are run again on `master` after the page spec's build merges, and a row that moves is corrected
 here first; then this spec's plan is written. FAILS IF §3 names a commit older than that merge when the plan's
-first commit is made. Runs are logged in `docs/marketplace/spend-log.md` under wave 2's rules (wave-2 Q10-C,
-Q11-A).
+first commit is made. Runs are logged in `docs/marketplace/spend-log.md` under wave 2's rules (Q10-C, Q11-A).
 
 ## 3. Facts
 
-Every row was run on 2026-12-24 on commit `8f77bff09`, with a scratch `HOME`, and its output is pasted as it
-came. `git diff --stat ab5a8ba71 8f77bff09 -- scripts .claude .github docs/marketplace` printed nothing;
-`ab5a8ba71` is `master`. `[…]` marks whole lines cut. `<repo>` is the checkout, `<world>` the scratch world,
+Every row was run on 2026-12-24 with a scratch `HOME`, and its output is pasted as it came: F7, F72 and F74 to
+F81 on commit `30f7f8801`, the rest on `8f77bff09`. `git diff --stat ab5a8ba71 30f7f8801 -- scripts .claude
+.github docs/marketplace` printed nothing; `ab5a8ba71` is `master`. `[…]` marks whole lines cut. `<repo>` is the checkout, `<world>` the scratch world,
 `<scratch>` an empty scratch folder. A row both specs use has one number.
 
 - **R** rows run in `<repo>` with `HOME` set to an empty scratch folder and `EXPLAINER_SERVE_ROOT` unset.
@@ -124,12 +158,15 @@ came. `git diff --stat ab5a8ba71 8f77bff09 -- scripts .claude .github docs/marke
 - `<scratch>/both.sh` is one line: `printf '## GOAL alpha-node\n- fix · backlog #1 · the welcome screen\n' >
   docs/goal-threads.md; echo '{"answers": []}' > docs/goal-tree-answers.json; python3 scripts/check-features.py;
   echo "exit $?"; rm docs/goal-threads.md docs/goal-tree-answers.json`
+- `<scratch>/empty.sh` is one line, option B's two files: `: > docs/goal-threads.md; echo '{"answers": []}' >
+  docs/goal-tree-answers.json; python3 scripts/check-features.py > out.txt 2>&1; echo "exit $?"; head -2 out.txt
+  | cut -c1-75; rm docs/goal-threads.md docs/goal-tree-answers.json out.txt; git checkout -q docs`
 
 | Id | In | What is true on this commit | Command | Output |
 |---|---|---|---|---|
 | F3 | R | each of the three reaches 10 or 11 components, and only the three lie outside wave 2 | `for c in gen-features-page check-features check-anchors; do python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json $c --subset explain-wave-2 \| grep -E '^outside\|components,'; done` | `outside: check-anchors`<br>`outside: check-features`<br>`outside: gen-features-page`<br>`gen-features-page: 11 components, 7.5 h next-project, 34 h public`<br>`outside: check-anchors`<br>`outside: check-features`<br>`check-features: 10 components, 6.5 h next-project, 29 h public`<br>`outside: check-anchors`<br>`outside: check-features`<br>`check-anchors: 10 components, 6.5 h next-project, 29 h public` |
 | F6 | R | five suites pass in this repository | `for s in gen-features-page check-features check-anchors brief-compose page_markup; do python3 scripts/$s.py --self-test > /dev/null 2>&1; echo "$s exit $?"; done` | `gen-features-page exit 0`<br>`check-features exit 0`<br>`check-anchors exit 0`<br>`brief-compose exit 0`<br>`page_markup exit 0` |
-| F7 | R | both checkers pass in this repository | `python3 scripts/check-features.py; echo "exit $?"; python3 scripts/check-anchors.py \| tail -1; echo "exit $?"` | `feature map: 45 nodes (30 built, 4 absent, 11 stateless); 33 backlog areas all claimed exactly once`<br>`exit 0`<br>`anchors: 89 headers name 18 nodes of docs/features.md; 6 ADR headers read; every spec/plan dated >= 2026-08-25 declares one; floor 22 held`<br>`exit 0` |
+| F7 | R | both checkers pass in this repository | `python3 scripts/check-features.py > /dev/null; echo "exit $?"; python3 scripts/check-anchors.py > /dev/null; echo "exit $?"` | `exit 0`<br>`exit 0` |
 | F19 | W | the tree checker refuses a project with neither goal-tree file | `python3 scripts/check-features.py` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>exit 2 |
 | F20 | + | an area claimed by two nodes gets the same refusal | `sed -i '' 's/^areas: (docs)/areas: (docs), (onboarding)/' docs/features.md; python3 scripts/check-features.py` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>exit 2 |
 | F21 | + | so does a row whose area no node claims | `git checkout -q docs/features.md; sed -i '' 's/(site\/print)/(billing)/' docs/backlog.md; python3 scripts/check-features.py` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>exit 2 |
@@ -154,19 +191,29 @@ came. `git diff --stat ab5a8ba71 8f77bff09 -- scripts .claude .github docs/marke
 | F55 | + | a malformed `done:` line: the page is built, the run prints a warning naming the line, and the page holds a band; the checker names the line | `git checkout -q docs/features.md; printf 'done: the welcome screen ships\n' >> docs/features.md; python3 scripts/gen-features-page.py > /dev/null; echo "exit $?"; grep -c 'does not validate' home/explainers/features.html; sh <scratch>/both.sh` | `⚠ docs/features.md has 1 problem(s) — run scripts/check-features.py:`<br>``   ✗ features.md:21: `gamma-node` has a malformed `done:` line — the form is `done: YYYY-MM-DD HH:MM "<the owner's words>"`: a date, a time, and the owner's words in double quotes ``<br>`exit 0`<br>`1`<br>`FAILED — 1 feature-map problem(s):`<br>[…]<br>`exit 1` |
 | F56 | + | a well-formed `done:` line: with neither goal-tree file the checker refuses; the page is built with no band; with both files, the threads file not recording the request, the checker fails | `git checkout -q docs/features.md; printf 'done: 2026-12-24 10:00 "yes"\n' >> docs/features.md; python3 scripts/check-features.py; echo "exit $?"; python3 scripts/gen-features-page.py > /dev/null; echo "exit $?"; grep -c 'does not validate' home/explainers/features.html; sh <scratch>/both.sh` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2`<br>`exit 0`<br>`0`<br>`FAILED — 1 feature-map problem(s):`<br>``   ✗ features.md:17: `gamma-node` is marked done at 2026-12-24 10:00 citing "yes", but docs/goal-threads.md records no such request under a `## GOAL` heading naming this node — copy the request line exactly, time and words ``<br>`exit 1` |
 | F64 | W | in the world, one file names either goal-tree file | `grep -rlE --exclude='*.pyc' 'goal-threads\.md\|goal-tree-answers\.json' . \| sort` | `./scripts/check-features.py` |
+| F72 | R | the pin file and the growth file exist, each of eight scripts has a mutation list, and CI has one step that runs the lists and one that checks the growth file | `ls scripts/mutations/expected_mutations.py scripts/sweep-growth.jsonl; for s in gen-features-page gen-backlog-page brief-compose page_markup explainer-serve regen-pages check-features check-anchors; do ls scripts/mutations/$s.json; done; grep -c 'check-plan-code.py --mutate \.' .github/workflows/ci.yml; grep -c 'check-sweep-growth.py --base' .github/workflows/ci.yml` | `scripts/mutations/expected_mutations.py`<br>`scripts/sweep-growth.jsonl`<br>`scripts/mutations/gen-features-page.json`<br>`scripts/mutations/gen-backlog-page.json`<br>`scripts/mutations/brief-compose.json`<br>`scripts/mutations/page_markup.json`<br>`scripts/mutations/explainer-serve.json`<br>`scripts/mutations/regen-pages.json`<br>`scripts/mutations/check-features.json`<br>`scripts/mutations/check-anchors.json`<br>`1`<br>`1` |
+| F74 | W | neither goal-tree file: a `state:` value outside the grammar, and then a node with no `for:` line, get the same refusal | `sed -i '' 's/^state: built/state: weird/' docs/features.md; python3 scripts/check-features.py; echo "exit $?"; git checkout -q docs/features.md; sed -i '' '/^for: Welcomes/d' docs/features.md; python3 scripts/check-features.py; echo "exit $?"` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2`<br>`CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2` |
+| F75 | + | both files, the answers file JSON with no `answers` list: refused | `git checkout -q docs/features.md; printf '## GOAL alpha-node\n' > docs/goal-threads.md; echo '{"answers": {}}' > docs/goal-tree-answers.json; python3 scripts/check-features.py; echo "exit $?"` | ``CANNOT RUN — <world>/docs/goal-tree-answers.json holds no `answers` list, so G2 cannot check its `goal:` keys. Treat this as NOT RUN.``<br>`exit 2` |
+| F76 | + | the answers file not UTF-8 text, and then a folder: refused | `printf '\377' > docs/goal-tree-answers.json; python3 scripts/check-features.py; echo "exit $?"; rm docs/goal-tree-answers.json; mkdir docs/goal-tree-answers.json; python3 scripts/check-features.py; echo "exit $?"` | ``CANNOT RUN — <world>/docs/goal-tree-answers.json UnicodeDecodeError, so G2 cannot check its `goal:` keys. Treat this as NOT RUN.``<br>`exit 2`<br>``CANNOT RUN — <world>/docs/goal-tree-answers.json IsADirectoryError, so G2 cannot check its `goal:` keys. Treat this as NOT RUN.``<br>`exit 2` |
+| F77 | + | the threads file not UTF-8 text, and then a folder: refused | `rmdir docs/goal-tree-answers.json; echo '{"answers": []}' > docs/goal-tree-answers.json; printf '\377' > docs/goal-threads.md; python3 scripts/check-features.py; echo "exit $?"; rm docs/goal-threads.md; mkdir docs/goal-threads.md; python3 scripts/check-features.py; echo "exit $?"` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (UnicodeDecodeError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2`<br>`CANNOT RUN — <world>/docs/goal-threads.md cannot be read (IsADirectoryError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2` |
+| F78 | + | an empty threads file and an answers file with an empty list: a sound tree passes; with a well-formed `done:` line the checker refuses for want of a heading | `rmdir docs/goal-threads.md; : > docs/goal-threads.md; python3 scripts/check-features.py; echo "exit $?"; printf 'done: 2026-12-24 10:00 "yes"\n' >> docs/features.md; python3 scripts/check-features.py; echo "exit $?"` | `feature map: 4 nodes (3 built, 0 absent, 1 stateless); 4 backlog areas all claimed exactly once`<br>`exit 0`<br>``CANNOT RUN — <world>/docs/goal-threads.md holds no `## GOAL` heading, so a parse of it found nothing, so G2 and G9 cannot be checked. Treat this as NOT RUN.``<br>`exit 2` |
+| F79 | + | with those two files, each of five faults is named, exit 1 | `git checkout -q docs; sed -i '' 's/^areas: (docs)/areas: (docs), (onboarding)/' docs/features.md; sh <scratch>/empty.sh; sed -i '' 's/(site\/print)/(billing)/' docs/backlog.md; sh <scratch>/empty.sh; sed -i '' 's/^state: built/state: weird/' docs/features.md; sh <scratch>/empty.sh; sed -i '' '/^for: Welcomes/d' docs/features.md; sh <scratch>/empty.sh; printf 'done: the welcome screen ships\n' >> docs/features.md; sh <scratch>/empty.sh` | `exit 1`<br>`FAILED — 1 feature-map problem(s):`<br>``   ✗ area `onboarding` is claimed 2 times, by: alpha-node, beta-node — two s``<br>`exit 1`<br>`FAILED — 1 feature-map problem(s):`<br>``   ✗ backlog area `billing` is claimed by no node — its rows cannot appear``<br>`exit 1`<br>`FAILED — 3 feature-map problem(s):`<br>``   ✗ features.md:7: `alpha-node` has state 'weird'; expected `built`, `absen``<br>`exit 1`<br>`FAILED — 1 feature-map problem(s):`<br>``   ✗ features.md:7: `alpha-node` has no `for:` line — every node says what i``<br>`exit 1`<br>`FAILED — 1 feature-map problem(s):`<br>``   ✗ features.md:21: `gamma-node` has a malformed `done:` line — the form is`` |
+| F80 | W | each of the three suites leaves the world's list of files as it found it | `find . -path ./.git -prune -o -type f -print \| grep -v __pycache__ \| sort > <scratch>/before.txt; for s in gen-features-page check-features check-anchors; do python3 scripts/$s.py --self-test > /dev/null 2>&1; find . -path ./.git -prune -o -type f -print \| grep -v __pycache__ \| sort \| diff <scratch>/before.txt - > /dev/null && echo "$s: same files"; done; wc -l < <scratch>/before.txt` | `gen-features-page: same files`<br>`check-features: same files`<br>`check-anchors: same files`<br>`      18` |
+| F81 | R | the instrument holds a written table of cases that must run, for one wave-2 suite, and reports one that did not | `grep -nE '^MUST_RUN = \|did not RUN' scripts/check-explain-waves.py \| cut -c1-150` | `1709:MUST_RUN = {"scripts/gen-backlog-page.py": (`<br>`1735:            bad += [f"{rel} did not RUN {n!r}" for n in MUST_RUN.get(rel, ()) if n not in ran]` |
 
 ## 4. Risks
 
 1. **Cut L could hide two deleted files here.** If both goal-tree files vanished from this repository, the
    checker alone would pass. Answer: the CI step of C4 (c).
 2. **Library-only `check-anchors` (Q1) means a new project gets no anchors audit.** That is the cut, stated.
-3. **A long NOT RUN list would make exit 4 mean little.** Answer: only a case whose point is a real file of
-   this repository may be on it, and the instrument holds the list by name (C3).
+3. **A long NOT RUN list would make exit 4 mean little.** Answer: every case is on one of two lists written
+   in the instrument, and a NOT-RUN list is capped at one case in ten (C3 (d)).
 4. **The price is argued.**
 
 Carried to the plan, which confirms each by building: which entries of the mutation list of `check-features.py`
 cut L re-binds; which files of this repository each suite reads, the first step of cut N, which fixes the two
-lists of C3; the order in which the checker reports a tree fault and a refusal when a world has both.
+lists of C3, and if more than one case in ten reads a real file, C3 (d) is corrected here first; the order in
+which the checker reports a tree fault and a refusal when a world has both.
 
 ## 5. Questions for the owner
 
@@ -182,32 +229,23 @@ option columns hold the outcome proposed. The page spec holds Q3, Q4 and Q5a.
 | a new project builds the features page | NOT RUN here; see the page spec. | The file is on disk because the page's closure reaches it [F3]. The page is the page spec's. | As A. |
 | this repository | Exit 0 [F7]. | Exit 0, no change. | Exit 0; the three values move from the script into the data file. |
 
-Recommended: **A**, 0 h. B is about 3 h (total 9.5 h) and brings a second structural question: does a new
+Recommended: **A**, 0 h. B is about 3 h (total 10.5 h) and brings a second structural question: does a new
 project want a floor at all. Transitional: revisit when a second project wants to audit its own document
 headers. A is the shape `check-docs` has in wave 2 (wave-2 Q7-A). Moving the component out of the wave is not an
 option: the closure of `check-features` reaches it [F3].
 
 ### Q2 — What does `check-features` do with no goal tree?
 
-| Situation | Today | A (recommended) — both files missing means no goal tree is kept | B — ship two empty files, named by the refusal | C — `check-features` stays a library |
-|---|---|---|---|---|
-| neither file; a sound tree | Exit 2 [F19]. | Exit 0; the summary line says no goal tree is kept. | Exit 2, the message naming the two shipped files. After the person copies both, exit 0. | Exit 2; not claimed. |
-| neither file; an area claimed by two nodes, or a backlog row whose area no node claims | Exit 2 [F20] [F21]. | Exit 1, naming the area. | Exit 2 until both files are copied, then exit 1 naming it. | Exit 2; not claimed. |
-| neither file; a `state:` value outside the grammar, or a node with no `for:` line | NOT RUN. | Exit 1, naming the line. | As the row above. | Exit 2; not claimed. |
-| neither file; a malformed `done:` line | Exit 2 [F22]. | Exit 1, naming the line: the fault is in the tree itself. | As the row above. | Exit 2; not claimed. |
-| neither file; a well-formed `done:` line | Exit 2, naming the threads file [F56]. | As today. A `done:` line cites a request recorded in the threads file, so it cannot be checked without one: the one case where a project with no goal tree is refused. | Exit 2 until both files are copied, then exit 1 until the threads file records the request. | Exit 2; not claimed. |
-| `docs/goal-threads.md` only | Exit 2, naming the answers file [F23]. | As today. | As today. | As today; not claimed. |
-| `docs/goal-tree-answers.json` only | Exit 2, naming the threads file [F24]. | As today. | As today. | As today; not claimed. |
-| both files, sound | Exit 0; the summary line says nothing of a goal tree [F25]. | As today. | As today. | As today; not claimed. |
-| both files, the threads file or the answers file naming a node the tree lacks | Exit 1, naming the node [F26] [F27]. | As today. | As today. | As today; not claimed. |
-| both files, the answers file not valid JSON | Exit 2, naming the answers file [F28]. | As today. | As today. | As today; not claimed. |
-| both files, and one of the five faults above, or a `done:` line the threads file does not record | Exit 1, naming it [F51] to [F56]. | As today. | As today. | As today; not claimed. |
-| this repository, if both files were deleted | NOT RUN. | The checker alone exits 0; the CI step of C4 (c) fails. | Exit 2. | Exit 2. |
+The table is C2's, in §1: one row for each of 26 situations, with today's outcome and each option's. A: both
+files missing means no goal tree is kept. B: the project is shipped two files to copy, an empty
+`docs/goal-threads.md` and a `docs/goal-tree-answers.json` holding `{"answers": []}`, and the refusal names
+them. C: `check-features` stays a library and nothing about it is claimed. The last row is this repository.
 
-Recommended: **A** (cut L), 1.5 h. B is about 1 h in its place (total 6.0 h), and a new project then carries two
-files for a feature it does not have. C drops cut L, C1 and C2 (total 5.0 h); the new project has no check to
-put in its CI, and a fault in its tree is named only as the page spec's table says: mostly not at all.
-Structural: A changes what this repository's own check answers when both files are gone.
+Recommended: **A** (cut L), 1.5 h. B is about 1 h in its place (total 7.0 h); a new project then carries two
+files for a feature it does not have, and a `done:` line is refused until the threads file has a heading
+(row 7). C drops cut L, C1 and C2 (total about 5.5 h); the new project has no check to put in its CI, and a
+fault in its tree is named only as the page spec's table says: mostly not at all. Structural: A changes what
+this repository's own check answers when both files are gone.
 
 ### Q5b — Do the three suites build their own fixtures?
 
@@ -215,8 +253,8 @@ Wave 1 answered this for its own files (wave-1 Q7-A; exit 4 for NOT RUN, wave-1 
 
 | Situation | Today | A (recommended) — own fixtures | B — the suites are not claimed outside this repository |
 |---|---|---|---|
-| a new project runs one of the three suites | Exit 1 [F31] [F32] [F33]. | Exit 0, or exit 4 naming the cases NOT RUN. Nothing is written outside the suite's own scratch folder. | Exit 1. |
+| a new project runs one of the three suites | Exit 1 [F31] [F32] [F33]. | Exit 0, or exit 4 naming the cases NOT RUN. No file is added to the project or removed from it (C3 (e)). | Exit 1. |
 | this repository runs them | Exit 0 [F6]. | Exit 0, with no fewer cases. | Exit 0. |
 
-Recommended: **A** (cut N), 3.5 h; B drops cut N and C3 (total 3.0 h). A suite that reads the installer's files
+Recommended: **A** (cut N), 4.0 h; B drops cut N and C3 (total about 3.0 h). A suite that reads the installer's files
 tests those files, not the tool. Structural.

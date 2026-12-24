@@ -9,7 +9,7 @@ Wave 3 is two specs. This one ships the page. The other,
 three suites answer in a new project, and is built after this one. Open decisions are the questions of §6.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of §3, cited as `[F9]`, run
-on 2026-12-24 at commit `8f77bff09`. All else says what a person will observe after the wave, what is decided,
+on 2026-12-24 at the commit §3 names. All else says what a person will observe after the wave, what is decided,
 or what it costs. The hours are argued, not run.
 
 ## In plain words
@@ -18,9 +18,9 @@ Wave 1 shipped the explainer page and its Ask tray, wave 2 the backlog page. Thi
 page**: a project's feature tree, and under each feature its open backlog rows, decisions, specs and changes.
 
 - **Subset**: the named list of components a wave ships, declared in `docs/marketplace/components.json`.
-- **Page root**: after this wave, the one folder every page is written to and served from: `~/explainers`, or
-  the folder named by the variable `EXPLAINER_SERVE_ROOT`, which a project sets to its own `docs/explainers`.
-  Today: see F62, F11, F12.
+- **Page root**: after this wave, the one folder the backlog and features pages are written to and every page
+  is served from: `~/explainers`, or the folder named by the variable `EXPLAINER_SERVE_ROOT`, which a project
+  sets to its own `docs/explainers`. Today: see F62, F11, F12; for the goals and goal-tree generators, F71.
 - **Other pages**: the three pages the features page links to: the backlog page (`/backlog-table`, wave 2), the
   goals page (`/goals`) and the goal-tree page (`/goal-tree`), both wave 4.
 - **Composer**: `scripts/brief-compose.py`, the step that gives a page its Ask tray. Today: see the messages of
@@ -30,14 +30,18 @@ page**: a project's feature tree, and under each feature its open backlog rows, 
 
 | # | In a new project today | After this spec is built | Files | Hours |
 |---|---|---|---|---|
-| J | the page is written under `HOME` though the project has set its page root [F12] | it goes where the backlog page goes, `--print-out` says where without building, and the server's Refresh knows the page | `gen-features-page.py`, `explainer-serve.py`, `regen-pages.py` | 2.0 |
+| J | the page is written under `HOME` though the project has set its page root [F12] | it goes where the backlog page goes, and `--print-out` says where without building. Refresh is not changed: the button is on the page, and the server answers that no page runner is registered [F67] (P4 (d), Q5a) | `gen-features-page.py` | 1.5 |
 | K | with no feature tree, the refusal names nothing to copy [F18]; with one, the first build is exit 1 and no page [F9] | the refusal names a shipped template; the first page is built with its Ask tray; a page that has its tray is never replaced by one without; the page's words are true of the project it is in | `gen-features-page.py`, `brief-compose.py`, `gen-backlog-page.py`, a new `scripts/features-template.md` declared in the map and in `shipping-sets.json` as the backlog template is [F59] | 3.5 |
 | M | the page links to the goals and goal-tree pages though neither exists [F13] | a link to another page is drawn only when that page's file is in the page root at build time; otherwise the same words are plain text and the run names the pages it did not link to | `page_markup.py`, `gen-features-page.py` | 2.5 |
 
+Each cut also adds entries to the mutation list of every script it edits (`scripts/mutations/<script>.json`; a
+mutation is a deliberate fault a suite must catch), brings the pin file `scripts/mutations/expected_mutations.py`
+into step with the lists, and adds one line to `scripts/sweep-growth.jsonl` [F72]. §2 prices this as one line;
+P7 (d) observes it.
+
 Bounds. J: with `--out` or `--fragment-only` the person chooses the place and the page root is not asked. K: a
 warning about a missing tray is printed by the run, not shown on the page. M: a page added or deleted later is
-picked up by the next build; a build with `--out` or `--fragment-only` draws every link; a link the project's
-author wrote out in full is drawn as written.
+picked up by the next build; a build with `--out` or `--fragment-only` draws every link.
 
 **The three components, until the checkers spec is built.** The subset gains three components. The page is one.
 The other two are on disk because the page's closure reaches them [F3]: here they are libraries the page loads.
@@ -56,8 +60,8 @@ checker names each fault [F51] to [F56].
 |---|---|---|
 | a backlog row whose area no node claims | no page, exit 1; the message names neither the area nor the row [F51] | nothing: the checker exits 2 [F21] |
 | an area claimed by two nodes | page built, exit 0, no word of it [F52] | nothing: the checker exits 2 [F20] |
-| a `state:` value outside the grammar | page built, exit 0, no word of it [F53] | NOT RUN |
-| a node with no `for:` line | page built, exit 0, no word of it [F54] | NOT RUN |
+| a `state:` value outside the grammar | page built, exit 0, no word of it [F53] | nothing: the checker exits 2 [F74] |
+| a node with no `for:` line | page built, exit 0, no word of it [F54] | nothing: the checker exits 2 [F74] |
 | a malformed `done:` line | page built, exit 0; the run prints the line and says to run `check-features.py`; the page holds a band [F55] | that checker exits 2 [F22] |
 | a well-formed `done:` line | page built, exit 0, no word of it [F56] | nothing: the checker exits 2 [F56] |
 
@@ -81,9 +85,12 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   (a) `check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json
   --subset explain-wave-3` exits 0 and prints `0 gaps`, with no `gap:` or `REFUSED:` line.
   (b) The subset is wave 2's components plus `gen-features-page`, `check-features` and `check-anchors`.
-  (c) A CI step runs that command.
-  (d) The map lists `scripts/features-template.md` among the files of `gen-features-page`.
-  Before: (a) and (c) red [F1] [F45] [F60]; a copy of the map with the subset added closes [F2]; (d) red [F59] [F47].
+  (c) A CI step runs that command, and its job fails when the command exits non-zero.
+  (d) The map lists `scripts/features-template.md` among the files of `gen-features-page`, and
+  `shipping-sets.json` names it as many times as it names the backlog template.
+  (e) A CI step runs `check-explain-waves.py --wave 3 --run --require` naming every case of P1 to P8.
+  Before: (a) and (c) red [F1] [F45] [F60]; a copy of the map with the subset added closes [F2]; (d) red [F59]
+  [F47]; (e) red: CI has such a step for waves 1 and 2 only [F70].
 - **P2. The first page builds, and it goes where the backlog page goes.**
   (a) In the world, with the page root empty, `python3 scripts/gen-features-page.py` exits 0 and prints a line
   beginning `wrote <world>/docs/explainers/features.html`.
@@ -93,8 +100,10 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   and then to build, agree on the printed path (the file name exchanged), both exit codes and the folders
   created. The settings: unset; blank; the project's `docs/explainers`, present; the same, missing, from the top
   folder; the same, missing, from a subfolder; a file; a missing folder elsewhere; the project's `docs` a
-  symlink (a name that points to another folder); a symlink elsewhere.
-  Before: (a) red [F9]; (d) red, since the features generator refuses `--print-out` [F10]. The backlog generator
+  symlink (a name that points to another folder); a symlink elsewhere. `--print-out` creates no file or folder.
+  (e) With `--out <scratch>/x.html`, and again with `--fragment-only <scratch>/y.html`, the file is written
+  there and the page root stays empty.
+  Before: (a) red [F9]; (e) NOT RUN; (d) red, since the features generator refuses `--print-out` [F10]. The backlog generator
   was run at two of the nine: unset [F62], and missing from the top folder [F10] [F11]. The other seven: NOT RUN.
 - **P3. No feature tree is a named refusal that leads to a page.**
   (a) In the world with `docs/features.md` removed, the generator exits 2 and leaves no file in the page root.
@@ -102,15 +111,19 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   `scripts/features-template.md`.
   (c) The instrument runs that printed command unchanged and builds again: the result meets P2 (a) to (c).
   Before: (a) holds, (b) red [F18] [F47]. (c) NOT RUN: there is no command to run.
-- **P4. The tray works on that first page.** The page of P2 is fetched from the wave-1 server started in the
+- **P4. The tray works on that first page, and Refresh says what it cannot do.** The page of P2 is fetched from the wave-1 server started in the
   world and loaded by the wave-2 tray driver, `scripts/explain-tray-drive.mjs`. The driver loads jsdom [F63], a
   library that stands in for a browser; nothing here is a claim about a real browser.
   (a) The driver types a marker made fresh for the run into `#qbox`, clicks `#sendbtn`, and `#sentnote` comes to
   read `✓ Sent`.
   (b) The marker is then in the world's `questions.md` exactly once, under a heading that names the page.
   (c) A driver that did not start is CANNOT RUN, exit 2, never a pass.
-  Before: the whole item is **NOT RUN**: there is no first page [F9], and the library is not installed in the
-  worktree the rows ran in [F8]. A later build's page holds the tray's markup [F12].
+  (d) A POST to `/regenerate` naming the features page, which is what the page's Refresh button sends, answers
+  400 with the words `no page runner is registered`; afterwards the page file is byte for byte the same and no
+  file ending `.regen-failed` is beside it.
+  Before: (a) to (c) are **NOT RUN**: there is no first page [F9], and the library is not installed in the
+  worktree the rows ran in [F8]. A later build's page holds the tray's markup [F12]. (d): the answer and the
+  absent mark hold for a page built under `HOME` [F67]; the byte comparison is NOT RUN.
 - **P5. No link is dead, and links appear when their pages do.**
   (a) *First build, only the features page in the page root.* The page holds no link to `/backlog-table`,
   `/goals` or `/goal-tree`. Each node heading shows the words `goals` and `goal-tree`, and each backlog row its
@@ -123,10 +136,13 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   and if it points into the features or backlog page, that page holds the id after the `#`. One that starts with
   `#` points to an id on the page, and each node has at least one. An outside link is a full `https://` address
   and is not fetched. Any other form, an empty one or the word `None` included, is dead.
+  (e) *Third build, after `goals.html` is removed.* The page holds no link to `/goals`, and the line of (b)
+  names that page alone. A fourth build with `--out`, and a fifth with `--fragment-only`, hold links to all three.
   Before: (a) cannot be reached, since with no other page there is no features page [F9]; with the backlog page
-  built, the page holds four links each to `/goals` and `/goal-tree` [F13]. (b), (c), (d): NOT RUN.
+  built, the page holds four links each to `/goals` and `/goal-tree` [F13]. (b) to (e): NOT RUN.
   **Not claimed:** that a link into the goals or goal-tree page reaches its node. The stand-ins hold no node
-  ids, so until wave 4 (d) checks only that those two pages answer.
+  ids, so until wave 4 (d) checks only that those two pages answer. Cut M does not touch a link the tree's
+  author wrote out in full, and nothing here observes one.
 - **P6. Nothing on the page describes this repository.** Read on the page of P5's first build.
   (a) The page shows every node name and every open row's title of its own input.
   (b) No slug of this repository's `docs/features.md` is on the page as a whole word, the page's own link words
@@ -142,7 +158,7 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   Before: (c), (d), (e) red [F14] [F15] [F61]; (b) holds, the one slug found being the link word [F16]. (a) and
   (f): NOT RUN, there being no template tree [F47].
 - **P7. This repository is unchanged, except as named.** Here:
-  (a) The suites of the six files of the cuts table exit 0, none with fewer cases than at the merge base; a case
+  (a) The suites of the four scripts of the cuts table exit 0, none with fewer cases than at the merge base; a case
   about the tray on a first page may move between `gen-backlog-page.py` and the file cut K shares it through,
   which are counted together.
   (b) `check-features.py` and `check-anchors.py` exit 0.
@@ -150,9 +166,10 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   history, a scratch `HOME`, the variable unset, no `--out`, the three other pages present), give equal pages
   once these are set aside: in the bar, the date, the commit and the mark for uncommitted changes; in the
   `built` paragraph, the `Built` time and the count of PR subjects; the self-test sentence; the legend line.
-  Before: (b) holds [F7]; four of the six suites exit 0 [F6] [F48]. **NOT RUN:** the suites of
-  `explainer-serve.py` and `regen-pages.py` (the rows were kept away from anything that starts a server or
-  rebuilds the owner's pages); the case counts; and (c). Two builds of today's generator differed in the date,
+  (d) The mutation list of each script a cut edits holds at least one entry more than at the merge base for
+  each cut that edits it, each naming a case that cut added; the pin file agrees with every list; and on the pull request the CI mutation sweep and `check-sweep-growth.py` pass. The
+  sweep is CI's observation [F72]; the instrument does not run it.
+  Before: (b) holds [F7]; the four suites exit 0 [F6] [F48]. **NOT RUN:** the case counts; (c); and (d). Two builds of today's generator differed in the date,
   the commit, the `Built` time and the PR count [F17].
 - **P8. A build never takes a tray away.** In the world, the composer is made to fail by removing the seed page
   and every other page that has a tray.
@@ -160,7 +177,10 @@ the subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
   missing, exit 0.
   (b) A page without the tray at the output: it is replaced, with the same printed line, exit 0.
   (c) A page with the tray at the output: the file is byte for byte the same afterwards, exit 1, with the reason.
-  Before: (c) holds [F37]; (a) and (b) red, exit 1 with nothing written [F66] [F38].
+  (d) *A failure of another kind.* The seed page and a backlog page with its tray are both in place, and
+  `scripts/brief-compose.py` is replaced by a file that exits 3. A features page with the tray is byte for byte
+  the same afterwards and still holds `id="qbox"`, exit 1.
+  Before: (c) and (d) hold [F37] [F69]; (a) and (b) red, exit 1 with nothing written [F66] [F38].
 
 **Not claimed by these items:** that `check-features` or `check-anchors` runs, or that any of the three suites
 passes, outside this repository; that a faulty tree is named to the person (the table above); a real browser.
@@ -169,16 +189,19 @@ passes, outside this repository; that a faulty tree is named to the person (the 
 
 | Part | What | Argued hours |
 |---|---|---|
-| Set | the subset and its CI step; the cases P1 to P8 in the instrument, red where §1 says red | 1.5 |
-| Cuts J, K, M | the table above | 8.0 |
+| Set | the subset and its two CI steps; the cases P1 to P8 in the instrument, red where §1 says red | 2.0 |
+| Cuts J, K, M | the table above | 7.5 |
+| Mutations | the entries for the three cuts, the pin file, the growth line | 1.0 |
 | Run | `--wave 3 --acceptance`, the tray round trip, the record, the calibration rows | 2.5 |
-| | **Total, this spec** | **12.0** |
-| | the checkers spec | 6.5 |
-| | **Both** | **18.5** |
+| | **Total, this spec** | **13.0** |
+| | the checkers spec | 7.5 |
+| | **Both** | **20.5** |
 
 All hours are **argued**, in the inventory's unit (agent-run hours, review to the round cap included); nothing
-was run to price them. As one document the wave was argued at 17.5 h. Two specs cost 1.0 h more, the checkers
-spec's own acceptance run; 0.5 h of the one document's Set went with the checkers' cases. The owner's H4 answer
+was run to price them. Before their first review the two specs were argued at 18.5 h. The review's fixes add
+2.0 h. Here: the wave's CI step and the Refresh case, 0.5 h; the mutation work, 1.0 h; and cut J no longer
+changes Refresh, 0.5 h less. In the checkers spec: the table of situations and the bounds on the suites, 0.5 h;
+the mutation work, 0.5 h. The owner's H4 answer
 says waves 3 to 7 are re-priced once waves 1 and 2 are measured; the plan applies that ratio when it lands.
 
 **Out of scope.** The checkers and the suites (the checkers spec). The hook that rebuilds the page (wave 6; today: see F4, F58).
@@ -199,9 +222,10 @@ plan's first commit predates those rows, or §3 names a commit older than Task 1
 
 ## 3. Facts
 
-Every row was run on 2026-12-24 on commit `8f77bff09`, with a scratch `HOME`, and its output is pasted as it
-came. `git diff --stat ab5a8ba71 8f77bff09 -- scripts .claude .github docs/marketplace` printed nothing;
-`ab5a8ba71` is `master`, wave 2 built through its Task 15. `[…]` marks whole lines cut. `<repo>` is the
+Every row was run on 2026-12-24 with a scratch `HOME`, and its output is pasted as it came: F7 and F67 to F74
+on commit `30f7f8801`, the rest on `8f77bff09`. `git diff --stat ab5a8ba71 30f7f8801 -- scripts .claude .github
+docs/marketplace` printed nothing; `ab5a8ba71` is `master`, wave 2 built through its Task 15. A server row
+sets the port to 7423 and stops its server. `[…]` marks whole lines cut. `<repo>` is the
 checkout, `<world>` the scratch world, `<scratch>` an empty scratch folder. A row both specs use has one number.
 
 - **R** rows run in `<repo>` with `HOME` set to an empty scratch folder and `EXPLAINER_SERVE_ROOT` unset.
@@ -268,7 +292,7 @@ areas: (site)
 | F4 | R | the hook that rebuilds the page reaches 27 components | `python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json hook-regen-features-page --expect hook-regen-features-page \| tail -1` | `hook-regen-features-page: 27 components, 17.25 h next-project, 79.5 h public` |
 | F5 | R | the instrument's waves are 1 and 2 | `python3 -c "import importlib.util as u, sys; s = u.spec_from_file_location('cew', 'scripts/check-explain-waves.py'); m = u.module_from_spec(s); sys.modules['cew'] = m; s.loader.exec_module(m); print(sorted(m.WAVES))"` | `[1, 2]` |
 | F6 | R | five suites pass in this repository | `for s in gen-features-page check-features check-anchors brief-compose page_markup; do python3 scripts/$s.py --self-test > /dev/null 2>&1; echo "$s exit $?"; done` | `gen-features-page exit 0`<br>`check-features exit 0`<br>`check-anchors exit 0`<br>`brief-compose exit 0`<br>`page_markup exit 0` |
-| F7 | R | both checkers pass in this repository | `python3 scripts/check-features.py; echo "exit $?"; python3 scripts/check-anchors.py \| tail -1; echo "exit $?"` | `feature map: 45 nodes (30 built, 4 absent, 11 stateless); 33 backlog areas all claimed exactly once`<br>`exit 0`<br>`anchors: 89 headers name 18 nodes of docs/features.md; 6 ADR headers read; every spec/plan dated >= 2026-08-25 declares one; floor 22 held`<br>`exit 0` |
+| F7 | R | both checkers pass in this repository | `python3 scripts/check-features.py > /dev/null; echo "exit $?"; python3 scripts/check-anchors.py > /dev/null; echo "exit $?"` | `exit 0`<br>`exit 0` |
 | F8 | R | the tray driver is in the tree; the library it needs is not installed in this worktree | `ls scripts/explain-tray-drive.mjs node_modules` | `ls: node_modules: No such file or directory`<br>`scripts/explain-tray-drive.mjs` |
 | F9 | W | the first features build fails and writes nothing | `python3 scripts/gen-features-page.py; echo "exit $?"; ls docs/explainers home/explainers` | `FAILED — brief-compose did not write <world>/home/explainers/features.html:`<br>`brief-compose: no explainer directory at <world>/docs/explainers. For a project's first page, re-run with`<br>`  --source .agents/skills/explain-topic/seed-page.html`<br>`exit 1`<br>`ls: docs/explainers: No such file or directory`<br>`ls: home/explainers: No such file or directory` |
 | F10 | + | the `--print-out` option exists on the backlog generator only | `python3 scripts/gen-backlog-page.py --print-out; echo "exit $?"; python3 scripts/gen-features-page.py --print-out; echo "exit $?"` | `<world>/docs/explainers/backlog-table.html`<br>`exit 0`<br>[…]<br>`gen-features-page.py: error: unrecognized arguments: --print-out`<br>`exit 2` |
@@ -311,11 +335,19 @@ areas: (site)
 | F63 | R | the tray driver loads the library jsdom | `grep -n 'await import(' scripts/explain-tray-drive.mjs` | `44:  const mod = await import("jsdom");` |
 | F65 | R | the rebuild script marks a page as failed for exits 2, 75 and 4 as well, and removes the mark at 0 | `mkdir -p <scratch>/pages2; EXPLAINER_SERVE_ROOT=<scratch>/pages2 python3 -c "import importlib.util as u, pathlib, sys; s = u.spec_from_file_location('rp', 'scripts/regen-pages.py'); m = u.module_from_spec(s); sys.modules['rp'] = m; s.loader.exec_module(m); d = pathlib.Path('<scratch>/pages2'); [print(rc, m.mark_pages([{'page': 'features', 'rc': rc, 'tail': 'FAILED'}], d), sorted(p.name for p in d.iterdir())) for rc in (2, 0, 75, 0, 4, 0)]"` | `2 ['⚠  FAILED banner raised on: features (it stays until the page rebuilds)'] ['features.html.regen-failed']`<br>`0 [] []`<br>`75 ['⚠  FAILED banner raised on: features (it stays until the page rebuilds)'] ['features.html.regen-failed']`<br>`0 [] []`<br>`4 ['⚠  FAILED banner raised on: features (it stays until the page rebuilds)'] ['features.html.regen-failed']`<br>`0 [] []` |
 | F66 | W | with no page and the seed page removed, the first features build fails the same way and writes nothing | `rm .agents/skills/explain-topic/seed-page.html; python3 scripts/gen-features-page.py; echo "exit $?"; ls docs/explainers home/explainers` | `FAILED — brief-compose did not write <world>/home/explainers/features.html:`<br>`brief-compose: no explainer directory at <world>/docs/explainers. For a project's first page, re-run with`<br>`  --source .agents/skills/explain-topic/seed-page.html`<br>`exit 1`<br>`ls: docs/explainers: No such file or directory`<br>`ls: home/explainers: No such file or directory` |
+| F67 | W | the built page holds a Refresh button; the wave-1 server answers its request with 400 and marks nothing | `python3 scripts/gen-backlog-page.py > /dev/null; python3 scripts/gen-features-page.py > /dev/null; grep -c 'chrome-lbl">Refresh' home/explainers/features.html; EXPLAINER_SERVE_PORT=7423 python3 scripts/explainer-serve.py > /dev/null 2>&1; curl -s -w '\n%{http_code}\n' -X POST -H 'Origin: http://127.0.0.1:7423' -H 'Content-Type: application/json' -d '{"page": "features"}' http://127.0.0.1:7423/regenerate; EXPLAINER_SERVE_PORT=7423 python3 scripts/explainer-serve.py --stop > /dev/null 2>&1; ls home/explainers` | `1`<br>`no page runner is registered — nothing is rebuildable in this install.`<br>`400`<br>`features.fragment.html`<br>`features.html` |
+| F68 | + | with the two files of the runner copied in and nothing else of its closure, the same request answers 500: the generator exits 2 after a failed `git fetch`, and the page is marked failed | `cp <repo>/scripts/regen-pages.py <repo>/scripts/explainer-pages.json scripts/; EXPLAINER_SERVE_PORT=7423 python3 scripts/explainer-serve.py > /dev/null 2>&1; curl -s -w '\n%{http_code}\n' -X POST -H 'Origin: http://127.0.0.1:7423' -H 'Content-Type: application/json' -d '{"page": "features"}' http://127.0.0.1:7423/regenerate \| cut -c1-120; EXPLAINER_SERVE_PORT=7423 python3 scripts/explainer-serve.py --stop > /dev/null 2>&1; ls home/explainers` | `gen-features-page.py exited 2. NOT REBUILT.`<br>``es NOT rebuilt: `git fetch origin master` failed (exit 128: fatal: 'origin' does not appear to be a git repository fatal``<br>`⚠  FAILED banner raised on: features (it stays until the page rebuilds)`<br>`500`<br>`features.fragment.html`<br>`features.html`<br>`features.html.regen-failed` |
+| F69 | W | features generator, a page with the tray exists, the seed page and the backlog page are in place, and the composer exits 3: the page is kept with its tray, exit 1 | `python3 scripts/gen-backlog-page.py > /dev/null; python3 scripts/gen-features-page.py > /dev/null; cksum < home/explainers/features.html; printf 'import sys\nsys.exit(3)\n' > scripts/brief-compose.py; python3 scripts/gen-features-page.py; echo "exit $?"; cksum < home/explainers/features.html; grep -c 'id="qbox"' home/explainers/features.html; ls .agents/skills/explain-topic/seed-page.html docs/explainers/backlog-table.html` | `2216531292 37289`<br>`FAILED — brief-compose did not write <world>/home/explainers/features.html:`<br>[…]<br>`exit 1`<br>`2216531292 37289`<br>`1`<br>`.agents/skills/explain-topic/seed-page.html`<br>`docs/explainers/backlog-table.html` |
+| F70 | R | CI runs the instrument's cases for waves 1 and 2, and has no step for wave 3 | `grep -cE -- '--wave [12] --run --require' .github/workflows/ci.yml; grep -c -- '--wave 3' .github/workflows/ci.yml` | `2`<br>`0` |
+| F71 | R | the goals and goal-tree generators write under `HOME` by default | `grep -n '^DEFAULT_OUT' scripts/gen-goals-page.py scripts/goal-tree.py` | `scripts/gen-goals-page.py:111:DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goals.html"`<br>`scripts/goal-tree.py:152:DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goal-tree.html"` |
+| F72 | R | the pin file and the growth file exist, each of eight scripts has a mutation list, and CI has one step that runs the lists and one that checks the growth file | `ls scripts/mutations/expected_mutations.py scripts/sweep-growth.jsonl; for s in gen-features-page gen-backlog-page brief-compose page_markup explainer-serve regen-pages check-features check-anchors; do ls scripts/mutations/$s.json; done; grep -c 'check-plan-code.py --mutate \.' .github/workflows/ci.yml; grep -c 'check-sweep-growth.py --base' .github/workflows/ci.yml` | `scripts/mutations/expected_mutations.py`<br>`scripts/sweep-growth.jsonl`<br>`scripts/mutations/gen-features-page.json`<br>`scripts/mutations/gen-backlog-page.json`<br>`scripts/mutations/brief-compose.json`<br>`scripts/mutations/page_markup.json`<br>`scripts/mutations/explainer-serve.json`<br>`scripts/mutations/regen-pages.json`<br>`scripts/mutations/check-features.json`<br>`scripts/mutations/check-anchors.json`<br>`1`<br>`1` |
+| F73 | R | the page runner reaches 26 components, 17 of them outside wave 2 | `python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json regen-pages --subset explain-wave-2 > <scratch>/o.txt; echo "exit $?"; grep -c '^outside' <scratch>/o.txt; tail -1 <scratch>/o.txt` | `exit 1`<br>`17`<br>`regen-pages: 26 components, 16.75 h next-project, 79 h public` |
+| F74 | W | neither goal-tree file: a `state:` value outside the grammar, and then a node with no `for:` line, get the same refusal | `sed -i '' 's/^state: built/state: weird/' docs/features.md; python3 scripts/check-features.py; echo "exit $?"; git checkout -q docs/features.md; sed -i '' '/^for: Welcomes/d' docs/features.md; python3 scripts/check-features.py; echo "exit $?"` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2`<br>`CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2` |
 
 ## 4. Risks
 
 1. **A template is a second copy of the tree's grammar** and can rot. Answer: the instrument builds from the
-   templates on every run (P2).
+   templates on every run (P2), and a CI step runs it (P1 (e)).
 2. **Cut M makes a missing page quiet** until the features page is built again. Answer: the run names each page
    it did not link to (P5 (b)). Transitional: wave 4 ships those pages.
 3. **A first page can come without its tray, and only the run says so.** Under Q3's recommended answer this
@@ -343,11 +375,10 @@ option columns hold the outcome proposed. The checkers spec holds Q1, Q2 and Q5b
 | no feature tree | No page. Exit 2; the message names nothing to copy [F18]. | No page. Exit 2; the message names the shipped template and the copy command. | As A. | As A. |
 | no page yet; the seed page gives a tray | No page. Exit 1 [F9]. | A page with the tray. Exit 0. | As A. | As A. |
 | no page yet; the seed page is gone | No page. Exit 1 [F66]. | A page without the tray. Exit 0, and a printed warning. The reader sees no Ask button and no word about it. | No page. Exit 1 and the reason. | As A. |
-| a page **with** the tray exists; the composer fails | The old page is kept. Exit 1 [F37]. | The page is replaced by one without the tray. Exit 0, and a printed warning. The reader loses the Ask button. | The old page is kept. Exit 1. | As A′: the reader keeps the Ask button on an older page. |
+| a page **with** the tray exists; the composer fails, for want of a tray to lift or for any other reason | The old page is kept. Exit 1 [F37] [F69]. | The page is replaced by one without the tray. Exit 0, and a printed warning. The reader loses the Ask button. | The old page is kept. Exit 1. | As A′: the reader keeps the Ask button on an older page. |
 | a page **without** the tray exists; the composer fails | The old page is kept. Exit 1 [F38]. | The page is replaced, without a tray as before. Exit 0, and a printed warning. | The old page is kept. Exit 1. The reader never gets a newer page. | As A. |
-| this repository's own page; the composer fails | NOT RUN: the rows ran in a world. | The page loses its tray and the build reports success. | The old page is kept. Exit 1. | As A′. |
 
-Recommended: **A″**. Cost: cut K is 3.5 h; under A or A′ it is 3.0 h, total 11.5 h. Structural: it fixes what a
+Recommended: **A″**. Cost: cut K is 3.5 h; under A or A′ it is 3.0 h, total 12.5 h. Structural: it fixes what a
 rebuild may do to a page a reader is using.
 
 - Where a build that exits 1 was started through `regen-pages.py`, that script marks the page as failed, and
@@ -365,23 +396,25 @@ Every option exits 0 and writes the same files; they differ in what the reader c
 |---|---|---|---|---|
 | the backlog page is not built yet | No features page at all: exit 1 [F9]. | Each backlog row shows its text, not a link. The run names the page it did not link to. | Each backlog row links to a page that is not there. | As B. |
 | the goals and goal-tree pages are absent (every project until wave 4) | Links to both are on the page [F13]. | The two words show as plain text. The run names both pages. | Two links under each node lead nowhere until wave 4. | Neither word is on the page. |
-| all three pages are present, each holding the ids linked to | NOT RUN. | Every link leads to its node or row. | As A. | The backlog links lead to their rows; the other two are gone until wave 4. |
+| all three pages are present, each holding the ids linked to | NOT RUN. | Every backlog link leads to its row. The other links are drawn and their pages answer; that one reaches its node is not claimed until wave 4. | As A. | The backlog links lead to their rows; the other two are gone until wave 4. |
 | all three files are present, but the goals or goal-tree page lacks a node's id (the stand-ins of P5; a page older than the tree) | NOT RUN. | The link is drawn and the page answers, at its top and not at the node. Not claimed until wave 4. | As A. | No such link. |
 
-Recommended: **A** (cut M), 2.5 h. B is 0 h, total 9.5 h, and P5 cannot be met. C is about 1 h, total about
-10.5 h. Transitional for the goals and goal-tree pages; lasting for the backlog page, which a project may not
+Recommended: **A** (cut M), 2.5 h. B is 0 h, total 10.5 h, and P5 cannot be met. C is about 1 h, total
+about 11.5 h. Transitional for the goals and goal-tree pages; lasting for the backlog page, which a project may not
 have built yet.
 
 ### Q5a — Is the wave-3 subset cumulative?
 
 Wave 2 answered this for its own subset (wave-2 Q5), so it is asked, not assumed.
 
-| Situation | A (recommended) — wave 2's components and the three | B — only the three and what they reach |
-|---|---|---|
-| what a new project has on disk | Everything wave 2 shipped, and the three. | The three and their closure, which leaves out three of wave 2's components, the wave-1 server among them [F49]. |
-| the reader of the page | The page of P2, served, with its tray, its backlog links leading to a page. | A file to open by hand, with no server to send a question to. |
+| Situation | A (recommended) — wave 2's components and the three | B — only the three and what they reach | C — A, and the page runner `regen-pages` |
+|---|---|---|---|
+| what a new project has on disk | Everything wave 2 shipped, and the three. | The three and their closure, which leaves out three of wave 2's components, the wave-1 server among them [F49]. | As A, and 17 more components [F73]. |
+| the reader of the page | The page of P2, served, with its tray, its backlog links leading to a page. | A file to open by hand, with no server to send a question to. | As A. |
+| the reader presses Refresh | The server answers that no page runner is registered, and the page is unchanged [F67] (P4 (d)). The page is rebuilt by the command it names (P6 (c)). | There is no server to answer. | NOT RUN with all 17 installed. With only the runner's two files copied in: the page is not rebuilt and is marked failed [F68]. |
 
-Recommended: **A**, at no cost beyond §2. B would also be a second way to state a wave. Structural.
+Recommended: **A**, at no cost beyond §2. B would also be a second way to state a wave. C is 16.75 h at the
+next-project bar by the inventory's own figure [F73]; the hook that calls the runner is wave 6. Structural.
 
 Decided earlier for every wave, so cited and not asked: the page root is per project (wave-1 Q4-A); one
 instrument, by wave (wave-2 Q8-A); the bar is the owner's next project (H4).
