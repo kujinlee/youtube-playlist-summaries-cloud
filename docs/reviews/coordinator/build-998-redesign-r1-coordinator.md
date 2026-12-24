@@ -15,10 +15,12 @@ findings:
   - {id: CX1-2, severity: Major, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "an answered ask with no recorded answer is told only to record it, though the answer may be over an earlier checkpoint"}
   - {id: CL1-1, severity: Minor, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "the same line cannot be followed when the owner chose neither bar"}
   - {id: CX1-1, severity: Minor, aim: deliverable, fix_induced: false, component: check-inventory, disposition: declined, summary: "max() names -9 as later than -10 when ten or more asks for the stop share a day"}
-  - {id: CL1-2, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "the stream of four verdict lines and one use of max(was) are held by no case"}
-  - {id: CL1-3, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "inventory.json's note says a re-fire is rc 3; it is rc 4 until an ask is open"}
-  - {id: CL1-4, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: declined, summary: "a SystemExit raised while check-ask-store.py loads would pass main's net as exit 0"}
+  - {id: CL1-2, severity: Low, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "the stream of four verdict lines and one use of max(was) are held by no case"}
+  - {id: CL1-3, severity: Low, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "inventory.json's note says a re-fire is rc 3; it is rc 4 until an ask is open"}
+  - {id: CL1-4, severity: Low, aim: deliverable, fix_induced: false, component: check-inventory, disposition: declined, summary: "a SystemExit raised while check-ask-store.py loads would pass main's net as exit 0"}
 ```
+
+The three Nits read `Low`, the lowest word the round header takes.
 
 | Finding | Ruling |
 |---|---|
