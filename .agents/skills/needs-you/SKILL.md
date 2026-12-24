@@ -28,6 +28,8 @@ S3). `docs/dashboard-entries.md` is a **frozen** record.
 `docs/asks/YYYY-MM-DD-<slug>.md` — the date you write it, then a **specific** lowercase-kebab slug
 (`2026-11-26-archive-form`, not `2026-11-26-question`). The name must match
 `^\d{4}-\d{2}-\d{2}-[a-z0-9]+(-[a-z0-9]+)*\.md$`; anything else is refused.
+**An ask for a gate's stop takes the name the gate prints**, never one you choose: the check that a stop has an open ask
+matches the slug exactly.
 
 ```md
 # Which archive form do we keep?
