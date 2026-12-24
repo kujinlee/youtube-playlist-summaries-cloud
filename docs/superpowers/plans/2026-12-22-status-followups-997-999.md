@@ -620,6 +620,10 @@ assert tasks_named("Explain wave 2 Tasks 2, 9-3: x", "explain wave 2") == ["2"]
 assert tasks_named("Explain wave 2 Task 5 and backlog #811 Task 9", "explain wave 2") == ["5", "9"]  # the BOUND
 ```
 
+⟳ 2026-12-24, r2 fold (CX2-2): the shipped grammar is narrower than this block. A singular `Task` names ONE id; only
+`Tasks` opens a list or a range; a date such as `2026-12-23` names nothing under either word. Every assertion above
+still holds. Over the 1,992 subjects of `origin/master` the ids named are the same under both.
+
 **The corpus** is an INDEPENDENT literal in the self-test, copied from `git log origin/master` and not computed by
 the code under test: the 13 subjects that carry the phrase, of which 11 name tasks (PR #731, PR #776, PR #779,
 PR #780, PR #782 through PR #787, PR #789) and 2 name none (PR #677, PR #727), and this negative set, each adjacent
@@ -828,16 +832,18 @@ the merge.
   phrase or the word `Task` is not seen: Tasks 1 and 2 of the wave-2 plan read as not named today, and whether
   they landed is not established by this plan. A task named by a merge that was later reverted still counts, through
   the original merge; only git's own `Revert "` form is recognised, and it names nothing. A subject that carries the phrase and ANOTHER plan's `Task N`
-  credits that number to this plan (Task 8 row 16). A range that is descending or wider than 20 (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). A list is joined by commas, `and`, `&`, `+` or a dash:
-  `Tasks 3 to 5` names 3 alone, and a number after a separator is read as a task whatever it counts
-  (`Task 5, 3 fixes` names 5 and 3). Only the newest 500 subjects of `origin/master` are read
+  credits that number to this plan (Task 8 row 16). A range that is descending or wider than 20 (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only `Tasks` opens a list, joined by
+  commas, `and`, `/`, `&`, `+` or a dash; a singular `Task` names one id, so `Task 5 and 6` names 5 alone. `Tasks 3 to 5`
+  names 3 alone, and a count that ends a `Tasks` list is read as a task (`Tasks 1, 2 and 3 fixes` names 3 too). A date
+  written with its year names nothing and ends the list; one without (`Tasks 12-23`) is read as a range. Only the newest 500 subjects of `origin/master` are read
   (`MERGED_DEPTH`; the clause says so once the log is that long, and an older merge is not seen), and only those ending in a pull-request number; the read is not `--first-parent`, so a future
   non-squash merge would bring its branch's commits in (none in the newest 500 today; the newest merge commit is
   from 2026-07-30). `--landed` reads the local `origin/master` without fetching, so it is as old as the last
   fetch. The goal tree's plans block lists `.claude/plans/` files only, so a committed plan reaches it only
   through a private plan's `tasks-from:`; no task arms one. Two plans' merges are refused as indistinguishable only when one
   declared phrase contains the other: a longer phrase that no plan file declares, two phrases that overlap in part,
-  and two plans declaring the same phrase are not caught. A marker inside a multi-line HTML comment is still read, and
+  and two plans declaring the same phrase are not caught. Both plan directories are searched with their subdirectories,
+  except one that cannot be listed or that a symlink stands for: a plan there is not asked. A marker inside a multi-line HTML comment is still read, and
   an unclosed code fence hides the markers after it. The shallow-clone refusal covers the plans only; the other merged
   facts on the goal tree are read from a short log as before. The timeline prints one "which tasks, or why, changed"
   line per declaring plan when the log first reaches 500 commits. Plans Task 11 could not give one phrase read NOT

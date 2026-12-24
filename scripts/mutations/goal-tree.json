@@ -12882,8 +12882,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1)))",
-        "TASK_ID.findall(m.group(1))"
+        "TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1) or m.group(2)))",
+        "TASK_ID.findall(m.group(1) or m.group(2))"
       ]
     ],
     "expect": [
@@ -13350,8 +13350,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                return f\"{f.name} NOT READ ({type(exc).__name__}), so a longer",
-        "                continue; f\"{f.name} NOT READ ({type(exc).__name__}), so a longer"
+        "                return f\"{shown} NOT READ ({type(exc).__name__}), so a longer",
+        "                continue; f\"{shown} NOT READ ({type(exc).__name__}), so a longer"
       ]
     ],
     "expect": [
@@ -13511,7 +13511,7 @@
       ]
     ],
     "expect": [
-      "backlog #999 r1 CL-2: `, and`, `, &` and `+` join a list too; `to` does not, and a number after a separator is read as a task whatever it counts — the last three pin stated BOUNDS, not goals"
+      "backlog #999 r1 CL-2: `, and`, `, &` and `+` join a `Tasks` list too; `to` does not, and a count that ends the list is read as a task — the last two pin stated BOUNDS, not goals"
     ]
   },
   {
@@ -13524,7 +13524,98 @@
       ]
     ],
     "expect": [
-      "backlog #999 r1 CL-2: `, and`, `, &` and `+` join a list too; `to` does not, and a number after a separator is read as a task whatever it counts — the last three pin stated BOUNDS, not goals"
+      "backlog #999 r1 CL-2: `, and`, `, &` and `+` join a `Tasks` list too; `to` does not, and a count that ends the list is read as a task — the last two pin stated BOUNDS, not goals"
+    ]
+  },
+  {
+    "name": "backlog #999 r2: a plan in a subdirectory is not asked for a longer phrase",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "sorted(where.rglob(\"*.md\"))",
+        "sorted(where.glob(\"*.md\"))"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-1: a plan in a SUBDIRECTORY that declares the longer phrase makes the shorter one NOT READ, named by its path there; one that declares an unrelated phrase leaves the count"
+    ]
+  },
+  {
+    "name": "backlog #999 r2: an overlapping plan in a subdirectory is named without its directory",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            shown = f.relative_to(where)\n",
+        "            shown = f.name\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-1: a plan in a SUBDIRECTORY that declares the longer phrase makes the shorter one NOT READ, named by its path there; one that declares an unrelated phrase leaves the count"
+    ]
+  },
+  {
+    "name": "backlog #999 r2: a singular `Task` opens a list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "r\"\\bTask(?:s\\s+(",
+        "r\"\\bTask(?:s?\\s+("
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-2: a singular `Task` names ONE id, so a count after it is no task, nor is a list or a range begun with it; each `Task N` of a subject is still read, and `Tasks` still opens a list"
+    ]
+  },
+  {
+    "name": "backlog #999 r2: the letter of an id after a singular `Task` is dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "r\"|\\s+(\\d+[a-z]?))\")",
+        "r\"|\\s+(\\d+))\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`"
+    ]
+  },
+  {
+    "name": "backlog #999 r2: a date is read as task numbers",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "TASK_LIST.finditer(TASK_DATE.sub(\"#\", subject))",
+        "TASK_LIST.finditer(subject)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-2: a date names no task under either word, nor does its year, month or day; the same numbers in a `Tasks` list do"
+    ]
+  },
+  {
+    "name": "backlog #999 r2: a date written with slashes is read as task numbers",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "r\"\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}\"",
+        "r\"\\d{4}-\\d{1,2}-\\d{1,2}\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-2: a date names no task under either word, nor does its year, month or day; the same numbers in a `Tasks` list do"
+    ]
+  },
+  {
+    "name": "backlog #999 r2: a date leaves no mark, so the number after it joins the list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "TASK_DATE.sub(\"#\", subject)",
+        "TASK_DATE.sub(\"\", subject)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-2: a date names no task under either word, nor does its year, month or day; the same numbers in a `Tasks` list do"
     ]
   }
 ]

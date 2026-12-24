@@ -6,7 +6,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1063 cases
+    python3 scripts/goal-tree.py --self-test                 # 1066 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2878,9 +2878,14 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
 # ⚠ BOUNDS: the phrase is matched literally (`wave-2` is not `wave 2`), between word edges; a subject that carries the
 # phrase AND another plan's `Task N` credits that number to this plan, and so does one carrying a longer phrase NO plan
 # declares, or a phrase two plans both declare; a merge older than MERGED_DEPTH is not seen, and the clause names that
-# depth once the log reaches it. `Tasks 3 to 5` names 3 alone; `Task 5, 3 fixes` and `Task 5 + 2 tests` name the second
-# number too. A task whose merge was reverted still counts as named: a revert names nothing and un-names nothing.
-TASK_LIST = re.compile(r"\bTasks?\s+(\d+[a-z]?(?:\s*(?:,(?:\s*(?:and|&))?|/|and|&|\+|-|\u2013)\s*\d+[a-z]?)*)")
+# depth once the log reaches it. A singular `Task` names ONE id, so `Task 5 and 6` names 5 alone; `Tasks` opens a list
+# or a range, where `Tasks 3 to 5` names 3 alone and a count that ends the list (`Tasks 1, 2 and 3 fixes`) is read as a
+# task. A date written with its year names nothing and ends the list; one without (`Tasks 12-23`) is read as a range. A
+# task whose merge was reverted still counts as named: a revert names nothing and un-names nothing. A plan under a
+# directory that cannot be listed, or that a symlink stands for, is not asked for a longer phrase.
+TASK_LIST = re.compile(r"\bTask(?:s\s+(\d+[a-z]?(?:\s*(?:,(?:\s*(?:and|&))?|/|and|&|\+|-|\u2013)\s*\d+[a-z]?)*)"
+                       r"|\s+(\d+[a-z]?))")
+TASK_DATE = re.compile(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}")
 TASK_ID = re.compile(r"\d+[a-z]?")
 TASK_RANGE = re.compile(r"(\d+)\s*[-\u2013]\s*(\d+)(?![0-9a-z])")
 MAX_SPAN = 20
@@ -2900,12 +2905,13 @@ def carries(text: str, phrase: str) -> bool:
 
 def tasks_named(subject: str, phrase: str) -> list[str]:
     """PURE. The task ids a merged subject names under `phrase`, in the order it names them, each once. [] when it
-    does not carry the phrase, or is git's own `Revert "…"` subject, which quotes the merge it takes back."""
+    does not carry the phrase, or is git's own `Revert "…"` subject, which quotes the merge it takes back. `Task` is
+    followed by one id, `Tasks` by a list or a range of them, and a date is neither (r2 CX2-2)."""
     if not carries(subject, phrase) or subject.startswith('Revert "'):
         return []
     ids: list[str] = []
-    for m in TASK_LIST.finditer(subject):
-        ids += [t for t in TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1)))]
+    for m in TASK_LIST.finditer(TASK_DATE.sub("#", subject)):       # `#`: no digit, so nothing after it joins the list
+        ids += TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1) or m.group(2)))
     return list(dict.fromkeys(ids))
 
 
@@ -2929,19 +2935,21 @@ def plan_landed(phrase: str, task_ids: list[str], merged_rows: list, depth: int 
 
 def wider_phrase(phrase: str, checkout: pathlib.Path, wl) -> str | None:
     """Why `phrase` cannot be told from another plan's, or None: a plan of `checkout`, private or committed, declares
-    a LONGER phrase that carries this one, so every subject of that plan would be credited here (r1 CX-2). A plan file
-    that cannot be read is a why too: what it declares is unknown."""
+    a LONGER phrase that carries this one, so every subject of that plan would be credited here (r1 CX-2). Both plan
+    directories are read with their subdirectories (r2 CX2-1). A plan file that cannot be read is a why too: what it
+    declares is unknown."""
     for where in (checkout / ".claude" / "plans", checkout / "docs" / "superpowers" / "plans"):
-        for f in sorted(where.glob("*.md")):
+        for f in sorted(where.rglob("*.md")):
+            shown = f.relative_to(where)
             try:
                 text = f.read_text(encoding="utf-8")
             except (OSError, ValueError) as exc:
-                return f"{f.name} NOT READ ({type(exc).__name__}), so a longer phrase it may declare is unknown"
+                return f"{shown} NOT READ ({type(exc).__name__}), so a longer phrase it may declare is unknown"
             if wl.declared(wl.TASKS_FROM, text):        # its own phrase is then ignored, so it is nobody's
                 continue
             for other in wl.declared(wl.LANDS_AS, text):
                 if other.lower() != phrase.lower() and carries(other, phrase):
-                    return (f'"{phrase}" is part of "{other}", which {f.name} declares, so their merges cannot be '
+                    return (f'"{phrase}" is part of "{other}", which {shown} declares, so their merges cannot be '
                             "told apart")
     return None
 
@@ -11207,12 +11215,23 @@ def _plan_landed_cases(case) -> None:
            "Tasks 5b-5c", "Tasks 1-30", "Tasks 9-3", "Tasks 2, 9-3", "Tasks 1-15b")],
          [["3", "4"], ["5b", "5c"], ["1", "2", "3"], ["7"], ["13", "14", "15"], ["1", "2"], ["5b", "5c"], [], [],
           ["2"], ["1", "15b"]])
-    case("backlog #999 r1 CL-2: `, and`, `, &` and `+` join a list too; `to` does not, and a number after a separator is "
-         "read as a task whatever it counts — the last three pin stated BOUNDS, not goals",
+    case("backlog #999 r1 CL-2: `, and`, `, &` and `+` join a `Tasks` list too; `to` does not, and a count that ends the "
+         "list is read as a task — the last two pin stated BOUNDS, not goals",
          [tasks_named(f"Explain wave 2 ({s}): x (#9)", phrase) for s in
-          ("Tasks 3, 4, and 5", "Tasks 3, & 4", "Tasks 6+7", "Tasks 6 + 7", "Tasks 3 to 5", "Task 5, 3 fixes",
-           "Task 5 + 2 tests")],
-         [["3", "4", "5"], ["3", "4"], ["6", "7"], ["6", "7"], ["3"], ["5", "3"], ["5", "2"]])
+          ("Tasks 3, 4, and 5", "Tasks 3, & 4", "Tasks 6+7", "Tasks 6 + 7", "Tasks 3 to 5", "Tasks 1, 2 and 3 fixes")],
+         [["3", "4", "5"], ["3", "4"], ["6", "7"], ["6", "7"], ["3"], ["1", "2", "3"]])
+    case("⛔ backlog #999 r2 CX2-2: a singular `Task` names ONE id, so a count after it is no task, nor is a list or a "
+         "range begun with it; each `Task N` of a subject is still read, and `Tasks` still opens a list",
+         [tasks_named(f"Explain wave 2 {s} (#10)", phrase) for s in
+          ("Task 1 and 2 tests", "Task 5, 3 fixes", "Task 7 + 2 tests", "Task 5b/5c: x", "Task 13-15: x",
+           "Task 5 and Task 7: x", "Tasks 1 and 2: tests")],
+         [["1"], ["5"], ["7"], ["5b"], ["13"], ["5", "7"], ["1", "2"]])
+    case("⛔ backlog #999 r2 CX2-2: a date names no task under either word, nor does its year, month or day; the same "
+         "numbers in a `Tasks` list do",
+         [tasks_named(f"Explain wave 2 {s} (#10)", phrase) for s in
+          ("Task 1 and 2026-12-23", "Task 2026-12-23: x", "Tasks 1 and 2026-12-23", "Tasks 2026-12-23: x",
+           "Tasks 1, 2 and 2026/1/9", "Tasks 2026-12-23 5 fixes", "Tasks 12 and 23: x")],
+         [["1"], [], ["1"], [], ["1", "2"], [], ["12", "23"]])
     revert = 'Revert "Explain wave 2 Task 5: x (#776)" (#801)'
     case("⛔ backlog #999 r1 CL-6: git's `Revert \"…\"` subject names no task, though it carries the phrase; the merge it "
          "takes back still names its own (a stated BOUND), and a subject that only says Revert is read as any other",
@@ -11510,6 +11529,13 @@ def _plan_clause_cases(case) -> None:
               for at in (q, ".claude/plans/q.md")]
              + [said(mark("alpha one beta") + heads, "Alpha one beta Task 1: x (#1)", files=[(q, alpha)])],
              [unread(inside), unread(inside), counted])
+        nested = [f"{COMMITTED}/archive/q.md", ".claude/plans/old/deep/q.md"]
+        case("⛔ backlog #999 r2 CX2-1: a plan in a SUBDIRECTORY that declares the longer phrase makes the shorter one NOT "
+             "READ, named by its path there; one that declares an unrelated phrase leaves the count",
+             [said(alpha, "Alpha one beta Task 2: x (#10)", first, files=[(at, mark(p) + heads)])
+              for p in ("Alpha One beta", "gamma two") for at in nested],
+             [unread(inside.replace("q.md", at)) for at in ("archive/q.md", "old/deep/q.md")]
+             + [(0, "tasks named in merged subjects 2 of 2")] * 2)
         case("backlog #999 r1 CX-2: what does not carry the phrase is no overlap — the same phrase in another case, one "
              "that only starts with it, one a `tasks-from:` line sets aside",
              [said(alpha, first, files=[(q, body)]) for body in
