@@ -5737,14 +5737,14 @@ def _task3_cases(case, part: str = "all") -> None:
         # one row a form, one column a parameter (named, subscripted, positional; then the seven special ones): a reader
         # wrong about ONE cell turns a table red. The first table is every text `_PARAM` reads, the second the forms
         # beside them that bash evaluates again or that may hide a command or the closing brace
-        params = ("x", "_Ab9", "a[1]", "a[@]", "a[*]", "1", "10") + tuple("@*#?$!-")
+        params = ("X", "_Ab9", "a[1]", "a[@]", "a[*]", "1", "10") + tuple("@*#?$!-")
         ops = (":-", ":=", ":?", ":+", "-", "=", "?", "+", "#", "%", "/", "^", ",")
         grid = lambda forms: [[verdict(q + " ${" + f.replace("K", p) + "}") for p in params] for f in forms]   # noqa: E731
         case("backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter",
              grid(["K", "#K"] + ["K" + o + w for o in ops for w in ("w", "", "a $y/b")]),
              [["data"] * 14] + [["data"] * 7 + [True] * 7] * 40)
         case("backlog #1028 open body: every form of `${...}` beside those is refused, for every kind of parameter",
-             grid(["!K", "K:2", "K:y", "K: -1", "K[y]", "K[1][y]", "K@Q", "!K*", "", "#K:2", "1y"]
+             grid(["!K", "K:2", "K:y", "K: -1", "K[y]", "K[1][1]", "K@Q", "!K*", "", "#K:2", "1y"]
                   + ["K" + o + c for o in ops for c in ("\\w", "`sh`", "'w'", '"w"', "$(sh)", "${y", "$[1]")]),
              [[True] * 14] * 102)
         case("backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only",
