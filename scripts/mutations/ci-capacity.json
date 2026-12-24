@@ -6191,8 +6191,60 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "_EVALUATED = (\"OPTIND\", \"HISTCMD\")",
-        "_EVALUATED = (\"OPTIND\",)"
+        "\"OPTIND\", \"HISTCMD\", ",
+        "\"OPTIND\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- MAILCHECK taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"HISTCMD\", \"MAILCHECK\", ",
+        "\"HISTCMD\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- RANDOM taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"MAILCHECK\", \"RANDOM\", ",
+        "\"MAILCHECK\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- SRANDOM taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"RANDOM\", \"SRANDOM\", ",
+        "\"RANDOM\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- SECONDS taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"SRANDOM\", \"SECONDS\")",
+        "\"SRANDOM\")"
       ]
     ],
     "expect": [

@@ -2162,14 +2162,20 @@ def _awk_inert(ws: list) -> bool:
     return i < len(ws) and ws[i].lit is not None and not _AWK_RUNS.search(ws[i].lit)
 
 
-_EVALUATED = ("OPTIND", "HISTCMD")
+# Every name some bash evaluates when a `for` or a `NAME=value` sets it. RUN, not only read: 3.2.57, and 4.2, 4.4, 5.0,
+# 5.1, 5.2 and 5.3 built from source, about 1,500 names each. OPTIND and HISTCMD: all seven. MAILCHECK: all seven, in an
+# interactive shell only. RANDOM, SRANDOM and SECONDS: from 5.1 (`assign_random` and `assign_seconds` call `evalexp`
+# there; SECONDS in a `for`, or once it has been read). 4.0, 4.1 and 4.3: read from the source
+# (variables.c), not run; they evaluate as 4.2 does.
+_EVALUATED = ("OPTIND", "HISTCMD", "MAILCHECK", "RANDOM", "SRANDOM", "SECONDS")
 
 
 def _name_safe(name: str, ahead: bool) -> bool:
-    """backlog #1028 r1: may a command put a value in this variable? Never in one whose value bash 3.2 EVALUATES, which
-    runs a `$(…)` in it (`_EVALUATED`: the only two of about 2,000 names measured, by `for` and by `NAME=value`). With
+    """backlog #1028 r1: may a command put a value in this variable? Never in one whose value some bash EVALUATES, which
+    runs a `$(…)` in it (`_EVALUATED`: six names, by `for` and by `NAME=value`, in the versions named there). With
     programs still `ahead` (a `for`) no name with an upper-case letter either: PATH moves them. BOUND: `for PR in 1 2`
-    counts too; use `pr`. BOUND: `${OPTIND:=$x}` is not asked: measured, it ran nothing (nor after `unset`, `OPTIND=`)."""
+    counts too; use `pr`. BOUND: `${OPTIND:=$x}` is not asked: measured, it ran nothing (nor after `unset`, `OPTIND=`).
+    BOUND: a literal value counts too (`…; SECONDS=0` last in its list; anywhere else every assignment counts already)."""
     return name not in _EVALUATED and (not ahead or name == name.lower())
 
 
@@ -5770,26 +5776,30 @@ def _task3_cases(case, part: str = "all") -> None:
              [verdict(q + ' "' + x + '"') for x in
               ("${1:-x}", "${1%/}", "${10}", "${10##*/}", "${1:2}", "${@:2}", "${1[x]}", "${1:-$(sh)}")],
              ["data"] * 4 + [True] * 4)
-        # bash gives OPTIND and HISTCMD their value through arithmetic, which runs a `$(...)` in a subscript (3.2.57;
-        # of 2,184 names tried, 1,580 of them without an upper-case letter, only these two ran it)
+        # bash gives these six names their value through arithmetic, which runs a `$(...)` in a subscript (run: 3.2.57
+        # and 4.2, 4.4, 5.0-5.3 built from source, about 1,500 names each; which bash evaluates which: `_EVALUATED`)
+        evals = ("SECONDS", "SRANDOM", "RANDOM", "MAILCHECK", "HISTCMD", "OPTIND")
         evil = "in 'a[" + hid + "]'; do echo; done"
         case("backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter",
-             [verdict("for " + n + " " + evil) for n in ("OPTIND", "HISTCMD", "PATH", "Optind", "optind", "x", "_f1")]
+             [verdict("for " + n + " " + evil) for n in evals + ("PATH", "Optind", "optind", "random", "x", "_f1")]
              + [verdict(c) for c in ("for OPTIND in 'a[`" + push + "`]'; do echo; done", "echo $(for OPTIND " + evil + ")",
                                      loop + "for OPTIND in $x; do echo; done; done",
                                      loop + "for y in $x; do echo; done; done")],
-             [True] * 4 + ["data"] * 3 + [True] * 3 + ["data"])
-        # the plain assignment, last in its list (`_assigns_ahead` refuses every other place): 2,075 names tried
+             [True] * 8 + ["data"] * 4 + [True] * 3 + ["data"])
+        # the plain assignment, last in its list (`_assigns_ahead` refuses every other place). LINENO and BASHPID are
+        # integers too, but only their `+=` was evaluated, and `+=` counts for every name
         said = "echo 'a[" + hid + "]'; "
         case("backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not",
-             [[verdict(c.replace("@", n)) for n in ("OPTIND", "HISTCMD", "OPTINDS", "optind", "S", "PATH")] for c in
-              (said + "@=$_", said + 'y=1 @="$_"', said + "@=$_ y=1", 'echo "$(' + said + '@=$_)"',
-               loop + "echo $(@=$x); done", loop + "echo `@=$x`; done")], [[True] * 2 + ["data"] * 4] * 6)
+             [[verdict(c.replace("@", n)) for n in evals + ("OPTINDS", "optind", "S", "PATH", "LINENO", "BASHPID")]
+              for c in (
+               said + "@=$_", said + 'y=1 @="$_"', said + "@=$_ y=1", 'echo "$(' + said + '@=$_)"',
+               loop + "echo $(@=$x); done", loop + "echo `@=$x`; done", said + "@=0")], [[True] * 6 + ["data"] * 6] * 7)
         case("backlog #1028 open body r1: every other form that assigns a name bash evaluates counts",
-             [verdict(said + c.replace("@", n)) for n in ("OPTIND", "HISTCMD") for c in
+             [verdict(said + c.replace("@", n)) for n in evals for c in
               ("@+=$_", "@[0]=$_", "read @ <<< $_", "printf -v @ %s $_", "printf {-v,@} $_", "export @=$_", "declare @=$_",
                "typeset @=$_", "readonly @=$_", "let @=$_", "select @ in $_; do break; done", "getopts x: @ -x $_",
-               "@=$_ echo", "@=; echo ${@:=$_}")], [True] * 28)
+               "@=$_ echo", "@=; echo ${@:=$_}")]
+             + [verdict(said + n + "+=$_") for n in ("LINENO", "BASHPID")], [True] * 86)
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
