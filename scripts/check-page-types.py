@@ -1007,7 +1007,7 @@ def _cases(shelf: str) -> int:
         case("a --built page whose tags html.parser cannot read is CANNOT RUN, naming it",
              not_run(run({}, site=SITE), "goal-tree.html could not be read"), NOT_RUN)
     gt, fp = _sibling("goal-tree.py"), _sibling("gen-features-page.py")
-    plan = gt.derive_agenda(dict(gt.parse_agenda("window: w\n## g\n- x\n"), at="t", id=1, ticked=[]),
+    plan = gt.derive_agenda(dict(gt.parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- x\n"), at="t", id=1, ticked=[]),
                             {"errors": {}, "backlog": {}, "prs": {}})
     item = {"kind": "decision", "text": "t", "source": "s", "ref": "r", "id": "i"}
     needs = [gt.needs_html(s) for s in ({}, {"needs": [], "needs_not_read": []}, {"needs": [item], "needs_not_read": []})]

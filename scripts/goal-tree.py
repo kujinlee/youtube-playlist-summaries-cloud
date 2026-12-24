@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 987 cases
+    python3 scripts/goal-tree.py --self-test                 # 997 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -3717,10 +3717,23 @@ def step_refs(text: str) -> tuple[list, "str | None"]:
     return [[k, int(n)] for k, n in REF_RE.findall(src)], None
 
 
+def _is_minute(v) -> bool:
+    """PURE (backlog #997). True when `v` is a MINUTE_FMT string written EXACTLY as MINUTE_FMT writes it: strptime alone
+    takes unpadded digits, and a stamp is compared and shown as it is spelled."""
+    try:
+        return isinstance(v, str) and _dt.datetime.strptime(v, MINUTE_FMT).strftime(MINUTE_FMT) == v
+    except ValueError:
+        return False
+
+
+UNTIL_SHAPE = "`until: YYYY-MM-DD HH:MM`"
+
+
 def parse_agenda(text: str) -> dict:
     """PURE. The coordinator's stated plan -> an agenda. Raises Malformed naming EVERY bad line.
 
-        window: until the weekly reset (Fri 11-06 02:00)
+        window: the weekly budget, then the reset
+        until: 2026-11-06 02:00
         change-if: the owner reprioritises; usage reaches today's stop
         ## today
         - backlog #499 · slice 1: the agenda store and derived step states
@@ -3735,8 +3748,12 @@ def parse_agenda(text: str) -> dict:
     goal tag, the digest's `named`); its status source — which also keys the waits lookup (r2 Codex High) — is re-read
     from its TEXT by `derive_agenda`, so an agenda recorded before backlog #970 follows the same rule (r1 Codex High,
     Claude M1).
+
+    `until:` (backlog #997) is the local minute the agenda ends, REQUIRED and stated once, on any line. `window:` is
+    prose for the reader and is never parsed for a time.
     """
     window, change_if, when, steps, problems = None, None, None, [], []
+    until = None
     for i, raw in enumerate(text.split("\n"), 1):
         line = raw.rstrip()
         if not line.strip():
@@ -3749,6 +3766,13 @@ def parse_agenda(text: str) -> dict:
                 window = val.strip() or None
             else:
                 change_if = val.strip() or None
+        elif line.startswith("until:"):
+            if until is not None:
+                problems.append(f"line {i}: a second `until:` line — an agenda states each once")
+                continue
+            until = line.split(":", 1)[1].strip()
+            if not _is_minute(until):
+                problems.append(f"line {i}: `until:` takes one local minute, {UNTIL_SHAPE}: {line!r}")
         elif (m := WHEN_RE.match(line)):
             when = m.group(1).strip()
         elif (m := STEP_RE.match(line)):
@@ -3764,15 +3788,17 @@ def parse_agenda(text: str) -> dict:
             steps.append({"when": when, "text": m.group(1).strip(),
                           "refs": [[k, int(n)] for k, n in REF_RE.findall(m.group(1))]})
         else:
-            problems.append(f"line {i}: an agenda line is `window:`, `change-if:`, `## <when>` or "
-                            f"`- <step>`: {line!r}")
+            problems.append(f"line {i}: an agenda line is `window:`, `until:`, `change-if:`, "
+                            f"`## <when>` or `- <step>`: {line!r}")
     if not window:
         problems.append("no `window:` line — an agenda says what period it covers")
+    if until is None:
+        problems.append(f"no `until:` line — an agenda says the minute it ends, {UNTIL_SHAPE}")
     if not steps:
         problems.append("no steps — an agenda with nothing in it is not a plan")
     if problems:
         raise Malformed("; ".join(problems))
-    return {"window": window, "change_if": change_if, "steps": steps}
+    return {"window": window, "until": until, "change_if": change_if, "steps": steps}
 
 
 # ⛔ ONE line model for the reader and both writers, so a log that reads is never refused on write, nor the reverse:
@@ -3801,6 +3827,9 @@ def _agenda_records(text: str, name: str) -> list[dict]:
             for key, typ in AGENDA_FIELDS[rec["kind"]]:
                 if not isinstance(rec.get(key), typ) or isinstance(rec.get(key), bool):
                     raise ValueError(f"a {rec['kind']} record needs `{key}` ({typ.__name__})")
+            # backlog #997: OPTIONAL — a record written before `until:` existed has none; one that is there is a minute
+            if rec["kind"] == "agenda" and "until" in rec and not _is_minute(rec["until"]):
+                raise ValueError(f"an agenda's `until` is a local minute, {UNTIL_SHAPE}")
             if rec["kind"] == "agenda" and not all(
                     isinstance(st, dict) and isinstance(st.get("when"), str) and isinstance(st.get("text"), str)
                     and isinstance(st.get("refs"), list) for st in rec["steps"]):
@@ -3905,8 +3934,10 @@ def derive_agenda(ag: dict | None, src: dict, threads: list[dict] = (), now: "st
         else:
             steps.append(dict(st, n=n, state=FREE, detail=f"{why} — ticked by hand",
                               hand={"ticked": False, "at": ag["at"]}))
-    return {"at": ag["at"], "id": ag.get("id"), "window": ag["window"], "change_if": ag.get("change_if"),
-            "steps": steps}
+    return ({"at": ag["at"], "id": ag.get("id"), "window": ag["window"], "change_if": ag.get("change_if"),
+             "steps": steps}
+            # backlog #997: the declared end, only when declared; whether it has PASSED is judged at render, never stored
+            | ({"until": ag["until"]} if "until" in ag else {}))
 
 
 def _locked(path: pathlib.Path, write):
@@ -4028,9 +4059,11 @@ def snap_agenda(snap: dict) -> tuple[str, object]:
         return "malformed", str(ag["malformed"])
     if not (isinstance(ag, dict) and _is(ag.get("id"), int) and _is(ag.get("at"), str) and _is(ag.get("window"), str)
             and (ag.get("change_if") is None or _is(ag.get("change_if"), str))
+            and ("until" not in ag or _is_minute(ag["until"]))   # backlog #997
             and _steps_ok(ag.get("steps"), (("state", str), ("text", str), ("when", str), ("detail", str),
                                             ("refs", list)))):
-        return "malformed", "the snapshot's agenda is not an agenda (an id, a time, a window and checked steps)"
+        return "malformed", ("the snapshot's agenda is not an agenda (an id, a time, a window, a minute it ends if it "
+                             "declares one, and checked steps)")
     return "ok", ag
 
 
@@ -5987,7 +6020,8 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     ap.add_argument("--print", dest="print_", action="store_true", help="print the tree as text")
     ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
     ap.add_argument("--record-agenda", type=pathlib.Path, metavar="FILE",
-                    help="record FILE as the current agenda, replacing the current one (backlog #499)")
+                    help="record FILE as the current agenda, replacing the current one (backlog #499); FILE states "
+                         "`window: <prose>` and `until: YYYY-MM-DD HH:MM`, the local minute it ends (backlog #997)")
     ap.add_argument("--tick-agenda", type=int, metavar="N",
                     help="tick step N of the current agenda by hand (only a step naming no row or PR)")
     ap.add_argument("--owed-idle", action="store_true",
@@ -7382,7 +7416,7 @@ def _cases_996_t3_main(case) -> None:
             (r / ASKS_REL).mkdir()
             (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
             _write_world(r, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
-            (r / "agenda.txt").write_text("window: w\n## g\n- watch it · status: backlog #8\n")
+            (r / "agenda.txt").write_text("window: w\nuntil: 2026-12-25 02:00\n## g\n- watch it · status: backlog #8\n")
             ok = [(["git", "fetch"], (0, "")), (["git", "refs"], (0, "")), (["git", "for-each-ref"], (0, "")),
                   (["git", "rev-parse", "--verify"], (0, "0" * 40 + "\n")), (["git", "--no-optional-locks"], (0, "")),
                   (["git", "worktree"], (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
@@ -7939,7 +7973,7 @@ def _cases_1000_t7(case) -> None:
               {"id": "replay-3", "what": "build the split", "thread": "fix · backlog #12 · split it", "at": AT,
                "done_when": ["backlog #12"]},
               {"id": "replay-4", "what": "WAITS-ON-OWNER: pick a name", "at": AT, "done_when": []}]
-    AGT = "window: w\n## today\n- PR #443 · try it\n- tidy\n"
+    AGT = "window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #443 · try it\n- tidy\n"
 
     def world(marks=(), closed=None, gs=None, extra=()):
         """`marks`: (kind, key, why) — each set as `collect` sets it, with what `collect` leaves beside it. `closed`:
@@ -8732,14 +8766,14 @@ def _cases_1000_t6(case) -> None:
                "done_when": ["backlog #12"]},
               {"id": "ou-1", "what": "chase the invoice", "goal": "g", "at": AT, "until": "2026-11-20",
                "done_when": ["backlog #12"]}]
-    AGT = "window: w\n## today\n- backlog #12 · fix it\n- restart the server\n- tidy the notes\n"
+    AGT = "window: w\nuntil: 2026-12-25 02:00\n## today\n- backlog #12 · fix it\n- restart the server\n- tidy the notes\n"
 
     def agenda_log(at, tick_at, agt=AGT):
         rec = dict(parse_agenda(agt), kind="agenda", id=1, at=at)
         return [rec] + ([{"kind": "tick", "at": tick_at, "of": 1, "step": 2}] if tick_at is not None else [])
 
     # r1 CL-1: an EARLIER agenda, replaced with its step 2 ticked by hand (`ticked` in the frozen state) — the history
-    OLD_AGT = "window: w0\n## earlier\n- PR #442 · ship it\n- water the plants\n"
+    OLD_AGT = "window: w0\nuntil: 2026-12-25 02:00\n## earlier\n- PR #442 · ship it\n- water the plants\n"
     HIST = [dict(parse_agenda(OLD_AGT), kind="agenda", id=1, at="2026-10-20 09:00"),
             {"kind": "replaced", "at": "2026-10-25 09:00", "of": 1,
              "states": [{"n": 1, "state": "merged"}, {"n": 2, "state": "merged", "ticked": True}]},
@@ -8932,8 +8966,8 @@ def _cases_1000_t6(case) -> None:
     done_line = lambda sn: [u for u in agenda_lines(sn) if "every step is done" in u]
     case("⭐ backlog #1000 T6 r1 CL-1: `every step is done` says how many were ticked by hand, marked; when every step "
          "is done by its PR, it carries no mark",
-         ([NOT_VERIFIED in u for u in done_line(world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n"))],
-          [NOT_VERIFIED in u for u in done_line(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n",
+         ([NOT_VERIFIED in u for u in done_line(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- restart it\n"))],
+          [NOT_VERIFIED in u for u in done_line(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- PR #442 · again\n",
                                                        tick_at=None))]),
          ([True], [False]))
 
@@ -8942,8 +8976,8 @@ def _cases_1000_t6(case) -> None:
         for st in sn["agenda"]["steps"]:
             st.pop("hand", None)
         return sn
-    old_hand = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n"))
-    old_pr = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n", tick_at=None))
+    old_hand = pre_t6(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- restart it\n"))
+    old_pr = pre_t6(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- PR #442 · again\n", tick_at=None))
     case("⭐ backlog #1000 T6 r2 CX-1: an OLD snapshot (no stored hand stamp) whose done steps are one hand tick and one "
          "merged PR counts the hand tick, marked, in text and HTML; one whose done steps are all merged PRs carries no "
          "mark",
@@ -8955,7 +8989,7 @@ def _cases_1000_t6(case) -> None:
     # r3 CL-2: the Timeline and --since (changes()) mark a hand tick through free_step_hand, and the plan's ticked count
     # with the tree's words. Two snapshots of ONE agenda: step 1 (PR #442) moves open → merged, step 2 (free) is ticked
     # by hand; the plan's count moves 2/5 → 3/5. The same pair with the after-snapshot logged before Task 6 (no stamp)
-    tl_b = world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n")
+    tl_b = world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- restart it\n")
     tl_a = copy.deepcopy(tl_b)
     tl_a["agenda"]["steps"][0].update(state="open")
     tl_a["agenda"]["steps"][1].update(state=FREE, hand={"ticked": False, "at": tl_a["agenda"]["at"]})
@@ -13761,7 +13795,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # reach the case that names it, not crash here first (the CI sweep caught exactly that)
         _log_p = r / "main" / LOG_REL
         _log_before = _log_p.read_text() if _log_p.is_file() else None
-        AG = ("window: until the reset\nchange-if: the owner reprioritises\n## today\n"
+        AG = ("window: until the reset\nuntil: 2026-12-25 02:00\nchange-if: the owner reprioritises\n## today\n"
               "- PR #20 · land the merged one\n- backlog #11 · the row an open PR works on\n- restart the server\n"
               "## after\n- backlog #12 · not started\n")
         ag = parse_agenda(AG)
@@ -13781,12 +13815,67 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ("line 1: a step before any" in _bad, "line 3: an agenda line is" in _bad, "no `window:` line" in _bad),
              (True, True, True))
         case("⛔ a second `window:` line is refused, not silently overwritten",
-             "a second `window:` line" in (ag_bad("window: a\nwindow: b\n## g\n- x\n") or ""), True)
+             "a second `window:` line" in (ag_bad("window: a\nwindow: b\nuntil: 2026-12-25 02:00\n## g\n- x\n") or ""), True)
         case("⛔ an agenda with no steps is refused, not recorded as an empty plan",
-             "no steps" in (ag_bad("window: w\n## g\n") or ""), True)
+             "no steps" in (ag_bad("window: w\nuntil: 2026-12-25 02:00\n## g\n") or ""), True)
+
+        # ── backlog #997: an agenda DECLARES the minute it ends (`until:`), and the store carries it ────────────
+        _u997 = lambda v, body="## g\n- x\n": f"window: w\nuntil: {v}\n{body}"
+        _got997 = lambda text: _t20(lambda: parse_agenda(text)["until"])
+        case("⭐ backlog #997: `until: YYYY-MM-DD HH:MM` is read as the minute the agenda ends",
+             _got997(_u997("2026-12-25 02:00")), "2026-12-25 02:00")
+        case("backlog #997: two agendas with distinct ends keep each its own",
+             [_got997(_u997(v)) for v in ("2026-12-25 02:00", "2027-01-01 02:00")],
+             ["2026-12-25 02:00", "2027-01-01 02:00"])
+        case("⛔ backlog #997: an agenda that declares no `until:` is refused, and told the shape it takes",
+             "until: YYYY-MM-DD HH:MM" in (ag_bad("window: until Fri 12-25 02:00\n## g\n- x\n") or ""), True)
+        case("⛔ backlog #997: an `until:` that is not one exact minute is refused by its line — a weekday, no time, "
+             "seconds, a month 13, unpadded digits",
+             ["line 2: `until:`" in (ag_bad(_u997(v)) or "") for v in
+              ("Fri 12-25 02:00", "2026-12-25", "2026-12-25 02:00:00", "2026-13-01 02:00", "2026-1-5 2:00")], [True] * 5)
+        case("⛔ backlog #997: a second `until:` line is refused, not silently overwritten",
+             "line 3: a second `until:` line" in (ag_bad(_u997("2026-12-25 02:00", "until: 2027-01-01 02:00\n## g\n- x\n"))
+                                                  or ""), True)
+        _rec997 = {"kind": "agenda", "at": "2026-12-17 20:00", "id": 1, "window": "w", "change_if": None,
+                   "steps": [{"when": "g", "text": "x", "refs": []}]}
+
+        def _snap997(rec):
+            """A stored record, derived as a snapshot's agenda, read back by the ONE reader."""
+            return snap_agenda({"agenda": derive_agenda(dict(rec, ticked=[]), src())})
+        case("backlog #997: an agenda recorded before `until:` existed still reads, and carries no `until`",
+             [(k, "until" in v) for k, v in [_snap997(_agenda_records(json.dumps(_rec997), "x")[0])]], [("ok", False)])
+
+        def _stored997(v):
+            try:
+                return _agenda_records(json.dumps(dict(_rec997, until=v)), "x")[0]["until"]
+            except Malformed as exc:
+                return "malformed" if "until" in str(exc) else str(exc)
+        case("⛔ backlog #997: a STORED `until` that is no minute is MALFORMED where the log is read, and in a snapshot; "
+             "a good one is read",
+             [(_stored997(v), snap_agenda({"agenda": dict(derive_agenda(dict(_rec997, ticked=[]), src()), until=v)})[0])
+              for v in (12, "soon", "2026-12-25 02:00")],
+             [("malformed", "malformed"), ("malformed", "malformed"), ("2026-12-25 02:00", "ok")])
+        _p997 = r / "main" / ".claude" / "agenda-997.jsonl"
+
+        def _round997(v):
+            record_agenda(_p997, dict(_rec997, until=v), "2026-12-17 20:00", src())
+            return snap_agenda({"agenda": derive_agenda(agendas(read_agenda_log(_p997))[-1], src())})[1].get("until")
+        case("⭐ backlog #997: the declared end survives the log and the snapshot — two agendas, each its own",
+             [_round997(v) for v in ("2026-12-25 02:00", "2027-01-01 02:00")], ["2026-12-25 02:00", "2027-01-01 02:00"])
+        _p997.unlink()
+        _steps997 = [("today", "PR #20 · land the merged one", [["PR", 20]]),
+                     ("today", "backlog #11 · the row an open PR works on", [["backlog", 11]]),
+                     ("today", "restart the server", []), ("after", "backlog #12 · not started", [["backlog", 12]])]
+        _shape997 = lambda a: (a["window"], a["change_if"], [(x["when"], x["text"], x["refs"]) for x in a["steps"]])
+        case("backlog #997: `until:` moves nothing else — window, change-if and every step read as they did without it",
+             _shape997(ag), ("until the reset", "the owner reprioritises", _steps997))
+        _tail997 = AG.replace("until: 2026-12-25 02:00\n", "") + "until: 2026-12-26 03:00\n"
+        case("backlog #997: `until:` is read on ANY line — after the last step, with the same steps",
+             (_got997(_tail997), _t20(lambda: _shape997(parse_agenda(_tail997)))),
+             ("2026-12-26 03:00", _shape997(ag)))
 
         # ── backlog #970: a step's status source is DECLARED; a row filed on an open branch is pending; no `#<path>` ──
-        _mag = parse_agenda("window: w\n## g\n- watch the sweep on PR #20's re-price · status: backlog #12\n"
+        _mag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- watch the sweep on PR #20's re-price · status: backlog #12\n"
                             "- watch the sweep on PR #20's re-price\n- PR #20 · land it, then backlog #12\n"
                             "- backlog #12, PR #21 · the lead declares both\n- PR #20's sweep, then watch it · a lead of prose\n")
         _m970 = [[(st["state"], st["detail"]) for st in derive_agenda(dict(_mag, at="t", id=1, ticked=[]), _w)["steps"]]
@@ -13818,7 +13907,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # the row) lists it, so the case can fail
         _g970 = {"slug": "alpha", "requests": [], "threads": [
             {"key": "fix · backlog #47", "state": "merged", "refs": [["backlog", 47]], "merged_at": "2026-11-04 11:00"}]}
-        _ga970 = [derive_agenda(dict(parse_agenda(f"window: w\n## g\n- {t}\n"), at="2026-11-04 09:00", id=1,
+        _ga970 = [derive_agenda(dict(parse_agenda(f"window: w\nuntil: 2026-12-25 02:00\n## g\n- {t}\n"), at="2026-11-04 09:00", id=1,
                                      ticked=[]), src())
                   for t in ("alpha · backlog #47 slice S1 · build, review, merge", "alpha · something else")]
         _gs970 = {"goals": [_g970], "at": "2026-11-05 08:15"}
@@ -13831,7 +13920,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # r2 Codex High: the waits lookup keys on the DECLARED source (`step_refs` reads backlog #12 alone from this
         # text; PR #20 is context). A thread waiting on the source lends the step its ❌; one naming only the context
         # key, or the source AND the context key, does not; with none it is ⬜ next
-        _wt970 = parse_agenda("window: w\n## g\n- backlog #12 · watch PR #20\n")
+        _wt970 = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · watch PR #20\n")
         case("⭐ backlog #970 r2 (Codex High): a step takes the waits of its DECLARED source, never of a key it only "
              "mentions",
              (step_refs(_wt970["steps"][0]["text"])[0],
@@ -13844,11 +13933,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
              derive_agenda(dict(_mag, at="t", id=1, ticked=[2]), src())["steps"][1]["detail"],
              "ticked by hand (mentions PR #20 but declares no status source)")
         case("⛔ backlog #970 (1): a `status:` of prose, or a second `status:`, is refused by line",
-             ((ag_bad("window: w\n## g\n- a · status: the sweep\n") or "").split("; ")[0],
-              (ag_bad("window: w\n## g\n- a · status: PR #1 · status: PR #2\n") or "").split("; ")[0]),
+             ((ag_bad("window: w\n## g\n- a · status: the sweep\nuntil: 2026-12-25 02:00\n") or "").split("; ")[0],
+              (ag_bad("window: w\n## g\n- a · status: PR #1 · status: PR #2\nuntil: 2026-12-25 02:00\n") or "").split("; ")[0]),
              ("line 3: `status:` takes keys alone (`status: backlog #N, PR #N`): '- a · status: the sweep'",
               "line 3: a step declares `status:` once: '- a · status: PR #1 · status: PR #2'"))
-        _bag = parse_agenda("window: w\n## g\n- backlog #500 · filed in an open PR\n- backlog #500, backlog #777 · one "
+        _bag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #500 · filed in an open PR\n- backlog #500, backlog #777 · one "
                             "filed, one nowhere\n- backlog #776, backlog #777 · nowhere\n")
         _b970 = [[(st["state"], st["detail"]) for st in derive_agenda(dict(_bag, at="t", id=1, ticked=[]), _w)["steps"]]
                  for _w in (src(branch_rows={500: 31}), src(branch_rows={500: 32}, branch_rows_error="the backlog of "
@@ -13865,7 +13954,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                           "of open PR #33 was not read from its branch) · backlog #500 filed in PR #32, not merged"),
                ("cannot", "CANNOT RUN — backlog #776, backlog #777 are not rows of the Items table in docs/backlog.md "
                           "(the backlog of open PR #33 was not read from its branch)")]])
-        _fag = parse_agenda("window: w\n## g\n- backlog #500, backlog #73 · one filed, one superseded\n"
+        _fag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #500, backlog #73 · one filed, one superseded\n"
                             "- backlog #500, backlog #11 · one filed, one in an open PR\n")
         _ff = src(branch_rows={500: 31}, fates={**{n: None for n in range(1, 100)},
                                                  73: ("superseded", "superseded → backlog #41")})
@@ -13874,7 +13963,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              [(st["state"], st["detail"]) for st in derive_agenda(dict(_fag, at="t", id=1, ticked=[]), _ff)["steps"]],
              [("open", "backlog #500 filed in PR #31, not merged · superseded → backlog #41"),
               ("open", "backlog #500 filed in PR #31, not merged · PR #30 open · NO CHECKS")])
-        _gag = parse_agenda("window: w\n## g\n- backlog #73, backlog #500, backlog #777 · fated, filed, nowhere\n")
+        _gag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #73, backlog #500, backlog #777 · fated, filed, nowhere\n")
         case("backlog #970 r2 (Codex Low): a row missing everywhere keeps CANNOT RUN, and still names the step's filed "
              "rows and fates after its reason",
              [(st["state"], st["detail"]) for st in derive_agenda(dict(_gag, at="t", id=1, ticked=[]), _ff)["steps"]],
@@ -13959,7 +14048,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                "branch", [("show", 3.5), ("cat-file", 3.5)]),
               (f"the backlog of open PR #31 (git show of its head {_h31} exited 128: fatal: z) was not read from its "
                "branch", [("show", 3.5)])])
-        _pag = parse_agenda("window: w\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
+        _pag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
                             "- PR #756 · file backlog #966, #967, #968\n- watch PR #20 · status: backlog #966\n")
         _pw = src(branch_rows={966: 756})
         _psnap = {"agenda": derive_agenda(dict(_pag, at="t", id=1, ticked=[]), _pw), "repo": "o/r"}
@@ -13991,7 +14080,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ("merged", True))
         # r1 Codex H1 — a declared `waits on` lends the step its ❌, in two distinct worlds
         _leaf = {"key": "k", "refs": [["backlog", 12]], "waits": "PR #20"}
-        _wag = parse_agenda("window: w\n## g\n- backlog #12 · the waiting row\n- backlog #13 · undeclared\n")
+        _wag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · the waiting row\n- backlog #13 · undeclared\n")
         _par = []
         for _w in (src(), src(merged_by_pr={}, merged_rows=[], all={})):
             _st = derive_agenda(dict(_wag, at="t", id=1, ticked=[]), _w, [_leaf])["steps"]
@@ -14001,7 +14090,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # r2 Codex H1/H2 — the ref SET, and ANY declared wait, in either declaration order
         _t_go = {"key": "a", "refs": [["backlog", 1], ["backlog", 2]], "waits": None}
         _t_wait = {"key": "b", "refs": [["backlog", 2], ["backlog", 1]], "waits": "the owner"}
-        _oag = parse_agenda("window: w\n## g\n- backlog #2, backlog #1 · reversed\n- backlog #1, backlog #2 · same order\n")
+        _oag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #2, backlog #1 · reversed\n- backlog #1, backlog #2 · same order\n")
         _ord = [[st["state"] for st in derive_agenda(dict(_oag, at="t", id=1, ticked=[]), src(), ths)["steps"]]
                 for ths in ([_t_go, _t_wait], [_t_wait, _t_go])]
         case("⭐ a step waits if ANY declared thread naming the same ref SET waits, in any ref or declaration order "
@@ -14012,7 +14101,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("the joined waits read the same in either declaration order (r3 Codex L4)", _rev == _both, True)
         # backlog #515 / #611 — a step naming a backlog row is done by the ROW's Status cell (✅), never by a merged
         # PR that merely names it (a filing PR names the row it files; a PR can land part of a row)
-        _rag = parse_agenda("window: w\n## g\n- backlog #10 · a row a merged PR named\n- backlog #12 · a row no PR names\n"
+        _rag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #10 · a row a merged PR named\n- backlog #12 · a row no PR names\n"
                             "- backlog #10, PR #20 · the row and its PR\n- backlog #11 · a row an open PR works on\n")
 
         def _rs515(**kw):
@@ -14607,7 +14696,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # ── slice 2: the history, the goal tag, the page section, the timeline ──────────────────────────────
         _h_cur = [dict(ag, at="t1", id=1, ticked=[],
                        replaced={"at": "t2", "states": [{"n": 1, "state": "merged"}, {"n": 3, "state": FREE}]}),
-                  dict(parse_agenda("window: w2\n## g\n- backlog #12 · x\n"), at="t2", id=2, ticked=[],
+                  dict(parse_agenda("window: w2\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · x\n"), at="t2", id=2, ticked=[],
                        replaced={"at": "t3", "states": [{"n": 1, "state": "next"}]}),
                   dict(ag, at="t3", id=3, ticked=[], replaced=None)]
         _hist = agenda_history(_h_cur)
@@ -14673,7 +14762,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
               "1. ✅ backlog #12" in _ah or "1. ⬜ backlog #12" in _ah, _hist_nested(_ah)),
              (2, True, 1, True, False, True, True, True, True))
         try:  # a forced change-if line must FAIL this case by name, not take the suite down
-            _ah0 = agenda_html({"agenda": derive_agenda(dict(parse_agenda("window: w\n## g\n- x\n"), at="t", id=1,
+            _ah0 = agenda_html({"agenda": derive_agenda(dict(parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- x\n"), at="t", id=1,
                                                              ticked=[]), _s1)})
         except Exception as _e:  # noqa: BLE001
             _ah0 = f"CRASH {type(_e).__name__}"
@@ -14823,7 +14912,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 return agendas(read_agenda_log(path))
             except Malformed as exc:
                 return [str(exc)]
-        _ag2 = parse_agenda("window: tomorrow\n## g\n- backlog #12 · next one\n")
+        _ag2 = parse_agenda("window: tomorrow\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · next one\n")
         record_agenda(_ap, ag, "2026-11-04 10:00", _s1)
         record_agenda(_ap, _ag2, "2026-11-04 11:00", _s1)
         _all = replayed(_ap)
@@ -14836,7 +14925,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         record_agenda(_ap, ag, "2026-11-04 10:00", _s1)
         record_agenda(_ap, _ag2, "2026-11-04 11:00", None)
         _ap2 = r / "main" / ".claude" / "agenda-other.jsonl"
-        _wa = parse_agenda("window: w\n## g\n- backlog #12 · waits\n")
+        _wa = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · waits\n")
         record_agenda(_ap2, _wa, "t1", _s1, [{"key": "k", "refs": [["backlog", 12]], "waits": "the owner"}])
         record_agenda(_ap2, _wa, "t2", _s1, [{"key": "k", "refs": [["backlog", 12]], "waits": "the owner"}])
         _other = replayed(_ap2)
@@ -15048,7 +15137,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("the logged snapshot carries the agenda, so --page replays it",
              ((read_log(r / "main" / LOG_REL)[-1:] or [{}])[0].get("agenda") or {}).get("at"), "2026-11-04 12:00")
         _af2 = r / "agenda2.txt"
-        _af2.write_text("window: later\n## g\n- backlog #12 · next one\n")
+        _af2.write_text("window: later\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · next one\n")
         with contextlib.redirect_stdout(io.StringIO()):
             _rc_h = main(["--record-agenda", str(_af2), "--snapshot", "--page", "--out", str(out)], root=r,
                          run=fake(ok)[0], now="2026-11-04 12:05")

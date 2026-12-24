@@ -12473,5 +12473,96 @@
     "expect": [
       "⭐ backlog #1000 T8 r2 CX-2: the ancestry probe picks the remedy — exit 0 (HEAD an ancestor) is `git merge --ff-only origin/master`; exit 1 (diverged) and any other exit are `git merge origin/master`, no --ff-only"
     ]
+  },
+  {
+    "name": "backlog #997 T1: an agenda with no `until:` is recorded",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if until is None:\n        problems.append(f\"no `until:`",
+        "    if False:\n        problems.append(f\"no `until:`"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: an agenda that declares no `until:` is refused, and told the shape it takes"
+    ]
+  },
+  {
+    "name": "backlog #997 T1: any non-empty `until:` text is accepted",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if not _is_minute(until):\n",
+        "            if not until:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: an `until:` that is not one exact minute is refused by its line — a weekday, no time, seconds, a month 13, unpadded digits"
+    ]
+  },
+  {
+    "name": "backlog #997 T1: `until:` is checked by strptime alone, so unpadded digits pass",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "strptime(v, MINUTE_FMT).strftime(MINUTE_FMT) == v",
+        "strptime(v, MINUTE_FMT) is not None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: an `until:` that is not one exact minute is refused by its line — a weekday, no time, seconds, a month 13, unpadded digits"
+    ]
+  },
+  {
+    "name": "backlog #997 T1: a second `until:` line overwrites the first",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if until is not None:\n                problems.append(f\"line {i}: a second `until:`",
+        "            if False:\n                problems.append(f\"line {i}: a second `until:`"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: a second `until:` line is refused, not silently overwritten"
+    ]
+  },
+  {
+    "name": "backlog #997 T1: derive_agenda drops the declared end",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "| ({\"until\": ag[\"until\"]} if \"until\" in ag else {}))",
+        "| {})"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #997: the declared end survives the log and the snapshot — two agendas, each its own"
+    ]
+  },
+  {
+    "name": "backlog #997 T1: the log reader stops checking a stored `until`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"until\" in rec and not _is_minute(rec[\"until\"]):",
+        "False:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: a STORED `until` that is no minute is MALFORMED where the log is read, and in a snapshot; a good one is read"
+    ]
+  },
+  {
+    "name": "backlog #997 T1: snap_agenda stops checking a snapshot's `until`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            and (\"until\" not in ag or _is_minute(ag[\"until\"]))   # backlog #997\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: a STORED `until` that is no minute is MALFORMED where the log is read, and in a snapshot; a good one is read"
+    ]
   }
 ]
