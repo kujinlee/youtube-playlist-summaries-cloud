@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-958-compose-head-r3-claude.md": "100644 315cea6ce0d93269ee25bda2d3955b4df79fb04a"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "73c17ee69ea051e4a68f35c3ee707535070f2675",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6702 chars, names 73c17ee69ea0",
+  "refused": false,
+  "review": "build-958-compose-head-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-958-compose-head",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

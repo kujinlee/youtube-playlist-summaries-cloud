@@ -930,7 +930,9 @@ def unread_declaration(document: str, head: str) -> str | None:
     subject, historical: of two, that order says which is named, not the place on the page. For the composer and the
     gates over committed pages, which must refuse a declaration no reader will see (backlog #959). RAISES ValueError on
     markup `_events` cannot read. BOUND: `_events` is html.parser's loose reading, so unlike the four readers this
-    answer can differ by Python version (a declaration inside a `<title>` or a `<textarea>`); it only ever refuses."""
+    answer can differ by Python version: a declaration inside a `<title>` or a `<textarea>` may be refused, and on 3.12.9
+    a raw `<style>` or `<script>` tag inside the title can hide a second declaration in the body (later 3.12 patches and
+    3.14 refuse it)."""
     metas = [dict(reversed(attrs or ())) for _k, _at, tag, attrs, _raw in _events(document) if tag == "meta"]
     for name in (TYPE_META, WALKS_META, SUBJECT_META, HISTORICAL_META):
         written = [a.get("content") or "" for a in metas if (a.get("name") or "").strip().lower() == name]
