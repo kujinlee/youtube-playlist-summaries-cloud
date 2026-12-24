@@ -22,12 +22,14 @@ Immediately after saving the plan document, create these items with `TaskCreate`
       YES → notify the human (PushNotification) and PROCEED to implementation.
       NO at round 3 → FILE the rest per §0 Q4c, notify, and PROCEED.
       A goal-affecting ambiguity surfaced → notify the human and WAIT for a decision.
-[ ] Clear sentinel: rm .claude/plan-gate-pending  (if sentinel exists from the write hook)
+[ ] Record it: the newest coordinator round's title says CONVERGED, and it merges together with the plan, which cites a
+      docs/reviews/<writer>/<subject>-rN file. The sentinel then stops blocking by itself (scripts/check-plan-gate-marker.py);
+      rm .claude/plan-gate-pending by hand only when the refusal names a missing record you have checked yourself
 ```
 
 **Rule (Conditional AFK):** the plan gate is **convergence or the round cap** (`review-method.md` §0 Q4c), not a human ack. When the dual review converges with no unresolved Blocking/High and no goal-affecting ambiguity, notify the human and proceed to implementation without waiting for a reply. Stop and wait for the human only when: a BLOCKER needs a decision (§0 Q4c), an ambiguity would change the goal (spec), or the next step is outward-facing/irreversible (deploy, or a merge that `check-merge-ready.py` HOLDs — the house rule of 2026-10-25: merge when READY). Never mark a "wait for human" step complete speculatively.
 
-**Why both hook and task list?** The hook (PreToolUse on Agent) is a machine-enforceable backstop — it blocks subagent dispatch while the sentinel file exists; clear the sentinel only once the gate is satisfied (convergence, or a human decision when one was actually needed). The task list is the human-readable contract for what must happen first. Neither is sufficient alone.
+**Why both hook and task list?** The hook (PreToolUse on Agent) is a machine-enforceable backstop — it blocks subagent dispatch while the sentinel file names a plan that has not converged and merged unchanged (backlog #954); clear the sentinel by hand only once the gate is satisfied (convergence, or a human decision when one was actually needed). The task list is the human-readable contract for what must happen first. Neither is sufficient alone.
 
 ---
 

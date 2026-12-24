@@ -28,11 +28,15 @@ if [[ "$FILE_PATH" == *"docs/superpowers/plans/"* ]]; then
     # two-layer defence was one printed reminder, and a plan reached "want me to start T1?"
     # with no review. A human caught it. Writing the file is what makes the gate physical.
     REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-    printf '%s\n' \
+    SENTINEL="$REPO_ROOT/.claude/plan-gate-pending"
+    # ADD this plan, never replace the file (backlog #954): a finished plan written last would otherwise hide one still
+    # under review. The first newline ends a last line that has none.
+    grep -qxF -- "plan: $FILE_PATH" "$SENTINEL" 2>/dev/null || printf '%s\n' \
+      "" \
       "plan: $FILE_PATH" \
       "armed: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       "clears when: the dual adversarial review of this plan converges (Post-Plan Gate 5/5)" \
-      > "$REPO_ROOT/.claude/plan-gate-pending"
+      >> "$SENTINEL"
 
     cat <<'EOF'
 
@@ -48,7 +52,8 @@ if [[ "$FILE_PATH" == *"docs/superpowers/plans/"* ]]; then
 ║  4. Convergence — a full re-review round with no new Blocking/High      ║
 ║                                                                          ║
 ║  .claude/plan-gate-pending is now ARMED and BLOCKS implementation       ║
-║  dispatch. Review agents are still allowed. Gate 5/5 clears it.         ║
+║  dispatch until this plan has converged AND merged unchanged.           ║
+║  Review agents are still allowed.                                       ║
 ╚══════════════════════════════════════════════════════════════════════════╝
 EOF
 fi

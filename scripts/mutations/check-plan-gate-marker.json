@@ -1,0 +1,418 @@
+[
+  {
+    "name": "a line that only contains `plan: ` counts as a plan",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if l.startswith(\"plan: \")))",
+        "if \"plan: \" in l))"
+      ]
+    ],
+    "expect": [
+      "a marker names each plan once, and only on its plan lines"
+    ]
+  },
+  {
+    "name": "a plan path may climb out with ..",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        " or \"..\" in path.split(\"/\"):",
+        ":"
+      ]
+    ],
+    "expect": [
+      "a plan path is read inside any checkout, and refused when relative, climbing, or outside the plans folder"
+    ]
+  },
+  {
+    "name": "the plan's own citation is enough for a tie",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "mutual = sorted(cited & naming)",
+        "mutual = sorted(cited)"
+      ]
+    ],
+    "expect": [
+      "a subject that only the plan cites is no tie"
+    ]
+  },
+  {
+    "name": "a review that names the plan is enough for a tie",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "cited & naming)\n    if not mutual:",
+        "naming)\n    if not mutual:"
+      ]
+    ],
+    "expect": [
+      "a subject that only names the plan is no tie"
+    ]
+  },
+  {
+    "name": "two tied subjects: the first is taken",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if len(mutual) > 1:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "two subjects tied to one plan are undecided"
+    ]
+  },
+  {
+    "name": "a redesign of the subject is ignored",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    if family:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "a redesign of the tied subject makes it undecided"
+    ]
+  },
+  {
+    "name": "another plan review that names the plan is ignored",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    if stray:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "another plan review that names the plan makes it undecided, unless it belongs to another plan"
+    ]
+  },
+  {
+    "name": "a subject that belongs to another plan still makes it undecided",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "naming - {subject} - owned_elsewhere",
+        "naming - {subject}"
+      ]
+    ],
+    "expect": [
+      "another plan review that names the plan makes it undecided, unless it belongs to another plan"
+    ]
+  },
+  {
+    "name": "CONVERGED counts on any line",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "[l for l in lines if re.match(r\"[\\s*#✅>-]*verdict\\b\", l, re.I)]",
+        "lines"
+      ]
+    ],
+    "expect": [
+      "CONVERGED anywhere else in the round does not count"
+    ]
+  },
+  {
+    "name": "a negated CONVERGED counts",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        " or HEDGE.search(l):",
+        ":"
+      ]
+    ],
+    "expect": [
+      "a negated or conditional CONVERGED is not convergence"
+    ]
+  },
+  {
+    "name": "only the first verdict line is read",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "for l in said:",
+        "for l in said[:1]:"
+      ]
+    ],
+    "expect": [
+      "a Verdict line that disagrees with a CONVERGED title is not convergence"
+    ]
+  },
+  {
+    "name": "the newest round is picked by text order",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "top = max(n for n, _ in numbers)",
+        "top = int(max(str(n) for n, _ in numbers))"
+      ]
+    ],
+    "expect": [
+      "the newest round is the highest number, not the last name"
+    ]
+  },
+  {
+    "name": "a round without a header loses its number",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "subject_of(name)[1] if header is None else header",
+        "header or 0"
+      ]
+    ],
+    "expect": [
+      "a newest round without a header is unreadable, never skipped"
+    ]
+  },
+  {
+    "name": "two files for the newest round: the first is taken",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if len(names) > 1:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "two files for the newest round are undecided"
+    ]
+  },
+  {
+    "name": "an unreadable plan file is not reported",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if ev.disk is None:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "an unreadable plan file is a missing piece"
+    ]
+  },
+  {
+    "name": "a plan absent from origin/master is not reported",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if ev.master is None:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a plan absent from origin/master is a missing piece"
+    ]
+  },
+  {
+    "name": "the plan on disk is not compared with origin/master",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        " and ev.disk != ev.master:",
+        " and False:"
+      ]
+    ],
+    "expect": [
+      "a plan that differs from origin/master is a missing piece"
+    ]
+  },
+  {
+    "name": "a plan with no review subject is not reported",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "out.append(ev.why_no_subject)",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "a plan with no review subject is a missing piece"
+    ]
+  },
+  {
+    "name": "a round never read is not reported",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "elif not ev.unknown:",
+        "elif False:"
+      ]
+    ],
+    "expect": [
+      "a subject whose round was never read is a missing piece"
+    ]
+  },
+  {
+    "name": "the recorded verdict is not asked",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "        if not ok:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "a round that does not say CONVERGED is a missing piece"
+    ]
+  },
+  {
+    "name": "work the round leaves open is not asked",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "        if still_open:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "a round with non-trivial fixes or an open Blocking leaves work open"
+    ]
+  },
+  {
+    "name": "a half one round newer is ignored",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "max(ev.half_rounds) > n:",
+        "max(ev.half_rounds) > n + 1:"
+      ]
+    ],
+    "expect": [
+      "a review half newer than the newest coordinator round is a missing piece"
+    ]
+  },
+  {
+    "name": "a plan changed after its newest round is not reported",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "        if not ev.in_order:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "a plan changed after its newest round is a missing piece"
+    ]
+  },
+  {
+    "name": "an unmerged review file is not reported",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    if ev.unmerged:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "an unmerged review file is a missing piece"
+    ]
+  },
+  {
+    "name": "a failed read is not reported",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "return out + [f\"could not determine: {u}\" for u in ev.unknown]",
+        "return out"
+      ]
+    ],
+    "expect": [
+      "a read that failed is a missing piece"
+    ]
+  },
+  {
+    "name": "the round's LAST commit orders it, so a rewording blesses a later plan edit",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "repo.last_commit(newest, \"--diff-filter=A\")",
+        "repo.last_commit(newest)"
+      ]
+    ],
+    "expect": [
+      "rewording the round later does not bless a plan edit that came before it"
+    ]
+  },
+  {
+    "name": "the newest round on disk is not compared with the merged one",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if raw != repo.blob(path):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a newest round edited on disk is not the merged one"
+    ]
+  },
+  {
+    "name": "an unmerged review counts only when it names the plan",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        " or (subject and (s == subject or s.startswith(subject + \"-\"))):",
+        ":"
+      ]
+    ],
+    "expect": [
+      "a round or a redesign on disk that never merged is not ignored, even when it does not name the plan"
+    ]
+  },
+  {
+    "name": "an unmerged review counts only by its own name",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if Path(rel).name.encode() in raw or (subject",
+        "if (subject"
+      ]
+    ],
+    "expect": [
+      "a new subject's unmerged review that names the plan is not ignored"
+    ]
+  },
+  {
+    "name": "the plan's own checkout is not searched for reviews",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "([checkout] if checkout.resolve() != repo.root.resolve() else [])",
+        "[]"
+      ]
+    ],
+    "expect": [
+      "a plan in a linked worktree is judged with that worktree's own reviews"
+    ]
+  },
+  {
+    "name": "one finished plan finishes the marker",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    if unfinished:",
+        "    if unfinished == len(plans):"
+      ]
+    ],
+    "expect": [
+      "a marker is finished only when every plan it names is"
+    ]
+  },
+  {
+    "name": "a marker that names no plan is finished",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    if not plans:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "a marker is finished only when every plan it names is"
+    ]
+  }
+]
