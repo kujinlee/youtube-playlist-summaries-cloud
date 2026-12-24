@@ -31,3 +31,8 @@ reviewer's CX4-1 fix is one non-blank character in front of each line; it is a s
 
 The reviewer's note that the count parser still joins both streams is right. The round 4 prompt described an exception this
 head no longer has, so verdict parsing is as on master, with no exception.
+
+**Thrashing or prose floor?** Neither needs another design review. By `docs/review-method.md`'s test (*can a redesign remove
+it?*), CX4-1 survives any shape that prints a suite's text, CX4-2 is one `rstrip`, and CX4-3 is a missing case. These are
+fixes, owed by backlog #1033. The gate counts rounds and cannot make that distinction, so it stays red and the merge is
+held for a line-by-line check.
