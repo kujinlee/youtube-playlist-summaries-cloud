@@ -15012,9 +15012,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
               _nc1030 in _nl997(_bare997(_items997), _late997)),
              (f"NEEDS YOU — no decision waits on you, and {_nc1030}", f"Needs you — no decision waits on you, and {_nc1030}",
               True))
+        _torn1032 = dict(_sn997, agenda_history="")
         case("⛔ backlog #1032 r1: --agenda over earlier agendas that cannot be read still says they were NOT READ",
-             [ln for ln in agenda_view_lines(dict(_sn997, agenda_history=""), _late997) if "earlier" in ln],
-             ["  ⚠ earlier agendas NOT READ — the snapshot's earlier agendas are not in an agenda's shape"])
+             [("EXPIRED" in ls[0], [ln for ln in ls if "earlier" in ln]) for ls in
+              (agenda_view_lines(_torn1032, _late997), agenda_view_lines(_torn1032, _early997))],
+             [(past, ["  ⚠ earlier agendas NOT READ — the snapshot's earlier agendas are not in an agenda's shape"])
+              for past in (True, False)])
         # r2 CX-1: every state of the current agenda x every state of the earlier ones, in all three outputs. The table is
         # written out by hand, never built from the renderers' own words: each cell is (the current agenda's line, what
         # is said of the earlier ones), and a row's second half is the same whatever the current agenda's state is.
@@ -15043,7 +15046,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ["  earlier agendas: 2, not listed here (--print lists them)"], ["Earlier agendas (2), newest first", *_two1030r2])]
 
         def _cell1030(ag_, was_) -> list:
-            """[(the current agenda's line cut at its state, the lines on the earlier ones)] for --print, --agenda, page."""
+            """[(the current agenda's line cut at its state, the lines on the earlier ones)] for --print, the lines
+            --agenda asks for, --agenda, the page."""
             sn = dict(_bare997(_sn997), **ag_, **was_)
             old = lambda ls: [ln for ln in ls if re.search(r"(?i)earlier agendas|agenda #\d", ln)]
             cur = lambda ls: re.sub(r"(EXPIRED) .*", r"\1", next((ln for ln in ls if ln.startswith("AGENDA")), ""))
@@ -15051,13 +15055,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
             drawn = [html.unescape(re.sub(r"<[^>]+>", "", x)) for x in
                      re.findall(r'<p class="warn">.*?</p>|<summary>.*?</summary>|<h2.*?</h2>|<p class="meta warn">.*?</p>', page)]
             whole = page.startswith('<section class="agenda') and page.endswith("</section>") and page.count("section>") == 1
-            return [(cur(ls), old(ls)) for ls in (agenda_lines(sn, _late997), agenda_view_lines(sn, _late997))] + [
+            return [(cur(ls), old(ls)) for ls in (agenda_lines(sn, _late997), agenda_lines(sn, _late997, listed=False),
+                                                  agenda_view_lines(sn, _late997))] + [
                 (next((x for x in drawn if x.startswith(("AGENDA", "EXPIRED"))), "")[:len("EXPIRED") if "EXPIRED" in
                       " ".join(drawn) else None], old(drawn)) if whole else "not one whole section"]
         case("⛔ backlog #1030 r2: what is said of the earlier agendas does not depend on the current one — every state of each, "
              "in --print, --agenda and the page",
              {f"{a_} x {w_}": _t20(lambda: _cell1030(ag_, was_)) for a_, ag_, _ in _now1030 for w_, was_, *_ in _was1030},
-             {f"{a_} x {w_}": [(head_, text_), (head_, view_), (head_.replace("AGENDA — EXPIRED", "EXPIRED"), page_)]
+             {f"{a_} x {w_}": [(head_, text_), (head_, view_), (head_, view_), (head_.replace("AGENDA — EXPIRED", "EXPIRED"), page_)]
               for a_, _, head_ in _now1030 for w_, _, text_, view_, page_ in _was1030})
         # r1 CL-1: this run read a goal, asked for EARLIER, that the logged tree drawn below does not hold
         _in1030 = '## GOAL held\n> 2026-01-02 00:00 "q"\n- fix · PR #21 · a\n'
