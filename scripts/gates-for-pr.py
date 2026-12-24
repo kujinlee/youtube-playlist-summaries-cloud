@@ -228,7 +228,9 @@ def open_value_problems(text: str) -> list[str]:
     """PURE. Backlog #1026 r1 CL-1: one UNREADABLE per line, at ANY depth and step lines included, on which a key, a value
     or a list item opens with a quote or a flow bracket and does not close, or carries text after it closes. A block
     scalar's body (`run: |`) is text and is not read. A quote INSIDE a plain value (`run: echo "a`) opens nothing.
-    ⚠ BOUND: a line rule, no YAML parser. It exists to catch an edit made in good faith."""
+    ⚠ BOUND: a line rule, no YAML parser. It exists to catch an edit made in good faith. So a plain value continued on the
+    next line, where that line opens with a quote or a bracket that does not close on it or has text after it
+    (`run: echo hello`, then `"world`), is valid YAML and is refused here: put the value on one line."""
     out: list[str] = []
     scalar: tuple[int, int | None] | None = None     # an open block scalar: its parent's indent, its body's once known
     for n, ln in enumerate(text.split("\n"), 1):
@@ -282,8 +284,9 @@ def job_keys(block: str) -> dict[str, str]:
 
 
 def job_lines(workflow: str) -> list[tuple[str, str]]:
-    """PURE. (job id, the value on its line without a comment) for every line `job_blocks` could take for a job's, in file
-    order and repeats kept. The value is "" for a job that opens its own block."""
+    """PURE. (job id, the value on its line without a comment) for every job line under a top-level `jobs:`, in file order
+    and repeats kept. The value is "" for a job that opens its own block. ⚠ BOUND: `job_blocks` can start a job's block at
+    a line not read here, one of the same name under a top-level key before `jobs:` (backlog #1043)."""
     out: list[tuple[str, str]] = []
     in_jobs = False
     for ln in workflow.split("\n"):
@@ -1039,20 +1042,31 @@ def _self_test_body(nested: bool) -> int:
     _agg_ro = "    needs: [verify-1, verify-2]\n    runs-on: ubuntu-latest\n"
     _fmt = "    runs-on: \"${{ format('ubuntu-latest', '\\\""
 
-    def opened(text: str) -> bool:
-        return text not in (WF_SPLIT, _noif) and names(split_problems(text), "never closes on that line")
+    _coe, _dfl = "    continue-on-error: true\n", "    defaults:\n      run:\n        shell: true {0}\n"
+    _if, _tmo = "    if: always()\n", "    timeout-minutes: 30\n"
+
+    def opened(text: str, key: str, plain: str, own: str) -> bool:
+        """`text` carries `key` and the open value is ALL that is wrong with it to the reader (so an `if:` or a
+        `timeout-minutes:` that is only text is taken for the job's); `plain`, the same job as YAML reads it with no quote
+        left open, is refused for that key by name (`own`)."""
+        got = split_problems(text)
+        return (key in text and got != [] and all("never closes on that line" in g for g in got)
+                and names(split_problems(plain), own))
     case("⭐ #1026 r1 CL-1: a quoted value left open across lines -> UNREADABLE, whatever it hides: a key ADDED to a half "
          "(`continue-on-error:`, a `defaults:` shell), the aggregate's `if:` behind `\\\"`, `''` or an open `runs-on:`, "
          "a half's `timeout-minutes:`",
-         [opened(_last2 + "    continue-on-error: true\n"),
-          opened(_last2 + "    defaults:\n      run:\n        shell: true {0}\n"),
-          opened(_noif.replace(_res, _res + '        name: "Every half\\"\n    if: always()\n    # "\n')
-                 .replace("      - name: Every half of verify succeeded\n        env:", "      - env:")),
-          opened(_noif.replace(_res, _res + "        name: 'Every half''\n    if: always()\n    # '\n")
-                 .replace("      - name: Every half of verify succeeded\n        env:", "      - env:")),
-          opened(_noif.replace(_agg_ro, f"    needs: [verify-1, verify-2]\n{_fmt}\n    if: always()\n    # ') }}}}\"\n")),
-          opened(WF_SPLIT.replace("    runs-on: ubuntu-latest\n    timeout-minutes: 30\n",
-                                  f"{_fmt}\n    timeout-minutes: 30\n    # ') }}}}\"\n", 1))], [True] * 6)
+         [opened(_last2 + _coe, _coe, WF_SPLIT.replace(_v2, _v2 + _coe), "`verify-2` carries `continue-on-error: true`"),
+          opened(_last2 + _dfl, _dfl, WF_SPLIT.replace(_v2, _v2 + _dfl), "`verify-2` carries `defaults:`"),
+          opened(_noif.replace(_res, _res + f'        name: "Every half\\"\n{_if}    # "\n')
+                 .replace("      - name: Every half of verify succeeded\n        env:", "      - env:"),
+                 _if, _noif, "must carry `if: always()`"),
+          opened(_noif.replace(_res, _res + f"        name: 'Every half''\n{_if}    # '\n")
+                 .replace("      - name: Every half of verify succeeded\n        env:", "      - env:"),
+                 _if, _noif, "must carry `if: always()`"),
+          opened(_noif.replace(_agg_ro, f"    needs: [verify-1, verify-2]\n{_fmt}\n{_if}    # ') }}}}\"\n"),
+                 _if, _noif, "must carry `if: always()`"),
+          opened(WF_SPLIT.replace("    runs-on: ubuntu-latest\n" + _tmo, f"{_fmt}\n{_tmo}    # ') }}}}\"\n", 1),
+                 _tmo, WF_SPLIT.replace(_tmo, "", 1), "`verify-1` has no `timeout-minutes:`")], [True] * 6)
     case("⭐ #1026 r1 CL-1: the rule is one, at every depth: a value (or key) opening with a quote or a flow bracket closes on "
          "its line under YAML's escapes, with only a comment after it",
          [t for t in ('a: "x', "a: 'x", 'a: "x\\"', "a: 'x''", "a: [b, c", "a: {b: c", 'a: ["b]', "a: [b, 'c]'", '- "x',
