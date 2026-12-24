@@ -890,5 +890,83 @@
     "expect": [
       "...and when git cannot answer, the .git FILE decides — a real worktree still refuses (r2 fallback)"
     ]
+  },
+  {
+    "name": "backlog #999: a re-arm drops `lands-as:`",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "            lands_as = was.group(1) if was else None",
+        "            lands_as = None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a re-arm keeps `lands-as:` and `tasks-from:` byte for byte, and a passed flag replaces only its own line"
+    ]
+  },
+  {
+    "name": "backlog #999: a re-arm drops `tasks-from:`",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "            tasks_from = was.group(1) if was else None",
+        "            tasks_from = None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a re-arm keeps `lands-as:` and `tasks-from:` byte for byte, and a passed flag replaces only its own line"
+    ]
+  },
+  {
+    "name": "backlog #999: --tasks-from accepts a path that climbs out with `..`",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "or \"..\" in path or",
+        "or"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: --tasks-from 'docs/../../plan.md' is refused with rc 2, naming the flag, and no plan is written"
+    ]
+  },
+  {
+    "name": "backlog #999: --lands-as accepts a phrase of one word",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "if flag == \"--lands-as\" and len(value.split()) < 2:",
+        "if flag == \"--lands-as\" and len(value.split()) < 1:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: --lands-as 'wave' is refused with rc 2, naming the flag, and no plan is written"
+    ]
+  },
+  {
+    "name": "backlog #999: the command line takes --lands-as and --tasks-from and drops both",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "serving=a.serving, lands_as=a.lands_as, tasks_from=a.tasks_from)",
+        "serving=a.serving)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: --lands-as and --tasks-from are written under `serving:`, each on its own line, and the plan reader reads them back — three plans, three results"
+    ]
+  },
+  {
+    "name": "backlog #999: --lands-as beside --plan is accepted and dropped",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "    if not arming and (a.lands_as is not None",
+        "    if False and (a.lands_as is not None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: --lands-as beside --plan is refused, never accepted and dropped"
+    ]
   }
 ]

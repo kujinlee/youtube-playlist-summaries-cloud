@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The plan-file reader: every checkout's `.claude/plans/`, each plan's parent, objective and progress.
 
-    python3 scripts/gen-work-lines.py --self-test  # 49 cases
+    python3 scripts/gen-work-lines.py --self-test  # 54 cases
     python3 scripts/gen-work-lines.py              # RETIRED: exits 2, naming the archive
 
 ⛔ THE WORK-LINES PAGE IS RETIRED (backlog #389, the owner's decision D2, 2026-10-28). The goal tree
@@ -91,6 +91,12 @@ SERVING = re.compile(r"^<!--\s*serving:\s*(.+?)\s*-->\s*$", re.M)
 # ⭐ A link REBUILT from the transcripts (`backfill-work-lines.py`) carries its provenance on the
 # line below its parent. Live evidence and rebuilt history must always be told apart on the page.
 SOURCE = re.compile(r"^<!--\s*parent-source:\s*(.+?)\s*-->\s*$", re.M)
+# backlog #999. `lands-as:` is the literal phrase this plan's merged subjects carry; `tasks-from:` names the committed
+# plan (relative to the checkout) a private plan is one slice of. Read by `goal-tree.py`; written by `begin-plan.py`,
+# which keeps both through a re-arm with THESE patterns. The value starts at a non-blank on the marker's own line, so an
+# empty declaration is no declaration (`SERVING`'s shape would read the blank, or the next line, as the value).
+LANDS_AS = re.compile(r"^<!--[ \t]*lands-as:[ \t]*(\S.*?)[ \t]*-->[ \t]*$", re.M)
+TASKS_FROM = re.compile(r"^<!--[ \t]*tasks-from:[ \t]*(\S.*?)[ \t]*-->[ \t]*$", re.M)
 TICKED = re.compile(r"^\s*- \[x\]", re.M)
 UNTICKED = re.compile(r"^\s*- \[ \]", re.M)
 
@@ -104,6 +110,7 @@ def parse_plan(name: str, text: str, touched: str) -> dict:
     """
     p = PARENT.search(text)
     s = SERVING.search(text)
+    lands, tasks = LANDS_AS.search(text), TASKS_FROM.search(text)
     src = SOURCE.search(text) if p else None
     x, o = len(TICKED.findall(text)), len(UNTICKED.findall(text))
     par = p.group(1) if p else None
@@ -111,6 +118,8 @@ def parse_plan(name: str, text: str, touched: str) -> dict:
             "started": par == STARTED,
             "serving": s.group(1) if s else None,
             "source": src.group(1) if src else None,
+            "lands_as": lands.group(1) if lands else None,
+            "tasks_from": tasks.group(1) if tasks else None,
             "ticked": x, "total": x + o, "touched": touched,
             "done": x + o > 0 and o == 0, "empty": x + o == 0}
 
@@ -584,6 +593,27 @@ def _self_test_body() -> int:
     # ⚠ ADJACENT: the marker must be ON ITS OWN LINE. Prose mentioning it is not a declaration.
     case("prose mentioning a parent is NOT a declaration",
          parse_plan("a", "see <!-- parent: b --> inline", "2026-10-22")["parent"], None)
+    # ── backlog #999: what a plan's merges carry, and whose tasks a private plan works through ───
+    _two = lambda serving, lands: [parse_plan("a", f"# a\n<!-- serving: {serving} -->\n<!-- lands-as: {lands} -->\n"
+                                              f"- [ ] x", "t")[k] for k in ("serving", "lands_as")]
+    case("⭐ backlog #999: `lands-as:` and `serving:` are read apart — changing either line never moves the other",
+         [_two("s-one", "alpha one"), _two("s-one", "beta two"), _two("s-two", "alpha one")],
+         [["s-one", "alpha one"], ["s-one", "beta two"], ["s-two", "alpha one"]])
+    case("⭐ backlog #999: `tasks-from:` is read, stripped, and is not `lands-as:` — two plans, two values",
+         [[parse_plan("a", f"<!--  tasks-from:   {t}   -->\n<!-- lands-as:  {l}  -->\n", "t")[k]
+           for k in ("tasks_from", "lands_as")] for t, l in (("docs/a.md", "wave one"), ("docs/b.md", "wave two"))],
+         [["docs/a.md", "wave one"], ["docs/b.md", "wave two"]])
+    case("backlog #999: a plan with neither line has None for both, and every other key as it was before them",
+         parse_plan("a", "<!-- serving: w -->\n- [x] one\n- [ ] two", "t"),
+         {"slug": "a", "parent": None, "started": False, "serving": "w", "source": None, "lands_as": None,
+          "tasks_from": None, "ticked": 1, "total": 2, "touched": "t", "done": False, "empty": False})
+    case("⛔ backlog #999: an EMPTY declaration is None, never a blank phrase — and never the next line's text",
+         [parse_plan("a", t, "t")[k] for t in ("<!-- lands-as:  -->\n<!-- tasks-from: -->\n",
+                                              "<!-- lands-as:\nx -->\n<!-- tasks-from:\ny.md -->\n")
+          for k in ("lands_as", "tasks_from")], [None] * 4)
+    case("⛔ backlog #999: a WHOLE `lands-as:` or `tasks-from:` comment inside a line of text is not a declaration",
+         [parse_plan("a", "- [ ] mention <!-- lands-as: x y --> here\n- [ ] and <!-- tasks-from: z.md --> too", "t")[k]
+          for k in ("lands_as", "tasks_from")], [None, None])
 
     # ── the forest ───────────────────────────────────────────────────────────────────────────
     _mk = lambda s, par, done=True, when="2026-10-01": {

@@ -335,7 +335,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ backlog #389: 38 -> 25 — the PAGE retired, the plan reader stays. Fourteen entries RETIRE with
     # the renderer they pinned (sort order, badge, escaping x3, open-line count, Refresh button, the
     # three link kinds and their caveats, the not-read notes); one new pins the retired main's exit 2.
-    "scripts/gen-work-lines.py": 33,  # 29 -> 33 (PR #766 CI option B: the archive log reader moved here from prune-merged-worktrees.py with its 4 mutations, same intent; each killed by its named case on a copy) # 28 -> 29 (backlog #982 r4 fold, CL-H1: WORK_STATE_PATHS widening the handoff entry to all of .remember/, so a compaction capture keeps a checkout; killed by the new r4 CL-H1 case on a copy) # 27 -> 28 (backlog #982 r3 fold, CX-H1: plan_dirs skipping a checkout at a recorded archive path whatever its HEAD; killed by WT1b on a copy; 2 re-bound to the new zip/HEAD loop, same intent) # 26 -> 27 (backlog #982 r2 fold, CL2-L1: archived_dests letting an archiver that cannot be loaded raise; killed by WT1c on a copy) # 25 -> 26 (backlog #982 r1 fold: plan_dirs reads a checkout the archiver recorded moving; killed by WT1b on a copy)
+    "scripts/gen-work-lines.py": 37,  # ⟳ 2026-12-23 backlog #999 Task 7: 33 -> 37 — `lands_as` read off `serving:`, each marker's anchors, an empty phrase. # 29 -> 33 (PR #766 CI option B: the archive log reader moved here from prune-merged-worktrees.py with its 4 mutations, same intent; each killed by its named case on a copy) # 28 -> 29 (backlog #982 r4 fold, CL-H1: WORK_STATE_PATHS widening the handoff entry to all of .remember/, so a compaction capture keeps a checkout; killed by the new r4 CL-H1 case on a copy) # 27 -> 28 (backlog #982 r3 fold, CX-H1: plan_dirs skipping a checkout at a recorded archive path whatever its HEAD; killed by WT1b on a copy; 2 re-bound to the new zip/HEAD loop, same intent) # 26 -> 27 (backlog #982 r2 fold, CL2-L1: archived_dests letting an archiver that cannot be loaded raise; killed by WT1c on a copy) # 25 -> 26 (backlog #982 r1 fold: plan_dirs reads a checkout the archiver recorded moving; killed by WT1b on a copy)
     # ⟳ 2026-10-28, backlog #363: the logged goal tree joins at 25 — one entry per refusal in the
     # threads grammar, per derived-state rule (merged first, CANNOT RUN, closed, the subject tail),
     # per log rule (fingerprint, incomplete refused), per exit code, and the page's ordering and links.
@@ -550,7 +550,7 @@ EXPECTED_MUTATIONS = {
     # guarded (the cross-session tool-use-id END match, removed as thrashing's answer); four
     # rebound onto the simplified lookup and the per-form notice rule; two added for the
     # one-notice user-message rule.
-    "scripts/backfill-work-lines.py": 108,
+    "scripts/backfill-work-lines.py": 109,  # ⟳ 2026-12-23 backlog #999 Task 7: 108 -> 109 — the replay's copy of begin-plan's flags missing the two new ones.
     # ⟳ 2026-11-03, backlog #470: 25 -> 28. goal-card id, qualified backlog chip, PR link (+3).
     # ⟳ 2026-11-03, backlog #470 review round 1: 28 -> 29. a chip naming a missing row is marked text (+1).
     # ⟳ 2026-11-24, goal node tree Task 8: 29 -> 32. goal_nodes' two terms severed singly, and the
@@ -1946,7 +1946,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ r6 fold, 57 -> 58: `work_line` re-keyed by the display label is killed by F5c.
     # ⟳ 2026-10-23, merging master (PR #386) into the backfill: 58 + 2 = 60, both kept.
     # ⟳ backlog #389: 69 -> 68 — the after-every-command work-lines rebuild retired with the page.
-    "scripts/begin-plan.py": 68,
+    "scripts/begin-plan.py": 74,  # ⟳ 2026-12-23 backlog #999 Task 7: 68 -> 74 — a re-arm dropping either line, `..`, a one-word phrase, main dropping both flags, the flags beside --plan.
     # ⟳ 2026-09-06, backlog #78 half (2) follow-on: the FIRST payment against the R4
     # manifest debt (21 -> 20). Its FAIL-line format had to be fixed in the same change —
     # it printed `  ✗ {label}: got …`, which this file's attribution parser cannot see,

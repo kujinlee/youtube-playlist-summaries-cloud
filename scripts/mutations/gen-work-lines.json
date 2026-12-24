@@ -434,5 +434,57 @@
       "982 r3 CX-H1: archived_at names each counted move's ARCHIVE path with the HEAD its line recorded (the identity a reader matches git's registration against); a move archived_moves does not count is absent"
     ],
     "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "backlog #999: parse_plan reads `lands_as` from the `serving:` line",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "    lands, tasks = LANDS_AS.search(text), TASKS_FROM.search(text)",
+        "    lands, tasks = SERVING.search(text), TASKS_FROM.search(text)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: `lands-as:` and `serving:` are read apart — changing either line never moves the other"
+    ]
+  },
+  {
+    "name": "backlog #999: `lands-as:` loses its line anchors, so a comment quoted in a step declares a phrase",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "LANDS_AS = re.compile(r\"^<!--[ \\t]*lands-as:[ \\t]*(\\S.*?)[ \\t]*-->[ \\t]*$\", re.M)",
+        "LANDS_AS = re.compile(r\"<!--[ \\t]*lands-as:[ \\t]*(\\S.*?)[ \\t]*-->\", re.M)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a WHOLE `lands-as:` or `tasks-from:` comment inside a line of text is not a declaration"
+    ]
+  },
+  {
+    "name": "backlog #999: `tasks-from:` loses its line anchors, so a comment quoted in a step names a plan",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "TASKS_FROM = re.compile(r\"^<!--[ \\t]*tasks-from:[ \\t]*(\\S.*?)[ \\t]*-->[ \\t]*$\", re.M)",
+        "TASKS_FROM = re.compile(r\"<!--[ \\t]*tasks-from:[ \\t]*(\\S.*?)[ \\t]*-->\", re.M)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a WHOLE `lands-as:` or `tasks-from:` comment inside a line of text is not a declaration"
+    ]
+  },
+  {
+    "name": "backlog #999: an empty `lands-as:` declares a blank phrase, which every merged subject contains",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "lands-as:[ \\t]*(\\S.*?)[ \\t]*-->",
+        "lands-as:[ \\t]*(.+?)[ \\t]*-->"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: an EMPTY declaration is None, never a blank phrase — and never the next line's text"
+    ]
   }
 ]
