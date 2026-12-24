@@ -3156,8 +3156,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "{age} · {html.escape(ag[\"window\"])}</p>",
-        "{age} · {ag[\"window\"]}</p>"
+        "\">{html.escape(said)}</p>']\n",
+        "\">{said}</p>']\n"
       ]
     ],
     "expect": [
@@ -12563,6 +12563,162 @@
     ],
     "expect": [
       "⛔ backlog #997: a STORED `until` that is no minute is MALFORMED where the log is read, and in a snapshot; a good one is read"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: an agenda is still current at the very minute it ends",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_instant(now) >= _instant(until)",
+        "_instant(now) > _instant(until)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: an agenda is expired AT the minute it ends, and a reader's clock may carry seconds"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: a reader's clock that is no time reads as a current agenda",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"unread\", f\"the clock reads {now!r}, which is no time\"\n",
+        "        return \"current\", until\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: with no clock, or one that is no time, the expiry is NOT READ — never current, never expired"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: with no clock at all the agenda reads as current",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"unread\", \"no clock to judge it by\"\n",
+        "        return \"current\", until\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: with no clock, or one that is no time, the expiry is NOT READ — never current, never expired"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: an agenda that declares no end reads as expired",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"undeclared\", None\n",
+        "        return \"expired\", None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: an agenda that declares no end says so at any clock — never EXPIRED, and NEEDS YOU says nothing of it"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: the text heading is judged at the snapshot's own time",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    out = [agenda_heading(snap, ag, now)[1]]",
+        "    out = [agenda_heading(snap, ag, snap.get(\"at\"))[1]]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #997: the READER's clock decides, not the snapshot's — taken before the end and read after it is expired; with no clock given it is read at its own time"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: the page heading is judged at the snapshot's own time",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    form, said = agenda_heading(snap, ag, now)",
+        "    form, said = agenda_heading(snap, ag, snap.get(\"at\"))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #997: the READER's clock decides, not the snapshot's — taken before the end and read after it is expired; with no clock given it is read at its own time"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: --print hands the agenda the snapshot's time, not its render clock",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    ag = agenda_lines(snap, at)   #",
+        "    ag = agenda_lines(snap, snap.get(\"at\"))   #"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #997: --print judges the agenda at the clock it is rendered at"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: NEEDS YOU says nothing waits over an expired agenda",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if st == \"none\" and note:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: with nothing else waiting, NEEDS YOU says the agenda expired — never 'nothing waits on you' over it"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: NEEDS YOU drops the expired agenda when an item waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    out += [note] if note else []\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: with an ask waiting, and with a source not read, NEEDS YOU gains exactly ONE line, the clause, after every item and NOT READ line and before the answered-ask mark"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: the page says the expiry only in the quiet line's title",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if note else \"nothing\"   # backlog #997",
+        "if False else \"nothing\"   # backlog #997"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: the page's NEEDS YOU SHOWS the clause as text in all three states, by the build clock, and the quiet line's title says it too"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: the page drops the expired agenda when an item waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if note and st != \"none\":",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: the page's NEEDS YOU SHOWS the clause as text in all three states, by the build clock, and the quiet line's title says it too"
+    ]
+  },
+  {
+    "name": "backlog #997 T2: the page's NEEDS YOU lines are judged at the snapshot's own time",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    lines, note = needs_lines(snap, now), agenda_note",
+        "    lines, note = needs_lines(snap), agenda_note"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997: the page's NEEDS YOU SHOWS the clause as text in all three states, by the build clock, and the quiet line's title says it too"
     ]
   }
 ]

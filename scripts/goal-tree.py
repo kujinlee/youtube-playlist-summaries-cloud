@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 997 cases
+    python3 scripts/goal-tree.py --self-test                 # 1010 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1438,7 +1438,8 @@ def until_state(u: dict, today: "_dt.date | None") -> tuple:
     """PURE (backlog #652). ONE declared `until` record judged on `today`, as (state, words): `live` (its day is not
     over: `until <mm-dd>`), `passed` (from the day after: `wait date passed <mm-dd>`) or `unread` (no date, or no
     `today`: `until <value> (date not read)` — a live reason, never dropped, never passed). The one reader of a
-    record: the Owed list (`owed_reason`) and the `--print` leaf (`derive_thread`) both say what this says."""
+    record: the Owed list (`owed_reason`) and the `--print` leaf (`derive_thread`) both say what this says.
+    ⚠ A DAY's grain. An agenda's end is a MINUTE, passed at that minute: that is `agenda_expiry`, not this."""
     day = until_date(u.get("date"))
     if day is None or today is None:
         return "unread", f"until {u.get('date')} (date not read)"
@@ -4486,19 +4487,58 @@ def agenda_head_lines(snap: dict) -> list[str]:
         done_open_line(d) for d in snap.get("done_open") or []]
 
 
+def agenda_expiry(ag: dict, now) -> tuple:
+    """PURE (backlog #997). Whether the agenda's declared end has passed at `now`, the READER's clock, as (state, detail):
+    `("undeclared", None)`, `("current", until)`, `("expired", until)` from the minute `until` itself on, or
+    `("unread", why)` when `now` is no time. `now` may carry seconds (`_instant`): the page is judged at such a clock.
+    ⚠ A MINUTE's grain. A ledger wait's `--until` is a DAY, passed only from the next one: that is `until_state`."""
+    until = ag.get("until")
+    if until is None:
+        return "undeclared", None
+    if now is None:
+        return "unread", "no clock to judge it by"
+    try:
+        return ("expired" if _instant(now) >= _instant(until) else "current"), until
+    except ValueError:
+        return "unread", f"the clock reads {now!r}, which is no time"
+
+
+def agenda_note(snap: dict, now) -> str | None:
+    """PURE (backlog #997). What NEEDS YOU says of an agenda past its end; None for any other. SAID, never counted: the
+    remedy, recording the next agenda, is the assistant's, so it is not a decision that waits on the owner."""
+    kind, ag = snap_agenda(snap)
+    state, until = agenda_expiry(ag, now) if kind == "ok" else (None, None)
+    return f"the agenda EXPIRED {until} — no current agenda" if state == "expired" else None
+
+
+def agenda_heading(snap: dict, ag: dict, now) -> tuple:
+    """PURE (backlog #997). The agenda's heading as (form, text), the form being `agenda_expiry`'s state — the ONE place
+    the four headings are built, for the text and the page. `now` None means the snapshot's own `at`."""
+    state, detail = agenda_expiry(ag, snap.get("at") if now is None else now)
+    at, window = ag["at"], ag["window"]
+    return state, "AGENDA — " + {
+        "current": f"the current plan, set {at} · until {detail} · {window}",
+        "expired": f"EXPIRED {detail} — no current agenda (set {at} · {window})",
+        "undeclared": f"the current plan, set {at} · {window} · end NOT DECLARED",
+        "unread": f"set {at} · {window} · expiry NOT READ ({detail})"}[state]
+
+
 def agenda_lines(snap: dict, now=None) -> list[str]:
     """PURE. The current agenda as text, grouped by when, led by `agenda_head_lines`. Empty when none is recorded,
-    or none was captured, and nothing leads it. `now`: the render clock (agenda_context)."""
+    or none was captured, and nothing leads it. `now`: the render clock (agenda_context, agenda_expiry); absent, the
+    snapshot's own `at`."""
+    now = snap.get("at") if now is None else now
     return agenda_head_lines(snap) + _agenda_body_lines(snap, now)
 
 
 def _agenda_body_lines(snap: dict, now=None) -> list[str]:
+    now = snap.get("at") if now is None else now
     kind, ag = snap_agenda(snap)
     if kind in ("absent", "none"):
         return []
     if kind == "malformed":
         return [f"AGENDA — NOT READ: MALFORMED — {ag}"]
-    out = [f"AGENDA — the current plan, set {ag['at']} · {ag['window']}"]
+    out = [agenda_heading(snap, ag, now)[1]]
     if ag.get("change_if"):
         out.append(f"  changes if: {ag['change_if']}")
     out += [f"  {text}" for _, text in agenda_context(snap, ag, now)]
@@ -5087,8 +5127,11 @@ def needs_groups(snap: dict) -> list[tuple[str, str, list[dict], bool]]:
 def needs_lines(snap: dict, now=None) -> list[str]:
     """PURE. The NEEDS YOU block as text, for --print; the page draws the same items as links. Two groups
     (comprehensibility-suite Task 5): *blocking now* and *waiting until picked*; each item names its kind
-    (`decision` / `action`) as a word."""
-    st = needs_state(snap)
+    (`decision` / `action`) as a word. An agenda past its end at `now` is SAID here (backlog #997, `agenda_note`)."""
+    now = snap.get("at") if now is None else now
+    st, note = needs_state(snap), agenda_note(snap, now)
+    if st == "none" and note:
+        return [f"NEEDS YOU — no decision waits on you, and {note}"] + mark_lines(snap)
     if st == "none":
         return ["NEEDS YOU — nothing waits on you (ask files, the in-flight ledger, the backlog and the specs' and "
                 "plans' Status lines were all read)"] + mark_lines(snap)
@@ -5101,9 +5144,10 @@ def needs_lines(snap: dict, now=None) -> list[str]:
         for i, n in enumerate(group):
             last = i == len(group) - 1
             out.append(("└─ " if last else "├─ ") + n.get("kind", "decision") + " · "
-                       + _item_line(n, snap.get("at") if now is None else now))
+                       + _item_line(n, now))
             out += [("     " if last else "│    ") + d for d in _item_details(n)]
     out += [f"⚠ NOT READ — {w}" for w in snap.get("needs_not_read") or []]
+    out += [note] if note else []
     return out + mark_lines(snap)
 
 
@@ -5135,12 +5179,13 @@ def _details_html(n: dict) -> str:
 
 def needs_html(snap: dict, now=None) -> str:
     st = needs_state(snap)
-    lines = needs_lines(snap)
     now = snap.get("at") if now is None else now
+    lines, note = needs_lines(snap, now), agenda_note(snap, now)
     parts = [f'<section class="needs {st}">']
     heads = [ln for ln in lines if ln.startswith("NEEDS YOU")]
     if st == "none":   # owner 2026-11-05 17:28: nothing waiting is said quietly, never as a bright heading
-        parts.append(f'<p class="quiet" title="{html.escape(heads[0])}">Needs you — nothing</p>')
+        said = f"no decision waits on you, and {note}" if note else "nothing"   # backlog #997: shown, not only a title
+        parts.append(f'<p class="quiet" title="{html.escape(heads[0])}">Needs you — {html.escape(said)}</p>')
     elif st != "items":
         parts.append(f"<h2>{html.escape(heads[0])}</h2>")
     for _g, head, group, quiet in (needs_groups(snap) if st != "none" else []):
@@ -5178,6 +5223,8 @@ def needs_html(snap: dict, now=None) -> str:
         parts.append("</ul>")
     parts += [f'<p class="warn">⚠ NOT READ — {html.escape(w)}</p>'
               for w in snap.get("needs_not_read") or []]
+    if note and st != "none":   # backlog #997: the none state's quiet line above says it already
+        parts.append(f'<p class="warn agenda-expired">{html.escape(note)}</p>')
     parts += [f'<p class="warn">{html.escape(ln)}</p>' for ln in mark_lines(snap)]
     parts.append("</section>")
     return "".join(parts)
@@ -5288,7 +5335,9 @@ def owed_idle_report(log_path: pathlib.Path, now: str, judge=None) -> list:
 def agenda_html(snap: dict, now=None) -> str:
     """The AGENDA section, under NEEDS YOU: the current plan grouped by when, then every earlier agenda as ONE
     collapsed line (its `history_line`), newest first, expanding to its steps in their frozen states. `now` is the
-    clock the page is BUILT at, which judges every declared worktree (PR #606 r1 Codex MAJOR 1)."""
+    clock the page is BUILT at, which judges every declared worktree (PR #606 r1 Codex MAJOR 1) and whether the agenda
+    is past its end (backlog #997); absent, the snapshot's own `at`."""
+    now = snap.get("at") if now is None else now
     (kind, ag), repo = snap_agenda(snap), snap.get("repo")
     lead = agenda_head_html(snap)
     if kind == "absent":
@@ -5306,8 +5355,14 @@ def agenda_html(snap: dict, now=None) -> str:
     # owner 11-05 14:37: the heading in the goals' accent style; the plan's when and window on a meta line beneath
     d = agenda_digest(snap, ag, now)
     age = f" ({d['mins'] // 60} h {d['mins'] % 60:02d} m before this snapshot)" if d["mins"] is not None else ""
-    parts = ['<section class="agenda">', lead, '<h2 class="agenda-h">Agenda</h2>',
-             f'<p class="meta">the current plan · set {html.escape(ag["at"])}{age} · {html.escape(ag["window"])}</p>']
+    # backlog #997: the meta line is `agenda_heading`'s text, its age put in after the first `set <at>` (in every form
+    # that stands before the window, the only free prose)
+    form, said = agenda_heading(snap, ag, now)
+    said = re.sub("^AGENDA — (the current plan, )?", lambda m: "the current plan · " if m[1] else "", said).replace(
+        f"set {ag['at']}", f"set {ag['at']}{age}", 1)
+    gone = form == "expired"
+    parts = [f'<section class="agenda{" expired" if gone else ""}">', lead, '<h2 class="agenda-h">Agenda</h2>',
+             f'<p class="meta{" warn" if gone else ""}">{html.escape(said)}</p>']
     if ag.get("change_if"):
         parts.append(f'<p class="meta">changes if: {html.escape(ag.get("change_if") or "")}</p>')
     # …then a recap sentence, what is in flight one per line with its purpose, and the focus by goal (backlog #509)
@@ -13874,6 +13929,91 @@ def _self_test_cases(st, *, outside: dict) -> None:
              (_got997(_tail997), _t20(lambda: _shape997(parse_agenda(_tail997)))),
              ("2026-12-26 03:00", _shape997(ag)))
 
+        # ── backlog #997 Task 2: EXPIRED, judged by the READER's clock, in the agenda and in NEEDS YOU ───────────
+        _end997 = "2026-12-18 02:00"
+        _said997 = f"EXPIRED {_end997} — no current agenda"          # the clause, in this suite's own words
+        _note997 = f"the agenda {_said997}"
+        _dag997 = derive_agenda(dict(_rec997, until=_end997, ticked=[]), src())
+        # taken BEFORE the end: a judge that reads the snapshot's own time calls it current at any clock
+        _sn997 = dict(_ns, at="2026-12-17 20:00", agenda=_dag997)
+        _old997 = dict(_sn997, agenda=derive_agenda(dict(_rec997, ticked=[]), src()))
+        _hd997 = lambda sn, now: _t20(lambda: agenda_lines(sn, now)[0])
+
+        def _pg997(sn, now):
+            """(the section's opening tag, its h2 and first meta line with every tag removed)."""
+            pg = _t20(lambda: agenda_html(sn, now))
+            top = re.search(r'(?s)<h2.*?</h2>\s*(<p class="meta.*?</p>)?', pg) if isinstance(pg, str) else None
+            return (pg.split(">", 1)[0] + ">", html.unescape(re.sub(r"<[^>]*>", " ", top.group(0)))) if top else (str(pg), "")
+        _cur997 = f"AGENDA — the current plan, set 2026-12-17 20:00 · until {_end997} · w"
+        _exp997 = f"AGENDA — EXPIRED {_end997} — no current agenda (set 2026-12-17 20:00 · w)"
+        _late997, _early997 = "2026-12-18 03:00", "2026-12-18 01:59"
+        _two997 = [(_hd997(_sn997, t), _pg997(_sn997, t)) for t in (_late997, _early997)]
+        case("⭐ backlog #997: one agenda read an hour past its end is EXPIRED and a minute before it is the current plan — "
+             "text and page",
+             [(h, pg[0], _said997 in pg[1], "the current plan" in pg[1], f"until {_end997}" in pg[1]) for h, pg in _two997],
+             [(_exp997, '<section class="agenda expired">', True, False, False),
+              (_cur997, '<section class="agenda">', False, True, True)])
+        case("⛔ backlog #997: an agenda is expired AT the minute it ends, and a reader's clock may carry seconds",
+             [_t20(lambda: agenda_expiry(_dag997, t)) for t in (_end997, "2026-12-18 02:00:01", "2026-12-18 01:59:59")]
+             + [_t20(lambda: agenda_expiry(_old997["agenda"], _late997))],
+             [("expired", _end997), ("expired", _end997), ("current", _end997), ("undeclared", None)])
+        case("⛔ backlog #997: an agenda that declares no end says so at any clock — never EXPIRED, and NEEDS YOU says nothing "
+             "of it",
+             [(_hd997(_old997, t), "end NOT DECLARED" in _pg997(_old997, t)[1], "EXPIRED" in _pg997(_old997, t)[1],
+               _t20(lambda: agenda_note(_old997, t))) for t in (_early997, "2030-01-01 00:00", "yesterday")],
+             [("AGENDA — the current plan, set 2026-12-17 20:00 · w · end NOT DECLARED", True, False, None)] * 3)
+        case("⭐ backlog #997: the READER's clock decides, not the snapshot's — taken before the end and read after it is "
+             "expired; with no clock given it is read at its own time",
+             [(_hd997(_sn997, t), _pg997(_sn997, t)[0]) for t in ("2026-12-19 09:00", None)],
+             [(_exp997, '<section class="agenda expired">'), (_cur997, '<section class="agenda">')])
+        _noat997 = {k: v for k, v in _sn997.items() if k != "at"}
+        case("⛔ backlog #997: with no clock, or one that is no time, the expiry is NOT READ — never current, never expired",
+             [(h.startswith("AGENDA — set 2026-12-17 20:00 · w · expiry NOT READ ("), "expiry NOT READ (" in pg[1],
+               any(w in h + pg[1] for w in ("EXPIRED", "the current plan")))
+              for h, pg in [(str(_hd997(sn, t)), _pg997(sn, t)) for sn, t in ((_noat997, None), (_sn997, "yesterday"))]],
+             [(True, True, False)] * 2)
+        _st997 = [[ln for ln in agenda_lines(_sn997, t) if re.match(r"\s+\d+\. ", ln)] for t in (_late997, _early997)]
+        case("backlog #997: an expired agenda still lists every step the current one did",
+             ([ln.split(" · ")[0] for ln in _st997[0]], len(_st997[0])), ([ln.split(" · ")[0] for ln in _st997[1]], 1))
+        _nl997 = lambda sn, t: _t20(lambda: needs_lines(sn, t))
+        case("⛔ backlog #997: with nothing else waiting, NEEDS YOU says the agenda expired — never 'nothing waits on you' over it",
+             _nl997(_sn997, _late997), [f"NEEDS YOU — no decision waits on you, and {_note997}"])
+        _ask997 = {"source": "asks", "ref": "2026-12-17-pick", "text": "Pick one.", "kind": "decision", "href": None}
+        _items997 = dict(_sn997, needs=[_ask997], needs_mark_not_read="gh down")
+        _unread997 = dict(_items997, needs=[], needs_not_read=["the backlog: unreadable"])
+        _bare997 = lambda sn: {k: v for k, v in sn.items() if k != "agenda"}   # no agenda: what NEEDS YOU said before
+
+        def _plus997(sn):
+            """The same NEEDS YOU without an agenda, the clause put in by hand just before its answered-ask mark line."""
+            was = needs_lines(_bare997(sn), _late997)
+            return was[:-1] + [_note997] + was[-1:]
+        case("⛔ backlog #997: with an ask waiting, and with a source not read, NEEDS YOU gains exactly ONE line, the clause, "
+             "after every item and NOT READ line and before the answered-ask mark",
+             [(needs_state(sn), _nl997(sn, _late997) == _plus997(sn), _plus997(sn)[-1].startswith("⚠ the answered-ask mark"))
+              for sn in (_items997, _unread997)], [("items", True, True), ("not-read", True, True)])
+        case("backlog #997: while the agenda is current NEEDS YOU says nothing of it, in every state",
+             [_nl997(sn, _early997) == needs_lines(_bare997(sn), _early997) for sn in (_sn997, _items997, _unread997)],
+             [True] * 3)
+        _seen997 = lambda sn, t: _note997 in html.unescape(re.sub(r"<[^>]*>", "", needs_html(sn, t)))
+        _title997 = re.search(r'<p class="quiet" title="([^"]*)"', needs_html(_sn997, _late997))
+        case("⛔ backlog #997: the page's NEEDS YOU SHOWS the clause as text in all three states, by the build clock, and the "
+             "quiet line's title says it too",
+             ([(_seen997(sn, _late997), _seen997(sn, _early997)) for sn in (_sn997, _items997, _unread997)],
+              _note997 in html.unescape(_title997.group(1) if _title997 else "")), ([(True, False)] * 3, True))
+        _kinds997 = [{}, {"agenda": None}, {"agenda": {"malformed": "m"}}]
+        case("backlog #997: an agenda not captured, not recorded or malformed is never called expired; its headings are as before",
+             [(_t20(lambda: agenda_note(sn, _late997)), agenda_lines(sn, _late997),
+               re.search(r"<h2[^>]*>(.*?)</h2>", agenda_html(sn, _late997)).group(1)) for sn in _kinds997],
+             [(None, [], "AGENDA — not captured in this snapshot"), (None, [], "AGENDA — none recorded"),
+              (None, ["AGENDA — NOT READ: MALFORMED — m"], "AGENDA — NOT READ: MALFORMED — m")])
+        case("backlog #997: whatever the agenda's state, its section still opens with the mark check-page-types reads",
+             [agenda_html(sn, t).startswith('<section class="agenda') for sn, t in
+              [(k, _late997) for k in _kinds997] + [(_sn997, _late997), (_sn997, _early997), (_old997, _late997),
+                                                    (_sn997, "yesterday")]], [True] * 7)
+        case("⭐ backlog #997: --print judges the agenda at the clock it is rendered at",
+             [next((ln for ln in render_text(_sn997, t).splitlines() if ln.startswith("AGENDA")), "")
+              for t in (_late997, _early997)], [_exp997, _cur997])
+
         # ── backlog #970: a step's status source is DECLARED; a row filed on an open branch is pending; no `#<path>` ──
         _mag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- watch the sweep on PR #20's re-price · status: backlog #12\n"
                             "- watch the sweep on PR #20's re-price\n- PR #20 · land it, then backlog #12\n"
@@ -14335,11 +14475,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ("blocked", True))
         case("...and EVERY distinct declared wait is said, not only the first (r2 Codex H1)",
              ("waits on PR #20; the owner (declared · NOT VERIFIED)" in _both, _both.count("the owner")), (True, 1))
-        _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]), _s1)})
+        _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]), _s1)},
+                            now="2026-11-04 10:00")
         # ⟳ backlog #509: a NOW line and a focus line now sit between `changes if` and the steps (+2 lines)
         case("agenda_lines groups by when, numbers the steps, and marks a free step ◇ until ticked",
              (_txt[0], _txt[1], _txt[4], _txt[7].strip()[:4], _txt[-1].strip()[:4], len(_txt)),
-             ("AGENDA — the current plan, set 2026-11-04 09:00 · until the reset",
+             ("AGENDA — the current plan, set 2026-11-04 09:00 · until 2026-12-25 02:00 · until the reset",
               "  changes if: the owner reprioritises", "  today", "3. ✅", "4. ⬜", 10))
 
         # ── backlog #509: each step's goal, a NOW line, the focus by goal, a stale flag (owner 2026-11-05) ──────
@@ -14452,7 +14593,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⭐ owner 11-05 14:37: the agenda heading is a short title in the goals' accent style; the plan's time, its AGE "
              "and its window sit on a meta line beneath (r4 X1: the page's age line)",
              ('<h2 class="agenda-h">Agenda</h2>' in _h509,
-              '<p class="meta">the current plan · set 2026-11-04 09:00 (23 h 15 m before this snapshot) · w</p>' in _h509,
+              '<p class="meta">the current plan · set 2026-11-04 09:00 (23 h 15 m before this snapshot) · w · end NOT '
+              'DECLARED</p>' in _h509,
               "AGENDA —" in _h509), (True, True, False))
         _d509 = agenda_digest(_sn509, _a509)
         case("⭐ owner 11-05 14:37: the recap counts each piece of work ONCE, its goals, and where the next steps lean — a "
@@ -15126,7 +15268,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _said = buf.getvalue()
         case("⭐ main records an agenda, ticks it, and --print shows it under NEEDS YOU, before the tree",
              ((_rc_rec, _rc_tick, _rc_pr), "agenda recorded at 2026-11-04 12:00 (4 step(s))" in _said,
-              "AGENDA — the current plan, set 2026-11-04 12:00 · until the reset" in _said,
+              "AGENDA — the current plan, set 2026-11-04 12:00 · until 2026-12-25 02:00 · until the reset" in _said,
               "3. ✅ restart the server — ticked by hand" in _said,
               _said.find("AGENDA —") != -1 and _said.find("AGENDA —") < _said.find("GOAL 1 ·"),
               (r / "main" / AGENDA_REL).is_file(), (r / AGENDA_REL).exists()),
