@@ -3,7 +3,7 @@
 (backlog #330, #495, #619). It NEVER closes one.
 
     python3 scripts/sweep-red-alert.py              # in CI: reads SWEEP, SHA, EVENT, RUN_URL, RECORD_DIR; acts via gh
-    python3 scripts/sweep-red-alert.py --self-test  # 42 cases
+    python3 scripts/sweep-red-alert.py --self-test  # 54 cases
 
 WHY THIS EXISTS. A pull request's sweep is diff-scoped, so what it does not select is measured only by the full
 sweep on master, AFTER merge. A red full sweep therefore opens an issue labelled `sweep-red` (or comments on the
@@ -36,6 +36,9 @@ step raises — "file first, then go red", as the red alert does (#495 r3 Claude
 problem is red, and NOTHING is filed — so a pull request that breaks the record path is red on its own CI, not on
 master after merge.
 
+⛔ OUTSIDE CI IT REFUSES (backlog #1037): on the path that files, an empty SWEEP, EVENT, SHA or RUN_URL, or a SWEEP that
+is not a `needs.<job>.result` value, is CANNOT RUN (exit 2) before any `gh` call.
+
 A `gh` call that fails raises, so the CI step goes red and the run says so — never a silent pass.
 """
 from __future__ import annotations
@@ -55,6 +58,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 STEP_NAME = ("- name: Read every shard's record; on master open or comment on the sweep-red and sweep-flaky issues, "
              "never closing one")
+SWEEP_RESULTS = ("success", "failure", "cancelled", "skipped")   # every value GitHub gives `needs.<job>.result`
 RECORD_SCHEMA = 1   # `check-plan-code.shard_record` writes this; a record of any other schema is a problem
 RECORD_KEYS = ("complete", "flaky", "schema", "shard", "total")
 
@@ -207,6 +211,15 @@ def main(env=None) -> int:
                                f"files FLAKY mutants from is broken on this branch: " + "; ".join(problems))
         print(f"the shard records are valid ({len(names)} FLAKY name(s)); a pull request files nothing")
         return 0
+    # ⛔ backlog #1037: outside CI these are unset, and an empty SWEEP read as a red commented on a real issue.
+    given = {"SWEEP": sweep, "EVENT": event, "SHA": sha, "RUN_URL": run_url}
+    bad = [f"{name} is empty" for name, value in given.items() if not value]
+    if sweep and sweep not in SWEEP_RESULTS:
+        bad.append(f"SWEEP is {sweep!r}, not one of {', '.join(SWEEP_RESULTS)}")
+    if bad:
+        print(f"CANNOT RUN — {'; '.join(bad)}. Only the CI step sets these; nothing was written to GitHub, and no "
+              f"sweep was reported. For the cases, run --self-test.", file=sys.stderr)
+        return 2
     alert_red(sweep, event, sha, run_url)
     # backlog #495 r1: AFTER the red alert, so a missing RECORD_DIR (which raises) can never cost a red its issue.
     names, problems = read_records(record_dir)
@@ -459,6 +472,12 @@ def _self_test_body() -> int:
     _dl = wf.split("- name: Download every shard's sweep record", 1)[-1].split("- name:", 1)[0]
     case("⭐ #619 (b): the download step exists, is NOT continue-on-error, and does NOT merge the artifacts",
          ("actions/download-artifact" in _dl, "continue-on-error" in _dl, "merge-multiple" in _dl), (True, False, False))
+    # backlog #1037: `main` refuses an empty value, so a variable the workflow drops or renames costs a red its issue.
+    _al = [l.strip() for l in wf.split(STEP_NAME, 1)[-1].split("- name:", 1)[0].splitlines()]
+    case("⭐ #1037: the alert step's `env:` sets every value `main` refuses without",
+         [any(l.startswith(f"{k}: ${{{{ {src} }}}}") for l in _al) for k, src in (
+             ("SWEEP", "needs.mutation-sweep.result"), ("EVENT", "github.event_name"), ("SHA", "github.sha"),
+             ("RUN_URL", "github.server_url"))], [True] * 4)
     with tempfile.TemporaryDirectory() as td:
         repo, bin_ = pathlib.Path(td) / "repo", pathlib.Path(td) / "bin"
         (repo / "scripts").mkdir(parents=True)
@@ -481,9 +500,10 @@ def _self_test_body() -> int:
         n_shards = 6
 
         def step(sweep: str, at: str, flaky: "dict | None" = None, record_dir: "str | None" = None,
-                 drop: tuple = (), event: str = "push") -> tuple[int, str]:
+                 drop: tuple = (), event: str = "push", unset: tuple = (), **env: str) -> tuple[int, str]:
             """`flaky`: {shard: its FLAKY names}, written as a FRESH RECORD_DIR holding EVERY shard's record, each in
-            its own artifact subdirectory as `download-artifact` lays them out, except the shards in `drop`."""
+            its own artifact subdirectory as `download-artifact` lays them out, except the shards in `drop`.
+            `env` overrides the step's variables; `unset` removes them, as in a shell outside CI."""
             fd = pathlib.Path(tempfile.mkdtemp(dir=td))
             for i in range(1, n_shards + 1):
                 if i not in drop:
@@ -493,6 +513,9 @@ def _self_test_body() -> int:
             e = dict(os.environ, PATH=f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}", FAKE_GH_STATE=str(state),
                      SWEEP=sweep, SHA=sha.get(at, at), EVENT=event, RUN_URL=f"https://run/{sweep}/{at}",
                      RECORD_DIR=str(fd) if record_dir is None else record_dir)
+            e.update(env)
+            for k in unset:
+                e.pop(k, None)
             r = subprocess.run(["bash", "-c", "set -eu\n" + run_block], cwd=repo, env=e, capture_output=True,
                                text=True)
             return r.returncode, r.stdout + r.stderr
@@ -576,6 +599,36 @@ def _self_test_body() -> int:
         case("⭐ #619 (c): on a PULL REQUEST a missing record, or none, is RED naming it — still with no gh call",
              ([(rc != 0, "NOT VALID" in out) for rc, out in _prb], "shard 6" in _prb[0][1], st()["calls"]),
              ([(True, True), (True, True)], True, []))
+        # ── backlog #1037: run outside CI, the alert wrote to a real issue with an empty result, commit and run ──
+        _four = ("SWEEP", "EVENT", "SHA", "RUN_URL")
+
+        def refused(**kw) -> tuple:
+            """(non-zero exit, the names the CANNOT RUN line gives as empty, every gh call) for a red sweep's step."""
+            state.write_text(json.dumps({"issues": [], "calls": []}))
+            rc, out = step("failure", "c", event="schedule", **kw)
+            line = next((l for l in out.splitlines() if l.startswith("CANNOT RUN")), "")
+            return rc != 0, [k for k in _four if f"{k} is empty" in line], st()["calls"]
+
+        for k in _four:
+            case(f"⭐ #1037: an empty {k} is REFUSED, naming it alone, with no gh call", refused(**{k: ""}),
+                 (True, [k], []))
+        case("⭐ #1037: run outside CI, with none of the four set, it REFUSES naming all four, with no gh call",
+             refused(unset=_four), (True, list(_four), []))
+        state.write_text(json.dumps({"issues": [], "calls": []}))
+        rc, out = step("timed_out", "c", event="schedule")
+        case("⭐ #1037: a SWEEP that is no `needs.<job>.result` value is REFUSED, quoting it, with no gh call",
+             (rc != 0, any(l.startswith("CANNOT RUN") and "'timed_out'" in l for l in out.splitlines()), st()["calls"]),
+             (True, True, []))
+        for word, files in (("success", []), ("failure", [[LABEL]]), ("cancelled", [[LABEL]]), ("skipped", [[LABEL]])):
+            state.write_text(json.dumps({"issues": [], "calls": []}))
+            rc, out = step(word, "c", event="schedule")
+            case(f"#1037: a real result still does what it did ({word})",
+                 (rc, [i["labels"] for i in st()["issues"]], all(f"'{word}'" in i["body"] for i in st()["issues"])),
+                 (0, files, True))
+        state.write_text(json.dumps({"issues": [], "calls": []}))
+        rc, out = step("", "c", event="pull_request", SHA="", RUN_URL="")
+        case("#1037: a PULL REQUEST files nothing, so an empty value is not refused there",
+             (rc, "a pull request files nothing" in out, st()["calls"]), (0, True, []))
         (bin_ / "gh").write_text("#!/bin/sh\necho 'HTTP 502' >&2\nexit 1\n")
         for sweep in ("success", "failure"):
             rc, out = step(sweep, "c")

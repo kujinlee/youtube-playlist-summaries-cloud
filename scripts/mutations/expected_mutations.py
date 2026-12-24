@@ -2133,7 +2133,9 @@ EXPECTED_MUTATIONS = {
     # files or is not red. Five entries re-bound: the filing order, the unset guard (now RECORD_DIR), the three M1.
     # ⟳ 33 -> 37, #619 r1 fold: a duplicate JSON key kept at its last value and an unreadable record's reason lost
     # (Codex); a shard above the total and a non-list `flaky` accepted (Claude m1).
-    "scripts/sweep-red-alert.py": 37,
+    # ⟳ 37 -> 46, backlog #1037 (run outside CI, it wrote to a real issue): each of the four values accepted when empty,
+    # an unknown SWEEP filed, a cancelled or a skipped sweep refused, the refusal not stopping, a pull request refused.
+    "scripts/sweep-red-alert.py": 46,
     # backlog #588 (2026-11-14): the sweep's cost-table generator, pinned in the commit that creates it — the
     # log parse (the 0-based index, fractional seconds, an unfinished, selected or mismatched shard), the exact
     # attribution (a name, the count, a control's and a re-control's target), and the table (median fixed costs,
