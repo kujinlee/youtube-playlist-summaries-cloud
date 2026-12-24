@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 110 cases
+    python3 scripts/mkt_isolate.py --self-test  # 111 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -95,21 +95,21 @@ def _argv(a):
 _BUSY = set()    # the threads inside `_reached`
 
 
-# The directory a listing reaches, asked of the system NOW: a path by its real path (links before dot dot; None is the
-# cwd), a descriptor by the path the system has for it. When there is no answer: a path no world holds, so the listing
-# counts as foreign. An error in here never reaches the program, and a listing made by what this calls (a program may
-# replace os.lstat) is not resolved in turn.
+# The directory a listing reached: a path by its real path (links before dot dot; None is the cwd), an int by the path
+# the system has for that descriptor. Any other object (asked again, it may answer otherwise), or no answer, is a path no
+# world holds, so it counts as foreign. An error here never reaches the program; a listing made by what this calls (a
+# replaced os.lstat) is not resolved.
 def _reached(x):
     me = _thread.get_ident()
     if me not in _BUSY:
         _BUSY.add(me)
         try:
-            if x is None or isinstance(x, (str, bytes, _os.PathLike)):
+            if x is None or isinstance(x, (str, bytes)):
                 path = _os.fsdecode(_os.path.realpath("." if x is None else x))
             elif hasattr(_fcntl, "F_GETPATH"):
-                path = _os.fsdecode(_fcntl.fcntl(x.__index__(), _fcntl.F_GETPATH, bytes(1024)).split(b"\0")[0])
+                path = _os.fsdecode(_fcntl.fcntl(int.__index__(x), _fcntl.F_GETPATH, bytes(1024)).split(b"\0")[0])
             else:
-                path = _os.readlink(f"/proc/self/fd/{x.__index__()}")
+                path = _os.readlink(f"/proc/self/fd/{int.__index__(x)}")
             if _os.path.isabs(path):
                 return path
         except Exception:
@@ -534,7 +534,9 @@ def read_audit(text: str, top: str, run: str | None = None, alive=None) -> tuple
     `opened` is every file opened and every directory LISTED, in first-seen order: a leak check reads the one list
     (backlog #893). A listing is the directory it reached, resolved when it happened (`_reached` in the hook). An OPEN is
     weaker: the path as given, made absolute as text (a link before `..`, or one changed later, misleads it), and one
-    relative to a descriptor (`dir_fd`) is recorded as if relative to the cwd.
+    relative to a descriptor (`dir_fd`) is recorded as if relative to the cwd. Bound: a world built through another letter
+    case of its own path has its listings by descriptor counted as foreign. Bound: the hook imports `fcntl` before the
+    program starts, so the program can see it loaded.
 
     `executed` is `top` then every launch the hook saw; a `posix_spawn` repeating the `Popen` just before it in the
     same pid is the same launch (subprocess may spawn through it). Every non-Python program executed is named as
@@ -1114,6 +1116,42 @@ def _self_test_body() -> int:
          lambda: in_world("import fcntl\ndef no(*a, **k): raise OSError('stand-in: refused')\n"
                           "fd = os.open('.', os.O_RDONLY)\nfcntl.fcntl = os.readlink = no\n"
                           "open('f', 'w').close()\nprint(os.listdir(fd))\n"), (0, ["['f']"], UNKNOWN))
+    # Review r2: one row per kind of value a listing accepts, each for a directory in the world and one outside: what the
+    # leak check finds. Every kind is accepted by listdir and scandir on Python 3.12 and 3.14; a refusal would show as its
+    # error in place of "in" or "out", the one file in each directory. Both odd kinds lead to the OTHER directory if asked.
+    KINDS = (("no argument", "None", "", "out"), ("a str", "d", "", "out"), ("bytes", "os.fsencode(d)", "", "out"),
+             ("a pathlib.Path", "pathlib.Path(d)", "", "out"), ("an int descriptor", "fd", "", "out"),
+             ("an int subclass whose __index__ is replaced", "Sub(fd)", "", "out"),
+             ("an object whose __index__ answers differently each time", "Fickle()", "unknown", "unknown"))
+
+    def kinds():
+        """[(kind, where, how, the names listed, what the leak check finds)] that are not as KINDS says, and the rows read."""
+        w = fresh()
+        dirs = {"in": os.path.realpath(tempfile.mkdtemp(dir=w.tmpdir)), "out": os.path.realpath(tempfile.mkdtemp(prefix="mkt-kinds-"))}
+        for name, d in dirs.items():
+            (Path(d) / name).touch()
+        code = ("import os, pathlib, sys\nprint(os.path.realpath(sys.base_prefix))\n"
+                "class Sub(int):\n    def __index__(self): return other\n"
+                "class Fickle:\n    asked = 0\n    def __index__(self):\n        self.asked += 1\n"
+                "        return fd if self.asked == 1 else other\n"
+                "for d, o in (sys.argv[1:], sys.argv[:0:-1]):\n    os.chdir(d)\n"
+                "    fd, other = os.open(d, os.O_RDONLY), os.open(o, os.O_RDONLY)\n"
+                f"    for make in ({' '.join(f'lambda: {expr},' for _, expr, _, _ in KINDS)}):\n"
+                "        for how in (os.listdir, lambda x: [e.name for e in os.scandir(x)]):\n"
+                "            try: print(*map(os.fsdecode, how(make())))\n            except Exception as e: print(repr(e))\n")
+        rec = run(w, ["python3", "-c", code, dirs["in"], dirs["out"]])
+        base, *said = rec.stdout.splitlines()
+        rows = [(kind[0], where, how, where, kind[at]) for where, at in (("in", 2), ("out", 3)) for kind in KINDS
+                for how in ("listdir", "scandir")]
+        listed = [json.loads(x) for x in (w.hookdir / AUDIT_LOG).read_text().splitlines()]
+        listed = [e["path"] for e in listed if e["ev"] == "list"][-len(rows):]
+        words = {dirs["in"]: "in", dirs["out"]: "out", UNKNOWN[0]: "unknown"}
+        got = [(*row[:3], names, "".join(words.get(p, p) for p in foreign_paths([path], base, w.root)))
+               for row, names, path in zip(rows, said, listed)]
+        return rec.rc, len(got), [g for g, row in zip(got, rows) if g != row]
+    case("backlog #893 review r2: the hook never asks a listed value a second time: a path or an int is recorded by the "
+         "directory listed, any other object is foreign, inside the world and outside", kinds, (0, 28, []))
+
     # Without its guard the hook would call itself without end: the program's own `lstat` stops at 200 calls.
     case("backlog #893 review r1: resolving a listing cannot call the hook again: a program whose own os.lstat lists a "
          "directory ends as it would, and its inner listings are foreign",

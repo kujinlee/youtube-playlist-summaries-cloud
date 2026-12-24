@@ -1126,5 +1126,31 @@
    ]
   ],
   "expect": "backlog #893 review r1: the hook changes neither the answer nor the error of a listing: an object with only __index__, a bad descriptor, no such directory, a cwd that was deleted"
+ },
+ {
+  "name": "backlog #893 review r2: a listed int is resolved by the __index__ its subclass replaced",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "_fcntl.fcntl(int.__index__(x), ",
+    "_fcntl.fcntl(type(x).__index__(x) if isinstance(x, int) else int.__index__(x), "
+   ],
+   [
+    "/proc/self/fd/{int.__index__(x)}",
+    "/proc/self/fd/{type(x).__index__(x) if isinstance(x, int) else int.__index__(x)}"
+   ]
+  ],
+  "expect": "backlog #893 review r2: the hook never asks a listed value a second time: a path or an int is recorded by the directory listed, any other object is foreign, inside the world and outside"
+ },
+ {
+  "name": "backlog #893 review r2: a listed object that is no int is asked for its descriptor a second time",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "elif hasattr(_fcntl, \"F_GETPATH\"):",
+    "elif (x := x if isinstance(x, int) else x.__index__()) is not None and hasattr(_fcntl, \"F_GETPATH\"):"
+   ]
+  ],
+  "expect": "backlog #893 review r2: the hook never asks a listed value a second time: a path or an int is recorded by the directory listed, any other object is foreign, inside the world and outside"
  }
 ]
