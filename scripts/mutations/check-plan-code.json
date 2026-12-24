@@ -5194,7 +5194,7 @@
     "name": "backlog #790 r1 X-M3: the W-1 reader looks for the step in the whole file, not in verify",
     "file": "scripts/check-plan-code.py",
     "edits": [["    found = [st for st in pin._steps(body) if", "    found = [st for st in pin._steps(ci_text) if"]],
-    "expect": "#790 r1 X-M3: W-1 MOVED out of verify (its run line still in the file) -> a problem: verify has none"
+    "expect": "#1021: a COPY of W-1 in a job `verify` does not join is not counted in W-1's half -> no problem (the half's steps are read, not the whole file's)"
   },
     {"name": "backlog #790 r3: the workflow's allow-list admits `defaults:`", "file": "scripts/check-plan-code.py", "edits": [["ANCHORS_WORKFLOW_KEYS = frozenset({\"name\", \"on\",", "ANCHORS_WORKFLOW_KEYS = frozenset({\"name\", \"on\", \"defaults\","]], "expect": "#790 r2 CL2-L3: the WORKFLOW given `defaults: run: shell: true {0}` -> a problem naming it"},
     {"name": "backlog #790 r3: the workflow's allow-list admits `env:` (BASH_ENV)", "file": "scripts/check-plan-code.py", "edits": [["\"concurrency\", \"jobs\"})", "\"concurrency\", \"env\", \"jobs\"})"]], "expect": "#790 r3: a workflow-level `env:` (BASH_ENV is sourced by the step's bash) -> a problem: the workflow is an allow-list"},

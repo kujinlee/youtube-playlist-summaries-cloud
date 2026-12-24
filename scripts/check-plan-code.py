@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 711 cases
+    python3 scripts/check-plan-code.py --self-test          # 712 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -10816,6 +10816,9 @@ def _self_test_body() -> int:
         "coe": _ci_fx(_step790.replace("\n        run:", "\n        continue-on-error: true\n        run:")),
         "true": _ci_fx(_step790.replace("--anchors\n", "--anchors || true\n")),
         "moved": _ci_fx("") + "\n" + _step790,   # out of verify, into the file's LAST job's steps
+        # PR #797 CI: a COPY in a job `verify` does not join. Only W-1's scoping to its half answers this; "moved"
+        # above is answered first by the holders count, so it cannot show the half's steps are the ones read.
+        "copied": _ci790 + "\n" + _step790,
     }
     _ci_got = {_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx.items()}
     case("#790 r1 X-M3: W-1 given `if: false` -> a problem naming it",
@@ -10828,6 +10831,9 @@ def _self_test_body() -> int:
          (_ci_got["moved"][0], _ci_got["moved"][1]),
          (True, [f"the jobs `verify` joins ({', '.join(_gp790.verify_halves(_ci790)[0])}) have 0 steps naming "
                  f"`--anchors`, not one"]))
+    case("#1021: a COPY of W-1 in a job `verify` does not join is not counted in W-1's half -> no problem (the half's "
+         "steps are read, not the whole file's)",
+         _ci_got["copied"], (True, []))
     _fx1021 = {
         "both": _ci790.replace(_step790, _step790 + _step790.replace("(every manifest)", "(again)"), 1),
         "noalways": _ci790.replace("\n    if: always()\n", "\n    if: false\n", 1),
@@ -10934,8 +10940,10 @@ def _self_test_body() -> int:
     case("#790 r3: a verify-job key given TWICE (`timeout-minutes:`) -> a problem naming the second",
          _names3("dupkey", "a second `timeout-minutes:` key"), (True, True))
     case("#790 r3: a SECOND `verify` job (plain -> named twice; quoted -> UNREADABLE) -> a problem either way",
-         (_names3("dupjob", "names `verify` 2 times"),
-          _names3("qjob", "UNREADABLE: the workflow's `jobs:` carries `\"verify\":`")), ((True, True), (True, True)))
+         # PR #797 CI: the plain copy is reported by BOTH readers (this one, and gates-for-pr's split_problems), so
+         # the case counts them; "any" let either clause alone answer for the other.
+         ((_ci3["dupjob"][0], sum("names `verify` 2 times" in _p for _p in _ci3["dupjob"][1])),
+          _names3("qjob", "UNREADABLE: the workflow's `jobs:` carries `\"verify\":`")), ((True, 2), (True, True)))
     case("#1021: a SECOND copy of the HALF holding W-1 -> a problem: the reader cannot tell which one GitHub runs",
          _names3("duphalf", f"names `{_J}` 2 times"), (True, True))
 

@@ -4004,7 +4004,7 @@
       ]
     ],
     "expect": [
-      "T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event and the table's job count for it (the nightly sweep 12, a push to master 2, a strace-measure run 6)"
+      "T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event and the table's job count for it (the nightly sweep 12, a push to master 4, a strace-measure run 6)"
     ]
   },
   {
