@@ -92,7 +92,7 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "        if job != CI_JOB:\n            out.append(",
+        "        if job not in halves:\n            out.append(",
         "        if job == \"\":\n            out.append("
       ]
     ],
@@ -133,6 +133,409 @@
     ],
     "expect": [
       "a SCOPED_LOCALLY name that no longer matches a step REFUSES the set"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate's `if: always()` is no longer required, so a failed half SKIPS the required check",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if agg.get(\"if\") != \"always()\":",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "#1021: the aggregate WITHOUT `if: always()` -> a problem (a failed half would SKIP it, and a skipped required check passes)"
+    ]
+  },
+  {
+    "name": "#1021: a `verify-*` job the aggregate does not need stops being a problem",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for j in blocks if j.startswith(f\"{CI_JOB}-\") and j not in halves]",
+        "for j in blocks if False]"
+      ]
+    ],
+    "expect": [
+      "#1021: a `verify-*` job the aggregate does not NEED -> a problem naming it"
+    ]
+  },
+  {
+    "name": "#1021: a half's `if:`/`needs:`/`continue-on-error:` stops being refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "non-fatal\" for k in HALF_REFUSED_KEYS",
+        "non-fatal\" for k in ()"
+      ]
+    ],
+    "expect": [
+      "#1021: a half that can be SKIPPED or made non-fatal (`if:`, `needs:`, `continue-on-error:`) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021: a half's timeout over the 30-min cap passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "int(tm) > HALF_MAX_MINUTES",
+        "int(tm) > HALF_MAX_MINUTES + 1000"
+      ]
+    ],
+    "expect": [
+      "#1021: a half with no `timeout-minutes:`, or one over 30 -> a problem"
+    ]
+  },
+  {
+    "name": "#1021: a check step NAMED in both halves stops being a problem",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            if name in where_name:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "#1021: a check step in BOTH halves (same name, or same command under a new name) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021: the setup steps both halves repeat count as duplicates",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "SETUP_STEPS.get(k.get(\"name\") or k[\"run\"]) == k[\"run\"]:",
+        "False:"
+      ]
+    ],
+    "expect": [
+      "#1021: ...while the SETUP steps each half repeats are not a duplicate (the adjacent negative)"
+    ]
+  },
+  {
+    "name": "#1021 --results: only a FAILED half is red; a skipped or cancelled half passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if r != \"success\":",
+        "        if r == \"failure\":"
+      ]
+    ],
+    "expect": [
+      "#1021 --results: a half that FAILED, was SKIPPED or CANCELLED -> a problem naming it and its result"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate may run any step, so `--results || true` passes the guard",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if len(runs) != 1 or step_keys(runs[0])[\"run\"] != RESULTS_RUN:",
+        "    if not runs:"
+      ]
+    ],
+    "expect": [
+      "#1021: the aggregate's results step made non-fatal, renamed, given an `if:`, or reading no NEEDS -> a problem each"
+    ]
+  },
+  {
+    "name": "#1021: the gate set reads only the FIRST half",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    for job, step in [(h, st) for h in halves for st in",
+        "    for job, step in [(h, st) for h in halves[:1] for st in"
+      ]
+    ],
+    "expect": [
+      "#1021: a SPLIT verify derives its gates from the halves it needs, in order, each naming its half"
+    ]
+  },
+  {
+    "name": "#1021: a setup step both halves repeat is gated TWICE",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if name in seen and name in SETUP_STEPS:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": [
+      "#1021: ...a setup step both halves repeat is gated ONCE; the aggregate is OUT OF SET with its reason"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate's `needs:` is not read, so the split verify yields no halves",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    needs = job_keys(blocks[CI_JOB]).get(\"needs\")",
+        "    needs = None"
+      ]
+    ],
+    "expect": [
+      "#1021: a SPLIT verify derives its gates from the halves it needs, in order, each naming its half"
+    ]
+  },
+  {
+    "name": "#1021 r1: a key outside a level's allow-list is not a problem",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if k not in allowed:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r1 C1-M2: the results step given `shell: true {0}` (it runs `true`, never the script) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: the results step's allow-list admits `shell:`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "AGG_RESULTS_KEYS = frozenset({\"name\", \"env\", \"run\"})",
+        "AGG_RESULTS_KEYS = frozenset({\"name\", \"env\", \"run\", \"shell\"})"
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r1 C1-M2: the results step given `shell: true {0}` (it runs `true`, never the script) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: the aggregate job's allow-list admits `defaults:`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "AGG_JOB_KEYS = frozenset({\"needs\",",
+        "AGG_JOB_KEYS = frozenset({\"defaults\", \"needs\","
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate given `defaults: run: shell: true {0}` -> a problem naming the job"
+    ]
+  },
+  {
+    "name": "#1021 r1: the aggregate job is never held to its allow-list",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out += aggregate_problems(blocks[CI_JOB])\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate given `env:`, `container:`, `services:`, `strategy:`, `permissions:` or `continue-on-error:` -> a problem each (none is on master's `verify`)"
+    ]
+  },
+  {
+    "name": "#1021 r1: a pinned action's `with:` inputs are not read",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "                out += allow_level(kids.get(\"with\", []), st.indent + 4,",
+        "                _ = allow_level(kids.get(\"with\", []), st.indent + 4,"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate's checkout given `with: ref:` (another commit's guard and ci.yml) -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: an unpinned action version is allowed",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "AGG_ACTIONS: dict[str, frozenset] = {\"actions/checkout@v4\": frozenset(),",
+        "AGG_ACTIONS: dict[str, frozenset] = {\"actions/checkout@v3\": frozenset(), \"actions/checkout@v4\": frozenset(),"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: a `uses:` step that is not one of the pinned actions -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1: the results step's `env:` needs only to CONTAIN the NEEDS line",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            if env != [RESULTS_ENV]:",
+        "            if RESULTS_ENV not in env:"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the results step's `env:` given a second entry -> a problem (exactly the one NEEDS line)"
+    ]
+  },
+  {
+    "name": "#1021 r1: a quoted key reads as plain",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "_PLAIN_KEY = re.compile(r\"^([A-Za-z_][A-Za-z0-9_-]*):",
+        "_PLAIN_KEY = re.compile(r\"^[\\\"']?([A-Za-z_][A-Za-z0-9_-]*)[\\\"']?:"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: a key the reader cannot read plainly (quoted, flow-style) -> UNREADABLE, never allowed"
+    ]
+  },
+  {
+    "name": "#1021 r1: a quoted value left open on its line reads",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        open_quote = v[:1] in (\"'\", '\"') and",
+        "        open_quote = False and"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: a quoted value left OPEN on its line (it runs on into the next lines) -> UNREADABLE, while one closed on its line (`'3.12'`) reads"
+    ]
+  },
+  {
+    "name": "#1021 r1: a step neither a pinned `uses:` nor the results step is allowed",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        else:\n            out.append(f\"the aggregate `{CI_JOB}` carries a step that is neither",
+        "        elif False:\n            out.append(f\"the aggregate `{CI_JOB}` carries a step that is neither"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 C1-M2: the aggregate given a step that is neither a pinned `uses:` nor the results step -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r1 CX-F2: a step is setup by its NAME alone",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "SETUP_STEPS.get(k.get(\"name\") or k[\"run\"]) == k[\"run\"]",
+        "(k.get(\"name\") or k[\"run\"]) in SETUP_STEPS"
+      ]
+    ],
+    "expect": [
+      "#1021 r1 CX-F2: a check step RENAMED to a setup name (`Install dependencies` running `gate a`'s command) is a duplicate: the setup exemption needs the setup NAME and its COMMAND"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-1: the aggregate does not fail closed on a line at its step-dash indent that opened no step",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if len(at_dash) != sum(st.indent == dash for st in steps):",
+        "    if False and len(at_dash) != sum(st.indent == dash for st in steps):"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-1: a line at the aggregate's step-dash indent that opens no step -> UNREADABLE (fails closed on whatever shape the step opener misses next)"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-2: a job id defined twice is not refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for j in dict.fromkeys(ids) if ids.count(j) > 1]",
+        "for j in dict.fromkeys(ids) if ids.count(j) > 2]"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a job id defined twice under `jobs:` -> a problem naming it"
+    ]
+  },
+  {
+    "name": "#1021 r2 C2-2: split_problems never calls workflow_problems",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out: list[str] = workflow_problems(workflow)",
+        "    out: list[str] = []"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a second top-level `jobs:` key -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r3 R3-1: the workflow's top-level allow-list admits `defaults:`/`env:`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "WORKFLOW_TOP_KEYS = frozenset({\"name\", \"on\", \"permissions\", \"concurrency\", \"jobs\"})",
+        "WORKFLOW_TOP_KEYS = frozenset({\"name\", \"on\", \"permissions\", \"concurrency\", \"jobs\", \"defaults\", \"env\"})"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a workflow-level `defaults:` or `env:` (it reaches every half's shell) -> a problem each"
+    ]
+  },
+  {
+    "name": "#1021 r3 R3-1: the top level skips a line that opens no plain key (a quoted key, a merge key, a document marker)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out, _ = allow_level(workflow.split(\"\\n\"), 0,",
+        "    out, _ = allow_level([ln for ln in workflow.split(\"\\n\") if ln[:1] in (\"\", \" \", \"#\") or _PLAIN_KEY.match(ln)], 0,"
+      ]
+    ],
+    "expect": [
+      "#1021 r3 R3-1: a top-level line that opens no plain key (`'defaults':`, `\"env\":`, `<<: *x`, `---`, `...`) -> UNREADABLE each"
+    ]
+  },
+  {
+    "name": "#1021 r3 R3-1: a tab before a key is stripped, so the key reads as the one it spells",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        m = _PLAIN_KEY.match(ln[ind:].rstrip()) if ind == indent else None",
+        "        m = _PLAIN_KEY.match(s) if ind == indent else None"
+      ]
+    ],
+    "expect": [
+      "#1021 r3 R3-1: a top-level key indented by a TAB -> UNREADABLE, never read as the key it spells"
+    ]
+  },
+  {
+    "name": "#1021 r3: a key given twice at one level is not a problem (the second `jobs:`)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        elif k in kids:\n",
+        "        elif False:\n"
+      ]
+    ],
+    "expect": [
+      "#1021 r2 C2-2: a second top-level `jobs:` key -> a problem"
+    ]
+  },
+  {
+    "name": "#1021 r4 C4-1: workflow_problems reads a text whose line breaks are not only `\\n` (the refusal dropped)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if (lb := line_break_problems(workflow)):\n        return lb\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1021 r4 C4-1: U+2028 (LINE SEPARATOR) hiding `shell: true {0}` on the results step, or a `defaults:` after the aggregate's `runs-on:` -> UNREADABLE, the whole text"
+    ]
+  },
+  {
+    "name": "#1021 r4 C4-1: line_break_problems never compares splitlines() with split('\\n') (every text clean)",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if text.splitlines() == lines:\n        return []\n",
+        "    return []\n"
+      ]
+    ],
+    "expect": [
+      "#1021 r4 C4-1: the rule is `splitlines()` against `split('\\n')` — a text ending in `\\n`, one not ending in it and the empty text read clean; a CRLF line (the pure reader is never handed `read_text()`'s output) and a lone `\\r` do not"
     ]
   }
 ]

@@ -2,7 +2,7 @@
 """Every CI job pins the Python interpreter, the pins agree, and the pin actually took effect.
 
     python3 scripts/check-python-pin.py              # in CI: asserts. locally: advises.
-    python3 scripts/check-python-pin.py --self-test  # 111 cases
+    python3 scripts/check-python-pin.py --self-test  # 114 cases
 
     exit 0 = pinned, agreeing, and (in CI) in effect   exit 1 = a real disagreement
     exit 2 = CANNOT RUN — no workflow or no pin found, which is never a pass
@@ -248,7 +248,9 @@ def _steps(text: str) -> list[Step]:
     cur: Step | None = None
     steps_indent: int | None = None          # the indent of the `steps:` KEY we are inside
     for idx, line in enumerate(structural):
-        m = re.match(r"^(\s*)-(\s.*)$", line)
+        # ⟳ backlog #1021 r2 C2-1: `(\s.*)?` — a BARE dash (end of line, its keys below) opens a step too. YAML
+        # reads it as one; requiring whitespace after the dash read it as a dedent and hid the whole step.
+        m = re.match(r"^(\s*)-(\s.*)?$", line)
         indent = len(line) - len(line.lstrip())
         opens_steps = _STEPS_KEY.match(line)
         if (opens_steps and len(opens_steps.group(1)) == job_steps_indent
@@ -261,7 +263,7 @@ def _steps(text: str) -> list[Step]:
             steps_indent, cur = None, None    # dedented out of the steps: block entirely
             continue
         if m and (cur is None or len(m.group(1)) <= cur.indent):
-            cur = Step(len(m.group(1)), [" " + m.group(2)])
+            cur = Step(len(m.group(1)), [" " + (m.group(2) or "")])
             out.append(cur)
             continue
         if cur is None:
@@ -1042,6 +1044,20 @@ def _self_test_body() -> int:
     case("...and with a TAG",
          declared_pins("jobs:\n  a:\n    steps: !!seq\n      - uses: actions/setup-python@v5\n"
                        "        with:\n          python-version: '3.12'\n"), ["3.12"])
+    # ⟳ backlog #1021 r2 C2-1 — A BARE `-` (dash, then end of line, the keys on the lines below) IS A
+    # STEP to every YAML parser, and the opener required whitespace AFTER the dash, so it opened
+    # nothing and the next line was read as a dedent: the whole step was invisible to every reader.
+    case("#1021 r2 C2-1: a bare-dash setup-python step (keys on the lines below the dash) is a step: its pin is read",
+         declared_pins("jobs:\n  a:\n    steps:\n      -\n        uses: actions/setup-python@v5\n"
+                       "        with:\n          python-version: '3.12'\n"), ["3.12"])
+    case("#1021 r2 C2-1: ...and with a `name:` first",
+         declared_pins("jobs:\n  a:\n    steps:\n      -\n        name: Set up Python\n"
+                       "        uses: actions/setup-python@v5\n        with:\n          python-version: '3.12'\n"),
+         ["3.12"])
+    case("#1021 r2 C2-1: ...and AFTER another step, which no longer swallows it",
+         declared_pins("jobs:\n  a:\n    steps:\n      - run: echo hi\n      -\n"
+                       "        uses: actions/setup-python@v5\n        with:\n          python-version: '3.12'\n"),
+         ["3.12"])
     # ⚠ THE NEGATIVE THAT KEEPS THE WIDENING HONEST: a real SCALAR value is not a step list, so an
     # unrelated key named `steps` must still not open a scope.
     case("a scalar `steps: '3'` is not a step list",
