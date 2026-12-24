@@ -1,0 +1,25 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1431 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T09:59:19Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "20b860f05d02f890cd1b5ae0451174f2ecafa056",
+  "intrusions": [],
+  "loosening_answers": {
+    "45cea1cdaaf2": "not a loosening",
+    "48bac9ada42e": "not a loosening",
+    "e7afe24ee241": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1036-r2-codex.txt",
+  "reason": "1431 chars",
+  "refused": false,
+  "review": "fix-1036-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T09:56:56Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1036-one-pass-reader"
+}
