@@ -3324,5 +3324,8 @@ EXPECTED_MUTATIONS = {
     # the two hooks, each through one row of the suite's `_HOOK_CLAUSES`.
     # ⟳ 2026-12-24, redesign r1 fold: 78 -> 91. 13 in: the five weakenings that stayed green (CL-1), a file off the
     # round pattern, replacement refs, an object that is no file (2), and four clauses of the refusal text.
-    "scripts/check-plan-gate-marker.py": 91,
+    # ⟳ 2026-12-24, redesign r2 fold: 91 -> 105. 14 in: a file off the round pattern (4: its name, its folder, its
+    # header's number, and none), the last of several candidates, the ref by its exact name (2), the closing fence's line,
+    # a file name that is not UTF-8 (3), the reason of a round that cannot be placed, and two clauses of the refusal text.
+    "scripts/check-plan-gate-marker.py": 105,
 }

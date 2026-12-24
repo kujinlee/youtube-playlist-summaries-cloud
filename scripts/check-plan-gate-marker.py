@@ -2,7 +2,7 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 100 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 104 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
@@ -25,8 +25,8 @@ it names, and it is shown for any plan without a record.
 
 ⚠ NOT RETROACTIVE. A plan that converged before this rule has no record, so it is not finished. A note written into a
 plan later gives it another id, so it is unfinished until a coordinator round records the new one. A plan that went ahead
-at round 3 with filed findings, or whose worktree was removed, stays unfinished. The way out of all of these is a check by
-hand; the hook's refusal text says which line to delete then, and when the file itself may go.
+at round 3 with filed findings, or whose file is gone from where it was written, stays unfinished. The way out of all of
+these is a check by hand; the hook's refusal text says which line to delete then, and when the file itself may go.
 
 THE MARKER. A line that is not empty, `plan: `, `armed: ` or `clears when: ` refuses. So does a plan path with a control
 character or a line or paragraph separator; the writing hook puts `unreadable plan path` in place of such a path. No
@@ -41,7 +41,10 @@ same bytes, and the record is about bytes that did converge. A redesign under an
 symlink in the plan's place on disk refuses; the file's mode is not compared. The disk file is hashed without git's
 filters. The first yaml block of a round is its header, as `check-review-decision.py` reads it. It is read line by line
 and not as YAML, so a second record in another YAML spelling (an escape in the key, `? key`, braces) is not seen, and a
-record line inside a quoted value of several lines counts. The round NUMBER stands in for the count of bug hunts in
+record line inside a quoted value of several lines counts. A file that is not named as a round is not seen when its header
+gives the subject in a form that `check-review-decision.declared_subject` does not read: a key that is quoted, indented,
+in capitals or followed by a blank, a subject in other letter case, CRLF line ends, a fence other than ```yaml, a second
+yaml block, or a byte that is not UTF-8. The round NUMBER stands in for the count of bug hunts in
 `round_blocker`. A coordinator who records an unreviewed plan is believed.
 
 FAILS IF: a dispatch is allowed for a plan that no round records in its present bytes; or a marker refuses although
@@ -113,6 +116,8 @@ def read_head(text: str) -> dict:
     keys = [_crd._norm_key(m["k"]) for m in map(_crd.KEY0.match, body.split("\n")) if m]
     if not body.endswith("\n"):
         raise ValueError("a ``` inside a line cuts its header short")
+    if text.partition(f"```yaml\n{body}```")[2].split("\n", 1)[0].strip(" \t"):
+        raise ValueError("there is more on the line after its closing ```")
     if len(keys) != len(set(keys)):
         raise ValueError("its header has one key twice")
     none = raw["findings_inline"] == "[]" and raw["findings_rest"] == 0
@@ -172,7 +177,8 @@ def lacks(rel: str, disk: str, master: "str | None", rounds: "list[Round]") -> "
         still_open = _crd.round_blocker(r.head, r.number, r.number)
         if still_open:
             out.append(f"{r.name} records it and leaves work open: {still_open}")
-        out += [f"{o.name} is as new as the record in {r.name}, or newer, or cannot be placed" for o in rounds
+        out += [f"{o.name} cannot be placed beside the record in {r.name}: {o.why}" if o.number is None else
+                f"{o.name} is as new as the record in {r.name}, or newer" for o in rounds
                 if o is not r and subject in o.subjects and (o.number is None or o.number >= r.number)]
     return out
 
@@ -193,10 +199,15 @@ def git(root: Path, *args: str, stdin: bytes = b"") -> bytes:
 
 def on_master(root: Path) -> "tuple[dict[str, str], list[Round]]":
     """`({plan: its id}, every coordinator round)` on origin/master."""
-    entries = [e.split("\t", 1) for e in
-               git(root, "ls-tree", "-r", "-z", MASTER, "--", PLANS, ROUNDS).decode("utf-8", "replace").split("\0") if e]
+    # The ref by its exact name: given a name, git would go on to a local branch or tag that is called the same.
+    commit = git(root, "show-ref", "--verify", "--hash", MASTER).decode().strip()
+    entries = [e.split("\t", 1) for e in git(root, "ls-tree", "-r", "-z", commit, "--", PLANS, ROUNDS)
+               .decode("utf-8", "surrogateescape").split("\0") if e]
     ids = {path: meta.split()[2] for meta, path in entries}
     names = [p for p in ids if p.startswith(ROUNDS)]
+    for p in names:
+        if re.search("[\udc80-\udcff]", p):
+            raise Unknown(f"a file name is not UTF-8: {p!r}")
     data, at, rounds = git(root, "cat-file", "--batch", stdin="".join(f"{ids[p]}\n" for p in names).encode()), 0, []
     for p in names:
         end = data.index(b"\n", at)
@@ -274,9 +285,11 @@ _HOOK_CLAUSES = [
     (_BLOCK, "$RC -eq 0 && ", "", False),
     (_BLOCK, "\"${FOUND##*$'\\n'}\" == \"FINISHED: \"*", '"$FOUND" == *"FINISHED: "*', False),
     (_BLOCK, '\n$(cat "$SENTINEL")\n', "\n", False),
-    (_BLOCK, ' and no "unreadable plan path" line', "", False),
+    (_BLOCK, 'no line is left in it but empty, "armed: " and "clears when: " ones', 'it has no "plan: " line left', False),
+    (_BLOCK, "a line that this check does not know may stand for any plan", "", False),
     (_BLOCK, "Find those files, check them by hand", "", False),
     (_BLOCK, "proceeded at round 3 with filed findings", "", False),
+    (_BLOCK, "was deleted or renamed", "", False),
     (_BLOCK, "worktree was removed", "", False),
     (_BLOCK, "${FOUND:-nothing: the check printed no answer}", "", False),
     (_BLOCK, "    exit 2\n", "    exit 0\n", False),
@@ -388,16 +401,19 @@ def _self_test_body() -> int:
             failures += 1
         print(f"[{'ok' if got == want else 'FAIL'}] {name}" + ("" if got == want else f": got {got!r} want {want!r}"))
 
-    def says(found: "list[str]", *each: str) -> object:
-        """True when there are exactly as many reasons as `each`, matched in order; else what was found."""
-        return True if len(found) == len(each) and all(w in f for w, f in zip(each, found)) else found
+    def says(found: "list[str]", *each: "str | tuple") -> object:
+        """True when there are exactly as many reasons as `each`, matched in order; else what was found. A tuple in `each`
+        holds several parts of one reason."""
+        return True if len(found) == len(each) and all(
+            part in f for w, f in zip(each, found) for part in ((w,) if isinstance(w, str) else w)) else found
 
     def why(files: dict, rel: str = _REL, disk: "str | None" = None) -> "list[str]":
         """`lacks` over files as origin/master holds them; `disk` is the plan's text on disk where it differs."""
         files = {_REL: _PLAN, **files}
         return lacks(rel, _id(files.get(rel, "") if disk is None else disk), _id(files[rel]) if rel in files else None,
                      [read_round(p[len(ROUNDS):], t) for p, t in files.items() if p.startswith(ROUNDS)])
-    NONE, SPOILED, NEWER = "no coordinator round on origin/master records it", "line that does not count", "cannot be placed"
+    NONE, MALFORMED = "no coordinator round on origin/master records it", "line that does not count: it needs one line"
+    NEWER, UNPLACED, OPEN = "is as new as the record in ", "cannot be placed beside the record in ", "leaves work open: "
 
     # the marker
     check("a marker names each plan once, and only on its plan lines",
@@ -432,12 +448,13 @@ def _self_test_body() -> int:
            "a word more": _rec()[:-1] + " done\n", "quoted key": _rec().replace("converged_plan", '"converged_plan"'),
            "a list item": "- " + _rec(), "a path elsewhere": f"converged_plan: /r/{_REL} {'0' * 40}\n"}
     check("a malformed record is a refusal that names its file",
-          lambda: {k: says(why({_coord(1): _round(1, r)}), NONE, f"{_coord(1)} has a converged_plan {SPOILED}")
-                   for k, r in bad.items()}, dict.fromkeys(bad, True))
+          lambda: {k: says(why({_coord(1): _round(1).replace("findings:", r + "findings:")}), NONE,
+                           f"{_coord(1)} has a converged_plan {MALFORMED}") for k, r in bad.items()}, dict.fromkeys(bad, True))
     check("a second record in one header is a refusal that names its file",
-          lambda: says(why({_coord(1): _round(1, _rec() + _rec("x", _OTHER))}), NONE, f"{_coord(1)} has a"))
+          lambda: says(why({_coord(1): _round(1, _rec() + _rec("x", _OTHER))}), NONE, (f"{_coord(1)} has a", "one key twice")))
     check("a malformed record that names the plan refuses beside a good one",
-          lambda: says(why({_coord(1): _round(1, " " + _rec()), _coord(2): _round(2, _rec())}), f"{_coord(1)} has a"))
+          lambda: says(why({_coord(1): _round(1).replace("findings:", f" {_rec()}findings:"), _coord(2): _round(2, _rec())}),
+                       f"{_coord(1)} has a converged_plan {MALFORMED}"))
     check("a malformed record of another plan does not touch a recorded one",
           lambda: why({_coord(1, "b"): _round(1, " " + _rec(rel=_OTHER), subject="b"), _coord(2): _round(2, _rec())}), [])
     check("a summary that mentions the key is no record",
@@ -454,6 +471,12 @@ def _self_test_body() -> int:
           lambda: unread(_round(2, "fixes_nontrivial: true\n" + _rec()), "one key twice"))
     check("a record in a header that a fence cuts short does not count",
           lambda: unread(_round(2, _rec() + "note: a ``` b\nfixes_nontrivial: true\n"), "cuts its header short"))
+    def closed(more: str) -> str:
+        """A round whose header ends at a fence with `more` after it, and goes on to say that its fixes were not trivial."""
+        return _round(2, _rec()).replace("```\n\n", f"```{more}\nfixes_nontrivial: true\n```\n\n")
+    check("a record in a header whose closing fence has more than blanks after it does not count",
+          lambda: ([unread(closed(more), "after its closing ```") for more in (" note", "note", "`", "\u00a0")],
+                   [why({_coord(2): closed(more)}) for more in ("", " ", "\t ")]), ([True] * 4, [[]] * 3))
     check("a record beside findings written on one line does not count",
           lambda: unread(_round(2, _rec(), findings=f"[{_finding()}]"), "reads whole"))
     check("a record beside lines under an empty findings list does not count",
@@ -480,9 +503,9 @@ def _self_test_body() -> int:
 
     # (b) nothing open
     check("a record in a round with work open is not finished",
-          lambda: [says(why({_coord(2): t}), "leaves work open") for t in (
-              _round(2, _rec(), nontrivial="true"),
-              _round(2, _rec(), findings="\n  - " + _finding()).replace("s: \n", "s:\n"))], [True, True])
+          lambda: [says(why({_coord(2): t}), (OPEN, what)) for t, what in (
+              (_round(2, _rec(), nontrivial="true"), "fixes were non-trivial"),
+              (_round(2, _rec(), findings="\n  - " + _finding()).replace("s: \n", "s:\n"), "High is still open"))], [True, True])
     check("a High filed at round 4 is answered",
           lambda: why({_coord(4): _round(4, _rec(), findings="\n  - " + _finding()).replace("s: \n", "s:\n")}), [])
 
@@ -502,23 +525,42 @@ def _self_test_body() -> int:
           lambda: says(beside("demo-plan-r10-phase6-coordinator.md", _round(8)), NEWER))
     check("a newer round without a header is not missed", lambda: says(beside("demo-plan-r10-coordinator.md", "# no header"), NEWER))
     check("a suffixed round without a header cannot be placed",
-          lambda: says(beside("demo-plan-r8-phase6-coordinator.md", "# no header"), NEWER))
-    check("a file that is not UTF-8 cannot be placed", lambda: says(beside("demo-plan-r10-coordinator.md", None), NEWER))
+          lambda: says(beside("demo-plan-r8-phase6-coordinator.md", "# no header"), (UNPLACED, "no ```yaml header")))
+    check("a file that is not UTF-8 cannot be placed",
+          lambda: says(beside("demo-plan-r10-coordinator.md", None), (UNPLACED, "UTF-8")))
     check("a name that disagrees with its header cannot be placed",
-          lambda: says(beside("demo-plan-r8-coordinator.md", _round(10)), NEWER))
+          lambda: says(beside("demo-plan-r8-coordinator.md", _round(10)), (UNPLACED, "its header says `round: 10`")))
     check("a newer round of another subject costs nothing", lambda: beside(_coord(10, "b")[len(ROUNDS):], _round(10, subject="b")), [])
-    off = ("demo-plan-R10-coordinator.md", "demo-plan-r10.md", "demo-plan-phase6-coordinator.md", "demo-plan-r10-coordinator-more.md")
+    # Beside a record in round 9. Each property of the file takes each of its values beside each value of the others.
+    off = [folder + name for folder in ("", "old/") for name in (
+        "demo-plan-R10-coordinator.md", "demo-plan-r10.md", "demo-plan-phase6-coordinator.md", "demo-plan-r10-coordinator-more.md",
+        "notes.md", "r10-demo-plan-coordinator.md")]
+    def headed(subject: str) -> "list[str]":
+        """A lower round number, the record's own, a higher one, and none."""
+        return [_round(n, subject=subject) for n in (8, 9, 10)] + [_round(10, subject=subject).replace("round: 10\n", "")]
     check("a file not named as a round cannot be placed when its header names the subject",
-          lambda: [says(beside(n, _round(10)), NEWER) for n in off], [True] * 4)
+          lambda: [(n, t) for n in off for t in headed("demo-plan")
+                   if says(beside(n, t), (UNPLACED, "it is not named <subject>-rN")) is not True], [])
     check("a file not named as a round costs nothing when its header names another subject, or none",
-          lambda: [beside(off[0], t) for t in (_round(10, subject="b"), "# no header", None)], [[]] * 3)
+          lambda: [(n, t) for n in off for t in (*headed("b"), "# no header", None) if beside(n, t)], [])
+    def asked(text: "str | None", subject: str) -> "list[str]":
+        """`lacks` for a record in round 9 of `subject`, beside a file whose name could be of three subjects."""
+        ids = _id(_PLAN)
+        return lacks(_REL, ids, ids, [read_round(f"{subject}-r9-coordinator.md", _round(9, _rec(), subject=subject)),
+                                      read_round("demo-r4-plan-r5-more-r3-coordinator.md", text)])
+    three = ("demo", "demo-r4-plan", "demo-r4-plan-r5-more")
+    check("a round that could be of several subjects cannot be placed in any of them, and costs another nothing",
+          lambda: ([(s, t) for t, reason, subjects in (("# no header", "could be a round of", three), (None, "UTF-8", three),
+                                                       (_round(3, subject="copied"), "cannot mean", (*three, "copied")))
+                    for s in subjects if says(asked(t, s), (UNPLACED, reason)) is not True], asked("# no header", "b")), ([], []))
 
     # two subjects record it
     def two(record: str, **b) -> "list[str]":
         return why({_coord(1): _round(1, _rec()), _coord(1, "b"): _round(1, record, subject="b", **b),
                     **({_coord(2, "b"): _round(2, subject="b")} if not b else {})})
-    check("of two subjects that record it, one with something newer refuses", lambda: says(two(_rec()), NEWER))
-    check("of two subjects that record it, one with work open refuses", lambda: says(two(_rec(), nontrivial="true"), "leaves work open"))
+    check("of two subjects that record it, one with something newer refuses", lambda: says(two(_rec()), "b-r2-coordinator.md " + NEWER))
+    check("of two subjects that record it, one with work open refuses",
+          lambda: says(two(_rec(), nontrivial="true"), ("b-r1-coordinator.md", OPEN, "fixes were non-trivial")))
     check("of two subjects that record it, one with an older text does not refuse", lambda: two(_rec("old"), title="x"), [])
 
     # the reads and the two hooks, over a real repository
@@ -537,8 +579,10 @@ def _self_test_body() -> int:
         check("a marker that names no plan is not finished", lambda: [says(judged(t), "names no plan") for t in ("", "armed: x\n")], [True] * 2)
         check("a marker with a strange line is not finished, and the line is shown",
               lambda: says(judged(f"plan: {w.root / _REL}\n  plan: /b\n"), "'  plan: /b'"))
-        check("a marker that is not UTF-8 is not finished", lambda: says(judged("plan: \udcff\n"), "the marker cannot be read"))
-        check("a marker that is not there is not finished", lambda: report(tmp / "none", w.root)[0], 1)
+        check("a marker that is not UTF-8 is not finished",
+              lambda: says(judged("plan: \udcff\n"), "the marker cannot be read (UnicodeDecodeError)"))
+        check("a marker that is not there is not finished", lambda: report(tmp / "none", w.root),
+              (1, "NOT FINISHED: the marker cannot be read (FileNotFoundError)"))
         check("a path the check cannot use is not finished", lambda: says(judged(f"plan: {_REL}\n"), "NOT FINISHED", "not a printable"))
 
         def in_place(make) -> "list[str]":
@@ -569,7 +613,7 @@ def _self_test_body() -> int:
 
         # git itself
         check("a clone without origin/master could not be determined",
-              lambda: says(judged(root=_World(tmp / "empty").root), "could not determine: git ls-tree failed with 128"))
+              lambda: says(judged(root=_World(tmp / "empty").root), "could not determine: git show-ref failed with 128"))
         def lost(error) -> "list[str]":
             with mock.patch.object(subprocess, "run", side_effect=error):
                 return judged()
@@ -587,12 +631,18 @@ def _self_test_body() -> int:
                 return judged()
         check("a caller's GIT_DIR does not choose the repository", lambda: says(elsewhere(), "exit 0: FINISHED"))
 
-        def commands() -> "list[int]":
-            judged()
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                return [main(["--marker", str(w.marker), "--root", str(w.root)]),
-                        main(["--marker", str(tmp / "none"), "--root", str(w.root)]), main(["--marker", "x"])]
-        check("the command exits 0 for a finished marker, 1 for another, 2 for usage", commands, [0, 1, 2])
+        def answer(command) -> "tuple[int, str]":
+            with contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(said):
+                return command(), said.getvalue().split(":")[0]
+        check("the command exits 0 for a finished marker, 1 for another, 2 for usage", lambda: (
+            judged(), answer(lambda: main(["--marker", str(w.marker), "--root", str(w.root)])),
+            answer(lambda: main(["--marker", str(tmp / "none"), "--root", str(w.root)])), answer(lambda: main(["--marker", "x"])))[1:],
+            ((0, "FINISHED"), (1, "NOT FINISHED"), (2, "usage")))
+
+        def refused(result: "tuple[int, str]", *each: "str | tuple") -> object:
+            """True when the dispatch was refused and `each` is what the check found, line by line; else the exit code and that."""
+            found = result[1].partition("(scripts/check-plan-gate-marker.py):\n")[2].partition("\n\ndev-process.md")[0].split("\n")
+            return True if result[0] == 2 and says(found, *each) is True else (result[0], found)
 
         # the hook that arms
         def named(*rels: str) -> "list[str]":
@@ -610,43 +660,50 @@ def _self_test_body() -> int:
         check("a plan is armed after a last line without a newline", arm_after_ragged, 1)
         def odd(char: str) -> object:
             """A name that begins as the finished plan's whole path, then `char`: how it is armed, and the dispatch."""
-            rc, _ = w.dispatch(f"{_REL}{char}unreviewed.md")
-            return rc, read_marker(w.marker.read_bytes().decode("utf-8", "replace"))
+            result = w.dispatch(f"{_REL}{char}unreviewed.md")
+            return refused(result, "does not know: 'unreadable plan path'", "names no plan"), read_marker(w.marker.read_bytes().decode("utf-8", "replace"))
         for what, char in (("a newline", "\n"), ("U+2028", "\u2028"), ("U+2029", "\u2029"), ("a lone surrogate", "\ud800")):
             check(f"a plan name with {what} is armed as unreadable, and refuses",
-                  lambda char=char: odd(char), (2, ([], ["unreadable plan path"])))
+                  lambda char=char: odd(char), (True, ([], ["unreadable plan path"])))
 
         # the hook that blocks
-        def through(files: dict, *rels: str) -> int:
-            return w.at({**good, **files}).dispatch(*rels)[0]
+        def through(files: dict, *rels: str) -> "tuple[int, str]":
+            return w.at({**good, **files}).dispatch(*rels)
         check("a build dispatch goes through for a recorded plan, and the marker stays",
-              lambda: (through({}, _REL), w.marker.exists()), (0, True))
-        check("a plan edited in the squash commit that holds its round is refused", lambda: through({_REL: _EDITED}, _REL), 2)
+              lambda: (through({}, _REL)[0], w.marker.exists()), (0, True))
+        check("a plan edited in the squash commit that holds its round is refused",
+              lambda: refused(through({_REL: _EDITED}, _REL), "NOT FINISHED", "it changed after it was recorded"))
         check("a newer round in a folder below is not missed",
-              lambda: through({f"{ROUNDS}old/demo-plan-r10-coordinator.md": "# no header\n"}, _REL), 2)
+              lambda: refused(through({f"{ROUNDS}old/demo-plan-r10-coordinator.md": "# no header\n"}, _REL),
+                              "NOT FINISHED", "old/demo-plan-r10-coordinator.md " + NEWER))
         check("a record that is committed and not on origin/master is not read",
-              lambda: (w.at({_REL: _PLAN}).at(good, merged=False).dispatch(_REL)[0]), 2)
+              lambda: refused(w.at({_REL: _PLAN}).at(good, merged=False).dispatch(_REL), "NOT FINISHED", NONE))
         sibling = {_OTHER: f"Same shape as {_coord(2)}, see {_coord(1, 'demo-spec')}\n",
                    _coord(3): _round(3, _rec(), "CONVERGED", after=f"The sibling {Path(_OTHER).name} is not reviewed.\n"),
                    _coord(1, "demo-spec"): _round(1, title="CONVERGED", subject="demo-spec", after=f"{_OTHER}\n")}
-        check("a plan is refused on a sibling's or a spec's converged review", lambda: through(sibling, _OTHER), 2)
+        check("a plan is refused on a sibling's or a spec's converged review",
+              lambda: refused(through(sibling, _OTHER), "NOT FINISHED", NONE))
         check("of two plans, one unfinished refuses, in either order",
-              lambda: [through({_OTHER: "x\n"}, *rels) for rels in ((_REL, _OTHER), (_OTHER, _REL))], [2, 2])
+              lambda: [refused(through({_OTHER: "x\n"}, *rels), ("NOT FINISHED", _OTHER), NONE)
+                       for rels in ((_REL, _OTHER), (_OTHER, _REL))], [True, True])
         def refusal() -> "list[bool]":
-            text = w.at({**good, _OTHER: "x\n"}).dispatch(_OTHER)[1]
-            return [t in text for t in (f"\nplan: {w.root / _OTHER}\n", NONE, "converged_plan: docs/", "git hash-object")]
+            rc, text = through({_OTHER: "x\n"}, _OTHER)
+            return [rc == 2 and t in text for t in (f"\nplan: {w.root / _OTHER}\n", NONE, "converged_plan: docs/", "git hash-object")]
         check("the refusal shows the marker, what is missing and how to record it", refusal, [True] * 4)
         def tells(*each: str) -> "list[bool]":
-            text = " ".join(w.dispatch(_OTHER)[1].split())
-            return [t in text for t in each]
-        check("the refusal keeps the marker while an unreadable line is in it, and says how to resolve one", lambda: tells(
-            'only when it has no "plan: " line and no "unreadable plan path" line left', "Find those files, check them by hand"),
+            rc, text = w.dispatch(_OTHER)
+            return [rc == 2 and t in " ".join(text.split()) for t in each]
+        check("the refusal keeps the marker while a line of any other kind is in it, and says how to resolve one", lambda: tells(
+            'Delete the file itself only when no line is left in it but empty, "armed: " and "clears when: " ones.',
+            "a line that this check does not know may stand for any plan. Find those files, check them by hand, then delete that line"),
             [True] * 2)
         check("the refusal names the plans that only a check by hand clears", lambda: tells(
-            "proceeded at round 3 with filed findings", "worktree was removed", 'by hand, then delete ITS "plan: " line'), [True] * 3)
+            "proceeded at round 3 with filed findings", "was deleted or renamed", "worktree was removed",
+            'by hand, then delete ITS "plan: " line'), [True] * 4)
         check("a review agent goes through for an unfinished plan", lambda: w.dispatch(_OTHER, prompt="Review the plan")[0], 0)
         check("an execution skill is refused for an unfinished plan",
-              lambda: (w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill="superpowers:executing-plans", args="review")[0])[1], 2)
+              lambda: refused((w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill="superpowers:executing-plans", args="review"))[1],
+                              "NOT FINISHED", NONE))
         check("another tool goes through for an unfinished plan",
               lambda: (w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill="tdd")[0])[1], 0)
         check("without a marker a dispatch goes through", lambda: (w.dispatch()[0], w.marker.exists()), (0, False))
@@ -661,11 +718,14 @@ def _self_test_body() -> int:
             finally:
                 w.link.unlink(missing_ok=True)
                 w.link.symlink_to(Path(__file__).resolve())
-        check("a check that is missing or crashes refuses", lambda: [instead(b)[0] for b in (None, "raise OSError")], [2, 2])
-        check("a check that prints nothing refuses and says so", lambda: "printed no answer" in instead("")[1])
-        check("FINISHED with another exit code refuses", lambda: instead("print('FINISHED: x'); raise SystemExit(1)")[0], 2)
+        check("a check that is missing or crashes refuses", lambda: [(rc, reason in text) for (rc, text), reason in (
+            (instead(None), "can't open file"), (instead("raise OSError"), "Traceback"))], [(2, True)] * 2)
+        check("a check that prints nothing refuses and says so", lambda: refused(instead(""), "the check printed no answer"))
+        check("FINISHED with another exit code refuses",
+              lambda: refused(instead("print('FINISHED: x'); raise SystemExit(1)"), "FINISHED: x"))
         check("FINISHED anywhere but at the start of the last line refuses",
-              lambda: [instead(b)[0] for b in ("print('FINISHED: x\\nmore')", "print('NOT FINISHED: x')")], [2, 2])
+              lambda: [refused(instead("print('FINISHED: x\\nmore')"), "FINISHED: x", "more"),
+                       refused(instead("print('NOT FINISHED: x')"), "NOT FINISHED: x")], [True, True])
 
         def refuses(files: dict, *reasons: str) -> object:
             """`report` over a repository whose origin/master holds the plan and these files."""
@@ -673,16 +733,15 @@ def _self_test_body() -> int:
             return says(judged(), "NOT FINISHED", *reasons)
         filed = "\n  - " + _finding(), "\n  - " + _finding("Medium").replace("instrument", "deliverable")
         check("on origin/master, a newer round that is not UTF-8 refuses",
-              lambda: refuses({_coord(2): _round(2, _rec()), _coord(3): "\udcff"}, NEWER))
+              lambda: refuses({_coord(2): _round(2, _rec()), _coord(3): "\udcff"}, (UNPLACED, "UTF-8")))
         check("on origin/master, a High filed at round 3 is still open",
-              lambda: refuses({_coord(3): _round(3, _rec(), findings=filed[0]).replace("s: \n", "s:\n")}, "leaves work open"))
+              lambda: refuses({_coord(3): _round(3, _rec(), findings=filed[0]).replace("s: \n", "s:\n")},
+                              (OPEN, "High is still open")))
         check("on origin/master, a defect of the deliverable filed at round 2 is still open",
-              lambda: refuses({_coord(2): _round(2, _rec(), findings=filed[1]).replace("s: \n", "s:\n")}, "leaves work open"))
+              lambda: refuses({_coord(2): _round(2, _rec(), findings=filed[1]).replace("s: \n", "s:\n")},
+                              (OPEN, "a defect open in the deliverable")))
         check("on origin/master, a header key repeated in quotes is one key twice",
               lambda: refuses({_coord(2): _round(2, _rec() + '"fixes_nontrivial": true\n')}, NONE, "one key twice"))
-        check("on origin/master, a round that could be of two subjects cannot be placed in either",
-              lambda: refuses({_coord(2, "demo-r4-plan"): _round(2, _rec(), subject="demo-r4-plan"),
-                               _coord(3, "demo-r4-plan"): "# no header"}, NEWER))
 
         def replaced(what: str) -> object:
             """`refuses`, while a local replacement ref gives git the recording version of `what` for the one it holds."""
@@ -696,14 +755,39 @@ def _self_test_body() -> int:
         check("a local replacement of a round is not read", lambda: replaced(f"HEAD:{_coord(2)}"))
         check("a local replacement of the commit is not read", lambda: replaced("HEAD"))
 
-        def unreadable(mode: str, oid: str) -> object:
-            """`report` when origin/master holds this object, which is no file's content, among the rounds."""
-            w.at(good).git("update-index", "--add", "--cacheinfo", f"{mode},{oid},{ROUNDS}odd")
+        def stand_in(ref: str, remote: bool) -> "list[str]":
+            """`judged` when `ref` alone holds the record; origin/master holds the plan without it, or is not there."""
+            w.at({_REL: _PLAN}).at(good, merged=False).git("update-ref", ref, "HEAD")
+            if not remote:
+                w.git("update-ref", "-d", MASTER)
+            try:
+                return judged()
+            finally:
+                w.git("update-ref", "-d", ref)
+        check("without origin/master, no other ref that git would find under its name stands in for it",
+              lambda: [says(stand_in(f"refs/{kind}{MASTER}", False), "could not determine: git show-ref failed with 128")
+                       for kind in ("heads/", "tags/", "")], [True] * 3)
+        check("a local branch named origin/master does not stand in for the remote one",
+              lambda: says(stand_in("refs/heads/origin/master", True), "NOT FINISHED", NONE))
+
+        def planted(*entries: "tuple[str, str, str]") -> "list[str]":
+            """`judged` when origin/master holds these too, each `(mode, id, name)`, among the rounds."""
+            w.at(good)
+            for mode, oid, name in entries:
+                w.git("update-index", "--add", "--cacheinfo", f"{mode},{oid},{ROUNDS}{name}")
             w.git("update-ref", MASTER, w.git("commit-tree", "-m", "c", w.git("write-tree", "--missing-ok")))
-            return says(judged(), f"could not determine: git has no file content for {ROUNDS}odd: {oid}")
+            return judged()
+        def unreadable(mode: str, oid: str) -> object:
+            return says(planted((mode, oid, "odd")), f"could not determine: git has no file content for {ROUNDS}odd: {oid}")
         check("a round whose content is missing, or a submodule in its place, could not be determined",
               lambda: [unreadable("100644", "1" * 40), unreadable("160000", "1" * 40),
                        unreadable("160000", w.at(good).git("rev-parse", "HEAD"))], [True] * 3)
+        def misnamed() -> "list[str]":
+            """Two names that differ in a byte that is not UTF-8; the first file names the subject, the second another."""
+            return planted(*(("100644", git(w.root, "hash-object", "-w", "--stdin", stdin=_round(9, subject=s).encode()).decode().strip(),
+                              f"n{c}.md") for c, s in (("\udcfe", "demo-plan"), ("\udcff", "b"))))
+        check("a file among the rounds whose name is not UTF-8 could not be determined, and its name is shown escaped",
+              lambda: says(misnamed(), f"could not determine: a file name is not UTF-8: '{ROUNDS}n\\udcfe.md'"))
 
         def long_ids() -> "tuple[int, int]":
             """The plan's name holds a space and a letter that git quotes in its listings."""

@@ -89,14 +89,15 @@ Do this instead:
 A plan that converged before this rule has no record, and a plan edited since its record has another id: both refuse
 until a coordinator round records the present text. Two more cases refuse for good:
   - the plan proceeded at round 3 with filed findings, so no round converged it;
-  - the plan's worktree was removed, so the file its line names cannot be read.
+  - the plan was deleted or renamed, or its worktree was removed, so the file its line names cannot be read.
 The way out of all four: check the plan by hand, then delete ITS "plan: " line from
 $SENTINEL
 
-An "unreadable plan path" line stands for every plan written under a name with a control character or a line separator.
-Find those files, check them by hand, then delete that line.
+An "unreadable plan path" line stands for every plan written under a name with a control character or a line separator,
+and a line that this check does not know may stand for any plan. Find those files, check them by hand, then
+delete that line.
 
-Delete the file itself only when it has no "plan: " line and no "unreadable plan path" line left.
+Delete the file itself only when no line is left in it but empty, "armed: " and "clears when: " ones.
 
 Review agents are NOT blocked — dispatch them now.
 EOF

@@ -26,8 +26,8 @@ Immediately after saving the plan document, create these items with `TaskCreate`
       it: one header line `converged_plan: docs/superpowers/plans/<file>.md <id>`, the id from `git hash-object <file>`
       (round-header-template.md). After a git fetch the sentinel stops blocking (scripts/check-plan-gate-marker.py), until
       the plan is next edited; record the new id then. A plan that PROCEEDS at round 3 with filed findings has no such
-      round: check it by hand, then delete ITS `plan: ` line from .claude/plan-gate-pending, and never the file while a
-      `plan: ` or `unreadable plan path` line is left in it (the hook's refusal text lists every case)
+      round: check it by hand, then delete ITS `plan: ` line from .claude/plan-gate-pending, and the file only
+      when no line is left in it but empty, `armed: ` and `clears when: ` ones (the hook's refusal text lists every case)
 ```
 
 **Rule (Conditional AFK):** the plan gate is **convergence or the round cap** (`review-method.md` §0 Q4c), not a human ack. When the dual review converges with no unresolved Blocking/High and no goal-affecting ambiguity, notify the human and proceed to implementation without waiting for a reply. Stop and wait for the human only when: a BLOCKER needs a decision (§0 Q4c), an ambiguity would change the goal (spec), or the next step is outward-facing/irreversible (deploy, or a merge that `check-merge-ready.py` HOLDs — the house rule of 2026-10-25: merge when READY). Never mark a "wait for human" step complete speculatively.

@@ -654,8 +654,8 @@
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "\"-r\", \"-z\", MASTER",
-        "\"-r\", MASTER"
+        "\"-r\", \"-z\", commit",
+        "\"-r\", commit"
       ]
     ],
     "expect": [
@@ -1066,7 +1066,7 @@
     ]
   },
   {
-    "name": "a round that could be of two subjects counts for the first alone",
+    "name": "a round that could be of several subjects counts for the first alone",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
@@ -1075,7 +1075,7 @@
       ]
     ],
     "expect": [
-      "on origin/master, a round that could be of two subjects cannot be placed in either"
+      "a round that could be of several subjects cannot be placed in any of them, and costs another nothing"
     ]
   },
   {
@@ -1131,16 +1131,16 @@
     ]
   },
   {
-    "name": "the refusal lets the marker go with an unreadable line in it",
+    "name": "the refusal lets the marker go with a line in it that is no plan line",
     "file": "scripts/check-plan-gate-marker.py",
     "edits": [
       [
-        "    (_BLOCK, ' and no \"unreadable plan path\" line', \"\", False),",
-        "    (_BLOCK, ' and no \"unreadable plan path\" line', \"\", True),"
+        "    (_BLOCK, 'no line is left in it but empty, \"armed: \" and \"clears when: \" ones', 'it has no \"plan: \" line left', False),",
+        "    (_BLOCK, 'no line is left in it but empty, \"armed: \" and \"clears when: \" ones', 'it has no \"plan: \" line left', True),"
       ]
     ],
     "expect": [
-      "the refusal keeps the marker while an unreadable line is in it, and says how to resolve one"
+      "the refusal keeps the marker while a line of any other kind is in it, and says how to resolve one"
     ]
   },
   {
@@ -1153,7 +1153,7 @@
       ]
     ],
     "expect": [
-      "the refusal keeps the marker while an unreadable line is in it, and says how to resolve one"
+      "the refusal keeps the marker while a line of any other kind is in it, and says how to resolve one"
     ]
   },
   {
@@ -1180,6 +1180,188 @@
     ],
     "expect": [
       "the refusal names the plans that only a check by hand clears"
+    ]
+  },
+  {
+    "name": "the refusal does not say what a line the check does not know stands for",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"a line that this check does not know may stand for any plan\", \"\", False),",
+        "    (_BLOCK, \"a line that this check does not know may stand for any plan\", \"\", True),"
+      ]
+    ],
+    "expect": [
+      "the refusal keeps the marker while a line of any other kind is in it, and says how to resolve one"
+    ]
+  },
+  {
+    "name": "the refusal does not name a plan that was deleted or renamed",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, \"was deleted or renamed\", \"\", False),",
+        "    (_BLOCK, \"was deleted or renamed\", \"\", True),"
+      ]
+    ],
+    "expect": [
+      "the refusal names the plans that only a check by hand clears"
+    ]
+  },
+  {
+    "name": "another ref stands in for an absent origin/master",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "\"show-ref\", \"--verify\", \"--hash\", MASTER",
+        "\"rev-parse\", MASTER"
+      ]
+    ],
+    "expect": [
+      "without origin/master, no other ref that git would find under its name stands in for it"
+    ]
+  },
+  {
+    "name": "origin/master is read by its short name",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "git(root, \"show-ref\", \"--verify\", \"--hash\", MASTER)",
+        "git(root, \"rev-parse\", \"origin/master\")"
+      ]
+    ],
+    "expect": [
+      "a local branch named origin/master does not stand in for the remote one"
+    ]
+  },
+  {
+    "name": "more on the closing fence's line is passed over",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if text.partition(f\"```yaml\\n{body}```\")[2].split(\"\\n\", 1)[0].strip(\" \\t\"):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a record in a header whose closing fence has more than blanks after it does not count"
+    ]
+  },
+  {
+    "name": "a file not named as a round counts only when its name begins with the subject",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "[_crd.declared_subject(text or \"\")]))",
+        "[s for s in [_crd.declared_subject(text or \"\")] if s and base.startswith(s)]))"
+      ]
+    ],
+    "expect": [
+      "a file not named as a round cannot be placed when its header names the subject"
+    ]
+  },
+  {
+    "name": "a file not named as a round is placed by its header's number",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "            raise ValueError(\"it is not named",
+        "            number = _crd.parse_round(text)[\"round\"] if subjects else None\n            raise ValueError(\"it is not named"
+      ]
+    ],
+    "expect": [
+      "a file not named as a round cannot be placed when its header names the subject"
+    ]
+  },
+  {
+    "name": "a file not named as a round counts only at the top level",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "filter(None, [_crd.declared_subject(text or \"\")])",
+        "filter(None, [_crd.declared_subject(text or \"\")] if \"/\" not in name else [])"
+      ]
+    ],
+    "expect": [
+      "a file not named as a round cannot be placed when its header names the subject"
+    ]
+  },
+  {
+    "name": "a file not named as a round counts only with a round number in its header",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "_crd.declared_subject(text or \"\")",
+        "_crd.declared_subject(text or \"\") if \"\\nround:\" in (text or \"\") else None"
+      ]
+    ],
+    "expect": [
+      "a file not named as a round cannot be placed when its header names the subject"
+    ]
+  },
+  {
+    "name": "a round that could be of several subjects counts for the last alone",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "exc.candidates, None",
+        "exc.candidates[-1:], None"
+      ]
+    ],
+    "expect": [
+      "a round that could be of several subjects cannot be placed in any of them, and costs another nothing"
+    ]
+  },
+  {
+    "name": "two file names that differ in a byte that is not UTF-8 are read as one",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        ".decode(\"utf-8\", \"surrogateescape\")",
+        ".decode(\"utf-8\", \"replace\")"
+      ]
+    ],
+    "expect": [
+      "a file among the rounds whose name is not UTF-8 could not be determined, and its name is shown escaped"
+    ]
+  },
+  {
+    "name": "a file name that is not UTF-8 is read as any other",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if re.search(\"[\\udc80-\\udcff]\", p):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "a file among the rounds whose name is not UTF-8 could not be determined, and its name is shown escaped"
+    ]
+  },
+  {
+    "name": "a file name that is not UTF-8 is not escaped",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "is not UTF-8: {p!r}\")",
+        "is not UTF-8: {p}\")"
+      ]
+    ],
+    "expect": [
+      "a file among the rounds whose name is not UTF-8 could not be determined, and its name is shown escaped"
+    ]
+  },
+  {
+    "name": "a round that cannot be placed is called a newer one",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "if o.number is None else",
+        "if False else"
+      ]
+    ],
+    "expect": [
+      "a file that is not UTF-8 cannot be placed"
     ]
   }
 ]
