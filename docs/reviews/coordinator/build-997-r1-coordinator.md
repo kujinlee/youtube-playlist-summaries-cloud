@@ -17,7 +17,7 @@ findings:
   - {id: CL-2, severity: High, aim: instrument, fix_induced: false, component: agenda-clock, disposition: fixed, summary: "the clock can be dropped at three call sites with every case passing"}
   - {id: CL-3, severity: Low, aim: deliverable, fix_induced: false, component: agenda-page, disposition: fixed, summary: "same as CX-1"}
   - {id: CL-4, severity: Low, aim: deliverable, fix_induced: false, component: agenda-store, disposition: fixed, summary: "an agenda already past its end is recorded without a word"}
-  - {id: CL-5, severity: Low, aim: deliverable, fix_induced: false, component: agenda-page, disposition: filed, summary: "NEEDS YOU and the agenda section can read different snapshots"}
+  - {id: CL-5, severity: Low, aim: deliverable, fix_induced: false, component: agenda-page, disposition: fixed, summary: "NEEDS YOU and the agenda section can read different snapshots"}
   - {id: CL-6, severity: Low, aim: instrument, fix_induced: false, component: agenda-page, disposition: fixed, summary: "the page's warning style on the expired line is unguarded"}
 ```
 
@@ -73,3 +73,6 @@ names; an unmutated copy passed 1017 of 1017. The branch's one `sweep-growth.jso
 ## Thrashing
 
 No finding came from an earlier fold: this is the subject's first round.
+
+⟳ 2026-12-24: CL-5 is fixed in this same pull request, by backlog #1030 (subject `fix-1030`, four rounds), so its
+disposition above now reads `fixed`.
