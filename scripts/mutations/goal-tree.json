@@ -2895,8 +2895,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    for i, g in sorted(zip(goal_numbers(goals), goals), key=lambda ig: ig[0]):  # the TREE's numbers, in order (r1 Codex M1)",
-        "    for i, g in enumerate(goals, 1):"
+        "    for i, g in numbered_goals(snap):\n        for n in",
+        "    for i, g in enumerate(snap.get(\"goals\") or [], 1):\n        for n in"
       ]
     ],
     "expect": [
@@ -2908,8 +2908,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    for i, g in sorted(zip(goal_numbers(goals), goals), key=lambda ig: ig[0]):  # the TREE's numbers (r1 Codex M1)",
-        "    for i, g in enumerate(goals, 1):"
+        "    for i, g in numbered_goals(snap):\n        # backlog #514 (d)",
+        "    for i, g in enumerate(snap.get(\"goals\") or [], 1):\n        # backlog #514 (d)"
       ]
     ],
     "expect": [
@@ -14052,8 +14052,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        out.append(\"AGENDA — none recorded\")",
-        "        pass"
+        "        return [AGENDA_UNHELD[kind]]\n",
+        "        return [AGENDA_UNHELD[kind]] if kind == \"absent\" else []\n"
       ]
     ],
     "expect": [
@@ -14162,6 +14162,136 @@
     ],
     "expect": [
       "⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one line instead of listing them; with none it says nothing of them"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: a snapshot older than agendas prints nothing of its agenda",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if kind in AGENDA_UNHELD:\n",
+        "    if kind == \"absent\":\n        return []\n    if kind in AGENDA_UNHELD:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: a snapshot taken before agendas were recorded says so in every text form, in the page's words, never silence"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: over a snapshot that holds no agenda NEEDS YOU says nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"the agenda was not captured in this snapshot, so whether it is past its end is not known\"",
+        "        return None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: over a snapshot that holds no agenda NEEDS YOU says it cannot tell, in text and on the page, whatever else waits"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: the page's agenda numbers its goals by its own reading, not the tree's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    head = head | {\"tree_numbers\": {g[\"slug\"]: n for n, g in zip(goal_numbers(goals), goals)}}\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: one page numbers a goal once, as the tree drawn below does; a goal that tree does not hold is named without a number, after the numbered ones"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: a goal the drawn tree does not hold is given a number",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if n else f\"GOAL · {slug}\"",
+        "if n else f\"GOAL 0 · {slug}\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: one page numbers a goal once, as the tree drawn below does; a goal that tree does not hold is named without a number, after the numbered ones"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: a goal the drawn tree does not hold is listed before the numbered ones",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "key=lambda ig: (ig[0] == 0, ig[0])",
+        "key=lambda ig: ig[0]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: one page numbers a goal once, as the tree drawn below does; a goal that tree does not hold is named without a number, after the numbered ones"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda with --self-test runs the suite",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\"--self-test\", a.self_test), (\"--snapshot\"",
+        "(\"--snapshot\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: over two faults --agenda names the unreadable agenda log before the hole",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if not a.agenda:   # r1 CL-3",
+        "                if True:   # r1 CL-3"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r1: with a source not read AND an agenda log that cannot be read, the hole is the first line and exit 2 wins over 1, and the agenda is still said to be NOT READ, once"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda hides that the earlier agendas were not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if hist else snap, now)",
+        "if True else snap, now)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r1: --agenda over earlier agendas that cannot be read still says they were NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda with no threads file is not refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if not threads.is_file():\n                print(f\"CANNOT RUN",
+        "            if not (a.agenda or threads.is_file()):\n                print(f\"CANNOT RUN"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r1: --agenda over a MALFORMED threads file exits 1 with that and no agenda line; over a missing one it exits 2 and says so; neither writes"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda does not read the owner's PRIORITY line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "src[\"priority\"] = _CHECK_FEATURES",
+        "src[\"priority\"] = None if a.agenda else _CHECK_FEATURES"
+      ]
+    ],
+    "expect": [
+      "backlog #1032 r1: --agenda leads with the owner's PRIORITY line, read from the threads file"
     ]
   }
 ]
