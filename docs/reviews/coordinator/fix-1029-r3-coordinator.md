@@ -28,4 +28,8 @@ The four NITs read `Low`, the lowest word the round header takes.
 - **CL3-5: declined.** The reviewer asked for no fix. The extra lines are the suite's own output shown as evidence; telling
   them from real ones is the word list that round 2 removed for hiding causes.
 
-Thrashing: no. Rounds 1 and 2 folded; this round's fold-caused findings are MINOR or below.
+Thrashing: YES (corrected 2026-12-23; this line first said no, wrongly). Rounds 2 and 3 both carry fold-caused findings in
+`selftest-counts`, which is the arming condition whatever their severity. The design review it owes is
+`docs/reviews/architecture-review-2026-12-23-fix-1029-evidence.md`. Its recommendation is taken: `evidence` stops choosing
+lines and prints each stream whole, up to a size budget. That changes the reviewed code, so round 4 reviews it, and the
+sentence above that nothing is folded describes round 3 only.
