@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-997-r1-claude.md": "100644 faeaaba0ee3f4f29ad00f4d2b4cde7ead66682f4",
+    "docs/reviews/codex/build-997-r1-codex.md": "100644 597769a7d5ff8b207e500eecc8570ee71bec6f22",
+    "docs/reviews/verdicts/build-997-r1-codex.verdict.json": "100644 f18712673a328e8a840eba664ce3af7d8aaaf39b"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ba5dfde22ed24c17479e563b1fedb8025910d8bf",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-997-r1-codex.txt",
+  "reason": "claude half filed: 9080 chars, names ba5dfde22ed2",
+  "refused": false,
+  "review": "build-997-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-997-agenda-expiry",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
