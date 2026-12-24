@@ -12,11 +12,11 @@ halves:
   codex: ran
   claude: ran
 findings:
-  - {id: CX1-2, severity: Major, aim: deliverable, fix_induced: false, component: check-inventory, disposition: accepted, summary: "an answered ask with no recorded answer is told only to record it, though the answer may be over an earlier checkpoint"}
-  - {id: CL1-1, severity: Minor, aim: deliverable, fix_induced: false, component: check-inventory, disposition: accepted, summary: "the same line cannot be followed when the owner chose neither bar"}
+  - {id: CX1-2, severity: Major, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "an answered ask with no recorded answer is told only to record it, though the answer may be over an earlier checkpoint"}
+  - {id: CL1-1, severity: Minor, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "the same line cannot be followed when the owner chose neither bar"}
   - {id: CX1-1, severity: Minor, aim: deliverable, fix_induced: false, component: check-inventory, disposition: declined, summary: "max() names -9 as later than -10 when ten or more asks for the stop share a day"}
-  - {id: CL1-2, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: accepted, summary: "the stream of four verdict lines and one use of max(was) are held by no case"}
-  - {id: CL1-3, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: accepted, summary: "inventory.json's note says a re-fire is rc 3; it is rc 4 until an ask is open"}
+  - {id: CL1-2, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "the stream of four verdict lines and one use of max(was) are held by no case"}
+  - {id: CL1-3, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "inventory.json's note says a re-fire is rc 3; it is rc 4 until an ask is open"}
   - {id: CL1-4, severity: Nit, aim: deliverable, fix_induced: false, component: check-inventory, disposition: declined, summary: "a SystemExit raised while check-ask-store.py loads would pass main's net as exit 0"}
 ```
 
@@ -27,6 +27,12 @@ findings:
 | CL1-2 | **Accepted** for the four streams and `max(was)`: extend existing cases rather than add new ones where possible. The `-10` pattern edit is left, with CX1-1. |
 | CL1-3 | **Accepted.** One phrase in the note. |
 | CL1-4 | **Declined.** `check-ask-store.py` exits only under its `__main__` guard, and its own self-test imports it. Catching `SystemExit` would guard against an edit nobody proposed. |
+
+**Fixed in `162f3f985`** (CX1-2, CL1-1, CL1-2, CL1-3). The remedy is one text both lines print; the needs-you skill's
+sentence on an answered stop was corrected to match. CL1-2: the six stream edits (the four named, plus the stop line and
+the line naming what moved, which survived too) and `min(was)` were re-applied to the reviewed code, and all seven left
+the old suite at 383/383. The extended `--render` and "different checkpoint" cases fail on them now. Cases stay 383;
+mutations 193 -> 202, 9 new; every backlog #998 entry was killed by its named case on a copy beside a passing control.
 
 Thrashing: not answerable at round 1 of a new design; no finding is fold-caused.
 
