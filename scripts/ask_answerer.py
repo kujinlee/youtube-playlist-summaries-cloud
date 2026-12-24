@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 136 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 137 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -769,7 +769,7 @@ def write_into_page(root: pathlib.Path, doc: str, qid: str, section: str, block:
         new, where = insert_answer(before, section, block)
         source = page.read_text(encoding="utf-8", errors="replace") if page is not None else before
         m = re.search(r"<title>(.*?)</title>", source, re.S) or re.search(r"<title>(.*?)</title>", before, re.S)
-        title = " ".join(m.group(1).split()) if m and m.group(1).strip() else "Brief"
+        title = " ".join(html.unescape(m.group(1)).split()) if m and m.group(1).strip() else "Brief"
         tmp = state_dir(root) / "tmp" / qid
         tmp.mkdir(parents=True, exist_ok=True)
         try:
@@ -1818,6 +1818,19 @@ sys.exit(mode.get("rc", 0))
                "<ul><li>one</li><li>two</li></ul>" in frag_after, "KIND:" in frag_after), (True, True, True, False))
         check("answered: the PAGE was recomposed from that fragment and keeps its title and its Ask tray",
               (after["p.html"].decode(), ), (page_of(frag_after), ))
+        _r958 = mk()
+        _asked958: list[str] = []
+
+        def _keep958(f: pathlib.Path, t: str, o: pathlib.Path, _rep: pathlib.Path | None = None) -> tuple[int, str]:
+            _asked958.append(t)
+            return fake_compose(f, html.escape(t), o)
+        (_r958 / "p.html").write_text(page_of(FRAG, "a &lt; b &amp; c"))
+        for _q958 in ("abc123abc123", "def456def456"):
+            write_into_page(_r958, "p.html", _q958, "", f'<p data-ask-id="{_q958}">a</p>', _keep958)
+        check("backlog #958: a page's title is decoded before it is handed to the composer, which escapes it, so two "
+              "answers in turn leave the title as it was",
+              (_asked958, "<title>a &lt; b &amp; c</title>" in (_r958 / "p.html").read_text()),
+              (["a < b & c"] * 2, True))
         check("answered: the stamp names the commit read, the model, the turns and the tokens",
               [s in frag_after for s in ("Read at commit abc123def456 (master)", "claude-sonnet-5-5", "2 turns",
                                          "31,687 tokens", "not the main session")], [True] * 5)

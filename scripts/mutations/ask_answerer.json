@@ -757,5 +757,16 @@
       ]
     ],
     "expect": "comp-suite A2: an answer is written into a LEGACY page (the composer is told the page it replaces), and the page holds no page-type meta"
+  },
+  {
+    "name": "backlog #958: a page's title reaches the composer undecoded, so it is escaped again at every answer",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "html.unescape(m.group(1)).split()",
+        "m.group(1).split()"
+      ]
+    ],
+    "expect": "backlog #958: a page's title is decoded before it is handed to the composer, which escapes it, so two answers in turn leave the title as it was"
   }
 ]

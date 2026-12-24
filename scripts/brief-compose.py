@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 343 cases
+    python3 scripts/brief-compose.py --self-test  # 344 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2042,7 +2042,7 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
     doc = (
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{title}</title>\n{styled}\n</head>\n<body>\n"
+        f"<title>{page_markup.escape(title)}</title>\n{styled}\n</head>\n<body>\n"
         f"{body}\n{markup}\n{script}\n</body>\n</html>\n"
     )
     # ⛔ THE FINISHED DOCUMENT, NOT ONLY THE FRAGMENT — r1 BLOCKING/HIGH.
@@ -3541,6 +3541,13 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
                              "2026-11-12 13:14"))
     case("the requested title reaches the document's <title>, not a placeholder",
          "<title>Quarterly review</title>" in _titled)
+    # backlog #958: a title is TEXT. Read back as a browser reads a <title>: its raw text, references decoded.
+    _asked958 = 'a < b & "c" </title><b>bold</b>'
+    _got958 = re.findall(r"<title>(.*?)</title>",
+                         compose("<title>x</title><style>:root{--nobody-defines-this:#123}</style><p>p</p>", _asked958,
+                                 ocss, omk, osc), re.S)
+    case("backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked",
+         [html_unescape(t) for t in _got958] == [_asked958] and "<" not in _got958[0], repr(_got958))
     case("...and a different request gives a different document",
          _titled != compose("<title>x</title><style>" + _dark + _full
                             + ':root[data-theme="dark"]' + _tok_dark
@@ -5215,11 +5222,11 @@ const out = {};
              str(_l2b4))
         _c2b5 = _TOPIC + _subj("concept") + content
         _drawn2b5 = _try8(lambda: compose_page(with_subject_line(_c2b5, subject_line_html(_pm.subject(_c2b5), "o/r")),
-                                               None, good, "2026-01-01 00:00"))
+                                               "T", good, "2026-01-01 00:00"))
         case("backlog #475 2b.5: a concept page draws nothing — no subject-of anywhere, and the page equals the one "
              "composed with with_subject_line bypassed, byte for byte",
              "subject-of" not in _text8(_pages21["concept"][1]) and _pages21["concept"][1].is_file()
-             and _drawn2b5 == compose_page(_c2b5, None, good, "2026-01-01 00:00"))
+             and _drawn2b5 == compose_page(_c2b5, "T", good, "2026-01-01 00:00"))
         # ⟳ CI fixture-variation (PR #745): 2b.5 alone passed with_subject_line and compose_page one value each,
         # so no case could tell those parameters from constants. 2b.11 drives them at other values.
         _cp11 = lambda t, src, at: _try8(lambda: compose_page(_c2b5, t, src, at))   # noqa: E731

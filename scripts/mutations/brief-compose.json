@@ -311,7 +311,7 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "f\"<title>{title}</title>\\n{styled}\\n</head>\\n<body>\\n\"",
+        "f\"<title>{page_markup.escape(title)}</title>\\n{styled}\\n</head>\\n<body>\\n\"",
         "f\"<title>T</title>\\n{styled}\\n</head>\\n<body>\\n\""
       ]
     ],
@@ -2565,5 +2565,16 @@
       ]
     ],
     "expect": "backlog #814 H.c4: a fragment declaring historical twice is refused, exit 2, naming the mark and both reasons, nothing written"
+  },
+  {
+    "name": "backlog #958: the title is written into the page unescaped",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "<title>{page_markup.escape(title)}</title>",
+        "<title>{title}</title>"
+      ]
+    ],
+    "expect": "backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked"
   }
 ]
