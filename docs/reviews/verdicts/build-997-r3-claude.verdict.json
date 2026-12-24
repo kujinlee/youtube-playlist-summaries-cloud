@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-997-r3-claude.md": "100644 efcf1addb8fcc47883ae7f388a5828891fa5877e"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0a38e5f5a5cdf98c1a647d4a9cebd0fc6b30a0c1",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7054 chars, names 0a38e5f5a5cd",
+  "refused": false,
+  "review": "build-997-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/goal-tree-batch-1224",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
