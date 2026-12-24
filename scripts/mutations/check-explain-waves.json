@@ -420,8 +420,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        reasons = iso.preflight(world, port)\n",
-        "        world.env[\"EXPLAINER_SERVE_ROOT\"] = str(world.root / \"repo\" / PAGE_ROOT)\n        reasons = iso.preflight(world, port)\n"
+        "        world = iso.build_world(wd / \"world\", list(ACCEPT_ALLOW))\n        reasons = iso.preflight(world, port)\n",
+        "        world = iso.build_world(wd / \"world\", list(ACCEPT_ALLOW))\n        world.env[\"EXPLAINER_SERVE_ROOT\"] = str(world.root / \"repo\" / PAGE_ROOT)\n        reasons = iso.preflight(world, port)\n"
       ]
     ],
     "expect": [
@@ -434,12 +434,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if wd == REPO or REPO in wd.parents:\n",
-        "        if False:\n"
+        "    if wd == REPO or REPO in wd.parents:\n",
+        "    if False:\n"
       ],
       [
-        "        if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):\n",
-        "        if False:\n"
+        "    if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
@@ -506,12 +506,16 @@
     "expect": "an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)"
   },
   {
-    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2) — with the [FAIL] line's own escape (r3 CL-1) off too, since either break alone keeps the split (PR #795 CI)",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = _raised(e)",
         "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = f\"RAISED {type(e).__name__}: {e}\""
+      ],
+      [
+        "print(f\"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}\")",
+        "print(f\"[FAIL] {name}: got {got!r} want {want!r}\")"
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
@@ -733,8 +737,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        why = iso.port_reason(port) ",
-        "        why = None "
+        "    why = iso.port_reason(port) ",
+        "    why = None "
       ]
     ],
     "expect": "backlog #789 r1 CL1-L1: a refused --port builds no world (case 5's --world is never created), so the corrected re-run in that same directory is rc 0, not refused as a non-empty directory"
@@ -802,8 +806,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "            for sig in (signal.SIGTERM, signal.SIGKILL):\n",
-        "            for sig in ():\n"
+        "            for sig in (signal.SIGTERM, signal.SIGKILL):\n                cwd = _cwd(pid, root_id, lsof)",
+        "            for sig in ():\n                cwd = _cwd(pid, root_id, lsof)"
       ]
     ],
     "expect": [
@@ -944,8 +948,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    except (Unasked, OSError) as e:",
-        "    except Unasked as e:"
+        "    except (Unasked, OSError) as e:\n        return said, signalled,",
+        "    except Unasked as e:\n        return said, signalled,"
       ]
     ],
     "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
@@ -1074,8 +1078,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if socket_answers(port):        #",
-        "        if False:                       #"
+        "    if socket_answers(port):        #",
+        "    if False:                       #"
       ]
     ],
     "expect": "backlog #789 r2 CL2-L4: a port already in use is refused before the world is built, so the re-run on a free port in the same directory is rc 0"
@@ -1443,8 +1447,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "ok = rc == 0 and inside and not obs[\"home_page\"]",
-        "ok = rc == 0 and inside"
+        "ok = rc == 0 and inside and made and not obs[\"home_page\"]",
+        "ok = rc == 0 and inside and made"
       ]
     ],
     "expect": "w2-page-under-project-root: a page inside the root with nothing at <HOME>/explainers is MET; the old default destination (DEFAULT_OUT restored) is NOT MET; a page outside the root is NOT MET; a page inside it while <HOME>/explainers/backlog-table.html is also written is NOT MET; cut E is named"
@@ -1874,12 +1878,12 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I)",
-        "W2_GUARDS + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I)"
+        "W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I + W2_TRAY)",
+        "W2_GUARDS + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I + W2_TRAY)"
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1892,7 +1896,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1905,7 +1909,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1918,7 +1922,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1931,7 +1935,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1944,7 +1948,7 @@
       ]
     ],
     "expect": [
-      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh"
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
     ]
   },
   {
@@ -1959,5 +1963,865 @@
     "expect": [
       "explain wave 2 Task 13 behaviours 3-4: w2-suites-fresh needs gen-backlog-page's main RUN and layout card cases to RUN in the world — all `ok` is MET; one of them NOT RUN, or one absent, is NOT MET, naming it"
     ]
+  },
+  {
+    "name": "w2 Task 15: the tray rule compares #sentnote for EQUALITY with ✓ Sent, not as a prefix (the defect the brief named)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(note == SENT or note.startswith(SENT + \".\"))",
+        "(note == SENT)"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: #sentnote is a PREFIX test — the page's real full sentence is MET; its adjacent neighbours 'Sending…', 'Send failed (…)' and a #sentnote never written are NOT MET, named"
+  },
+  {
+    "name": "w2 Task 15: any #sentnote text reads as sent ('Sending…', 'Send failed …' too)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "isinstance(note, str) and (note == SENT or note.startswith(SENT + \".\"))",
+        "isinstance(note, str)"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: #sentnote is a PREFIX test — the page's real full sentence is MET; its adjacent neighbours 'Sending…', 'Send failed (…)' and a #sentnote never written are NOT MET, named"
+  },
+  {
+    "name": "w2 Task 15: a page the server did not answer with 200 is judged as if driven",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if \"status\" in obs and obs[\"status\"] != 200:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "w2-tray-on-first-page: a page the server answered with 404 is NOT MET — the tray was not driven"
+  },
+  {
+    "name": "w2 Task 15 (spec mutation, the seed remedy dropped): the tray rule no longer asks for #qbox",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said = [] if obs[\"qbox\"] else ['no id=\"qbox\"']",
+        "    said = []"
+      ]
+    ],
+    "expect": "behaviour 2: a served page with no #qbox is tray NOT MET naming qbox, and the driver is never run"
+  },
+  {
+    "name": "w2 Task 15 (spec mutation, the page's script removed): the tray rule no longer asks for a POST to /questions",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if posts else [\"no POST to /questions\"]",
+        "said += []"
+      ]
+    ],
+    "expect": "behaviour 3: the page's script removed (only its polls, #sentnote unchanged) is NOT MET naming the missing POST"
+  },
+  {
+    "name": "w2 Task 15 (spec mutation, send returns early): the tray rule no longer reads questions.md for the marker",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "said += [] if obs.get(\"marker_in_questions\") else [\"the marker is absent from questions.md\"]",
+        "said += []"
+      ]
+    ],
+    "expect": "behaviours 4-5: a send that returns early, the page's own POST /_stale poll firing, is NOT MET naming the POST, #sentnote and questions.md — a poll is never counted as the send"
+  },
+  {
+    "name": "w2 Task 15: tray_drive reads the driver's rc 2 (could not start) as an ordinary non-zero exit",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if r.returncode == 2:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "tray_drive: rc 2's reason is the driver's own error text"
+  },
+  {
+    "name": "w2 Task 15: tray_drive accepts any rc",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if r.returncode != 0:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: tray_drive returns an object of any shape",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if bad:\n        raise NotRun(f\"the tray driver printed",
+        "    if False:\n        raise NotRun(f\"the tray driver printed"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: the driver's object need not carry a boolean qbox",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if not isinstance(got.get(\"qbox\"), bool):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: a driver that times out is read as an empty observation",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        raise NotRun(f\"the tray driver did not finish within {timeout} s\") from None",
+        "        return {}"
+      ]
+    ],
+    "expect": "tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, and objects of another shape are each NotRun, named — never an observation"
+  },
+  {
+    "name": "w2 Task 15: tray_drive runs the driver from the current directory, not from src (jsdom resolves from src)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "url, marker], cwd=src,",
+        "url, marker], cwd=None,"
+      ]
+    ],
+    "expect": "tray_drive: runs `node <src>/scripts/explain-tray-drive.mjs <url> <marker>` from src and returns the driver's one object"
+  },
+  {
+    "name": "w2 Task 15: serve_and_drive drives a page that has no tray, or that was not served",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if obs[\"qbox\"]:     # the tray's own observation",
+        "        if True:     # the tray's own observation"
+      ]
+    ],
+    "expect": "behaviour 2: a served page with no #qbox is tray NOT MET naming qbox, and the driver is never run"
+  },
+  {
+    "name": "w2 Task 15: item 7 reads any 200 as the built page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "status == 200 and bool(body) and text.startswith(body),",
+        "status == 200,"
+      ]
+    ],
+    "expect": "behaviour 7: a body that does not open with the built file is served NOT MET; a 404 is served NOT MET and the tray is not driven"
+  },
+  {
+    "name": "w2 Task 15: a world's tree with no server file is not refused before the server is run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if not (tree / SERVER).is_file():\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "behaviour 8: a world's tree with no server file is NotRun 'no server file'"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 10): wave 2's acceptance skips wave 1's --world and --port refusals",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        wd = world_refusal(world_dir, port, iso)\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))",
+        "        wd = Path(world_dir).resolve()\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))"
+      ]
+    ],
+    "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and nothing is made"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 9): the world's HOME and page root need not be disjoint",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if root.is_relative_to(home) or home.is_relative_to(root):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "behaviour 9: a tree whose page root lies under the world's HOME is CANNOT RUN, rc 2, before anything runs"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 11): an item NOT RUN no longer makes the acceptance run rc 2",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "rc = 2 if {\"CANNOT RUN\", \"NOT RUN\"} & set(words) else",
+        "rc = 2 if False else"
+      ]
+    ],
+    "expect": "behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes the run rc 2"
+  },
+  {
+    "name": "w2 Task 15 (behaviour 11): the item lines are printed in the order they were judged, not by item number",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said = [ln for _, ln in sorted(lines)]\n",
+        "    said = [ln for _, ln in lines]\n"
+      ]
+    ],
+    "expect": "behaviour 11: a run where every item holds prints seven ITEM lines, each MET with its reason, and 'acceptance: rc 0 — every item MET'; the server is gone when it returns"
+  },
+  {
+    "name": "w2 Task 15: W-5 drops w2-tray-on-first-page, which the tray driver turned MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "+ W2_CUT_I + W2_TRAY))",
+        "+ W2_CUT_I))"
+      ]
+    ],
+    "expect": [
+      "behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from Task 15 w2-tray-on-first-page — all thirteen"
+    ]
+  },
+  {
+    "name": "w2 Task 15 r1 CX-3: w2-page-under-project-root reads a named page with no file at it as MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "inside and made and not",
+        "inside and not"
+      ]
+    ],
+    "expect": "r1 CX-3: w2-page-under-project-root — a page named inside the root with NO file at it is NOT MET, said; the same page with its file is MET"
+  },
+  {
+    "name": "w2 Task 15 r1 CX-3: accept_wave2's item 2 never looks for the file the generator named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"made\": need(page) is not None and Path(need(page)).is_file(),\n        \"home_page\"",
+        "\"made\": True,\n        \"home_page\""
+      ]
+    ],
+    "expect": "r1 CL-1 / CX-3: item 2 is NOT MET when the page lands under the root AND <HOME>/explainers holds the old copy (named), and when the generator names a page under the root but no file is there (said)"
+  },
+  {
+    "name": "w2 Task 15 r1 CL-1: accept_wave2's item 2 never looks at <HOME>/explainers/backlog-table.html",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"home_page\": (world.home / \"explainers\" / f\"{PAGE_SLUG}.html\").exists()}))",
+        "\"home_page\": False}))"
+      ]
+    ],
+    "expect": "r1 CL-1 / CX-3: item 2 is NOT MET when the page lands under the root AND <HOME>/explainers holds the old copy (named), and when the generator names a page under the root but no file is there (said)"
+  },
+  {
+    "name": "w2 Task 15 r1 CX-4: a server start that raises skips the teardown",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        try:\n            rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n            yield Started(port, rc, out, str(claim))\n",
+        "        rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)\n        try:\n            yield Started(port, rc, out, str(claim))\n"
+      ]
+    ],
+    "expect": "r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun still reaches the caller"
+  },
+  {
+    "name": "w2 Task 15 r1 CX-5: a generator that did not finish is judged as item 2 NOT MET, not NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"rc\": need(ran)[0], \"out\": need(ran)[1], \"page\": need(page),",
+        "\"rc\": (ran if not isinstance(ran, Failed) else (None, \"\"))[0], \"out\": (ran if not isinstance(ran, Failed) else (None, \"\"))[1], \"page\": None if isinstance(page, Failed) else page,"
+      ],
+      [
+        "\"made\": need(page) is not None and Path(need(page)).is_file(),",
+        "\"made\": not isinstance(page, Failed) and page is not None and Path(page).is_file(),"
+      ]
+    ],
+    "expect": "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
+  },
+  {
+    "name": "w2 Task 15 r1 CX-6: #sentnote is a bare prefix again ('✓ Sent failed' reads as sent)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "note.startswith(SENT + \".\"))",
+        "note.startswith(SENT))"
+      ]
+    ],
+    "expect": "r1 CX-6: #sentnote must be the WHOLE word '✓ Sent' then end or '.': bare '✓ Sent' is MET; '✓ Sent failed', '✓ Sentinel' and '✓ Sent, then lost' are NOT MET, named"
+  },
+  {
+    "name": "w2 Task 15 r1 CX-7: tray_drive takes the LAST line, whatever printed before it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "f\"{len(said)} lines, not one object\" if len(said) > 1 else _drive_shape(got)",
+        "_drive_shape(got)"
+      ]
+    ],
+    "expect": "r1 CX-7: tray_drive takes ONE object, complete — any line before it, a missing error or sentnote key, an extra key, and a post with no body key are each NotRun, named; a null body is accepted"
+  },
+  {
+    "name": "w2 Task 15 r1 CX-7: the driver's object may lack keys or carry others",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if sorted(got) != sorted(DRIVE_KEYS):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "r1 CX-7: tray_drive takes ONE object, complete — any line before it, a missing error or sentnote key, an extra key, and a post with no body key are each NotRun, named; a null body is accepted"
+  },
+  {
+    "name": "w2 Task 15 r1 CX-7: a post with no body key is accepted",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        " and \"body\" in p\n                                              and (p[\"body\"] is None or isinstance(p[\"body\"], str)) for p in posts)",
+        " for p in posts)"
+      ]
+    ],
+    "expect": "r1 CX-7: tray_drive takes ONE object, complete — any line before it, a missing error or sentnote key, an extra key, and a post with no body key are each NotRun, named; a null body is accepted"
+  },
+  {
+    "name": "w2 Task 15 r1 CL-3: an OSError in an item's fetch escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except OSError as e:    # r1 CL-3 / r2 CX-4: the instrument",
+        "    except ZeroDivisionError as e:    # r1 CL-3 / r2 CX-4: the instrument"
+      ]
+    ],
+    "expect": [
+      "r1 CL-3: an OSError in setup is CANNOT RUN rc 2, and in an item's fetch that item NOT RUN, rc 2 — never the NOT MET rc 1 with a traceback",
+      "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+    ]
+  },
+  {
+    "name": "w2 Task 15 r1 CL-3: an OSError in the acceptance setup escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "except OSError as e:        # r1 CL-3: as wave 1's",
+        "except ZeroDivisionError as e:        # r1 CL-3: as wave 1's"
+      ]
+    ],
+    "expect": "r1 CL-3: an OSError in setup is CANNOT RUN rc 2, and in an item's fetch that item NOT RUN, rc 2 — never the NOT MET rc 1 with a traceback"
+  },
+  {
+    "name": "w2 Task 15 r1 CL-2 / step 6: the teardown's port report is dropped, so a listener no claim names outlives the run unsaid",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if socket_answers(port):\n        return f\"port {port} still answers \"",
+        "    if False:\n        return f\"port {port} still answers \""
+      ]
+    ],
+    "expect": [
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+      "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+    ]
+  },
+  {
+    "name": "w2 Task 15 r1 CL-4: item 3 ignores the generator's rc",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "tray_rule({**need(obs), \"gen\": need(ran)})",
+        "tray_rule({**need(obs), \"gen\": None})"
+      ]
+    ],
+    "expect": "r1 CL-4: a generator that wrote the page but exited 1 is item 3 NOT MET naming the generator, although the page was served and its tray worked"
+  },
+  {
+    "name": "w2 Task 15 r1 CL-8: an empty built file reads item 7 MET",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "bool(body) and text.startswith(body)",
+        "body is not None and text.startswith(body)"
+      ]
+    ],
+    "expect": "r1 CL-8: an EMPTY built file is served NOT MET — every body opens with zero bytes"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-1: item 6 judges only w2-suites-fresh's wave-2-only suites",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(6, fetch_every_suite, suites_fresh_rule))",
+        "(6, fetch_suites_fresh, suites_fresh_rule))"
+      ]
+    ],
+    "expect": "r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with --self-test in ONE world allowing wave 1's programs"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-1: the shipped suites drop wave 1's",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "files = _subset_scripts(src, WAVE2) | _subset_scripts(src, SUBSET)",
+        "files = _subset_scripts(src, WAVE2) - _subset_scripts(src, SUBSET)"
+      ]
+    ],
+    "expect": "r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with --self-test in ONE world allowing wave 1's programs"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-1: item 6's world refuses wave 1's programs",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(world or wave2_world)(ctx, \"every\", allow=ACCEPT_ALLOW)",
+        "(world or wave2_world)(ctx, \"every\", allow=WAVE2_ALLOW)"
+      ]
+    ],
+    "expect": "r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with --self-test in ONE world allowing wave 1's programs"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-3: item 7 MET over a file item 2 did not accept",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return st == 200 and same and one, text",
+        "    return st == 200 and same, text"
+      ]
+    ],
+    "expect": "r2 CX-3: item 7 judges the page item 2 accepted — a reported w2-other-page.html beside a stray backlog-table.html is item 2 MET and item 7 NOT MET, naming it; a generator that names no page is item 7 NOT MET too"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-3: accept_wave2 never hands item 2's page to item 7",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "page=need(page) or \"\"), \"the page could not be served: \")",
+        "), \"the page could not be served: \")"
+      ]
+    ],
+    "expect": "r2 CX-3: item 7 judges the page item 2 accepted — a reported w2-other-page.html beside a stray backlog-table.html is item 2 MET and item 7 NOT MET, naming it; a generator that names no page is item 7 NOT MET too"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-4: an OSError running the generator escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    ran = attempt(lambda: (gen or",
+        "    ran = need(attempt(lambda: (gen or"
+      ],
+      [
+        "\"the generator could not be run: \")",
+        "\"the generator could not be run: \"))"
+      ]
+    ],
+    "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-4: an OSError serving the page escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    obs = attempt(lambda: serve_and_drive(",
+        "    obs = need(attempt(lambda: serve_and_drive("
+      ],
+      [
+        "or \"\"), \"the page could not be served: \")\n",
+        "or \"\"), \"the page could not be served: \"))\n"
+      ]
+    ],
+    "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+  },
+  {
+    "name": "w2 Task 15 r2 CX-4: an OSError making the items' scratch escapes as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "made = attempt(scratch.mkdir, f\"the items' scratch directory {scratch} could not be made: \")",
+        "made = need(attempt(scratch.mkdir, f\"the items' scratch directory {scratch} could not be made: \"))"
+      ]
+    ],
+    "expect": "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+  },
+  {
+    "name": "w2 Task 15 step 6: the teardown never ends the claimed server",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        found, left = s.end_server(s.Server(*got, str(root), port), None)\n",
+        "        found, left = \"alive\", \"gone\"\n"
+      ]
+    ],
+    "expect": [
+      "step 6: a --stop that fails still ends the claimed server, and waits for it — gone the moment the block returns, the port silent",
+      "r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun still reaches the caller"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 6: no claim and a silent port is said",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"and no claim names what holds it\")\n    return \"\"\n",
+        "\"and no claim names what holds it\")\n    return \"nothing claimed\"\n"
+      ]
+    ],
+    "expect": "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+  },
+  {
+    "name": "w2 Task 15 step 6: a claim's pid is signalled without its stamp compared",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "s.Server(*got, str(root), port)",
+        "s.Server(got[0], got[1], s.process_stamp(got[0]) or got[2], str(root), port)"
+      ]
+    ],
+    "expect": "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+  },
+  {
+    "name": "w2 Task 15 step 6: a malformed claim escapes the teardown as a traceback",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except (RuntimeError, OSError) as e:\n        return f\"the claim could not be read",
+        "    except OSError as e:\n        return f\"the claim could not be read"
+      ]
+    ],
+    "expect": "step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody"
+  },
+  {
+    "name": "w2 Task 15 step 5: the timeout sends SIGKILL",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            p.send_signal(signal.SIGINT)\n",
+        "            p.send_signal(signal.SIGKILL)\n"
+      ]
+    ],
+    "expect": "step 5: a start that outlives its timeout is sent SIGINT, never SIGKILL first, and the run says why it is NOT RUN"
+  },
+  {
+    "name": "w2 Task 15 step 5: a start that ignores SIGINT escapes as a traceback, never NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except subprocess.TimeoutExpired:\n                p.kill()\n",
+        "            except OSError:\n                p.kill()\n"
+      ]
+    ],
+    "expect": "step 5 / backlog #1016 CX-3: a start that ignores SIGINT past the wait is SIGKILLed, and that is CANNOT RUN naming the escalation — a child it forked may be unclaimed"
+  },
+  {
+    "name": "w2 Task 15 step 5: the claim env is not passed",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "env={**env, _serve().CLAIM_ENV: str(claim)}, stdin=subprocess.DEVNULL",
+        "env=env, stdin=subprocess.DEVNULL"
+      ]
+    ],
+    "expect": "step 5: a start that exits nonzero yields its rc and output unchanged; one that exits 0 was handed the claim path in the claim env"
+  },
+  {
+    "name": "w2 Task 15 step 4: a start that could not claim its child is returned as a served start",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if rc != 0 and said:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: a start whose server could not claim its child (no `ps` to stamp it) is CANNOT RUN quoting the server's line — never a served page judged NOT MET",
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 4 (D1): the start's bin gets no ps",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if found and not (start_bin / \"ps\").exists():\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "behaviour 11: a run where every item holds prints seven ITEM lines, each MET with its reason, and 'acceptance: rc 0 — every item MET'; the server is gone when it returns"
+  },
+  {
+    "name": "w2 Task 15 step 5: the start inherits a caller's ignored SIGINT",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "stdout=out, stderr=subprocess.STDOUT, preexec_fn=_sigint_default)",
+        "stdout=out, stderr=subprocess.STDOUT)"
+      ]
+    ],
+    "expect": "step 5: a run launched with SIGINT ignored (backgrounded) still hands its start a default SIGINT — the timeout's SIGINT ends it, never the SIGKILL escalation"
+  },
+  {
+    "name": "w2 Task 15 step 8: need hands an item the carried failure instead of raising it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        raise (CannotRun if x.word == \"CANNOT RUN\" else NotRun)(x.why)\n    return x\n",
+        "        return x\n    return x\n"
+      ]
+    ],
+    "expect": "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure"
+  },
+  {
+    "name": "w2 Task 15 step 8: attempt carries no NotRun",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    except NotRun as e:\n        return Failed(str(e), \"CANNOT RUN\" if isinstance(e, CannotRun) else \"NOT RUN\")\n",
+        "    except ZeroDivisionError as e:\n        return Failed(str(e), \"CANNOT RUN\" if isinstance(e, CannotRun) else \"NOT RUN\")\n"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
+      "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 8 (r3 CL-2): item 7 is served over a generator that did not finish",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "WROTE.search(need(ran)[1])",
+        "WROTE.search(ran[1] if not isinstance(ran, Failed) else \"\")"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
+      "r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other items still judged, rc 2 — never a traceback"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 8: a tray that could not be driven is judged by item 3's rule",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    obs = {**obs, **need(obs.get(\"tray\", {}))}\n",
+        "    obs = {**obs, **(obs.get(\"tray\") if isinstance(obs.get(\"tray\"), dict) else {})}\n"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
+      "backlog #1016 CX-1: a tray that could not be driven — the driver raising NotRun, or OSError — keeps the served observation (MET) and carries why as the tray's own Failed, no sentinel key; item 3's rule reads it as NOT RUN, naming it"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 8: a scratch that could not be made leaves items 1, 4, 5 and 6 judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "need(made) or rule(fetch(ctx))",
+        "rule(fetch(ctx))"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
+      "r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming it — each rc 2"
+    ]
+  },
+  {
+    "name": "w2 Task 15 step 9: the outer seam returns 1",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        print(\"\\n\".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f\"CANNOT RUN: {said}\")]))\n        return 2\n",
+        "        print(\"\\n\".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f\"CANNOT RUN: {said}\")]))\n        return 1\n"
+      ]
+    ],
+    "expect": "step 9: an acceptance raising a class nobody names (ValueError, KeyError) is rc 2 with one 'CANNOT RUN: <class>: <message>' line — never rc 1, never a traceback"
+  },
+  {
+    "name": "w2 Task 15 step 10: the real-server case reads ps and lsof as missing",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "missing = [p for p in (\"ps\", \"lsof\") if shutil.which(p) is None]",
+        "missing = [p for p in (\"ps\", \"lsof\") if shutil.which(p) is not None]"
+      ]
+    ],
+    "expect": "step 10: the shipped server, started through served() under a temp HOME, answers, its claim names the pid it printed, and it is gone — the port silent — the moment the block returns"
+  },
+  {
+    "name": "backlog #1016 CX-1: a tray that could not be driven takes item 7's observation with it",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "\"the tray could not be driven: \")\n",
+        "\"the tray could not be driven: \"); need(obs[\"tray\"])\n"
+      ]
+    ],
+    "expect": [
+      "step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc 2, each item naming the one failure",
+      "backlog #1016 CX-1: a tray that could not be driven — the driver raising NotRun, or OSError — keeps the served observation (MET) and carries why as the tray's own Failed, no sentinel key; item 3's rule reads it as NOT RUN, naming it"
+    ]
+  },
+  {
+    "name": "backlog #1016 CX-2: the outer seam catches only Exception",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except BaseException as e:  # noqa: BLE001 — the ONE outer seam",
+        "            except Exception as e:  # noqa: BLE001 — the ONE outer seam"
+      ],
+      [
+        "    except BaseException as e:  # noqa: BLE001 — the same seam",
+        "    except Exception as e:  # noqa: BLE001 — the same seam"
+      ]
+    ],
+    "expect": "backlog #1016 CX-2: an acceptance raising SystemExit(1), KeyboardInterrupt or GeneratorExit — classes outside Exception — is rc 2 with one 'CANNOT RUN: <class>: <message>' line, never an exit 1 with no item NOT MET"
+  },
+  {
+    "name": "backlog #1016 CX-2: the outer seam drops the items already judged",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "print(\"\\n\".join([_printable(ln) for _, ln in sorted(judged)] + [",
+        "print(\"\\n\".join([] + ["
+      ]
+    ],
+    "expect": "backlog #1016 CX-2: an acceptance that raises after items were judged prints every judged line — a judged NOT MET stays visible — then the CANNOT RUN line, rc 2"
+  },
+  {
+    "name": "backlog #1016 CX-3: attempt carries a CannotRun as NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "return Failed(str(e), \"CANNOT RUN\" if isinstance(e, CannotRun) else \"NOT RUN\")",
+        "return Failed(str(e), \"NOT RUN\")"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
+  },
+  {
+    "name": "backlog #1016 CX-3: the SIGKILL escalation is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                raise CannotRun(f\"`{label}` did not finish within",
+        "                raise NotRun(f\"`{label}` did not finish within"
+      ]
+    ],
+    "expect": "step 5 / backlog #1016 CX-3: a start that ignores SIGINT past the wait is SIGKILLed, and that is CANNOT RUN naming the escalation — a child it forked may be unclaimed"
+  },
+  {
+    "name": "backlog #1016 r1 CL-1: the teardown's CannotRun replaces a Ctrl-C in flight",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            if left and isinstance(unwinding, BaseException) and not isinstance(unwinding, Exception):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there is replaced by the teardown's CannotRun"
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: the teardown's leftover is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the teardown: {left}\")",
+        "raise NotRun(f\"the teardown: {left}\")"
+      ]
+    ],
+    "expect": [
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter",
+      "backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there is replaced by the teardown's CannotRun"
+    ]
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: a server that could not claim its child is NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the server could not claim the child",
+        "raise NotRun(f\"the server could not claim the child"
+      ]
+    ],
+    "expect": "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation"
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: item() prints every carried failure as NOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "word, text = got.word, got.why",
+        "word, text = \"NOT RUN\", got.why"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
+  },
+  {
+    "name": "backlog #1016 r1 CL-3: the acceptance's last line never names CANNOT RUN",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "for w in (\"CANNOT RUN\", \"NOT RUN\", \"NOT MET\") if w in words]",
+        "for w in (\"NOT RUN\", \"NOT MET\") if w in words]"
+      ]
+    ],
+    "expect": [
+      "step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 NOT MET, never the NOT RUN of an observation",
+      "r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is the one reporter"
+    ]
+  },
+  {
+    "name": "backlog #1016 r2 CX-1: the outer seam drops the exception's notes",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        said = \"; \".join([said, *map(str, getattr(e, \"__notes__\", ()))])",
+        "        said = \"; \".join([said])"
+      ]
+    ],
+    "expect": "backlog #1016 r2 CX-1: a KeyboardInterrupt carrying the teardown's leftover as a note ends the acceptance rc 2 with the CANNOT RUN line naming the note — the listener left behind is never lost"
+  },
+  {
+    "name": "backlog #1016 r3 CL-1: the seam's try sits outside the outermost isolated() again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except BaseException as e:  # noqa: BLE001 — the ONE outer seam",
+        "            except ZeroDivisionError as e:  # noqa: BLE001 — the ONE outer seam"
+      ]
+    ],
+    "expect": "backlog #1016 r3 CL-1 / CL-2: run as the CLI runs it (its isolated() the outermost), an acceptance raising SystemExit() or SystemExit(0) carrying the teardown's note, or a ValueError, prints exactly one CANNOT RUN line naming the raise as raised and its note, rc 2 — never 'SystemExit: 1', never the suite's '[FAIL] the suite ended early' line"
+  },
+  {
+    "name": "backlog #1016 r3 CL-3: a Ctrl-C during the teardown's --stop is not recorded as in flight",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "# noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)\n                unwinding = e\n",
+        "# noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)\n                pass\n"
+      ]
+    ],
+    "expect": "backlog #1016 r3 CL-3: a second Ctrl-C during the teardown's --stop still runs end_claimed — the interrupt propagates carrying the leftover as a note — after a block that returned and over a block's own Ctrl-C or ordinary raise"
+  },
+  {
+    "name": "PR #795 CI: the runner prints its got and want with the got-delimiter intact again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            print(f\"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}\")",
+        "            print(f\"[FAIL] {name}: got {got!r} want {want!r}\")"
+      ]
+    ],
+    "expect": "a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'"
   }
 ]
