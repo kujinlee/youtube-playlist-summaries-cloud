@@ -121,7 +121,7 @@ LIVE = Rules(
           set +e
           python3 scripts/check-inventory.py
           rc=$?
-          if [ "$rc" -eq 3 ]; then echo "::warning::check-inventory rc 3: the D1 checkpoint fired, unanswered or answered over a different checkpoint (owner's stop, not a CI failure)"; exit 0; fi
+          if [ "$rc" -eq 3 ]; then echo "::warning::check-inventory rc 3: the D1 checkpoint fired, unanswered or answered over a different checkpoint, and its ask is open (owner's stop, not a CI failure)"; exit 0; fi
           exit "$rc\"""", "python3 scripts/check-inventory.py", (0, 3)),
         "check-review-recorded (PR only)": ("""\
         if: github.event_name == 'pull_request'
