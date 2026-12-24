@@ -553,6 +553,16 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                         "mutation_gates.targets", "mutation_targets.changed", "mutation_targets.manifests",
                         "run_gate.gate", "run_gate.log", "run_gate.root", "run_gate.timeout",
                         "status_of.rc", "status_of.timed_out"),
+    # backlog #1024 (2026-12-24): the before-a-push runner, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source.
+    "pre-ci-gates.py": (
+        "final_line.dirty", "final_line.not_run", "final_line.tally", "gh_reason.argv",
+        "gh_reason.rules", "gh_reason.source", "main.argv", "main.root", "main.rules", "plan.body_file",
+        "plan.root", "plan.rules", "plan.workflow", "run_all.jobs", "run_all.logs", "run_all.root",
+        "run_all.serial", "run_all.steps", "run_all.timeout", "run_step.index", "run_step.logs",
+        "run_step.root", "run_step.step", "run_step.timeout", "step_env.parent", "step_env.work",
+        "steps_of.block", "tail.log",
+    ),
     # backlog #440 (2026-11-01): the PreCompact boundary hook, pinned in the commit that creates it. DERIVED by
     # running `analyse()` on the delivered source; every parameter varied except main.*, EXEMPT with its reason.
     # ⟳ r1 fold: + `ceiling.w`, `log_path.*`, `read_tail.*`, `sentinel_armed.*` — the clamp, the log's fallback, the
@@ -1615,6 +1625,10 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-12-24, backlog #1024: the before-a-push runner.
+    "pre-ci-gates.py:main.argv": "main() has ONE call site in the suite, the `cli` helper; its callers vary argv in every case (--list, --only, --jobs, --timeout, --pr-body-file, none)",
+    "pre-ci-gates.py:main.root": "main() has ONE call site in the suite, the `cli` helper; its callers vary root: the fixture repository, and a directory with no workflow for that refusal",
+    "pre-ci-gates.py:main.rules": "main() has ONE call site in the suite, the `cli` helper; its callers vary argv and root under one rule table (FX_MAIN); the rules themselves are varied where they are read, in plan()'s cases",
     # 2026-12-17, backlog #471 S2a: the status-ask walkthrough generator.
     "gen-status-ask-page.py:compose.frag_path": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",
     "gen-status-ask-page.py:compose.page_path": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",

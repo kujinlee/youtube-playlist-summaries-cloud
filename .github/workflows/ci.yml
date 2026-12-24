@@ -1146,6 +1146,10 @@ jobs:
       # itself has no work here — only its suite does (the derived set, the exit statuses, the exit code).
       - name: gates-for-pr self-test
         run: python3 scripts/gates-for-pr.py --self-test
+      # backlog #1024: the check to run BEFORE a push. CI runs every step itself, so only its suite has work here: the
+      # plan it derives from this file (a stale exclusion is an error), what may never run, and each step's isolation.
+      - name: pre-ci-gates self-test
+        run: python3 scripts/pre-ci-gates.py --self-test
       # The gate itself. Needs the merge base, hence fetch-depth: 0 on the checkout.
       # BODY goes through env and then a FILE — never interpolated into the shell —
       # because a PR body is attacker-controlled text full of backticks and quotes.

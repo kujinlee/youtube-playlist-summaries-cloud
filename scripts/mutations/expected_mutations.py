@@ -1684,6 +1684,10 @@ EXPECTED_MUTATIONS = {
     # (`split_problems`: always(), unjoined half, half keys, timeout cap, duplicate step, setup exemption, the one results
     # step), `--results` (a skipped half) and the gate set read across the halves (all, deduped, `needs:`).
     "scripts/gates-for-pr.py": 43,  # ⟳ backlog #1021 r4 fold: 41 -> 43 (C4-1: workflow_problems reading a text whose line breaks are not only `\n`; line_break_problems never comparing splitlines() with split('\n') — each killed by hand on a copy by its named case). r3 fold: 39 -> 41 (R3-1: the top-level allow-list replaces the defaults/env and jobs-count clauses, -2; its allow-list, its unreadable-line refusal, the tab refusal, a key given twice, +4). r2 fold: 34 -> 39 (C2-1 the aggregate fails closed at its step-dash indent; C2-2 workflow-level defaults/env, a second jobs key, a twice-defined job, and the call into split_problems). r1 fold: 23 -> 34 (C1-M2 + CX-F1 allow-list clauses, CX-F2 setup name+command)
+    # 2026-12-24, backlog #1024: the before-a-push runner of verify's fast steps, a NEW manifest: what may never run, each
+    # NOT RUN reason, a stale hand-written entry, an unreadable plan, the step's isolation (environment, HOME, `gh`, the
+    # limit and its group kill), serial steps, and every refusal and exit code of `main`.
+    "scripts/pre-ci-gates.py": 70,
     # ⟳ 2026-08-31, backlog #76/#77: the shared page chrome. Adding it found TWO
     # vacuous cases of my own — a "dirty tree" assertion compared against a
     # NON-repo, so it differed by the UNKNOWN text and never by the dirty flag,
