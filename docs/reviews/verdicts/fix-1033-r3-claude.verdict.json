@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1033-r3-claude.md": "100644 1bb65c6d66deee34fed7de6f9f6a802e4034e24d"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "31fb234a0899191105bb5182612d331db2b733da",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7313 chars, names 31fb234a0899",
+  "refused": false,
+  "review": "fix-1033-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1033-report-gaps",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
