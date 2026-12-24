@@ -1499,5 +1499,18 @@
     "expect": [
       "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
     ]
+  },
+  {
+    "name": "backlog #1029 r1: a passing case's line is taken as another case's detail",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "\n              and not PASSING.match(ln)):",
+        "):"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a passing case's line ends a case's detail, however deep it is indented"
+    ]
   }
 ]

@@ -108,7 +108,7 @@ sends both streams to one log. If stderr is FULL and never read, `run_suites` st
 A SUITE THAT EXITS NON-ZERO OR IS KILLED SHOWS WHY (backlog #1029)
 ------------------------------------------------------------------
 Under its line: its `[FAIL]` lines (at most 40, then how many more), each with the deeper-indented lines after it
-(its `got:`/`want:`, a traceback). With none, its lines that start with another FAIL marker, if any. An exit 4 counts
+(its `got:`/`want:`, a traceback) up to the next passing case's. With none, its lines that start with another FAIL marker, if any. An exit 4 counts
 its `NOT RUN:` lines too. Then ALWAYS the last 15 lines of its stdout and of its stderr, each labelled, because a
 marked line does not prove that nothing else went wrong. In CI the `verify` job stops at this step, so the suite's own
 step never runs, and the bare "exited 1" was the only trace (PR #795). A suite that exits 0 prints none of its output.
@@ -123,7 +123,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 124 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 125 cases
 """
 from __future__ import annotations
 
@@ -722,15 +722,20 @@ def printed_lines(text: str) -> list[str]:
     return [ln for raw in re.split(r"[\r\n]", text) if (ln := CONTROLS.sub("", raw).rstrip())]
 
 
+PASSING = re.compile(r"\s*(?:✓|\[?(?:ok|PASS)\b)")
+
+
 def marked_cases(lines: list[str], markers: tuple[str, ...]) -> list[list[int]]:
-    """For each line that starts with one of `markers`: its index, then those of the deeper-indented lines after it."""
+    """For each line that starts with one of `markers`: its index, then those of the deeper-indented lines after it,
+    up to a passing case's line: gen-backlog-page.py indents those deeper than its `NOT RUN:` lines."""
     def indent(i: int) -> int:
         return len(lines[i]) - len(lines[i].lstrip())
     found: list[list[int]] = []
     for i, ln in enumerate(lines):
         if ln.lstrip().startswith(markers):
             found.append([i])
-        elif found and found[-1][-1] == i - 1 and indent(i) > indent(found[-1][0]):
+        elif (found and found[-1][-1] == i - 1 and indent(i) > indent(found[-1][0])
+              and not PASSING.match(ln)):
             found[-1].append(i)
     return found
 
@@ -2065,6 +2070,11 @@ def _self_test_body() -> int:
         (root / "notrun_red.py").write_text(
             "import sys\nprint('NOT RUN: a case — x')\nprint('1 cases NOT RUN')\nprint('4/5 passed')\nsys.exit(1)\n")
         got = check_one(root / "notrun_red.py", dict(os.environ), cd)
+        check("backlog #1029 r1: a passing case's line ends a case's detail, however deep it is indented",
+              [marked_part("NOT RUN: x\n  ok     y\n  z\nNOT RUN: w\n", rc=4),
+               marked_part("FAIL: x\n    got: 1\n  ✓ y\n    okra\nFAIL: w\n    okra\n  [ok] v\n  PASS  u\n")],
+              [["its [FAIL] and NOT RUN: lines:", "NOT RUN: x", "NOT RUN: w"],
+               ["its lines that start with another FAIL marker:", "FAIL: x", "    got: 1", "FAIL: w", "    okra"]])
         check("backlog #1029 r1: NOT RUN lines are marked at that exit code only, not in a red suite",
               [marked_part("NOT RUN: x\n[FAIL] y\n", rc=rc) for rc in (4, 1)],
               [["its [FAIL] and NOT RUN: lines:", "NOT RUN: x", "[FAIL] y"], ["its [FAIL] lines:", "[FAIL] y"]])
