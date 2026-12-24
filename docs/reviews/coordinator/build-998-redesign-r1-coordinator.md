@@ -31,3 +31,7 @@ findings:
 Thrashing: not answerable at round 1 of a new design; no finding is fold-caused.
 
 **Next:** the fold, then round 2 by ONE half (Codex, since the Major was its finding).
+
+**Record note:** the Claude half has NO verdict file. The coordinator committed this ruling before running
+`record-review-verdict.py`, which then refused (TREE MOVED). The Codex half's verdict covers the same head. The
+coordinator also added the first line of the Claude review, `Reviewed head:`; the reviewer's text is unchanged.

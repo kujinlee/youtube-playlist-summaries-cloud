@@ -1,3 +1,5 @@
+Reviewed head: 179a36ab132570d6d84cec96d69cbbbd52cecc01
+
 # Claude review — build-998 redesign, round 1
 
 Head `179a36ab132570d6d84cec96d69cbbbd52cecc01`; base `origin/master` `122b38170`. Subject: `git diff origin/master...HEAD`
