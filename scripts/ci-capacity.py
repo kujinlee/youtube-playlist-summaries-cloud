@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1105 cases
+    python3 scripts/ci-capacity.py --self-test  # 1114 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1084,6 +1084,8 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #        execute bit (r2). BOUND: the hook judges ONE command; a file written by one command and run by a later one is
 #        not seen (on master either), and a file written with the Write tool is never seen.
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
+#        A heredoc body under an UNQUOTED delimiter that holds `$` or a backtick adds one `unread` start whatever steps
+#        4 and 5 said, an interpreter's body included (`_open_body`, backlog #1028).
 # Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
 # `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`. Both err toward
 # COUNTING (backlog #1022 keeps them): a lexer gap may hide a real start, and a false refusal costs one override.
@@ -1125,8 +1127,9 @@ _FD_NUM = re.compile(r"[0-9]+")
 # backlog #1028 open body: the CLOSED list of `${…}` texts the lexer reads. Bash evaluates a subscript, a substring
 # offset and the name behind `${!X}` a second time, so a `$(…)` held in a variable's VALUE runs there: a subscript is
 # digits, `@` or `*`, and the text after an operator holds nothing that can open a command or hide the closing `}`.
-_PARAM = re.compile(r"#?[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[0-9]+|[@*])\])?(?:(?::[-=?+]|[-=?+#%/^,])[^\\`'\"({\[]*)?"
-                    r"|[0-9@*#?$!-]")
+# A positional parameter (`${1:-x}`, `${10}`) is read as a name is (r1).
+_PARAM = re.compile(r"#?(?:[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[0-9]+|[@*])\])?|[0-9]+)(?:(?::[-=?+]|[-=?+#%/^,])[^\\`'\"({\[]*)?"
+                    r"|[@*#?$!-]")
 
 
 def _assign(w: _Word) -> bool:
@@ -2162,8 +2165,12 @@ def _awk_inert(ws: list) -> bool:
 def _inert(ws: list) -> bool:
     """An INERT shape, from its command word: it executes nothing it is given and writes no file of its own."""
     w = ws[0].lit
-    if w in _INERT or w == "for":
+    if w in _INERT:
         return True
+    if w == "for":
+        # backlog #1028 r1: it ASSIGNS its name, and a variable bash itself reads (OPTIND and HISTCMD evaluate the value
+        # and run a `$(…)` in it, PATH moves the programs) is upper case. BOUND: `for PR in 1 2` counts too; use `pr`
+        return len(ws) > 1 and ws[1].lit is not None and ws[1].lit == ws[1].lit.lower()
     flags = [x.lit for x in ws[1:] if x.lit is not None and x.lit.startswith("-")]
     if w == "printf":
         return not flags and all(x.safe for x in ws[1:])          # backlog #1022: `{-v,PATH}` is `-v PATH`
@@ -2175,17 +2182,26 @@ def _inert(ws: list) -> bool:
 
 
 _EXPANDS = re.compile(r"[$`]")
-# backlog #1028 open body: a heredoc body under an UNQUOTED delimiter that holds `$` or a backtick is not proven data,
-# and neither is anything else in its command (`_rule_holds`: its `$(sh)` can run another segment's data). BOUND: also
-# when bash would only print it (`$HOME`, `\$5`, `\$(x)`): the body is not lexed, on purpose, so `_Lexer._dollar` is the
-# one reader that knows bash's expansion grammar. Rephrase: quote the delimiter (`<<'EOF'`), which expands nothing.
+# backlog #1028 open body: in a command that spells a trigger, a heredoc body under an UNQUOTED delimiter that holds `$`
+# or a backtick adds one counting `unread` start (`_open_body`, asked once, by `classify`: its `$(sh)` can run another
+# segment's data). BOUND: also when bash would only print it (`$HOME`, `\$5`, `\$(x)`), and beside a start that by itself
+# would not count or would replace its own run (a push to a branch with no pull request, an update push): the body is
+# not lexed, on purpose, so `_Lexer._dollar` is the one reader that knows bash's expansion grammar. Rephrase: quote the
+# delimiter (`<<'EOF'`), which expands nothing.
+
+
+def _open_body(segs: list) -> list:
+    """The one `unread` start of a command in which any segment, at any depth, holds a heredoc body bash expands (see
+    `_EXPANDS`), else none. It carries the override when every top-level segment that holds such a body does."""
+    held = [s for s in segs if any(_EXPANDS.search(b) for x in _walk([s]) for b in x.open_bodies)]
+    return [_unread()._replace(override=all(_seg_override(s) for s in held))] if held else []
 
 
 def _data(s: _Seg) -> bool:
     """backlog #845: a TRIGGERED segment whose command word is inert holds the start words as DATA (`grep 'gh run
-    view' f`, `echo 'see gh pr view'`): an inert command executes none of its words. Its environment, writes,
-    parentheses and a heredoc body bash expands are `_rule_holds`'s to refuse, and where the data then GOES is the
-    whole-command rule's question."""
+    view' f`, `echo 'see gh pr view'`): an inert command executes none of its words. Its environment, writes and
+    parentheses are `_rule_holds`'s to refuse, a heredoc body bash expands is `_open_body`'s to count, and where the
+    data then GOES is the whole-command rule's question."""
     i = _skip(s.words)
     return i < len(s.words) and _inert(s.words[i:])
 
@@ -2209,7 +2225,7 @@ _GIT_MESSAGE = ("--message", "--file", "m", "F")
 
 def _git_data(ws: list) -> bool:
     """backlog #1022: `git [-C <dir>] commit|add …` whose words are data to git (see `_GIT_DATA`). A heredoc body bash
-    expands is `_rule_holds`'s to refuse."""
+    expands is `_open_body`'s to count."""
     if not ws or ws[0].lit != "git":
         return False
     i = 1
@@ -2367,11 +2383,9 @@ def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
 def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     """The whole-command rule for one segment: it is a proof shape, a trigger-free inert one, an inert one whose
     words are data (backlog #845) or a `_git_data` one (backlog #1022), and it holds no environment, no unquoted
-    parenthesis, no heredoc body bash expands and no command word that is an expansion; and no file write unless
-    `writes_ok` (nothing after the write runs a program: `_writes_reach_nothing`) and the writer is inert or
-    `_git_data` (backlog #1022)."""
-    if any(_EXPANDS.search(b) for b in s.open_bodies):            # backlog #1028: see the BOUND beside `_EXPANDS`
-        return False
+    parenthesis and no command word that is an expansion; and no file write unless `writes_ok` (nothing after the
+    write runs a program: `_writes_reach_nothing`) and the writer is inert or `_git_data` (backlog #1022). A heredoc
+    body bash expands is not asked here: `_open_body`."""
     if s.paren:
         return False
     ws = s.words
@@ -2407,11 +2421,10 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
 # not listed are refused. No global option at all (`-c`, `-C`, `--exec-path`, `--git-dir`). An opaque program
 # (`python3 scripts/check-docs.py`) has no such bound, so beside a proof it still counts.
 # BOUND (r2, R2-CX-B1): "runs no program" means no program THE COMMAND names. A program the REPOSITORY'S
-# CONFIGURATION names (`core.fsmonitor`, a diff or textconv driver, a hook) or one an EARLIER command planted on PATH,
-# or in a directory `for PATH in <dir>` then searches (`_assigns_ahead` does not see that spelling), runs anyway, and a
-# gate that reads one command's text cannot see it. That was already so at base 2734ac8d: a plain `git status`
-# holds no trigger (`has_trigger` False) and classifies [] (case "backlog #845 r2 bound"), and runs the same configured
-# program, so pairing a git read with a proof gives the command no capability it lacked.
+# CONFIGURATION names (`core.fsmonitor`, a diff or textconv driver, a hook) or one an EARLIER command planted on PATH
+# runs anyway, and a gate that reads one command's text cannot see it. That was already so at base 2734ac8d: a plain
+# `git status` holds no trigger (`has_trigger` False) and classifies [] (case "backlog #845 r2 bound"), and runs the
+# same configured program, so pairing a git read with a proof gives the command no capability it lacked.
 _GIT_LOG = ("--oneline", "--graph", "--decorate", "--stat", "--shortstat", "--name-only", "--name-status", "--all",
             "--no-color", "--reverse", "--first-parent", "--no-merges", "--format", "--pretty", "--max-count",
             "--since", "--until", "--author", "-n", "-p", "--patch")
@@ -2564,7 +2577,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
              ci_yml: Optional[Path] = None, resolve: bool = True, home: Optional["Home"] = None,
              start: Optional[str] = None) -> list:
     """The `Start`s one command makes (§5.1, plan Task 3). A command whose text spells no start returns [] before
-    anything is parsed or run; text that spells one counts unless it is proven to start nothing.
+    anything is parsed or run; text that spells one counts unless it is proven to start nothing. The start of a heredoc
+    body bash expands (`_open_body`) comes FIRST: it holds no reservation, so it never refuses the starts beside it.
     `resolve=False` (Task 5, the hook's `starts` step) reads the starts by KIND only: no `git` and no `gh` call.
     `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd)."""
     if not has_trigger(command):
@@ -2588,7 +2602,7 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     if any(has_trigger(b) for b in skipped) and (ahead or not all(
             _rule_holds(s, writes_ok) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
         out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
-    return out
+    return _open_body(segs) + out
 
 
 def pull_request_branches(text: str) -> Optional[list]:
@@ -5692,36 +5706,69 @@ def _task3_cases(case, part: str = "all") -> None:
              [[]] * len(plain))
         # backlog #1028 open body (the design review of 2026-12-24): a heredoc body under an unquoted delimiter that holds
         # `$` or a backtick is never proven data, and `${…}` is read only through the closed list `_PARAM`. What bash
-        # runs was measured on 3.2.57 with a marker for the command. `for X` gives X a value bash evaluates again.
+        # runs was measured on 3.2.57 with a marker for the command. `for x` gives x a value bash evaluates again.
         q = "echo '" + push + "'"
-        loop = "for X in 'a[" + hid + "]'; do "
+        loop = "for x in 'a[" + hid + "]'; do "
         verdict = lambda c: "data" if cl(c, cwd="/tmp/x") == [] else all_counts(cl(c, cwd="/tmp/x"))   # noqa: E731
         heredoc = lambda head, body, delim="EOF": head + " <<" + delim + "\n" + body + "\nEOF"          # noqa: E731
         case("backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not",
              [verdict(loop + "echo " + x + "; done") for x in
-              ("${a[X]}", '"${a[X]}"', "${!X}", "${HOME:X}", '"${HOME:0:X}"', "${a[$X]}", "${Y:-$[X]}")]
-             + [verdict(loop + "true; done; echo " + x) for x in ("${a[X]}", "${X}")], [True] * 8 + ["data"])
+              ("${a[x]}", '"${a[x]}"', "${!x}", "${HOME:x}", '"${HOME:0:x}"', "${a[$x]}", "${Y:-$[x]}")]
+             + [verdict(loop + "true; done; echo " + x) for x in ("${a[x]}", "${x}")], [True] * 8 + ["data"])
         case("backlog #1028 open body: the plain `${...}` spellings stay data",
              [verdict(loop + "echo " + x + ' "' + x + '"; done') for x in
-              ("$X", "${X}", "${X%x}", "${a[1]}", "${X:-x}", "${X##*/}", "${#X}", "${a[@]}", "${#a[@]}")], ["data"] * 9)
+              ("$x", "${x}", "${x%x}", "${a[1]}", "${x:-x}", "${x##*/}", "${#x}", "${a[@]}", "${#a[@]}")], ["data"] * 9)
         case("backlog #1028 open body: a special parameter in braces stays data",
              [verdict(q + " " + x) for x in ("${1}", "${@}", "${*}", "${#}", "${?}", "${$}", "${!}", "${-}")], ["data"] * 8)
         case("backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only",
              [(verdict(heredoc(h, x)), verdict(heredoc(h, x, "'EOF'"))) for h in (q + " | cat", q + "; git commit -F -")
               for x in ("$(sh)", "`sh`", r"\\$(sh)", "${X:-$(sh)}", "$[a['$(sh)']]")]
              + [(verdict(loop + heredoc("cat", x) + "\ndone"), verdict(loop + heredoc("cat", x, "'EOF'") + "\ndone"))
-                for x in ("${a[X]}", "${!X}", "${HOME:X}", "${a[$X]}")], [(True, "data")] * 14)
+                for x in ("${a[x]}", "${!x}", "${HOME:x}", "${a[$x]}")], [(True, "data")] * 14)
         # the BOUND beside `_EXPANDS`: bash only prints these, and the reader refuses them on purpose
         case("backlog #1028 open body bound: a body bash would only print counts when it holds `$` or a backtick",
              [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -")
-              for x in ("$HOME", "${HOME}", r"\$(sh)", r"\`sh\`", r"\$5")], [True] * 10)
+              for x in ("$HOME", "${HOME}", r"\$(sh)", r"\`sh\`", r"\$5", r"\\\$(sh)")], [True] * 12)
         case("backlog #1028 open body: a body with neither character is text",
              [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -", "cat", "git commit -F -")
               for x in ("plain (a) {b,c} ~ 'q' \"d\"", push + " origin HEAD")], ["data"] * 8)
         # the one interpreter shape that holds the rule (proof (d)): bash expands its unquoted body like any other
         case("backlog #1028 open body: an unquoted body fed to a proven `batch-ci.py plan` is expanded too",
              [verdict(heredoc(loop + "true; done; python3 scripts/batch-ci.py plan", x, d)) for x, d in
-              (("${a[X]}", "EOF"), ("$[X]", "EOF"), ("${a[X]}", "'EOF'"), ("x", "EOF"))], [True, True, "data", "data"])
+              (("${a[x]}", "EOF"), ("$[x]", "EOF"), ("${a[x]}", "'EOF'"), ("x", "EOF"))], [True, True, "data", "data"])
+        # r1 fold: the body rule is asked ONCE for the whole command, before any exemption and beside any start read
+        inner = "${x:=a[\\$${E}(" + push + " origin HEAD)]}${a[x]}"              # spells no `$(`: bash still runs it
+        case("backlog #1028 open body r1: an interpreter's unquoted body that holds a trigger and a `$` counts",
+             [verdict(heredoc(h, x, d)) for h in ("python3 -", "python3 scripts/batch-ci.py plan") for x, d in
+              (("$HOME " + push, "EOF"), (inner, "EOF"), ("$HOME " + push, "'EOF'"), (push, "EOF"))],
+             [True, True, "data", "data"] * 2)
+        kinds = lambda c: [(s.kind, s.counts) for s in cl(c)]                                          # noqa: E731
+        case("backlog #1028 open body r1: a push that does not count does not hide its own unquoted body",
+             [(kinds(heredoc(push + a, hid)), kinds(heredoc(push + a, hid, "'EOF'"))) for a in
+              (" --delete origin feat", " origin nopr", " origin master", " origin :feat")],
+             [([("unread", True), ("push", False)], [("push", False)])] * 4)
+        case("backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth",
+             [verdict("cat <<A <<B\n" + a + "\nA\n" + b + "\nB") for a, b in ((hid, "x"), ("x", hid), (push, "x"))]
+             + [verdict(q + ' "$(' + heredoc("cat", x) + '\n)"') for x in ("$HOME", "x")],
+             [True, True, "data", True, "data"])
+        case("backlog #1028 open body r1: a command that spells no trigger starts nothing, whatever its body holds",
+             [cl(heredoc(h, x)) for h in ("cat", "python3 -", "git commit -F -", "for OPTIND in a; do cat")
+              for x in ("$(sh)", "`sh`", "$HOME")], [[]] * 12)
+        case("backlog #1028 open body r1: either quote alone after a `${...}` operator may hide its end",
+             [verdict("echo ${Y:-" + c + "}" + c + "}; " + push + "; echo " + c + " # " + c) for c in "'\""], [True] * 2)
+        case("backlog #1028 open body r1: a positional parameter is read as a named one is",
+             [verdict(q + ' "' + x + '"') for x in
+              ("${1:-x}", "${1%/}", "${10}", "${10##*/}", "${1:2}", "${@:2}", "${1[x]}", "${1:-$(sh)}")],
+             ["data"] * 4 + [True] * 4)
+        # bash gives OPTIND and HISTCMD their value through arithmetic, which runs a `$(...)` in a subscript (3.2.57;
+        # of 2,184 names tried, 1,580 of them without an upper-case letter, only these two ran it)
+        evil = "in 'a[" + hid + "]'; do echo; done"
+        case("backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter",
+             [verdict("for " + n + " " + evil) for n in ("OPTIND", "HISTCMD", "PATH", "Optind", "optind", "x", "_f1")]
+             + [verdict(c) for c in ("for OPTIND in 'a[`" + push + "`]'; do echo; done", "echo $(for OPTIND " + evil + ")",
+                                     loop + "for OPTIND in $x; do echo; done; done",
+                                     loop + "for y in $x; do echo; done; done")],
+             [True] * 4 + ["data"] * 3 + [True] * 3 + ["data"])
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
@@ -6658,6 +6705,16 @@ def _task4_cases(case, part: str = "all") -> None:
               isinstance(got, tuple) and len(got) == 3 and any(OVERRIDE in line for line in got[2])),
              ("ADMIT", [("push", "t2", "tu2")], True))
 
+        # backlog #1028 open body r1: the `unread` start an expanding heredoc body adds is decided BEFORE the command's
+        # other starts: it holds no reservation, so with nothing in flight it does not refuse the start beside it
+        body, got = ' --fill --body "$(cat <<EOF\nin $HOME\nEOF\n)"', []
+        for rows in ([], [row(80, "zzz")]):
+            clear(w)
+            setw(rows, prs=PRS)
+            got.append(verdict(hook(w, "gh pr create" + body)))
+        case("backlog #1028 open body r1: a pr-create with an expanding body is admitted with nothing in flight, and "
+             "refused beside another run", got, ["ADMIT", "REFUSE"])
+
         # the workflow file is the one the caller names: with a pull_request trigger on `release` only, a branch update to
         # feat (pull request 5, base master) starts no run, so the same over-the-limit update is admitted and writes nothing
         ci_rel = T / "ci-release.yml"
@@ -7191,6 +7248,16 @@ def _task5_cases(case, part: str = "all") -> None:
         case("T5 row 3: the override admits at the limit, says so, and writes the reservation",
              (kind(out)[0], OVERRIDE in str(kind(out)), [(r["kind"], r["tool_use_id"]) for r in recs(w) or []]),
              ("admit", True, [("pr-create", "tu1")]))
+
+        # backlog #1028 open body r1: the start an expanding heredoc body adds carries the override of the command that
+        # holds the body, so the override still admits it; one on another command of the line does not
+        body, got = '"$(cat <<EOF\nin $HOME\nEOF\n)"', []
+        for cmd in (f"{OVERRIDE}=1 gh pr create --body {body}", f"gh pr create --body {body}",
+                    f"echo {body}; {OVERRIDE}=1 gh pr create"):
+            fresh(w)
+            got.append(kind(hk(cmd))[0])
+        case("backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's",
+             got, ["admit", "deny", "deny"])
 
         # r1 fold (CL-L1): the override counts only as an assignment prefixing the start it applies to. The same text
         # inside a commit message, a quoted argument, or prefixing a command that starts nothing does not admit.

@@ -5888,8 +5888,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if any(_EXPANDS.search(b) for b in s.open_bodies):",
-        "    if False:"
+        "    return _open_body(segs) + out\n",
+        "    return out\n"
       ]
     ],
     "expect": [
@@ -5914,8 +5914,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "_PARAM = re.compile(r\"#?[A-Za-z_]",
-        "_PARAM = re.compile(r\"[#!]?[A-Za-z_]"
+        "_PARAM = re.compile(r\"#?(?:[A-Za-z_]",
+        "_PARAM = re.compile(r\"[#!]?(?:[A-Za-z_]"
       ]
     ],
     "expect": [
@@ -5979,12 +5979,172 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                    r\"|[0-9@*#?$!-]\")",
+        "                    r\"|[@*#?$!-]\")",
         "                    r\"\")"
       ]
     ],
     "expect": [
       "backlog #1028 open body: a special parameter in braces stays data"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a body beside a start the reader resolved is not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return _open_body(segs) + out\n",
+        "return (_open_body(segs) if not out else []) + out\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a push that does not count does not hide its own unquoted body"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- only a segment's first body asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(_EXPANDS.search(b) for x in _walk([s]) for b in x.open_bodies)",
+        "any(_EXPANDS.search(b) for x in _walk([s]) for b in x.open_bodies[:1])"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a body inside a substitution not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(_EXPANDS.search(b) for x in _walk([s])",
+        "any(_EXPANDS.search(b) for x in [s]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- the body's start decided after the command's others",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_open_body(segs) + out\n",
+        "out + _open_body(segs)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a pr-create with an expanding body is admitted with nothing in flight, and refused beside another run"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- the body's start never carries the override",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "override=all(_seg_override(s) for s in held)",
+        "override=False"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- the body's start carries any command's override",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(_seg_override(s) for s in held)",
+        "any(_seg_override(s) for s in segs)"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a `$` behind exactly three backslashes read as text",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_EXPANDS = re.compile(r\"[$`]\")",
+        "_EXPANDS = re.compile(r\"(?<!(?<!\\\\)\\\\\\\\\\\\)[$`]\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body bound: a body bash would only print counts when it holds `$` or a backtick"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a single quote after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[^\\\\`'\\\"({",
+        "[^\\\\`\\\"({"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: either quote alone after a `${...}` operator may hide its end"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a double quote after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "`'\\\"({\\[]*)?\"",
+        "`'({\\[]*)?\""
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: either quote alone after a `${...}` operator may hide its end"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a positional parameter with an operator refused",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\\])?|[0-9]+)(?:(?::",
+        "\\])?)(?:(?::"
+      ],
+      [
+        "r\"|[@*#?$!-]\")",
+        "r\"|[0-9@*#?$!-]\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a positional parameter is read as a named one is"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a `for` over any name is inert",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return len(ws) > 1 and ws[1].lit is not None and ws[1].lit == ws[1].lit.lower()\n",
+        "        return True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a `for` refused over a list of two names only",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "ws[1].lit == ws[1].lit.lower()",
+        "ws[1].lit not in (\"OPTIND\", \"HISTCMD\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter"
     ]
   }
 ]
