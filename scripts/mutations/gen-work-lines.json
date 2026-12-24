@@ -440,8 +440,8 @@
     "file": "scripts/gen-work-lines.py",
     "edits": [
       [
-        "    lands, tasks = LANDS_AS.search(text), TASKS_FROM.search(text)",
-        "    lands, tasks = SERVING.search(text), TASKS_FROM.search(text)"
+        "    lands, tasks = declared(LANDS_AS, text), declared(TASKS_FROM, text)",
+        "    lands, tasks = declared(SERVING, text), declared(TASKS_FROM, text)"
       ]
     ],
     "expect": [
@@ -485,6 +485,71 @@
     ],
     "expect": [
       "⛔ backlog #999: an EMPTY declaration is None, never a blank phrase — and never the next line's text"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a marker inside a code fence is a declaration",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "marker.findall(unfenced(text))",
+        "marker.findall(text)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-3: a marker inside a code fence is an example, not a declaration; the one outside it is read, and a fence quoting a second marker is no repeat"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a repeated marker gives no reason",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "if len(v) > 1]",
+        "if len(v) > 9]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a marker declared more than once has no value and says so, for either marker and for both; the marker beside it keeps its own"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the first of two `lands-as:` lines is taken",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "lands[0] if len(lands) == 1 else None",
+        "lands[0] if lands else None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a marker declared more than once has no value and says so, for either marker and for both; the marker beside it keeps its own"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the first of two `tasks-from:` lines is taken",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "tasks[0] if len(tasks) == 1 else None",
+        "tasks[0] if tasks else None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a marker declared more than once has no value and says so, for either marker and for both; the marker beside it keeps its own"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: phrase_error accepts one word",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "if len(phrase.split()) < 2 else None",
+        "if len(phrase.split()) < 1 else None"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1 CL-4: a phrase of one word has a reason, one of two has none"
     ]
   }
 ]

@@ -49,14 +49,14 @@ Usage:
     scripts/begin-plan.py --pause "<why>"   # stand the Stop guard down WITHOUT abandoning the plan
     scripts/begin-plan.py --resume      # clear the pause AND its count stamp; re-arm the guard
     scripts/begin-plan.py --finish      # abandon the plan; remove the sentinel
-    scripts/begin-plan.py --self-test  # 151 cases
+    scripts/begin-plan.py --self-test  # 153 cases
 
 Each step argument is `title|doing|why`; the last two are optional. Exit 0 on success, 1 on a
 refusal (bad slug, no sentinel, nothing left to tick), 2 on a flag value that cannot be used.
 
 `--lands-as "<phrase>"` records the literal phrase the plan's merged subjects carry, and `--tasks-from <plan.md>` the
 committed plan whose tasks this one works through (backlog #999): `goal-tree.py` reads the plan's progress from them.
-A re-arm without the flags keeps both.
+A re-arm without the flags keeps both, and refuses (1) a plan that declares one of them twice until its flag says which.
 
 ⚠ `--pause` COVERS TWO CASES, AND ITS OLD ONE-LINER NAMED ONLY THE FIRST (backlog #94). Handing
 back to the human is one. The other — the one that actually arises most — is being legitimately
@@ -673,15 +673,16 @@ def _derive_parent() -> str | None:
 
 
 def landing_flag_error(flag: str, value: str) -> str | None:
-    """PURE. Why `value` cannot be stored for `--lands-as` or `--tasks-from` (backlog #999), or None.
+    """Why `value` cannot be stored for `--lands-as` or `--tasks-from` (backlog #999), or None.
 
     Both become an HTML comment on a line of their own, so the `--serving` rules apply (one line, no `-->`). A phrase
-    of ONE word matches too many merged subjects to say whose tasks they name. A `--tasks-from` path is read relative
+    is judged by `gen-work-lines.phrase_error`, the reader's own test. A `--tasks-from` path is read relative
     to the checkout, so it may not leave it; the reader checks the resolved path again, since a symlink can."""
     if value.splitlines() != [value] or not value.strip() or "-->" in value:
         return f"{flag} must be ONE non-empty line and must not contain `-->`"
-    if flag == "--lands-as" and len(value.split()) < 2:
-        return f"{flag} needs at least two words: one word matches other plans' merged subjects"
+    weak = _load_work_lines().phrase_error(value) if flag == "--lands-as" else None
+    if weak:
+        return f"{flag} {weak}"
     path = value.strip()
     if flag == "--tasks-from" and (os.path.isabs(path) or ".." in path or not path.endswith(".md")):
         return f"{flag} must be a `.md` path relative to the checkout, with no `..`"
@@ -742,12 +743,16 @@ def cmd_begin(slug_raw: str, step_args: list[str], serving: str | None = None,
             was = _SERVING_LINE.search(old)
             serving = was.group(1) if was else None
         wl = _load_work_lines()
-        if lands_as is None:
-            was = wl.LANDS_AS.search(old)
-            lands_as = was.group(1) if was else None
-        if tasks_from is None:
-            was = wl.TASKS_FROM.search(old)
-            tasks_from = was.group(1) if was else None
+        # ⛔ r1 CX-4: a repeated marker is refused before anything is written; keeping the first would erase the rest.
+        kept_as = {}
+        for flag, marker, given in (("--lands-as", wl.LANDS_AS, lands_as), ("--tasks-from", wl.TASKS_FROM, tasks_from)):
+            was = [given] if given is not None else wl.declared(marker, old)
+            if len(was) > 1:
+                print(f"refusing: {plan_abs.name} declares `{flag[2:]}:` {len(was)} times. Pass {flag} to say which "
+                      "one it is, or delete the others.", file=sys.stderr)
+                return REFUSED
+            kept_as[flag] = was[0] if was else None
+        lands_as, tasks_from = kept_as["--lands-as"], kept_as["--tasks-from"]
     else:
         parent, parent_source = _derive_parent(), None
     plan_abs.write_text(render_plan(slug, steps, _dt.date.today().isoformat(),
@@ -1464,6 +1469,20 @@ def _self_test_body() -> int:
                  "only its own line",
                  ("<!-- lands-as: explain wave 2 -->\n<!-- tasks-from: docs/superpowers/plans/x.md -->\n" in _kept9,
                   _keys9("lands-a")) == (True, ("the ask", "a new phrase", "docs/superpowers/plans/x.md")))
+            _twice9 = _read9("lands-b").replace("<!-- lands-as: other phrase -->",
+                                                "<!-- lands-as: other phrase -->\n<!-- lands-as: second phrase -->")
+            (PLAN_DIR / "lands-b.md").write_text(_twice9)
+            _rc9, _said9 = _main9("lands-b", "One|d|w")
+            _left9 = _read9("lands-b")
+            case("⛔ backlog #999 r1 CX-4: a re-arm of a plan that declares `lands-as:` twice is refused, naming the marker, "
+                 "with the file as it was; passing the flag settles which one it is",
+                 (_rc9, "`lands-as:` 2 times" in _said9, _left9 == _twice9,
+                  _main9("lands-b", "One|d|w", "--lands-as", "second phrase")[0], _keys9("lands-b"))
+                 == (REFUSED, True, True, OK, (None, "second phrase", None)))
+            _fenced9 = _read9("lands-c") + "\n```\n<!-- lands-as: quoted phrase -->\n<!-- tasks-from: q.md -->\n```\n"
+            (PLAN_DIR / "lands-c.md").write_text(_fenced9)
+            case("⛔ backlog #999 r1 CX-3: a re-arm does not take a marker quoted in a code fence for the plan's own",
+                 (_main9("lands-c", "One|d|w")[0], _keys9("lands-c")) == (OK, (None, None, "docs/y.md")))
             case("backlog #999: with neither flag the plan file is exactly what it was before them",
                  (render_plan("demo", THREE, "2026-09-04", parent="p", serving="s").splitlines()[:7],
                   render_plan("demo", THREE, "2026-09-04", lands_as="a b", tasks_from="docs/q.md").splitlines()[1:5],

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The plan-file reader: every checkout's `.claude/plans/`, each plan's parent, objective and progress.
 
-    python3 scripts/gen-work-lines.py --self-test  # 54 cases
+    python3 scripts/gen-work-lines.py --self-test  # 57 cases
     python3 scripts/gen-work-lines.py              # RETIRED: exits 2, naming the archive
 
 ⛔ THE WORK-LINES PAGE IS RETIRED (backlog #389, the owner's decision D2, 2026-10-28). The goal tree
@@ -54,6 +54,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import functools
+import importlib.util
 import pathlib
 import os
 import re
@@ -94,11 +96,42 @@ SOURCE = re.compile(r"^<!--\s*parent-source:\s*(.+?)\s*-->\s*$", re.M)
 # backlog #999. `lands-as:` is the literal phrase this plan's merged subjects carry; `tasks-from:` names the committed
 # plan (relative to the checkout) a private plan is one slice of. Read by `goal-tree.py`; written by `begin-plan.py`,
 # which keeps both through a re-arm with THESE patterns. The value starts at a non-blank on the marker's own line, so an
-# empty declaration is no declaration (`SERVING`'s shape would read the blank, or the next line, as the value).
+# empty declaration is no declaration (`SERVING`'s shape would read the blank, or the next line, as the value). Read them
+# through `declared`, never by `.search`: it skips fenced code and shows a repeat.
 LANDS_AS = re.compile(r"^<!--[ \t]*lands-as:[ \t]*(\S.*?)[ \t]*-->[ \t]*$", re.M)
 TASKS_FROM = re.compile(r"^<!--[ \t]*tasks-from:[ \t]*(\S.*?)[ \t]*-->[ \t]*$", re.M)
 TICKED = re.compile(r"^\s*- \[x\]", re.M)
 UNTICKED = re.compile(r"^\s*- \[ \]", re.M)
+
+
+@functools.lru_cache(maxsize=None)
+def _fence_reader():
+    """`check-ask-store.fenced_lines`, the one CommonMark fence reader, by path. Loaded only when a text holds a
+    landing marker, so a caller of the rest of this file needs no second script beside it."""
+    spec = importlib.util.spec_from_file_location("_ask_store_for_markers",
+                                                  pathlib.Path(__file__).resolve().parent / "check-ask-store.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.fenced_lines
+
+
+def unfenced(text: str) -> str:
+    """`text` with every fenced-code line blanked, fences included: what a plan says, without what it quotes."""
+    inside = _fence_reader()(text)
+    return "\n".join("" if i in inside else ln for i, ln in enumerate(text.split("\n")))
+
+
+def declared(marker: re.Pattern, text: str) -> list[str]:
+    """Every value `marker` (LANDS_AS or TASKS_FROM) declares in `text`, in order. ⛔ A marker inside a code
+    fence is an example, not a declaration (backlog #999 r1 CX-3). More than one value is the CALLER's to refuse:
+    taking the first would be a choice nobody made (r1 CX-4)."""
+    return marker.findall(unfenced(text)) if marker.search(text) else []
+
+
+def phrase_error(phrase: str) -> str | None:
+    """PURE. Why `phrase` cannot say whose tasks a merged subject names, or None. The ONE test, for the writer
+    (`begin-plan.py --lands-as`) and the reader (`goal-tree.py`), since a marker can be typed by hand (r1 CL-4)."""
+    return "needs at least two words: one word matches other plans' merged subjects" if len(phrase.split()) < 2 else None
 
 
 def parse_plan(name: str, text: str, touched: str) -> dict:
@@ -110,7 +143,8 @@ def parse_plan(name: str, text: str, touched: str) -> dict:
     """
     p = PARENT.search(text)
     s = SERVING.search(text)
-    lands, tasks = LANDS_AS.search(text), TASKS_FROM.search(text)
+    lands, tasks = declared(LANDS_AS, text), declared(TASKS_FROM, text)
+    twice = [f"`{n}:` {len(v)} times" for n, v in (("lands-as", lands), ("tasks-from", tasks)) if len(v) > 1]
     src = SOURCE.search(text) if p else None
     x, o = len(TICKED.findall(text)), len(UNTICKED.findall(text))
     par = p.group(1) if p else None
@@ -118,8 +152,10 @@ def parse_plan(name: str, text: str, touched: str) -> dict:
             "started": par == STARTED,
             "serving": s.group(1) if s else None,
             "source": src.group(1) if src else None,
-            "lands_as": lands.group(1) if lands else None,
-            "tasks_from": tasks.group(1) if tasks else None,
+            "lands_as": lands[0] if len(lands) == 1 else None,
+            "tasks_from": tasks[0] if len(tasks) == 1 else None,
+            # only when a marker repeats (backlog #999 r1 CX-4): neither value is then the plan's
+            **({"landing_why": f"declares {' and '.join(twice)}, so none was chosen"} if twice else {}),
             "ticked": x, "total": x + o, "touched": touched,
             "done": x + o > 0 and o == 0, "empty": x + o == 0}
 
@@ -614,6 +650,23 @@ def _self_test_body() -> int:
     case("⛔ backlog #999: a WHOLE `lands-as:` or `tasks-from:` comment inside a line of text is not a declaration",
          [parse_plan("a", "- [ ] mention <!-- lands-as: x y --> here\n- [ ] and <!-- tasks-from: z.md --> too", "t")[k]
           for k in ("lands_as", "tasks_from")], [None, None])
+    _keys = lambda text: [parse_plan("a", text, "t").get(k) for k in ("lands_as", "tasks_from", "landing_why")]
+    case("⛔ backlog #999 r1 CX-3: a marker inside a code fence is an example, not a declaration; the one outside it is "
+         "read, and a fence quoting a second marker is no repeat",
+         [_keys(f"{f}\n<!-- lands-as: quoted one -->\n<!-- tasks-from: q.md -->\n{f}\n{after}") for f, after in
+          (("```", ""), ("~~~~", "<!-- lands-as: real one -->\n<!-- tasks-from: r.md -->\n"))],
+         [[None, None, None], ["real one", "r.md", None]])
+    case("⛔ backlog #999 r1 CX-4: a marker declared more than once has no value and says so, for either marker and for "
+         "both; the marker beside it keeps its own",
+         [_keys(t) for t in ("<!-- lands-as: a b -->\n<!-- lands-as: a c -->\n<!-- tasks-from: x.md -->\n",
+                             "<!-- lands-as: a b -->\n" + "<!-- tasks-from: x.md -->\n" * 3,
+                             "<!-- lands-as: a b -->\n<!-- tasks-from: x.md -->\n" * 2)],
+         [[None, "x.md", "declares `lands-as:` 2 times, so none was chosen"],
+          ["a b", None, "declares `tasks-from:` 3 times, so none was chosen"],
+          [None, None, "declares `lands-as:` 2 times and `tasks-from:` 2 times, so none was chosen"]])
+    case("backlog #999 r1 CL-4: a phrase of one word has a reason, one of two has none",
+         [phrase_error(p) for p in ("wave", " wave ", "wave 2")],
+         ["needs at least two words: one word matches other plans' merged subjects"] * 2 + [None])
 
     # ── the forest ───────────────────────────────────────────────────────────────────────────
     _mk = lambda s, par, done=True, when="2026-10-01": {

@@ -896,8 +896,8 @@
     "file": "scripts/begin-plan.py",
     "edits": [
       [
-        "            lands_as = was.group(1) if was else None",
-        "            lands_as = None"
+        "        lands_as, tasks_from = kept_as[\"--lands-as\"], ",
+        "        lands_as, tasks_from = lands_as, "
       ]
     ],
     "expect": [
@@ -909,8 +909,8 @@
     "file": "scripts/begin-plan.py",
     "edits": [
       [
-        "            tasks_from = was.group(1) if was else None",
-        "            tasks_from = None"
+        "kept_as[\"--lands-as\"], kept_as[\"--tasks-from\"]",
+        "kept_as[\"--lands-as\"], tasks_from"
       ]
     ],
     "expect": [
@@ -935,8 +935,8 @@
     "file": "scripts/begin-plan.py",
     "edits": [
       [
-        "if flag == \"--lands-as\" and len(value.split()) < 2:",
-        "if flag == \"--lands-as\" and len(value.split()) < 1:"
+        "phrase_error(value) if flag == \"--lands-as\" else None",
+        "phrase_error(value) if False else None"
       ]
     ],
     "expect": [
@@ -967,6 +967,45 @@
     ],
     "expect": [
       "⛔ backlog #999: --lands-as beside --plan is refused, never accepted and dropped"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a re-arm keeps the first of two `lands-as:` lines",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "            if len(was) > 1:\n                print(f\"refusing: {plan_abs.name} declares",
+        "            if len(was) > 9:\n                print(f\"refusing: {plan_abs.name} declares"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a re-arm of a plan that declares `lands-as:` twice is refused, naming the marker, with the file as it was; passing the flag settles which one it is"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a passed flag does not settle a repeated marker",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "was = [given] if given is not None else wl.declared(marker, old)",
+        "was = wl.declared(marker, old) if wl.declared(marker, old)[1:] else [given] if given is not None else wl.declared(marker, old)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a re-arm of a plan that declares `lands-as:` twice is refused, naming the marker, with the file as it was; passing the flag settles which one it is"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a re-arm takes a marker quoted in a code fence",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "if given is not None else wl.declared(marker, old)\n",
+        "if given is not None else marker.findall(old)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-3: a re-arm does not take a marker quoted in a code fence for the plan's own"
     ]
   }
 ]

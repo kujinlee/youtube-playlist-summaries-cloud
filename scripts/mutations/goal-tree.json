@@ -12843,8 +12843,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if not re.search(r\"(?<!\\w)\" + re.escape(phrase) + r\"(?!\\w)\", subject, re.I):",
-        "    if not phrase:"
+        "    if not carries(subject, phrase) or subject.startswith('Revert \"'):",
+        "    if subject.startswith('Revert \"'):"
       ]
     ],
     "expect": [
@@ -12856,8 +12856,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "re.search(r\"(?<!\\w)\" + re.escape(phrase) + r\"(?!\\w)\", subject, re.I)",
-        "re.search(re.escape(phrase), subject, re.I)"
+        "re.search(r\"(?<!\\w)\" + re.escape(phrase) + r\"(?!\\w)\", text, re.I)",
+        "re.search(re.escape(phrase), text, re.I)"
       ]
     ],
     "expect": [
@@ -12947,8 +12947,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "land_plans(src[\"plans\"], src[\"merged_rows\"], errors.get(\"merged\"), wl)",
-        "land_plans(src[\"plans\"], src[\"merged_rows\"], None, wl)"
+        "errors.get(\"merged\") or cut, wl, depth)",
+        "cut, wl, depth)"
       ]
     ],
     "expect": [
@@ -12973,8 +12973,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "[\"lands_as\"] if tasks_from else lands_as",
-        "[\"lands_as\"] if not lands_as else lands_as"
+        "        lands_as = owner[\"lands_as\"]\n",
+        "        lands_as = lands_as or owner[\"lands_as\"]\n"
       ]
     ],
     "expect": [
@@ -13161,6 +13161,370 @@
     ],
     "expect": [
       "⭐ backlog #999: `--landed` prints the path, the clause as its SECOND line, one line per task and the labelled hand count, rc 0 — for a committed plan, for an armed one through its own checkout, for an undeclared one"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a shallow clone's short log is counted",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if said.strip() == \"false\":\n        return None, None",
+        "    if said.strip():\n        return None, None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-1: a shallow clone whose log is short is NOT READ, and so is a probe that does not answer; an unshallow clone with the same short log is counted"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a shallow probe that does not answer is not a reason of its own",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc != 0 or said.strip() not in (\"true\", \"false\"):\n        return None, f\"git rev-parse --is",
+        "    if False:\n        return None, f\"git rev-parse --is"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-1: a shallow clone whose log is short is NOT READ, and so is a probe that does not answer; an unshallow clone with the same short log is counted"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a log of exactly MERGED_DEPTH commits is taken for the whole history",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if len(merged_at) >= MERGED_DEPTH:",
+        "if len(merged_at) > MERGED_DEPTH:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999 r1 CX-1: a log that reaches MERGED_DEPTH is counted even in a shallow clone, and the clause names that depth; one commit fewer names no depth"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the clause does not name the depth it read to",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{f'the newest {depth} ' if depth else ''}",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999 r1 CX-1: a log that reaches MERGED_DEPTH is counted even in a shallow clone, and the clause names that depth; one commit fewer names no depth"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: `--landed` drops the shallow reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "rec, rows, merged_why or cut, wl, depth)",
+        "rec, rows, merged_why, wl, depth)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-1: a shallow clone whose log is short is NOT READ, and so is a probe that does not answer; an unshallow clone with the same short log is counted"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: collect drops the shallow reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "src[\"merged_rows\"], errors.get(\"merged\") or cut,",
+        "src[\"merged_rows\"], errors.get(\"merged\"),"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-1: through `collect`, a shallow clone's short log leaves a declaring plan NOT READ, and the merges it does show are still read; a log that reaches the depth is counted, and says that depth"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: collect drops the depth",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"merged\") or cut, wl, depth)",
+        "\"merged\") or cut, wl)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-1: through `collect`, a shallow clone's short log leaves a declaring plan NOT READ, and the merges it does show are still read; a log that reaches the depth is counted, and says that depth"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: plan_landed does not say that no subject carries the phrase",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "else {\"unseen\": True}",
+        "else {}"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-1: a phrase no subject carries says so beside the zero; one that is carried by a subject naming no task does not"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the clause does not print that no subject carries the phrase",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "carries \"{p[\"landed\"][\"phrase\"]}\"' if unseen else \"\")",
+        "carries \"{p[\"landed\"][\"phrase\"]}\"' if None else \"\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-1: a phrase no subject carries says so beside the zero; one that is carried by a subject naming no task does not"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: an overlapping longer phrase is found and not used",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return (None, wider, note) if wider else",
+        "return (None, wider, note) if None else"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-2: a phrase inside a longer one that another plan declares, committed or private, is NOT READ, naming both; the longer one is still counted"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: private plans are not asked for a longer phrase",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(checkout / \".claude\" / \"plans\", checkout / \"docs\" / \"superpowers\" / \"plans\")",
+        "(checkout / \"docs\" / \"superpowers\" / \"plans\",)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-2: a phrase inside a longer one that another plan declares, committed or private, is NOT READ, naming both; the longer one is still counted"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: committed plans are not asked for a longer phrase",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"plans\", checkout / \"docs\" / \"superpowers\" / \"plans\")",
+        "\"plans\",)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-2: a phrase inside a longer one that another plan declares, committed or private, is NOT READ, naming both; the longer one is still counted"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the same phrase in another letter case is taken for a longer one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if other.lower() != phrase.lower() and",
+        "if other != phrase and"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1 CX-2: what does not carry the phrase is no overlap — the same phrase in another case, one that only starts with it, one a `tasks-from:` line sets aside"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a phrase set aside by a `tasks-from:` line still overlaps",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if wl.declared(wl.TASKS_FROM, text):",
+        "if None:"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1 CX-2: what does not carry the phrase is no overlap — the same phrase in another case, one that only starts with it, one a `tasks-from:` line sets aside"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: another plan file that cannot be read is skipped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                return f\"{f.name} NOT READ ({type(exc).__name__}), so a longer",
+        "                continue; f\"{f.name} NOT READ ({type(exc).__name__}), so a longer"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-2: another plan file that cannot be read leaves the overlap unknown, so NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a task heading inside a code fence is a task",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "findall(wl.unfenced(text))",
+        "findall(text)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-3: a marker or a task heading inside a code fence declares nothing; the same lines outside it do"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a plan's own repeated marker is not a reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rec.get(\"landing_why\"):",
+        "    if None:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a repeated marker is a reason naming the file that repeats it, here or in the file `tasks-from:` names"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a repeated marker in the `tasks-from:` file is not a reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if owner.get(\"landing_why\"):",
+        "        if None:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a repeated marker is a reason naming the file that repeats it, here or in the file `tasks-from:` names"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: open_plans drops the reason a marker repeats",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\"lands_as\", \"tasks_from\", \"landing_why\") if n.get(k)",
+        "(\"lands_as\", \"tasks_from\") if n.get(k)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: through `collect`, a plan with two `lands-as:` lines is a `landed_why`, not a choice"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: land_plans passes over a plan whose only key is a repeated marker",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " or p.get(\"landing_why\")):",
+        "):"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: through `collect`, a plan with two `lands-as:` lines is a `landed_why`, not a choice"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a `tasks-from:` file with no phrase reads as nothing declared",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return None, f\"{shown} declares no `lands-as:` phrase\", note",
+        "        return None, None, note"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-3: a `tasks-from:` file that declares no phrase is a `landed_why` naming the file, never `NOT DECLARED`: the plan did declare something"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the reader accepts a phrase of one word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if weak:\n        return None, f'the phrase",
+        "    if None:\n        return None, f'the phrase"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-4: a phrase of one word is NOT READ, typed in the plan or in the file it names"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: an empty merged log is read as a log",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc != 0 or not out.strip():\n        return None, f\"git log origin/master",
+        "    if rc != 0:\n        return None, f\"git log origin/master"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-5: a merged log that exits 0 with nothing in it is NOT READ, never a zero"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: an undecodable `tasks-from:` file raises",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "except (OSError, ValueError, RuntimeError) as exc:     # RuntimeError: a symlink",
+        "except OSError as exc:     # RuntimeError: a symlink"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-5: a `tasks-from:` file that is not UTF-8 is NOT READ, not an exception"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a revert's quoted subject names its tasks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " or subject.startswith('Revert \"'):",
+        ":"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-6: git's `Revert \"…\"` subject names no task, though it carries the phrase; the merge it takes back still names its own (a stated BOUND), and a subject that only says Revert is read as any other"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: any subject that starts with Revert names no task",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "subject.startswith('Revert \"')",
+        "subject.startswith('Revert')"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CL-6: git's `Revert \"…\"` subject names no task, though it carries the phrase; the merge it takes back still names its own (a stated BOUND), and a subject that only says Revert is read as any other"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: `+` does not join a task list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "and|&|\\+|-|",
+        "and|&|-|"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1 CL-2: `, and`, `, &` and `+` join a list too; `to` does not, and a number after a separator is read as a task whatever it counts — the last three pin stated BOUNDS, not goals"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: `, and` ends a task list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        ",(?:\\s*(?:and|&))?|",
+        ",|"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1 CL-2: `, and`, `, &` and `+` join a list too; `to` does not, and a number after a separator is read as a task whatever it counts — the last three pin stated BOUNDS, not goals"
     ]
   }
 ]

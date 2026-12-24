@@ -6,7 +6,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1047 cases
+    python3 scripts/goal-tree.py --self-test                 # 1063 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2866,7 +2866,7 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
                                                  if n.get("orphan_parent") else None),
                             "reconstructed": bool(n.get("source")),
                             # backlog #999: only when declared, so an undeclared plan's record is what it always was
-                            **{k: n[k] for k in ("lands_as", "tasks_from") if n.get(k)}})
+                            **{k: n[k] for k in ("lands_as", "tasks_from", "landing_why") if n.get(k)}})
             stack.extend((c, wl.label(n)) for c in n["children"])
     return sorted(out, key=lambda r: (r["touched"], r["plan"]), reverse=True)
 
@@ -2876,8 +2876,11 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
 # DERIVED from origin/master, where a plan's own checkboxes are ticked by hand. ⛔ Evidence, not a verdict: a subject
 # NAMING a task does not prove the task complete, so nothing here ever says "done".
 # ⚠ BOUNDS: the phrase is matched literally (`wave-2` is not `wave 2`), between word edges; a subject that carries the
-# phrase AND another plan's `Task N` credits that number to this plan; a merge older than MERGED_DEPTH is not seen.
-TASK_LIST = re.compile(r"\bTasks?\s+(\d+[a-z]?(?:\s*(?:,|/|and|&|-|\u2013)\s*\d+[a-z]?)*)")
+# phrase AND another plan's `Task N` credits that number to this plan, and so does one carrying a longer phrase NO plan
+# declares, or a phrase two plans both declare; a merge older than MERGED_DEPTH is not seen, and the clause names that
+# depth once the log reaches it. `Tasks 3 to 5` names 3 alone; `Task 5, 3 fixes` and `Task 5 + 2 tests` name the second
+# number too. A task whose merge was reverted still counts as named: a revert names nothing and un-names nothing.
+TASK_LIST = re.compile(r"\bTasks?\s+(\d+[a-z]?(?:\s*(?:,(?:\s*(?:and|&))?|/|and|&|\+|-|\u2013)\s*\d+[a-z]?)*)")
 TASK_ID = re.compile(r"\d+[a-z]?")
 TASK_RANGE = re.compile(r"(\d+)\s*[-\u2013]\s*(\d+)(?![0-9a-z])")
 MAX_SPAN = 20
@@ -2890,10 +2893,15 @@ def _expand_range(m) -> str:
     return ", ".join(str(i) for i in range(lo, hi + 1)) if lo < hi <= lo + MAX_SPAN else ""
 
 
+def carries(text: str, phrase: str) -> bool:
+    """PURE. Is `phrase` in `text`, in any letter case, between word edges (so `wave 2` is not found in `wave 21`)?"""
+    return bool(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.I))
+
+
 def tasks_named(subject: str, phrase: str) -> list[str]:
-    """PURE. The task ids a merged subject names under `phrase` (any letter case, between word edges, so `wave 2` is
-    not found in `wave 21`), in the order it names them, each once. [] when it does not carry the phrase."""
-    if not re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", subject, re.I):
+    """PURE. The task ids a merged subject names under `phrase`, in the order it names them, each once. [] when it
+    does not carry the phrase, or is git's own `Revert "…"` subject, which quotes the merge it takes back."""
+    if not carries(subject, phrase) or subject.startswith('Revert "'):
         return []
     ids: list[str] = []
     for m in TASK_LIST.finditer(subject):
@@ -2901,10 +2909,12 @@ def tasks_named(subject: str, phrase: str) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
-def plan_landed(phrase: str, task_ids: list[str], merged_rows: list) -> dict:
+def plan_landed(phrase: str, task_ids: list[str], merged_rows: list, depth: int | None = None) -> dict:
     """PURE. What `merged_rows` — `(sha, pr, subject)`, NEWEST first, as `parse_merged_log` emits them — name under
     `phrase`: `named` is `[id, pr]` per task of the plan some subject names, in the plan's order, with the OLDEST
-    naming pull request (the last row naming it); `stray` is the same for ids that are not tasks of the plan."""
+    naming pull request (the last row naming it); `stray` is the same for ids that are not tasks of the plan. Two keys
+    are there only when they say something: `unseen`, no row carries the phrase at all (a mistyped phrase looks like
+    this), and `depth`, the log stopped at that many commits, so an older merge was not read."""
     oldest: dict[str, int] = {}
     for _sha, pr, subject in merged_rows:
         for t in tasks_named(subject or "", phrase):
@@ -2912,18 +2922,42 @@ def plan_landed(phrase: str, task_ids: list[str], merged_rows: list) -> dict:
     stray = sorted(set(oldest) - set(task_ids), key=lambda t: (int(re.match(r"\d+", t).group()), t))
     return {"phrase": phrase, "tasks": list(task_ids),
             "named": [[t, oldest[t]] for t in task_ids if t in oldest],
-            "stray": [[t, oldest[t]] for t in stray]}
+            "stray": [[t, oldest[t]] for t in stray],
+            **({} if any(carries(s or "", phrase) for _sha, _pr, s in merged_rows) else {"unseen": True}),
+            **({"depth": depth} if depth else {})}
 
 
-def declared_landing(path: pathlib.Path, checkout: pathlib.Path, lands_as, tasks_from, wl) -> tuple:
-    """`((phrase, task ids) or None, why or None, note or None)` for the plan file at `path`, held in `checkout`.
+def wider_phrase(phrase: str, checkout: pathlib.Path, wl) -> str | None:
+    """Why `phrase` cannot be told from another plan's, or None: a plan of `checkout`, private or committed, declares
+    a LONGER phrase that carries this one, so every subject of that plan would be credited here (r1 CX-2). A plan file
+    that cannot be read is a why too: what it declares is unknown."""
+    for where in (checkout / ".claude" / "plans", checkout / "docs" / "superpowers" / "plans"):
+        for f in sorted(where.glob("*.md")):
+            try:
+                text = f.read_text(encoding="utf-8")
+            except (OSError, ValueError) as exc:
+                return f"{f.name} NOT READ ({type(exc).__name__}), so a longer phrase it may declare is unknown"
+            if wl.declared(wl.TASKS_FROM, text):        # its own phrase is then ignored, so it is nobody's
+                continue
+            for other in wl.declared(wl.LANDS_AS, text):
+                if other.lower() != phrase.lower() and carries(other, phrase):
+                    return (f'"{phrase}" is part of "{other}", which {f.name} declares, so their merges cannot be '
+                            "told apart")
+    return None
+
+
+def declared_landing(path: pathlib.Path, checkout: pathlib.Path, rec: dict, wl) -> tuple:
+    """`((phrase, task ids) or None, why or None, note or None)` for the plan file at `path`, held in `checkout`,
+    whose record is `rec`.
 
     `tasks-from:` names the committed plan that owns BOTH the task headings and the phrase, read under the same
     checkout; a phrase on `path` itself is then ignored, with a note. All three None: nothing is declared. A `why` is
-    a declaration that could not be followed — never an empty list of tasks."""
-    note = None
+    a declaration that could not be followed — never an empty list of tasks, and never a choice between two."""
+    lands_as, tasks_from, note = rec.get("lands_as"), rec.get("tasks_from"), None
+    if rec.get("landing_why"):
+        return None, f'{path.name} {rec["landing_why"]}', None
     if tasks_from and lands_as:
-        note = f"{path.name}: its own `lands-as:` is ignored, the phrase is the one {tasks_from} declares"
+        note = f"{path.name}: its own `lands-as:` is ignored, the phrase is read from {tasks_from}"
     if not (tasks_from or lands_as):
         return None, None, None
     shown = tasks_from or path.name
@@ -2937,37 +2971,48 @@ def declared_landing(path: pathlib.Path, checkout: pathlib.Path, lands_as, tasks
         text = where.read_text(encoding="utf-8")
     except (OSError, ValueError, RuntimeError) as exc:     # RuntimeError: a symlink loop, before Python 3.13
         return None, f"{shown} NOT READ ({type(exc).__name__})", note
-    phrase = wl.parse_plan(where.stem, text, "")["lands_as"] if tasks_from else lands_as
-    if not phrase:
-        return None, None, note
-    ids = list(dict.fromkeys(n + letter for n, letter in _sibling("check-plan-task-order")._TASK_HEAD.findall(text)))
+    if tasks_from:
+        owner = wl.parse_plan(where.stem, text, "")
+        if owner.get("landing_why"):
+            return None, f'{shown} {owner["landing_why"]}', note
+        lands_as = owner["lands_as"]
+    if not lands_as:
+        return None, f"{shown} declares no `lands-as:` phrase", note
+    weak = wl.phrase_error(lands_as)
+    if weak:
+        return None, f'the phrase "{lands_as}" in {shown} {weak}', note
+    heads = _sibling("check-plan-task-order")._TASK_HEAD.findall(wl.unfenced(text))
+    ids = list(dict.fromkeys(n + letter for n, letter in heads))
     if not ids:
         return None, f"no task headings (`### Task N:`) in {shown}", note
-    return (phrase, ids), None, note
+    wider = wider_phrase(lands_as, checkout, wl)
+    return (None, wider, note) if wider else ((lands_as, ids), None, note)
 
 
-def landing_of(path: pathlib.Path, checkout: pathlib.Path, rec: dict, merged_rows: list, merged_why, wl) -> tuple:
+def landing_of(path: pathlib.Path, checkout: pathlib.Path, rec: dict, merged_rows: list, merged_why, wl,
+               depth: int | None = None) -> tuple:
     """`({"landed": …} or {"landed_why": …} or {}, note)` for one plan record: what its merges name, why that could
     not be read, or nothing declared. ⛔ An unread merged log is a WHY, never `named: []`."""
-    decl, why, note = declared_landing(path, checkout, rec.get("lands_as"), rec.get("tasks_from"), wl)
+    decl, why, note = declared_landing(path, checkout, rec, wl)
     if decl and merged_why:
         why = f"merged log NOT READ: {merged_why}"
     if why:
         return {"landed_why": why}, note
-    return ({"landed": plan_landed(*decl, merged_rows)} if decl else {}), note
+    return ({"landed": plan_landed(*decl, merged_rows, depth)} if decl else {}), note
 
 
-def land_plans(plans: list[dict], merged_rows: list, merged_why, wl) -> list[str]:
+def land_plans(plans: list[dict], merged_rows: list, merged_why, wl, depth: int | None = None) -> list[str]:
     """Give each open plan its `landed` or `landed_why` (neither when it declares nothing), IN PLACE; the notes."""
     notes = []
     for p in plans:
-        if not (p.get("lands_as") or p.get("tasks_from")):
+        if not (p.get("lands_as") or p.get("tasks_from") or p.get("landing_why")):
             continue
         if isinstance(p["id"], str):
             p["landed_why"] = "the plan belongs to no checkout, so its file was NOT READ"
             continue
         checkout, slug = pathlib.Path(p["id"][0]), p["id"][1]
-        got, note = landing_of(checkout / ".claude" / "plans" / f"{slug}.md", checkout, p, merged_rows, merged_why, wl)
+        got, note = landing_of(checkout / ".claude" / "plans" / f"{slug}.md", checkout, p, merged_rows, merged_why, wl,
+                               depth)
         p.update(got)
         notes += [note] if note else []
     return notes
@@ -3002,6 +3047,23 @@ def read_merged_log(root: pathlib.Path, run) -> tuple:
     return out, None
 
 
+def merged_log_reach(merged_at: dict, root: pathlib.Path, run) -> tuple:
+    """`(depth, why)`: how far back the merged log just read goes. `merged_at` holds one entry per commit read, with or
+    without a PR number. `(MERGED_DEPTH, None)`: it stopped there, so older merges were not read. `(None, None)`: it is
+    the whole history. `(None, why)`: the clone is SHALLOW and holds fewer, so the log ends where the clone was cut and
+    a count over it would call the merges below the cut `not named` (r1 CX-1); a probe that does not answer `true` or
+    `false` is a why too. ⚠ Asked for the PLANS only: a merge the short log does show is still a merge."""
+    if len(merged_at) >= MERGED_DEPTH:
+        return MERGED_DEPTH, None
+    rc, said = run(BEHIND_SHALLOW, root, 30)
+    if rc != 0 or said.strip() not in ("true", "false"):
+        return None, f"git rev-parse --is-shallow-repository exited {rc}: {_SS.clean(said, 120)}"
+    if said.strip() == "false":
+        return None, None
+    return None, (f"shallow history: this clone holds only {len(merged_at)} of origin/master's commits (`git fetch "
+                  "--unshallow` reads the rest)")
+
+
 def _landed_state(p: dict) -> tuple[str, str]:
     """PURE. `(count, of)` for a plan record: `("12", " of 18")`, or a state in words and "" when there is no count."""
     if p.get("landed_why"):
@@ -3020,7 +3082,10 @@ def landed_text(p: dict) -> str:
     named = {t for t, _pr in p["landed"]["named"]}
     gap = [t for t in p["landed"]["tasks"] if t not in named]
     stray = [t for t, _pr in p["landed"]["stray"]]
-    return (f"tasks named in merged subjects {count}{of}" + (f" (not named: {', '.join(gap)})" if gap else "")
+    depth, unseen = p["landed"].get("depth"), p["landed"].get("unseen")
+    return (f"tasks named in {f'the newest {depth} ' if depth else ''}merged subjects {count}{of}"
+            + (f" (not named: {', '.join(gap)})" if gap else "")
+            + (f' — no merged subject read carries "{p["landed"]["phrase"]}"' if unseen else "")
             + (f" · also named, not in the plan: {', '.join(stray)}" if stray else ""))
 
 
@@ -3055,7 +3120,8 @@ def landed_report(paths: list, root: pathlib.Path, run) -> tuple[int, list[str]]
     fetches: the merged subjects are those of this clone's origin/master as last fetched."""
     wl = _sibling("gen-work-lines")
     log, merged_why = read_merged_log(root, run)
-    rows = parse_merged_log(log or "")[1]
+    _by_pr, rows, when = parse_merged_log(log or "")
+    depth, cut = (None, None) if merged_why else merged_log_reach(when, root, run)
     rc, lines = 0, []
     for given in paths:
         path = pathlib.Path(given).absolute()
@@ -3066,7 +3132,7 @@ def landed_report(paths: list, root: pathlib.Path, run) -> tuple[int, list[str]]
         except (OSError, ValueError) as exc:
             got = {"landed_why": f"{path.name} NOT READ ({type(exc).__name__})"}
         else:
-            got, note = landing_of(path, path.parents[2] if armed else root, rec, rows, merged_why, wl)
+            got, note = landing_of(path, path.parents[2] if armed else root, rec, rows, merged_why or cut, wl, depth)
         lines += [str(given), landed_text(got), *landed_task_lines(got)]
         if "landed_why" in got:
             rc = 2
@@ -3434,7 +3500,8 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             else:
                 plans, notes = (read_plans or wl.read_plans_noted)(read_from)
                 src["plans"], src["plan_notes"] = open_plans(plans, wl), notes0 + list(notes)
-                src["plan_notes"] += land_plans(src["plans"], src["merged_rows"], errors.get("merged"), wl)
+                depth, cut = (None, None) if errors.get("merged") else merged_log_reach(src["merged_at"], root, run)
+                src["plan_notes"] += land_plans(src["plans"], src["merged_rows"], errors.get("merged") or cut, wl, depth)
         except Exception as exc:                  # noqa: BLE001 - NOT READ, named, never "none"
             errors["plans"] = f"{plan_dir} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
     _seal_marks(src)   # backlog #1000 Task 7 Phase 6: an unlisted mark is said, never silent
@@ -11126,7 +11193,7 @@ def _plan_landed_cases(case) -> None:
              "names deciding symbols; S1 done (#708)",
              "Backlog #811 Task 13: steps 1, 2 and 4 observed on GitHub; the OVER-CAPACITY line names the wrong run "
              "(backlog #1010) (#781)"])), plan_landed("backlog #811", ["9", "13"], others)["named"]],
-         [{"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": []}, [["9", 708], ["13", 781]]])
+         [{"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": [], "unseen": True}, [["9", 708], ["13", 781]]])
     case("⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`",
          [plan_landed(phrase, ids, _merged_rows([f"Explain wave 2 Task {t}: x (#9)"]))["named"]
           for t, ids in (("13", ["1", "13"]), ("5b", ["5", "5b"]))], [[["13", 9]], [["5b", 9]]])
@@ -11140,6 +11207,18 @@ def _plan_landed_cases(case) -> None:
            "Tasks 5b-5c", "Tasks 1-30", "Tasks 9-3", "Tasks 2, 9-3", "Tasks 1-15b")],
          [["3", "4"], ["5b", "5c"], ["1", "2", "3"], ["7"], ["13", "14", "15"], ["1", "2"], ["5b", "5c"], [], [],
           ["2"], ["1", "15b"]])
+    case("backlog #999 r1 CL-2: `, and`, `, &` and `+` join a list too; `to` does not, and a number after a separator is "
+         "read as a task whatever it counts — the last three pin stated BOUNDS, not goals",
+         [tasks_named(f"Explain wave 2 ({s}): x (#9)", phrase) for s in
+          ("Tasks 3, 4, and 5", "Tasks 3, & 4", "Tasks 6+7", "Tasks 6 + 7", "Tasks 3 to 5", "Task 5, 3 fixes",
+           "Task 5 + 2 tests")],
+         [["3", "4", "5"], ["3", "4"], ["6", "7"], ["6", "7"], ["3"], ["5", "3"], ["5", "2"]])
+    revert = 'Revert "Explain wave 2 Task 5: x (#776)" (#801)'
+    case("⛔ backlog #999 r1 CL-6: git's `Revert \"…\"` subject names no task, though it carries the phrase; the merge it "
+         "takes back still names its own (a stated BOUND), and a subject that only says Revert is read as any other",
+         [plan_landed(phrase, ["5"], _merged_rows(s)) for s in
+          ([revert], [revert, "Explain wave 2 Task 5: x (#776)"], ["Revert the page: explain wave 2 Task 5 (#802)"])],
+         [{"phrase": phrase, "tasks": ["5"], "named": n, "stray": []} for n in ([], [["5", 776]], [["5", 802]])])
     case("backlog #999: the OLDEST merge naming a task is kept, once — the last row, since the rows are newest first",
          plan_landed(phrase, ["5"], _merged_rows(["Explain wave 2 Task 5: again (#790)",
                                                   "Explain wave 2 Task 5: first (#776)"]))["named"], [["5", 776]])
@@ -11176,6 +11255,7 @@ def _plan_landed_cases(case) -> None:
             "gone": "<!-- tasks-from: docs/gone.md -->\n",
             "escape": "<!-- tasks-from: docs/link.md -->\n",
             "undeclared-from": "<!-- tasks-from: docs/none.md -->\n",
+            "twice": "<!-- lands-as: explain wave 2 -->\n<!-- lands-as: explain wave 3 -->\n### Task 12: a\n",
             "headless": "<!-- lands-as: explain wave 2 -->\n## Task 5: not a task heading\n",
             "own": "<!-- lands-as: explain wave 2 -->\n### Task 12: a\n### Task 13: b\n",
             "silent": "### Task 5: a\n",
@@ -11185,12 +11265,14 @@ def _plan_landed_cases(case) -> None:
         log = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(
             ["Explain wave 3 Task 1: x (#900)"] + WAVE2_SUBJECTS))
 
-        def plans_of(log_answer) -> tuple:
+        def plans_of(log_answer, shallow="false\n") -> tuple:
             def run(cmd, cwd, timeout):
                 if cmd[:2] == ["git", "fetch"]:
                     return 0, ""
                 if cmd == MERGED_LOG_ARGS:
                     return log_answer
+                if cmd == BEHIND_SHALLOW:
+                    return 0, shallow
                 return (0, f"{co / '.git'}\n") if cmd[:2] == ["git", "rev-parse"] else (1, "not asked here")
 
             def read(_plan_dir):
@@ -11207,7 +11289,7 @@ def _plan_landed_cases(case) -> None:
                               ["3", 731], ["4", 731], ["5c", 780], ["7", 783], ["8", 784], ["9", 785], ["10", 786],
                               ["11", 787], ["12", 789]]}},
               {"landed": {"phrase": "explain wave 3", "tasks": ["1"], "named": [["1", 900]], "stray": []}},
-              ["from2.md: its own `lands-as:` is ignored, the phrase is the one docs/w2.md declares"]))
+              ["from2.md: its own `lands-as:` is ignored, the phrase is read from docs/w2.md"]))
         case("⛔ backlog #999: a `tasks-from:` file that is gone, or that a symlink puts OUTSIDE the checkout, is a "
              "`landed_why` naming the path — never a `landed`",
              (got["gone"], got["escape"]),
@@ -11217,8 +11299,22 @@ def _plan_landed_cases(case) -> None:
              "read when it has them",
              (got["headless"], got["own"].get("landed", {}).get("named")),
              ({"landed_why": "no task headings (`### Task N:`) in headless.md"}, [["12", 789]]))
-        case("backlog #999: a plan that declares no phrase — on itself or in the file it names — has neither key",
-             (got["silent"], got["undeclared-from"]), ({}, {}))
+        case("backlog #999: a plan that declares nothing has neither key",
+             got["silent"], {})
+        case("⛔ backlog #999 r1 CL-3: a `tasks-from:` file that declares no phrase is a `landed_why` naming the file, never "
+             "`NOT DECLARED`: the plan did declare something",
+             got["undeclared-from"], {"landed_why": "docs/none.md declares no `lands-as:` phrase"})
+        case("⛔ backlog #999 r1 CX-4: through `collect`, a plan with two `lands-as:` lines is a `landed_why`, not a choice",
+             got["twice"], {"landed_why": "twice.md declares `lands-as:` 2 times, so none was chosen"})
+        cut, src_cut = plans_of((0, log), "true\n")
+        long_log = log + "".join(f"t{i}\t2026-12-01 10:00\tother\n" for i in range(500 - 14))
+        deep, _ = plans_of((0, long_log), "true\n")
+        case("⛔ backlog #999 r1 CX-1: through `collect`, a shallow clone's short log leaves a declaring plan NOT READ, and "
+             "the merges it does show are still read; a log that reaches the depth is counted, and says that depth",
+             (cut["own"], src_cut["errors"].get("merged"), src_cut["merged_by_pr"].get(789),
+              deep["own"].get("landed", {}).get("named"), deep["own"].get("landed", {}).get("depth")),
+             ({"landed_why": "merged log NOT READ: shallow history: this clone holds only 14 of origin/master's commits "
+                             "(`git fetch --unshallow` reads the rest)"}, None, "s1", [["12", 789]], 500))
         unread, src_bad = plans_of((128, "fatal: no such ref"))
         case("⛔ backlog #999: with the merged log unread a declaring plan says so — never an empty `named`; a plan that "
              "declares nothing still says nothing",
@@ -11338,14 +11434,14 @@ def _plan_clause_cases(case) -> None:
         log = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(WAVE2_SUBJECTS))
         asked = []
 
-        def ask(answer, *paths) -> tuple:
+        def ask(answer, *paths, shallow=(0, "false\n"), root="/nowhere") -> tuple:
             def run(cmd, cwd, timeout):
                 asked.append(cmd)
-                return answer if cmd == MERGED_LOG_ARGS else (1, "not asked here")
+                return answer if cmd == MERGED_LOG_ARGS else shallow if cmd == BEHIND_SHALLOW else (1, "not asked here")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 try:
-                    rc = main(["--landed", *map(str, paths)], root=pathlib.Path("/nowhere"), run=run)
+                    rc = main(["--landed", *map(str, paths)], root=pathlib.Path(root), run=run)
                 except Exception as exc:          # noqa: BLE001 - reported as the case's value
                     rc = f"RAISED {type(exc).__name__}: {exc}"
             return rc, out.getvalue().splitlines()
@@ -11359,7 +11455,7 @@ def _plan_clause_cases(case) -> None:
              [ask((0, log), w2), ask((0, log), armed), ask((0, log), silent)],
              [(0, [str(w2), *derived, "steps ticked 1/2 (hand-written, NOT VERIFIED)"]),
               (0, [str(armed), *derived, "steps ticked 0/1 (hand-written, NOT VERIFIED)",
-                   "⚠ armed.md: its own `lands-as:` is ignored, the phrase is the one docs/w2.md declares"]),
+                   "⚠ armed.md: its own `lands-as:` is ignored, the phrase is read from docs/w2.md"]),
               (0, [str(silent), "tasks landed NOT DECLARED", "steps ticked 0/1 (hand-written, NOT VERIFIED)"])])
         not_run = "⚠ CANNOT RUN — treat this as NOT RUN"
         case("⛔ backlog #999: `--landed` exits 2 and says `treat this as NOT RUN` when the merged log or the plan file is "
@@ -11370,8 +11466,79 @@ def _plan_clause_cases(case) -> None:
               (2, [str(gone), "tasks landed NOT READ (gone.md NOT READ (FileNotFoundError))", not_run,
                    "steps ticked NOT READ", str(silent), "tasks landed NOT DECLARED",
                    "steps ticked 0/1 (hand-written, NOT VERIFIED)"])])
-        case("backlog #999: `--landed` reads the merged log and nothing else — no fetch, no gh",
-             sorted({tuple(c) for c in asked}), [tuple(MERGED_LOG_ARGS)])
+        case("backlog #999: `--landed` reads the merged log and asks whether the clone is shallow — no fetch, no gh",
+             sorted({tuple(c) for c in asked}), sorted([tuple(MERGED_LOG_ARGS), tuple(BEHIND_SHALLOW)]))
+
+        # ── r1: what one `--landed` run says of a plan it may not count ──
+        def said(text, *subjects, files=(), **kw) -> tuple:
+            """`(rc, second line)` for a committed plan holding `text`, in a checkout of its own beside `files`."""
+            with tempfile.TemporaryDirectory(dir=co) as one:
+                for rel, body in ((f"{COMMITTED}/p.md", text), *files):
+                    f = pathlib.Path(one) / rel
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_bytes(body if isinstance(body, bytes) else body.encode())
+                rows = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(subjects))
+                rc, out = ask((0, rows), pathlib.Path(one) / COMMITTED / "p.md", root=one, **kw)
+            return rc, (out + ["", ""])[1]
+        COMMITTED = "docs/superpowers/plans"
+        mark = lambda p: f"<!-- lands-as: {p} -->\n"
+        heads, first = "### Task 1: a\n### Task 2: b\n", "Alpha one Task 1: x (#1)"
+        alpha = mark("alpha one") + heads
+        counted = (0, "tasks named in merged subjects 1 of 2 (not named: 2)")
+        unread = lambda why: (2, f"tasks landed NOT READ ({why})")
+        case("⛔ backlog #999 r1 CX-1: a shallow clone whose log is short is NOT READ, and so is a probe that does not "
+             "answer; an unshallow clone with the same short log is counted",
+             [said(alpha, first, shallow=s) for s in ((0, "true\n"), (128, "fatal: x"), (0, "maybe\n"), (0, "false\n"))],
+             [unread("merged log NOT READ: shallow history: this clone holds only 1 of origin/master's commits "
+                     "(`git fetch --unshallow` reads the rest)"),
+              unread("merged log NOT READ: git rev-parse --is-shallow-repository exited 128: fatal: x"),
+              unread("merged log NOT READ: git rev-parse --is-shallow-repository exited 0: maybe"), counted])
+        case("⭐ backlog #999 r1 CX-1: a log that reaches MERGED_DEPTH is counted even in a shallow clone, and the clause "
+             "names that depth; one commit fewer names no depth",
+             [said(alpha, first, *["other"] * n, shallow=s) for n, s in ((499, (0, "true\n")), (498, (0, "false\n")))],
+             [(0, "tasks named in the newest 500 merged subjects 1 of 2 (not named: 2)"), counted])
+        case("⛔ backlog #999 r1 CL-1: a phrase no subject carries says so beside the zero; one that is carried by a "
+             "subject naming no task does not",
+             [said(alpha, s) for s in ("Alhpa one Task 1: x (#1)", "Alpha one: the plan (#1)")],
+             [(0, "tasks named in merged subjects 0 of 2 (not named: 1, 2)" + end)
+              for end in (' — no merged subject read carries "alpha one"', "")])
+        q = f"{COMMITTED}/q.md"
+        inside = '"alpha one" is part of "Alpha One beta", which q.md declares, so their merges cannot be told apart'
+        case("⛔ backlog #999 r1 CX-2: a phrase inside a longer one that another plan declares, committed or private, is "
+             "NOT READ, naming both; the longer one is still counted",
+             [said(alpha, "Alpha one beta Task 1: x (#1)", files=[(at, mark("Alpha One beta") + heads)])
+              for at in (q, ".claude/plans/q.md")]
+             + [said(mark("alpha one beta") + heads, "Alpha one beta Task 1: x (#1)", files=[(q, alpha)])],
+             [unread(inside), unread(inside), counted])
+        case("backlog #999 r1 CX-2: what does not carry the phrase is no overlap — the same phrase in another case, one "
+             "that only starts with it, one a `tasks-from:` line sets aside",
+             [said(alpha, first, files=[(q, body)]) for body in
+              (mark("ALPHA one"), mark("alpha ones"), "<!-- tasks-from: docs/x.md -->\n" + mark("alpha one beta"))],
+             [counted] * 3)
+        case("⛔ backlog #999 r1 CX-2: another plan file that cannot be read leaves the overlap unknown, so NOT READ",
+             said(alpha, first, files=[(q, b"\xff")]),
+             unread("q.md NOT READ (UnicodeDecodeError), so a longer phrase it may declare is unknown"))
+        case("⛔ backlog #999 r1 CX-3: a marker or a task heading inside a code fence declares nothing; the same lines "
+             "outside it do",
+             [said(t, first) for t in ("```\n" + mark("alpha one") + "```\n" + heads,
+                                       alpha + "~~~\n### Task 3: quoted\n~~~\n", alpha + "### Task 3: c\n")],
+             [(0, "tasks landed NOT DECLARED"), counted, (0, "tasks named in merged subjects 1 of 3 (not named: 2, 3)")])
+        owner = "<!-- tasks-from: docs/x.md -->\n"
+        case("⛔ backlog #999 r1 CX-4: a repeated marker is a reason naming the file that repeats it, here or in the file "
+             "`tasks-from:` names",
+             [said(owner + owner, first, files=[("docs/x.md", alpha)]),
+              said(owner, first, files=[("docs/x.md", mark("alpha two") + alpha)])],
+             [unread("p.md declares `tasks-from:` 2 times, so none was chosen"),
+              unread("docs/x.md declares `lands-as:` 2 times, so none was chosen")])
+        case("⛔ backlog #999 r1 CL-4: a phrase of one word is NOT READ, typed in the plan or in the file it names",
+             [said(mark("alpha") + heads, first), said(owner, first, files=[("docs/x.md", mark("one") + heads)])],
+             [unread(f'the phrase "{w}" in {f} needs at least two words: one word matches other plans\' merged subjects')
+              for w, f in (("alpha", "p.md"), ("one", "docs/x.md"))])
+        case("⛔ backlog #999 r1 CL-5: a `tasks-from:` file that is not UTF-8 is NOT READ, not an exception",
+             said(owner, first, files=[("docs/x.md", b"\xff" + alpha.encode())]),
+             unread("docs/x.md NOT READ (UnicodeDecodeError)"))
+        case("⛔ backlog #999 r1 CL-5: a merged log that exits 0 with nothing in it is NOT READ, never a zero",
+             said(alpha), unread("merged log NOT READ: git log origin/master exited 0 with 0 chars"))
 
 
 def _self_test_body(st) -> None:
