@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1022-r3-claude.md": "100644 cf7b16ffc69346d032827a2e944aec7b9ed46636"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8577cd473835857dcc6041598ccd969c1b6175c2",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7507 chars, names 8577cd473835",
+  "refused": false,
+  "review": "fix-1022-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1022-capacity-word",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

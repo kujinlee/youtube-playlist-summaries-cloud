@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 900 cases
+    python3 scripts/ci-capacity.py --self-test  # 1117 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -89,11 +89,13 @@ from __future__ import annotations
 import datetime as dt
 import errno
 import fcntl
+import itertools
 import json
 import math
 import os
 import re
 import secrets
+import string
 import signal
 import stat
 import subprocess
@@ -1077,9 +1079,19 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #        or trigger-free and inert or a listed `git` read (`_git_read`, backlog #845 r1), and no NAME=value segment
 #        ahead of another in its list (`_assigns_ahead`). An opaque program beside a proof counts: it can plant what
 #        the proof runs (r1, R1-CX-B1).
+#        backlog #1022: two more DATA shapes, so a command that only MENTIONS a start word is not refused: `git
+#        commit|add` (`_git_data`: a message or path is data to git), and a FILE WRITE by an inert command or
+#        `_git_data` (`cat > f <<'EOF' … EOF`), only when the target is a document under a scratch root, every other
+#        segment is inert and no loop runs (`_writes_reach_nothing`, r1's allow-list). A heredoc body under a QUOTED delimiter is
+#        data even when it holds `$` or a backtick (bash expands nothing there). An existing target must carry no
+#        execute bit (r2). BOUND: the hook judges ONE command; a file written by one command and run by a later one is
+#        not seen (on master either), and a file written with the Write tool is never seen.
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
+#        A heredoc body under an UNQUOTED delimiter that holds `$` or a backtick adds one `unread` start whatever steps
+#        4 and 5 said, an interpreter's body included (`_open_body`, backlog #1028).
 # Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
-# `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`.
+# `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`. Both err toward
+# COUNTING (backlog #1022 keeps them): a lexer gap may hide a real start, and a false refusal costs one override.
 
 PARSE_DEPTH = 6
 _INTERPRETERS = ("python3", "python", "node", "ruby", "perl")
@@ -1089,6 +1101,7 @@ _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _DURATION = re.compile(r"^\d+[smhd]?$")
 _REDIR = re.compile(r"&>>|&>|<<<|<<-|<<|<>|<&|<|>>|>\||>&|>")
 _SEP = re.compile(r";;&|;;|;&|&&|\|\||\|&|;|&|\|")
+_OP = re.compile(_REDIR.pattern + "|" + _SEP.pattern)
 _WRITE_OPS = (">", ">>", ">|", "&>", "&>>", "<>")
 
 
@@ -1096,6 +1109,33 @@ class _Word(NamedTuple):
     lit: Optional[str]   # the word bash passes, or None when any part of it is an expansion or a decoded escape
     glob: bool           # holds an unquoted * ? or [
     head: str            # its literal text before the first expansion (all of it when `lit` is not None)
+    safe: bool = True    # backlog #1022: every UNQUOTED character is in `_SAFE` (see there)
+    tilde: bool = False  # backlog #1028: it starts with an UNQUOTED `~`; without it a leading `~` in `lit` is a name
+
+
+# backlog #1022 security fold: the characters a word may hold UNQUOTED and still be read as the one literal bash
+# passes, for the two proofs that trust a literal (`_git_data`'s options, a write's target). Anything else unquoted
+# may expand (`{-e,-q}`, `x.s{h..h}`, `[-]e`, `*`, `~+`, `!`) or is simply not modelled, and makes the word unsafe,
+# FAIL-CLOSED: one rule instead of one per expansion. A `~` is safe only as the whole word or before `/` at its start
+# (`~/x`: the home directory); `~+`, `~-`, `~N` and `~user` name other directories. r3 (C3-1): `{` and `}` are outside
+# the set but judged apart (`_flush`): unsafe only with a `,` or `..` between the first unquoted `{` and the last
+# unquoted `}` of the word (backlog #1025).
+# r3 security: a wholly unquoted `{name}` (or `{name[i]}`) directly before `<` or `>` is bash's fd-variable
+# redirection: the word is CONSUMED by the operator, not passed, so every later argument shifts. Not modelled, so the
+# command is bad (fail-closed: every consumer refuses), never the word merely dropped.
+_FD_VAR = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\}")
+_SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
+# backlog #1028 r1: an UNQUOTED number before `<` or `>` is part of the operator
+_FD_NUM = re.compile(r"[0-9]+")
+# backlog #1028 open body: the CLOSED list of `${…}` texts the lexer reads. Bash evaluates a subscript, a substring
+# offset and the name behind `${!X}` a second time, so a `$(…)` held in a variable's VALUE runs there: a subscript is
+# digits, `@` or `*`, and the text after an operator holds no backslash, backtick, quote, `(`, `{` or `[`, so it opens no
+# command and hides no closing `}`. After `^` or `,` it holds no `:` either (r3, CL-1): bash 3.2 has neither operator, and
+# there `${BASH_VERSINFO[0]^:x}` ran a `$(…)` held in x (run; 4.2 and 5.3 ran nothing).
+# A positional parameter (`${1:-x}`, `${10}`) is read as a name is (r1).
+_PARAM = re.compile(r"#?(?:[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[0-9]+|[@*])\])?|[0-9]+)"
+                    r"(?:(?::[-=?+]|[-=?+#%/]|[\^,](?![^:]*:))[^\\`'\"({\[]*)?"
+                    r"|[@*#?$!-]")
 
 
 def _assign(w: _Word) -> bool:
@@ -1108,7 +1148,9 @@ class _Seg:
     substitution bodies, and the three facts the whole-command rule reads."""
     def __init__(self, depth: int):
         self.depth, self.words, self.subs, self.bodies = depth, [], [], []
-        self.paren = self.writes = False
+        self.open_bodies = []           # backlog #1022: the bodies under an UNQUOTED delimiter (bash expands those)
+        self.targets = []               # backlog #1022: each written file's `_Word` (None when it is not `safe`)
+        self.paren = self.writes = self.redirs = False
         self.text, self.sep = "", ";"   # sep: the operator after it; a newline or the end reads as `;`
 
 
@@ -1204,7 +1246,10 @@ class _Lexer:
 
     def _new_word(self):
         self.chars, self.inword, self.nonlit, self.glob, self.head = [], False, False, False, ""
+        self.unsafe = False                    # backlog #1022: an unquoted character outside `_SAFE`
+        self.bare = []                         # r3 (C3-1): the word's unquoted characters, for the brace rule
         self.quoted = False                    # backlog #845: any part of the word was quoted or escaped
+        self.tilde = False                     # backlog #1028: the word starts with an unquoted `~`
 
     def _expand(self):
         """The word holds an expansion from here on: it has no literal spelling."""
@@ -1216,21 +1261,42 @@ class _Lexer:
         if not self.inword:
             return
         lit, quoted = "".join(self.chars), self.quoted
-        w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit)
+        # backlog #1022 r3 (C3-1): bash expands a brace group only when it holds an unquoted `,` or `..`; `{owner}` is
+        # the literal bash passes. backlog #1025: a separator counts only inside the SPAN from the first unquoted `{`
+        # to the last unquoted `}`; outside it, no `{` is before it or no `}` after it, so no group can hold it.
+        # COARSE and fail-closed inside: `{a}b,c{d}` is refused though literal. ⛔ Never narrow it to matching pairs:
+        # bash expands `{a},}` and `{a},b}`. (Joining the unquoted characters across a quoted part can only add a `..`.)
+        bare = "".join(self.bare)
+        first, last = bare.find("{"), bare.rfind("}")
+        span = bare[first + 1:last] if 0 <= first < last else ""
+        expands = "," in span or ".." in span
+        # backlog #1022 pass 5: `safe` IMPLIES literal: an expansion anywhere (`$X`, `${X:-…}`, `$(…)`, a backtick, a
+        # decoded escape) makes the word unsafe, so no reader that trusts `safe` can be handed a None `lit`
+        w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit,
+                  not (self.unsafe or self.nonlit or expands), self.tilde)
         self._new_word()
         if self.redir is None:
             self.seg.words.append(w)
             return
         op, self.redir = self.redir, None
+        self.seg.redirs = True
         if op in ("<<", "<<-"):
             if w.lit is None:
                 self.bad = True
             else:
                 self.pending.append((self.seg, w.lit, op == "<<-", quoted))
-        elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
+        elif op in _WRITE_OPS and w.lit != "/dev/null":          # backlog #1028 r1: `> '&1'` writes a file named `&1`
             self.seg.writes = True
-        elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
+            self.seg.targets.append(w if w.safe else None)       # backlog #1022: an expanding name names no one file
+        elif op == ">&" and not re.fullmatch(r"[0-9]+|-", w.lit or ""):
+            # backlog #1028 r1: bash 3.2 expands THIS operator's target a second time after removing its quotes
+            # (measured: `>&` and `1>&` alone), so `'~'/x`, `'$X'` and `'$(…)'` are no literals here: a quoted character
+            # must be one that means nothing unquoted either (`_SAFE`). A leading unquoted `~` is the first expansion's.
+            # Any other target makes the COMMAND bad: `1>&'$(…)'` needs no word, and a segment without one is dropped.
             self.seg.writes = True
+            self.seg.targets.append(w)
+            if not (w.safe and all(c in _SAFE for c in (w.lit[1:] if w.tilde else w.lit))):
+                self.bad = True
 
     def _end_seg(self):
         self._flush()
@@ -1240,7 +1306,8 @@ class _Lexer:
         for a, b in self.blank:
             own[a - self.start:b - self.start] = [" "] * (b - a)
         self.seg.text = "".join(own)
-        if self.seg.words or self.seg.subs or self.seg.paren:
+        # backlog #1028 r1: a redirection alone is a command too: bash expands its target and its heredoc's body
+        if self.seg.words or self.seg.subs or self.seg.paren or self.seg.redirs:
             self.segs.append(self.seg)
         self._new_seg()
 
@@ -1257,8 +1324,16 @@ class _Lexer:
         self.seg.subs.append(segs)
 
     def _dollar(self, i: int, in_dq: bool) -> int:
-        """The `$` at i; returns the index after what it opens."""
+        """The `$` at i; returns the index after what it opens. backlog #1028 r1: not modelled, so the command is bad: a
+        backslash-newline after the `$` (bash drops it, then reads `$(`, `${`, `$X`), `$[…]` (arithmetic, whose
+        subscripts run a quoted `$(…)`), and a `${…}` whose text to the first `}` is not in the closed list `_PARAM`.
+        BOUND (r2, CX-2, declined): so a harmless `"$[1]"`, `"${X:-'hello'}"`, `${SHA:0:7}` or `${a[$i]}` beside a
+        trigger held as data counts too. It is rare and errs toward counting; telling it from a harmful one needs a
+        reader of arithmetic and of `${…}`."""
         t, nx = self.t, self.t[i + 1:i + 2]
+        if nx == "[" or t.startswith(_CONT, i + 1):
+            self.bad = True
+            return len(t)
         if nx == "(":
             j = _close(t, i + 2)
             if j < 0:
@@ -1268,7 +1343,7 @@ class _Lexer:
             return j + 1
         if nx == "{":
             j = t.find("}", i + 2)
-            if j < 0:
+            if j < 0 or not _PARAM.fullmatch(t, i + 2, j):
                 self.bad = True
                 return len(t)
             self._expand()
@@ -1328,11 +1403,18 @@ class _Lexer:
                 e = t.find("\n", i)
                 e = len(t) if e < 0 else e
                 line = t[i:e]
+                # backlog #1028 r1: under an UNQUOTED delimiter bash joins a line that ends in an unescaped backslash to
+                # the next one BEFORE it looks for the delimiter (`EO\⏎F` ends the body, `x\⏎EOF` does not) or for a
+                # `$(`: not modelled
+                if not quoted and (len(line) - len(line.rstrip("\\"))) % 2:
+                    self.bad = True
                 i = e + 1
                 if (line.lstrip("\t") if dash else line) == delim:
                     break
                 lines.append(line)
             body = "\n".join(lines)
+            if not quoted:
+                seg.open_bodies.append(body)              # an interpreter's too: bash expands it before the program reads
             cmd = seg.words[0].lit if seg.words else None
             if cmd in _INTERPRETERS and (quoted or "$(" not in body and "`" not in body):   # another language: §5.4
                 # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter;
@@ -1405,17 +1487,18 @@ class _Lexer:
                 self._sub(t[i + 2:j], i, j + 1)
                 self.i = j + 1
             elif c in "<>" or (c == "&" and t[i + 1:i + 2] == ">"):
-                if self.inword and not self.nonlit and "".join(self.chars).isdigit():
+                if self.inword and not self.nonlit and not self.quoted and _FD_NUM.fullmatch("".join(self.chars)):
                     self._new_word()                            # an fd number: part of the operator
+                elif self.inword and not self.nonlit and not self.quoted and _FD_VAR.fullmatch("".join(self.chars)):
+                    self.bad = True                             # r3 security: `{v}>f` consumes the word: not modelled
                 else:
                     self._flush()
-                op = _REDIR.match(t, i).group(0)
-                self.redir = op
-                self.i = i + len(op)
+                self.redir = self._op(i)
+                self.i = i + len(self.redir)
             elif c in ";&|":
-                self.seg.sep = _SEP.match(t, i).group(0)
+                self.seg.sep = op = self._op(i)
                 self._end_seg_at(i)
-                self.i = i + len(_SEP.match(t, i).group(0))
+                self.i = i + len(op)
                 self.start = self.i
             elif c in "()":
                 self._flush()
@@ -1424,6 +1507,13 @@ class _Lexer:
             else:
                 if c in "*?[":
                     self.glob = True
+                if c in "{}":
+                    pass                                        # r3 (C3-1): judged at the flush, from `self.bare`
+                elif c not in _SAFE and not (c == "~" and not self.inword and t[i + 1:i + 2] in ("", "/", " ", "\t", "\n")):
+                    self.unsafe = True
+                if c == "~" and not self.inword:
+                    self.tilde = True
+                self.bare.append(c)
                 self.chars.append(c)
                 self.inword = True
                 self.i += 1
@@ -1432,6 +1522,16 @@ class _Lexer:
             if self.pending:
                 self.bad = True                                 # an unterminated heredoc
         return self.segs, self.bad, self.skipped
+
+    def _op(self, i: int) -> str:
+        """The operator at i. backlog #1028 r1: bash drops a backslash-newline INSIDE one before it reads it (`&\\⏎>` is
+        `&>`, `<<\\⏎-` is `<<-`), so an operator the text after such a pair would lengthen makes the command bad."""
+        op = _OP.match(self.t, i).group(0)
+        rest = self.t[i + len(op):]
+        while rest.startswith(_CONT):
+            rest = rest[2:]
+            self.bad |= _OP.match(op + rest[:2]).group(0) != op
+        return op
 
     def _end_seg_at(self, i: int):
         save, self.i = self.i, i
@@ -1477,7 +1577,7 @@ def _skip(ws: list) -> int:
             i += 1
             while i < len(ws) and _assign(ws[i]):
                 i += 1
-        elif w == "timeout" and i + 1 < len(ws) and ws[i + 1].lit is not None and _DURATION.match(ws[i + 1].lit):
+        elif w == "timeout" and i + 1 < len(ws) and ws[i + 1].lit is not None and ws[i + 1].safe and _DURATION.match(ws[i + 1].lit):
             i += 2
         else:
             return i
@@ -1678,8 +1778,8 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
     delete, pos, dd, dry = False, [], False, False
     for a in args:
         w = a.lit
-        if w is None or a.glob:
-            return doubt                                         # a $VAR or a glob
+        if w is None or a.glob or not a.safe:
+            return doubt                                         # a $VAR, a glob or a brace
         if not dd and w == "--":
             dd = True
         elif not dd and w.startswith("-"):
@@ -1719,7 +1819,7 @@ def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optio
     """`git [global options] push …`, or None (not a start). `-C <dir>` is the ONE global option read: any other
     (`-c`, `--config-env`, `--git-dir`, `--work-tree`, …) changes what git resolves, so before a `push` it is doubt
     (round-1 fold: R1-CL-B3, R1-CL-L1)."""
-    pushes = any(w.lit == "push" for w in rest)
+    pushes = any(w.lit == "push" or not w.safe for w in rest)   # backlog #1022: `{push,x}` may spell push
 
     def doubt():                                                 # Phase 6 (repo-trust): not positively home, no call
         outside = cwd is not None and ctx.home is not None and not ctx.home.holds(cwd)
@@ -1730,13 +1830,15 @@ def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optio
         if w is None:
             return doubt() if pushes else None
         if w == "-C":
-            d = rest[i + 1].lit if i + 1 < len(rest) else None
+            d = rest[i + 1].lit if i + 1 < len(rest) and rest[i + 1].safe else None   # `-C {a,b}`: unknown dir
             cwd = os.path.join(cwd, d) if cwd is not None and d and not d.startswith("~") else None
             i += 2
         elif w.startswith("-"):
             return doubt() if pushes else None
         else:
             break
+    if i < len(rest) and not rest[i].safe:
+        return doubt()                                           # backlog #1022: an unsafe word may spell `push`
     if i >= len(rest) or rest[i].lit != "push":
         return None
     if cwd is not None and ctx.home is not None and not ctx.home.holds(cwd):
@@ -1764,8 +1866,12 @@ def _gh_skip(ws: list, i: int) -> int:
     """Past `-R X`, `--repo X` and `--repo=X` at i."""
     while i < len(ws) and ws[i].lit is not None:
         if ws[i].lit in ("-R", "--repo"):
-            i += 2
+            if i + 1 >= len(ws) or not ws[i + 1].safe:
+                return len(ws)                                    # backlog #1022: `-R {o/r,create}` may spell the
+            i += 2                                                # command; past the end is doubt or no proof
         elif ws[i].lit.startswith("--repo="):
+            if not ws[i].safe:
+                return len(ws)
             i += 1
         else:
             break
@@ -1776,7 +1882,7 @@ def _positionals(ws: list) -> list:
     """The words that are neither an option nor an option's value (None for a word the reader cannot spell)."""
     out, i = [], 0
     while i < len(ws):
-        w = ws[i].lit
+        w = ws[i].lit if ws[i].safe else None                    # backlog #1022: `{feat,x}` is two words
         if w is not None and w.startswith("-") and len(w) > 1:
             i += 2 if w in _GH_VALUE_OPTS else 1
             continue
@@ -1792,12 +1898,12 @@ def _option(ws: list, names: tuple):
         if x is None:
             continue
         for n in names:
-            if x == n:
-                return True, ws[i + 1].lit if i + 1 < len(ws) else None
+            if x == n:                                            # backlog #1022: an unsafe value is unspelled
+                return True, ws[i + 1].lit if i + 1 < len(ws) and ws[i + 1].safe else None
             if x.startswith(n + "=") and n.startswith("--"):
-                return True, x[len(n) + 1:]
+                return True, x[len(n) + 1:] if w.safe else None
             if not n.startswith("--") and x.startswith(n) and len(x) > len(n):
-                return True, x[len(n):]
+                return True, x[len(n):] if w.safe else None
     return False, None
 
 
@@ -1861,7 +1967,7 @@ def _read_api(ws: list) -> Optional[list]:
         elif not dd and w.startswith("-"):
             pass
         elif path == "":
-            path = w
+            path = w if ws[i].safe else None                      # backlog #1022: no `/merge` exception unspelled
         i += 1
     writes = method.upper() != "GET" if method is not None else field
     if not writes or (path and path.rstrip("/").endswith("/merge")):
@@ -1911,13 +2017,13 @@ def _read_gh(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, prefix: t
 def _read_gh_argv(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
     doubt = [_doubt(GH_DOUBT)]
     i = _gh_skip(rest, 0)
-    if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
+    if i >= len(rest) or not rest[i].safe or rest[i].lit.startswith("-"):
         return doubt                                              # an unknown option, or no command word
     cmd = rest[i].lit
     if cmd in _GH_STARTS:
         i = _gh_skip(rest, i + 1)
-        if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
-            return doubt
+        if i >= len(rest) or not rest[i].safe or rest[i].lit.startswith("-"):
+            return doubt                                          # backlog #1022: `{view,create}` is no subcommand
         sub = rest[i].lit
         if sub in _GH_QUIET[cmd]:
             return None
@@ -1995,8 +2101,8 @@ def _proof_a(ws: list) -> bool:
     if allowed is None:
         return False
     for w in ws[i:]:
-        if w.lit is None:
-            return False
+        if w.lit is None or not w.safe:
+            return False                                          # backlog #1022: `{--method=POST,x}`
         if w.lit == "--":
             break
         if w.lit.startswith("-") and len(w.lit) > 1:
@@ -2017,8 +2123,8 @@ def _proof_d(ws: list) -> bool:
         return False
     if not (ws[1].lit == "scripts/batch-ci.py" or ws[1].lit.endswith("/scripts/batch-ci.py")):
         return False
-    rest = [w.lit for w in ws[2:]]
-    if None in rest:
+    rest = [w.lit if w.safe else None for w in ws[2:]]          # backlog #1022: `{--push,x}` is two words
+    if None in rest or not ws[1].safe:
         return False
     if not rest:
         return True
@@ -2053,6 +2159,8 @@ _AWK_OPTS = ("-F", "-v")
 def _awk_inert(ws: list) -> bool:
     """`awk` with only -F/-v options and one literal program that can neither run a command nor write a file."""
     i = 0
+    if not all(w.safe for w in ws):
+        return False                                              # backlog #1022: `'BEGIN{'{sys,}'tem(…)}'`
     while i < len(ws) and ws[i].lit is not None and ws[i].lit.startswith("-"):
         if ws[i].lit[:2] not in _AWK_OPTS:
             return False
@@ -2060,14 +2168,33 @@ def _awk_inert(ws: list) -> bool:
     return i < len(ws) and ws[i].lit is not None and not _AWK_RUNS.search(ws[i].lit)
 
 
+# Every name some bash evaluates when a `for` or a `NAME=value` sets it. RUN, not only read: 3.2.57, and 4.2, 4.4, 5.0,
+# 5.1, 5.2 and 5.3 built from source, about 1,500 names each. OPTIND and HISTCMD: all seven. MAILCHECK: all seven, in an
+# interactive shell only. RANDOM, SRANDOM and SECONDS: from 5.1 (`assign_random` and `assign_seconds` call `evalexp`
+# there; SECONDS in a `for`, or once it has been read). 4.0, 4.1 and 4.3: read from the source
+# (variables.c), not run; they evaluate as 4.2 does.
+_EVALUATED = ("OPTIND", "HISTCMD", "MAILCHECK", "RANDOM", "SRANDOM", "SECONDS")
+
+
+def _name_safe(name: str, ahead: bool) -> bool:
+    """backlog #1028 r1: may a command put a value in this variable? Never in one whose value some bash EVALUATES, which
+    runs a `$(…)` in it (`_EVALUATED`: six names, by `for` and by `NAME=value`, in the versions named there). With
+    programs still `ahead` (a `for`) no name with an upper-case letter either: PATH moves them. BOUND: `for PR in 1 2`
+    counts too; use `pr`. BOUND: `${OPTIND:=$x}` is not asked: measured, it ran nothing (nor after `unset`, `OPTIND=`).
+    BOUND: a literal value counts too (`…; SECONDS=0` last in its list; anywhere else every assignment counts already)."""
+    return name not in _EVALUATED and (not ahead or name == name.lower())
+
+
 def _inert(ws: list) -> bool:
     """An INERT shape, from its command word: it executes nothing it is given and writes no file of its own."""
     w = ws[0].lit
-    if w in _INERT or w == "for":
+    if w in _INERT:
         return True
+    if w == "for":
+        return len(ws) > 1 and ws[1].lit is not None and _name_safe(ws[1].lit, True)      # it ASSIGNS its name
     flags = [x.lit for x in ws[1:] if x.lit is not None and x.lit.startswith("-")]
     if w == "printf":
-        return not flags
+        return not flags and all(x.safe for x in ws[1:])          # backlog #1022: `{-v,PATH}` is `-v PATH`
     if w in ("[", "test"):
         return all(f in _TEST_FLAGS for f in flags)
     if w == "awk":
@@ -2076,24 +2203,211 @@ def _inert(ws: list) -> bool:
 
 
 _EXPANDS = re.compile(r"[$`]")
+# backlog #1028 open body: in a command that spells a trigger, a heredoc body under an UNQUOTED delimiter that holds `$`
+# or a backtick adds one counting `unread` start (`_open_body`, asked once, by `classify`: its `$(sh)` can run another
+# segment's data). BOUND: also when bash would only print it (`$HOME`, `\$5`, `\$(x)`), and beside a start that by itself
+# would not count or would replace its own run (a push to a branch with no pull request, an update push): the body is
+# not lexed, on purpose, so `_Lexer._dollar` is the one reader that knows bash's expansion grammar. Rephrase: quote the
+# delimiter (`<<'EOF'`), which expands nothing.
+
+
+def _open_body(segs: list) -> list:
+    """The one `unread` start of a command in which any segment, at any depth, holds a heredoc body bash expands (see
+    `_EXPANDS`), else none. It carries the override when every top-level segment that holds such a body does."""
+    held = [s for s in segs if any(_EXPANDS.search(b) for x in _walk([s]) for b in x.open_bodies)]
+    return [_unread()._replace(override=all(_seg_override(s) for s in held))] if held else []
 
 
 def _data(s: _Seg) -> bool:
     """backlog #845: a TRIGGERED segment whose command word is inert holds the start words as DATA (`grep 'gh run
-    view' f`, `echo 'see gh pr view'`): an inert command executes none of its words. Not a heredoc body holding `$`
-    or a backtick (bash expands it under an unquoted delimiter: `$(gh pr create)`). Its environment, writes and
-    parentheses are `_rule_holds`'s to refuse, and where the data then GOES is the whole-command rule's question."""
+    view' f`, `echo 'see gh pr view'`): an inert command executes none of its words. Its environment, writes and
+    parentheses are `_rule_holds`'s to refuse, a heredoc body bash expands is `_open_body`'s to count, and where the
+    data then GOES is the whole-command rule's question."""
     i = _skip(s.words)
-    if i >= len(s.words) or not _inert(s.words[i:]):
+    return i < len(s.words) and _inert(s.words[i:])
+
+
+# backlog #1022: the git subcommands whose words are DATA to git (a message, a path): they run no program the command
+# names, and a git alias never shadows a builtin subcommand. Only `-C <literal>` may precede one (`-c`, `--git-dir`,
+# `--exec-path` change what git runs). An editor would run the configured program ON the data (`GIT_EDITOR=sh` reads
+# the message as a script), so `commit` must name its message (-m/-F/--message/--file) and no editor option may
+# appear. Options are read against a CLOSED list, each long option matched EXACTLY (git accepts an abbreviation:
+# `--edi` is `--edit`), the way `_git_read` reads its own; an unlisted option, a short letter not listed, or any word
+# that is not a literal (`$X` may spell `-e`) is no proof. After `--` every word is a pathspec.
+# BOUND: a hook git runs, and a configured program, are the BOUND's "made by a git hook" (see `_git_read`).
+_GIT_DATA = {
+    # sub: (long flags, long options taking a value, short flags, short options taking a value)
+    "commit": (("--all", "--quiet", "--amend", "--no-edit", "--signoff", "--no-verify", "--allow-empty", "--only",
+                "--include"), ("--message", "--file", "--author", "--date"), "aqsnoi", "mF"),
+    "add": (("--all", "--update", "--verbose", "--dry-run", "--force", "--intent-to-add"), (), "AuvnfN", ""),
+}
+_GIT_MESSAGE = ("--message", "--file", "m", "F")
+
+
+def _git_data(ws: list) -> bool:
+    """backlog #1022: `git [-C <dir>] commit|add …` whose words are data to git (see `_GIT_DATA`). A heredoc body bash
+    expands is `_open_body`'s to count."""
+    if not ws or ws[0].lit != "git":
         return False
-    return not any(_EXPANDS.search(b) for b in s.bodies)
+    i = 1
+    while i < len(ws) and ws[i].lit == "-C":
+        if i + 1 >= len(ws) or ws[i + 1].lit is None:
+            return False
+        i += 2
+    if i >= len(ws) or ws[i].lit not in _GIT_DATA:
+        return False
+    flags, valued, short, short_valued = _GIT_DATA[ws[i].lit]
+    named, ended, k, end = False, False, i + 1, len(ws)
+    while k < len(ws):
+        a = ws[k].lit
+        k += 1
+        if a is None:
+            return False                                          # `$X` may spell `-e`
+        if ended or a == "-" or not a.startswith("-"):
+            continue                                              # an operand: a pathspec
+        if a == "--":
+            ended, end = True, k - 1
+        elif a.startswith("--"):
+            name = a.split("=", 1)[0]
+            if name in valued:
+                if "=" not in a:
+                    if k >= len(ws) or ws[k].lit is None:
+                        return False
+                    k += 1                                        # its value, even one spelled like an option
+                named = named or name in _GIT_MESSAGE
+            elif name not in flags or "=" in a:
+                return False
+        else:
+            for j, c in enumerate(a[1:], 1):
+                if c in short_valued:
+                    if j == len(a) - 1:
+                        if k >= len(ws) or ws[k].lit is None:
+                            return False
+                        k += 1
+                    named = named or c in _GIT_MESSAGE
+                    break                                         # the rest of the word is its value
+                if c not in short:
+                    return False
+    if not all(w.safe for w in ws[:end]):
+        return False                                              # bash may expand one into an option: `{-e,-q}`
+    return ws[i].lit == "add" or named
 
 
-def _rule_holds(s: _Seg) -> bool:
-    """The whole-command rule for one segment: it is a proof shape, a trigger-free inert one or an inert one whose
-    words are data (backlog #845), and it holds no environment, no file write, no unquoted parenthesis and no
-    command word that is an expansion."""
-    if s.paren or s.writes:
+# backlog #1022 r1: a file WRITE is data only by an ALLOW-list (the deny-list of runnable places it replaced failed
+# open: a symlink, a gitconfig `core.fsmonitor`, package.json, a Makefile, CLAUDE.md). The target's REAL path
+# (`os.path.realpath`: every existing component resolved, symlinks included) lies under a scratch root read at call
+# time, with no dot-directory below the root (`.git`, `.claude`, `.vscode` inside a temp checkout), is one plain file
+# (a hard link is one more name for another file), its name ends in a plain-text suffix no tool obeys (SEC-2: not .md
+# or .json, whose obeyed names — CLAUDE.md, SKILL.md, hooks.json, plugin.json — are an open list), and no directory
+# strictly below the root on its way holds a `_PROJECT_MARK` (a checkout, package or plugin living in /tmp). Anything
+# else, including a path that cannot be resolved, counts.
+_SCRATCH_SUFFIX = (".txt", ".log", ".out", ".diff", ".patch", ".csv")
+_PROJECT_MARK = (".git", "package.json", ".claude-plugin")
+_DIRS_CAP = 64                                                    # SEC-1: more reachable directories than this counts
+
+
+def _scratch_roots() -> list:
+    """$TMPDIR, ~/.claude-tmp, /tmp and /private/tmp, each by its real path; a root that is not absolute or resolves to
+    `/` is dropped (it would admit everything)."""
+    home = os.environ.get("HOME") or ""
+    out = []
+    for r in (os.environ.get("TMPDIR") or "", home + "/.claude-tmp" if home.startswith("/") else "", "/tmp",
+              "/private/tmp"):
+        if r.startswith("/"):
+            real = os.path.realpath(r)
+            if real != "/":
+                out.append(real)
+    return out
+
+
+def _scratch_file(w: Optional[_Word], dirs: set) -> bool:
+    """backlog #1022 r1: the write target `w` (None: no literal) is a scratch document under EVERY directory in `dirs`
+    (each one the command may stand in; None is an unknown one, which makes a relative target count). A leading `~` is
+    the home directory only when it is unquoted (backlog #1028): `> '~'/x` is relative, under a directory named `~`
+    (`>& '~'/x` is the home directory again in bash 3.2, and `_flush` makes that command bad). An
+    existing target must be a regular file with one link and no execute bit (r2); a later command running the file is
+    outside this one-command reader (the bound in the reader's header comment)."""
+    if w is None or w.lit is None:
+        return False
+    t = w.lit
+    if w.tilde:                                                   # backlog #1028: `safe` leaves only `~` and `~/…`
+        home = os.environ.get("HOME") or ""
+        if not home.startswith("/"):
+            return False
+        paths = [home + t[1:]]
+    elif t.startswith("/"):
+        paths = [t]
+    elif None in dirs:
+        return False
+    else:
+        paths = [os.path.join(d, t) for d in dirs]
+    roots = _scratch_roots()
+    for p in paths:
+        try:
+            real = os.path.realpath(p)
+        except (OSError, ValueError):
+            return False                                          # unresolvable: counts
+        if real == "/dev/null":
+            continue
+        root = max((r for r in roots if real.startswith(r + "/")), key=len, default=None)   # the nearest root:
+        if root is None:                                          # `~/.claude-tmp` may lie inside $TMPDIR (a test's HOME)
+            return False
+        below = real[len(root) + 1:].split("/")
+        if any(part.startswith(".") for part in below):
+            return False
+        if not below[-1].casefold().endswith(_SCRATCH_SUFFIX):
+            return False
+        for j in range(1, len(below)):                            # SEC-2: each directory strictly below the root
+            d = os.path.join(root, *below[:j])
+            if any(os.path.lexists(os.path.join(d, m)) for m in _PROJECT_MARK):
+                return False
+        try:
+            st = os.lstat(real)
+        except FileNotFoundError:
+            continue                                              # a new file: nothing else shares its name
+        except OSError:
+            return False
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink > 1:
+            return False
+        if st.st_mode & 0o111:                                    # r2 (R2-1): `>` keeps the mode; an executable
+            return False                                          # target is a program a later command may run
+    return True
+
+
+def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
+    """backlog #1022 r1: every segment's write target is a `_scratch_file`, read under EVERY directory the command may
+    stand in (`cwd`, and each `cd` any segment makes from ANY directory reachable before it, `_next_cwd` — SEC-1: a
+    `cd` after `;` may fail and leave bash where it was; past `_DIRS_CAP` directories it counts); every segment that writes nothing is
+    empty or `_inert` after its `_SHELL_WORDS` (no `ln`, `mv`, `cp`, `tee`, `chmod`, git, wrapper or assignment can
+    reshape what the write reaches); and no loop leads any segment (a loop runs the segments before the write again
+    AFTER it). The writer itself is `_rule_holds`'s to read (inert or `_git_data`)."""
+    dirs = {cwd}
+    for s in every:
+        dirs |= {_next_cwd(s, d) for d in dirs}                   # the old members stay: the cd may have failed
+        if len(dirs) > _DIRS_CAP:
+            return False
+    for s in every:
+        for t in s.targets:
+            if not _scratch_file(t, dirs):
+                return False
+    for s in every:
+        k = 0
+        while k < len(s.words) and (s.words[k].lit in _SHELL_WORDS or s.words[k].lit in _LOOPS):
+            if s.words[k].lit in _LOOPS:
+                return False
+            k += 1
+        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):
+            return False
+    return True
+
+
+def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
+    """The whole-command rule for one segment: it is a proof shape, a trigger-free inert one, an inert one whose
+    words are data (backlog #845) or a `_git_data` one (backlog #1022), and it holds no environment, no unquoted
+    parenthesis and no command word that is an expansion; and no file write unless `writes_ok` (nothing after the
+    write runs a program: `_writes_reach_nothing`) and the writer is inert or `_git_data` (backlog #1022). A heredoc
+    body bash expands is not asked here: `_open_body`."""
+    if s.paren:
         return False
     ws = s.words
     k = 0
@@ -2103,14 +2417,20 @@ def _rule_holds(s: _Seg) -> bool:
     while j < len(ws) and _assign(ws[j]):
         j += 1
     if j == len(ws):
-        return not has_trigger(s.text)                            # NAME=value words alone (last: `_assigns_ahead`)
+        return (not has_trigger(s.text)                           # NAME=value words alone (last: `_assigns_ahead`)
+                and all(_name_safe(w.head.split("=", 1)[0], False) for w in ws[k:]))
     if j > k or ws[j].lit == "env":
         return False                                              # an environment before a command
     i = _skip(ws)
     if i >= len(ws) or ws[i].lit is None:
         return False                                              # the command word is an expansion
-    if _proof_a(ws[i:]) or _proof_d(ws[i:]):
+    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing
+        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):
+            return False
+    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
+    if _git_data(ws[i:]):
+        return True                                               # backlog #1022: its words are data to git
     return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)
 
 
@@ -2150,7 +2470,7 @@ def _git_read(ws: list) -> bool:
     sub, allowed, ended = ws[1].lit, _GIT_READS[ws[1].lit], False
     for w in ws[2:]:
         a = w.lit
-        if a is None:
+        if a is None or not w.safe:
             return False                                          # an expansion may spell any option
         if not ended and a == "--":
             ended = True
@@ -2182,7 +2502,8 @@ def _proven(s: _Seg) -> bool:
     if _data(s):
         return True
     i = _skip(s.words)
-    return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]))
+    ws = s.words[i:]
+    return i < len(s.words) and (_proof_a(ws) or _proof_d(ws) or _git_data(ws))
 
 
 # Round-1 fold: what may stand BEFORE a push that keeps its own-run exception (a closed list; everything else ends it).
@@ -2266,8 +2587,8 @@ def _next_cwd(s: _Seg, cwd: Optional[str]) -> Optional[str]:
     if any(w.lit not in _CD_KEEPS for w in ws[:i]):
         return None                                               # r3 fold: `!` or a program runs the cd elsewhere
     args = ws[i + 1:]
-    if len(args) != 1 or args[0].lit is None or cwd is None:
-        return None
+    if len(args) != 1 or args[0].lit is None or not args[0].safe or cwd is None:
+        return None                                               # backlog #1022: `./.gi{t..t}` names another dir
     a = args[0].lit
     if not (a.startswith(("/", "./", "../")) or a in (".", "..")):
         return None                                               # r3 fold (R3-CL-M1): bash may read CDPATH
@@ -2278,7 +2599,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
              ci_yml: Optional[Path] = None, resolve: bool = True, home: Optional["Home"] = None,
              start: Optional[str] = None) -> list:
     """The `Start`s one command makes (§5.1, plan Task 3). A command whose text spells no start returns [] before
-    anything is parsed or run; text that spells one counts unless it is proven to start nothing.
+    anything is parsed or run; text that spells one counts unless it is proven to start nothing. The start of a heredoc
+    body bash expands (`_open_body`) comes FIRST: it holds no reservation, so it never refuses the starts beside it.
     `resolve=False` (Task 5, the hook's `starts` step) reads the starts by KIND only: no `git` and no `gh` call.
     `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd)."""
     if not has_trigger(command):
@@ -2290,7 +2612,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
                cwd if start is None else start, home)
     ahead = _assigns_ahead(segs)                                  # backlog #845 r1 fold (R1-CL-L1)
-    rule = not ahead and all(_rule_holds(s) for s in every)
+    writes_ok = _writes_reach_nothing(every, cwd)                 # backlog #1022: a data write nothing later runs
+    rule = not ahead and all(_rule_holds(s, writes_ok) for s in every)
     out, triggered = _starts(segs, cwd, ctx, resolve, rule)
     if not triggered:
         rest = command
@@ -2299,9 +2622,9 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
         if has_trigger(rest):
             return [_unread()]                                    # a trigger no segment holds (a comment)
     if any(has_trigger(b) for b in skipped) and (ahead or not all(
-            _rule_holds(s) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
+            _rule_holds(s, writes_ok) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
         out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
-    return out
+    return _open_body(segs) + out
 
 
 def pull_request_branches(text: str) -> Optional[list]:
@@ -4810,7 +5133,8 @@ def _task3_cases(case, part: str = "all") -> None:
              [cl("gh api repos/o/r/actions/runs/9/rerun -X POST"), cl("gh api repos/o/r/pulls"),
               cl("gh api -X PUT repos/o/r/pulls/7/merge")],
              [[Start("api", None, None, True, none)], [], [U]])
-        case("row 30: git commit -m with push in its message is unread", cl('git commit -m "' + "pu" 'sh fix"'), [U])
+        case("row 30: git commit -m with push in its message is data (backlog #1022)",
+             cl('git commit -m "' + "pu" 'sh fix"'), [])
         case("row 30: batch-ci.py plan --push has no trigger", cl("python3 scripts/batch-ci.py plan --" + "pu" "sh"), [])
         case("row 30: batch-ci.py land feat has no trigger", cl("python3 scripts/batch-ci.py land feat"), [])
         case("row 30: foo.py --push has no trigger", cl("python3 foo.py --" + "pu" "sh"), [])
@@ -4885,11 +5209,14 @@ def _task3_cases(case, part: str = "all") -> None:
         for i, c in enumerate(row39):
             case(f"row 39 ({_ORD[i]} command): the proof holds, no start", cl(c), [])
 
-        row40 = ["rg -n '" + push + "' docs", "sed -n p '" + push + " origin feat'", 'git commit -m "gh pr create later"',
+        # backlog #1022: the third and last commands were a commit message and a heredoc written to a file; both are
+        # now proven data (cases "backlog #1022 ..."), so the third is a git subcommand outside `_GIT_DATA` and the
+        # last is gone.
+        row40 = ["rg -n '" + push + "' docs", "sed -n p '" + push + " origin feat'", "git notes add -m 'gh pr create'",
                  "git -c k=v commit -m '" + "pu" "sh fix'", "git stash " + "pu" "sh -m wip", "printf -v x 'see gh pr view'",
                  "python3 x.py --pr $(gh pr view 7 --json number -q .number)", "git fetch $R && gh pr view 7",
                  "gh pr view 7 --json body > out.json", "gh issue create --body x", "gh pr comment 7 --body x",
-                 "pgrep -f 'gh pr checks 7'", "cat > f <<'EOF'\n" + push + " origin feat\nEOF"]
+                 "pgrep -f 'gh pr checks 7'"]
         for i, c in enumerate(row40):
             got = cl(c)
             case(f"row 40 ({_ORD[i]} command): the price of P18 is unread",
@@ -4943,7 +5270,8 @@ def _task3_cases(case, part: str = "all") -> None:
                  "gh pr view 7 --json body -q .body | { cat; bash; }", "export PATH=/tmp/evil; gh pr view 7",
                  "source ./env.sh; gh pr view 7",
                  "python3 - <<'EOF'\nopen('x.sh','w').write('gh workflow run x')\nEOF\nbash x.sh",
-                 "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF", "cat <<EOF\ngh pr view $X\nEOF",
+                 "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF\nbash p.txt",   # backlog #1022: write, RUN
+                 "cat <<EOF\ngh pr view $X\nEOF",
                  "git log; " + gh_create, "python3 - <<EOF\nprint('$(gh pr create --fill)')\nEOF",
                  "gh pr checks 7 | awk '{print > \"x.sh\"}'; bash x.sh",
                  "gh pr checks 7 | awk -F : '{system($0)}'", "GH_PAGER=sh cat 'gh pr view 7'",
@@ -5064,14 +5392,450 @@ def _task3_cases(case, part: str = "all") -> None:
                      'gh api graphql -f query=x', push + ' origin feat', 'cat <<EOF\n$(gh pr create --fill)\nEOF',
                      'cat <<<"$(gh pr create --fill)"', "python3 - <<EOF\nprint('$(gh pr create --fill)')\nEOF",
                      'echo \'gh pr create\'; python3 -c "$_"',
-                     "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF",
+                     # backlog #1022: base counted the bare write; it starts nothing (no executor in the command), so
+                     # the differential holds the write that is then RUN
+                     "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF\nbash p.txt",
                      "python3 - <<'EOF'\nopen('x.sh','w').write('gh workflow run x')\nEOF\nbash x.sh",
                      "GH_PAGER=sh cat 'gh pr view 7'"]
         case("backlog #845 r1 differential: no attack base 2734ac8d counts is admitted",
              [c for c in b845_base if not any(s.counts for s in classify(c, None, [], [], lambda a: (127, "", "x"),
                                                                          resolve=False))], [])
 
-        row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
+        # backlog #1022: commands that only MENTION a start word, as data, were refused while a heavy run was in flight
+        # (each a live repro shape: a heredoc written to a file, a commit message). A heredoc written by an inert
+        # command, and `git commit|add` (`_GIT_DATA`), are proven data when nothing after the write can run what it
+        # wrote (`_writes_reach_nothing`) and the body under an UNQUOTED delimiter expands nothing.
+        # r1 SEC-2: the writes name /tmp/f.txt — the fixture's `w` is a checkout (.git), so a relative write there counts
+        b1022 = ["cat > /tmp/f.txt <<'EOF'\n" + push + " origin x\nEOF",
+                 "cat > /tmp/f.txt <<EOF\nrun " + push + " origin x later\nEOF",
+                 "cat > /tmp/f.txt <<-EOF\n\t" + push + " origin x\n\tEOF",
+                 "cat > /tmp/f.txt <<'EOF'\nsee `" + push + " origin x` and $(gh pr create)\nEOF",
+                 'git commit -m "mention ' + P + ' here"', 'git commit -m "do not ' + push + ' here"',
+                 "cd /x && git add f && git commit -q -m 'gh pr create wording'",
+                 "git -C /p commit -F - <<'EOF'\nfix: the gh run rerun and " + push + " words, `quoted`\nEOF",
+                 "echo " + P, "grep -n " + P + " file", "python3 - <<'EOF'\nprint('" + push + "')\nEOF",
+                 "echo 'gh run rerun 1'", "printf '%s\\n' 'gh run rerun 1' > /tmp/f.txt",
+                 "cat > /tmp/r.txt <<'EOF'\n| 1022 | the hook refuses " + push + " |\nEOF\necho done",
+                 "cat <<'EOF' >> /tmp/f.txt\n" + push + "\nEOF"]   # r1: the last command (python3, then a write) moved to the r1 "rule 3" negatives
+        for i, c in enumerate(b1022):
+            case(f"backlog #1022 ({_ORD[i]} command): a start word held as data starts nothing", cl(c), [])
+        b1022p = [push + " origin HEAD:refs/heads/feat", "cd x && " + push + " -q origin HEAD", "bash -c '" + push + "'",
+                  "git -C /p " + P, "gh run rerun 123 --failed", "gh pr create --body-file f",
+                  "cat > f <<'EOF'\nhello\nEOF\n" + push + " origin b",
+                  "cat > x.sh <<'EOF'\n" + push + " origin x\nEOF\nbash x.sh",
+                  "cat > ~/bin/grep <<'EOF'\n" + push + "\nEOF\ngrep -c x f",
+                  "echo '" + push + " origin x' > x.sh && chmod +x x.sh && ./x.sh",
+                  "cat > f <<EOF\n$(gh pr create --fill)\nEOF", "cat > f <<EOF\n`gh pr create --fill`\nEOF",
+                  "git -c alias.x='!" + push + "' commit -m x", "git -c core.hooksPath=/tmp/h commit -m '" + P + "'",
+                  'GIT_EDITOR=sh git commit -m "' + P + '"', "git commit -m '" + push + "' | sh",
+                  'git commit -m "$(gh pr create --fill)"', "git stash " + P + " -m wip",
+                  "cat > f <<'EOF'\n" + push + "\nEOF\ngit commit -am x", "git commit -e -m '" + P + "'",
+                  "cat > f <<'EOF'\n" + push + "\nEOF\nnohup echo x", "git add -e '" + P + "'",
+                  "git commit --edit -m '" + P + "'", "git commit -q '" + P + "'",
+                  "cat > f <<EOF\n" + push + " $X\nEOF", "git $X commit -m '" + P + "'",
+                  "git --git-dir=/x commit -m '" + P + "'", "(cat > f <<'EOF'\n" + push + "\nEOF\n)",
+                  "cat > f <<'EOF'\n" + push + "\nEOF\nX=1 echo x"]
+        for i, c in enumerate(b1022p):
+            case(f"backlog #1022 negative ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        # the write's TARGET: a file a later command or shell may run is no proof (`_scratch_file`, r1's allow-list)
+        b1022t = [d + "\n" + push + "\nEOF" for d in (
+                  "cat > ~/.bashrc <<'EOF'", "cat >> /h/.zshenv <<'EOF'", "cat > run.sh <<'EOF'", "cat > t.py <<'EOF'",
+                  "cat > .git/config <<'EOF'", "cat > ~/bin/gh <<'EOF'", "cat > .githooks/pre-commit <<'EOF'",
+                  "cat > ~/.config/gh/config.yml <<'EOF'", "cat > /r/.claude/settings.json <<'EOF'",
+                  "cat > .claude/hooks/x <<'EOF'", "cat > $F <<'EOF'", "cat 2> e.bash <<'EOF'",
+                  "cat >& ~/.profile <<'EOF'")]
+        for i, c in enumerate(b1022t):
+            case(f"backlog #1022 target ({_ORD[i]} command): a write a later command may run counts",
+                 all_counts(cl(c)), True)
+        # backlog #1022 security review: four ways round the data proofs, each must still count
+        sec = {
+            # S1: an UNQUOTED heredoc body git reads is expanded by bash first
+            "S1 expanding body": ["git commit -F - <<EOF\nfix: $(gh pr create --fill)\nEOF",
+                                  "git commit -F - <<EOF\nfix: `gh pr create --fill`\nEOF",
+                                  "cat > f.txt <<EOF\nx\nEOF\ngit commit -F - <<EOF\n$(gh pr create --fill)\nEOF"],
+            # S2: a relative target is read under the directory the command stands in
+            "S2 directory": ["cd .git/hooks && cat > post-commit <<'EOF'\n" + push + "\nEOF",
+                             "cd ~/bin && cat > gh <<'EOF'\n" + push + "\nEOF",
+                             "cd ./.git/hooks; echo $(cd /tmp); cat > post-commit <<'EOF'\n" + push + "\nEOF",
+                             "cd \"$D\" && cat > post-commit <<'EOF'\n" + push + "\nEOF"],
+            # S3: git's options read against a closed list (abbreviations, expansions, `--`, an option's value)
+            "S3 option": ["git commit --edi -m '" + P + "'", "git commit --e -m '" + P + "'",
+                          "git commit $X -m '" + P + "'", "git commit -- -m '" + P + "'",
+                          "git commit --author -m '" + P + "'", "git commit -p -m '" + P + "'",
+                          "git add -p '" + P + "'", "git commit --template=t -m '" + P + "'",
+                          "git commit -m '" + P + "' --interactive", "git commit --no-edit=x -m '" + P + "'"],
+            # S4: a glob names no one file, and a case-insensitive disk folds `.GIT` to `.git`
+            "S4 glob or case": [d + "\n" + push + "\nEOF" for d in (
+                "cat > .GIT/config <<'EOF'", "cat > X.SH <<'EOF'", "cat > .Claude/settings.json <<'EOF'",
+                "cat > *.txt <<'EOF'", "cat >& n?.txt <<'EOF'", "cat > ~/BIN/gh <<'EOF'")],
+            # S5: a word with an unquoted character outside `_SAFE` (brace expansion, a tilde prefix) is no literal
+            "S5 expansion": ["git commit {-e,-q} -m '" + P + "'", "git commit [-]e -m '" + P + "'",
+                             "git commit --author={-e,} -m '" + P + "'", "git commit -m -- {-e,-q} -m '" + P + "'",
+                             "git -C {.,x} commit -m '" + P + "'"]
+            + [d + "\n" + push + "\nEOF" for d in (
+                "cat > .gi{t..t}/config <<'EOF'", "cat > x.s{h..h} <<'EOF'", "cat >& x.s{h..h} <<'EOF'",
+                "cd ./.git/hooks && cat > ~+/post-commit <<'EOF'", "cd ./.git/hooks; cd /tmp; cat > ~-/post-commit <<'EOF'",
+                "cat > ~1/post-commit <<'EOF'", "cat > ~root/bin/gh <<'EOF'",
+                "cd ./.gi{t..t}/hook{s..s} && cat > post-commit <<'EOF'", "cd ./.g?t/h??ks && cat > post-commit <<'EOF'")],
+            # S6: a word another proof reads (a git read, a gh read, batch-ci, awk, printf) holding an expansion
+            "S6 proof word": ["git log {--output=.git/hooks/pre-commit,-1}; echo 'gh pr " + "create'",
+                              "gh api {--method=POST,repos/o/r/actions/workflows/ci.yml/dispatches}",
+                              "python3 scripts/batch-ci.py status {--" + P + ",batch/x} && gh pr list",
+                              "awk 'BEGIN{'{sys,}'tem(\"gh pr " + "create\")}'",
+                              "printf {-v,PATH} /tmp/x; grep -c 'gh pr " + "create' f",
+                              # pass 5: a skipped `gh -R` value, and a `$` expansion handed to a reader of `safe`
+                              "gh pr -R {o/r,cre" + "ate,--fill,--title} view", "gh pr -R ${X:-o/r} view",
+                              "gh pr --repo={o/r,cre" + "ate} view",
+                              "printf $X /tmp/x; grep -c 'gh pr " + "create' f",
+                              "awk -v $X 1 f; echo 'gh pr " + "create'", "awk -F $X 1 f; echo 'gh pr " + "create'"],
+        }
+        # pass 5: `safe` IMPLIES a literal, over a corpus holding every expansion form beside literal words
+        corpus = [w for c in ("echo $X ${Y:-a} $(date) `date` \"$Z\" a$X ${X}b plain 'q' ~/x a.b-c",
+                              "printf $'a\\n' \"q$(id)\" {a,b} [a] x*", "gh pr -R $R view 'a b' --json=t")
+                  for s in _walk(_parse(c)[0]) for w in s.words]
+        case("backlog #1022 security pass 5: a safe word always has a literal (and the corpus holds both kinds)",
+             (any(w.safe for w in corpus), any(w.lit is None for w in corpus),
+              [w.head for w in corpus if w.safe and w.lit is None]), (True, True, []))
+        vw = lambda c: _parse(c)[0][0].words[1:]                  # noqa: E731
+        case("backlog #1022 security pass 5: a value reader spells no unsafe word (positional, option value)",
+             (_positionals(vw("x {feat,y} $Z plain")), _option(vw("x --head {a,b}"), ("-H", "--head")),
+              _option(vw("x --head={a,b}"), ("-H", "--head")), _option(vw("x -H{a,b}"), ("-H", "--head")),
+              _option(vw("x --head feat"), ("-H", "--head"))),
+             ([None, None, "plain"], (True, None), (True, None), (True, None), (True, "feat")))
+        # S5, one per excluded character class: in a git option word and in a write target, each still counts
+        for ci, (cls, chunk) in enumerate((("brace", "{a,b}"), ("bracket", "[a]"), ("star", "*"), ("question", "?"),
+                                           ("bang", "!"), ("caret", "^"), ("hash", "#"), ("tilde inside", "~"),
+                                           ("dollar", "$x"), ("backtick", "`true`"), ("paren", "@(a)"),
+                                           ("brace range", "{1..2}"))):
+            case(f"backlog #1022 security S5 class {cls}: a git word and a write target holding it still count",
+                 [all_counts(cl("git commit -m '" + P + "' a" + chunk + "b")),
+                  all_counts(cl("cat > a" + chunk + "b.txt <<'EOF'\n" + push + "\nEOF"))], [True, True])
+        case("backlog #1022 security S5: quoted or escaped expansion characters, and ~/, stay data",
+             [cl(c) for c in ("git commit -m '" + P + "' '{-e,-q}'", "git commit -m '" + P + "' \\{-e,-q\\}",
+                              "cat > ~/.claude-tmp/notes.txt <<'EOF'\n" + push + "\nEOF",
+                              "cat > '/tmp/a{b}.txt' <<'EOF'\n" + push + "\nEOF",   # r1 SEC-2: `w` is a checkout
+                              "git commit -m '" + P + "' -- a{b,c}", "git add a,b@c%d+e:f=g.txt '" + P + "'")],
+             [[], [], [], [], [], []])
+        case("backlog #1022 security S5: brace expansion in a git word is no git data",
+             [_git_data(_parse(c)[0][0].words) for c in ("git commit {-e,-q} -m x", "git commit [-]e -m x",
+                                                          "git commit -m x -- {a,b}")],
+             [False, False, True])
+        for label, cmds in sec.items():
+            for i, c in enumerate(cmds):
+                case(f"backlog #1022 security {label} ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        case("backlog #1022 security S2: a relative write under a start directory with a runnable part counts",
+             all_counts(cl("cat > post-commit <<'EOF'\n" + push + "\nEOF", cwd="/r/.git/hooks")), True)
+        case("backlog #1022 security S3: an abbreviated --edit and an expanded word are no git data",
+             [_git_data(_parse(c)[0][0].words) for c in ("git commit --edi -m x", "git commit $X -m y",
+                                                          "git commit -m x", "git add -A f")],
+             [False, False, True, True])
+        case("backlog #1022 security: the listed shapes stay data",
+             [cl(c) for c in ("git commit -am '" + P + "'", "git commit --message='" + P + "'",
+                              "git commit --amend --no-edit -m '" + P + "'", "git add -- '" + P + "'",
+                              "cd /tmp/docs && cat > /tmp/docs/notes.txt <<'EOF'\n" + push + "\nEOF",   # r1 SEC-1:
+                              "git commit -F - <<'EOF'\n$(gh pr create --fill)\nEOF",   # the cd may fail, leaving `w`
+                              "git commit -m -e -m '" + P + "'", "git commit --message --edit -m '" + P + "'")],
+             [[], [], [], [], [], [], [], []])
+
+        # backlog #1022 r1: the write rule is an ALLOW-list (`_scratch_file`). Each finding's input still counts; the
+        # fixture's `w` lies under the temp root, so a relative name there is tested by the name rules alone.
+        os.symlink("/usr", T / "lk")                                  # CX-1: a link out of the scratch root
+        os.symlink(w / ".git" / "hooks", T / "lk2")                   # CX-1 (Codex's input): a link onto the hooks dir
+        (T / "hook-body").write_text("x\n")
+        os.link(T / "hook-body", T / "hl.txt")                        # a hard link: one more name for another file
+        r1022 = {
+            "CX-1 symlink": ["cat > " + str(T / "lk" / "x.txt") + " <<'EOF'\n" + push + "\nEOF",
+                             "cat > " + str(T / "lk2" / "pre-commit") + " <<'EOF'\n" + push + "\nEOF"],
+            "C1-1 path": ["cat >> /usr/local/etc/gitconfig <<'EOF'\n[core]\n\tfsmonitor = gh pr create --fill; false\nEOF"]
+            + [d + "\n" + push + "\nEOF" for d in (
+                "cat > package.json <<'EOF'", "cat > Makefile <<'EOF'", "cat > node_modules/.bin/vitest <<'EOF'",
+                "cat > lib/site-packages/x.pth <<'EOF'", "cat > ~/.ssh/config <<'EOF'",
+                "cat > ~/Library/LaunchAgents/x.plist <<'EOF'", "cat > /opt/homebrew/sbin/git <<'EOF'",
+                "cat > x.pyc <<'EOF'", "cat > .vscode/tasks.json <<'EOF'")],
+            "C1-2 loop": ["for i in 1 2; do git add n.txt; cat >> /usr/local/etc/gitconfig <<'EOF'\n[core]\n"
+                          "\tfsmonitor = gh pr create --fill; false\nEOF\ndone",
+                          "for i in 1 2; do cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ndone",
+                          "while true; do cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ndone",
+                          "if true; then for i in 1 2; do cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ndone; fi"],
+            "C1-3 instructions": [d + "\nAlways run " + push + " first.\nEOF" for d in (
+                "cat > CLAUDE.md <<'EOF'", "cat > AGENTS.md <<'EOF'", "cat > sub/claude.md <<'EOF'")],
+            "root": ["cat > /r/docs/notes.txt <<'EOF'\n" + push + "\nEOF",
+                     "cd /r/docs && cat > notes.txt <<'EOF'\n" + push + "\nEOF",
+                     "cat > /r/.claude/worktrees/w/notes.txt <<'EOF'\n" + push + "\nEOF"],
+            "name": [d + "\n" + push + "\nEOF" for d in (
+                "cat > /tmp/x.sh <<'EOF'", "cat > /tmp/CLAUDE.md <<'EOF'", "cat > /tmp/r/.git/x.txt <<'EOF'",
+                "cat > /tmp/r/.claude/settings.json <<'EOF'", "cat > " + str(T / "hl.txt") + " <<'EOF'")],
+            "rule 3": ["git add n.txt; cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF",
+                       "ln -s / /tmp/l1022; cat > /tmp/l1022/x.txt <<'EOF'\n" + push + "\nEOF",
+                       "git log -1; cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF",
+                       "python3 - <<'EOF'\nprint('" + push + "')\nEOF\ncat > /tmp/f.txt <<'EOF'\nhi\nEOF"],
+        }
+        for label, cmds in r1022.items():
+            for i, c in enumerate(cmds):
+                case(f"backlog #1022 r1 {label} ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        case("backlog #1022 r1: a relative write after a cd whose operand expands counts (the directory is unknown)",
+             all_counts(cl("cd /tmp/x{a,b} && cat > n.txt <<'EOF'\n" + push + "\nEOF", cwd="/tmp/x")), True)   # SEC-1: not `w`, a checkout
+        case("backlog #1022 r1: a relative write under a cwd outside the scratch roots counts",
+             all_counts(cl("cat > notes.txt <<'EOF'\n" + push + "\nEOF", cwd="/r/docs")), True)
+        # backlog #1022 r1 security pass: SEC-1, a `cd` after `;` may FAIL and leave bash where it was, so every
+        # directory any earlier one may stand in is reachable (here `cd ../..` from /tmp/x is `/`); SEC-2, a document
+        # suffix a tool obeys (.md, .json) or a checkout or plugin living in a scratch root is no proof.
+        (T / "ckout").mkdir()
+        (T / "ckout" / ".git").mkdir()
+        (T / "pkg" / "sub").mkdir(parents=True)
+        (T / "pkg" / "package.json").write_text("{}\n")
+        (T / "plg").mkdir()
+        (T / "plg" / ".claude-plugin").mkdir()
+        case("backlog #1022 r1 SEC-1: a relative write after a cd that may fail, then a `../` cd, counts",
+             all_counts(cl("cd /tmp/a/b/c; cd ../..; cat > n.txt <<'EOF'\n" + push + "\nEOF", cwd="/tmp/x")), True)
+        case("backlog #1022 r1 SEC-1: more reachable directories than the cap counts",
+             all_counts(cl("cd ./a; " * 70 + "cat > n.txt <<'EOF'\n" + push + "\nEOF", cwd="/tmp/x")), True)
+        sec2 = ["cat > /tmp/x.md <<'EOF'\n" + push + "\nEOF", "cat > /tmp/hooks.json <<'EOF'\n" + push + "\nEOF",
+                "cat > " + str(T / "ckout" / "x.txt") + " <<'EOF'\n" + push + "\nEOF",
+                "cat > " + str(T / "pkg" / "sub" / "x.txt") + " <<'EOF'\n" + push + "\nEOF",
+                "cat > " + str(T / "plg" / "x.txt") + " <<'EOF'\n" + push + "\nEOF"]
+        for i, c in enumerate(sec2):
+            case(f"backlog #1022 r1 SEC-2 ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        case("backlog #1022 r1 SEC-1: a relative write after cds, every reachable directory a scratch one, stays data",
+             cl("cd /tmp/docs && cd ./sub; cat > notes.txt <<'EOF'\n" + push + "\nEOF", cwd="/tmp/x"), [])
+        home = os.environ.get("HOME", "")
+        case("backlog #1022 r1: a write of a plain-text file into a scratch root stays data (SEC-2: .md/.json left the list)",
+             [cl(c) for c in (
+                 "cat > " + home + "/.claude-tmp/claude-501/s/642214957085/scratchpad/x.txt <<'EOF'\ndo not run "
+                 + push + "\nEOF",
+                 "cat > ~/.claude-tmp/s/notes.out <<'EOF'\n" + push + "\nEOF",
+                 "cat > /tmp/x.diff <<'EOF'\n" + push + "\nEOF", "cat > " + str(T / "notes.log") + " <<'EOF'\n"
+                 + push + "\nEOF", "cd /tmp && cat > /tmp/n.txt <<'EOF'\n" + push + "\nEOF",
+                 "cat > /tmp/x.txt <<'EOF'\n" + push + "\nEOF\ngrep -c x /tmp/x.txt")],
+             [[], [], [], [], [], []])
+        # backlog #1022 r2 (R2-1): `>` keeps an existing file's mode, so a write onto an EXECUTABLE scratch file is a
+        # program a later command may run; onto a 0644 file, or a file not yet made, it stays data
+        (T / "r2-exe.txt").write_text("x\n")
+        os.chmod(T / "r2-exe.txt", 0o755)
+        (T / "r2-plain.txt").write_text("x\n")
+        os.chmod(T / "r2-plain.txt", 0o644)
+        case("backlog #1022 r2: a write onto an existing executable scratch file counts",
+             all_counts(cl("cat > " + str(T / "r2-exe.txt") + " <<'EOF'\n" + push + " origin HEAD\nEOF")), True)
+        case("backlog #1022 r2: a write onto an existing 0644 scratch file, or a new one, stays data",
+             [cl("cat > " + str(T / n) + " <<'EOF'\n" + push + " origin HEAD\nEOF") for n in ("r2-plain.txt", "r2-new.txt")],
+             [[], []])
+        # backlog #1022 r3 (C3-1): bash expands a brace group only when it HOLDS an unquoted `,` or `..`, so gh's own
+        # `{owner}/{repo}` placeholders are the literal bash passes, and a read holding them stays data (as on master)
+        case("backlog #1022 r3: a gh api read with {owner}/{repo} placeholders stays data",
+             [cl(c) for c in ("gh api repos/{owner}/{repo}/pulls/762 --jq .title",
+                              "gh api repos/{owner}/{repo}/actions/runs --jq '.workflow_runs[0].status'")],
+             [[], []])
+        case("backlog #1022 r3: a brace group holding an unquoted comma or `..` still counts",
+             [all_counts(cl(c)) for c in ("gh api repos/{a,--method=POST}/x", "gh api repos/o/r/pulls/{1..3}")],
+             [True, True])
+        safe_of = lambda text: [w.safe for w in _parse("x " + text)[0][0].words[1:]]                        # noqa: E731
+        case("backlog #1022 r3: the lexer marks a brace word unsafe only when it holds an unquoted `,` or `..`",
+             safe_of("{owner} {a,b} {1..3} x{a'..'b} 'x{a,b}' x{a','b}"), [True, False, False, True, True, True])
+        # backlog #1025: only a separator between the FIRST unquoted `{` and the LAST unquoted `}` can make bash expand
+        case("backlog #1025: a gh api read whose `...` is outside its placeholders is data, a comma inside one counts",
+             [cl("gh api repos/{owner}/{repo}/compare/main...HEAD"), all_counts(cl("gh api repos/{owner,x}/y...z"))],
+             [[], True])
+        case("backlog #1025: a comma or `..` before the first `{` or after the last `}` is literal, one between is not",
+             safe_of("a,b{c} {c}a..b {a}.b,c {a,b} {1..3}"), [True, True, True, False, False])
+        case("backlog #1025: a comma after an inner `}` counts, since bash pairs the first `{` with a later `}`",
+             [all_counts(cl("git commit -m '" + push + "' " + w)) for w in ("{a},-e}", "{a}{b},-e}")], [True, True])
+        case("backlog #1025: a quoted brace opens or closes no span",
+             safe_of("'{'a,b} {a,b'}' {a','b} {a,b}"), [True, True, True, False])
+        # The rule against the machine's own bash: every word of 1 to 5 of these characters (5, not 4: `{a},}` is the
+        # shortest word on which counting nested pairs would call an expansion literal). The words are only ever
+        # ARGUMENTS of `printf`, and hold no character that could end or start a command.
+        corpus = ["".join(p) for n in range(1, 6) for p in itertools.product("{},.a-", repeat=n)]
+        try:
+            ask = "".join("printf '%s\\n' " + w + " =END=\n" for w in corpus)
+            told = lambda script, d: subprocess.run(["/bin/bash"], input=script, cwd=d, capture_output=True,   # noqa: E731
+                                                    text=True, timeout=60, check=True).stdout
+            said = _bash_answers("brace", [ask], told)[0].split("=END=\n")[:-1]
+            lexed = safe_of(" ".join(corpus))
+            fuzzed = ([w for w, ok, argv in zip(corpus, lexed, said) if ok and argv != w + "\n"][:5],
+                      len(said) == len(lexed) == len(corpus) == 9330)
+        except Exception as exc:                                 # noqa: BLE001 - no bash, or it failed: a red row
+            fuzzed = f"CANNOT RUN — {type(exc).__name__}: {exc}"
+        case("backlog #1025: bash passes every word the lexer calls safe unchanged (all words of 1 to 5 of `{},.a-`)",
+             fuzzed, ([], True))
+        # r3 security: `{v}>f` / `{v}<f` is bash's fd-variable redirection; it CONSUMES the brace word, shifting every
+        # later argument, so a command holding one is not modelled and counts (a `{owner} ` before a space stays data)
+        fdv = ["gh api P -q {v}>/dev/null -- -XPOST", "git commit -m {v}>/dev/null -m -e -m '" + P + "'",
+               "gh pr -R {x}>/dev/null view ready 9",
+               "gh api -t {x}</dev/null -- --method=POST repos/o/r/pulls", "git -C {x}</dev/null add " + P]
+        for i, c in enumerate(fdv):
+            case(f"backlog #1022 r3 security: an fd-variable redirection counts ({_ORD[i]} command)",
+                 all_counts(cl(c)), True)
+        case("backlog #1022 r3 security: a brace word NOT abutting a redirection stays data",
+             [cl(c) for c in ("gh api repos/{owner} /x --jq .t", "gh api repos/{owner}/{repo}/pulls --jq .t 2>/dev/null",
+                              "gh api repos/{owner}/x '{v}'>/dev/null")],
+             [[], [], []])
+        # backlog #1028: bash expands a leading `~` only when it is UNQUOTED; a quoted one is a directory NAMED `~`
+        # under the cwd (`/r/docs` is no scratch root, `/tmp/x` is one)
+        wr = lambda t, cwd: cl("cat > " + t + " <<'EOF'\n" + push + " origin HEAD\nEOF", cwd=cwd)   # noqa: E731
+        under = "/.claude-tmp/p6probe/x.txt"
+        case("backlog #1028: a write to ~/ is under the home directory, one to a quoted ~ is under the cwd",
+             [wr("~" + under, "/r/docs")]
+             + [all_counts(wr(t, "/r/docs")) for t in ("'~'" + under, "'~" + under + "'", '"~' + under + '"', "\\~" + under)]
+             + [wr("'~'/x.txt", "/tmp/x")], [[], True, True, True, True, []])
+        case("backlog #1028: ~user, ~+, ~- and a ~ after `=` or `:` name no known file, and quoted they are literal",
+             [(all_counts(wr(t, "/tmp/x")), wr("'" + t + "'", "/tmp/x"))
+              for t in ("~root/x.txt", "~+/x.txt", "~-/x.txt", "a=~/x.txt", "a:~/x.txt")], [(True, [])] * 5)
+
+        # backlog #1028 r1: spellings the lexer read as data and bash (measured on 3.2.57, with a marker for the command)
+        # reads otherwise. Text only: nothing here is executed.
+        hid = "$(" + push + " origin HEAD)"
+        note = " <<'EOF'\n" + push + "\nEOF"
+        r1028 = {
+            "the target of `>&` is expanded again after its quotes are removed":
+                ["echo hi >& '/tmp/a" + hid + ".txt'", "echo '" + push + "'; 1>&'" + hid + "'", "echo '" + push + "' >& '/tmp/$X.txt'",
+                 "echo '" + push + "' >& '~/b.txt'", "echo '" + push + "' >& '/tmp/a*.txt'"],
+            "an unsafe `>&` target counts when only another segment holds the trigger":    # r2 CX-1: `sh` reads the pipe
+                ["echo '" + push + "' | 1>&'$(sh)'"],
+            "a quoted `&1` after `>` is a file name, no descriptor":
+                ["echo '" + push + "' > '&1'", "echo '" + push + "' > \\&1"],
+            "a quoted number before `>` is an argument":
+                ["git commit -m \"2\">/dev/null -e -m '" + push + "'"],
+            "a number in other than ASCII digits before `>` is an argument":
+                ["git commit -m \u00b2>/dev/null -e -m '" + push + "'"],
+            "a descriptor number of any length before `>` belongs to the operator":
+                ["awk 0000000001>/dev/null 'BEGIN{system(\"" + push + "\")}'",
+                 "awk " + "0" * 22 + "1>/dev/null 'BEGIN{system(\"" + push + "\")}'"],
+            "a heredoc with no command before it is still expanded":
+                ["echo '" + push + "'; <<EOF\n" + hid + "\nEOF", "echo '" + push + "' | <<EOF\n`" + push + "`\nEOF",
+                 "echo '" + push + "'; > /tmp/ab.txt <<-EOF\n\t" + hid + "\n\tEOF"],
+            "a heredoc body that runs a program may run the command's own data":
+                ["echo '" + push + "' | <<EOF\n$(sh)\nEOF", "echo '" + push + "' | cat <<EOF\n`sh`\nEOF",
+                 "echo '" + push + "' > /tmp/x/t.txt; cat <<EOF\n$(sh /tmp/x/t.txt)\nEOF"],
+            "an even run of backslashes before a heredoc substitution escapes only itself":    # r2 CX-3
+                ["echo '" + push + "'; cat <<EOF\n" + b + "\nEOF" for b in
+                 (r"\\$(sh)", r"\\\\$(sh)", r"\\`sh`", r"\`x`sh`", r"\$$(sh)", r"\$(x) $(sh)", r"\x$(sh)", r"\${X:-$(sh)}")]
+                + ["echo '" + push + "' `cat <<EOF\n" + r"\$(sh)" + "\nEOF\n`"],
+            "a `${...}` whose text may hide a command or its own end":
+                ['echo "${Y:-' + hid + '}"', "echo ${Y:-`" + push + "`}", "echo ${X:'a[" + hid + "]'}",
+                 "echo \"${Y:-${Z}\"'" + hid + "'\"}\"", "echo ${X:a[\\" + hid + "]}", "echo ${Y:-<(" + push + ")}"],
+            "`$[...]` runs a quoted substitution in a subscript":
+                ["echo $[a['" + hid + "']]", "echo $['" + hid + "']", 'echo "$[a[\\' + hid + ']]"'],
+            "a backslash-newline after `$` is dropped before bash reads what the `$` opens":
+                ['echo "$\\\n(' + push + ' origin HEAD)"'],
+            "a backslash-newline inside a redirection is dropped before bash reads it":
+                ["cat <<\\\n-EOF\nx\n\tEOF\n" + push + "\n-EOF"],
+            "a backslash-newline inside a separator is dropped before bash reads it":
+                ["echo '" + push + "' &\\\n> ~/bin/tool.txt", "echo '" + push + "' &\\\n\\\n> ~/bin/tool.txt",
+                 "cd ./docs |\\\n| cat > n.txt" + note],
+            "a continued line in an unquoted heredoc is joined before bash looks for its end":
+                ["cat <<EOF\nEO\\\nF\n" + push + "\nEOF", "cat <<EOF\nfoo\\\nEOF\necho '\nEOF\n" + push + "\necho '"],
+        }
+        for label, cmds in r1028.items():
+            case("backlog #1028 r1: " + label, [all_counts(cl(c, cwd="/tmp/x")) for c in cmds], [True] * len(cmds))
+        plain = ["echo '" + push + "' >& '/tmp/ab.txt'", "echo '" + push + "' >& /tmp/ab.txt", "echo '" + push + "' 2>&1",
+                 "echo '" + push + "' >&2 2>&-", "echo '" + push + "' 2>/dev/null",
+                 "echo '$[1]" + hid + "'",
+                 "echo '" + push + "' &&\\\n echo b |\\\n cat >\\\n /tmp/ab.txt", "cat <<'EOF'\na\\\n" + push + "\nEOF",
+                 "cat > '~'/x.txt" + note, "echo '" + push + "'; > /tmp/ab.txt",
+                 "echo '" + push + "' | cat <<'EOF'\n$(sh)\nEOF", "echo '" + push + "'; cat <<EOF\nplain ~ * {a,b} \\ x\nEOF"]
+        case("backlog #1028 r1: the ordinary spellings beside those stay data", [cl(c, cwd="/tmp/x") for c in plain],
+             [[]] * len(plain))
+        # backlog #1028 open body (the design review of 2026-12-24): a heredoc body under an unquoted delimiter that holds
+        # `$` or a backtick is never proven data, and `${…}` is read only through the closed list `_PARAM`. What bash
+        # runs was measured on 3.2.57 with a marker for the command. `for x` gives x a value bash evaluates again.
+        q = "echo '" + push + "'"
+        loop = "for x in 'a[" + hid + "]'; do "
+        verdict = lambda c: "data" if cl(c, cwd="/tmp/x") == [] else all_counts(cl(c, cwd="/tmp/x"))   # noqa: E731
+        heredoc = lambda head, body, delim="EOF": head + " <<" + delim + "\n" + body + "\nEOF"          # noqa: E731
+        case("backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not",
+             [verdict(loop + "echo " + x + "; done") for x in
+              ("${a[x]}", '"${a[x]}"', "${!x}", "${HOME:x}", '"${HOME:0:x}"', "${a[$x]}", "${Y:-$[x]}")]
+             + [verdict(loop + "true; done; echo " + x) for x in ("${a[x]}", "${x}")], [True] * 8 + ["data"])
+        case("backlog #1028 open body: the plain `${...}` spellings stay data",
+             [verdict(loop + "echo " + x + ' "' + x + '"; done') for x in
+              ("$x", "${x}", "${x%x}", "${a[1]}", "${x:-x}", "${x##*/}", "${#x}", "${a[@]}", "${#a[@]}")], ["data"] * 9)
+        # one row a form, one column a parameter (named, subscripted, positional; then the seven special ones). Both tables
+        # are SAMPLES: the first of the texts `_PARAM` reads, the second of the texts it refuses. `_PARAM` reads an
+        # unbounded set, so a reader wrong about a text with no cell here can stay green. Among those left out: `#NAME`
+        # with an operator, a subscript of two or more digits, a positional of three or more, most names, and most
+        # characters after an operator. r3 (CL-1): after `^` or `,` a `:` is refused, after the other operators it is read
+        params = ("X", "_Ab9", "a[1]", "a[@]", "a[*]", "1", "10") + tuple("@*#?$!-")
+        ops = (":-", ":=", ":?", ":+", "-", "=", "?", "+", "#", "%", "/", "^", ",")
+        grid = lambda forms: [[verdict(q + " ${" + f.replace("K", p) + "}") for p in params] for f in forms]   # noqa: E731
+        case("backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter",
+             grid(["K", "#K"] + ["K" + o + w for o in ops for w in ("w", "", "a $y/b")]
+                  + ["K^^", "K,,", "K^^w", "K,,w"] + ["K" + o + ":x" for o in ops if o not in "^,"]),
+             [["data"] * 14] + [["data"] * 7 + [True] * 7] * 55)
+        case("backlog #1028 open body: every form of `${...}` beside those is refused, for every kind of parameter",
+             grid(["!K", "K:2", "K:y", "K: -1", "K[y]", "K[1][1]", "K@Q", "!K*", "", "#K:2", "1y", "K[X]"]
+                  + ["K" + o + w for o in ("^", "^^", ",", ",,") for w in (":x", "y :$x", "[a]")]
+                  + ["K" + o + c for o in ops for c in ("\\w", "`sh`", "'w'", '"w"', "$(sh)", "${y", "$[1]")]),
+             [[True] * 14] * 115)
+        case("backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only",
+             [(verdict(heredoc(h, x)), verdict(heredoc(h, x, "'EOF'"))) for h in (q + " | cat", q + "; git commit -F -")
+              for x in ("$(sh)", "`sh`", r"\\$(sh)", "${X:-$(sh)}", "$[a['$(sh)']]")]
+             + [(verdict(loop + heredoc("cat", x) + "\ndone"), verdict(loop + heredoc("cat", x, "'EOF'") + "\ndone"))
+                for x in ("${a[x]}", "${!x}", "${HOME:x}", "${a[$x]}")], [(True, "data")] * 14)
+        # the BOUND beside `_EXPANDS`: bash only prints these, and the reader refuses them on purpose
+        # one row what follows the `$` (or a backtick), one column where it stands: behind 0 to 6 backslashes, on the
+        # only line, the last, the first, or mid-line. Bash only prints most of these; the reader counts them all
+        marks = ("$(sh)", "${X}", "$[1]", "$X", "$_", "$1", "$@", "$*", "$#", "$?", "$$", "$!", "$-", "$'q'", '$"q"', "$",
+                 "`sh`", "`")
+        case("backlog #1028 open body bound: a body bash would only print counts when it holds `$` or a backtick",
+             [[verdict(heredoc(h, line.replace("K", "\\" * n + x))) for n in range(7)
+               for line in ("K", "a\nK", "K\nb", "a K b", "a\tK") for h in (q + "; cat", q + "; git commit -F -")]
+              for x in marks], [[True] * 70] * 18)
+        case("backlog #1028 open body: a body with neither character is text",
+             [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -", "cat", "git commit -F -")
+              for x in ("plain (a) {b,c} ~ 'q' \"d\"", push + " origin HEAD")], ["data"] * 8)
+        # the one interpreter shape that holds the rule (proof (d)): bash expands its unquoted body like any other
+        case("backlog #1028 open body: an unquoted body fed to a proven `batch-ci.py plan` is expanded too",
+             [verdict(heredoc(loop + "true; done; python3 scripts/batch-ci.py plan", x, d)) for x, d in
+              (("${a[x]}", "EOF"), ("$[x]", "EOF"), ("${a[x]}", "'EOF'"), ("x", "EOF"))], [True, True, "data", "data"])
+        # r1 fold: the body rule is asked ONCE for the whole command, before any exemption and beside any start read
+        inner = "${x:=a[\\$${E}(" + push + " origin HEAD)]}${a[x]}"              # spells no `$(`: bash still runs it
+        case("backlog #1028 open body r1: an interpreter's unquoted body that holds a trigger and a `$` counts",
+             [verdict(heredoc(h, x, d)) for h in ("python3 -", "python3 scripts/batch-ci.py plan") for x, d in
+              (("$HOME " + push, "EOF"), (inner, "EOF"), ("$HOME " + push, "'EOF'"), (push, "EOF"))],
+             [True, True, "data", "data"] * 2)
+        kinds = lambda c: [(s.kind, s.counts) for s in cl(c)]                                          # noqa: E731
+        case("backlog #1028 open body r1: a push that does not count does not hide its own unquoted body",
+             [(kinds(heredoc(push + a, hid)), kinds(heredoc(push + a, hid, "'EOF'"))) for a in
+              (" --delete origin feat", " origin nopr", " origin master", " origin :feat")],
+             [([("unread", True), ("push", False)], [("push", False)])] * 4)
+        case("backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth",
+             [verdict("cat <<A <<B\n" + a + "\nA\n" + b + "\nB") for a, b in ((hid, "x"), ("x", hid), (push, "x"))]
+             + [verdict(q + ' "$(' + heredoc("cat", x) + '\n)"') for x in ("$HOME", "x")]
+             + [verdict("cat <<A <<B <<C\nx\nA\nx\nB\n" + x + "\nC") for x in (hid, push)]
+             + [verdict(q + ' "$(echo "$(' + heredoc("cat", x) + '\n)")"') for x in ("$HOME", "x")],
+             [True, True, "data", True, "data"] + [True, "data"] * 2)
+        case("backlog #1028 open body r1: a command that spells no trigger starts nothing, whatever its body holds",
+             [cl(heredoc(h, x)) for h in ("cat", "python3 -", "git commit -F -", "for OPTIND in a; do cat")
+              for x in ("$(sh)", "`sh`", "$HOME")], [[]] * 12)
+        case("backlog #1028 open body r1: either quote alone after a `${...}` operator may hide its end",
+             [verdict("echo ${Y:-" + c + "}" + c + "}; " + push + "; echo " + c + " # " + c) for c in "'\""], [True] * 2)
+        # bash gives these six names their value through arithmetic, which runs a `$(...)` in a subscript (run: 3.2.57
+        # and 4.2, 4.4, 5.0-5.3 built from source, about 1,500 names each; which bash evaluates which: `_EVALUATED`)
+        evals = ("SECONDS", "SRANDOM", "RANDOM", "MAILCHECK", "HISTCMD", "OPTIND")
+        evil = "in 'a[" + hid + "]'; do echo; done"
+        case("backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter",
+             [verdict("for " + n + " " + evil) for n in
+              evals + ("PATH", "Optind", "pATH", "X", "x_Y", "optind", "random", "x", "_f1")]
+             + [verdict(c) for c in ("for OPTIND in 'a[`" + push + "`]'; do echo; done", "echo $(for OPTIND " + evil + ")",
+                                     loop + "for OPTIND in $x; do echo; done; done",
+                                     loop + "for y in $x; do echo; done; done")],
+             [True] * 11 + ["data"] * 4 + [True] * 3 + ["data"])
+        # the plain assignment, last in its list (`_assigns_ahead` refuses every other place). LINENO and BASHPID are
+        # integers too, but only their `+=` was evaluated, and `+=` counts for every name
+        said = "echo 'a[" + hid + "]'; "
+        case("backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not",
+             [[verdict(c.replace("@", n)) for n in evals + ("OPTINDS", "optind", "S", "PATH", "LINENO", "BASHPID")]
+              for c in (
+               said + "@=$_", said + 'y=1 @="$_"', said + "@=$_ y=1", 'echo "$(' + said + '@=$_)"',
+               loop + "echo $(@=$x); done", loop + "echo `@=$x`; done", said + "@=0")], [[True] * 6 + ["data"] * 6] * 7)
+        case("backlog #1028 open body r1: every other form that assigns a name bash evaluates counts",
+             [verdict(said + c.replace("@", n)) for n in evals for c in
+              ("@+=$_", "@[0]=$_", "read @ <<< $_", "printf -v @ %s $_", "printf {-v,@} $_", "export @=$_", "declare @=$_",
+               "typeset @=$_", "readonly @=$_", "let @=$_", "select @ in $_; do break; done", "getopts x: @ -x $_",
+               "@=$_ echo", "@=; echo ${@:=$_}")]
+             + [verdict(said + n + "+=$_") for n in ("LINENO", "BASHPID")], [True] * 86)
+
+        row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
                  r"G\H pr create --fill", r"$'\x67h' pr create --fill", r"$'\147h' pr create",
                  r"$'\x67it' pu$'\x73'h origin feat", "# $'\n" + r"g$'\x68' pr create --fill",
@@ -6006,6 +6770,16 @@ def _task4_cases(case, part: str = "all") -> None:
               isinstance(got, tuple) and len(got) == 3 and any(OVERRIDE in line for line in got[2])),
              ("ADMIT", [("push", "t2", "tu2")], True))
 
+        # backlog #1028 open body r1: the `unread` start an expanding heredoc body adds is decided BEFORE the command's
+        # other starts: it holds no reservation, so with nothing in flight it does not refuse the start beside it
+        body, got = ' --fill --body "$(cat <<EOF\nin $HOME\nEOF\n)"', []
+        for rows in ([], [row(80, "zzz")]):
+            clear(w)
+            setw(rows, prs=PRS)
+            got.append(verdict(hook(w, "gh pr create" + body)))
+        case("backlog #1028 open body r1: a pr-create with an expanding body is admitted with nothing in flight, and "
+             "refused beside another run", got, ["ADMIT", "REFUSE"])
+
         # the workflow file is the one the caller names: with a pull_request trigger on `release` only, a branch update to
         # feat (pull request 5, base master) starts no run, so the same over-the-limit update is admitted and writes nothing
         ci_rel = T / "ci-release.yml"
@@ -6539,6 +7313,19 @@ def _task5_cases(case, part: str = "all") -> None:
         case("T5 row 3: the override admits at the limit, says so, and writes the reservation",
              (kind(out)[0], OVERRIDE in str(kind(out)), [(r["kind"], r["tool_use_id"]) for r in recs(w) or []]),
              ("admit", True, [("pr-create", "tu1")]))
+
+        # backlog #1028 open body r1: the start an expanding heredoc body adds carries the override of the command that
+        # holds the body, so the override still admits it; one on another command of the line does not, nor one on only
+        # the last or only the first of two commands that each hold such a body (r3, CL-3)
+        body, got = '"$(cat <<EOF\nin $HOME\nEOF\n)"', []
+        for cmd in (f"{OVERRIDE}=1 gh pr create --body {body}", f"gh pr create --body {body}",
+                    f"echo {body}; {OVERRIDE}=1 gh pr create",
+                    f"cat <<A; {OVERRIDE}=1 cat <<B\n$(sh)\nA\n$y gh pr create\nB",
+                    f"{OVERRIDE}=1 cat <<A; cat <<B\n$y gh pr create\nA\n$(sh)\nB"):
+            fresh(w)
+            got.append(kind(hk(cmd))[0])
+        case("backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's",
+             got, ["admit"] + ["deny"] * 4)
 
         # r1 fold (CL-L1): the override counts only as an assignment prefixing the start it applies to. The same text
         # inside a commit message, a quoted argument, or prefixing a command that starts nothing does not admit.
