@@ -70,3 +70,5 @@ reviewed head and 0 on `origin/master`: `goal-tree.py` ships in a package and lo
 does not. The task-heading pattern moved to `gen-work-lines.py` (`TASK_HEAD`), which ships already and which
 `check-plan-task-order.py` now loads, so there is still one copy. `backfill-work-lines.py`, loaded only by an excluded
 script's self-test, is an exclusion with that reason. After: 0 gaps.
+The pinned edge set in `check-shipping-sets.py --self-test` moved with the slice, 461 to 465 (4 gained, 0 lost, each named
+beside the pin); it was red on the reviewed head too, at 464.

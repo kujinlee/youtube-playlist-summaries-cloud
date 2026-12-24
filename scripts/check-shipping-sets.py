@@ -3677,7 +3677,12 @@ def _self_test_body() -> int:
         # `fixture_git.py` (the hook's own suite runs isolated) and `check-selftest-counts.py` ->
         # `check-regen-backlog-hook.py` (its POPULATION runs the new suite). Lost: 0 — the generator never had an edge
         # to the hook (it read the awk line through a Path, which this reader does not resolve), so none moves.
-        pinned = (461, "91ab84674ac4d4af")
+        # ⟳ 2026-12-23 backlog #999 slice C (build-999-plan-progress): 461 + 4 = 465. Gained: `check-plan-progress.py` ->
+        # `goal-tree.py` (--status asks `--landed`) and -> `backfill-work-lines.py` (its self-test asserts that reader
+        # still parses --status); `check-plan-task-order.py` -> `gen-work-lines.py` (the one task-heading pattern, held
+        # by the file that ships with goal-tree); `gen-work-lines.py` -> `check-ask-store.py` (the one fence reader, so
+        # a landing marker inside a code fence declares nothing). Lost: 0.
+        pinned = (465, "28249559611be4e1")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
