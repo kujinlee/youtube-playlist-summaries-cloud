@@ -31,8 +31,9 @@ S3). `docs/dashboard-entries.md` is a **frozen** record.
 **An ask for a gate's stop takes the slug the gate prints**, never one you choose: `check-inventory.py` matches the file
 name, and only the name. When that day's name is already taken (an answered ask is never reopened), add a number:
 `YYYY-MM-DD-<slug>-2.md`, then `-3`. If the gate stops again after its ask was answered, compare what the gate prints
-with the answer: an answer never recorded is recorded as given; a stop over something that has CHANGED since needs a new
-ask, and the gate's record is never edited to fit the old answer.
+with the answer: an answer to THIS stop that made the choice it asks for is recorded as given; anything else, a stop over
+something that has CHANGED since or an answer that chose neither, needs a new ask. The gate's record is never edited to
+fit an old answer.
 
 ```md
 # Which archive form do we keep?

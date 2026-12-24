@@ -1955,7 +1955,7 @@
     "for a in opened + was if fits(a[\"stem\"])]"
    ]
   ],
-  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it"
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
  },
  {
   "name": "backlog #998: the ask's name is searched for, not matched whole",
@@ -2043,7 +2043,7 @@
     "        elif True:"
    ]
   ],
-  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, both remedies, the free name"
+  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, the later ask and the SAME remedy"
  },
  {
   "name": "backlog #998: an answered ask never reads as unrecorded",
@@ -2054,7 +2054,7 @@
     "        elif False:\n            print("
    ]
   ],
-  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it"
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
  },
  {
   "name": "backlog #998: the `no open ask` verdict goes to stdout",
@@ -2065,7 +2065,7 @@
     "no answered one. Its ask: an OPEN {new}.\")"
    ]
   ],
-  "expect": "--render over a stop with no open ask keeps the verdict off stdout and exits 4"
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
  },
  {
   "name": "backlog #998: the slug changes",
@@ -2120,7 +2120,7 @@
     "{min(was)}.md IS answered and"
    ]
   ],
-  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it"
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
  },
  {
   "name": "backlog #998: the process's exit code is capped at 3",
@@ -2132,5 +2132,104 @@
    ]
   ],
   "expect": "run as a PROCESS, a fired stop exits 4 with no open ask and 3 with one (backlog #998)"
+ },
+ {
+  "name": "backlog #998: an unrecorded answered ask is told only to record it",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "records no answer. \"\n                  f\"{remedy}\"",
+    "records no answer: \"\n                  \"record it, exactly as answered.\""
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
+ },
+ {
+  "name": "backlog #998: the remedy forgets an ask that chose no bar",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "remedy = (\"If that ask answers THIS checkpoint and chose a bar, record",
+    "remedy = (\"If that ask answers THIS checkpoint, record"
+   ]
+  ],
+  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, the later ask and the SAME remedy"
+ },
+ {
+  "name": "backlog #998: over a moved checkpoint the older answered ask is named",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{max(was)}.md IS answered, and",
+    "{min(was)}.md IS answered, and"
+   ]
+  ],
+  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, the later ask and the SAME remedy"
+ },
+ {
+  "name": "backlog #998: the `Its ask is open` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "docs/asks/{max(asked)}.md\", file=status)",
+    "docs/asks/{max(asked)}.md\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the unreadable-ask-store verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\", file=status)",
+    "            print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the `records no answer` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "records no answer. \"\n                  f\"{remedy}\", file=status)",
+    "records no answer. \"\n                  f\"{remedy}\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the `different checkpoint` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "different checkpoint (above). {remedy}\", file=status)",
+    "different checkpoint (above). {remedy}\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the stop line goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{head}. Stop: Human step H4.\", file=status)",
+    "{head}. Stop: Human step H4.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the line naming what moved goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "checkpoint: {'; '.join(moved)}.\", file=status)",
+    "checkpoint: {'; '.join(moved)}.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
  }
 ]

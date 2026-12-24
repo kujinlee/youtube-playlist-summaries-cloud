@@ -920,17 +920,17 @@ def _main(argv=None):
             return 3
         new = (f"docs/asks/<YYYY-MM-DD>-{OWNER_ASK}.md, or ...-2.md, then -3, when that day's name is taken (write it "
                "with /needs-you)")
+        remedy = ("If that ask answers THIS checkpoint and chose a bar, record it, exactly as answered; if not, the owner "
+                  f"has not answered this stop: ask again in a NEW ask, {new}. Never edit the record to fit an old answer.")
         if not was:
             print(f"FAIL: the stop has NO open ask named for it, and no answered one. Its ask: an OPEN {new}.",
                   file=status)
         elif answer is None:
-            print(f"FAIL: the stop's ask docs/asks/{max(was)}.md IS answered and inventory.json records no answer: "
-                  "record it, exactly as answered.", file=status)
+            print(f"FAIL: the stop's ask docs/asks/{max(was)}.md IS answered and inventory.json records no answer. "
+                  f"{remedy}", file=status)
         else:
             print(f"FAIL: the stop's ask docs/asks/{max(was)}.md IS answered, and the recorded answer is over a "
-                  "different checkpoint (above). If that ask answers THIS checkpoint, record it, exactly as answered; if "
-                  f"not, the owner has not answered this stop: ask again in a NEW ask, {new}. Never edit the record to "
-                  "fit an old answer.", file=status)
+                  f"different checkpoint (above). {remedy}", file=status)
         return 4
     print(f"OK: {len(rows)} rows, 0 errors; the D1 checkpoint did not fire", file=status)
     return 0
@@ -1639,6 +1639,10 @@ def _self_test_body():
     # Independent literals, never built from OWNER_ASK.
     D = "2026-12-22-marketplace-d1-checkpoint"
     WANTED = "an OPEN docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md, or ...-2.md, then -3"
+    REMEDY = ("If that ask answers THIS checkpoint and chose a bar, record it, exactly as answered; if not, the owner has "
+              "not answered this stop: ask again in a NEW ask, docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md, or "
+              "...-2.md, then -3, when that day's name is taken (write it with /needs-you). Never edit the record to fit "
+              "an old answer.")
 
     def stop(name, asks, ans=None, rows=None, *extra):
         r = answered(name, fired if rows is None else rows, ans, good_record, *extra, asks=asks)
@@ -1658,14 +1662,14 @@ def _self_test_body():
          lambda: [stop(f"ask-adj{i}", ((f"2026-12-22-{n}.md", OPEN_ASK),))[0] for i, n in enumerate(
              ("marketplace-d1-checkpointx", "x-marketplace-d1-checkpoint", "another-thing", "marketplace-d1-checkpoint-b",
               "marketplace-d1"))], [4] * 5)
-    case("an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it",
-         lambda: (lambda r: (r[0], f"docs/asks/{D}-2.md IS answered and inventory.json records no answer" in r[1]))(
-             stop("ask-done", ((f"{D}.md", DONE_ASK), (f"{D}-2.md", DONE_ASK)))), (4, True))
-    case("an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, both remedies, the free name",
-         lambda: (lambda r: (r[0], f"docs/asks/{D}.md IS answered" in r[1], "record it, exactly as answered" in r[1],
-                             "a NEW ask, docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md, or ...-2.md" in r[1],
-                             "Never edit the record" in r[1]))(
-             stop("ask-moved", ((f"{D}.md", DONE_ASK),), answer(), costed((9.0, 9.0, 9.0)))), (4, True, True, True, True))
+    DONE_TWICE = ((f"{D}.md", DONE_ASK), (f"{D}-2.md", DONE_ASK))
+    case("an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy",
+         lambda: (lambda r: (r[0], f"docs/asks/{D}-2.md IS answered and inventory.json records no answer" in r[1],
+                             r[1].endswith(REMEDY)))(stop("ask-done", DONE_TWICE)), (4, True, True))
+    case("an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, the later ask and the SAME remedy",
+         lambda: (lambda r: (r[0], f"docs/asks/{D}-2.md IS answered, and the recorded answer is over" in r[1],
+                             r[1].endswith(REMEDY)))(
+             stop("ask-moved", DONE_TWICE, answer(), costed((9.0, 9.0, 9.0)))), (4, True, True))
     case("an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`",
          lambda: [(r[0], "CANNOT RUN: the D1 checkpoint fired and the ask store has 1 problem(s)" in r[1],
                    "NO open ask" in r[1])
@@ -1679,9 +1683,16 @@ def _self_test_body():
     case("the ask store is read ONLY when the stop fires: below the threshold, and fired-and-answered, exit 0 without it",
          lambda: [answered(f"ask-unread{i}", rows, ans, asks=None)[0]
                   for i, (rows, ans) in enumerate(((costed((1.0, 1.0, 9.0)), None), (fired, answer())))], [0, 0])
-    case("--render over a stop with no open ask keeps the verdict off stdout and exits 4",
-         lambda: (lambda r: (r[0], r[2].startswith("| Component"), "FAIL" in r[2], WANTED in r[1]))(
-             stop("ask-render", (), None, None, "--render")), (4, True, False, True))
+    # Each world: its rc, its verdict line's own words, and a stdout that is the table and nothing else.
+    case("--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches",
+         lambda: [(r[0], t in r[1], r[2].startswith("| Component"), [ln for ln in r[2].splitlines() if ln[:1] != "|"])
+                  for r, t in ((stop(f"ask-render{i}", asks, ans, rows, "--render"), t) for i, (asks, ans, rows, t) in
+                               enumerate((((), None, None, WANTED),
+                                          (((f"{D}.md", OPEN_ASK),), None, None, "Its ask is open"),
+                                          (None, None, None, "CANNOT RUN"),
+                                          (DONE_TWICE, None, None, "records no answer"),
+                                          (DONE_TWICE, answer(), costed((9.0, 9.0, 9.0)), "is over a different"))))],
+         [(rc, True, True, []) for rc in (4, 3, 2, 4, 4)])
     case("OWNER_ASK is the slug the owner's ask must carry", lambda: OWNER_ASK, "marketplace-d1-checkpoint")
     case("--render over an answered firing prints the table and exits 0",
          lambda: (lambda r: (r[0], r[2].splitlines()[0].startswith("| Component")))(
