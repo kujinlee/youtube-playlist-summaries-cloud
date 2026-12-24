@@ -13,7 +13,7 @@ findings:
     aim: deliverable
     fix_induced: false
     component: replayed-snapshot
-    disposition: filed
+    disposition: declined
     summary: "a bare --print or --page replays the newest logged snapshot, so just after a new agenda is recorded it can say EXPIRED and no current agenda"
 ```
 
@@ -23,7 +23,7 @@ Claude: CONVERGED at `0a38e5f5a`, the tree that combines backlog #997, #999, #10
 suite whole (1101 of 1101) and five of the six other suites green. `check-shipping-sets.py`'s suite was 201 of 241 in a worktree without
 `node_modules`; its cause was inferred there, not proven, so CI has to answer for it.
 
-- CL-1: filed as backlog #1044. The replay itself is older than this branch, and every mode that derives a fresh reading
+- CL-1: declined in this change, and filed as backlog #1044. The replay itself is older than this branch, and every mode that derives a fresh reading
   was right. What this branch changed is the wording: it used to show the old agenda as current, and now says that no
   agenda is current. Both are wrong for as long as no complete run has logged a snapshot.
 
