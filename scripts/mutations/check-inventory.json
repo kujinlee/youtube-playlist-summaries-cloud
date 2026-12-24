@@ -620,8 +620,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "(write it with /needs-you).\", file=status)\n        return 3",
-    "(write it with /needs-you).\", file=status)\n        return 0"
+    "docs/asks/{max(asked)}.md\", file=status)\n            return 3",
+    "docs/asks/{max(asked)}.md\", file=status)\n            return 0"
    ]
   ],
   "expect": "a clean inventory over the threshold exits 3"
@@ -1936,44 +1936,201 @@
   "expect": "an answer with a record whose rejection text and record line are joined by '\\x0b' exits 1"
  },
  {
-  "name": "backlog #998: the stop site drops the `Its ask:` line",
+  "name": "backlog #998: a stop with no open ask exits 3",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name \"\n              \"is taken (write it with /needs-you).\", file=status)\n",
-    ""
+    "        return 4\n",
+    "        return 3\n"
    ]
   ],
-  "expect": "the UNANSWERED stop exits 3 and its last line names its ask (backlog #998)"
+  "expect": "a fired stop with no open ask exits 4 naming the ask to write; the open ask makes it 3, naming the file"
  },
  {
-  "name": "backlog #998: the `Its ask:` line is printed at the top of `if fired:`, before the answered check",
+  "name": "backlog #998: an ANSWERED ask is read as open",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name \"\n              \"is taken (write it with /needs-you).\", file=status)\n",
-    ""
-   ],
+    "for a in opened if fits(a[\"stem\"])]",
+    "for a in opened + was if fits(a[\"stem\"])]"
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it"
+ },
+ {
+  "name": "backlog #998: the ask's name is searched for, not matched whole",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(-[0-9]+)?\").fullmatch",
+    "(-[0-9]+)?\").search"
+   ]
+  ],
+  "expect": "an open ask whose name is only ADJACENT to the slug does not satisfy the stop"
+ },
+ {
+  "name": "backlog #998: any kebab tail after the slug counts",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{re.escape(slug)}(-[0-9]+)?",
+    "{re.escape(slug)}(-[a-z0-9]+)?"
+   ]
+  ],
+  "expect": "an open ask whose name is only ADJACENT to the slug does not satisfy the stop"
+ },
+ {
+  "name": "backlog #998: a numeric tail does not count",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{re.escape(slug)}(-[0-9]+)?\").fullmatch",
+    "{re.escape(slug)}\").fullmatch"
+   ]
+  ],
+  "expect": "an open ask with a numeric tail satisfies the stop, beside the answered ask of the same day"
+ },
+ {
+  "name": "backlog #998: a problem in the ask store is ignored",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    if problems:\n        raise CannotRun(f\"the D1",
+    "    if False:\n        raise CannotRun(f\"the D1"
+   ]
+  ],
+  "expect": "an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`"
+ },
+ {
+  "name": "backlog #998: a problem both readers report is counted twice",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "[p for p in more if p not in problems]",
+    "more"
+   ]
+  ],
+  "expect": "an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`"
+ },
+ {
+  "name": "backlog #998: an ask-store problem is printed raw",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{problems[0]!r}",
+    "{problems[0]}"
+   ]
+  ],
+  "expect": "of two ask-store problems the count is printed and the first is quoted ESCAPED, on one line"
+ },
+ {
+  "name": "backlog #998: the stop site does not catch an unreadable ask store",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            asked, was = stop_asks(root, OWNER_ASK)\n        except CannotRun as e:",
+    "            asked, was = stop_asks(root, OWNER_ASK)\n        except ZeroDivisionError as e:"
+   ]
+  ],
+  "expect": "an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`"
+ },
+ {
+  "name": "backlog #998: an answered ask always reads as unrecorded",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        elif answer is None:",
+    "        elif True:"
+   ]
+  ],
+  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, both remedies, the free name"
+ },
+ {
+  "name": "backlog #998: an answered ask never reads as unrecorded",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        elif answer is None:\n            print(",
+    "        elif False:\n            print("
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it"
+ },
+ {
+  "name": "backlog #998: the `no open ask` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "no answered one. Its ask: an OPEN {new}.\",\n                  file=status)",
+    "no answered one. Its ask: an OPEN {new}.\")"
+   ]
+  ],
+  "expect": "--render over a stop with no open ask keeps the verdict off stdout and exits 4"
+ },
+ {
+  "name": "backlog #998: the slug changes",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "OWNER_ASK = \"marketplace-d1-checkpoint\"",
+    "OWNER_ASK = \"marketplace-d1\""
+   ]
+  ],
+  "expect": "OWNER_ASK is the slug the owner's ask must carry"
+ },
+ {
+  "name": "backlog #998: the ask store is read before the fired check",
+  "file": "scripts/check-inventory.py",
+  "edits": [
    [
     "    if fired:\n        head = (",
-    "    if fired:\n        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name \"\n              \"is taken (write it with /needs-you).\", file=status)\n        head = ("
+    "    stop_asks(root, OWNER_ASK)\n    if fired:\n        head = ("
    ]
   ],
-  "expect": "no stop prints no ask line: below the threshold, and fired-and-answered, both exit 0"
+  "expect": "the ask store is read ONLY when the stop fires: below the threshold, and fired-and-answered, exit 0 without it"
  },
  {
-  "name": "backlog #998: the line prints a literal slug, not OWNER_STOP[\"ask\"], and the constant changes",
+  "name": "backlog #998: the last open ask in FILE-NAME order is named",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "-{OWNER_STOP['ask']}.md, or",
-    "-marketplace-d1-checkpoint.md, or"
-   ],
-   [
-    "\"ask\": \"marketplace-d1-checkpoint\"}",
-    "\"ask\": \"marketplace-d1-checkpoint-x\"}"
+    "{max(asked)}",
+    "{asked[-1]}"
    ]
   ],
-  "expect": "OWNER_STOP declares rc 3 and a checkpoint step, and the printed ask line carries its ask slug"
+  "expect": "of three open asks for the stop, the line names the LATEST"
+ },
+ {
+  "name": "backlog #998: the first open ask in file-name order is named",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "docs/asks/{max(asked)}.md",
+    "docs/asks/{asked[0]}.md"
+   ]
+  ],
+  "expect": "of three open asks for the stop, the line names the LATEST"
+ },
+ {
+  "name": "backlog #998: the older answered ask is named",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{max(was)}.md IS answered and",
+    "{min(was)}.md IS answered and"
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it"
+ },
+ {
+  "name": "backlog #998: the process's exit code is capped at 3",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    sys.exit(main())",
+    "    sys.exit(min(main(), 3))"
+   ]
+  ],
+  "expect": "run as a PROCESS, a fired stop exits 4 with no open ask and 3 with one (backlog #998)"
  }
 ]

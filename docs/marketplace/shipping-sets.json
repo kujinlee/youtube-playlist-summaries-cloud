@@ -74,7 +74,6 @@
       "scripts/mutations/check-memory-link.json",
       "scripts/mutations/check-memory-shape.json",
       "scripts/mutations/check-merge-ready.json",
-      "scripts/mutations/check-owner-stop.json",
       "scripts/mutations/check-page-links.json",
       "scripts/mutations/check-page-types.json",
       "scripts/mutations/check-paid-caller-arrival.json",
@@ -150,7 +149,7 @@
       "scripts/mutations/transcript_browser.json",
       "scripts/mutations/with-db.json"
      ],
-     "expected_count": 124
+     "expected_count": 123
     },
     "mutation-sweep-job": {
      "files": [

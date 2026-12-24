@@ -2,9 +2,9 @@
 """The marketplace inventory's falsifiers as a guard, and the D1 checkpoint (marketplace-inventory plan, Task 19).
 
     python3 scripts/check-inventory.py              # the live inventory under this repository
-    python3 scripts/check-inventory.py --render     # the same checks; on rc 0 or 3, the Markdown view on stdout
+    python3 scripts/check-inventory.py --render     # the same checks; once the checkpoint is computed, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 376 cases
+    python3 scripts/check-inventory.py --self-test  # 383 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -13,18 +13,27 @@ It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.js
 Exit codes RANK, and the order is the rule (plan Task 19): an input unreadable or absent → 2 (CANNOT RUN: treat
 as NOT RUN); else any row or inventory error → 1, and the checkpoint is NOT computed (a fire over rows with errors
 is not evidence); else `checkpoint_fires` raising (no phase-1 rows) → 2; else the checkpoint fired with NO answer
-that still holds → 3 (stop: Human step H4; its last line, `Its ask: …`, names the OPEN ask the stop needs, from
-`OWNER_STOP`, which `check-owner-stop.py` reads — backlog #998); else 0. So rc 1 outranks rc 3. Bound, stated (fix-1001 r1): rc 0 on a
-fired checkpoint means the RECORDED answer matches the checkpoint now — not that the owner saw this population. An
-edit to `fired_over` alone re-answers it, and the guard cannot tell who made that edit (see below).
+that still holds → the stop (Human step H4), whose code the ask store decides (next paragraph): 3, 4 or 2; else 0. So
+rc 1 outranks the stop. Bound, stated (fix-1001 r1): rc 0 on a fired checkpoint means the RECORDED answer matches the
+checkpoint now — not that the owner saw this population. An edit to `fired_over` alone re-answers it, and the guard
+cannot tell who made that edit (see below).
+
+A fired stop must have been ASKED (backlog #998). `docs/asks/` is read ONLY then, through `check-ask-store.py`'s reader:
+an OPEN ask whose file name is `<YYYY-MM-DD>-<OWNER_ASK>.md` (or `...-<n>.md`) → 3, naming the file; none → 4, naming
+the ask to write, or the answered one and what to do with it; any problem in the store, a missing directory included,
+→ 2 (CANNOT RUN: the unreadable file may be the ask). ⚠ BOUNDS, stated: the file NAME is all that is read, so an ask so
+named about something else passes, and an ask about this stop under another name does not count; an ask that is not
+committed satisfies a local run and not CI's; and ENFORCEMENT RESTS ON `ci.yml` PASSING rc 3 AND NOTHING ELSE. The gate
+only returns 4: an edit of that step's `-eq 3` to `-ge 3` would pass it as a warning, and no self-test or mutation reads
+the workflow.
 
 The owner's H4 answer is READ (backlog #1001; before it the guard exited 3 forever after H4 was answered, and a
 duplicate ask followed). `inventory.json`'s `checkpoint_answer` is null (unanswered) or {step: "H4", bar, date,
 recorded_in, fired_over}. A fired checkpoint whose answer holds prints `answered <date>: <bar>` and exits 0. The
 answer HOLDS while `fired_over` equals the checkpoint now: its verdict is a function of exactly two id sets, the
 phase-1 population and the rows in it at >= 3x, and `fired_over` records both. So re-pricing a row on its own side of
-the line keeps the answer, and a row crossing the line, or joining or leaving phase 1, re-fires (rc 3, naming what
-moved). Bound, stated: an hours change that crosses no line is never re-asked.
+the line keeps the answer, and a row crossing the line, or joining or leaving phase 1, re-fires the stop, naming
+what moved. Bound, stated: an hours change that crosses no line is never re-asked.
 
 What certifies the answer (fix-1001 r1, r2, r3): each `recorded_in` file must hold a line in the record-line
 grammar, matched against the WHOLE line after stripping surrounding whitespace:
@@ -53,7 +62,7 @@ returns a value that is UTF-8, free of NaN/Infinity and repeated keys, and at mo
 declares, per input file, every field a rule reads, and `_violations` is the only code that checks one. A field a
 rule compares with a literal is declared `_one_of` its vocabulary (a typo is unreadable, never "the other value").
 A rule relating two places lives in `_reference_errors`. Any failure of these is rc 2. No message prints an input
-value except through `_show`. `main` is a net: an exception nothing anticipated is rc 2 with `INTERNAL ERROR`,
+value except through `_show`; an ask-store problem names a file, and only the first is printed, whole, as its repr. `main` is a net: an exception nothing anticipated is rc 2 with `INTERNAL ERROR`,
 never Python's own exit 1, which is this guard's code for "row errors". Adding a rule that reads a new input field
 means adding that field to FILE_SHAPES in the same commit.
 
@@ -114,14 +123,16 @@ Guard classification (check-guard-coverage's vocabulary): SHAPE — every rule a
 referentially sound against files read at one moment; none asks who got there first.
 
 Callers: two steps of .github/workflows/ci.yml. `check-inventory self-test` runs `--self-test`; `check-inventory
-(live)` (plan Task 20) runs the live check and passes rc 3, the D1 checkpoint fired and UNANSWERED (an owner's
-stop, printed as a ::warning:: annotation), failing the job only on rc 1 or rc 2. An answered firing is rc 0.
+(live)` (plan Task 20) runs the live check and passes rc 3, the D1 checkpoint fired, UNANSWERED and ASKED (an owner's
+stop, printed as a ::warning:: annotation), failing the job on every other nonzero code: 1, 2 and 4. An answered firing
+is rc 0.
 """
 from __future__ import annotations
 
 import contextlib
 import copy
 import datetime
+import importlib.util
 import io
 import json
 import math
@@ -669,10 +680,10 @@ _DATE = _is("a calendar date YYYY-MM-DD", _is_date)
 _RELPATH = _is("a repository-relative path", _is_relpath)
 CHECKPOINT_STEPS = ("H4",)                                  # plan Human step H4: the owner's answer to the D1 stop
 CHECKPOINT_BARS = ("the public bar", "my next project")     # plan Task 21's card: A keeps D1, B drops the bar
-# backlog #998: this guard's ONE stop for the owner, declared so `check-owner-stop.py` can find it. rc 3 is the stop;
-# `ask` is the slug of the OPEN ask it needs, `docs/asks/<YYYY-MM-DD>-<ask>.md` (or `-<n>`, digits, for a second ask
-# on one day). CI turns this guard's rc 3 into a warning; `check-owner-stop.py` is what fails when no such ask is open.
-OWNER_STOP = {"rc": 3, "step": "H4", "ask": "marketplace-d1-checkpoint"}
+# backlog #998: the slug of the ask this guard's ONE owner stop needs. A fired stop exits 3 only while an OPEN ask named
+# `docs/asks/<YYYY-MM-DD>-<slug>.md` exists (or `...-<n>.md`, digits: a second ask on the day of an answered one); with
+# none it exits 4, which CI does not pass. The FILE NAME is all that is read: an ask so named about something else passes.
+OWNER_ASK = "marketplace-d1-checkpoint"
 # backlog #1001: the owner's answer to a fired D1 checkpoint, or null (unanswered). `fired_over` is the checkpoint
 # it answered — the two id sets its verdict is a function of (see `_answer_moved`).
 _ANSWER = _null_or(_obj(step=_one_of(*CHECKPOINT_STEPS), bar=_one_of(*CHECKPOINT_BARS), date=_DATE,
@@ -809,6 +820,22 @@ def load(root):
     return inventory, ctx, scan["components"], side["components"], spec_text, f"{MKT}/{scans[-1].name}"
 
 
+def stop_asks(root: Path, slug: str) -> tuple[list[str], list[str]]:
+    """(open, answered) stems of the asks under `root` whose name is `<YYYY-MM-DD>-<slug>` or `...-<n>`, `<n>` digits
+    only, through the ask store's one reader. ANY problem in the store is CannotRun: the unreadable file may be the ask."""
+    spec = importlib.util.spec_from_file_location("check_ask_store", Path(__file__).resolve().parent / "check-ask-store.py")
+    store = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(store)
+    opened, problems = store.read_asks(root / store.ASKS_REL)
+    was, more = store.read_answered_asks(root / store.ASKS_REL)
+    problems = problems + [p for p in more if p not in problems]
+    if problems:
+        raise CannotRun(f"the D1 checkpoint fired and the ask store has {len(problems)} problem(s), any of which may be "
+                        f"its ask; the first: {problems[0]!r}")
+    fits = re.compile(rf"[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}-{re.escape(slug)}(-[0-9]+)?").fullmatch
+    return [a["stem"] for a in opened if fits(a["stem"])], [a["stem"] for a in was if fits(a["stem"])]
+
+
 def main(argv=None):
     """`_main`, behind the soundness net: an exception no rule anticipated is rc 2 and NOT RUN, never Python's own
     exit 1 (which is this guard's code for "row errors"). The message does not start `CANNOT RUN: `, so a case that
@@ -883,9 +910,28 @@ def _main(argv=None):
             print(f"{head}. The H4 answer of {answer['date']} ({answer['bar']}) was given over a different "
                   f"checkpoint: {'; '.join(moved)}.", file=status)
         print(f"{head}. Stop: Human step H4.", file=status)
-        print(f"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name "
-              "is taken (write it with /needs-you).", file=status)
-        return 3
+        try:
+            asked, was = stop_asks(root, OWNER_ASK)
+        except CannotRun as e:
+            print(f"CANNOT RUN: {e}. Treat this check as NOT RUN.", file=status)
+            return 2
+        if asked:
+            print(f"Its ask is open: docs/asks/{max(asked)}.md", file=status)
+            return 3
+        new = (f"docs/asks/<YYYY-MM-DD>-{OWNER_ASK}.md, or ...-2.md, then -3, when that day's name is taken (write it "
+               "with /needs-you)")
+        if not was:
+            print(f"FAIL: the stop has NO open ask named for it, and no answered one. Its ask: an OPEN {new}.",
+                  file=status)
+        elif answer is None:
+            print(f"FAIL: the stop's ask docs/asks/{max(was)}.md IS answered and inventory.json records no answer: "
+                  "record it, exactly as answered.", file=status)
+        else:
+            print(f"FAIL: the stop's ask docs/asks/{max(was)}.md IS answered, and the recorded answer is over a "
+                  "different checkpoint (above). If that ask answers THIS checkpoint, record it, exactly as answered; if "
+                  f"not, the owner has not answered this stop: ask again in a NEW ask, {new}. Never edit the record to "
+                  "fit an old answer.", file=status)
+        return 4
     print(f"OK: {len(rows)} rows, 0 errors; the D1 checkpoint did not fire", file=status)
     return 0
 
@@ -1458,9 +1504,20 @@ def _self_test_body():
     # ── the CLI, end to end over a fixture tree ──────────────────────────────────────────────────────────────
     cli_components = [components[k] for k in ("ep", "ep2", "lib")]
 
+    OPEN_ASK = "# Which bar?\n\nA or B.\n"
+    DONE_ASK = OPEN_ASK + "\n## Answer\n\nA.\n"
+
+    # `asks` defaults to ONE open ask named for the stop, so a case that expects rc 3 builds a world where rc 3 is true
+    # (backlog #998); None builds no docs/asks/ at all.
     def tree(name, rows, *, drop=None, scans=("scan-2026-01-01.json",), inv_scan="docs/marketplace/scan-2026-01-01.json",
-             scan_doc=None, answer=None):
+             scan_doc=None, answer=None, asks=(("2026-11-22-marketplace-d1-checkpoint.md", OPEN_ASK),)):
         root = Path(tempfile.mkdtemp(prefix=f"inv-{name}-"))
+        if asks is not None:
+            store = root / "docs" / "asks"
+            store.mkdir(parents=True)
+            (store / ".gitkeep").write_text("")
+            for n, text in asks:
+                (store / n).write_bytes(text if isinstance(text, bytes) else text.encode())
         mkt = root / MKT
         mkt.mkdir(parents=True)
         inv = {"scan": inv_scan, "recall": {"a": False, "b": "unanswered"}, "checkpoint_answer": answer, "rows": rows}
@@ -1540,8 +1597,8 @@ def _self_test_body():
     plan_row = ('| **H4** | ANSWERED 2026-11-23: the bar is "my next project"; a near component pays the public bar '
                 '|\n')
 
-    def answered(name, rows, ans, record=good_record, *extra, setup=None):
-        root = tree(name, rows, answer=ans)
+    def answered(name, rows, ans, record=good_record, *extra, setup=None, **kw):
+        root = tree(name, rows, answer=ans, **kw)
         if record is not None:
             (root / rec_path).write_text(record)
         if setup is not None:
@@ -1578,25 +1635,54 @@ def _self_test_body():
     case("an answered inventory BELOW the threshold exits 0 and says the checkpoint did not fire",
          lambda: (lambda r: (r[0], "did not fire" in r[1]))(answered("ans-below", costed((1.0, 1.0, 9.0)), answer())),
          (0, True))
-    # ── backlog #998: the stop names the ask it needs, so check-owner-stop.py can find it ───────────────────────────
-    # An independent literal, never built from OWNER_STOP: the case asserting the two agree is separate.
-    ask_line = ("Its ask: an OPEN docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md, or ...-2.md, then -3, when that "
-                "day's name is taken (write it with /needs-you).")
-    case("the UNANSWERED stop exits 3 and its last line names its ask (backlog #998)",
-         lambda: (lambda r: (r[0], r[1].splitlines()[-1]))(answered("ask-null", fired, None)), (3, ask_line))
-    case("the RE-FIRED stop exits 3, says the answer was over a different checkpoint, and its last line names its ask",
-         lambda: (lambda r: (r[0], r[1].splitlines()[-1], "different checkpoint" in r[1].splitlines()[-3]))(
-             answered("ask-crossed", costed((9.0, 9.0, 9.0)), answer())), (3, ask_line, True))
-    case("no stop prints no ask line: below the threshold, and fired-and-answered, both exit 0",
-         lambda: [(r[0], "Its ask:" in r[1]) for r in (answered("ask-below", costed((1.0, 1.0, 9.0)), None),
-                                                       answered("ask-answered", fired, answer()))],
-         [(0, False), (0, False)])
-    case("OWNER_STOP declares rc 3 and a checkpoint step, and the printed ask line carries its ask slug",
-         lambda: (OWNER_STOP["rc"], OWNER_STOP["step"] in CHECKPOINT_STEPS,
-                  OWNER_STOP["ask"] in answered("ask-agree", fired, None)[1].splitlines()[-1]), (3, True, True))
-    case("--render over the unanswered stop keeps the ask line off stdout, on stderr with the status lines",
-         lambda: (lambda r: (r[0], "Its ask:" in r[2], r[1].splitlines()[-1]))(
-             answered("ask-render", fired, None, good_record, "--render")), (3, False, ask_line))
+    # ── backlog #998: a fired stop with no OPEN ask named for it exits 4 ─────────────────────────────────────────────
+    # Independent literals, never built from OWNER_ASK.
+    D = "2026-12-22-marketplace-d1-checkpoint"
+    WANTED = "an OPEN docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md, or ...-2.md, then -3"
+
+    def stop(name, asks, ans=None, rows=None, *extra):
+        r = answered(name, fired if rows is None else rows, ans, good_record, *extra, asks=asks)
+        return r[0], r[1].splitlines()[-1], r[2]
+    case("a fired stop with no open ask exits 4 naming the ask to write; the open ask makes it 3, naming the file",
+         lambda: [(r[0], t in r[1]) for r, t in ((stop("ask-none", ()), WANTED),
+                                                 (stop("ask-open", ((f"{D}.md", OPEN_ASK),)), f"is open: docs/asks/{D}.md"))],
+         [(4, True), (3, True)])
+    case("an open ask with a numeric tail satisfies the stop, beside the answered ask of the same day",
+         lambda: stop("ask-tail", ((f"{D}.md", DONE_ASK), (f"{D}-2.md", OPEN_ASK)))[:2],
+         (3, f"Its ask is open: docs/asks/{D}-2.md"))
+    # File-name order is 12-21, 12-22-…-2, 12-22: the latest is neither the first nor the last the store returns.
+    case("of three open asks for the stop, the line names the LATEST",
+         lambda: stop("ask-latest", tuple((f"{n}.md", OPEN_ASK) for n in (
+             "2026-12-21-marketplace-d1-checkpoint", D, f"{D}-2")))[:2], (3, f"Its ask is open: docs/asks/{D}-2.md"))
+    case("an open ask whose name is only ADJACENT to the slug does not satisfy the stop",
+         lambda: [stop(f"ask-adj{i}", ((f"2026-12-22-{n}.md", OPEN_ASK),))[0] for i, n in enumerate(
+             ("marketplace-d1-checkpointx", "x-marketplace-d1-checkpoint", "another-thing", "marketplace-d1-checkpoint-b",
+              "marketplace-d1"))], [4] * 5)
+    case("an ANSWERED ask is not open: exit 4; with no recorded answer the line says to record it",
+         lambda: (lambda r: (r[0], f"docs/asks/{D}-2.md IS answered and inventory.json records no answer" in r[1]))(
+             stop("ask-done", ((f"{D}.md", DONE_ASK), (f"{D}-2.md", DONE_ASK)))), (4, True))
+    case("an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, both remedies, the free name",
+         lambda: (lambda r: (r[0], f"docs/asks/{D}.md IS answered" in r[1], "record it, exactly as answered" in r[1],
+                             "a NEW ask, docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md, or ...-2.md" in r[1],
+                             "Never edit the record" in r[1]))(
+             stop("ask-moved", ((f"{D}.md", DONE_ASK),), answer(), costed((9.0, 9.0, 9.0)))), (4, True, True, True, True))
+    case("an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`",
+         lambda: [(r[0], "CANNOT RUN: the D1 checkpoint fired and the ask store has 1 problem(s)" in r[1],
+                   "NO open ask" in r[1])
+                  for r in (stop("ask-nodir", None), stop("ask-bytes", ((f"{D}.md", b"# Which \xff bar?\n"),)),
+                            stop("ask-undated", (("marketplace-d1-checkpoint.md", OPEN_ASK),)),
+                            stop("ask-other", ((f"{D}.md", OPEN_ASK), ("Not An Ask.md", OPEN_ASK))))],
+         [(2, True, False)] * 4)
+    case("of two ask-store problems the count is printed and the first is quoted ESCAPED, on one line",
+         lambda: (lambda r: (r[0], "has 2 problem(s)" in r[1], "the first: 'docs/asks/A\\nB.md: " in r[1]))(
+             stop("ask-escaped", (("A\nB.md", OPEN_ASK), ("Not An Ask.md", OPEN_ASK)))), (2, True, True))
+    case("the ask store is read ONLY when the stop fires: below the threshold, and fired-and-answered, exit 0 without it",
+         lambda: [answered(f"ask-unread{i}", rows, ans, asks=None)[0]
+                  for i, (rows, ans) in enumerate(((costed((1.0, 1.0, 9.0)), None), (fired, answer())))], [0, 0])
+    case("--render over a stop with no open ask keeps the verdict off stdout and exits 4",
+         lambda: (lambda r: (r[0], r[2].startswith("| Component"), "FAIL" in r[2], WANTED in r[1]))(
+             stop("ask-render", (), None, None, "--render")), (4, True, False, True))
+    case("OWNER_ASK is the slug the owner's ask must carry", lambda: OWNER_ASK, "marketplace-d1-checkpoint")
     case("--render over an answered firing prints the table and exits 0",
          lambda: (lambda r: (r[0], r[2].splitlines()[0].startswith("| Component")))(
              answered("ans-render", fired, answer(), good_record, "--render")), (0, True))
@@ -2023,6 +2109,10 @@ def _self_test_body():
                            capture_output=True, env=e, timeout=60)
         out = r.stdout + r.stderr
         return r.returncode, b"Traceback" in out, b"INTERNAL ERROR" in out, out
+
+    case("run as a PROCESS, a fired stop exits 4 with no open ask and 3 with one (backlog #998)",
+         lambda: [child(tree(f"proc{i}", costed((9.0, 9.0, 1.0)), **kw), {})[:3]
+                  for i, kw in enumerate(({"asks": ()}, {}))], [(4, False, False), (3, False, False)])
 
     def surrogate_tree(name):
         root = tree(name, costed((1.0, 1.0, 1.0)))

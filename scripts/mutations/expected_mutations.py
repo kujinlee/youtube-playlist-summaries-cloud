@@ -2947,15 +2947,7 @@ EXPECTED_MUTATIONS = {
     # (any keys, the closed check), recall.a and recall.b (each undeclared, each of any type), and scan (undeclared,
     # of any type). Three entries re-anchored on the new declarations. A mutation of the key list itself is NOT
     # attributable: every clean fixture case goes red with it, so it was measured caught and left out.
-    "scripts/check-inventory.py": 178,  # 145 -> 157 (backlog #1001: the recorded H4 answer, its binding, its record and shape; 12 new); 157 -> 169 (fix-1001 r1 fold: the record line, the record path, fired_over consistency, the phase-1 filter; 12 new); 169 -> 171 (fix-1001 r2 fold: the six r1 substring-matcher mutations replaced by eight on the exact record-line grammar); 171 -> 175 (fix-1001 r3 fold: every record line for the step counts, lines split on "\n" only; 4 new, 6 re-anchored); 175 -> 178 (backlog #998: the stop names its ask; 3 new)
-    # 2026-12-23, backlog #998: the owner-stop guard — a fired stop with no open ask, the slug's two anchors and its
-    # digits-only tail, answered read as open, an unreadable store or declaration, a failed stop script, 2 over 1, the net.
-    # 12 -> 26 (r1 fold, 14 new): both causes of a stop that fires after its answer, the free name for a second ask, the
-    # quoted output, one slug on two stops, the empty table, the shipped registration and default, the time bound.
-    # 26 -> 34 (r2 fold, 8 new and 1 replaced): the declaration read from the source and never by running it, bound once,
-    # a literal; the quoted output's line and character bounds, its escaping, the last line too; a cause not observed;
-    # the exit code of a live run.
-    "scripts/check-owner-stop.py": 34,
+    "scripts/check-inventory.py": 193,  # 145 -> 157 (backlog #1001: the recorded H4 answer, its binding, its record and shape; 12 new); 157 -> 169 (fix-1001 r1 fold: the record line, the record path, fired_over consistency, the phase-1 filter; 12 new); 169 -> 171 (fix-1001 r2 fold: the six r1 substring-matcher mutations replaced by eight on the exact record-line grammar); 171 -> 175 (fix-1001 r3 fold: every record line for the step counts, lines split on "\n" only; 4 new, 6 re-anchored); 175 -> 193 (backlog #998: a fired stop needs an OPEN ask named for it: exit 4 without one, the name matched whole, the ask store read only then and refused whole, both answered-ask lines, the real process; 18 new, 1 re-anchored)
     # ⟳ 2026-11-15, marketplace-inventory plan Task 3: the staging tool, pinned in the commit that creates it. One
     # entry per refusal in `plan` and its helpers (declared-path shape, absent, outside, dangling, cycle, kind, the
     # .agents/skills and .claude-plugin rules, empty, collision), per `stage` refusal and write rule (names, out

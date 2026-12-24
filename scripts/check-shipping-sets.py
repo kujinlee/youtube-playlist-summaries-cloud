@@ -3677,15 +3677,10 @@ def _self_test_body() -> int:
         # `fixture_git.py` (the hook's own suite runs isolated) and `check-selftest-counts.py` ->
         # `check-regen-backlog-hook.py` (its POPULATION runs the new suite). Lost: 0 — the generator never had an edge
         # to the hook (it read the awk line through a Path, which this reader does not resolve), so none moves.
-        # ⟳ 2026-12-23 backlog #998 (build-998-owner-stop): 461 + 3 = 464. Gained: `check-owner-stop.py` ->
-        # `check-ask-store.py` (`read_asks` and `read_answered_asks`, the one reader of `docs/asks/`, by load) and ->
-        # `fixture_git.py` (its suite's isolation), and `check-selftest-counts.py` -> `check-owner-stop.py` (its
-        # POPULATION row). Lost: 0. The stop scripts it runs come from `STOPS`, no edge to this reader.
-        # ⟳ 2026-12-23 backlog #998 r1 fold (build-998-owner-stop): 464 + 1 = 465. Gained: `check-owner-stop.py` ->
-        # `check-inventory.py` (a case reads the shipped declaration by an independent literal path). Lost: 0.
-        # ⟳ 2026-12-23 backlog #998 r2 fold (build-998-owner-stop): 465 - 1 = 464. Lost: that same edge. The guard now
-        # parses a stop script's declaration and never loads the script, so the case's path is data, no longer a load.
-        pinned = (464, "11ce20f739583f25")
+        # ⟳ 2026-12-23 backlog #998 (build-998-owner-stop): 461 + 1 = 462. Gained: `check-inventory.py` ->
+        # `check-ask-store.py` (`stop_asks` reads `docs/asks/` through its one reader, by load, when the D1 checkpoint
+        # fires). Lost: 0.
+        pinned = (462, "6e8abe8530ceea56")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
