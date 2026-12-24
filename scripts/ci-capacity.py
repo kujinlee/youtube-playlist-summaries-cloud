@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1077 cases
+    python3 scripts/ci-capacity.py --self-test  # 1082 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -89,6 +89,7 @@ from __future__ import annotations
 import datetime as dt
 import errno
 import fcntl
+import itertools
 import json
 import math
 import os
@@ -1111,7 +1112,8 @@ class _Word(NamedTuple):
 # may expand (`{-e,-q}`, `x.s{h..h}`, `[-]e`, `*`, `~+`, `!`) or is simply not modelled, and makes the word unsafe,
 # FAIL-CLOSED: one rule instead of one per expansion. A `~` is safe only as the whole word or before `/` at its start
 # (`~/x`: the home directory); `~+`, `~-`, `~N` and `~user` name other directories. r3 (C3-1): `{` and `}` are outside
-# the set but judged apart, by bash's own rule: unsafe only in a word that also holds an unquoted `,` or `..`.
+# the set but judged apart (`_flush`): unsafe only with a `,` or `..` between the first unquoted `{` and the last
+# unquoted `}` of the word (backlog #1025).
 # r3 security: a wholly unquoted `{name}` (or `{name[i]}`) directly before `<` or `>` is bash's fd-variable
 # redirection: the word is CONSUMED by the operator, not passed, so every later argument shifts. Not modelled, so the
 # command is bad (fail-closed: every consumer refuses), never the word merely dropped.
@@ -1228,7 +1230,7 @@ class _Lexer:
     def _new_word(self):
         self.chars, self.inword, self.nonlit, self.glob, self.head = [], False, False, False, ""
         self.unsafe = False                    # backlog #1022: an unquoted character outside `_SAFE`
-        self.brace, self.bare = False, []      # r3 (C3-1): an unquoted `{`/`}` seen; the unquoted characters, joined
+        self.bare = []                         # r3 (C3-1): the word's unquoted characters, for the brace rule
         self.quoted = False                    # backlog #845: any part of the word was quoted or escaped
         self.tilde = False                     # backlog #1028: the word starts with an unquoted `~`
 
@@ -1243,10 +1245,14 @@ class _Lexer:
             return
         lit, quoted = "".join(self.chars), self.quoted
         # backlog #1022 r3 (C3-1): bash expands a brace group only when it holds an unquoted `,` or `..`; `{owner}` is
-        # the literal bash passes. COARSE and fail-closed: a brace with an unquoted `,` or `..` ANYWHERE in the word
-        # (the unquoted characters joined across any quoted part, which can only add a `..`) is an expansion
+        # the literal bash passes. backlog #1025: a separator counts only inside the SPAN from the first unquoted `{`
+        # to the last unquoted `}`; outside it, no `{` is before it or no `}` after it, so no group can hold it.
+        # COARSE and fail-closed inside: `{a}b,c{d}` is refused though literal. ⛔ Never narrow it to matching pairs:
+        # bash expands `{a},}` and `{a},b}`. (Joining the unquoted characters across a quoted part can only add a `..`.)
         bare = "".join(self.bare)
-        expands = self.brace and ("," in bare or ".." in bare)
+        first, last = bare.find("{"), bare.rfind("}")
+        span = bare[first + 1:last] if 0 <= first < last else ""
+        expands = "," in span or ".." in span
         # backlog #1022 pass 5: `safe` IMPLIES literal: an expansion anywhere (`$X`, `${X:-…}`, `$(…)`, a backtick, a
         # decoded escape) makes the word unsafe, so no reader that trusts `safe` can be handed a None `lit`
         w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit,
@@ -1465,7 +1471,7 @@ class _Lexer:
                 if c in "*?[":
                     self.glob = True
                 if c in "{}":
-                    self.brace = True                           # r3 (C3-1): judged at the flush, beside `,`/`..`
+                    pass                                        # r3 (C3-1): judged at the flush, from `self.bare`
                 elif c not in _SAFE and not (c == "~" and not self.inword and t[i + 1:i + 2] in ("", "/", " ", "\t", "\n")):
                     self.unsafe = True
                 if c == "~" and not self.inword:
@@ -5524,19 +5530,44 @@ def _task3_cases(case, part: str = "all") -> None:
         case("backlog #1022 r2: a write onto an existing 0644 scratch file, or a new one, stays data",
              [cl("cat > " + str(T / n) + " <<'EOF'\n" + push + " origin HEAD\nEOF") for n in ("r2-plain.txt", "r2-new.txt")],
              [[], []])
-        # backlog #1022 r3 (C3-1): bash expands a brace group only when it holds an unquoted `,` or `..`, so gh's own
+        # backlog #1022 r3 (C3-1): bash expands a brace group only when it HOLDS an unquoted `,` or `..`, so gh's own
         # `{owner}/{repo}` placeholders are the literal bash passes, and a read holding them stays data (as on master)
         case("backlog #1022 r3: a gh api read with {owner}/{repo} placeholders stays data",
              [cl(c) for c in ("gh api repos/{owner}/{repo}/pulls/762 --jq .title",
                               "gh api repos/{owner}/{repo}/actions/runs --jq '.workflow_runs[0].status'")],
              [[], []])
-        case("backlog #1022 r3: a brace beside an unquoted comma or `..` still counts (a comma elsewhere over-refuses)",
-             [all_counts(cl(c)) for c in ("gh api repos/{a,--method=POST}/x", "gh api repos/o/r/pulls/{1..3}",
-                                          "gh api repos/o/r/{a}.b,c")],
-             [True, True, True])
-        case("backlog #1022 r3: the lexer marks a brace word unsafe only beside an unquoted `,` or `..`",
-             [w.safe for w in _parse("x {owner} {a,b} {1..3} {a}.b,c x{a'..'b} 'x{a,b}' x{a','b}")[0][0].words[1:]],
-             [True, False, False, False, True, True, True])
+        case("backlog #1022 r3: a brace group holding an unquoted comma or `..` still counts",
+             [all_counts(cl(c)) for c in ("gh api repos/{a,--method=POST}/x", "gh api repos/o/r/pulls/{1..3}")],
+             [True, True])
+        safe_of = lambda text: [w.safe for w in _parse("x " + text)[0][0].words[1:]]                        # noqa: E731
+        case("backlog #1022 r3: the lexer marks a brace word unsafe only when it holds an unquoted `,` or `..`",
+             safe_of("{owner} {a,b} {1..3} x{a'..'b} 'x{a,b}' x{a','b}"), [True, False, False, True, True, True])
+        # backlog #1025: only a separator between the FIRST unquoted `{` and the LAST unquoted `}` can make bash expand
+        case("backlog #1025: a gh api read whose `...` is outside its placeholders is data, a comma inside one counts",
+             [cl("gh api repos/{owner}/{repo}/compare/main...HEAD"), all_counts(cl("gh api repos/{owner,x}/y...z"))],
+             [[], True])
+        case("backlog #1025: a comma or `..` before the first `{` or after the last `}` is literal, one between is not",
+             safe_of("a,b{c} {c}a..b {a}.b,c {a,b} {1..3}"), [True, True, True, False, False])
+        case("backlog #1025: a comma after an inner `}` counts, since bash pairs the first `{` with a later `}`",
+             [all_counts(cl("git commit -m '" + push + "' " + w)) for w in ("{a},-e}", "{a}{b},-e}")], [True, True])
+        case("backlog #1025: a quoted brace opens or closes no span",
+             safe_of("'{'a,b} {a,b'}' {a','b} {a,b}"), [True, True, True, False])
+        # The rule against the machine's own bash: every word of 1 to 5 of these characters (5, not 4: `{a},}` is the
+        # shortest word on which counting nested pairs would call an expansion literal). The words are only ever
+        # ARGUMENTS of `printf`, and hold no character that could end or start a command.
+        corpus = ["".join(p) for n in range(1, 6) for p in itertools.product("{},.a-", repeat=n)]
+        try:
+            ask = "".join("printf '%s\\n' " + w + " =END=\n" for w in corpus)
+            told = lambda script, d: subprocess.run(["/bin/bash"], input=script, cwd=d, capture_output=True,   # noqa: E731
+                                                    text=True, timeout=60, check=True).stdout
+            said = _bash_answers("brace", [ask], told)[0].split("=END=\n")[:-1]
+            lexed = safe_of(" ".join(corpus))
+            fuzzed = ([w for w, ok, argv in zip(corpus, lexed, said) if ok and argv != w + "\n"][:5],
+                      len(said) == len(lexed) == len(corpus) == 9330)
+        except Exception as exc:                                 # noqa: BLE001 - no bash, or it failed: a red row
+            fuzzed = f"CANNOT RUN — {type(exc).__name__}: {exc}"
+        case("backlog #1025: bash passes every word the lexer calls safe unchanged (all words of 1 to 5 of `{},.a-`)",
+             fuzzed, ([], True))
         # r3 security: `{v}>f` / `{v}<f` is bash's fd-variable redirection; it CONSUMES the brace word, shifting every
         # later argument, so a command holding one is not modelled and counts (a `{owner} ` before a space stays data)
         fdv = ["gh api P -q {v}>/dev/null -- -XPOST", "git commit -m {v}>/dev/null -m -e -m '" + P + "'",

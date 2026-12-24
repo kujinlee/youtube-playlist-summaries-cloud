@@ -5494,8 +5494,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                    self.brace = True                           # r3 (C3-1): judged at the flush, beside `,`/`..`",
-        "                    pass                                        # r3 (C3-1): judged at the flush, beside `,`/`..`"
+        "        first, last = bare.find(\"{\"), bare.rfind(\"}\")",
+        "        first, last = -1, -1"
       ]
     ],
     "expect": [
@@ -5667,8 +5667,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        expands = self.brace and (\",\" in bare or \"..\" in bare)",
-        "        expands = self.brace"
+        "        expands = \",\" in span or \"..\" in span",
+        "        expands = bool(span)"
       ]
     ],
     "expect": [
@@ -5699,6 +5699,45 @@
     ],
     "expect": [
       "backlog #1028: a write to ~/ is under the home directory, one to a quoted ~ is under the cwd"
+    ]
+  },
+  {
+    "name": "b1025 -- the brace span ends at the first unquoted }",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "bare.rfind(\"}\")",
+        "bare.find(\"}\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1025: a comma after an inner `}` counts, since bash pairs the first `{` with a later `}`"
+    ]
+  },
+  {
+    "name": "b1025 -- a comma anywhere in the word is read as inside the braces",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "expands = \",\" in span",
+        "expands = \",\" in bare"
+      ]
+    ],
+    "expect": [
+      "backlog #1025: a comma or `..` before the first `{` or after the last `}` is literal, one between is not"
+    ]
+  },
+  {
+    "name": "b1025 -- a brace range is not an expansion",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or \"..\" in span",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1025: a comma or `..` before the first `{` or after the last `}` is literal, one between is not"
     ]
   }
 ]
