@@ -349,7 +349,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        return (\"cannot\", f\"{name}: --self-test did not finish. NOT CHECKED.{evidence(captured(exc))}\")",
+        "        return (\"cannot\", f\"{name}: --self-test did not finish. NOT CHECKED.{evidence(*captured(exc))}\")",
         "        return None"
       ]
     ],
@@ -1037,12 +1037,12 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "Fix the suite first.{evidence(out)}\")",
+        "Fix the suite first.{evidence(out, err)}\")",
         "Fix the suite first.\")"
       ]
     ],
     "expect": [
-      "backlog #1029: a red suite's [FAIL] lines appear under its line, and nothing else it printed"
+      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
     ]
   },
   {
@@ -1050,7 +1050,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "is not a verdict. NOT CHECKED.{evidence(out)}\")",
+        "is not a verdict. NOT CHECKED.{evidence(out, err)}\")",
         "is not a verdict. NOT CHECKED.\")"
       ]
     ],
@@ -1063,8 +1063,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "                          f\"NOT CHECKED.{evidence(out)}\")\n",
-        "                          f\"NOT CHECKED.\")\n"
+        "f\"NOT CHECKED.{evidence(out, err, 'NOT RUN:')}\")",
+        "f\"NOT CHECKED.\")"
       ]
     ],
     "expect": [
@@ -1076,7 +1076,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "did not finish. NOT CHECKED.{evidence(captured(exc))}\")",
+        "did not finish. NOT CHECKED.{evidence(*captured(exc))}\")",
         "did not finish. NOT CHECKED.\")"
       ]
     ],
@@ -1089,7 +1089,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "may still be running. NOT CHECKED.{evidence(captured(exc))}\")",
+        "may still be running. NOT CHECKED.{evidence(*captured(exc))}\")",
         "may still be running. NOT CHECKED.\")"
       ]
     ],
@@ -1116,7 +1116,7 @@
     "edits": [
       [
         "for part in (exc.output, exc.stderr))",
-        "for part in (exc.output,))"
+        "for part in (exc.output, None))"
       ]
     ],
     "expect": [
@@ -1128,8 +1128,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "tail = lines[-TAIL_LINES:]",
-        "tail = lines[:TAIL_LINES]"
+        "range(len(lines))[-TAIL_LINES:]",
+        "range(len(lines))[:TAIL_LINES]"
       ]
     ],
     "expect": [
@@ -1154,8 +1154,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "hits[:MAX_FAIL_LINES]",
-        "hits"
+        "in cases[:MAX_FAIL_LINES]:",
+        "in cases:"
       ]
     ],
     "expect": [
@@ -1167,8 +1167,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "if more > 0 else []",
-        "if more > 99 else []"
+        "    if len(cases) > MAX_FAIL_LINES:\n",
+        "    if len(cases) > 99:\n"
       ]
     ],
     "expect": [
@@ -1180,12 +1180,12 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "if ln.lstrip().startswith(markers)]",
-        "if any(m in ln for m in markers)]"
+        "        if ln.lstrip().startswith(markers):\n",
+        "        if any(m in ln for m in markers):\n"
       ]
     ],
     "expect": [
-      "backlog #1029: a red suite's [FAIL] lines appear under its line, and nothing else it printed"
+      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
     ]
   },
   {
@@ -1193,12 +1193,12 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "marked(\"its [FAIL] lines:\", \"[FAIL]\")",
-        "marked(\"its [FAIL] lines:\", \"[FAIL]\", \"✗\")"
+        "lines:\", (\"[FAIL]\", *also)),",
+        "lines:\", (\"[FAIL]\", \"✗\", *also)),"
       ]
     ],
     "expect": [
-      "backlog #1029: a red suite's [FAIL] lines appear under its line, and nothing else it printed"
+      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
     ]
   },
   {
@@ -1206,8 +1206,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "(\"✗\", \"FAIL:\", \"FAIL \", \"FAILED\")\n\n\ndef evidence",
-        "(\"✗\", \"FAIL:\", \"FAILED\")\n\n\ndef evidence"
+        "(\"✗\", \"FAIL:\", \"FAIL \", \"FAILED\")\n# A terminal",
+        "(\"✗\", \"FAIL:\", \"FAILED\")\n# A terminal"
       ]
     ],
     "expect": [
@@ -1215,16 +1215,16 @@
     ]
   },
   {
-    "name": "backlog #1029: another marker's lines hide the tail",
+    "name": "backlog #1029: marked lines hide the tail",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "*OTHER_FAIL_MARKERS)\n                 + [",
-        "*OTHER_FAIL_MARKERS)\n                 or ["
+        "    for name, lines in streams.items():\n        tail =",
+        "    for name, lines in ({} if cases else streams).items():\n        tail ="
       ]
     ],
     "expect": [
-      "backlog #1029: with no [FAIL] line, a line that starts with another FAIL marker is shown before the tail"
+      "backlog #1029 r1: a demo's [FAIL] line never hides a later cause of death, on either stream"
     ]
   },
   {
@@ -1233,11 +1233,271 @@
     "edits": [
       [
         "return (\"problem\", f\"{name}: {why}\") if why",
-        "return (\"problem\", f\"{name}: {why}{evidence(out)}\") if why"
+        "return (\"problem\", f\"{name}: {why}{evidence(out, err)}\") if why"
       ]
     ],
     "expect": [
       "backlog #1029: a suite that exits 0 prints none of its output, even a [FAIL] line"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the report prints only the first line of a red suite's verdict",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "print(f\"  ✗ {p}\")",
+        "print(\"  ✗ \" + p.split(\"\\n\")[0])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r1: the PRINTED report has each red suite's evidence, from both streams, under its own ✗ line"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the report prints only the first line of a CANNOT RUN verdict",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "print(f\"  ? {c}\", file=sys.stderr)",
+        "print(\"  ? \" + c.split(\"\\n\")[0], file=sys.stderr)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r1: the PRINTED report has each CANNOT RUN suite's evidence under its own ? line, and nothing of a green suite"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a finished suite's stderr is dropped",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    return proc.returncode, out, err\n",
+        "    return proc.returncode, out, \"\"\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1029 r1: the PRINTED report has each red suite's evidence, from both streams, under its own ✗ line"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the streams are joined before they are read",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "{\"stdout\": printed_lines(out), \"stderr\": printed_lines(err)}",
+        "{\"stdout\": printed_lines(out + err), \"stderr\": []}"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a stream that ends without a newline does not swallow the other's first line"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the count is read from streams joined mid-line",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "printed_total(f\"{out}\\n{err}\")",
+        "printed_total(out + err)"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a count line without a newline is still read when the suite also wrote to stderr"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the lines under a [FAIL] line are dropped",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            found[-1].append(i)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a line at the marker's own indent is its detail",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "indent(i) > indent(found[-1][0])",
+        "indent(i) >= indent(found[-1][0])"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a deeper line further down is taken as the last case's detail",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "found and found[-1][-1] == i - 1 and",
+        "found and"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a case's detail is not bounded",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "min(len(detail), MAX_DETAIL, left)",
+        "min(len(detail), left)"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a long detail keeps both its ends, and says how many lines are between them"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a long detail loses its last lines",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "detail[:keep // 2], detail[len(detail) - (keep - keep // 2):]",
+        "detail[:keep], []"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a long detail keeps both its ends, and says how many lines are between them"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a cut detail does not say so",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        if keep < len(detail):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a long detail keeps both its ends, and says how many lines are between them"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: the details have no bound together",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        left -= keep\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: the details have one bound together, and every case keeps its own line"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: NOT RUN lines are not marked at exit 4",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "evidence(out, err, 'NOT RUN:')",
+        "evidence(out, err)"
+      ]
+    ],
+    "expect": [
+      "backlog #1029: ...and it shows which cases were NOT RUN"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: NOT RUN lines are marked in a red suite too",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "Fix the suite first.{evidence(out, err)}",
+        "Fix the suite first.{evidence(out, err, 'NOT RUN:')}"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: NOT RUN lines are marked at that exit code only, not in a red suite"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: control characters are left in",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "CONTROLS.sub(\"\", raw)",
+        "raw"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a marker after a colour, a NUL or a carriage return counts, and no control character is shown"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: only colours are removed, not a NUL",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                      r\"|[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]\")",
+        "                      )"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a marker after a colour, a NUL or a carriage return counts, and no control character is shown"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a carriage return does not end a line",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "re.split(r\"[\\r\\n]\", text)",
+        "text.split(\"\\n\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a marker after a colour, a NUL or a carriage return counts, and no control character is shown"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a line is never cut",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "{ln[:LINE_CHARS]}",
+        "{ln}"
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a line is cut at 2,000 characters, and says how many are not shown"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a cut line does not say so",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "if len(ln) > LINE_CHARS else \"\"",
+        "if False else \"\""
+      ]
+    ],
+    "expect": [
+      "backlog #1029 r1: a line is cut at 2,000 characters, and says how many are not shown"
+    ]
+  },
+  {
+    "name": "backlog #1029 r1: a line shown as marked is repeated in the tail",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "for i in tail if i not in seen[name]]",
+        "for i in tail]"
+      ]
+    ],
+    "expect": [
+      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
     ]
   }
 ]

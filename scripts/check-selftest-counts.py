@@ -107,11 +107,15 @@ sends both streams to one log. If stderr is FULL and never read, `run_suites` st
 
 A SUITE THAT EXITS NON-ZERO OR IS KILLED SHOWS WHY (backlog #1029)
 ------------------------------------------------------------------
-Under its line: its `[FAIL]` lines (at most 40, then how many more). With none, its lines that start with another
-FAIL marker, if any, and the last 15 lines it printed, labelled as such. In CI the `verify` job stops at this step,
-so the suite's own step never runs, and the bare "exited 1" was the only trace (PR #795). A suite that exits 0
-prints none of its output.
-⚠ STATED BOUND: what a killed suite had not flushed is lost; "none of its output was captured" is then the line.
+Under its line: its `[FAIL]` lines (at most 40, then how many more), each with the deeper-indented lines after it
+(its `got:`/`want:`, a traceback). With none, its lines that start with another FAIL marker, if any. An exit 4 counts
+its `NOT RUN:` lines too. Then ALWAYS the last 15 lines of its stdout and of its stderr, each labelled, because a
+marked line does not prove that nothing else went wrong. In CI the `verify` job stops at this step, so the suite's own
+step never runs, and the bare "exited 1" was the only trace (PR #795). A suite that exits 0 prints none of its output.
+⚠ STATED BOUNDS: what a killed suite had not flushed is lost. A `want` printed at its marker's own indent is shown only
+if the tail reaches it. The text is shown AS PRINTED, with control characters removed and each line cut at 2,000
+characters: nothing is redacted, so a red suite that prints its environment (`PATH`, say) puts it in this log, as
+running that suite does.
 
 Usage:
     python3 scripts/check-selftest-counts.py                       # every pinned suite (CI)
@@ -119,7 +123,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 112 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 124 cases
 """
 from __future__ import annotations
 
@@ -522,8 +526,8 @@ class LeftRunning(subprocess.TimeoutExpired):
 
 
 def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
-                  grace: float = 2.0) -> tuple[int, str]:
-    """`script --self-test` in its OWN session, so a timeout reaches every process it started.
+                  grace: float = 2.0) -> tuple[int, str, str]:
+    """(rc, stdout, stderr) of `script --self-test`, in its OWN session, so a timeout reaches every process it started.
 
     ⛔ `subprocess.run(timeout=…)` kills only the direct child. A suite that started a helper and
     hung left that helper running after CANNOT RUN — holding a core the pool's other slots wanted,
@@ -540,7 +544,7 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
         if not kill_group(proc, grace):
             raise LeftRunning(exc.cmd, exc.timeout, exc.output, exc.stderr) from exc
         raise
-    return proc.returncode, out + err
+    return proc.returncode, out, err
 
 
 def kill_group(proc: subprocess.Popen, grace: float) -> bool:
@@ -700,63 +704,105 @@ NOT_RUN_RC = 4
 
 # ── a red suite's own evidence (backlog #1029) ──────────────────────────────────────────────────
 EVIDENCE_INDENT = "      "
-MAX_FAIL_LINES = 40
-TAIL_LINES = 15
+MAX_FAIL_LINES = 40     # marked lines shown
+MAX_DETAIL = 16         # lines shown under one of them...
+MAX_DETAIL_ALL = 120    # ...and under all of them
+TAIL_LINES = 15         # of each stream
+LINE_CHARS = 2000
 # How the few suites that never print `[FAIL]` mark a failed case. MEASURED 2026-12-23: `check-goal-status.py` prints
-# two such lines when GREEN (its fixtures' output), so they are read only when there is no `[FAIL]` line, and never
-# instead of the tail: a crash after such a line would be hidden by it.
+# two such lines when GREEN (its fixtures' output), so they are read only when there is no `[FAIL]` line.
 OTHER_FAIL_MARKERS = ("✗", "FAIL:", "FAIL ", "FAILED")
+# A terminal's control sequences (CSI, OSC, the two-character ones), then any other control character but the tab.
+CONTROLS = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]"
+                      r"|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
-def evidence(out: str | None) -> str:
-    """What a suite that did not end well printed, as the lines that go under its verdict: its `[FAIL]` lines, else
-    its lines that start with another marker, if any, AND the tail of its output. At most `MAX_FAIL_LINES` marked
-    lines, then how many more. ⚠ A line is never cut, so the bound is on lines, not bytes."""
-    lines = [ln.rstrip() for ln in (out or "").split("\n") if ln.strip()]
-    if not lines:
+def printed_lines(text: str) -> list[str]:
+    """The non-blank lines of one stream, without control characters. A carriage return ends a line too."""
+    return [ln for raw in re.split(r"[\r\n]", text) if (ln := CONTROLS.sub("", raw).rstrip())]
+
+
+def marked_cases(lines: list[str], markers: tuple[str, ...]) -> list[list[int]]:
+    """For each line that starts with one of `markers`: its index, then those of the deeper-indented lines after it."""
+    def indent(i: int) -> int:
+        return len(lines[i]) - len(lines[i].lstrip())
+    found: list[list[int]] = []
+    for i, ln in enumerate(lines):
+        if ln.lstrip().startswith(markers):
+            found.append([i])
+        elif found and found[-1][-1] == i - 1 and indent(i) > indent(found[-1][0]):
+            found[-1].append(i)
+    return found
+
+
+def evidence(out: str, err: str, *also: str) -> str:
+    """What a suite that did not end well printed, as the lines that go under its verdict: its marked lines (`[FAIL]`
+    and `also`, else another FAIL marker) with their detail, AND the tail of each stream (backlog #1029 r1: a marked
+    line, a fixture's demo say, hid the real cause). ⛔ The streams are read apart: joined, the last line of one and
+    the first of the other became one line. A line shown as marked is not repeated in a tail, whose label counts it."""
+    streams = {"stdout": printed_lines(out), "stderr": printed_lines(err)}
+    if not any(streams.values()):
         return f"\n{EVIDENCE_INDENT}none of its output was captured"
+    body: list[str] = []
+    seen: dict[str, set[int]] = {name: set() for name in streams}
+    for label, markers in ((f"its {' and '.join(('[FAIL]', *also))} lines:", ("[FAIL]", *also)),
+                           ("its lines that start with another FAIL marker:", OTHER_FAIL_MARKERS)):
+        cases = [(name, case) for name, lines in streams.items() for case in marked_cases(lines, markers)]
+        if cases:
+            body.append(label)
+            break
+    left = MAX_DETAIL_ALL
+    for name, (first, *detail) in cases[:MAX_FAIL_LINES]:
+        keep = min(len(detail), MAX_DETAIL, left)
+        left -= keep
+        # Both ends: a `got:` comes first, and a traceback names its exception last.
+        head, last = detail[:keep // 2], detail[len(detail) - (keep - keep // 2):]
+        seen[name].update([first, *head, *last])
+        body += [streams[name][i] for i in (first, *head)]
+        if keep < len(detail):
+            body.append(f"    … {len(detail) - keep} more line(s) of this case")
+        body += [streams[name][i] for i in last]
+    if len(cases) > MAX_FAIL_LINES:
+        body.append(f"… {len(cases) - MAX_FAIL_LINES} more")
+    for name, lines in streams.items():
+        tail = range(len(lines))[-TAIL_LINES:]
+        rest = [lines[i] for i in tail if i not in seen[name]]
+        above = f" ({len(tail) - len(rest)} of them shown above)" if len(rest) < len(tail) else ""
+        body += [f"the last {len(tail)} line(s) of its {name}{above}:", *rest] if lines else [f"nothing on its {name}"]
+    return "".join(f"\n{EVIDENCE_INDENT}{ln[:LINE_CHARS]}"
+                   + (f" … {len(ln) - LINE_CHARS} more character(s)" if len(ln) > LINE_CHARS else "") for ln in body)
 
-    def marked(label: str, *markers: str) -> list[str]:
-        hits = [ln for ln in lines if ln.lstrip().startswith(markers)]
-        more = len(hits) - MAX_FAIL_LINES
-        return ([label] if hits else []) + hits[:MAX_FAIL_LINES] + ([f"… {more} more"] if more > 0 else [])
-    shown = marked("its [FAIL] lines:", "[FAIL]")
-    if not shown:
-        tail = lines[-TAIL_LINES:]
-        shown = (marked("its lines that start with another FAIL marker:", *OTHER_FAIL_MARKERS)
-                 + [f"no [FAIL] line; the last {len(tail)} line(s) it printed:", *tail])
-    return "".join(f"\n{EVIDENCE_INDENT}{ln}" for ln in shown)
 
-
-def captured(exc: subprocess.TimeoutExpired) -> str:
-    """What a timed-out suite had printed. `communicate` hands it over as BYTES, even from a text pipe. ⚠ A suite whose
-    stdout is a pipe buffers it, so lines it had not flushed when it was killed are lost."""
-    return "".join(part.decode("utf-8", "replace") if isinstance(part, bytes) else part or ""
-                   for part in (exc.output, exc.stderr))
+def captured(exc: subprocess.TimeoutExpired) -> tuple[str, str]:
+    """(stdout, stderr) of a timed-out suite so far. `communicate` hands them over as BYTES, even from a text pipe.
+    ⚠ A suite whose stdout is a pipe buffers it, so lines it had not flushed when it was killed are lost."""
+    out, err = (part.decode("utf-8", "replace") if isinstance(part, bytes) else part or ""
+                for part in (exc.output, exc.stderr))
+    return out, err
 
 
 def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple[str, str] | None:
     """One suite's verdict: None (its count agrees), ("problem", why) or ("cannot", why)."""
     name = script.name
     try:
-        rc, out = (run or run_self_test)(script, env)
+        rc, out, err = (run or run_self_test)(script, env)
     except LeftRunning as exc:
         return ("cannot", f"{name}: --self-test did not finish, and its process group was not seen to end: a "
-                          f"process in it may still be running. NOT CHECKED.{evidence(captured(exc))}")
+                          f"process in it may still be running. NOT CHECKED.{evidence(*captured(exc))}")
     except subprocess.TimeoutExpired as exc:
-        return ("cannot", f"{name}: --self-test did not finish. NOT CHECKED.{evidence(captured(exc))}")
+        return ("cannot", f"{name}: --self-test did not finish. NOT CHECKED.{evidence(*captured(exc))}")
     if rc < 0:
         return ("cannot", f"{name}: --self-test was killed by signal {-rc} before it finished, "
-                          f"so whatever count it printed is not a verdict. NOT CHECKED.{evidence(out)}")
+                          f"so whatever count it printed is not a verdict. NOT CHECKED.{evidence(out, err)}")
     if rc == NOT_RUN_RC:
-        counts = re.findall(r"(\d+) cases NOT RUN", out)
+        counts = re.findall(r"(\d+) cases NOT RUN", f"{out}\n{err}")
         return ("cannot", f"{name}: --self-test exited {NOT_RUN_RC} — {counts[-1] if counts else '?'} cases NOT RUN, "
                           f"so its tally counts only the cases that ran and cannot meet its declared count. "
-                          f"NOT CHECKED.{evidence(out)}")
+                          f"NOT CHECKED.{evidence(out, err, 'NOT RUN:')}")
     if rc != 0:
         return ("problem", f"{name}: --self-test exited {rc} — its own cases are red, so its "
-                           f"declared count proves nothing. Fix the suite first.{evidence(out)}")
-    total = printed_total(out)
+                           f"declared count proves nothing. Fix the suite first.{evidence(out, err)}")
+    total = printed_total(f"{out}\n{err}")     # joined bare, `1/1 passed` + a warning is no count line
     if total is None:
         return ("cannot", f"{name}: --self-test printed no `N/M … passed` line, so the count "
                           f"could not be read. NOT CHECKED.")
@@ -1501,7 +1547,7 @@ def _self_test_body() -> int:
         def one_hangs(script: Path, env):
             if script.name == "h1.py":
                 raise subprocess.TimeoutExpired("x", 600)
-            return (0, "1/1 passed")
+            return (0, "1/1 passed", "")
         problems, cannot, agreed = audit(root, pinned, cd, pc.child_env, jobs=2, run=one_hangs)
         import contextlib
         import io
@@ -1526,7 +1572,7 @@ def _self_test_body() -> int:
             def fake(script: Path, env):
                 ran.append(script.name)
                 # The node suite, run without node, is RED — what a fresh worktree saw (measured).
-                return (1, "0/1 passed") if script.name == "n.py" else (0, printed)
+                return (1, "0/1 passed", "") if script.name == "n.py" else (0, printed, "")
             return fake
         problems, cannot, _ = audit(root, pinned, cd, pc.child_env, run=node_run("1/1 passed"),
                                     node_suites=frozenset({"n.py"}))
@@ -1795,18 +1841,20 @@ def _self_test_body() -> int:
         check("backlog #917: output that stops inside a UTF-8 character is not a crash of the check, whether the suite "
               "timed out or ended", (once_ready("cut.py"), ended),
               ((("cannot", "cut.py: --self-test did not finish. NOT CHECKED.\n"
-                           f"{EVIDENCE_INDENT}no [FAIL] line; the last 1 line(s) it printed:\n"
-                           f"{EVIDENCE_INDENT}ok \ufffd"), True), (3, "ok \ufffd")))
+                           f"{EVIDENCE_INDENT}the last 1 line(s) of its stdout:\n"
+                           f"{EVIDENCE_INDENT}ok \ufffd\n{EVIDENCE_INDENT}nothing on its stderr"), True), (3, "ok \ufffd", "")))
         # backlog #1029: a suite that hangs shows what it printed before the kill, from both its streams.
         (root / "hangs_red.py").write_text(
-            "import sys, time\nprint('[FAIL] case delta', flush=True)\n"
+            "import sys, time\nprint('[FAIL] case delta\\nwaiting', end='', flush=True)\n"
             "print('[FAIL] case epsilon', file=sys.stderr, flush=True)\n"
             f"open({str(root / 'hangs_red.py.ready')!r}, 'w').close()\ntime.sleep(60)\n")
         check("backlog #1029: a TIMED-OUT suite's verdict carries the [FAIL] lines it printed before the kill",
               once_ready("hangs_red.py"),
               (("cannot", "hangs_red.py: --self-test did not finish. NOT CHECKED.\n"
-                          f"{EVIDENCE_INDENT}its [FAIL] lines:\n{EVIDENCE_INDENT}[FAIL] case delta\n"
-                          f"{EVIDENCE_INDENT}[FAIL] case epsilon"), True))
+                          + "\n".join(EVIDENCE_INDENT + ln for ln in (
+                              "its [FAIL] lines:", "[FAIL] case delta", "[FAIL] case epsilon",
+                              "the last 2 line(s) of its stdout (1 of them shown above):", "waiting",
+                              "the last 1 line(s) of its stderr (1 of them shown above):"))), True))
 
         def left_running(script: Path, env: dict[str, str]):
             raise LeftRunning("x", 1, b"[FAIL] case zeta\n", None)
@@ -1828,7 +1876,9 @@ def _self_test_body() -> int:
             subprocess.Popen, globals()["kill_group"] = saved_popen, saved_kill
         check("backlog #1029: ...and so does a suite whose process group may still be running",
               ((check_one(root / "x.py", {}, cd, run=left_running) or ("", ""))[1].split("\n")[1:], kept),
-              ([f"{EVIDENCE_INDENT}its [FAIL] lines:", f"{EVIDENCE_INDENT}[FAIL] case zeta"],
+              ([EVIDENCE_INDENT + ln for ln in (
+                  "its [FAIL] lines:", "[FAIL] case zeta", "the last 1 line(s) of its stdout (1 of them shown above):",
+                  "nothing on its stderr")],
                ("LeftRunning", b"out", b"err")))
 
         (root / "dies.py").write_text(
@@ -1839,61 +1889,168 @@ def _self_test_body() -> int:
                   "dies.py: --self-test was killed by signal 9"), True)
         check("backlog #1029: ...and that verdict shows the tail of what it printed before the signal",
               got and got[1].split("\n")[1:],
-              [f"{EVIDENCE_INDENT}no [FAIL] line; the last 1 line(s) it printed:",
-               f"{EVIDENCE_INDENT}1/1 passed"])
+              [f"{EVIDENCE_INDENT}the last 1 line(s) of its stdout:", f"{EVIDENCE_INDENT}1/1 passed",
+               f"{EVIDENCE_INDENT}nothing on its stderr"])
 
         # The contrasting inputs: a suite that FINISHES returns its own rc and output, under the env
         # it was given; and a count the docstring disagrees with is a named problem.
-        (root / "echo.py").write_text("import os, sys\nprint(os.environ['MARK'])\nsys.exit(3)\n")
+        (root / "echo.py").write_text("import os, sys\nprint(os.environ['MARK'])\nprint('e', file=sys.stderr)\nsys.exit(3)\n")
         check("a suite that finishes in time returns its rc and output, under the env it was given",
               run_self_test(root / "echo.py", {**os.environ, "MARK": "m7"}, timeout=60, grace=1.0),
-              (3, "m7\n"))
+              (3, "m7\n", "e\n"))
         (root / "drifts.py").write_text('"""x"""\n')
         check("a printed count the docstring disagrees with is a problem, by name",
               check_one(root / "drifts.py", {}, lambda doc, total: f"declares 2, printed {total}",
-                        run=lambda script, env: (0, "1/1 passed")),
+                        run=lambda script, env: (0, "1/1 passed", "")),
               ("problem", "drifts.py: declares 2, printed 1"))
 
         # backlog #1029: a red suite's verdict carries its own evidence, through `check_one`, never the helper alone.
         bare = ("drifts.py: --self-test exited 1 — its own cases are red, so its declared count proves nothing. "
                 "Fix the suite first.")
 
-        def under(out: str, rc: int = 1) -> list[str] | str:
+        def under(out: str, err: str = "", rc: int = 1) -> list[str] | str:
             """The lines under the suite's ✗ line, unindented; the whole verdict if that line is not the usual one."""
-            kind, why = check_one(root / "drifts.py", {}, cd, run=lambda script, env: (rc, out)) or ("", "")
+            kind, why = check_one(root / "drifts.py", {}, cd, run=lambda script, env: (rc, out, err)) or ("", "")
             first, *rest = why.split("\n")
             return ([ln.removeprefix(EVIDENCE_INDENT) for ln in rest]
                     if rc != 1 or (kind, first) == ("problem", bare) else why)
-        check("backlog #1029: a red suite's [FAIL] lines appear under its line, and nothing else it printed",
+
+        def marked_part(out: str, err: str = "", rc: int = 1) -> list[str]:
+            """`under`, up to the first tail's label."""
+            lines = under(out, err, rc)
+            ends = [i for i, ln in enumerate(lines) if ln.startswith(("the last ", "nothing on its "))]
+            return lines[:ends[0]] if ends else lines
+        silent = "nothing on its stderr"
+        check("backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them",
               [under("  ✓ fine\n  [FAIL] case alpha\nsays [FAIL] later\n✗ a demo\n2/3 passed\n"),
                under("[FAIL] case beta\n  [FAIL] case gamma\n0/2 passed\n")],
-              [["its [FAIL] lines:", "  [FAIL] case alpha"],
-               ["its [FAIL] lines:", "[FAIL] case beta", "  [FAIL] case gamma"]])
+              [["its [FAIL] lines:", "  [FAIL] case alpha", "the last 5 line(s) of its stdout (1 of them shown above):",
+                "  ✓ fine", "says [FAIL] later", "✗ a demo", "2/3 passed", silent],
+               ["its [FAIL] lines:", "[FAIL] case beta", "  [FAIL] case gamma",
+                "the last 3 line(s) of its stdout (2 of them shown above):", "0/2 passed", silent]])
         many = [f"line {i}" for i in range(1, 21)]
         check("backlog #1029: a red suite with no FAIL marker shows the tail of its output, labelled as a tail",
               [under("\n".join(many)), under("only line\n\n"), under("\n")],
-              [["no [FAIL] line; the last 15 line(s) it printed:", *many[5:]],
-               ["no [FAIL] line; the last 1 line(s) it printed:", "only line"], ["none of its output was captured"]])
+              [["the last 15 line(s) of its stdout:", *many[5:], silent],
+               ["the last 1 line(s) of its stdout:", "only line", silent], ["none of its output was captured"]])
         check("backlog #1029: with no [FAIL] line, a line that starts with another FAIL marker is shown before the tail",
               [under("\n".join([f"  {m} x", f"says {m} later", *many]))[:3] for m in ("✗", "FAIL:", "FAIL ", "FAILED")],
               [["its lines that start with another FAIL marker:", f"  {m} x",
-                "no [FAIL] line; the last 15 line(s) it printed:"] for m in ("✗", "FAIL:", "FAIL ", "FAILED")])
+                "the last 15 line(s) of its stdout:"] for m in ("✗", "FAIL:", "FAIL ", "FAILED")])
         check("backlog #1029: a suite that exits 0 prints none of its output, even a [FAIL] line",
               [check_one(root / "drifts.py", {}, lambda doc, total: why,
-                         run=lambda script, env: (0, "[FAIL] a demo of the failure line\n1/1 passed"))
+                         run=lambda script, env: (0, "[FAIL] a demo of the failure line\n1/1 passed\n", "a warning"))
                for why in ("declares 2, printed 1", None)],
               [("problem", "drifts.py: declares 2, printed 1"), None])
 
+        check("backlog #1029 r1: a count line without a newline is still read when the suite also wrote to stderr",
+              check_one(root / "drifts.py", {}, lambda doc, total: f"printed {total}",
+                        run=lambda script, env: (0, "4/4 passed", "a warning")), ("problem", "drifts.py: printed 4"))
+
         def marked_lines(n: int) -> list[str]:
-            return under("".join(f"[FAIL] c{i}\n" for i in range(n)))[1:]
+            return marked_part("".join(f"[FAIL] c{i}\n" for i in range(n)))[1:]
         check("backlog #1029: at most 40 marked lines are shown, then how many more",
               [(len(got), got[-1:]) for got in map(marked_lines, (40, 41, 55))],
               [(40, ["[FAIL] c39"]), (41, ["… 1 more"]), (41, ["… 15 more"])])
 
+        # Review r1: a recognised `[FAIL]` line was taken as proof that nothing else in the output mattered.
+        check("backlog #1029 r1: a demo's [FAIL] line never hides a later cause of death, on either stream",
+              [under("[FAIL] a demo\ndied: out of memory\n", "Traceback: boom\n"), under("[FAIL] a demo\n", "x\n")],
+              [["its [FAIL] lines:", "[FAIL] a demo", "the last 2 line(s) of its stdout (1 of them shown above):",
+                "died: out of memory", "the last 1 line(s) of its stderr:", "Traceback: boom"],
+               ["its [FAIL] lines:", "[FAIL] a demo", "the last 1 line(s) of its stdout (1 of them shown above):",
+                "the last 1 line(s) of its stderr:", "x"]])
+        check("backlog #1029 r1: a stream that ends without a newline does not swallow the other's first line",
+              [marked_part("[FAIL] one\nprogress", "[FAIL] two\n"), marked_part("progress", "[FAIL] three\n")],
+              [["its [FAIL] lines:", "[FAIL] one", "[FAIL] two"], ["its [FAIL] lines:", "[FAIL] three"]])
+        check("backlog #1029 r1: 30 lines of stderr do not crowd stdout out of the evidence",
+              [ln for ln in under("the cause\n", "".join(f"e{i}\n" for i in range(30))) if not ln.startswith("e")],
+              ["the last 1 line(s) of its stdout:", "the cause", "the last 15 line(s) of its stderr:"])
+        check("backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others",
+              [marked_part("  [FAIL] a\n    got:  1\n    want: 2\n  ✓ b\n    not a's\n"),
+               marked_part("[FAIL] c\nat its own indent\n", "    first of stderr\n")],
+              [["its [FAIL] lines:", "  [FAIL] a", "    got:  1", "    want: 2"], ["its [FAIL] lines:", "[FAIL] c"]])
+
+        def detail(cases: int, n: int) -> list[str]:
+            return marked_part("".join(f"[FAIL] c{c}\n" + "".join(f"  {c}.{i}\n" for i in range(n))
+                                       for c in range(cases)))[1:]
+        check("backlog #1029 r1: a long detail keeps both its ends, and says how many lines are between them",
+              [detail(1, 16), detail(1, 19)],
+              [["[FAIL] c0", *(f"  0.{i}" for i in range(16))],
+               ["[FAIL] c0", *(f"  0.{i}" for i in range(8)), "    … 3 more line(s) of this case",
+                *(f"  0.{i}" for i in range(11, 19))]])
+        got = detail(30, 10)
+        check("backlog #1029 r1: the details have one bound together, and every case keeps its own line",
+              (sum(ln.startswith("  ") and "…" not in ln for ln in got), sum(ln.startswith("[FAIL]") for ln in got),
+               got[-1:]), (120, 30, ["    … 10 more line(s) of this case"]))
+        check("backlog #1029 r1: a marker after a colour, a NUL or a carriage return counts, and no control character is shown",
+              under("\x1b[31m[FAIL] red\x1b[0m\n\0[FAIL] nul\nprogress\r\x1b]0;title\x07[FAIL] cr\tx\n"),
+              ["its [FAIL] lines:", "[FAIL] red", "[FAIL] nul", "[FAIL] cr\tx",
+               "the last 4 line(s) of its stdout (3 of them shown above):", "progress", silent])
+        check("backlog #1029 r1: a line is cut at 2,000 characters, and says how many are not shown",
+              [[ln[1999:] for ln in under(f"[FAIL] {'x' * n}\n")[1:2]] for n in (1993, 1994, 5000)],
+              [["x"], ["x … 1 more character(s)"], ["x … 3007 more character(s)"]])
+
+        # Review r1: every case above stops at `check_one`, so `report` could drop the evidence with the suite green.
+        # This one is the whole path: real suites, `run_self_test`, `audit` and what `report` PRINTS.
+        (root / "scripts").mkdir()
+        decl = '"""x\n\n    --self-test  # 1 cases\n"""\nimport os, signal, sys, time\n'
+        oks = "".join(f"ok {i}\n" for i in range(20))
+        suites = {
+            # The first by name ends last, so in the pool the order of the report is not the order of completion.
+            "a_red.py": "time.sleep(0.4)\nprint('  [FAIL] case one\\n    want: 7\\nout end', end='')\n"
+                        "sys.stderr.write('[FAIL] case two\\n')\nsys.exit(1)\n",
+            "b_crash.py": "print('[FAIL] a demo')\nraise RuntimeError('planted cause')\n",
+            "c_killed.py": "print('[FAIL] case three', flush=True)\nsys.stderr.write('last words\\n')\nsys.stderr.flush()\n"
+                           "os.kill(os.getpid(), signal.SIGKILL)\n",
+            "d_notrun.py": f"print('NOT RUN: case four — no page')\nprint({oks!r} + '1 cases NOT RUN')\nsys.exit(4)\n",
+            "e_green.py": "print('[FAIL] a green demo\\n1/1 passed')\nsys.stderr.write('a warning\\n')\n"}
+        for name, src in suites.items():
+            (root / "scripts" / name).write_text(decl + src)
+
+        def printed_report(jobs: int) -> tuple[int, dict[str, list[str]], dict[str, list[str]]]:
+            """(exit code, stdout, stderr) of `report` over the real suites, each stream as {verdict line: lines under it}."""
+            result = audit(root, frozenset(suites), cd, pc.child_env, jobs=jobs)
+            streams = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(streams[0]), contextlib.redirect_stderr(streams[1]):
+                rc = report(*result)
+            split = []
+            for stream in streams:
+                under_line: dict[str, list[str]] = {}
+                name = ""
+                for ln in stream.getvalue().split("\n"):
+                    if ln.startswith(("  ✗ ", "  ? ")):
+                        name = ln[2:].split(":")[0]
+                        under_line[name] = []
+                    elif name and ln.startswith(EVIDENCE_INDENT):
+                        under_line[name].append(ln.removeprefix(EVIDENCE_INDENT))
+                split.append(under_line)
+            return rc, split[0], split[1]
+        printed = [printed_report(1), printed_report(4)]
+        crash = "RuntimeError: planted cause"
+        check("⭐ backlog #1029 r1: the PRINTED report has each red suite's evidence, from both streams, under its own ✗ line",
+              [(rc, list(red), red.get("✗ a_red.py"), [ln for ln in red.get("✗ b_crash.py", []) if ln in (
+                  "its [FAIL] lines:", "[FAIL] a demo", crash)]) for rc, red, _ in printed],
+              [(2, ["✗ a_red.py", "✗ b_crash.py"],
+                ["its [FAIL] lines:", "  [FAIL] case one", "    want: 7", "[FAIL] case two",
+                 "the last 3 line(s) of its stdout (2 of them shown above):", "out end",
+                 "the last 1 line(s) of its stderr (1 of them shown above):"],
+                ["its [FAIL] lines:", "[FAIL] a demo", crash])] * 2)
+        check("⭐ backlog #1029 r1: the PRINTED report has each CANNOT RUN suite's evidence under its own ? line, and nothing "
+              "of a green suite",
+              [stopped for _, _, stopped in printed],
+              [{"? c_killed.py": ["its [FAIL] lines:", "[FAIL] case three",
+                                  "the last 1 line(s) of its stdout (1 of them shown above):",
+                                  "the last 1 line(s) of its stderr:", "last words"],
+                "? d_notrun.py": ["its [FAIL] and NOT RUN: lines:", "NOT RUN: case four — no page",
+                                  "the last 15 line(s) of its stdout:", *(f"ok {i}" for i in range(6, 20)),
+                                  "1 cases NOT RUN", silent]}] * 2)
+
         # Explain wave 1, plan Task 8 (spec §8 Q8-A): rc 4 is "every case that ran passed; N cases NOT RUN". Its
         # tally counts only the cases that RAN, so it cannot be held to the declared count: CANNOT RUN, by count.
         (root / "notrun.py").write_text(
-            "import sys\nprint('NOT RUN: a case — its page is absent')\nprint('3 cases NOT RUN')\n"
+            "import sys\nprint('NOT RUN: a case — its page is absent')\n"
+            "for i in range(20):\n    print('ok', i)\nprint('3 cases NOT RUN')\n"
             "print('5/5 self-test cases passed')\nsys.exit(4)\n")
         import contextlib
         import io
@@ -1908,6 +2065,9 @@ def _self_test_body() -> int:
         (root / "notrun_red.py").write_text(
             "import sys\nprint('NOT RUN: a case — x')\nprint('1 cases NOT RUN')\nprint('4/5 passed')\nsys.exit(1)\n")
         got = check_one(root / "notrun_red.py", dict(os.environ), cd)
+        check("backlog #1029 r1: NOT RUN lines are marked at that exit code only, not in a red suite",
+              [marked_part("NOT RUN: x\n[FAIL] y\n", rc=rc) for rc in (4, 1)],
+              [["its [FAIL] and NOT RUN: lines:", "NOT RUN: x", "[FAIL] y"], ["its [FAIL] lines:", "[FAIL] y"]])
         check("...while a suite with a FAILED case and a NOT RUN is still red (a failure outranks a NOT RUN)",
               got and got[0], "problem")
 
