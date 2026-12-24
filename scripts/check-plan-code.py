@@ -660,15 +660,19 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
 # ⟳ backlog #471 S2a (2026-12-17): gen-status-ask-page.py joins the pin as a HOLDER, not a reader — it quotes the
 # path, and an "open" audit hook on its self-test saw 0 opens of any backlog.md (control: check-features, 35).
+# ⟳ backlog #999 slice C (2026-12-23), 61 -> 64: check-plan-progress.py now loads backfill-work-lines.py, which quotes
+# the path, so it and the two targets that load it (begin-plan.py, check-compaction-boundary.py) join as HOLDERS. The
+# same audit, child processes included, saw 0 opens of any backlog.md in the three suites (control: check-features, 37).
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
                    "scripts/check-page-types.py", "scripts/gen-backlog-page.py",
                    "scripts/gen-features-page.py"}),
         frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
-                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/bounded_read.py",
+                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/begin-plan.py", "scripts/bounded_read.py",
                    "scripts/brief-compose.py", "scripts/check-anchors.py", "scripts/check-backlog-closure.py",
                    "scripts/check-banner-armed.py", "scripts/check-ci-watched.py", "scripts/check-closing-table.py",
+                   "scripts/check-compaction-boundary.py",
                    "scripts/check-decision-scheme.py", "scripts/check-doc-citations.py", "scripts/check-docs.py",
                    "scripts/check-explain-waves.py", "scripts/check-explainer-inventory.py",
                    "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
@@ -676,6 +680,7 @@ DATA_PATHS = {
                    "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
                    "scripts/check-inventory.py", "scripts/check-main-drivable.py", "scripts/check-merge-ready.py",
                    "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
+                   "scripts/check-plan-progress.py",
                    "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
                    "scripts/check-retired-references.py", "scripts/check-review-decision.py",
                    "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",

@@ -72,3 +72,8 @@ does not. The task-heading pattern moved to `gen-work-lines.py` (`TASK_HEAD`), w
 script's self-test, is an exclusion with that reason. After: 0 gaps.
 The pinned edge set in `check-shipping-sets.py --self-test` moved with the slice, 461 to 465 (4 gained, 0 lost, each named
 beside the pin); it was red on the reviewed head too, at 464.
+
+The pin of targets holding `docs/backlog.md` in `check-plan-code.py` (`DATA_PATHS`) was stale on the reviewed head as well:
+`check-plan-progress.py` loads `backfill-work-lines.py`, which quotes the path. It moved 61 to 64 (+ `begin-plan.py`,
+`check-compaction-boundary.py`, `check-plan-progress.py`, 0 lost). An audit of file opens saw none of the three suites open
+any `backlog.md` (control: `check-features.py`, 37 opens), so the declared readers are unchanged.
