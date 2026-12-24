@@ -1079,7 +1079,7 @@
     ]
   },
   {
-    "name": "#407 r1: the self-test step is searched for past the end of the required job",
+    "name": "#407 r1: the self-test step is searched for past the end of the job's `steps:`, under a later key",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
@@ -1088,7 +1088,7 @@
       ]
     ],
     "expect": [
-      "⭐ #407 r1: ...and a self-test step in a job OTHER than the required one"
+      "⭐ #407 r1: ...and a self-test step in a job OTHER than the required one, or in a list under a LATER key of the required one"
     ]
   },
   {

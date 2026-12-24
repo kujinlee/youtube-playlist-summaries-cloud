@@ -2218,12 +2218,15 @@ def _self_test_body() -> int:
              safe(lambda: [why(wf(job_extra=x)) for x in
                            ("    if: false\n", "    continue-on-error: true\n", "    timeout-minutes: 30\n")]),
              ["may not run or not fail", "may not run or not fail", None])
-        case("⭐ #407 r1: ...and a self-test step in a job OTHER than the required one",
+        case("⭐ #407 r1: ...and a self-test step in a job OTHER than the required one, or in a list under a LATER key of "
+             "the required one",
              safe(lambda: (why(wf(where="mutation-sweep")),
                            why("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n"
                                "      - run: true\n" + wf(where="mutation-sweep").split("jobs:\n", 1)[1]),
-                           why(wf().replace("  zz-other:", "  verify-extra:")))),
-             ("the required check", "no `run:", None))
+                           why(wf().replace("  zz-other:", "  verify-extra:")),
+                           why("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+                               f"    strategy:\n      - run: {SELF_TEST_RUN}\n"))),
+             ("the required check", "no `run:", None, "no `run:"))
         def split(half_extra="", agg_if="    if: always()\n", needs="[verify-1, verify-2]", agg_extra="", res_extra=""):
             """backlog #1021: the SPLIT shape — the self-test in half `verify-1`, an aggregate `verify` needing both."""
             return ("on: push\njobs:\n"
