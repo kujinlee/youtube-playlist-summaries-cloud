@@ -444,7 +444,7 @@
     ],
     "expect": [
       "behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
-      "behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made"
+      "behaviour 5: --world inside this repository is rc 2, CANNOT RUN"
     ]
   },
   {
@@ -2138,7 +2138,7 @@
         "        wd = Path(world_dir).resolve()\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))"
       ]
     ],
-    "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and nothing is made"
+    "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and the one not empty keeps just what it held"
   },
   {
     "name": "w2 Task 15 (behaviour 9): the world's HOME and page root need not be disjoint",
@@ -2873,10 +2873,21 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "(select.select([life], [], []), os._exit(0))",
-        "(life.recv(1), os._exit(0))"
+        "(select.select(life, [], []), os._exit(0))",
+        "(life[-1].recv(1), os._exit(0))"
       ]
     ],
     "expect": "backlog #1023: a stand-in server whose suite was killed, so nothing cut its lifeline or stopped it, ends by itself"
+  },
+  {
+    "name": "backlog #1023 r1 CL-1: a stand-in server holds only its case's own lifeline, never the suite's",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    life = [socket.create_connection((\"127.0.0.1\", SUITE_PORT)), *own]",
+        "    life = [*own]"
+      ]
+    ],
+    "expect": "backlog #1023 r1 CL-1: a stand-in server started with no lifeline of its own is gone soon after its suite is SIGKILLed: every stand-in holds the suite's"
   }
 ]

@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 310 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 311 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import socket
@@ -2761,6 +2762,34 @@ WAVES: dict[int, Wave] = {
 
 # ---------------------------------------------------------------------------------------------------------- self-test
 
+# What every stand-in server's source carries in place of its `# SUITE LIFELINE` line (backlog #1023 r1 CL-1), its port
+# the suite's own `Lifeline`'s. The daemon connects itself, so one that comes up after its suite died is refused and dies.
+SUITE_LIFE = '''
+def end_with_the_suite(*own):
+    """This process ends when the suite that wrote it does, or when a case cuts a lifeline in `own`."""
+    import select, socket, threading
+    life = [socket.create_connection(("127.0.0.1", SUITE_PORT)), *own]
+    threading.Thread(target=lambda: (select.select(life, [], []), os._exit(0)), daemon=True).start()
+'''
+
+
+@functools.cache
+def suite_lifeline() -> int:
+    """The port of the one `Lifeline` this whole process holds until it ends, however it ends."""
+    line = Lifeline()
+    line.keep()
+    return line.port
+
+
+def standin(source: str) -> str:
+    """The one way a stand-in server's `source` becomes a file: with the suite's lifeline in it. A case that writes the
+    source without this gets a server that cannot start (`end_with_the_suite` is no name), never one that leaks."""
+    head, mark, tail = source.partition("\n# SUITE LIFELINE\n")
+    if not mark:
+        raise ValueError("a stand-in server's source has no `# SUITE LIFELINE` line")
+    return head + SUITE_LIFE.replace("SUITE_PORT", str(suite_lifeline())) + tail
+
+
 # The stand-in server the fetch cases run (plan Task 1: "a fixture source tree whose scripts/explainer-serve.py is a
 # small stand-in the suite writes"). It behaves as the wave-1 server is planned to: it reads the registration at
 # start, refuses a bad one, and answers the three Refresh states. Its `TODAY = True` variant answers as today's
@@ -2775,6 +2804,7 @@ TREE = pathlib.Path(__file__).resolve().parent.parent
 PORT = int(os.environ.get("EXPLAINER_SERVE_PORT") or 0)
 PID = TREE / f".standin-{PORT}.pid"
 TODAY = False
+# SUITE LIFELINE
 RUNS_RUNNER = False               # a defect variant: a Refresh starts the registered runner (target 7's FAILS IF)
 STOP_READS_REGISTRATION = False   # a defect variant: --stop refuses under a bad registration (target 10's FAILS IF)
 FOUR = ["backlog-table", "features", "goal-tree", "goals"]
@@ -2828,10 +2858,7 @@ def serve(table):
                 return self.answer(404, f"not installed: {page} — NOT REBUILT.\n")
             return self.answer(200, "rebuilt")
     fd = os.environ.get("STANDIN_LIFE_FD")
-    if fd:
-        import select, threading
-        life = socket.socket(fileno=int(fd))
-        threading.Thread(target=lambda: (select.select([life], [], []), os._exit(0)), daemon=True).start()
+    end_with_the_suite(*([socket.socket(fileno=int(fd))] if fd else []))
     http.server.HTTPServer(("127.0.0.1", PORT), H).serve_forever()
 
 
@@ -3702,7 +3729,8 @@ def _standin_drive(sentnote=SENT_FULL, post=True, polls=(), calls=None):
 
 # A `--world` inside this repository that nothing can make: its parent is this FILE. A mutant that skips the refusal, or
 # makes the directory first, fails on the mkdir (a red case) and leaves nothing in the tree, even when it is SIGKILLed
-# (backlog #1027 C6-2; a directory that could be made, and was left, turned the next run's control red twice).
+# (backlog #1027 C6-2; a directory that could be made, and was left, turned the next run's control red twice). NOT SEEN: a
+# mkdir whose error the mutant swallows. The refusal still comes and the cases stay green (backlog #1023 r1 CL-2).
 UNMAKEABLE = REPO / "scripts" / Path(__file__).name / "never-made"
 
 
@@ -3711,14 +3739,34 @@ class Lifeline:
     before its claim, or a mutant without the teardown, left one alive — nothing named it). The start connects to
     `port` BEFORE it forks and its daemon inherits the connection, so no window exists in which the daemon is alive
     and this case cannot reach it; the daemon exits when the connection ends. No signal is sent and no pid is looked
-    up. A suite that is itself SIGKILLed closes it too."""
+    up. A killed suite closes it too, and every stand-in server also holds the suite's own one (`suite_lifeline`).
+
+    BOUND: the SHIPPED server takes no lifeline, since only a production change could give it one. The cases that start it
+    (`real_server`, `real_claim`) end it on every way out of the case; a suite KILLED while one of them runs leaves it
+    alive (backlog #1023 r1 CL-1)."""
     def __init__(self):
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
 
+    def keep(self) -> None:
+        """Never cut it: take every connection until this process ends, so the starts it serves have no limit (an
+        untaken one fills the listener's queue), and drop each one whose holder has left."""
+        def take():
+            held = [self.listener]
+            while True:
+                for s in select.select(held, [], [])[0]:
+                    if s is not self.listener:
+                        held.remove(s)
+                        s.close()
+                        continue
+                    with contextlib.suppress(OSError):      # the holder left before it was taken
+                        held.append(s.accept()[0])
+        threading.Thread(target=take, daemon=True).start()
+
     def end(self, wait=20.0) -> bool:
-        """Cut it. True when every process that held it is gone (EOF); False when one still holds it after `wait`
-        seconds, or none ever took it: then nothing was checked."""
+        """Cut it. True when nothing holds the other end any more: end of file proves that every holder CLOSED it, not
+        that the holder exited, so a case that wants the process gone asks `_gone_soon` too. False when one still holds
+        it after `wait` seconds, or none ever took it: then nothing was checked."""
         with self.listener:
             try:
                 self.listener.settimeout(min(wait, 2))
@@ -4136,7 +4184,7 @@ def _tray_accept_cases(case):
         def failed_stop():
             t = d / "failed-stop"
             (t / "scripts").mkdir(parents=True)
-            (t / SERVER).write_text(STANDIN_SERVER)
+            (t / SERVER).write_text(standin(STANDIN_SERVER))
             port, line = free_port(), Lifeline()
 
             def launch(argv, p, is_start):
@@ -4372,7 +4420,7 @@ def _tray_accept_cases(case):
         busy.mkdir()
         (busy / "x").write_text("x")
         case("behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the "
-             "same words — and nothing is made",
+             "same words — and the one not empty keeps just what it held",
              lambda: (accept_wave2(busy, iso=Iso(), tree=stub_tree()).lines,
                       accept_wave2(UNMAKEABLE, iso=Iso(), tree=stub_tree()).lines, sorted(p.name for p in busy.iterdir())),
              ([f"CANNOT RUN: --world {busy.resolve()} is not an empty directory"],
@@ -4855,7 +4903,7 @@ def _self_test_body() -> int:
                 {"id": i, "cost": {"next_project_hours": 1, "public_bar_hours": 2}}
                 for i in ("explainer-serve", "brief-compose", "other")]}),
             SERVER: functools.reduce(lambda t, k: t.replace(f"\n{k} = False", f"\n{k} = True"),
-                                     (("TODAY",) if today else ()) + tuple(defects), STANDIN_SERVER),
+                                     (("TODAY",) if today else ()) + tuple(defects), standin(STANDIN_SERVER)),
             "scripts/brief-compose.py": "print('brief')\n",
             "scripts/other.py": "print('other')\n",
             HOOK: "#!/bin/sh\n",
@@ -5026,7 +5074,7 @@ def _self_test_body() -> int:
         s_src = sets_src()
         # The stand-in server's two loads the reader cannot resolve are LISTED (PR #673 r1 H1), then the tally.
         tally = "\n".join([f"explain-wave-1: unresolved: scripts/explainer-serve.py:{n} — a load this reader did not "
-                           "resolve to a file in the tree: listed, not checked" for n in (59, 116)]
+                           "resolve to a file in the tree: listed, not checked" for n in (64, 118)]
                           + ["explain-wave-1: 0 cwd-relative hand-off(s), 0 external read(s)"])
         case("fetch_subset_closed: the fixture's subset is closed, rc 0 `0 gaps`, and the rule says MET",
              lambda: (lambda o: (o, subset_closed_rule(o)[0]))(fetch_subset_closed(ctx(s_src))),
@@ -6198,6 +6246,7 @@ def _self_test_body() -> int:
         server = r'''import os, signal, sys, time     # http.server only where it serves
 ROOT = os.path.join(os.getcwd(), "docs", "explainers")
 PID = os.path.join(ROOT, ".server.pid")
+# SUITE LIFELINE
 if sys.argv[1:] == ["--self-test"]:
     print("1/1 self-test cases passed"); sys.exit(0)
 if os.environ.get("EXPLAINER_SERVE_ROOT") != ROOT or not os.environ.get("EXPLAINER_SERVE_PORT"):
@@ -6217,6 +6266,7 @@ os.setsid()
 fd = os.open(os.devnull, os.O_RDWR)
 for n in (0, 1, 2):
     os.dup2(fd, n)
+end_with_the_suite()
 open(PID, "w").write(str(os.getpid()))
 
 
@@ -6247,7 +6297,7 @@ sock.serve_forever()
                                                                 body=body),
                     "scripts/ask_answerer.py": composer.format(nr=STEP2_NOT_RUN["scripts/ask_answerer.py"],
                                                                body=body),
-                    SERVER: f"READ_IN_GET = {read_get}\nFLIP = {flip!r}\n" + server,
+                    SERVER: f"READ_IN_GET = {read_get}\nFLIP = {flip!r}\n" + standin(server),
                     CONTRACT: contract, FRAGMENT_FILE: FIRST_FRAGMENT, SEED_SOURCE: "<html></html>\n"}
                 for rel, text in files.items():
                     (dst / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -6350,7 +6400,7 @@ sock.serve_forever()
         case("behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
              lambda: (lambda g: (g.rc, g.lines[0].startswith("CANNOT RUN: --world "), sorted(p.name for p in full.iterdir())))(
                  acceptance(stub_tree(), full, port=50999, iso=Stub())), (2, True, ["x"]))
-        case("behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made",
+        case("behaviour 5: --world inside this repository is rc 2, CANNOT RUN",
              lambda: (lambda g: (g.rc, "inside this repository" in g.lines[0]))(
                  acceptance(stub_tree(), UNMAKEABLE, port=50999, iso=Stub())), (2, True))
     finally:
@@ -6404,7 +6454,7 @@ def _claim_cases(case):
         def standin_claim(env_claim=True):
             t = d / f"standin-{env_claim}"
             (t / "scripts").mkdir(parents=True)
-            (t / SERVER).write_text(STANDIN_SERVER)
+            (t / SERVER).write_text(standin(STANDIN_SERVER))
             port, claim, line = free_port(), d / f"standin-{env_claim}.claim", Lifeline()
             extra = {"STANDIN_LIFELINE": str(line.port), **({_serve().CLAIM_ENV: str(claim)} if env_claim else {})}
             try:
@@ -6428,7 +6478,7 @@ def _claim_cases(case):
             accepted, so the server's end is RESET, not closed. (rc, up before, up after)."""
             t, port, line = d / "standin-orphan", free_port(), Lifeline()
             (t / "scripts").mkdir(parents=True)
-            (t / SERVER).write_text(STANDIN_SERVER)
+            (t / SERVER).write_text(standin(STANDIN_SERVER))
             try:
                 rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, timeout=60,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -6443,6 +6493,33 @@ def _claim_cases(case):
                 _stop_if_up(t, port)
         case("backlog #1023: a stand-in server whose suite was killed, so nothing cut its lifeline or stopped it, ends by "
              "itself", suite_killed, (0, True, False))
+
+        def suite_sigkilled():
+            """A real child suite, SIGKILLed inside `served()` over a stand-in it started with no lifeline of its own:
+            (the server was up, it is gone, its port is silent)."""
+            t, port = d / "standin-child-suite", free_port()
+            (t / "scripts").mkdir(parents=True)
+            src = ("import importlib.util, sys, time\nfrom pathlib import Path\n"
+                   "spec = importlib.util.spec_from_file_location('child_suite', sys.argv[1])\n"
+                   "m = sys.modules['child_suite'] = importlib.util.module_from_spec(spec)\n"
+                   "spec.loader.exec_module(m)\nt = Path(sys.argv[2])\n"
+                   "(t / m.SERVER).write_text(m.standin(m.STANDIN_SERVER))\n"
+                   "with m.served(t, find_port=lambda: int(sys.argv[3])) as s:\n"
+                   "    print(s.out, flush=True)\n    time.sleep(120)\n")
+            p = subprocess.Popen([sys.executable, "-c", src, __file__, str(t), str(port)], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, text=True, env={**os.environ, "TMPDIR": str(d)})
+            try:
+                pid = int(re.search(r"\(pid (\d+)\)", p.stdout.readline()).group(1))
+                up = socket_answers(port)
+                p.kill()
+                return up, _gone_soon(pid), socket_answers(port)
+            finally:
+                p.kill()
+                p.wait()
+                p.stdout.close()
+                _stop_if_up(t, port)
+        case("backlog #1023 r1 CL-1: a stand-in server started with no lifeline of its own is gone soon after its suite "
+             "is SIGKILLed: every stand-in holds the suite's", suite_sigkilled, (True, True, False))
 
         def start(name, body, timeout=30, grace=5.0, label="scripts/x.py"):
             """(rc, out) of `start_owned` over a `python3 -c body` start, or ("RAISED", message); `body` sees
