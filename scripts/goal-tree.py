@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 1017 cases
+    python3 scripts/goal-tree.py --self-test                 # 1034 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2860,9 +2860,142 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
                             # a parent build_forest could not find is NAMED, never dropped silently
                             "parent": parent or (f'{n["orphan_parent"]} (no longer exists)'
                                                  if n.get("orphan_parent") else None),
-                            "reconstructed": bool(n.get("source"))})
+                            "reconstructed": bool(n.get("source")),
+                            # backlog #999: only when declared, so an undeclared plan's record is what it always was
+                            **{k: n[k] for k in ("lands_as", "tasks_from") if n.get(k)}})
             stack.extend((c, wl.label(n)) for c in n["children"])
     return sorted(out, key=lambda r: (r["touched"], r["plan"]), reverse=True)
+
+
+# ── what a plan's merged subjects NAME (backlog #999) ─────────────────────────────────────────
+# A plan declares the phrase its merges carry (`<!-- lands-as: explain wave 2 -->`); the tasks those subjects name are
+# DERIVED from origin/master, where a plan's own checkboxes are ticked by hand. ⛔ Evidence, not a verdict: a subject
+# NAMING a task does not prove the task complete, so nothing here ever says "done".
+# ⚠ BOUNDS: the phrase is matched literally (`wave-2` is not `wave 2`), between word edges; a subject that carries the
+# phrase AND another plan's `Task N` credits that number to this plan; a merge older than MERGED_DEPTH is not seen.
+TASK_LIST = re.compile(r"\bTasks?\s+(\d+[a-z]?(?:\s*(?:,|/|and|&|-|\u2013)\s*\d+[a-z]?)*)")
+TASK_ID = re.compile(r"\d+[a-z]?")
+TASK_RANGE = re.compile(r"(\d+)\s*[-\u2013]\s*(\d+)(?![0-9a-z])")
+MAX_SPAN = 20
+
+
+def _expand_range(m) -> str:
+    """PURE. `13-15` as `13, 14, 15`. A range that is not ascending, or is wider than MAX_SPAN, names NOTHING — not
+    its two endpoints, which would be a guess about what the writer meant."""
+    lo, hi = int(m.group(1)), int(m.group(2))
+    return ", ".join(str(i) for i in range(lo, hi + 1)) if lo < hi <= lo + MAX_SPAN else ""
+
+
+def tasks_named(subject: str, phrase: str) -> list[str]:
+    """PURE. The task ids a merged subject names under `phrase` (any letter case, between word edges, so `wave 2` is
+    not found in `wave 21`), in the order it names them, each once. [] when it does not carry the phrase."""
+    if not re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", subject, re.I):
+        return []
+    ids: list[str] = []
+    for m in TASK_LIST.finditer(subject):
+        ids += [t for t in TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1)))]
+    return list(dict.fromkeys(ids))
+
+
+def plan_landed(phrase: str, task_ids: list[str], merged_rows: list) -> dict:
+    """PURE. What `merged_rows` — `(sha, pr, subject)`, NEWEST first, as `parse_merged_log` emits them — name under
+    `phrase`: `named` is `[id, pr]` per task of the plan some subject names, in the plan's order, with the OLDEST
+    naming pull request (the last row naming it); `stray` is the same for ids that are not tasks of the plan."""
+    oldest: dict[str, int] = {}
+    for _sha, pr, subject in merged_rows:
+        for t in tasks_named(subject or "", phrase):
+            oldest[t] = pr
+    stray = sorted(set(oldest) - set(task_ids), key=lambda t: (int(re.match(r"\d+", t).group()), t))
+    return {"phrase": phrase, "tasks": list(task_ids),
+            "named": [[t, oldest[t]] for t in task_ids if t in oldest],
+            "stray": [[t, oldest[t]] for t in stray]}
+
+
+def declared_landing(path: pathlib.Path, checkout: pathlib.Path, lands_as, tasks_from, wl) -> tuple:
+    """`((phrase, task ids) or None, why or None, note or None)` for the plan file at `path`, held in `checkout`.
+
+    `tasks-from:` names the committed plan that owns BOTH the task headings and the phrase, read under the same
+    checkout; a phrase on `path` itself is then ignored, with a note. All three None: nothing is declared. A `why` is
+    a declaration that could not be followed — never an empty list of tasks."""
+    note = None
+    if tasks_from and lands_as:
+        note = f"{path.name}: its own `lands-as:` is ignored, the phrase is the one {tasks_from} declares"
+    if not (tasks_from or lands_as):
+        return None, None, None
+    shown = tasks_from or path.name
+    try:
+        where = path
+        if tasks_from:
+            base = checkout.resolve()
+            where = (base / tasks_from).resolve()
+            if not where.is_relative_to(base):
+                return None, f"{shown} is outside the plan's checkout", note
+        text = where.read_text(encoding="utf-8")
+    except (OSError, ValueError, RuntimeError) as exc:     # RuntimeError: a symlink loop, before Python 3.13
+        return None, f"{shown} NOT READ ({type(exc).__name__})", note
+    phrase = wl.parse_plan(where.stem, text, "")["lands_as"] if tasks_from else lands_as
+    if not phrase:
+        return None, None, note
+    ids = list(dict.fromkeys(n + letter for n, letter in _sibling("check-plan-task-order")._TASK_HEAD.findall(text)))
+    if not ids:
+        return None, f"no task headings (`### Task N:`) in {shown}", note
+    return (phrase, ids), None, note
+
+
+def landing_of(path: pathlib.Path, checkout: pathlib.Path, rec: dict, merged_rows: list, merged_why, wl) -> tuple:
+    """`({"landed": …} or {"landed_why": …} or {}, note)` for one plan record: what its merges name, why that could
+    not be read, or nothing declared. ⛔ An unread merged log is a WHY, never `named: []`."""
+    decl, why, note = declared_landing(path, checkout, rec.get("lands_as"), rec.get("tasks_from"), wl)
+    if decl and merged_why:
+        why = f"merged log NOT READ: {merged_why}"
+    if why:
+        return {"landed_why": why}, note
+    return ({"landed": plan_landed(*decl, merged_rows)} if decl else {}), note
+
+
+def land_plans(plans: list[dict], merged_rows: list, merged_why, wl) -> list[str]:
+    """Give each open plan its `landed` or `landed_why` (neither when it declares nothing), IN PLACE; the notes."""
+    notes = []
+    for p in plans:
+        if not (p.get("lands_as") or p.get("tasks_from")):
+            continue
+        if isinstance(p["id"], str):
+            p["landed_why"] = "the plan belongs to no checkout, so its file was NOT READ"
+            continue
+        checkout, slug = pathlib.Path(p["id"][0]), p["id"][1]
+        got, note = landing_of(checkout / ".claude" / "plans" / f"{slug}.md", checkout, p, merged_rows, merged_why, wl)
+        p.update(got)
+        notes += [note] if note else []
+    return notes
+
+
+# The ONE read of master's merged subjects: `collect` (after its fetch) and `--landed` (which never fetches) both run
+# it. backlog #497: the committer date, in the owner's LOCAL zone — a squash merge's committer date is its merge.
+MERGED_LOG_ARGS = ["git", "log", "origin/master", f"-n{MERGED_DEPTH}", f"--date=format-local:{MINUTE_FMT}",
+                   "--format=%h%x09%cd%x09%s"]
+
+
+def parse_merged_log(out: str) -> tuple[dict, list, dict]:
+    """PURE. `(merged_by_pr, merged_rows, merged_at)` from MERGED_LOG_ARGS' output, newest first: the newest sha per
+    PR, `(sha, pr, subject)` per subject that ends in a PR number, and every sha's local minute."""
+    by_pr, rows, when = {}, [], {}
+    for ln in out.splitlines():
+        sha, _, rest = ln.partition("\t")
+        date, _, subj = rest.partition("\t")
+        when[sha] = date
+        m = SUBJECT_PR_RE.search(subj)
+        if m:
+            by_pr.setdefault(int(m.group(1)), sha)
+            rows.append((sha, int(m.group(1)), subj))
+    return by_pr, rows, when
+
+
+def read_merged_log(root: pathlib.Path, run) -> tuple:
+    """`(text, None)` or `(None, why)` — a failed or EMPTY log is a why: master is never without commits."""
+    rc, out = run(MERGED_LOG_ARGS, root, 30)
+    if rc != 0 or not out.strip():
+        return None, f"git log origin/master exited {rc} with {len(out.strip())} chars"
+    return out, None
 
 
 def fate_text(status: str) -> str:
@@ -3007,22 +3140,11 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     if rc != 0:
         errors["merged"] = fetch_why
     else:
-        # backlog #497: the committer date, in the owner's LOCAL zone — a squash merge's committer date is its merge.
-        rc, out = run(["git", "log", "origin/master", f"-n{MERGED_DEPTH}", f"--date=format-local:{MINUTE_FMT}",
-                       "--format=%h%x09%cd%x09%s"], root, 30)
-        if rc != 0 or not out.strip():
-            errors["merged"] = f"git log origin/master exited {rc} with {len(out.strip())} chars"
+        out, why = read_merged_log(root, run)
+        if why:
+            errors["merged"] = why
         else:
-            by_pr, rows, when = {}, [], {}
-            for ln in out.splitlines():
-                sha, _, rest = ln.partition("\t")
-                date, _, subj = rest.partition("\t")
-                when[sha] = date
-                m = SUBJECT_PR_RE.search(subj)
-                if m:
-                    by_pr.setdefault(int(m.group(1)), sha)
-                    rows.append((sha, int(m.group(1)), subj))
-            src["merged_by_pr"], src["merged_rows"], src["merged_at"] = by_pr, rows, when
+            src["merged_by_pr"], src["merged_rows"], src["merged_at"] = parse_merged_log(out)
             src["head"] = out.split("\t", 1)[0]
     rc, out = run(["gh", "pr", "list", "--state", "open", "--limit", str(OPEN_LIMIT), "--json",
                    "number,title,isDraft,mergeStateStatus,statusCheckRollup,headRefOid,isCrossRepository"],
@@ -3234,6 +3356,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             else:
                 plans, notes = (read_plans or wl.read_plans_noted)(read_from)
                 src["plans"], src["plan_notes"] = open_plans(plans, wl), notes0 + list(notes)
+                src["plan_notes"] += land_plans(src["plans"], src["merged_rows"], errors.get("merged"), wl)
         except Exception as exc:                  # noqa: BLE001 - NOT READ, named, never "none"
             errors["plans"] = f"{plan_dir} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
     _seal_marks(src)   # backlog #1000 Task 7 Phase 6: an unlisted mark is said, never silent
@@ -10848,6 +10971,177 @@ def _self_test(stop=None) -> int:
         return suite_stop.run(lambda st: _self_test_body(st), SELF_TEST_SUMMARY, stop=stop)
 
 
+# backlog #999: the merged subjects that carry `explain wave 2`, COPIED from `git log origin/master` on 2026-12-23,
+# newest first — a literal, never computed by the code under test. Eleven name tasks; the last two name none.
+WAVE2_SUBJECTS = [
+    "Explain wave 2 Task 12: the backlog page reads through one strict reader and builds without the tray when "
+    "brief-compose will not load (#789)",
+    "Explain wave 2 Task 11: gen-backlog-page writes under served_root; the regen hook asks the generator for the path "
+    "(#787)",
+    "Explain wave 2 Task 10: the data literals leave gen-backlog-page; the regen hooks treat docs/backlog-page.json as "
+    "a source (#786)",
+    "Explain wave 2 Task 9: check-anchors, gen-goals-page and check-group-claims read docs/backlog-page.json, not the "
+    "generator's literals (#785)",
+    "Explain wave 2 Task 8: docs/backlog-page.json and its one strict loader (no reader switched yet) (#784)",
+    "Explain wave 2 Task 7 (Cut E): the backlog page generator stops loading the features checker; W-7 closes the "
+    "wave-2 subset (#783)",
+    "Explain wave 2 Task 6: the thirteen wave-2 targets (5 guards met, 8 build targets red); reader guards plant by a "
+    "declared stage (#782)",
+    "Explain wave 2 Task 5c: backlog page generator stops loading check-page-links; case 3.7's link-rules half moves "
+    "there (#780)",
+    "Explain wave 2 Task 5b: backlog status vocabulary moves to its own module (backlog_vocab.py); D1 re-affirmed over "
+    "34 rows (#779)",
+    "Explain wave 2 S1 (Task 5): check-explain-wave1 → check-explain-waves --wave N; CI pins documented as fail-open "
+    "(retreat C, backlog #1005) (#776)",
+    "Land 12-10: explainer page types (comprehensibility suite S3), Codex verdict times and the spend-log checker "
+    "(explain wave 2 Tasks 3 and 4) (#731)",
+    "Plans: explain wave 2 (converged r3) and comprehensibility suite (r4 cap, backlog #891/#892 filed) (#727)",
+    "Explain wave 2 spec (backlog page): draft design with open questions for the owner, review r1 folded (backlog "
+    "#762) (#677)",
+]
+WAVE2_IDS = ["1", "2", "3", "4", "5", "5b", "5c", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+
+
+def _merged_rows(subjects: list) -> list:
+    """The self-test's `(sha, pr, subject)` rows, the PR read off each subject's end by hand-written slicing."""
+    return [(f"sha{i}", int(s.rsplit("(#", 1)[1].rstrip(")")), s) for i, s in enumerate(subjects)]
+
+
+def _plan_landed_cases(case) -> None:
+    """backlog #999: which of a plan's tasks its merged subjects name."""
+    import tempfile
+    wl = _sibling("gen-work-lines")
+    phrase = "explain wave 2"
+    rows = _merged_rows(WAVE2_SUBJECTS)
+    full = plan_landed(phrase, WAVE2_IDS, rows)
+    less = plan_landed(phrase, WAVE2_IDS, [r for r in rows if r[1] != 731])
+    twelve = [["3", 731], ["4", 731], ["5", 776], ["5b", 779], ["5c", 780], ["6", 782], ["7", 783], ["8", 784],
+              ["9", 785], ["10", 786], ["11", 787], ["12", 789]]
+    case("⭐ backlog #999 acceptance: over master's own subjects the wave-2 plan's merges name exactly tasks 3 to 12, "
+         "tasks 3 and 4 both by PR #731 — and without that one subject, exactly those two are gone",
+         (full, less["named"], less["stray"]),
+         ({"phrase": phrase, "tasks": WAVE2_IDS, "named": twelve, "stray": []}, twelve[2:], []))
+    case("⛔ backlog #999: another plan's phrase names nothing — `wave 1` Task 6, and `wave 21`, which only STARTS with "
+         "the phrase; the same subjects under `wave 2` do",
+         [tasks_named(s, phrase) for s in
+          ("Explain wave 1 S5 (plan Task 6): the wave-1 subset closure gate (--closure --subset) in CI (backlog #762) "
+           "(#673)", "Explain wave 21 Task 6: x (#9)", "Unexplain wave 2 Task 6: x (#9)",
+           "Explain wave 2 S5 (plan Task 6): x (#673)", "explain WAVE 2 Task 6: x (#9)")],
+         [[], [], [], ["6"], ["6"]])
+    case("backlog #999: the phrase is matched LITERALLY, so the hyphenated `wave-2` subject names nothing — this pins "
+         "a stated bound, not a design goal",
+         tasks_named("Explain wave-2 plan amendment: Tasks 5b/5c unblock Task 6 (status vocab split, cut E); checker "
+                     "reads lettered tasks (#778)", phrase), [])
+    case("⛔ backlog #999: a subject WITHOUT the phrase names nothing, whatever `Task N` it carries",
+         plan_landed(phrase, WAVE2_IDS, _merged_rows([
+             "CI capacity gate S1 Task 9 (backlog #811): register the hook, price it in the sweep, the checklists row "
+             "names deciding symbols; S1 done (#708)",
+             "Backlog #811 Task 13: steps 1, 2 and 4 observed on GitHub; the OVER-CAPACITY line names the wrong run "
+             "(backlog #1010) (#781)"])),
+         {"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": []})
+    case("⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`",
+         [plan_landed(phrase, ids, _merged_rows([f"Explain wave 2 Task {t}: x (#9)"]))["named"]
+          for t, ids in (("13", ["1", "13"]), ("5b", ["5", "5b"]))], [[["13", 9]], [["5b", 9]]])
+    stray = plan_landed(phrase, WAVE2_IDS, _merged_rows(["Explain wave 2 Task 21: x (#801)"] + WAVE2_SUBJECTS))
+    case("⛔ backlog #999: an id that is not a task of the plan is STRAY, and what is named does not move",
+         (stray["stray"], stray["named"]), ([["21", 801]], twelve))
+    case("⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, "
+         "never its two endpoints",
+         [tasks_named(f"Explain wave 2 ({s}): x (#9)", phrase) for s in
+          ("Tasks 3 and 4", "Tasks 5b/5c", "Tasks 1, 2 and 3", "Task 7 (Cut E)", "Tasks 13-15", "Tasks 1\u20132",
+           "Tasks 5b-5c", "Tasks 1-30", "Tasks 9-3", "Tasks 2, 9-3", "Tasks 1-15b")],
+         [["3", "4"], ["5b", "5c"], ["1", "2", "3"], ["7"], ["13", "14", "15"], ["1", "2"], ["5b", "5c"], [], [],
+          ["2"], ["1", "15b"]])
+    case("backlog #999: the OLDEST merge naming a task is kept, once — the last row, since the rows are newest first",
+         plan_landed(phrase, ["5"], _merged_rows(["Explain wave 2 Task 5: again (#790)",
+                                                  "Explain wave 2 Task 5: first (#776)"]))["named"], [["5", 776]])
+    case("backlog #999: a merged row with no subject is skipped, not an exception",
+         plan_landed(phrase, ["5"], [("a", 1, ""), ("b", 2, None), ("c", 3, "Explain wave 2 Task 5: x (#3)")])["named"],
+         [["5", 3]])
+    case("backlog #999: a subject carrying the phrase AND another plan's `Task N` over-claims it — this pins a stated "
+         "BOUND, not a goal",
+         plan_landed(phrase, ["5", "9"], _merged_rows(["Explain wave 2 Task 5 and backlog #811 Task 9 (#9)"]))["named"],
+         [["5", 9], ["9", 9]])
+    case("backlog #999: parse_merged_log gives the three values `collect` built inline — by PR (the newest sha), rows "
+         "newest first, every sha's minute",
+         parse_merged_log("aaa1\t2026-12-02 10:00\ttwo (#7)\nbbb2\t2026-12-01 09:00\tno pr\nccc3\t2026-11-30 08:00"
+                          "\tone (backlog #4) (#7)\n"),
+         ({7: "aaa1"}, [("aaa1", 7, "two (#7)"), ("ccc3", 7, "one (backlog #4) (#7)")],
+          {"aaa1": "2026-12-02 10:00", "bbb2": "2026-12-01 09:00", "ccc3": "2026-11-30 08:00"}))
+
+    # ── through `collect`: real plan files under a checkout, git answered by a stub ──
+    with tempfile.TemporaryDirectory() as td:
+        co = pathlib.Path(td).resolve() / "main"
+        (co / ".git").mkdir(parents=True)
+        (co / ".claude" / "plans").mkdir(parents=True)
+        (co / "docs").mkdir()
+        (pathlib.Path(td) / "outside.md").write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: x\n")
+        (co / "docs" / "link.md").symlink_to(pathlib.Path(td) / "outside.md")
+        (co / "docs" / "w2.md").write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: a\n### Task 5b: b\n"
+                                           "### Task 6: c\n")
+        (co / "docs" / "w3.md").write_text("<!-- lands-as: explain wave 3 -->\n### Task 1: a\n")
+        (co / "docs" / "none.md").write_text("### Task 1: a\n")
+        texts = {
+            "from2": "<!-- tasks-from: docs/w2.md -->\n<!-- lands-as: some other phrase -->\n### Task 9: mine\n",
+            "from3": "<!-- tasks-from: docs/w3.md -->\n",
+            "gone": "<!-- tasks-from: docs/gone.md -->\n",
+            "escape": "<!-- tasks-from: docs/link.md -->\n",
+            "undeclared-from": "<!-- tasks-from: docs/none.md -->\n",
+            "headless": "<!-- lands-as: explain wave 2 -->\n## Task 5: not a task heading\n",
+            "own": "<!-- lands-as: explain wave 2 -->\n### Task 12: a\n### Task 13: b\n",
+            "silent": "### Task 5: a\n",
+        }
+        for slug, text in texts.items():
+            (co / ".claude" / "plans" / f"{slug}.md").write_text(text + "- [ ] step\n")
+        log = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(
+            ["Explain wave 3 Task 1: x (#900)"] + WAVE2_SUBJECTS))
+
+        def plans_of(log_answer) -> tuple:
+            def run(cmd, cwd, timeout):
+                if cmd[:2] == ["git", "fetch"]:
+                    return 0, ""
+                if cmd == MERGED_LOG_ARGS:
+                    return log_answer
+                return (0, f"{co / '.git'}\n") if cmd[:2] == ["git", "rev-parse"] else (1, "not asked here")
+
+            def read(_plan_dir):
+                return [dict(wl.parse_plan(s, (co / ".claude" / "plans" / f"{s}.md").read_text(), "2026-12-20"),
+                             key=(str(co), s)) for s in texts], []
+            s = collect(co, run, read_plans=read)
+            return {p["plan"]: {k: p[k] for k in ("landed", "landed_why") if k in p} for p in s["plans"]}, s
+        got, src_ok = plans_of((0, log))
+        case("⭐ backlog #999: `tasks-from:` reads the ids AND the phrase from the file it names, under the plan's own "
+             "checkout — two plans, two files, two results; the plan's own phrase is ignored, with a note",
+             (got["from2"], got["from3"], [n for n in src_ok["plan_notes"] if "lands-as" in n]),
+             ({"landed": {"phrase": "explain wave 2", "tasks": ["5", "5b", "6"],
+                          "named": [["5", 776], ["5b", 779], ["6", 782]], "stray": [
+                              ["3", 731], ["4", 731], ["5c", 780], ["7", 783], ["8", 784], ["9", 785], ["10", 786],
+                              ["11", 787], ["12", 789]]}},
+              {"landed": {"phrase": "explain wave 3", "tasks": ["1"], "named": [["1", 900]], "stray": []}},
+              ["from2.md: its own `lands-as:` is ignored, the phrase is the one docs/w2.md declares"]))
+        case("⛔ backlog #999: a `tasks-from:` file that is gone, or that a symlink puts OUTSIDE the checkout, is a "
+             "`landed_why` naming the path — never a `landed`",
+             (got["gone"], got["escape"]),
+             ({"landed_why": "docs/gone.md NOT READ (FileNotFoundError)"},
+              {"landed_why": "docs/link.md is outside the plan's checkout"}))
+        case("⛔ backlog #999: a phrase on a plan with no `### Task N:` heading is a `landed_why`; its own headings are "
+             "read when it has them",
+             (got["headless"], got["own"].get("landed", {}).get("named")),
+             ({"landed_why": "no task headings (`### Task N:`) in headless.md"}, [["12", 789]]))
+        case("backlog #999: a plan that declares no phrase — on itself or in the file it names — has neither key",
+             (got["silent"], got["undeclared-from"]), ({}, {}))
+        unread, src_bad = plans_of((128, "fatal: no such ref"))
+        case("⛔ backlog #999: with the merged log unread a declaring plan says so — never an empty `named`; a plan that "
+             "declares nothing still says nothing",
+             (unread["own"], unread["from3"], unread["silent"], src_bad["errors"].get("merged")),
+             ({"landed_why": "merged log NOT READ: git log origin/master exited 128 with 18 chars"},
+              {"landed_why": "merged log NOT READ: git log origin/master exited 128 with 18 chars"}, {},
+              "git log origin/master exited 128 with 18 chars"))
+        case("backlog #999: a declaring plan that belongs to no checkout says its file was not read",
+             [land_plans(ps := [{"id": "x", "plan": "x", "lands_as": "a b"}], [], None, wl), ps[0].get("landed_why")],
+             [[], "the plan belongs to no checkout, so its file was NOT READ"])
+
+
 def _self_test_body(st) -> None:
     """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep.
 
@@ -13052,6 +13346,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
          ["plan progress: kid @ main 0/2 → 1/2 (ticked by hand · NOT VERIFIED)"])
     case("⭐ #389: the page links the FROZEN work-lines archive",
          f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a>' in render_page([_ps], "t"), True)
+
+    _plan_landed_cases(case)
 
     # ── rendering ────────────────────────────────────────────────────────────────────────────
     txt = "\n".join(tree_lines(snap))

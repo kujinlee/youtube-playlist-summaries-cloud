@@ -12837,5 +12837,174 @@
     "expect": [
       "⛔ backlog #997 r1 CX-1/CL-3: a page's current agenda says the minute it was judged at, and that nothing judges it later; an expired one needs no such words"
     ]
+  },
+  {
+    "name": "backlog #999: tasks_named stops requiring the phrase",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if not re.search(r\"(?<!\\w)\" + re.escape(phrase) + r\"(?!\\w)\", subject, re.I):",
+        "    if not phrase:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a subject WITHOUT the phrase names nothing, whatever `Task N` it carries"
+    ]
+  },
+  {
+    "name": "backlog #999: the phrase is matched inside a longer word, so `wave 21` reads as `wave 2`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "re.search(r\"(?<!\\w)\" + re.escape(phrase) + r\"(?!\\w)\", subject, re.I)",
+        "re.search(re.escape(phrase), subject, re.I)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: another plan's phrase names nothing — `wave 1` Task 6, and `wave 21`, which only STARTS with the phrase; the same subjects under `wave 2` do"
+    ]
+  },
+  {
+    "name": "backlog #999: a task id is read as digits only, so 5b reads as 5",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "TASK_ID = re.compile(r\"\\d+[a-z]?\")",
+        "TASK_ID = re.compile(r\"\\d+\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`"
+    ]
+  },
+  {
+    "name": "backlog #999: ranges are not expanded",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1)))",
+        "TASK_ID.findall(m.group(1))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, never its two endpoints"
+    ]
+  },
+  {
+    "name": "backlog #999: a range that cannot be expanded names its two endpoints",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if lo < hi <= lo + MAX_SPAN else \"\"",
+        "if lo < hi <= lo + MAX_SPAN else m.group(0)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, never its two endpoints"
+    ]
+  },
+  {
+    "name": "backlog #999: plan_landed puts an id that is not a task of the plan under `named`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"named\": [[t, oldest[t]] for t in task_ids if t in oldest],",
+        "\"named\": [[t, pr] for t, pr in oldest.items()],"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: an id that is not a task of the plan is STRAY, and what is named does not move"
+    ]
+  },
+  {
+    "name": "backlog #999: plan_landed keeps the NEWEST merge naming a task",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            oldest[t] = pr\n",
+        "            oldest.setdefault(t, pr)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #999: the OLDEST merge naming a task is kept, once — the last row, since the rows are newest first"
+    ]
+  },
+  {
+    "name": "backlog #999: an unread merged log gives an empty `landed`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if decl and merged_why:\n",
+        "    if False and merged_why:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: with the merged log unread a declaring plan says so — never an empty `named`; a plan that declares nothing still says nothing"
+    ]
+  },
+  {
+    "name": "backlog #999: collect does not hand the merged log's failure to the plans",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "land_plans(src[\"plans\"], src[\"merged_rows\"], errors.get(\"merged\"), wl)",
+        "land_plans(src[\"plans\"], src[\"merged_rows\"], None, wl)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: with the merged log unread a declaring plan says so — never an empty `named`; a plan that declares nothing still says nothing"
+    ]
+  },
+  {
+    "name": "backlog #999: a `tasks-from:` path may leave the checkout through a symlink",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if not where.is_relative_to(base):",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a `tasks-from:` file that is gone, or that a symlink puts OUTSIDE the checkout, is a `landed_why` naming the path — never a `landed`"
+    ]
+  },
+  {
+    "name": "backlog #999: the plan's own phrase is used beside a `tasks-from:`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[\"lands_as\"] if tasks_from else lands_as",
+        "[\"lands_as\"] if not lands_as else lands_as"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: `tasks-from:` reads the ids AND the phrase from the file it names, under the plan's own checkout — two plans, two files, two results; the plan's own phrase is ignored, with a note"
+    ]
+  },
+  {
+    "name": "backlog #999: a phrase with no task headings gives an empty `landed`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if not ids:\n        return None, f\"no task headings",
+        "    if False:\n        return None, f\"no task headings"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a phrase on a plan with no `### Task N:` heading is a `landed_why`; its own headings are read when it has them"
+    ]
+  },
+  {
+    "name": "backlog #999: parse_merged_log keeps the OLDEST sha per PR",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            by_pr.setdefault(int(m.group(1)), sha)\n",
+        "            by_pr[int(m.group(1))] = sha\n"
+      ]
+    ],
+    "expect": [
+      "backlog #999: parse_merged_log gives the three values `collect` built inline — by PR (the newest sha), rows newest first, every sha's minute"
+    ]
   }
 ]
