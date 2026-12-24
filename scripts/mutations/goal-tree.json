@@ -372,7 +372,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.insert(6, needs_html(live if live is not None else newest, built))",
+        "    parts.insert(6, needs_html(head, built))",
         "    parts.insert(6, needs_html(newest, built))"
       ]
     ],
@@ -1455,8 +1455,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "render_tree_html(newest, ids=True,",
-        "render_tree_html(newest, ids=False,"
+        "render_tree_html(tree, ids=True,",
+        "render_tree_html(tree, ids=False,"
       ]
     ],
     "expect": [
@@ -1651,8 +1651,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,",
-        "render_tree_html(newest, ids=True, qa=qa, seen=seen, nodes=nodes,"
+        "render_tree_html(tree, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,",
+        "render_tree_html(tree, ids=True, qa=qa, seen=seen, nodes=nodes,"
       ]
     ],
     "expect": [
@@ -2331,8 +2331,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if hist:\n        out.append(f\"  earlier agendas",
-        "    if False:\n        out.append(f\"  earlier agendas"
+        "        \"    \" + history_line(h) for h in hist]\n\n\ndef _agenda_body",
+        "        \"    \" + history_line(h) for h in []]\n\n\ndef _agenda_body"
       ]
     ],
     "expect": [
@@ -2409,8 +2409,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if hist:\n        parts.append(f'<details class=\"fold agenda-hist-all\"",
-        "    if False:\n        parts.append(f'<details class=\"fold agenda-hist-all\""
+        "    if not hist:\n        return \"\"\n",
+        "    if True:\n        return \"\"\n"
       ]
     ],
     "expect": [
@@ -2422,7 +2422,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.insert(7, agenda_html(newest, built if judge is None else judge))",
+        "    parts.insert(7, agenda_html(head, built if judge is None else judge))",
         "    pass"
       ]
     ],
@@ -2435,8 +2435,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "return f'<section class=\"agenda\">{lead}<h2 class=\"warn\">{html.escape(lines[0])}</h2></section>'",
-        "return f'<section class=\"agenda\">{lead}<h2>{html.escape(lines[0])}</h2></section>'"
+        "return f'<section class=\"agenda\">{lead}<h2 class=\"warn\">{html.escape(lines[0])}</h2>'",
+        "return f'<section class=\"agenda\">{lead}<h2>{html.escape(lines[0])}</h2>'"
       ]
     ],
     "expect": [
@@ -2591,8 +2591,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if bad:\n        out.append(f\"  ⚠ earlier agendas NOT READ",
-        "    if False:\n        out.append(f\"  ⚠ earlier agendas NOT READ"
+        "    if bad:\n        return [f\"  ⚠ earlier",
+        "    if bad and not listed:\n        return [f\"  ⚠ earlier"
       ]
     ],
     "expect": [
@@ -2604,8 +2604,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if bad:\n        parts.append(f'<p class=\"warn\">⚠ earlier",
-        "    if False:\n        parts.append(f'<p class=\"warn\">⚠ earlier"
+        "    if bad:\n        return f'<p class=\"warn\">{html.escape(earlier",
+        "    if False:\n        return f'<p class=\"warn\">{html.escape(earlier"
       ]
     ],
     "expect": [
@@ -2895,8 +2895,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    for i, g in sorted(zip(goal_numbers(goals), goals), key=lambda ig: ig[0]):  # the TREE's numbers, in order (r1 Codex M1)",
-        "    for i, g in enumerate(goals, 1):"
+        "    for i, g in numbered_goals(snap):\n        for n in",
+        "    for i, g in enumerate(snap.get(\"goals\") or [], 1):\n        for n in"
       ]
     ],
     "expect": [
@@ -2908,8 +2908,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    for i, g in sorted(zip(goal_numbers(goals), goals), key=lambda ig: ig[0]):  # the TREE's numbers (r1 Codex M1)",
-        "    for i, g in enumerate(goals, 1):"
+        "    for i, g in numbered_goals(snap):\n        # backlog #514 (d)",
+        "    for i, g in enumerate(snap.get(\"goals\") or [], 1):\n        # backlog #514 (d)"
       ]
     ],
     "expect": [
@@ -5928,7 +5928,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "agenda_html(newest, built if judge is None else judge)",
+        "agenda_html(head, built if judge is None else judge)",
         "agenda_html(newest)"
       ]
     ],
@@ -7586,8 +7586,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        parts.append(\"</details>\")\n    parts.append(\"</section>\")",
-        "    parts.append(\"</section>\")"
+        "    parts.append(\"</details>\")\n    return \"\".join(parts)",
+        "    return \"\".join(parts)"
       ]
     ],
     "expect": "the page's AGENDA section: the current steps, then each earlier agenda as ONE collapsed line, newest first, all inside ONE collapsed 'Earlier agendas' title that encloses every line"
@@ -7597,8 +7597,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"</pre></details>\")\n        parts.append(\"</details>\")",
-        "\"</pre></details>\" + (\"</details>\" if h is hist[0] else \"\"))\n        parts.append(\"</details>\")"
+        "\"</pre></details>\")\n    parts.append(\"</details>\")",
+        "\"</pre></details>\" + (\"</details>\" if h is hist[0] else \"\"))\n    parts.append(\"</details>\")"
       ]
     ],
     "expect": "the page's AGENDA section: the current steps, then each earlier agenda as ONE collapsed line, newest first, all inside ONE collapsed 'Earlier agendas' title that encloses every line"
@@ -11487,8 +11487,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                     + (f\" — ticked by hand · {NOT_VERIFIED}\" if st.get(\"ticked\") is True else \"\")   # r1 CL-1",
-        "                     + \"\"   # r1 CL-1"
+        "                 + (f\" — ticked by hand · {NOT_VERIFIED}\" if st.get(\"ticked\") is True else \"\")   # r1 CL-1\n",
+        "                 + \"\"   # r1 CL-1\n"
       ]
     ],
     "expect": [
@@ -12739,8 +12739,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "needs_html(live if live is not None else newest, built)",
-        "needs_html(live if live is not None else newest)"
+        "needs_html(head, built)",
+        "needs_html(head)"
       ]
     ],
     "expect": [
@@ -13928,6 +13928,474 @@
     ],
     "expect": [
       "backlog #1036 r1 CL-4: a range may reach 20 past its low end, and no further"
+    ]
+  },
+  {
+    "name": "backlog #1030: the page draws the newest LOGGED agenda under a NEEDS YOU read from this run",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "agenda_html(head, built",
+        "agenda_html(newest, built"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1030: on an incomplete run NEEDS YOU and the agenda are ONE reading, this run's — the logged agenda expired, one recorded since, and an agenda log that cannot be read"
+    ]
+  },
+  {
+    "name": "backlog #1030: over an agenda that was not read NEEDS YOU says nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"the agenda was NOT READ, so whether it is past its end is not known\"",
+        "        return None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: over an agenda that could not be read NEEDS YOU says so, in text and on the page, whatever else waits; with none recorded it says nothing of it"
+    ]
+  },
+  {
+    "name": "backlog #1030: over an end the clock could not judge NEEDS YOU says nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"unread\": f\"the agenda's expiry was NOT READ ({detail})\"}",
+        "            }"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: over a declared end the clock could not judge, NEEDS YOU says the expiry was NOT READ and why"
+    ]
+  },
+  {
+    "name": "backlog #1030: the tree's agenda tags number the logged agenda's steps, not the drawn one's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "render_tree_html(tree, ids",
+        "render_tree_html(newest, ids"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: the current tree's agenda tags number the steps of the agenda drawn above it, the live one when this run read one"
+    ]
+  },
+  {
+    "name": "backlog #1030: a head with no agenda leaves the logged one's tags on the tree",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for k, v in newest.items() if k != \"agenda\"}",
+        "for k, v in newest.items()}"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030: the current tree's agenda tags number the steps of the agenda drawn above it, the live one when this run read one"
+    ]
+  },
+  {
+    "name": "backlog #1030: the page does not say which reading its agenda is",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "             + ', and the AGENDA with it. To refresh",
+        "             + '. To refresh"
+      ]
+    ],
+    "expect": [
+      "backlog #1030: the page says which reading its agenda is, beside NEEDS YOU's — this run's, or the snapshot's"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda drops `end NOT DECLARED` from the heading",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return agenda_lines(snap, now, listed=False)\n",
+        "    return [ln.replace(' · end NOT DECLARED', '') for ln in agenda_lines(snap, now, listed=False)]\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1032: --agenda prints the agenda's heading line whole — EXPIRED, current and `end NOT DECLARED`"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda lists every earlier agenda",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "agenda_lines(snap, now, listed=False)",
+        "agenda_lines(snap, now, listed=True)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one line instead of listing them; with none it says nothing of them"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda drops the earlier agendas without a word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return [f\"  earlier agendas: {len(hist)}, not listed here (--print lists them)\"]\n",
+        "        return []\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one line instead of listing them; with none it says nothing of them"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda with no agenda recorded prints nothing of it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return [AGENDA_UNHELD[kind]]\n",
+        "        return [AGENDA_UNHELD[kind]] if kind == \"absent\" else []\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is never silent — an agenda log it cannot read exits 1 and says NOT READ, and with none recorded it says so"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda logs the snapshot it read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                return 2 if hole else rc",
+        "                hole or append_if_changed(log_path, live, tree())\n                return 2 if hole else rc"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda writes nothing, not one file differs, where --snapshot over the same world logs; nor does it read the snapshot log, so one that cannot be read changes nothing it prints"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda beside another mode runs",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if a.agenda and others:",
+        "    if False and others:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda with --landed is not refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "a.agenda and others:\n",
+        "a.agenda and others and not a.landed:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda exits 0 over a reading with a hole",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return 2 if hole else rc",
+        "return rc"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda over a reading with a hole exits 2, names the hole first in its own words, and still prints the agenda"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda does not say which source was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[*hole, *filter(",
+        "[*filter("
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda over a reading with a hole exits 2, names the hole first in its own words, and still prints the agenda"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda exits 0 over an agenda log it cannot read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "*agenda_view_lines(live, now)]))\n                return 2 if hole else rc",
+        "*agenda_view_lines(live, now)]))\n                return 2 if hole else 0"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is never silent — an agenda log it cannot read exits 1 and says NOT READ, and with none recorded it says so"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda does not say how far behind the checkout is",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "*filter(None, [behind_line(src)]), ",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda says how far behind origin/master the checkout it read is, or that it could not tell"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda reads no declared thread, so a step's declared wait is lost",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "or a.snapshot or a.agenda) and threads",
+        "or a.snapshot) and threads"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one line instead of listing them; with none it says nothing of them"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: a snapshot older than agendas prints nothing of its agenda",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if kind in AGENDA_UNHELD:\n",
+        "    if kind == \"absent\":\n        return []\n    if kind in AGENDA_UNHELD:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: a snapshot taken before agendas were recorded says so in every text form, in the page's words, never silence"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: over a snapshot that holds no agenda NEEDS YOU says nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"the agenda was not captured in this snapshot, so whether it is past its end is not known\"",
+        "        return None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: over a snapshot that holds no agenda NEEDS YOU says it cannot tell, in text and on the page, whatever else waits"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: the page's agenda numbers its goals by its own reading, not the tree's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    head = head | {\"tree_numbers\": {g[\"slug\"]: n for n, g in zip(goal_numbers(goals), goals)}}\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: one page numbers a goal once, as the tree drawn below does; a goal that tree does not hold is named without a number, after the numbered ones"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: a goal the drawn tree does not hold is given a number",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if n else f\"GOAL · {slug}\"",
+        "if n else f\"GOAL 0 · {slug}\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: one page numbers a goal once, as the tree drawn below does; a goal that tree does not hold is named without a number, after the numbered ones"
+    ]
+  },
+  {
+    "name": "backlog #1030 r1: a goal the drawn tree does not hold is listed before the numbered ones",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "key=lambda ig: (ig[0] == 0, ig[0])",
+        "key=lambda ig: ig[0]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r1: one page numbers a goal once, as the tree drawn below does; a goal that tree does not hold is named without a number, after the numbered ones"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda with --self-test runs the suite",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "and others:\n        print(f\"CANNOT RUN — --agenda",
+        "and others and not a.self_test:\n        print(f\"CANNOT RUN — --agenda"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: over two faults --agenda names the unreadable agenda log before the hole",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if not a.agenda:   # r1 CL-3",
+        "                if True:   # r1 CL-3"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r1: with a source not read AND an agenda log that cannot be read, the hole is the first line and exit 2 wins over 1, and the agenda is still said to be NOT READ, once"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda hides that the earlier agendas were not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if bad:\n        return [f\"  ⚠ earlier agendas NOT READ",
+        "if bad and listed:\n        return [f\"  ⚠ earlier agendas NOT READ"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r1: --agenda over earlier agendas that cannot be read still says they were NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda with no threads file is not refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if not threads.is_file():\n                print(f\"CANNOT RUN",
+        "            if not (a.agenda or threads.is_file()):\n                print(f\"CANNOT RUN"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r1: --agenda over a MALFORMED threads file exits 1 with that and no agenda line; over a missing one it exits 2 and says so; neither writes"
+    ]
+  },
+  {
+    "name": "backlog #1032 r1: --agenda does not read the owner's PRIORITY line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "src[\"priority\"] = _CHECK_FEATURES",
+        "src[\"priority\"] = None if a.agenda else _CHECK_FEATURES"
+      ]
+    ],
+    "expect": [
+      "backlog #1032 r1: --agenda leads with the owner's PRIORITY line, read from the threads file"
+    ]
+  },
+  {
+    "name": "backlog #1030 r2 CX-1: the text says nothing of the earlier agendas unless the current one was read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ earlier_agenda_lines(snap, listed)\n",
+        "+ (earlier_agenda_lines(snap, listed) if snap_agenda(snap)[0] == \"ok\" else [])\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r2: what is said of the earlier agendas does not depend on the current one — every state of each, in --print, --agenda and the page"
+    ]
+  },
+  {
+    "name": "backlog #1030 r2 CX-1: the page says nothing of the earlier agendas unless the current one was read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ _earlier_agendas_html(snap) + \"</section>\"",
+        "+ (_earlier_agendas_html(snap) if snap_agenda(snap)[0] == \"ok\" else \"\") + \"</section>\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r2: what is said of the earlier agendas does not depend on the current one — every state of each, in --print, --agenda and the page"
+    ]
+  },
+  {
+    "name": "backlog #1030 r2 CX-1: the reason a snapshot gives for its unread earlier agendas is dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return [], hist[\"malformed\"]\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r2: what is said of the earlier agendas does not depend on the current one — every state of each, in --print, --agenda and the page"
+    ]
+  },
+  {
+    "name": "backlog #1030 r3 CL-1: a blank reason is taken as the reason, so earlier agendas not read are said nowhere",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and hist[\"malformed\"].strip():\n",
+        ":\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r2: what is said of the earlier agendas does not depend on the current one — every state of each, in --print, --agenda and the page"
+    ]
+  },
+  {
+    "name": "backlog #1030 r2 CX-1: an agenda log that cannot be read is logged as holding no earlier agendas",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "live[\"agenda_history\"] = {\"malformed\": \"they are in that same agenda log\"}",
+        "live[\"agenda_history\"] = []"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is never silent — an agenda log it cannot read exits 1 and says NOT READ, and with none recorded it says so"
+    ]
+  },
+  {
+    "name": "backlog #1032 r2 CX-2: --agenda is refused only beside the options a list names, so a new one is let through",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    others = [t for t in raw if not \"--agenda\".startswith(t)]\n",
+        "    others = [t for t in raw if not \"--agenda\".startswith(t)\n              and t.split(\"=\")[0] in {o for x in ap._actions for o in x.option_strings} - {\"--new-1032\", \"-z\"}]\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r2: --agenda is refused beside EVERY option the parser holds, one added tomorrow too, each named, before the main checkout is looked for"
+    ]
+  },
+  {
+    "name": "backlog #1032 r2 CX-2: --agenda is judged by the parsed values, so an option given its own default is let through",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if a.agenda and others:\n        print(",
+        "if a.agenda and others and any(v != ap.get_default(k) for k, v in vars(a).items() if k != \"agenda\"):\n        print("
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032 r2: an option beside --agenda is refused however it is given — its own default, `--opt=value`, abbreviated, before --agenda, or beside an abbreviated --agenda"
+    ]
+  },
+  {
+    "name": "backlog #1032 r2 CX-2: --agenda abbreviated is taken for another option",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if not \"--agenda\".startswith(t)]",
+        "if t != \"--agenda\"]"
+      ]
+    ],
+    "expect": [
+      "backlog #1032 r2: --agenda abbreviated, or given twice, is still --agenda alone"
     ]
   }
 ]

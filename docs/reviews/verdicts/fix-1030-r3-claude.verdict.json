@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1030-r3-claude.md": "100644 f7501fe2c87cb586f8801869d6842f2485a05ad5"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "f4d1f08c09417fc57f7c4e22c14945d8a11e0fbd",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6372 chars, names f4d1f08c0941",
+  "refused": false,
+  "review": "fix-1030-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1030-agenda-one-snapshot",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
