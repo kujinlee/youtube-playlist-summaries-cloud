@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 121"
+      "row 9: a shard added to ci.yml's list is drift on the 122"
     ]
   },
   {
@@ -251,8 +251,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return 1 + len(_shards(ci_text, \"mutation-sweep\"))\n",
-        "    return 1 + len(set(_shards(ci_text, \"mutation-sweep\")))\n"
+        "    return halves + len(_shards(ci_text, \"mutation-sweep\"))\n",
+        "    return halves + len(set(_shards(ci_text, \"mutation-sweep\")))\n"
       ]
     ],
     "expect": [
@@ -277,8 +277,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    _job_block(ci_text, \"verify\")\n",
-        ""
+        "_job_block(ci_text, \"verify\"), re.M)",
+        "\"\", re.M)"
       ]
     ],
     "expect": [
@@ -4004,7 +4004,7 @@
       ]
     ],
     "expect": [
-      "T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event and the table's job count for it (the nightly sweep 12, a push to master 2, a strace-measure run 6)"
+      "T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event and the table's job count for it (the nightly sweep 12, a push to master 4, a strace-measure run 6)"
     ]
   },
   {
@@ -5461,6 +5461,32 @@
     ],
     "expect": [
       "backlog #845 r1 (second command): a git read beside a proof starts nothing"
+    ]
+  },
+  {
+    "name": "#1021: the aggregate's `needs:` is not read, so a split verify counts as ONE job",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    halves = len([n for n in needs[0].strip(\"[]\").split(\",\") if n.strip()]) if needs else 1\n",
+        "    halves = 1\n"
+      ]
+    ],
+    "expect": [
+      "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3"
+    ]
+  },
+  {
+    "name": "#1021: the light aggregate is counted as a heavy job beside its halves",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if n.strip()]) if needs else 1\n",
+        "if n.strip()]) + 1 if needs else 1\n"
+      ]
+    ],
+    "expect": [
+      "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3"
     ]
   }
 ]

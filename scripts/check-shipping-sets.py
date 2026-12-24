@@ -3677,10 +3677,13 @@ def _self_test_body() -> int:
         # `fixture_git.py` (the hook's own suite runs isolated) and `check-selftest-counts.py` ->
         # `check-regen-backlog-hook.py` (its POPULATION runs the new suite). Lost: 0 — the generator never had an edge
         # to the hook (it read the awk line through a Path, which this reader does not resolve), so none moves.
-        # ⟳ 2026-12-22 explain wave 2 Task 15 (explain-w2-t15, Phase 6 redesign): 461 + 1 = 462. Gained:
+        # ⟳ 2026-12-23 backlog #1021 r1 fold (fix-1021-verify-split, C1-M2): 461 + 1 = 462. Gained:
+        # `compaction-state.py` -> `gates-for-pr.py` (`ci_runs_real_time` holds the aggregate `verify` to gates-for-pr's
+        # `aggregate_problems`, the ONE allow-list, rather than a second copy). Lost: 0.
+        # ⟳ 2026-12-22 explain wave 2 Task 15 (explain-w2-t15, Phase 6 redesign): 462 + 1 = 463. Gained:
         # `check-explain-waves.py` -> `explainer-serve.py` (`served()` reads the server's claim with the server's own
         # reader, loaded once by `spec_from_file_location`, never a copy of it). Lost: 0.
-        pinned = (462, "61ec5e127a2f2725")
+        pinned = (463, "a96801bd72e27276")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
