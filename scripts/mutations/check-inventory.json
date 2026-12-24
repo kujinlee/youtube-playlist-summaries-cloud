@@ -620,8 +620,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "Stop: Human step H4.\", file=status)\n        return 3",
-    "Stop: Human step H4.\", file=status)\n        return 0"
+    "(write it with /needs-you).\",\n              file=status)\n        return 3",
+    "(write it with /needs-you).\",\n              file=status)\n        return 0"
    ]
   ],
   "expect": "a clean inventory over the threshold exits 3"
@@ -1934,5 +1934,46 @@
    ]
   ],
   "expect": "an answer with a record whose rejection text and record line are joined by '\\x0b' exits 1"
+ },
+ {
+  "name": "backlog #998: the stop site drops the `Its ask:` line",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).\",\n              file=status)\n",
+    ""
+   ]
+  ],
+  "expect": "the UNANSWERED stop exits 3 and its last line names its ask (backlog #998)"
+ },
+ {
+  "name": "backlog #998: the `Its ask:` line is printed at the top of `if fired:`, before the answered check",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).\",\n              file=status)\n",
+    ""
+   ],
+   [
+    "    if fired:\n        head = (",
+    "    if fired:\n        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).\",\n              file=status)\n        head = ("
+   ]
+  ],
+  "expect": "no stop prints no ask line: below the threshold, and fired-and-answered, both exit 0"
+ },
+ {
+  "name": "backlog #998: the line prints a literal slug, not OWNER_STOP[\"ask\"], and the constant changes",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "-{OWNER_STOP['ask']}.md (write",
+    "-marketplace-d1-checkpoint.md (write"
+   ],
+   [
+    "\"ask\": \"marketplace-d1-checkpoint\"}",
+    "\"ask\": \"marketplace-d1-checkpoint-x\"}"
+   ]
+  ],
+  "expect": "OWNER_STOP declares rc 3 and a checkpoint step, and the printed ask line carries its ask slug"
  }
 ]

@@ -4,7 +4,7 @@
     python3 scripts/check-inventory.py              # the live inventory under this repository
     python3 scripts/check-inventory.py --render     # the same checks; on rc 0 or 3, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 371 cases
+    python3 scripts/check-inventory.py --self-test  # 376 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -13,7 +13,8 @@ It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.js
 Exit codes RANK, and the order is the rule (plan Task 19): an input unreadable or absent → 2 (CANNOT RUN: treat
 as NOT RUN); else any row or inventory error → 1, and the checkpoint is NOT computed (a fire over rows with errors
 is not evidence); else `checkpoint_fires` raising (no phase-1 rows) → 2; else the checkpoint fired with NO answer
-that still holds → 3 (stop: Human step H4); else 0. So rc 1 outranks rc 3. Bound, stated (fix-1001 r1): rc 0 on a
+that still holds → 3 (stop: Human step H4; its last line, `Its ask: …`, names the OPEN ask the stop needs, from
+`OWNER_STOP`, which `check-owner-stop.py` reads — backlog #998); else 0. So rc 1 outranks rc 3. Bound, stated (fix-1001 r1): rc 0 on a
 fired checkpoint means the RECORDED answer matches the checkpoint now — not that the owner saw this population. An
 edit to `fired_over` alone re-answers it, and the guard cannot tell who made that edit (see below).
 
@@ -668,6 +669,10 @@ _DATE = _is("a calendar date YYYY-MM-DD", _is_date)
 _RELPATH = _is("a repository-relative path", _is_relpath)
 CHECKPOINT_STEPS = ("H4",)                                  # plan Human step H4: the owner's answer to the D1 stop
 CHECKPOINT_BARS = ("the public bar", "my next project")     # plan Task 21's card: A keeps D1, B drops the bar
+# backlog #998: this guard's ONE stop for the owner, declared so `check-owner-stop.py` can find it. rc 3 is the stop;
+# `ask` is the slug of the OPEN ask it needs, `docs/asks/<YYYY-MM-DD>-<ask>.md` (or `-<n>`, digits, for a second ask
+# on one day). CI turns this guard's rc 3 into a warning; `check-owner-stop.py` is what fails when no such ask is open.
+OWNER_STOP = {"rc": 3, "step": "H4", "ask": "marketplace-d1-checkpoint"}
 # backlog #1001: the owner's answer to a fired D1 checkpoint, or null (unanswered). `fired_over` is the checkpoint
 # it answered — the two id sets its verdict is a function of (see `_answer_moved`).
 _ANSWER = _null_or(_obj(step=_one_of(*CHECKPOINT_STEPS), bar=_one_of(*CHECKPOINT_BARS), date=_DATE,
@@ -878,6 +883,8 @@ def _main(argv=None):
             print(f"{head}. The H4 answer of {answer['date']} ({answer['bar']}) was given over a different "
                   f"checkpoint: {'; '.join(moved)}.", file=status)
         print(f"{head}. Stop: Human step H4.", file=status)
+        print(f"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).",
+              file=status)
         return 3
     print(f"OK: {len(rows)} rows, 0 errors; the D1 checkpoint did not fire", file=status)
     return 0
@@ -1571,6 +1578,25 @@ def _self_test_body():
     case("an answered inventory BELOW the threshold exits 0 and says the checkpoint did not fire",
          lambda: (lambda r: (r[0], "did not fire" in r[1]))(answered("ans-below", costed((1.0, 1.0, 9.0)), answer())),
          (0, True))
+    # ── backlog #998: the stop names the ask it needs, so check-owner-stop.py can find it ───────────────────────────
+    # An independent literal, never built from OWNER_STOP: the case asserting the two agree is separate.
+    ask_line = ("Its ask: an OPEN docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md "
+                "(write it with /needs-you).")
+    case("the UNANSWERED stop exits 3 and its last line names its ask (backlog #998)",
+         lambda: (lambda r: (r[0], r[1].splitlines()[-1]))(answered("ask-null", fired, None)), (3, ask_line))
+    case("the RE-FIRED stop exits 3, says the answer was over a different checkpoint, and its last line names its ask",
+         lambda: (lambda r: (r[0], r[1].splitlines()[-1], "different checkpoint" in r[1].splitlines()[-3]))(
+             answered("ask-crossed", costed((9.0, 9.0, 9.0)), answer())), (3, ask_line, True))
+    case("no stop prints no ask line: below the threshold, and fired-and-answered, both exit 0",
+         lambda: [(r[0], "Its ask:" in r[1]) for r in (answered("ask-below", costed((1.0, 1.0, 9.0)), None),
+                                                       answered("ask-answered", fired, answer()))],
+         [(0, False), (0, False)])
+    case("OWNER_STOP declares rc 3 and a checkpoint step, and the printed ask line carries its ask slug",
+         lambda: (OWNER_STOP["rc"], OWNER_STOP["step"] in CHECKPOINT_STEPS,
+                  OWNER_STOP["ask"] in answered("ask-agree", fired, None)[1].splitlines()[-1]), (3, True, True))
+    case("--render over the unanswered stop keeps the ask line off stdout, on stderr with the status lines",
+         lambda: (lambda r: (r[0], "Its ask:" in r[2], r[1].splitlines()[-1]))(
+             answered("ask-render", fired, None, good_record, "--render")), (3, False, ask_line))
     case("--render over an answered firing prints the table and exits 0",
          lambda: (lambda r: (r[0], r[2].splitlines()[0].startswith("| Component")))(
              answered("ans-render", fired, answer(), good_record, "--render")), (0, True))
