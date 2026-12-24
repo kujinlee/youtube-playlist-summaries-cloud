@@ -84,7 +84,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
 
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
-    python3 scripts/compaction-state.py --self-test  # 145 cases
+    python3 scripts/compaction-state.py --self-test  # 148 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -1018,16 +1018,18 @@ def _self_test_step(lines: list[str], job: int, name: str):
     """In the job opened at `lines[job]`: None when no step runs SELF_TEST_RUN; a problem string when the line is there
     but is not a step directly under the job's `steps:`; else (name, job, the step's line, its dash indent)."""
     job_end = _block(lines, job)
+    drop = _gates().drop_comment    # backlog #1026 r3 CL-5: a trailing comment is no part of a step line either
     # r2 (Codex M2): a step is a list item DIRECTLY under the job's own `steps:` key — the same text under
     # `strategy.matrix` is data GitHub never runs.
-    key = next((i for i in range(job + 1, job_end) if re.fullmatch(r"    steps:\s*", lines[i])), None)
+    key = next((i for i in range(job + 1, job_end) if (m := re.fullmatch(r"    steps:(\s.*)?", lines[i]))
+                and not drop(m.group(1) or "")), None)
     if key is None:
         return None
     steps_end = _block(lines, key)
     item = next((len(l) - len(l.lstrip()) for l in lines[key + 1:steps_end]
                  if l.strip() and not l.strip().startswith("#")), None)
     run = next((i for i in range(key + 1, steps_end)
-                if re.fullmatch(rf"\s*(?:- )?run:\s*{re.escape(SELF_TEST_RUN)}\s*", lines[i])), None)
+                if (m := re.fullmatch(r"\s*(?:- )?run:\s*(.*)", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)
     if run is None:
         return None
     run_ind = len(lines[run]) - len(lines[run].lstrip())
@@ -2318,6 +2320,18 @@ def _self_test_body() -> int:
                            why(matrix + f"      - name: nested\n        with:\n          run: {SELF_TEST_RUN}\n"),
                            why(matrix + f"      - name: nested\n        with:\n          - run: {SELF_TEST_RUN}\n"))),
              ("no `run:", None, "is not a step directly under", "is not a step directly under"))
+        case("#1026 r3 CL-5: a comment after the self-test step's `run:` is no part of the command, split or not; `|| true` "
+             "before one is refused",
+             safe(lambda: [why(t.replace(SELF_TEST_RUN, SELF_TEST_RUN + c, 1)) for t in (wf(), split())
+                           for c in (" # real time", " || true # real time")]), [None, "no `run:", None, "no `run:"])
+        case("#1026 r3 CL-5: a comment after that job's `steps:` is no part of it, split or not; a VALUE there is refused",
+             safe(lambda: [why(t.replace("    steps:\n", f"    steps:{c}\n", 1)) for t in (wf(), split())
+                           for c in (" # c", " x # c")]), [None, "no `run:", None, "no `run:"])
+        case("#1026 r3 CL-5: a comment after the aggregate's `uses:`, `NEEDS:` or results `run:` is accepted here too",
+             safe(lambda: [why(split().replace(a, b, 1)) for a, b in
+                           (("      - env:\n", "      - uses: actions/checkout@v4 # pin\n      - env:\n"),
+                            ("toJSON(needs) }}\n", "toJSON(needs) }} # c\n"), (" --results\n", " --results # c\n"))]),
+             [None, None, None])
         seen = []
         marker_before = os.environ.get(M)
         real_capture = globals()["run_capture"]

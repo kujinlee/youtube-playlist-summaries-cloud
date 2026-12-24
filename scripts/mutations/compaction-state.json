@@ -1005,7 +1005,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "                if re.fullmatch(rf\"\\s*(?:- )?run:\\s*{re.escape(SELF_TEST_RUN)}\\s*\", lines[i])), None)\n",
+        "                if (m := re.fullmatch(r\"\\s*(?:- )?run:\\s*(.*)\", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)\n",
         "                if SELF_TEST_RUN in lines[i]), None)\n"
       ]
     ],
@@ -1135,8 +1135,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    run = next((i for i in range(key + 1, steps_end)\n                if re.fullmatch(rf\"\\s*(?:- )?run:\\s*{re.escape(SELF_TEST_RUN)}\\s*\", lines[i])), None)\n",
-        "    run = next((i for i in range(job, job_end)\n                if re.fullmatch(rf\"\\s*(?:- )?run:\\s*{re.escape(SELF_TEST_RUN)}\\s*\", lines[i])), None)\n"
+        "    run = next((i for i in range(key + 1, steps_end)\n                if (m := re.fullmatch(r\"\\s*(?:- )?run:\\s*(.*)\", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)\n",
+        "    run = next((i for i in range(job, job_end)\n                if (m := re.fullmatch(r\"\\s*(?:- )?run:\\s*(.*)\", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)\n"
       ]
     ],
     "expect": [
@@ -1310,6 +1310,32 @@
     ],
     "expect": [
       "#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a comment after the self-test step's `run:` is read as part of the command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "drop(m.group(1)) == SELF_TEST_RUN",
+        "m.group(1).strip() == SELF_TEST_RUN"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after the self-test step's `run:` is no part of the command, split or not; `|| true` before one is refused"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a comment after the job's `steps:` is read as a value there",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "                and not drop(m.group(1) or \"\")), None)\n",
+        "                and not (m.group(1) or \"\").strip()), None)\n"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after that job's `steps:` is no part of it, split or not; a VALUE there is refused"
     ]
   }
 ]

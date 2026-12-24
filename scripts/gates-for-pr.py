@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 100 cases
+    python3 scripts/gates-for-pr.py --self-test  # 103 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -145,14 +145,15 @@ class Gate(NamedTuple):
 
 
 def step_keys(step) -> dict[str, str]:
-    """PURE. A step's OWN keys — the dash line and the lines at its key indent, never a `run: |` body."""
+    """PURE. A step's OWN keys — the dash line and the lines at its key indent, never a `run: |` body — each value
+    without its trailing comment (`drop_comment`)."""
     keys: dict[str, str] = {}
     lines = [step.body[0]] + [ln for ln in step.body[1:]
                              if len(ln) - len(ln.lstrip()) == step.indent + 2]
     for ln in lines:
         m = re.match(r"^\s*([A-Za-z_][\w-]*):\s*(.*?)\s*$", ln)
         if m and m.group(1) not in keys:
-            keys[m.group(1)] = m.group(2)
+            keys[m.group(1)] = drop_comment(m.group(2))
     return keys
 
 
@@ -399,7 +400,7 @@ def aggregate_problems(block: str) -> list[str]:
             sw = "the aggregate's results step"
             probs, kids = allow_level(lines, st.indent + 2, AGG_RESULTS_KEYS, sw, parents=frozenset({"env"}))
             out += probs
-            env = [ln.strip() for ln in kids.get("env", []) if ln.strip() and not ln.strip().startswith("#")]
+            env = [drop_comment(ln) for ln in kids.get("env", []) if ln.strip() and not ln.strip().startswith("#")]
             if env != [RESULTS_ENV]:
                 out.append(f"{sw}'s `env:` must be exactly `{RESULTS_ENV}`, so it reads the halves and nothing else "
                            f"reaches its shell; it is {env}")
@@ -1102,6 +1103,20 @@ def _self_test_body(nested: bool) -> int:
          [sp("    timeout-minutes: 5\n", "    timeout-minutes: 5 # c\n"),
           sp("    timeout-minutes: 30\n", "    timeout-minutes: 30 # cap\n"),
           names(sp("    timeout-minutes: 30\n", "    timeout-minutes: 31 # cap\n"), "over the cap of 30")], [[], [], True])
+    # ── backlog #1026 r3 CL-5: the same comment rule on the aggregate's STEP lines ──
+    _two = "      - uses: actions/checkout@v4\n        timeout-minutes: 4\n      - uses: actions/setup-python@v5\n"
+    case("#1026 r3 CL-5: a comment after the aggregate's `uses:` is no part of the action; one with no blank before the `#`, "
+         "or a pinned action named only in the comment, is refused",
+         [lv(_two, _two.replace("checkout@v4", "checkout@v4 # pin"))]
+         + [names(lv(_two, _two.replace("checkout@v4", u)), "is not one of the pinned actions")
+            for u in ("checkout@v4#pin", "checkout@v3 # actions/checkout@v4")], [[], True, True])
+    case("#1026 r3 CL-5: a comment after the results step's `NEEDS:` line is no part of it; the line named only in a comment "
+         "is refused",
+         [lv(f"          {RESULTS_ENV}\n", f"          {RESULTS_ENV} # the halves\n"),
+          names(lv(f"          {RESULTS_ENV}\n", f"          NEEDS: x # {RESULTS_ENV}\n"), "`env:` must be exactly")], [[], True])
+    case("#1026 r3 CL-5: a comment after the results step's `run:` is no part of the command; `|| true` before one is refused",
+         [lv(_res, _res.replace("\n", " # the verdict\n")),
+          names(lv(_res, _res.replace("\n", " || true # the verdict\n")), "exactly one step running")], [[], True])
     case("#1026 r1 CX-4: the refusal of a job's `name:` says why: a check run is named by it",
          names(sp("  mutation-sweep:\n", "  mutation-sweep:\n    name: Sweep\n"), "a check run is named by it"), True)
     case("#1026 r1 CL-3: a half given a one-line `strategy:` or `permissions:`, which another job may carry -> outside the "

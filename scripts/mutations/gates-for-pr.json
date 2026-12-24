@@ -764,8 +764,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "keys[m.group(1)] = drop_comment(m.group(2))",
-        "keys[m.group(1)] = m.group(2)"
+        "        m = re.match(r\"^    ([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = drop_comment(m.group(2))\n",
+        "        m = re.match(r\"^    ([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = m.group(2)\n"
       ]
     ],
     "expect": [
@@ -809,6 +809,32 @@
     ],
     "expect": [
       "#1026 r1 CL-3: a HALF's `timeout-minutes:` that is not a plain number (`300.0`, an expression) -> a problem"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a step key's trailing comment is read as part of its value",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        m = re.match(r\"^\\s*([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = drop_comment(m.group(2))\n",
+        "        m = re.match(r\"^\\s*([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = m.group(2)\n"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after the results step's `run:` is no part of the command; `|| true` before one is refused"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a comment after the results step's `NEEDS:` line is read as part of it",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            env = [drop_comment(ln) for ln in kids.get(\"env\", []) if",
+        "            env = [ln.strip() for ln in kids.get(\"env\", []) if"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after the results step's `NEEDS:` line is no part of it; the line named only in a comment is refused"
     ]
   }
 ]
