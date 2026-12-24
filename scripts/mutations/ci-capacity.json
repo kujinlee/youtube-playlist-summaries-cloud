@@ -5802,7 +5802,7 @@
       ]
     ],
     "expect": [
-      "backlog #1028 r1: a number bash reads as no descriptor before `>` is an argument"
+      "backlog #1028 r1: a number in other than ASCII digits before `>` is an argument"
     ]
   },
   {
@@ -5881,6 +5881,32 @@
     ],
     "expect": [
       "backlog #1028 r1: a continued line in an unquoted heredoc is joined before bash looks for its end"
+    ]
+  },
+  {
+    "name": "b1028 r1 a long descriptor number taken for an argument",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_FD_NUM = re.compile(r\"[0-9]+\")",
+        "_FD_NUM = re.compile(r\"[0-9]{1,9}\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a descriptor number of any length before `>` belongs to the operator"
+    ]
+  },
+  {
+    "name": "b1028 r1 a segment of redirections alone dropped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or self.seg.paren or self.seg.redirs:",
+        " or self.seg.paren:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a heredoc with no command before it is still expanded"
     ]
   }
 ]

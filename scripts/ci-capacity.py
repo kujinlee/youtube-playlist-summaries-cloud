@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1093 cases
+    python3 scripts/ci-capacity.py --self-test  # 1095 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1122,7 +1122,7 @@ _FD_VAR = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\}")
 _SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
 # backlog #1028 r1: an UNQUOTED number before `<` or `>` is part of the operator; and what a `${…}` body may hide a
 # command, or its own end, behind
-_FD_NUM = re.compile(r"[0-9]{1,9}")
+_FD_NUM = re.compile(r"[0-9]+")
 _PARAM_HIDES = re.compile(r"[\\`'\"({]")
 
 
@@ -1138,7 +1138,7 @@ class _Seg:
         self.depth, self.words, self.subs, self.bodies = depth, [], [], []
         self.open_bodies = []           # backlog #1022: the bodies under an UNQUOTED delimiter (bash expands those)
         self.targets = []               # backlog #1022: each written file's `_Word` (None when it is not `safe`)
-        self.paren = self.writes = False
+        self.paren = self.writes = self.redirs = False
         self.text, self.sep = "", ";"   # sep: the operator after it; a newline or the end reads as `;`
 
 
@@ -1267,6 +1267,7 @@ class _Lexer:
             self.seg.words.append(w)
             return
         op, self.redir = self.redir, None
+        self.seg.redirs = True
         if op in ("<<", "<<-"):
             if w.lit is None:
                 self.bad = True
@@ -1293,7 +1294,8 @@ class _Lexer:
         for a, b in self.blank:
             own[a - self.start:b - self.start] = [" "] * (b - a)
         self.seg.text = "".join(own)
-        if self.seg.words or self.seg.subs or self.seg.paren:
+        # backlog #1028 r1: a redirection alone is a command too: bash expands its target and its heredoc's body
+        if self.seg.words or self.seg.subs or self.seg.paren or self.seg.redirs:
             self.segs.append(self.seg)
         self._new_seg()
 
@@ -5635,9 +5637,14 @@ def _task3_cases(case, part: str = "all") -> None:
                 ["echo '" + push + "' > '&1'", "echo '" + push + "' > \\&1"],
             "a quoted number before `>` is an argument":
                 ["git commit -m \"2\">/dev/null -e -m '" + push + "'"],
-            "a number bash reads as no descriptor before `>` is an argument":
-                ["git commit -m \u00b2>/dev/null -e -m '" + push + "'",
-                 "git commit -m 4294967296>/dev/null -e -m '" + push + "'"],
+            "a number in other than ASCII digits before `>` is an argument":
+                ["git commit -m \u00b2>/dev/null -e -m '" + push + "'"],
+            "a descriptor number of any length before `>` belongs to the operator":
+                ["awk 0000000001>/dev/null 'BEGIN{system(\"" + push + "\")}'",
+                 "awk " + "0" * 22 + "1>/dev/null 'BEGIN{system(\"" + push + "\")}'"],
+            "a heredoc with no command before it is still expanded":
+                ["echo '" + push + "'; <<EOF\n" + hid + "\nEOF", "echo '" + push + "' | <<EOF\n`" + push + "`\nEOF",
+                 "echo '" + push + "'; > /tmp/ab.txt <<-EOF\n\t" + hid + "\n\tEOF"],
             "a `${...}` whose text may hide a command or its own end":
                 ['echo "${Y:-' + hid + '}"', "echo ${Y:-`" + push + "`}", "echo ${X:'a[" + hid + "]'}",
                  "echo \"${Y:-${Z}\"'" + hid + "'\"}\"", "echo ${X:a[\\" + hid + "]}", "echo ${Y:-<(" + push + ")}"],
@@ -5659,7 +5666,7 @@ def _task3_cases(case, part: str = "all") -> None:
                  "echo '" + push + "' >&2 2>&-", "echo '" + push + "' 2>/dev/null",
                  "echo '" + push + "' ${X} ${X:-x} ${X##*/} ${a[1]} ${#X} \"${X}\"", "echo '$[1]" + hid + "'",
                  "echo '" + push + "' &&\\\n echo b |\\\n cat >\\\n /tmp/ab.txt", "cat <<'EOF'\na\\\n" + push + "\nEOF",
-                 "cat > '~'/x.txt" + note]
+                 "cat > '~'/x.txt" + note, "echo '" + push + "'; > /tmp/ab.txt"]
         case("backlog #1028 r1: the ordinary spellings beside those stay data", [cl(c, cwd="/tmp/x") for c in plain],
              [[]] * len(plain))
 
