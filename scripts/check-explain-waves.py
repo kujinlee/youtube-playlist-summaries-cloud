@@ -5048,7 +5048,8 @@ def _self_test_body() -> int:
               {"rc": 1, "lines": ["missing: brief-compose", "explainer-serve: 1 components, 1 h next-project, 2 h public"]}))
         case("closure_fetch: a CANNOT RUN closure (an unknown component) is NOT RUN, naming why",
              lambda: closure_fetch(src, "nope", "--expect", "x"),
-             "RAISED NotRun: CANNOT RUN: 'nope' is no component of " + str(src / MAP))
+             # through `_raised`, which cuts a long message: under a deep TMPDIR the path is long enough to be cut
+             _raised(NotRun("CANNOT RUN: 'nope' is no component of " + str(src / MAP))))
         case("request + served: GET / on the stand-in answers 200, and the server is gone after the block",
              lambda: (lambda t: (lambda r: (r[0], r[1][1][:21], socket_answers(r[1][0])))(
                  _serve_get(t)))(wave_tree(1, src, work / "g")), (0, "<title>Explainers</ti", False))
