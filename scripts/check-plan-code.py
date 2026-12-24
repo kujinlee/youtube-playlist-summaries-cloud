@@ -660,6 +660,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
 # ⟳ backlog #471 S2a (2026-12-17): gen-status-ask-page.py joins the pin as a HOLDER, not a reader — it quotes the
 # path, and an "open" audit hook on its self-test saw 0 opens of any backlog.md (control: check-features, 35).
+# ⟳ 2026-12-23, backlog #998: check-owner-stop.py joins both pins as a HOLDER, through its import closure (it quotes
+# neither path); the same hook on its self-test saw 0 opens of a backlog.md and 0 under docs/explainers.
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
@@ -675,6 +677,7 @@ DATA_PATHS = {
                    "scripts/check-fixture-variation.py", "scripts/check-goal-status.py",
                    "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
                    "scripts/check-inventory.py", "scripts/check-main-drivable.py", "scripts/check-merge-ready.py",
+                   "scripts/check-owner-stop.py",
                    "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
                    "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
                    "scripts/check-retired-references.py", "scripts/check-review-decision.py",
