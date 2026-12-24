@@ -4,7 +4,7 @@
     python3 scripts/check-inventory.py              # the live inventory under this repository
     python3 scripts/check-inventory.py --render     # the same checks; once the checkpoint is computed, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 383 cases
+    python3 scripts/check-inventory.py --self-test  # 386 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -210,14 +210,19 @@ def checkpoint_fires(rows):
     return _fires(_phase1(rows))
 
 
+def _checkpoint_sets(rows):
+    """The two id sets the checkpoint's verdict is a function of, under `fired_over`'s own keys."""
+    pop = _phase1(rows)
+    return {"phase1": {r["id"] for r in pop}, "over_3x": {r["id"] for r in pop if _over_3x(r)}}
+
+
 def _answer_moved(answer, rows):
     """How the checkpoint's inputs have moved since the H4 answer was given (backlog #1001), as readable clauses;
     empty when they have not. The checkpoint's verdict is a function of exactly two id sets: the phase-1 population
     and, within it, the rows on the 3x side of the line. The answer records both (`fired_over`), and is held to
     exactly them: a row re-priced on its own side of the line moves neither, so it keeps the answer; a row that
     crosses the line, or joins or leaves phase 1, moves one, so the checkpoint asks again."""
-    pop = _phase1(rows)
-    now = {"phase1": {r["id"] for r in pop}, "over_3x": {r["id"] for r in pop if _over_3x(r)}}
+    now = _checkpoint_sets(rows)
     moved = []
     for key, label in (("phase1", "phase-1 rows"), ("over_3x", "rows at >= 3x")):
         then = set(answer["fired_over"][key])
@@ -843,23 +848,24 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):     # a string no encoder accepts is printed escaped, never raised
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    status = sys.stderr if "--render" in argv else sys.stdout       # chosen before anything can fail: stdout is the table's
     try:
-        return _main(argv)
+        return _main(argv, status)
     except Exception as e:      # noqa: BLE001 — the net; rc 2, never success
         where = e.__traceback__
         while where.tb_next is not None:
             where = where.tb_next
         site = f"{Path(where.tb_frame.f_code.co_filename).name}:{where.tb_lineno}"     # the innermost frame
         print(f"INTERNAL ERROR: check-inventory.py raised {type(e).__name__} at {site}; this is a defect in the "
-              "guard, not a verdict on the inventory — treat this check as NOT RUN.")
+              "guard, not a verdict on the inventory — treat this check as NOT RUN.", file=status)
         # ⚠ The words "CANNOT RUN" are deliberately ABSENT: nine older cases assert `"CANNOT RUN" in` the output for
         # a refusal the GUARD must make, and the net saying them too satisfied those cases with a crash (measured:
         # the mutation "a non-object finding is accepted" survived its case through the net).
         return 2
 
 
-def _main(argv=None):
-    argv = sys.argv[1:] if argv is None else list(argv)
+def _main(argv, status):
     if argv == ["--self-test"]:
         return _self_test()
     root, render_md = REPO, False
@@ -876,13 +882,12 @@ def _main(argv=None):
     try:
         inventory, ctx, scan, side, spec_text, latest = load(root)
     except CannotRun as e:
-        print(f"CANNOT RUN: {e}. Treat this check as NOT RUN.")
+        print(f"CANNOT RUN: {e}. Treat this check as NOT RUN.", file=status)
         return 2
     rows = inventory["rows"]
     errors = inventory_errors(inventory, ctx, latest)
     for r in rows:
         errors += row_errors(r, scan, spec_text, side, ctx=ctx)
-    status = sys.stderr if render_md else sys.stdout
     if errors:
         for e in errors:
             print(e, file=status)
@@ -910,6 +915,10 @@ def _main(argv=None):
             print(f"{head}. The H4 answer of {answer['date']} ({answer['bar']}) was given over a different "
                   f"checkpoint: {'; '.join(moved)}.", file=status)
         print(f"{head}. Stop: Human step H4.", file=status)
+        now = _checkpoint_sets(rows)
+        print(f"This checkpoint is {len(now['phase1'])} phase-1 rows: {', '.join(sorted(now['phase1']))}; "
+              f"{len(now['over_3x'])} at >= 3x: {', '.join(sorted(now['over_3x']))}. An ask for this stop lists both sets.",
+              file=status)
         try:
             asked, was = stop_asks(root, OWNER_ASK)
         except CannotRun as e:
@@ -1619,7 +1628,7 @@ def _self_test_body():
     case("a row re-priced on the SAME side of the 3x line keeps the answer (12x for 9x)",
          lambda: answered("ans-repriced", costed((12.0, 9.0, 1.0)), answer())[0], 0)
     case("a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row",
-         lambda: (lambda r: (r[0], "Stop: Human step H4" in r[1], "lib" in r[1].split("different")[-1]))(
+         lambda: (lambda r: (r[0], "Stop: Human step H4" in r[1], "rows at >= 3x now also: lib" in r[1]))(
              answered("ans-crossed", costed((9.0, 9.0, 9.0)), answer())), (3, True, True))
     case("a row that fell BELOW the line after the answer re-fires too (still 2 of 3 at 3x, but a different two)",
          lambda: answered("ans-fell", costed((9.0, 1.0, 9.0)), answer())[0], 3)
@@ -1670,6 +1679,14 @@ def _self_test_body():
          lambda: (lambda r: (r[0], f"docs/asks/{D}-2.md IS answered, and the recorded answer is over" in r[1],
                              r[1].endswith(REMEDY)))(
              stop("ask-moved", DONE_TWICE, answer(), costed((9.0, 9.0, 9.0)))), (4, True, True))
+    # r3 CL3-1: the last two worlds have the same phase-1 rows and the same COUNT at >= 3x; only the ids tell them apart.
+    case("a stop prints the checkpoint NOW, both id sets: two answered, unrecorded stops with other rows at >= 3x differ",
+         lambda: [(r[0], [ln for ln in r[1].splitlines() if ln.startswith("This checkpoint is ")]) for r in (
+             answered(f"ask-now{i}", costed(pubs), ans, asks=asks) for i, (pubs, ans, asks) in enumerate((
+                 ((9.0, 9.0, 1.0), None, ()), ((9.0, 9.0, 9.0), answer(), DONE_TWICE),
+                 ((9.0, 9.0, 1.0), None, DONE_TWICE), ((9.0, 1.0, 9.0), None, DONE_TWICE))))],
+         [(4, [f"This checkpoint is 3 phase-1 rows: ep, ep2, lib; {over}. An ask for this stop lists both sets."])
+          for over in ("2 at >= 3x: ep, ep2", "3 at >= 3x: ep, ep2, lib", "2 at >= 3x: ep, ep2", "2 at >= 3x: ep, lib")])
     case("an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`",
          lambda: [(r[0], "CANNOT RUN: the D1 checkpoint fired and the ask store has 1 problem(s)" in r[1],
                    "NO open ask" in r[1])
@@ -2113,17 +2130,35 @@ def _self_test_body():
     import os
     import subprocess
 
-    def child(root, env, *extra):
+    def child(root, env, *extra, script=Path(__file__).resolve()):
         e = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8", "LC_ALL", "LANG")}
         e.update(env)
-        r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--root", str(root), *extra],
+        r = subprocess.run([sys.executable, str(script), "--root", str(root), *extra],
                            capture_output=True, env=e, timeout=60)
         out = r.stdout + r.stderr
-        return r.returncode, b"Traceback" in out, b"INTERNAL ERROR" in out, out
+        return r.returncode, b"Traceback" in out, b"INTERNAL ERROR" in out, out, r.stdout.decode(), r.stderr.decode()
 
     case("run as a PROCESS, a fired stop exits 4 with no open ask and 3 with one (backlog #998)",
          lambda: [child(tree(f"proc{i}", costed((9.0, 9.0, 1.0)), **kw), {})[:3]
                   for i, kw in enumerate(({"asks": ()}, {}))], [(4, False, False), (3, False, False)])
+
+    # r3 (CX2-1, CL3-2): under --render stdout is the table or nothing; without it every verdict stays on stdout.
+    case("run as a PROCESS, an unreadable input is told on stdout, and under --render on stderr with stdout empty",
+         lambda: [(r[0], r[4][:12], r[5][:12]) for r in (
+             child(tree(f"proc-load{len(x)}", [], drop="inventory.json"), {}, *x) for x in ((), ("--render",)))],
+         [(2, "CANNOT RUN: ", ""), (2, "", "CANNOT RUN: ")])
+
+    def lone_script():
+        """This script alone in a directory, so the stop's load of check-ask-store.py raises (FileNotFoundError)."""
+        to = Path(tempfile.mkdtemp(prefix="inv-lone-")) / "check-inventory.py"
+        to.write_bytes(Path(__file__).read_bytes())
+        return to
+    case("run as a PROCESS with no ask-store script, a fired stop is INTERNAL ERROR: on stdout, and under --render on stderr",
+         lambda: [(r[0], "INTERNAL ERROR: check-inventory.py raised FileNotFoundError" in r[4 + under],
+                   "INTERNAL ERROR" in r[5 - under], {ln[:1] for ln in r[4].splitlines()} == {"|"})
+                  for under, r in ((i, child(tree(f"proc-net{i}", fired), {}, *x, script=lone_script()))
+                                   for i, x in enumerate(((), ("--render",))))],
+         [(2, True, False, False), (2, True, False, True)])
 
     def surrogate_tree(name):
         root = tree(name, costed((1.0, 1.0, 1.0)))

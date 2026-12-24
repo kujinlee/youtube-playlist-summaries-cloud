@@ -2231,5 +2231,82 @@
    ]
   ],
   "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the stop counts the rows at >= 3x and does not name them",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    " at >= 3x: {', '.join(sorted(now['over_3x']))}. An ask",
+    " at >= 3x. An ask"
+   ]
+  ],
+  "expect": "a stop prints the checkpoint NOW, both id sets: two answered, unrecorded stops with other rows at >= 3x differ"
+ },
+ {
+  "name": "backlog #998: the stop counts the phase-1 rows and does not name them",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    " phase-1 rows: {', '.join(sorted(now['phase1']))}; \"",
+    " phase-1 rows; \""
+   ]
+  ],
+  "expect": "a stop prints the checkpoint NOW, both id sets: two answered, unrecorded stops with other rows at >= 3x differ"
+ },
+ {
+  "name": "backlog #998: the checkpoint now is printed only when no answer is recorded",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        print(f\"This checkpoint is",
+    "        if answer is None: print(f\"This checkpoint is"
+   ]
+  ],
+  "expect": "a stop prints the checkpoint NOW, both id sets: two answered, unrecorded stops with other rows at >= 3x differ"
+ },
+ {
+  "name": "backlog #998: the checkpoint's two id sets go to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "An ask for this stop lists both sets.\",\n              file=status)",
+    "An ask for this stop lists both sets.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the unreadable-input verdict goes to stdout under --render",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\", file=status)",
+    "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\")"
+   ]
+  ],
+  "expect": "run as a PROCESS, an unreadable input is told on stdout, and under --render on stderr with stdout empty"
+ },
+ {
+  "name": "backlog #998: the net's INTERNAL ERROR goes to stdout under --render",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "treat this check as NOT RUN.\", file=status)\n        # ",
+    "treat this check as NOT RUN.\")\n        # "
+   ]
+  ],
+  "expect": "run as a PROCESS with no ask-store script, a fired stop is INTERNAL ERROR: on stdout, and under --render on stderr"
+ },
+ {
+  "name": "backlog #998: every verdict goes to stderr, --render or not",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "status = sys.stderr if \"--render\" in argv else sys.stdout",
+    "status = sys.stderr"
+   ]
+  ],
+  "expect": "run as a PROCESS, an unreadable input is told on stdout, and under --render on stderr with stdout empty"
  }
 ]
