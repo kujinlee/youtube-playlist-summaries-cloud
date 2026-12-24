@@ -2819,7 +2819,7 @@ EXPECTED_MUTATIONS = {
     # alone: under heavy load the prompt case's difference overlaps the fix's, so it is red idle but not always under load.
     # WHAT IS NOT MUTATED: the two load fixes AS FORMS (CPU time for the parse case; subtracting the start-up
     # baseline): their old forms pass on an idle machine, so no case on an idle machine tells old from new.
-    "scripts/check-usage-pace.py": 225,
+    "scripts/check-usage-pace.py": 226,
     # ⛔ 2026-09-02: `explainer-serve.py` and `gen-backlog-page.py` STILL HAVE NO MUTATION
     # COVERAGE, and this slice tried and failed to give them some. Manifests were written,
     # then removed, because `mutate_delivered` copies ONLY `scripts/` into its temp tree
@@ -2881,7 +2881,7 @@ EXPECTED_MUTATIONS = {
     # RE-ANCHORED on the new lines with the same mutation, not retired.
     # ARITHMETIC: 99 + 8 = 107. Each of the 8 new and the 3 re-anchored hand-checked ONE AT A TIME in a
     # `stage_tree` copy: rc 1, and `parse_fail_names` names its expected case exactly once.
-    "scripts/push-command.py": 108,
+    "scripts/push-command.py": 109,
     # backlog #589 (2026-11-09): prune-merged-worktrees.py, NEW; REWRITTEN at the r1 fold (archive, never
     # delete). The 18 deletion-era entries are replaced, not re-anchored: their allowlist, ignored-content and
     # .remember rules no longer exist. One mutation per rule a case turns red: open PR, fork, reuse x2, tracked,

@@ -324,7 +324,7 @@ def run(cmd: list, cwd: pathlib.Path, env: dict, limit: float) -> dict:
         out, err = p.communicate(timeout=limit)
         timed_out = False
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(ProcessLookupError, PermissionError):    # already dead: gone, or on macOS a zombie (#938)
             os.killpg(p.pid, signal.SIGKILL)
         out, err = p.communicate()
         timed_out = True
@@ -626,6 +626,29 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"[FAIL] {label}\n       got  {got!r}\n       want {want!r}")
+
+    # Backlog #938: the timeout's kill can find the group already dead. macOS then answers PermissionError (its only
+    # member is a zombie), and a group already reaped answers ProcessLookupError. The stand-in kills for real, then
+    # answers so, so the case is red on Linux too, where the kernel never says PermissionError here.
+    def run_when_kill_answers(error: "type | None") -> tuple:
+        real_killpg, calls = os.killpg, []
+
+        def standin(pgid, sig):
+            calls.append(sig)
+            with contextlib.suppress(OSError):
+                real_killpg(pgid, sig)
+            if error is not None:
+                raise error(f"stand-in: group {pgid} is already dead")
+        os.killpg = standin
+        try:
+            r = run([sys.executable, "-c", "import time; time.sleep(60)"], pathlib.Path.cwd(), dict(os.environ), 0.05)
+        finally:
+            os.killpg = real_killpg
+        return r["timeout"], r["rc"], calls
+    for error in (None, PermissionError, ProcessLookupError):
+        check(f"run: a timeout whose kill answers {error.__name__ if error else 'nothing'} is recorded as a timeout, "
+              "the group killed (backlog #938)",
+              lambda e=error: run_when_kill_answers(e), (True, -signal.SIGKILL, [signal.SIGKILL]))
 
     # Backlog #601 (the Phase 6 review's R1.1): the reader classifies no removal, so the cases that pinned the
     # removal-provenance model (round 1 X1-X3, round 2 X1, round 3 F3/F4, F8, the `copies` roots) went with it. What a

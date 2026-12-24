@@ -1218,5 +1218,16 @@
    ]
   ],
   "expect": "⭐ floor wiring: every command decide allows that holds a push word reaches the floor (r6 C-F2)"
+ },
+ {
+  "name": "backlog #938: the floor's timeout kill tolerates only a group that is gone, not macOS's answer for one that is a zombie",
+  "file": "scripts/push-command.py",
+  "edits": [
+   [
+    "        except (ProcessLookupError, PermissionError):\n            pass    # the group is already dead",
+    "        except ProcessLookupError:\n            pass    # the group is already dead"
+   ]
+  ],
+  "expect": "floor: a timeout whose kill answers PermissionError still REFUSES (floor-not-run), no traceback (backlog #938)"
  }
 ]

@@ -101,7 +101,7 @@ feature branch of a repository whose default branch is master; or the bash-agree
 runs that the lexer did not report; or a feature-branch push refused.
 
     python3 scripts/push-command.py decide <current> <default> <has_remote 0|1> < command.txt
-    python3 scripts/push-command.py --self-test  # 352 cases
+    python3 scripts/push-command.py --self-test  # 354 cases
 
 ⚡ Only `re` and `sys` load on the `decide` path (PR #542 round 1, C-F8): the self-test's imports are lazy, and the
 floor's (`hashlib`, `json`, `os`, `subprocess`) load only when `decide` has allowed a command holding a push word.
@@ -509,7 +509,10 @@ def floor(cmd: str, cwd: str | None = None, budget: float = 2.0) -> tuple[str, s
     try:
         out, _ = p.communicate(payload, timeout=budget)
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass    # the group is already dead: gone, or on macOS only a zombie (backlog #938)
         p.communicate()
         return "floor-not-run", f"master's rules did not finish in {budget:.1f} s"
     if p.returncode == 0 and not out.strip():
@@ -1126,6 +1129,28 @@ def _self_test_body() -> int:
              (r.returncode, r.stdout.split(" ", 2)[:2]), (0, ["deny", "floor-not-run"]))
     case("floor: a floor that does not finish in its budget REFUSES (floor-not-run)",
          (floor("git push origin feat/x", str(nogit), budget=0.001) or ("none",))[0], "floor-not-run")
+    # Backlog #938: the group can be dead before the kill reaches it. macOS then answers PermissionError (a group whose
+    # only member is a zombie), and a group already reaped answers ProcessLookupError. The stand-in kills for real and
+    # then answers so, so the case is red on Linux too, where the kernel itself never says PermissionError here.
+    real_killpg = os.killpg
+
+    def floor_when_kill_answers(error: type) -> object:
+        def standin(pgid, sig):
+            try:
+                real_killpg(pgid, sig)
+            except OSError:
+                pass
+            raise error(f"stand-in: group {pgid} is already dead")
+        os.killpg = standin
+        try:
+            return (floor("git push origin feat/x", str(nogit), budget=0.001) or ("none",))[0]
+        except OSError as e:
+            return f"RAISED {type(e).__name__}"
+        finally:
+            os.killpg = real_killpg
+    for error in (PermissionError, ProcessLookupError):
+        case(f"floor: a timeout whose kill answers {error.__name__} still REFUSES (floor-not-run), no traceback (backlog #938)",
+             floor_when_kill_answers(error), "floor-not-run")
     case("floor: master's hook allows a feature push where there is no repository (the floor is not a blanket deny)",
          floor("git push origin feat/x", str(nogit)), None)
     # The floor and `verdict` in a repository whose default branch is master, and where there is none.

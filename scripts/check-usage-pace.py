@@ -176,7 +176,7 @@ Usage:
     python3 scripts/check-usage-pace.py --hook prompt      # the UserPromptSubmit hook's output
     python3 scripts/check-usage-pace.py --hook spawn       # the PreToolUse(Agent) hook's output
     python3 scripts/check-usage-pace.py --hook wake        # the PreToolUse(SendMessage) hook's output
-    python3 scripts/check-usage-pace.py --self-test  # 447 cases
+    python3 scripts/check-usage-pace.py --self-test  # 449 cases
 """
 from __future__ import annotations
 
@@ -2978,7 +2978,8 @@ def _self_test_body() -> int:
                 hook(name, weekly, stdin=payload)
                 return time.monotonic() - t0
 
-            def held_open(name: str, weekly: float | None, payload: str) -> tuple[object, float, str]:
+            def held_open(name: str, weekly: float | None, payload: str,
+                          limit: float = 10) -> tuple[object, float, str]:
                 """The shipped hook with `payload` written and its stdin writer left OPEN: (rc, seconds, stdout)."""
                 env = hook_env(weekly)
                 t0 = time.monotonic()  # BEFORE the spawn, as `startup` does: both clocks include fork/exec (r1 CL1-L3)
@@ -2990,12 +2991,15 @@ def _self_test_body() -> int:
                     p.stdin.write(payload.encode())
                     p.stdin.flush()
                     try:
-                        rc: object = p.wait(timeout=10)
+                        rc: object = p.wait(timeout=limit)
                     except subprocess.TimeoutExpired:
                         # The whole GROUP: killing bash alone left python holding stdout, and the read below hung.
-                        rc = "alive past 10 s"
+                        rc = f"alive past {limit:g} s"
                         p.stdin.close()
-                        os.killpg(p.pid, signal.SIGKILL)
+                        try:
+                            os.killpg(p.pid, signal.SIGKILL)
+                        except (ProcessLookupError, PermissionError):
+                            pass    # the group is already dead: gone, or on macOS only a zombie (backlog #938)
                         p.wait()
                     took = time.monotonic() - t0
                     return rc, took, p.stdout.read().decode().strip()
@@ -3017,6 +3021,29 @@ def _self_test_body() -> int:
             check("run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 0.5 s over its "
                   "closed-stdin start-up and still says CANNOT RUN on an absent cache (r4 X1)",
                   (rc_h, took_h - base_h < READ_DEADLINE_S + HELD_MARGIN_S, "CANNOT RUN" in out_h), (0, True, True))
+
+            # Backlog #938: the hook can die on its own just before the 10 s kill. macOS then answers PermissionError (a
+            # group whose only member is a zombie), and a group already reaped answers ProcessLookupError. The
+            # stand-in kills for real, then answers so, so the case is red on Linux too.
+            def held_when_kill_answers(error: type) -> object:
+                real_killpg = os.killpg
+
+                def standin(pgid: int, sig: int) -> None:
+                    try:
+                        real_killpg(pgid, sig)
+                    except OSError:
+                        pass
+                    raise error(f"stand-in: group {pgid} is already dead")
+                os.killpg = standin
+                try:
+                    return held_open("usage-pace-wake.sh", 98.5, _wake_in, limit=0.001)[0]
+                except OSError as e:
+                    return f"RAISED {type(e).__name__}"
+                finally:
+                    os.killpg = real_killpg
+            for error in (PermissionError, ProcessLookupError):
+                check(f"run-hook: a held-open run whose kill answers {error.__name__} is reported as alive past its "
+                      "limit, no traceback (backlog #938)", held_when_kill_answers(error), "alive past 0.001 s")
 
             def on_stdin(data: bytes, close: bool, read: object) -> tuple[object, float]:
                 """read_payload over a pipe put on fd 0; the writer is left OPEN unless `close`."""
