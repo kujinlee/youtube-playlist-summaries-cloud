@@ -1014,8 +1014,9 @@ def _plan_cases(case, tmp: Path) -> None:
         + [(at, line) for at in ("jobs:\n", "  verify:\n    needs: [verify-1, verify-2]\n", OK_ONE)
            for line in ('  "other":', "  other :", "  ? other", "   other:", " other:")]
     case("a line at job or step depth that this script does not know refuses the plan, and is quoted",
-         [(at, line) for at, line in lines for wf in (WF, WF.partition("\n")[2])
-          if not error(wf.replace(at, f"{at}{line}\n{bad}", 1)).endswith(f": `{line}`")], [])
+         [(at, line) for at, line in lines for wf in (WF, WF.partition("\n")[2]) for t in [wf.replace(at, f"{at}{line}\n{bad}", 1)]
+          if unknown_line(t, ("verify-1", "verify-2", "verify", "mutation-sweep")) != line      # the shared reader may refuse it first
+          or not (error(t).endswith(f": `{line}`") or error(t).startswith("ci.yml cannot be read soundly: "))], [])
     case("a comment or a blank line at any depth refuses nothing",
          error(WF.replace(OK_ONE, "".join(f"{' ' * n}# x\n{' ' * n}\n" for n in range(9)) + OK_ONE)), "no error")
     none = FX._replace(excluded={n: "r" for n, s in p.items() if s.argv or n == "slow suite"})
