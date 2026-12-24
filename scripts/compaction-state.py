@@ -1053,7 +1053,9 @@ def ci_runs_real_time(ci_text: str) -> str | None:
     anchors and aliases, a folded `run: >`, and an `if:` whose expression is always true are not modelled — any
     `if:` is refused, and `continue-on-error:` is refused unless literally `false`. The marker is caught only by its
     NAME anywhere in the file, so one assembled from `vars` or `fromJSON` is not seen. Also NOT seen (r3, F2): a
-    step-level `shell:` on the self-test's step, which can make it not run the script; and, only when `verify` is NOT
+    step-level `shell:` on the self-test's step, which can make it not run the script; an `if:` or `continue-on-error:`
+    not written plainly, `key:` (quoted, or with a blank before the colon), on that step, or on the job when `verify` is
+    NOT split; and, only when `verify` is NOT
     split, a job-level or workflow-level `defaults.run.shell` and a value left open at the end of its line. A SPLIT workflow is held to gates-for-pr.py's allow-lists:
     `aggregate_problems` (backlog #1021 r1), `workflow_problems` (r3; #1026 r1: no value left open on its line) and, for every half, `half_problems` (#1026)."""
     gates = _gates()
