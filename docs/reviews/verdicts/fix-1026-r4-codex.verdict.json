@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3541 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T19:44:56Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "96022c46ad74c274dc87d47da431eab2dad58c1a",
+  "intrusions": [],
+  "loosening_answers": {
+    "4ec62987b7ef": "finding",
+    "5a36cb6b31cc": "finding",
+    "7afcd3505864": "finding",
+    "dfc963c611f9": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1026-r4-codex.txt",
+  "reason": "3541 chars",
+  "refused": false,
+  "review": "fix-1026-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T19:38:51Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1026-verify-halves"
+}

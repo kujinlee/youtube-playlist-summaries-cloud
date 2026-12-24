@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 84 cases
+    python3 scripts/gates-for-pr.py --self-test  # 103 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -101,7 +101,15 @@ AGG_USES_KEYS = frozenset({"uses", "timeout-minutes", "with"})
 AGG_RESULTS_KEYS = frozenset({"name", "env", "run"})
 _PLAIN_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$")
 _UNREADABLE_VALUE = ("&", "*", "!", "{", "[", "|", ">")
-HALF_REFUSED_KEYS = ("if", "needs", "continue-on-error", "strategy")
+# ── backlog #1026: EVERY job's keys are a closed set, read by the one reader (`allow_level`), which never decodes a quoted
+# key: it is UNREADABLE. A HALF holds only these three, because any other job key can mask every step in it at once
+# (`if:`, `needs:`, `continue-on-error:`, a `defaults:` shell, `env: BASH_ENV`).
+HALF_JOB_KEYS = frozenset({"runs-on", "timeout-minutes", "steps"})
+# Any job at all: the keys ci.yml uses. NOT `name:` — a check run is named by it, so a second job with `name: verify`
+# would report under the required check's name; an expression there cannot be compared, so no value is allowed.
+JOB_KEYS = AGG_JOB_KEYS | HALF_JOB_KEYS | {"permissions", "strategy"}
+JOB_KEY_WHY = {"name": f"a check run is named by it, so a second job could report under the required check's name, "
+                       f"`{CI_JOB}`; no job here carries one"}
 
 
 def _load(alias: str, filename: str):
@@ -137,53 +145,198 @@ class Gate(NamedTuple):
 
 
 def step_keys(step) -> dict[str, str]:
-    """PURE. A step's OWN keys — the dash line and the lines at its key indent, never a `run: |` body."""
+    """PURE. A step's OWN keys — the dash line and the lines at its key indent, never a `run: |` body — each value
+    without its trailing comment (`drop_comment`)."""
     keys: dict[str, str] = {}
     lines = [step.body[0]] + [ln for ln in step.body[1:]
                              if len(ln) - len(ln.lstrip()) == step.indent + 2]
     for ln in lines:
         m = re.match(r"^\s*([A-Za-z_][\w-]*):\s*(.*?)\s*$", ln)
         if m and m.group(1) not in keys:
-            keys[m.group(1)] = m.group(2)
+            keys[m.group(1)] = drop_comment(m.group(2))
     return keys
 
 
+# ── backlog #1026 r1 CL-1: ONE rule for a value left open at the end of its line. Every reader here takes a line for a
+# line. YAML does not: a quoted scalar or a flow collection runs on until it closes, so keys below it can be its text, and
+# keys that look like its text can be a job's. `open_value_problems` refuses every line that leaves one open.
+
+
+def _quote_end(v: str, i: int) -> int | None:
+    """PURE. The index just past the quoted scalar opening at `v[i]`, under YAML's escapes (`\\` before any character in
+    double quotes, `''` in single ones); None when it does not close in `v`."""
+    q, j = v[i], i + 1
+    while j < len(v):
+        if q == '"' and v[j] == "\\":
+            j += 2
+        elif v[j] != q:
+            j += 1
+        elif q == "'" and v[j + 1:j + 2] == q:
+            j += 2
+        else:
+            return j + 1
+    return None
+
+
+def closed_at(v: str) -> int | None:
+    """PURE. The index just past the quoted scalar or flow collection opening at `v[0]`; None when it does not close in
+    `v`. In a flow collection a quote opens a scalar only at the start of an entry (`[don't]` is plain text)."""
+    if v[0] in "'\"":
+        return _quote_end(v, 0)
+    stack: list[str] = []
+    fresh, i = True, 0             # fresh: an entry may start here
+    while i < len(v):
+        c = v[i]
+        if c in "[{":
+            stack.append("]" if c == "[" else "}")
+            fresh = True
+        elif c in "]}":
+            if stack.pop() != c:
+                return None
+            if not stack:
+                return i + 1
+            fresh = False
+        elif c in "'\"" and fresh:
+            if (end := _quote_end(v, i)) is None:
+                return None
+            i, fresh = end, False
+            continue
+        elif c == "#" and v[i - 1] in " \t":
+            return None                                             # a comment runs to the end of the line
+        elif c in "&!" and fresh:
+            i = re.compile(r"[^\s,\[\]{}]*").match(v, i).end()        # an anchor or a tag: the entry is still to come
+            continue
+        elif c == "," or (c == ":" and (v[i + 1:i + 2] in ("", " ", "\t") or v[i - 1] in "'\"]}")):
+            fresh = True
+        elif c not in " \t" and not (c == "?" and fresh and v[i + 1:i + 2] in (" ", "\t")):
+            fresh = False
+        i += 1
+    return None
+
+
+def drop_comment(value: str) -> str:
+    """PURE. A one-line YAML value without its trailing comment: a `#` at the start or after a blank opens one, never
+    inside a quoted scalar or a flow collection. The ONE comment rule, compaction-state's reader's too. A value that does
+    not close on the line, or carries text after it closes, is returned whole: `open_value_problems` refuses it."""
+    v = value.strip()
+    if v[:1] in ("'", '"', "[", "{"):
+        end = closed_at(v)
+        return v[:end] if end is not None and re.match(r"[ \t]+#", v[end:]) else v
+    return re.split(r"(?:^|[ \t]+)#", v, maxsplit=1)[0]
+
+
+def open_value_problems(text: str) -> list[str]:
+    """PURE. Backlog #1026 r1 CL-1: one UNREADABLE per line, at ANY depth and step lines included, on which a key, a value
+    or a list item opens with a quote or a flow bracket and does not close, or carries text after it closes. A block
+    scalar's body (`run: |`) is text and is not read. A quote INSIDE a plain value (`run: echo "a`) opens nothing.
+    ⚠ BOUND: a line rule, no YAML parser. It exists to catch an edit made in good faith. So a plain value continued on the
+    next line, where that line opens with a quote or a bracket that does not close on it or has text after it
+    (`run: echo hello`, then `"world`), is valid YAML and is refused here: put the value on one line."""
+    out: list[str] = []
+    scalar: tuple[int, int | None] | None = None     # an open block scalar: its parent's indent, its body's once known
+    for n, ln in enumerate(text.split("\n"), 1):
+        if not ln.strip():
+            continue
+        ind = len(ln) - len(ln.lstrip(" "))
+        if scalar is not None:
+            parent, body = scalar
+            if ind >= (parent + 1 if body is None else body):
+                scalar = (parent, ind if body is None else body)
+                continue
+            scalar = None
+        pos, parent, keyed = ind, ind, False
+        while not ln.startswith("#", pos):
+            if (m := re.compile(r"[&!]\S*[ \t]+").match(ln, pos)):              # an anchor or a tag, before any node
+                pos = m.end()
+            elif not keyed and (m := re.compile(r"[-?:][ \t]+").match(ln, pos)):  # a list item, an explicit key or value
+                parent, pos = pos, m.end()
+            elif ln[pos:pos + 1] in ("'", '"', "[", "{"):
+                end = closed_at(ln[pos:])
+                rest = "" if end is None else ln[pos + end:]
+                if end is not None and not keyed and (m := re.match(r"[ \t]*:(?:[ \t]+|$)", rest)):
+                    parent, pos, keyed = pos, pos + end + m.end(), True
+                    continue
+                if end is None or not re.fullmatch(r"[ \t]*(?:[ \t]#.*)?", rest):
+                    out.append(f"UNREADABLE: line {n} carries `{ln.strip()}`, where a quote or a flow bracket opens and "
+                               f"never closes on that line, or text follows it; YAML reads on into the lines below, "
+                               f"which the reader takes for keys")
+                break
+            else:
+                v = drop_comment(ln[pos:])
+                if not keyed and (m := re.search(r":(?:[ \t]+|$)", v)):
+                    at = pos + m.end()
+                    parent, pos, keyed = pos, at + len(ln[at:]) - len(ln[at:].lstrip()), True
+                    continue
+                if (m := re.fullmatch(r"[|>][+-]?([1-9]?)[+-]?", v)):
+                    scalar = (parent, parent + int(m.group(1)) if m.group(1) else None)
+                break
+    return out
+
+
 def job_keys(block: str) -> dict[str, str]:
-    """PURE. A job's OWN keys (the lines at indent 4 of `job_blocks`' body), the first of a repeated key winning."""
+    """PURE. A job's OWN keys (the lines at indent 4 of `job_blocks`' body), each value without its trailing comment
+    (`drop_comment`), the first of a repeated key winning."""
     keys: dict[str, str] = {}
     for ln in block.split("\n"):
         m = re.match(r"^    ([A-Za-z_][\w-]*):\s*(.*?)\s*$", ln)
         if m and m.group(1) not in keys:
-            keys[m.group(1)] = m.group(2)
+            keys[m.group(1)] = drop_comment(m.group(2))
     return keys
+
+
+def job_lines(workflow: str) -> list[tuple[str, str]]:
+    """PURE. (job id, the value on its line without a comment) for every job line under a top-level `jobs:`, in file order
+    and repeats kept. The value is "" for a job that opens its own block. ⚠ BOUND: `job_blocks` can start a job's block at
+    a line not read here, one of the same name under a top-level key before `jobs:` (backlog #1043)."""
+    out: list[tuple[str, str]] = []
+    in_jobs = False
+    for ln in workflow.split("\n"):
+        if ln[:1] not in ("", " ", "#"):
+            in_jobs = re.match(r"^jobs:(\s.*)?$", ln) is not None
+        elif in_jobs and (m := re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", ln)):
+            out.append((m.group(1), drop_comment(m.group(2) or "")))
+    return out
 
 
 def verify_halves(workflow: str) -> tuple[list[str], str | None]:
     """PURE. (the jobs whose steps ARE `verify`'s gates, an error). Backlog #1021: the jobs the aggregate `verify` names
-    in `needs:`, in that order; a `verify` with no `needs:` is the one-job shape and runs its own steps."""
+    in `needs:`, in that order; a `verify` with no `needs:` is the one-job shape and runs its own steps. A comment may
+    follow the id of `verify` or of a half; a VALUE there is an error (backlog #1026 r1 CX-1)."""
     blocks = _pin().job_blocks(workflow)
     if CI_JOB not in blocks:
         return [], f"the workflow has no `{CI_JOB}` job"
     needs = job_keys(blocks[CI_JOB]).get("needs")
+    values = {j: v for j, v in job_lines(workflow) if v}
+
+    def valued(j: str) -> str:
+        return f"the job `{j}` carries `{values[j]}` on its id's line; a job id opens a block, so only a comment may follow it"
+    if CI_JOB in values:
+        return [], valued(CI_JOB)
     if needs is None:
         return [CI_JOB], None
     m = re.fullmatch(r"\[([^\]]*)\]", needs)
-    halves = [n.strip() for n in (m.group(1) if m else needs).split(",")]
+    # backlog #1026 C4-4: only a `[...]` list is split; YAML reads a bare `a, b` as ONE job id
+    halves = [n.strip() for n in m.group(1).split(",")] if m else [needs]
     if not all(re.fullmatch(r"[A-Za-z_][\w-]*", n) for n in halves):
-        return [], f"`{CI_JOB}`'s `needs: {needs}` is not a one-line list of job names"
+        return [], (f"`{CI_JOB}`'s `needs:` must be plain job ids on one line, `needs: [a, b]`: no quotes, no `- a` lines; "
+                    f"its line reads `needs: {needs}`")
     for n in halves:
         if n not in blocks or n == CI_JOB:
             return [], f"`{CI_JOB}` needs `{n}`, which the workflow does not define"
+        if n in values:
+            return [], valued(n)
     return halves, None
 
 
 def allow_level(lines: list[str], indent: int, allowed: frozenset, where: str,
-                parents: frozenset = frozenset(), flow_ok: frozenset = frozenset()) -> tuple[list[str], dict[str, list[str]]]:
+                parents: frozenset = frozenset(), flow_ok: frozenset = frozenset(),
+                why: dict[str, str] | None = None) -> tuple[list[str], dict[str, list[str]]]:
     """PURE. (problems, {key: its child lines}) for ONE mapping level whose keys sit at `indent`. FAILS CLOSED: a line at
     that indent that opens no PLAIN key (quoted, flow-style, an anchor/alias/tag), a value opening a block scalar,
-    anchor, alias, tag or flow collection (except a key in `flow_ok`) or a quote it does not close on its line, a line deeper than `indent` under a key
-    not in `parents`, or one at an indent between levels is UNREADABLE; a key outside `allowed`, or given twice, is a
-    problem. Comments and blank lines are skipped."""
+    anchor, alias, tag or flow collection (except a key in `flow_ok`), a line deeper than `indent` under a key
+    not in `parents`, or one at an indent between levels is UNREADABLE; a key outside `allowed` (with its reason, when
+    `why` has one), or given twice, is a problem. Comments and blank lines are skipped.
+    ⚠ A value left OPEN on its line is not seen here: `open_value_problems` reads the whole text for that."""
     out: list[str] = []
     kids: dict[str, list[str]] = {}
     cur = None
@@ -197,15 +350,15 @@ def allow_level(lines: list[str], indent: int, allowed: frozenset, where: str,
             continue
         m = _PLAIN_KEY.match(ln[ind:].rstrip()) if ind == indent else None   # r3: a tab before the key never matches
         v = ((m.group(2) or "") if m else "").strip()
-        open_quote = v[:1] in ("'", '"') and (len(v) < 2 or v[-1] != v[0])
-        if m is None or open_quote or (v.startswith(_UNREADABLE_VALUE) and m.group(1) not in flow_ok):
+        if m is None or (v.startswith(_UNREADABLE_VALUE) and m.group(1) not in flow_ok):
             out.append(f"UNREADABLE: {where} carries `{s}` — a key that is quoted, flow-style, an anchor, alias or tag, "
-                       f"a block or quoted value, or at an indent the reader cannot place; never read as allowed")
+                       f"a block value, or at an indent the reader cannot place; never read as allowed")
             cur = None
             continue
         k = m.group(1)
         if k not in allowed:
-            out.append(f"{where} carries `{s}`, outside its allow-list ({', '.join(sorted(allowed))})")
+            out.append(f"{where} carries `{s}`, outside its allow-list ({', '.join(sorted(allowed))})"
+                       + (f": {why[k]}" if why and k in why else ""))
         elif k in kids:
             out.append(f"{where} carries `{s}`, a second `{k}:`")
         cur = k
@@ -247,7 +400,7 @@ def aggregate_problems(block: str) -> list[str]:
             sw = "the aggregate's results step"
             probs, kids = allow_level(lines, st.indent + 2, AGG_RESULTS_KEYS, sw, parents=frozenset({"env"}))
             out += probs
-            env = [ln.strip() for ln in kids.get("env", []) if ln.strip() and not ln.strip().startswith("#")]
+            env = [drop_comment(ln) for ln in kids.get("env", []) if ln.strip() and not ln.strip().startswith("#")]
             if env != [RESULTS_ENV]:
                 out.append(f"{sw}'s `env:` must be exactly `{RESULTS_ENV}`, so it reads the halves and nothing else "
                            f"reaches its shell; it is {env}")
@@ -285,30 +438,57 @@ def line_break_problems(text: str) -> list[str]:
 
 def workflow_problems(workflow: str) -> list[str]:
     """PURE. The workflow-level shapes `--results` refuses ITSELF rather than relying on `--anchors` in a half: (r4 C4-1)
-    a line break other than `\\n` (`line_break_problems`, the whole text refused, nothing else read); (r3 R3-1)
+    a line break other than `\\n` (`line_break_problems`, the whole text refused, nothing else read); (backlog #1026 r1 CL-1)
+    a value left open at the end of its line, at any depth (`open_value_problems`, named first); (r3 R3-1)
     a top-level line that is not a PLAIN key of WORKFLOW_TOP_KEYS, or a key given twice (`allow_level`, FAILS CLOSED);
-    (r2 C2-2) a job id given twice under `jobs:`."""
+    (r2 C2-2) a job id given twice under `jobs:`; (backlog #1026 C4-3) an entry of `jobs:` that is not a plain job id
+    opening its own block, or a job key outside JOB_KEYS — so no job is unread and none renames its check.
+    ⚠ BOUND: THIS file only. A job named `verify` in ANOTHER workflow file is not seen. A job id that only LOOKS like
+    `verify` or a half (`Verify`, `verify_3`) is a job like any other: whether branch protection tells letter case apart is
+    not known here. And the readers read lines, no YAML: they catch an edit made in good faith, not every hostile text."""
     if (lb := line_break_problems(workflow)):
         return lb
-    out, _ = allow_level(workflow.split("\n"), 0, WORKFLOW_TOP_KEYS, "the workflow's top level",
-                         parents=WORKFLOW_TOP_KEYS, flow_ok=frozenset({"on"}))
-    ids: list[str] = []
-    in_jobs = False
-    for ln in workflow.split("\n"):
-        if ln[:1] not in ("", " ", "#"):
-            in_jobs = re.match(r"^jobs:(\s.*)?$", ln) is not None
-        elif in_jobs and (m := re.match(r"^  ([A-Za-z_][\w-]*):(\s.*)?$", ln)):
-            ids.append(m.group(1))
+    out, top = allow_level(workflow.split("\n"), 0, WORKFLOW_TOP_KEYS, "the workflow's top level",
+                           parents=WORKFLOW_TOP_KEYS, flow_ok=frozenset({"on"}))
+    out = open_value_problems(workflow) + out
+    ids = [j for j, _ in job_lines(workflow)]
     out += [f"the workflow's `jobs:` names `{j}` {ids.count(j)} times; the reader cannot tell which one GitHub runs"
             for j in dict.fromkeys(ids) if ids.count(j) > 1]
+    probs, jobs = allow_level(top.get("jobs", []), 2, frozenset(ids), "the workflow's `jobs:`", parents=frozenset(ids))
+    out += probs
+    for j, body in jobs.items():
+        out += allow_level(body, 4, JOB_KEYS, f"the workflow's job `{j}`",
+                           parents=frozenset({"permissions", "strategy", "steps"}),
+                           flow_ok=frozenset({"needs", "timeout-minutes"}), why=JOB_KEY_WHY)[0]
     return out
+
+
+def half_problems(half: str, block: str) -> list[str]:
+    """PURE. Backlog #1026 C4-2: one half's job level held to HALF_JOB_KEYS by `allow_level` (FAILS CLOSED), so no key
+    outside that set can skip it, make it non-fatal or name another shell for its gates. compaction-state calls this too.
+    ⚠ BOUND: the VALUE of `runs-on:` is not read, and the default shell comes with the runner: a Windows one has another.
+    ⚠ BOUND: the JOB level. A key on ONE step (`continue-on-error:`, `if: false`, `shell:`) is not refused: it silences
+    one gate, as deleting the step would, and no reader here sees a deleted step either."""
+    return allow_level(block.split("\n"), 4, HALF_JOB_KEYS, f"`{half}`", parents=frozenset({"steps"}))[0]
+
+
+def minutes_problems(job: str, value: str | None) -> list[str]:
+    """PURE. A job's `timeout-minutes:` must be a plain number from 1 to HALF_MAX_MINUTES (backlog #1026 C4-5: the
+    aggregate's too)."""
+    if value is None:
+        return [f"`{job}` has no `timeout-minutes:`"]
+    if not re.fullmatch(r"[1-9][0-9]*", value):
+        return [f"`{job}` has `timeout-minutes: {value}`, not a plain number of minutes"]
+    if int(value) > HALF_MAX_MINUTES:
+        return [f"`{job}` has `timeout-minutes: {value}`, over the cap of {HALF_MAX_MINUTES}"]
+    return []
 
 
 def split_problems(workflow: str) -> list[str]:
     """PURE. Backlog #1021's guard: `[]` when `verify` is an aggregate that can be green ONLY when every half succeeded.
     FAILS IF: the aggregate lacks `if: always()`, joins fewer than two halves, or runs anything but the ONE results
-    step reading `${{ toJSON(needs) }}`; a `verify-*` job is not in its `needs:`; a half can be skipped or made
-    non-fatal (`if:`, `needs:`, `continue-on-error:`, `strategy:`) or has no `timeout-minutes:` at or under 30; or a
+    step reading `${{ toJSON(needs) }}`; a `verify-*` job is not in its `needs:`; a half carries any job key
+    outside HALF_JOB_KEYS (`half_problems`); a half or the aggregate has no `timeout-minutes:` from 1 to 30; or a
     check step — by name or by command — appears twice across the halves (SETUP_STEPS excepted); or (r2 C2-2,
     `workflow_problems`) a top-level line outside the workflow's allow-list (r3 R3-1: a quoted key, an alias, a
     document marker), a second `jobs:` or a job id twice.
@@ -318,13 +498,13 @@ def split_problems(workflow: str) -> list[str]:
     if err:
         return [err]
     if halves == [CI_JOB]:
-        return [f"the `{CI_JOB}` job is not split: it names no halves in `needs:`"]
+        return [f"the `{CI_JOB}` job is not split: it names no halves in `needs:` (written `needs: [a, b]`)"]
     blocks = _pin().job_blocks(workflow)
     out: list[str] = workflow_problems(workflow)
     if len(halves) < 2:
         out.append(f"the aggregate `{CI_JOB}` needs one half ({halves[0]}); it must join at least two")
     out += [f"`{j}` is not in the aggregate `{CI_JOB}`'s `needs:`, so its result reaches no required check"
-            for j in blocks if j.startswith(f"{CI_JOB}-") and j not in halves]
+            for j in blocks if j.lower().startswith(f"{CI_JOB}-") and j not in halves]
     agg = job_keys(blocks[CI_JOB])
     if agg.get("if") != "always()":
         out.append(f"the aggregate `{CI_JOB}` must carry `if: always()` (it carries {agg.get('if')!r}): without it a "
@@ -334,17 +514,12 @@ def split_problems(workflow: str) -> list[str]:
     if len(runs) != 1 or step_keys(runs[0])["run"] != RESULTS_RUN:
         out.append(f"the aggregate `{CI_JOB}` must have exactly one step running `{RESULTS_RUN}`; it has "
                    f"{[step_keys(st)['run'] for st in runs]}")
+    out += minutes_problems(CI_JOB, agg.get("timeout-minutes"))
     where_name: dict[str, str] = {}
     where_run: dict[str, str] = {}
     for h in halves:
-        hk = job_keys(blocks[h])
-        out += [f"`{h}` carries `{k}: {hk[k]}`, so it can be skipped or made non-fatal" for k in HALF_REFUSED_KEYS
-                if k in hk]
-        tm = hk.get("timeout-minutes")
-        if tm is None:
-            out.append(f"`{h}` has no `timeout-minutes:`")
-        elif not tm.isdigit() or int(tm) > HALF_MAX_MINUTES:
-            out.append(f"`{h}` has `timeout-minutes: {tm}`, over the cap of {HALF_MAX_MINUTES}")
+        out += half_problems(h, blocks[h])
+        out += minutes_problems(h, job_keys(blocks[h]).get("timeout-minutes"))
         for st in _pin()._steps(blocks[h]):
             k = step_keys(st)
             if "run" not in k or SETUP_STEPS.get(k.get("name") or k["run"]) == k["run"]:
@@ -802,7 +977,7 @@ def _self_test_body(nested: bool) -> int:
          "one closed on its line (`'3.12'`) reads",
          [names(lv("          python-version: '3.12'\n      - name: Every half",
                    "          python-version: '3.12\n      - name: Every half"),
-                "UNREADABLE: the aggregate's `uses: actions/setup-python@v5` step's `with:`"),
+                "never closes on that line"),
           names(lv("          python-version: '3.12'\n      - name: Every half",
                    "          python-version: \"3.12\"\n      - name: Every half"), "UNREADABLE")],
          [True, False])
@@ -853,14 +1028,143 @@ def _self_test_body(nested: bool) -> int:
          [[], [], [], True, True])
     case("#1021 r3: an EMPTY `needs: []` on the aggregate is refused before anything reads it as zero halves",
          lv("    needs: [verify-1, verify-2]\n", "    needs: []\n"),
-         ["`verify`'s `needs: []` is not a one-line list of job names"])
+         ["`verify`'s `needs:` must be plain job ids on one line, `needs: [a, b]`: no quotes, no `- a` lines; its line reads "
+          "`needs: []`"])
     case("#1021 r2 C2-2: a job id defined twice under `jobs:` -> a problem naming it",
          names(lv("  verify:\n    # ⭐ backlog #1021", "  verify-2:\n    runs-on: x\n  verify:\n    # ⭐ backlog #1021"),
                "names `verify-2` 2 times"), True)
     case("#1021 r2 C2-2: a second top-level `jobs:` key -> a problem",
          names(split_problems(live_ci + "jobs:\n  x:\n    runs-on: y\n"), "a second `jobs:`"), True)
+    # ── backlog #1026 r1 CL-1: a value left open at the end of its line hides or adds keys no line reader sees ──
+    _v2 = WF_SPLIT[WF_SPLIT.index("  verify-2:\n"):WF_SPLIT.index("  verify:\n")]
+    _last2 = (WF_SPLIT.replace(_v2, "") + _v2 + '      - name: "x\n  decoy:\n    runs-on: ubuntu-latest\n    steps:\n'
+              '      - run: echo\npermissions:\n  # "\n        run: echo\n')
+    _noif = WF_SPLIT.replace("    if: always()\n", "")
+    _agg_ro = "    needs: [verify-1, verify-2]\n    runs-on: ubuntu-latest\n"
+    _fmt = "    runs-on: \"${{ format('ubuntu-latest', '\\\""
+
+    _coe, _dfl = "    continue-on-error: true\n", "    defaults:\n      run:\n        shell: true {0}\n"
+    _if, _tmo = "    if: always()\n", "    timeout-minutes: 30\n"
+
+    def opened(text: str, key: str, plain: str, own: str) -> bool:
+        """`text` carries `key` and the open value is ALL that is wrong with it to the reader (so an `if:` or a
+        `timeout-minutes:` that is only text is taken for the job's); `plain`, the same job as YAML reads it with no quote
+        left open, is refused for that key by name (`own`)."""
+        got = split_problems(text)
+        return (key in text and got != [] and all("never closes on that line" in g for g in got)
+                and names(split_problems(plain), own))
+    case("⭐ #1026 r1 CL-1: a quoted value left open across lines -> UNREADABLE, whatever it hides: a key ADDED to a half "
+         "(`continue-on-error:`, a `defaults:` shell), the aggregate's `if:` behind `\\\"`, `''` or an open `runs-on:`, "
+         "a half's `timeout-minutes:`",
+         [opened(_last2 + _coe, _coe, WF_SPLIT.replace(_v2, _v2 + _coe), "`verify-2` carries `continue-on-error: true`"),
+          opened(_last2 + _dfl, _dfl, WF_SPLIT.replace(_v2, _v2 + _dfl), "`verify-2` carries `defaults:`"),
+          opened(_noif.replace(_res, _res + f'        name: "Every half\\"\n{_if}    # "\n')
+                 .replace("      - name: Every half of verify succeeded\n        env:", "      - env:"),
+                 _if, _noif, "must carry `if: always()`"),
+          opened(_noif.replace(_res, _res + f"        name: 'Every half''\n{_if}    # '\n")
+                 .replace("      - name: Every half of verify succeeded\n        env:", "      - env:"),
+                 _if, _noif, "must carry `if: always()`"),
+          opened(_noif.replace(_agg_ro, f"    needs: [verify-1, verify-2]\n{_fmt}\n{_if}    # ') }}}}\"\n"),
+                 _if, _noif, "must carry `if: always()`"),
+          opened(WF_SPLIT.replace("    runs-on: ubuntu-latest\n" + _tmo, f"{_fmt}\n{_tmo}    # ') }}}}\"\n", 1),
+                 _tmo, WF_SPLIT.replace(_tmo, "", 1), "`verify-1` has no `timeout-minutes:`")], [True] * 6)
+    case("⭐ #1026 r1 CL-1: the rule is one, at every depth: a value (or key) opening with a quote or a flow bracket closes on "
+         "its line under YAML's escapes, with only a comment after it",
+         [t for t in ('a: "x', "a: 'x", 'a: "x\\"', "a: 'x''", "a: [b, c", "a: {b: c", 'a: ["b]', "a: [b, 'c]'", '- "x',
+                      '- - "x', '- a: "x', '"a": "x', '"a', '? "x', 'a: &n "x', 'a: !!str "x', 'a: "x" y', "a: [b}", "a: [b # ]",
+                      "a: [&n '], b]", "      a:\n        b: 'x") if not open_value_problems(t + "\n")], [])
+    case("#1026 r1 CL-1: ...while a closed value, a quote INSIDE a plain value and a comment read clean (the adjacent "
+         "negatives)",
+         [t for t in ('a: "x"', "a: 'it''s'", 'a: "\\\\"', 'a: "x\\"y" # "', "a: [b, 'c]', \"d\"] # [", 'a: {"b":"c", d: [e]}',
+                      "a: [b'c, d]", "a: don't", 'a: echo "x', "a: b # 'x", "# 'x", '"a": b', "- 'x'", "a: ${{ x['y }}", "a:", "a: ''")
+          if open_value_problems(t + "\n")], [])
+    case("#1026 r1 CL-1: ...a block scalar's body is text and is not read, and the first line outside it is: at its key's "
+         "indent, at its dash's key, or under its first line",
+         ([t for t in ("a: |\n  'x\n\n  \"y\n", "- a: >-\n    'x\n", "- |\n  'x\n", "a: |2 # c\n    b\n  'x\n", "a: !!str |\n  'x\n")
+           if open_value_problems(t)],
+          [t for t in ("a: |\n  b\nc: 'x\n", "- a: |\n    b\n  c: 'x\n", "a: |\n    b\n  c: 'x\n", "a: x |\n  'x\n",
+                       "a: # |\n  'x\n") if not open_value_problems(t)]), ([], []))
+    # ── backlog #1026 r1 CX-1 / CL-2 / CX-5: a comment after a job id is not a value; a value there is refused ──
+    case("⭐ #1026 r1 CX-1: a comment after a half's job id, or after `verify:`, reads clean; a VALUE there is refused in a "
+         "sentence, on both",
+         [sp("  verify-1:\n", "  verify-1: # first\n"), sp("  verify:\n", "  verify: # joins\n"),
+          sp("  verify-2:\n", "  verify-2: x\n"), sp("  verify:\n", "  verify: x # c\n")],
+         [[], []] + [[f"the job `{j}` carries `x` on its id's line; a job id opens a block, so only a comment may follow it"]
+                     for j in ("verify-2", "verify")])
+    _want = "must be plain job ids on one line, `needs: [a, b]`"
+    _needs = "    needs: [verify-1, verify-2]\n"
+    case("#1026 r1 CX-2: a comment after the aggregate's `needs:` list is no part of it; quoted ids and a block list are "
+         "refused, and the refusal says which form is wanted",
+         [sp(_needs, "    needs: [verify-1, verify-2] # both\n")]
+         + [names(sp(_needs, n), _want) for n in ("    needs: ['verify-1', 'verify-2']\n",
+                                                  "    needs:\n      - verify-1\n      - verify-2\n")], [[], True, True])
+    case("#1026 r1 CX-3: a comment after `timeout-minutes: 5` is no part of the number, on the aggregate and on a half; over "
+         "the cap it is still refused",
+         [sp("    timeout-minutes: 5\n", "    timeout-minutes: 5 # c\n"),
+          sp("    timeout-minutes: 30\n", "    timeout-minutes: 30 # cap\n"),
+          names(sp("    timeout-minutes: 30\n", "    timeout-minutes: 31 # cap\n"), "over the cap of 30")], [[], [], True])
+    # ── backlog #1026 r3 CL-5: the same comment rule on the aggregate's STEP lines ──
+    _two = "      - uses: actions/checkout@v4\n        timeout-minutes: 4\n      - uses: actions/setup-python@v5\n"
+    case("#1026 r3 CL-5: a comment after the aggregate's `uses:` is no part of the action; one with no blank before the `#`, "
+         "or a pinned action named only in the comment, is refused",
+         [lv(_two, _two.replace("checkout@v4", "checkout@v4 # pin"))]
+         + [names(lv(_two, _two.replace("checkout@v4", u)), "is not one of the pinned actions")
+            for u in ("checkout@v4#pin", "checkout@v3 # actions/checkout@v4")], [[], True, True])
+    case("#1026 r3 CL-5: a comment after the results step's `NEEDS:` line is no part of it; the line named only in a comment "
+         "is refused",
+         [lv(f"          {RESULTS_ENV}\n", f"          {RESULTS_ENV} # the halves\n"),
+          names(lv(f"          {RESULTS_ENV}\n", f"          NEEDS: x # {RESULTS_ENV}\n"), "`env:` must be exactly")], [[], True])
+    case("#1026 r3 CL-5: a comment after the results step's `run:` is no part of the command; `|| true` before one is refused",
+         [lv(_res, _res.replace("\n", " # the verdict\n")),
+          names(lv(_res, _res.replace("\n", " || true # the verdict\n")), "exactly one step running")], [[], True])
+    case("#1026 r1 CX-4: the refusal of a job's `name:` says why: a check run is named by it",
+         names(sp("  mutation-sweep:\n", "  mutation-sweep:\n    name: Sweep\n"), "a check run is named by it"), True)
+    case("#1026 r1 CL-3: a half given a one-line `strategy:` or `permissions:`, which another job may carry -> outside the "
+         "half's allow-list",
+         [names(sp("  verify-2:\n", f"  verify-2:\n    {k}\n"), f"`verify-2` carries `{k}`, outside its allow-list")
+          for k in ("strategy: ${{ fromJSON('{}') }}", "permissions: read-all")], [True, True])
+    case("#1026 r1 CL-3: a HALF's `timeout-minutes:` that is not a plain number (`300.0`, an expression) -> a problem",
+         [names(sp("    timeout-minutes: 30\n", f"    timeout-minutes: {t}\n"), "`verify-1` has `timeout-minutes: ")
+          for t in ("300.0", "${{ 300 }}")], [True, True])
+    # ── backlog #1026 (#1021 r4 C4-2..C4-6): every job is held to a closed key set, a half to the narrowest one ──
+    _half2 = "  verify-2:\n    runs-on: ubuntu-latest\n"
+    case("⭐ #1026 C4-2: a half given `continue-on-error: true` under a QUOTED key -> UNREADABLE, and `defaults:` (its "
+         "`shell: true {0}` runs no gate), `env:` or `container:` -> outside the half's allow-list",
+         [names(lv(_half2, _half2 + f"    {q}continue-on-error{q}: true\n"), "UNREADABLE: `verify-2` carries")
+          for q in ('"', "'")]
+         + [any(p.startswith(f"`verify-2` carries `{k.split()[0]}") for p in lv(_half2, _half2 + f"    {k}\n"))
+            for k in ("defaults:\n      run:\n        shell: true {0}", "env:\n      BASH_ENV: x", "container: x")],
+         [True] * 5)
+
+    def shadow(job: str) -> list[str]:
+        return lv("\n  mutation-sweep:\n", f"\n{job}\n  mutation-sweep:\n")
+    _sh = "    runs-on: ubuntu-latest\n    steps:\n      - run: true"
+    case("⭐ #1026 C4-3: a second job whose `name:` is `verify` (plain, quoted value, quoted key, a space before the "
+         "colon, an expression, a body at another indent) -> a problem naming that job; the same job with no `name:` "
+         "reads clean (the adjacent negative)",
+         [names(shadow(f"  shadow:\n{b}"), "the workflow's job `shadow` carries") for b in
+          (f"    name: verify\n{_sh}", f"    name: 'verify'\n{_sh}", f'    "name": verify\n{_sh}',
+           f"    name : verify\n{_sh}", f"    name: ${{{{ 'verify' }}}}\n{_sh}",
+           "      name: verify\n      runs-on: ubuntu-latest\n      steps:\n        - run: true")]
+         + [shadow(f"  shadow:\n{_sh}")], [True] * 6 + [[]])
+    case("#1026 C4-3: an entry of `jobs:` that is not a plain job id opening its own block (flow-style, an alias, a "
+         "quoted id, an id at another indent) -> UNREADABLE, so no job is invisible to the reader",
+         [names(shadow(j), "UNREADABLE: the workflow's `jobs:` carries") for j in
+          ("  shadow: {name: verify, runs-on: x, steps: [{run: 'true'}]}", "  shadow: *v", f'  "shadow":\n{_sh}',
+           " shadow:\n   name: verify")], [True] * 4)
+    case("#1026 C4-4: the aggregate's `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) -> refused, "
+         "while a bare single id is read as that one half",
+         (lv("    needs: [verify-1, verify-2]\n", "    needs: verify-1, verify-2\n"),
+          verify_halves(WF_SPLIT.replace("[verify-1, verify-2]", "verify-1")), verify_halves(WF_FIXTURE)),
+         (["`verify`'s `needs:` must be plain job ids on one line, `needs: [a, b]`: no quotes, no `- a` lines; its line reads "
+           "`needs: verify-1, verify-2`"], (["verify-1"], None), (["verify"], None)))
+    case("#1026 C4-5: the aggregate's `timeout-minutes:` absent, 0, over the cap or not a number -> a problem each",
+         [names(sp("    timeout-minutes: 5\n", t), "`verify` has") for t in
+          ("", "    timeout-minutes: 0\n", "    timeout-minutes: 31\n", "    timeout-minutes: soon\n")], [True] * 4)
+    case("#1026 C4-6: a job `Verify-3` the aggregate does not need -> a problem: the prefix is read in any letter case",
+         names(shadow(f"  Verify-3:\n{_sh}"), "`Verify-3` is not in the aggregate `verify`'s `needs:`"), True)
     case("#1021: a verify that is NOT split (no `needs:`) is a problem for the split guard, never a pass",
-         split_problems(WF_FIXTURE), ["the `verify` job is not split: it names no halves in `needs:`"])
+         split_problems(WF_FIXTURE), ["the `verify` job is not split: it names no halves in `needs:` (written `needs: [a, b]`)"])
     case("#1021: the aggregate's `needs:` naming a job the workflow does not define -> the set is underivable",
          (sp("    needs: [verify-1, verify-2]\n", "    needs: [verify-1, verify-9]\n"),
           ci_gates(WF_SPLIT.replace("[verify-1, verify-2]", "[verify-1, verify-9]"), "m")[2]),

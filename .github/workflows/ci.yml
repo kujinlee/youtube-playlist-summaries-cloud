@@ -1279,6 +1279,7 @@ jobs:
   verify:
     # ⭐ backlog #1021: THE REQUIRED CONTEXT, joining `verify-1` and `verify-2` — the `mutation-sweep-complete`
     # pattern. Branch protection requires `verify` by NAME, so the name stays here and the work moved to the halves.
+    # ⛔ No job here carries a `name:`: a check run is named by it, so a second job could report as `verify` (#1026).
     needs: [verify-1, verify-2]
     # ⛔ `always()`, so a failed or cancelled half still REPORTS. Without it this job is SKIPPED when a half fails, and
     # GitHub counts a SKIPPED required check as PASSING — a red half would merge. Because it always runs, its one step

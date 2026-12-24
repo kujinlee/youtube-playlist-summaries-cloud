@@ -1005,7 +1005,7 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "                if re.fullmatch(rf\"\\s*(?:- )?run:\\s*{re.escape(SELF_TEST_RUN)}\\s*\", lines[i])), None)\n",
+        "                if (m := re.fullmatch(r\"\\s*(?:- )?run:\\s*(.*)\", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)\n",
         "                if SELF_TEST_RUN in lines[i]), None)\n"
       ]
     ],
@@ -1079,7 +1079,7 @@
     ]
   },
   {
-    "name": "#407 r1: the self-test step is searched for past the end of the required job",
+    "name": "#407 r1: the self-test step is searched for past the end of the job's `steps:`, under a later key",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
@@ -1088,7 +1088,7 @@
       ]
     ],
     "expect": [
-      "⭐ #407 r1: ...and a self-test step in a job OTHER than the required one"
+      "⭐ #407 r1: ...and a self-test step in a job OTHER than the required one, or in a list under a LATER key of the required one"
     ]
   },
   {
@@ -1135,8 +1135,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    run = next((i for i in range(key + 1, steps_end)\n                if re.fullmatch(rf\"\\s*(?:- )?run:\\s*{re.escape(SELF_TEST_RUN)}\\s*\", lines[i])), None)\n",
-        "    run = next((i for i in range(job, job_end)\n                if re.fullmatch(rf\"\\s*(?:- )?run:\\s*{re.escape(SELF_TEST_RUN)}\\s*\", lines[i])), None)\n"
+        "    run = next((i for i in range(key + 1, steps_end)\n                if (m := re.fullmatch(r\"\\s*(?:- )?run:\\s*(.*)\", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)\n",
+        "    run = next((i for i in range(job, job_end)\n                if (m := re.fullmatch(r\"\\s*(?:- )?run:\\s*(.*)\", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)\n"
       ]
     ],
     "expect": [
@@ -1187,8 +1187,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    if needs is None:\n        holders = [REQUIRED_JOB]",
-        "    if True:\n        holders = [REQUIRED_JOB]"
+        "    holders, err = gates.verify_halves(ci_text)\n",
+        "    holders, err = [REQUIRED_JOB], None\n"
       ]
     ],
     "expect": [
@@ -1196,25 +1196,12 @@
     ]
   },
   {
-    "name": "#1021: any `if:` on the aggregate passes, so `if: false` on the required check is accepted",
+    "name": "#1021: a `needs:` job the workflow lacks is not refused by name",
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "if m and not (m.group(1) == \"if\" and m.group(2) == \"always()\"):",
-        "if m and m.group(1) != \"if\":"
-      ]
-    ],
-    "expect": [
-      "#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never"
-    ]
-  },
-  {
-    "name": "#1021: a `needs:` job the workflow lacks is not refused",
-    "file": "scripts/compaction-state.py",
-    "edits": [
-      [
-        "        if missing:\n            return f\"the aggregate",
-        "        if False:\n            return f\"the aggregate"
+        "    if err:\n        return f\"the required check",
+        "    if False:\n        return f\"the required check"
       ]
     ],
     "expect": [
@@ -1239,12 +1226,12 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "    job_keys = own_keys(holder)",
-        "    job_keys = own_keys(job) if needs is None else []"
+        "    job_keys = own_keys(name)",
+        "    job_keys = own_keys(REQUIRED_JOB)"
       ]
     ],
     "expect": [
-      "#1021: ...and refused when that half may not run or not fail (`if:`, `continue-on-error:`)"
+      "#1021: a SPLIT verify — the self-test in a half the aggregate `verify` needs — is found and accepted"
     ]
   },
   {
@@ -1252,8 +1239,8 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        if allow:\n            return f\"the aggregate `{REQUIRED_JOB}` fails",
-        "        if False:\n            return f\"the aggregate `{REQUIRED_JOB}` fails"
+        "gates.workflow_problems(ci_text) + gates.aggregate_problems(blocks[REQUIRED_JOB])\n",
+        "gates.workflow_problems(ci_text)\n"
       ]
     ],
     "expect": [
@@ -1265,12 +1252,90 @@
     "file": "scripts/compaction-state.py",
     "edits": [
       [
-        "        allow = _gates().workflow_problems(ci_text) + _gates().aggregate_problems(",
-        "        allow = _gates().aggregate_problems("
+        "        allow = gates.workflow_problems(ci_text) + gates.aggregate_problems(",
+        "        allow = gates.aggregate_problems("
       ]
     ],
     "expect": [
       "⭐ #1021 r3 R3-1: ...and the WORKFLOW's top level held to gates-for-pr's allow-list: a quoted `\"defaults\":` (`run: shell: true {0}` reaches the results step), `env:` or `---` -> refused"
+    ]
+  },
+  {
+    "name": "#1026 C4-4: a `needs:` with no brackets is read as a list",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "gates.verify_halves(ci_text)",
+        "gates.verify_halves(ci_text.replace(\"needs: verify-1, verify-2\", \"needs: [verify-1, verify-2]\"))"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-4: ...and `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) is refused"
+    ]
+  },
+  {
+    "name": "#1026 C4-2: the halves are not held to gates-for-pr's half allow-list",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "        allow += [p for h in holders for p in gates.half_problems(h, blocks[h])]\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 C4-2: ...and EVERY half is held to gates-for-pr's half allow-list, the one without the self-test too: a `strategy:`, `permissions:` or `needs:` there -> refused, the base shape accepted"
+    ]
+  },
+  {
+    "name": "#1026 r1 CX-3: a comment after the aggregate's `if: always()` is read as part of it",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "return (m.group(1), gates.drop_comment(m.group(2))) if m else None",
+        "return (m.group(1), m.group(2)) if m else None"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 r1 CX-1: a comment after a half's job id, after `verify:` or after `needs:` is accepted, never a crash; a VALUE after a job id is refused in a sentence, split or not"
+    ]
+  },
+  {
+    "name": "#1026 r2 fold: an aggregate with no `if: always()` is accepted, so a failed half skips the required check",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "if (\"if\", \"always()\") not in map(key_of, own_keys(REQUIRED_JOB)):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a comment after the self-test step's `run:` is read as part of the command",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "drop(m.group(1)) == SELF_TEST_RUN",
+        "m.group(1).strip() == SELF_TEST_RUN"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after the self-test step's `run:` is no part of the command, split or not; `|| true` before one is refused"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a comment after the job's `steps:` is read as a value there",
+    "file": "scripts/compaction-state.py",
+    "edits": [
+      [
+        "                and not drop(m.group(1) or \"\")), None)\n",
+        "                and not (m.group(1) or \"\").strip()), None)\n"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after that job's `steps:` is no part of it, split or not; a VALUE there is refused"
     ]
   }
 ]

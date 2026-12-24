@@ -84,7 +84,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
 
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
-    python3 scripts/compaction-state.py --self-test  # 140 cases
+    python3 scripts/compaction-state.py --self-test  # 148 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -1018,16 +1018,18 @@ def _self_test_step(lines: list[str], job: int, name: str):
     """In the job opened at `lines[job]`: None when no step runs SELF_TEST_RUN; a problem string when the line is there
     but is not a step directly under the job's `steps:`; else (name, job, the step's line, its dash indent)."""
     job_end = _block(lines, job)
+    drop = _gates().drop_comment    # backlog #1026 r3 CL-5: a trailing comment is no part of a step line either
     # r2 (Codex M2): a step is a list item DIRECTLY under the job's own `steps:` key — the same text under
     # `strategy.matrix` is data GitHub never runs.
-    key = next((i for i in range(job + 1, job_end) if re.fullmatch(r"    steps:\s*", lines[i])), None)
+    key = next((i for i in range(job + 1, job_end) if (m := re.fullmatch(r"    steps:(\s.*)?", lines[i]))
+                and not drop(m.group(1) or "")), None)
     if key is None:
         return None
     steps_end = _block(lines, key)
     item = next((len(l) - len(l.lstrip()) for l in lines[key + 1:steps_end]
                  if l.strip() and not l.strip().startswith("#")), None)
     run = next((i for i in range(key + 1, steps_end)
-                if re.fullmatch(rf"\s*(?:- )?run:\s*{re.escape(SELF_TEST_RUN)}\s*", lines[i])), None)
+                if (m := re.fullmatch(r"\s*(?:- )?run:\s*(.*)", lines[i])) and drop(m.group(1)) == SELF_TEST_RUN), None)
     if run is None:
         return None
     run_ind = len(lines[run]) - len(lines[run].lstrip())
@@ -1043,64 +1045,60 @@ def ci_runs_real_time(ci_text: str) -> str | None:
     """None when CI's REQUIRED job has a step running this self-test, with MUTATION_RUN_ENV unset; otherwise why
     not. Backlog #407's FAILS IF: the real-time run is dropped from CI, or kept where it cannot fail a PR.
 
-    Read by LINE STRUCTURE (the project is stdlib-only, so no YAML parser): the `jobs:` key, the job REQUIRED_JOB at
-    the next indent — or, when it carries `needs:` (backlog #1021, the aggregate of halves), the first job it needs
-    whose steps run the self-test, the aggregate allowed `if: always()` and nothing else — that job's `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
+    Read by LINE STRUCTURE (the project is stdlib-only, so no YAML parser): the job REQUIRED_JOB, found by gates-for-pr's
+    readers as every job here is — or, when it carries `needs:` (backlog #1021, the aggregate of halves), the first job it needs
+    whose steps run the self-test, the aggregate required to carry `if: always()`, any other key on it refused by
+    gates-for-pr's allow-list alone — that job's `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
     `if:` or `continue-on-error:` on that job or step.
     ⚠ BOUND, stated rather than hidden: block-style YAML as `ci.yml` is written, with the step list indented deeper
     than `steps:` (a list at the key's own indent is refused). Flow-style steps (`- {run: …}`),
     anchors and aliases, a folded `run: >`, and an `if:` whose expression is always true are not modelled — any
     `if:` is refused, and `continue-on-error:` is refused unless literally `false`. The marker is caught only by its
     NAME anywhere in the file, so one assembled from `vars` or `fromJSON` is not seen. Also NOT seen (r3, F2): a
-    `needs:` on a job that is skipped (GitHub then skips `verify` too), a step-level `shell:`, and a job-level or
-    workflow-level `defaults.run.shell`, any of which can make the step not run the script — on the job holding the
-    self-test; the AGGREGATE (backlog #1021 r1) is held to gates-for-pr.py `aggregate_problems`, its allow-list, and
-    (r3) the workflow's top level to its `workflow_problems`."""
-    lines = ci_text.splitlines()
-    try:
-        top = next(i for i, l in enumerate(lines) if l.rstrip() == "jobs:")
-    except StopIteration:
-        return "no top-level `jobs:` in the workflow"
-    end = _block(lines, top)
-    def job_at(name: str) -> int | None:
-        return next((i for i in range(top + 1, end) if re.fullmatch(rf"  {re.escape(name)}:\s*", lines[i])), None)
+    step-level `shell:` on the self-test's step, which can make it not run the script; an `if:` or `continue-on-error:`
+    not written plainly, `key:` (quoted, or with a blank before the colon), on that step, or on the job when `verify` is
+    NOT split; and, only when `verify` is NOT
+    split, a job-level or workflow-level `defaults.run.shell` and a value left open at the end of its line. A SPLIT workflow is held to gates-for-pr.py's allow-lists:
+    `aggregate_problems` (backlog #1021 r1), `workflow_problems` (r3; #1026 r1: no value left open on its line) and, for every half, `half_problems` (#1026)."""
+    gates = _gates()
+    blocks = gates._pin().job_blocks(ci_text)
+    # backlog #1026 r1 CX-1: a job is found by gates-for-pr's readers alone (`job_blocks`, `verify_halves`), never by a
+    # second notion of a job line here
+    holders, err = gates.verify_halves(ci_text)
+    if err:
+        return f"the required check `{REQUIRED_JOB}`: {err}"
 
-    def own_keys(job: int) -> list[str]:
-        return [l for l in lines[job + 1:_block(lines, job)] if re.match(r"    [A-Za-z_-]+:", l)]
+    def job_text(name: str) -> list[str]:
+        return [f"  {name}:"] + blocks[name].splitlines()
 
-    job = job_at(REQUIRED_JOB)
-    if job is None:
-        return f"no `{REQUIRED_JOB}` job, the required check"
+    def own_keys(name: str) -> list[str]:
+        lines = job_text(name)
+        return [l for l in lines[1:_block(lines, 0)] if re.match(r"    [A-Za-z_-]+:", l)]
+
+    def key_of(l: str) -> tuple[str, str] | None:
+        """(`if` or `continue-on-error`, its value without a comment), or None for any other line."""
+        m = re.match(r"\s*(if|continue-on-error):\s*(.*?)\s*$", l)
+        return (m.group(1), gates.drop_comment(m.group(2))) if m else None
+
     # backlog #1021: `verify` may be an AGGREGATE joining halves (its `needs:`); the self-test then runs in a half. The
-    # aggregate may carry `if: always()` — it must, to report a failed half (gates-for-pr.py `split_problems`) — and
-    # nothing else that could skip it or make it non-fatal. Its verdict (red unless every half succeeded) is
+    # aggregate must carry `if: always()`, to report a failed half (gates-for-pr.py `split_problems`); a second `if:` or
+    # any key that could make it non-fatal is refused by the allow-list below. Its verdict (red unless every half succeeded) is
     # gates-for-pr.py `--results`, guarded there; this reader only finds the half that runs the step.
-    agg = own_keys(job)
-    needs = next((m.group(1) for m in (re.match(r"    needs:\s*(.*?)\s*$", l) for l in agg) if m), None)
-    if needs is None:
-        holders = [REQUIRED_JOB]
-    else:
-        for k in agg:
-            m = re.match(r"\s*(if|continue-on-error):\s*(.*?)\s*$", k)
-            if m and not (m.group(1) == "if" and m.group(2) == "always()"):
-                return (f"the aggregate `{REQUIRED_JOB}` carries `{m.group(1)}: {m.group(2)}`, so the required check may "
-                        f"not run or not fail")
-        fm = re.fullmatch(r"\[([^\]]*)\]", needs)
-        holders = [n.strip() for n in (fm.group(1) if fm else needs).split(",")]
-        missing = [n for n in holders if job_at(n) is None]
-        if missing:
-            return f"the aggregate `{REQUIRED_JOB}` needs `{missing[0]}`, which the workflow does not define"
+    if holders != [REQUIRED_JOB]:
+        if ("if", "always()") not in map(key_of, own_keys(REQUIRED_JOB)):
+            return (f"the aggregate `{REQUIRED_JOB}` carries no `if: always()`: a failed half skips it, and a skipped "
+                    f"required check counts as passing")
         # r1 C1-M2: the aggregate's ALLOW-list is gates-for-pr's, never a second copy here — a `shell:` on its results
         # step or a job-level `defaults:` makes it not run `--results`, so the required check could be green anyway.
         # r3 R3-1: and the WORKFLOW's top level, gates-for-pr's `workflow_problems` — a quoted `"defaults":` there
-        # reaches the results step's shell as surely as one on the job.
-        allow = _gates().workflow_problems(ci_text) + _gates().aggregate_problems(
-            _gates()._pin().job_blocks(ci_text).get(REQUIRED_JOB, ""))
+        # reaches the results step's shell as surely as one on the job. Backlog #1026 C4-2: and each half's job level.
+        allow = gates.workflow_problems(ci_text) + gates.aggregate_problems(blocks[REQUIRED_JOB])
+        allow += [p for h in holders for p in gates.half_problems(h, blocks[h])]
         if allow:
-            return f"the aggregate `{REQUIRED_JOB}` fails gates-for-pr.py's allow-list: {allow[0]}"
+            return f"the aggregate `{REQUIRED_JOB}` or a half fails gates-for-pr.py's allow-list: {allow[0]}"
     found = None
     for name in holders:
-        hit = _self_test_step(lines, job_at(name), name)
+        hit = _self_test_step(job_text(name), 0, name)
         if hit is not None:
             found = hit
             break
@@ -1109,15 +1107,16 @@ def ci_runs_real_time(ci_text: str) -> str | None:
         return f"no `run: {SELF_TEST_RUN}` step in the {where}"
     if isinstance(found, str):
         return found
-    name, holder, step, dash = found
+    name, _, step, dash = found
+    lines = job_text(name)
     step_lines = [lines[step][:dash] + "  " + lines[step][dash + 2:]] + lines[step + 1:_block(lines, step)]
-    job_keys = own_keys(holder)
+    job_keys = own_keys(name)
     for where, keys in ((f"the `{name}` job", job_keys),
                         ("the step", [l for l in step_lines if len(l) - len(l.lstrip()) == dash + 2])):
-        for k in keys:
-            m = re.match(r"\s*(if|continue-on-error):\s*(.*?)\s*$", k)
-            if m and (m.group(1) == "if" or m.group(2) != "false"):
-                return f"{where} carries `{m.group(1)}: {m.group(2)}`, so the real-time run may not run or not fail"
+        for l in keys:
+            k = key_of(l)
+            if k and (k[0] == "if" or k[1] != "false"):
+                return f"{where} carries `{k[0]}: {k[1]}`, so the real-time run may not run or not fail"
     if MUTATION_RUN_ENV in ci_text:
         return f"{MUTATION_RUN_ENV} is named in the workflow, so the real-time cases may be skipped there"
     return None
@@ -2200,28 +2199,38 @@ def _self_test_body() -> int:
                     f"      - name: compaction-state self-test\n{step_extra}        run: {SELF_TEST_RUN}\n"
                     "      - name: after\n        if: always()\n        continue-on-error: true\n        run: true\n"
                     "  zz-other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n")
+
+        def why(text):
+            """None when `ci_runs_real_time` accepts `text`, else the key of the ONE clause that refused it, so a case cannot
+            go on passing for another clause's reason (architecture review 2026-12-24, backlog #1026). An answer holding
+            no key, or two, is returned whole and matches no expected value."""
+            got = ci_runs_real_time(text)
+            hits = [k for k in ("is not a step directly under", "the required check", "carries no `if: always()`",
+                                "allow-list", "no `run:", "may not run or not fail", "is named in the workflow")
+                    if k in (got or "")]
+            return hits[0] if len(hits) == 1 else got
         case("⭐ #407: CI's ordinary check runs this self-test in REAL time — the step is there, the marker named nowhere",
-             safe(lambda: (ci_runs_real_time(ci), ci_runs_real_time(ci.replace("run: python3 scripts/compaction-state.py "
-                                                                                "--self-test", "run: true")) is not None,
-                           ci_runs_real_time(ci.replace("run: python3 scripts/compaction-state.py --self-test",
-                                                        "# run: python3 scripts/compaction-state.py --self-test")) is not None,
-                           ci_runs_real_time(wf(f"        env: {{{M}: '1'}}\n")) is not None,
-                           ci_runs_real_time(wf()))), (None, True, True, True, None))
+             safe(lambda: (why(ci), why(ci.replace(f"run: {SELF_TEST_RUN}", "run: true")),
+                           why(ci.replace(f"run: {SELF_TEST_RUN}", f"# run: {SELF_TEST_RUN}")),
+                           why(wf(f"        env: {{{M}: '1'}}\n")), why(wf()))),
+             (None, "no `run:", "no `run:", "is named in the workflow", None))
         case("⭐ #407 r1: ...and refuses a self-test STEP that may not run or may not fail (`if:`, `continue-on-error`)",
-             safe(lambda: [ci_runs_real_time(wf(x)) is None for x in
+             safe(lambda: [why(wf(x)) for x in
                            ("        if: false\n", "        if: ${{ always() }}\n", "        continue-on-error: true\n",
-                            "        continue-on-error: false\n")]), [False, False, False, True])
+                            "        continue-on-error: false\n")]), ["may not run or not fail"] * 3 + [None])
         case("⭐ #407 r1: ...and a self-test JOB that may not run or may not fail",
-             safe(lambda: [ci_runs_real_time(wf(job_extra=x)) is None for x in
+             safe(lambda: [why(wf(job_extra=x)) for x in
                            ("    if: false\n", "    continue-on-error: true\n", "    timeout-minutes: 30\n")]),
-             [False, False, True])
-        case("⭐ #407 r1: ...and a self-test step in a job OTHER than the required one",
-             safe(lambda: (ci_runs_real_time(wf(where="mutation-sweep")) is None,
-                           ci_runs_real_time("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n"
-                                             "      - run: true\n" + wf(where="mutation-sweep").split("jobs:\n", 1)[1])
-                           is None,
-                           ci_runs_real_time(wf().replace("  zz-other:", "  verify-extra:")) is None)),
-             (False, False, True))
+             ["may not run or not fail", "may not run or not fail", None])
+        case("⭐ #407 r1: ...and a self-test step in a job OTHER than the required one, or in a list under a LATER key of "
+             "the required one",
+             safe(lambda: (why(wf(where="mutation-sweep")),
+                           why("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n"
+                               "      - run: true\n" + wf(where="mutation-sweep").split("jobs:\n", 1)[1]),
+                           why(wf().replace("  zz-other:", "  verify-extra:")),
+                           why("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+                               f"    strategy:\n      - run: {SELF_TEST_RUN}\n"))),
+             ("the required check", "no `run:", None, "no `run:"))
         def split(half_extra="", agg_if="    if: always()\n", needs="[verify-1, verify-2]", agg_extra="", res_extra=""):
             """backlog #1021: the SPLIT shape — the self-test in half `verify-1`, an aggregate `verify` needing both."""
             return ("on: push\njobs:\n"
@@ -2234,26 +2243,27 @@ def _self_test_body() -> int:
         case("#1021: a SPLIT verify — the self-test in a half the aggregate `verify` needs — is found and accepted",
              safe(lambda: (ci_runs_real_time(split()), ci_runs_real_time(split(needs="verify-1")))), (None, None))
         case("#1021: ...and refused when that half may not run or not fail (`if:`, `continue-on-error:`)",
-             safe(lambda: [ci_runs_real_time(split(half_extra=x)) is None for x in
+             safe(lambda: [why(split(half_extra=x)) for x in
                            ("    if: false\n", "    continue-on-error: true\n", "    timeout-minutes: 30\n")]),
-             [False, False, True])
+             ["allow-list", "allow-list", None])
         case("#1021: ...and refused when the half holding it is one the aggregate does NOT need",
-             safe(lambda: ci_runs_real_time(split(needs="[verify-2]")) is None), False)
+             safe(lambda: why(split(needs="[verify-2]"))), "no `run:")
         case("#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never",
-             safe(lambda: [ci_runs_real_time(split(agg_if=x, agg_extra=y)) is None for x, y in
+             safe(lambda: [why(split(agg_if=x, agg_extra=y)) for x, y in
                            (("    if: always()\n", ""), ("    if: false\n", ""), ("    if: success()\n", ""),
-                            ("    if: always()\n", "    continue-on-error: true\n"))]), [True, False, False, False])
+                            ("    if: always()\n", "    continue-on-error: true\n"), ("", ""))]),
+             [None, "carries no `if: always()`", "carries no `if: always()`", "allow-list", "carries no `if: always()`"])
         case("⭐ #1021 r1 C1-M2: ...and the aggregate held to gates-for-pr's ALLOW-list: `shell: true {0}` on its results "
              "step, `defaults:` or `env:` on the job -> refused, the base shape accepted",
-             safe(lambda: [ci_runs_real_time(split(res_extra=r, agg_extra=a)) is None for r, a in
+             safe(lambda: [why(split(res_extra=r, agg_extra=a)) for r, a in
                            (("", ""), ("        shell: true {0}\n", ""),
                             ("", "    defaults:\n      run:\n        shell: true {0}\n"), ("", "    env:\n      X: y\n"))]),
-             [True, False, False, False])
+             [None] + ["allow-list"] * 3)
         case("⭐ #1021 r3 R3-1: ...and the WORKFLOW's top level held to gates-for-pr's allow-list: a quoted "
              "`\"defaults\":` (`run: shell: true {0}` reaches the results step), `env:` or `---` -> refused",
-             safe(lambda: [ci_runs_real_time(p + split()) is None for p in
+             safe(lambda: [why(p + split()) for p in
                            ("", '"defaults":\n  run:\n    shell: true {0}\n', "env:\n  X: y\n", "---\n")]),
-             [True, False, False, False])
+             [None] + ["allow-list"] * 3)
         def hidden(c):
             """backlog #1021 r4 C4-1: the reviewer's Text B — a job-level `defaults:` after the aggregate's `runs-on:`,
             joined by `c`, which PyYAML reads as new lines and a `\\n` line reader as one."""
@@ -2263,21 +2273,65 @@ def _self_test_body() -> int:
         for label, c in (("U+2028", " "), ("U+2029", " "), ("U+0085", "\x85"), ("a form feed", "\x0c")):
             case(f"{'⭐ ' if c == chr(0x2028) else ''}#1021 r4 C4-1: the aggregate hiding `defaults: run: shell: true "
                  f"{{0}}` behind {label} after its `runs-on:` -> refused (gates-for-pr's workflow_problems)",
-                 safe(lambda c=c: (hidden(c) != split(), ci_runs_real_time(hidden(c)) is None)), (True, False))
+                 safe(lambda c=c: (hidden(c) != split(), why(hidden(c)))), (True, "allow-list"))
         case("#1021: ...and the aggregate's `needs:` naming a job the workflow lacks is refused",
-             safe(lambda: ci_runs_real_time(split(needs="[verify-1, verify-9]")) is None), False)
+             safe(lambda: "`verify-9`" in (ci_runs_real_time(split(needs="[verify-1, verify-9]")) or "")), True)
+        case("#1026 C4-4: ...and `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) is refused",
+             safe(lambda: why(split(needs="verify-1, verify-2"))), "the required check")
+        case("⭐ #1026 C4-2: ...and EVERY half is held to gates-for-pr's half allow-list, the one without the self-test "
+             "too: a `strategy:`, `permissions:` or `needs:` there -> refused, the base shape accepted",
+             safe(lambda: [why(split().replace("  verify-2:\n", f"  verify-2:\n{k}", 1)) for k in
+                           ("", "    strategy:\n      x: y\n", "    permissions:\n      x: y\n", "    needs: x\n")]),
+             [None] + ["allow-list"] * 3)
+        def half2(k):
+            return ci_runs_real_time(split().replace("  verify-2:\n", k, 1))
+        case("#1026 r1 CL-3: ...a ONE-LINE `strategy:` or `permissions:` on a half too, which another job may carry",
+             safe(lambda: ["outside its allow-list" in (half2(f"  verify-2:\n    {k}\n") or "") for k in
+                           ("strategy: ${{ fromJSON('{}') }}", "permissions: read-all")]), [True, True])
+        case("⭐ #1026 r1 CX-1: a comment after a half's job id, after `verify:` or after `needs:` is accepted, never a crash; "
+             "a VALUE after a job id is refused in a sentence, split or not",
+             safe(lambda: (half2("  verify-2: # c\n"),
+                           [ci_runs_real_time(split().replace(f"  {j}:\n", f"  {j}: # c\n", 1)) for j in
+                            ("verify-1", "verify")],
+                           ci_runs_real_time(split(needs="[verify-1, verify-2] # c")), ci_runs_real_time(
+                               split(agg_if="    if: always() # c\n")),
+                           ["carries `x` on its id's line" in (r or "") for r in
+                            (half2("  verify-2: x\n"), ci_runs_real_time(split().replace("  verify-1:\n", "  verify-1: x\n", 1)),
+                             ci_runs_real_time(wf().replace("  verify:\n", "  verify: x\n", 1)))])),
+             (None, [None, None], None, None, [True, True, True]))
+        case("⭐ #1026 r1 CL-1: a quoted value left open across lines -> refused: a half given `continue-on-error:` behind it, "
+             "the aggregate's `if:` hidden behind `\\\"`",
+             safe(lambda: [key in t and "never closes on that line" in (ci_runs_real_time(t) or "")
+                           and "never closes" not in (ci_runs_real_time(plain) or "never closes") for t, key, plain in
+                           ((split().replace("  verify-2:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n", "")
+                            + "  verify-2:\n    runs-on: ubuntu-latest\n    steps:\n      - name: \"x\n  decoy:\n"
+                            "    runs-on: ubuntu-latest\n    steps:\n      - run: echo\npermissions:\n  # \"\n"
+                            "        run: echo\n    continue-on-error: true\n", "    continue-on-error: true\n",
+                             split().replace("  verify-2:\n", "  verify-2:\n    continue-on-error: true\n", 1)),
+                            (split(agg_if="", res_extra="        name: \"Every half\\\"\n    if: always()\n    # \"\n"),
+                             "    if: always()\n", split(agg_if="")))]),
+             [True, True])
         matrix = ("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        include:\n"
                   f"          - name: compaction-state self-test\n            run: {SELF_TEST_RUN}\n"
                   "    steps:\n      - run: echo no self-test\n")
         case("⭐ #407 r2: ...and the self-test as MATRIX data, not a step — only a list item directly under `steps:` runs",
-             safe(lambda: (ci_runs_real_time(matrix) is None,
-                           ci_runs_real_time(matrix + f"      - name: compaction-state self-test\n        run: {SELF_TEST_RUN}\n")
-                           is None,
-                           ci_runs_real_time(matrix + f"      - name: nested\n        with:\n          run: {SELF_TEST_RUN}\n")
-                           is None,
-                           ci_runs_real_time(matrix + f"      - name: nested\n        with:\n          - run: {SELF_TEST_RUN}\n")
-                           is None)),
-             (False, True, False, False))
+             safe(lambda: (why(matrix),
+                           why(matrix + f"      - name: compaction-state self-test\n        run: {SELF_TEST_RUN}\n"),
+                           why(matrix + f"      - name: nested\n        with:\n          run: {SELF_TEST_RUN}\n"),
+                           why(matrix + f"      - name: nested\n        with:\n          - run: {SELF_TEST_RUN}\n"))),
+             ("no `run:", None, "is not a step directly under", "is not a step directly under"))
+        case("#1026 r3 CL-5: a comment after the self-test step's `run:` is no part of the command, split or not; `|| true` "
+             "before one is refused",
+             safe(lambda: [why(t.replace(SELF_TEST_RUN, SELF_TEST_RUN + c, 1)) for t in (wf(), split())
+                           for c in (" # real time", " || true # real time")]), [None, "no `run:", None, "no `run:"])
+        case("#1026 r3 CL-5: a comment after that job's `steps:` is no part of it, split or not; a VALUE there is refused",
+             safe(lambda: [why(t.replace("    steps:\n", f"    steps:{c}\n", 1)) for t in (wf(), split())
+                           for c in (" # c", " x # c")]), [None, "no `run:", None, "no `run:"])
+        case("#1026 r3 CL-5: a comment after the aggregate's `uses:`, `NEEDS:` or results `run:` is accepted here too",
+             safe(lambda: [why(split().replace(a, b, 1)) for a, b in
+                           (("      - env:\n", "      - uses: actions/checkout@v4 # pin\n      - env:\n"),
+                            ("toJSON(needs) }}\n", "toJSON(needs) }} # c\n"), (" --results\n", " --results # c\n"))]),
+             [None, None, None])
         seen = []
         marker_before = os.environ.get(M)
         real_capture = globals()["run_capture"]

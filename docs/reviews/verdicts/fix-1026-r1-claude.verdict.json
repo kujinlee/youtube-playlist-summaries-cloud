@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1026-r1-claude.md": "100644 c2924d0d6dec2b06ad788e90bdd002ecf85c6bff",
+    "docs/reviews/codex/fix-1026-r1-codex.md": "100644 dc1d9f9cb2a0212c862307ef1e304d9243802fa8",
+    "docs/reviews/verdicts/fix-1026-r1-codex.verdict.json": "100644 f378ca02c51cdde379c26082369c81f4e3a5a42a"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "38729ee38231be5aa3d642ff275bffe018ff5c57",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8146 chars, names 38729ee38231",
+  "refused": false,
+  "review": "fix-1026-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1026-verify-halves",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
