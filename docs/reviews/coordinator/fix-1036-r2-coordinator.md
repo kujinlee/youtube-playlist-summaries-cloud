@@ -15,8 +15,9 @@ REVIEW GAP: claude — alternation
 
 Reviewed head: 20b860f05d02f890cd1b5ae0451174f2ecafa056. No code changed after it.
 
-Codex: NOT CONVERGED on one minor finding, declined below. It is the last round, as round 1 set out: no BLOCKER, and no
-wrong answer on a subject of `origin/master`.
+Codex: NOT CONVERGED on one minor finding, declined below. No BLOCKER, and no wrong answer on a subject of
+`origin/master`. Round 1 called this the last round. That was wrong: `check-review-decision.py` asks for two clean rounds
+in a row on a change of this size, and this is the first, so round 3 (the Claude half only) is owed.
 
 | Finding | Ruling | Evidence |
 |---|---|---|
