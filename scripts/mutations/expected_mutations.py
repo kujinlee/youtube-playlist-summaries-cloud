@@ -3319,8 +3319,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-17, S2a plain-B retreat: 21 -> 20. 2 bound to deleted code (the decided card's unwritten latest answer,
     # the off-record wording) out; 1 in — a decided card drawn as the full card instead of "decided; reads X" alone.
     "scripts/gen-status-ask-page.py": 20,
-    # 2026-12-24, backlog #954: the Post-Plan Gate marker's finished-plan rule. One mutation per clause that can let a
-    # dispatch through: the marker's lines, the subject tie, the recorded verdict, the newest round, each missing piece,
-    # and the reads behind the ORDER and NOTHING NEWER pieces.
-    "scripts/check-plan-gate-marker.py": 32,
+    # 2026-12-24, backlog #954: the Post-Plan Gate marker's finished-plan rule: 59 on the marker's lines, the record, the
+    # header read whole, the ids, the open work, the newer rounds and the reads of git and disk; and 19 on the clauses of
+    # the two hooks, each through one row of the suite's `_HOOK_CLAUSES`.
+    "scripts/check-plan-gate-marker.py": 78,
 }
