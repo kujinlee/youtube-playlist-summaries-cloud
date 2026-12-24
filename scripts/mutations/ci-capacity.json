@@ -5984,7 +5984,7 @@
       ]
     ],
     "expect": [
-      "backlog #1028 open body: a special parameter in braces stays data"
+      "backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter"
     ]
   },
   {
@@ -6118,7 +6118,7 @@
       ]
     ],
     "expect": [
-      "backlog #1028 open body r1: a positional parameter is read as a named one is"
+      "backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter"
     ]
   },
   {

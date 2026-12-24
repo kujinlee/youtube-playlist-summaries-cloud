@@ -5734,17 +5734,33 @@ def _task3_cases(case, part: str = "all") -> None:
         case("backlog #1028 open body: the plain `${...}` spellings stay data",
              [verdict(loop + "echo " + x + ' "' + x + '"; done') for x in
               ("$x", "${x}", "${x%x}", "${a[1]}", "${x:-x}", "${x##*/}", "${#x}", "${a[@]}", "${#a[@]}")], ["data"] * 9)
-        case("backlog #1028 open body: a special parameter in braces stays data",
-             [verdict(q + " " + x) for x in ("${1}", "${@}", "${*}", "${#}", "${?}", "${$}", "${!}", "${-}")], ["data"] * 8)
+        # one row a form, one column a parameter (named, subscripted, positional; then the seven special ones): a reader
+        # wrong about ONE cell turns a table red. The first table is every text `_PARAM` reads, the second the forms
+        # beside them that bash evaluates again or that may hide a command or the closing brace
+        params = ("x", "_Ab9", "a[1]", "a[@]", "a[*]", "1", "10") + tuple("@*#?$!-")
+        ops = (":-", ":=", ":?", ":+", "-", "=", "?", "+", "#", "%", "/", "^", ",")
+        grid = lambda forms: [[verdict(q + " ${" + f.replace("K", p) + "}") for p in params] for f in forms]   # noqa: E731
+        case("backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter",
+             grid(["K", "#K"] + ["K" + o + w for o in ops for w in ("w", "", "a $y/b")]),
+             [["data"] * 14] + [["data"] * 7 + [True] * 7] * 40)
+        case("backlog #1028 open body: every form of `${...}` beside those is refused, for every kind of parameter",
+             grid(["!K", "K:2", "K:y", "K: -1", "K[y]", "K[1][y]", "K@Q", "!K*", "", "#K:2", "1y"]
+                  + ["K" + o + c for o in ops for c in ("\\w", "`sh`", "'w'", '"w"', "$(sh)", "${y", "$[1]")]),
+             [[True] * 14] * 102)
         case("backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only",
              [(verdict(heredoc(h, x)), verdict(heredoc(h, x, "'EOF'"))) for h in (q + " | cat", q + "; git commit -F -")
               for x in ("$(sh)", "`sh`", r"\\$(sh)", "${X:-$(sh)}", "$[a['$(sh)']]")]
              + [(verdict(loop + heredoc("cat", x) + "\ndone"), verdict(loop + heredoc("cat", x, "'EOF'") + "\ndone"))
                 for x in ("${a[x]}", "${!x}", "${HOME:x}", "${a[$x]}")], [(True, "data")] * 14)
         # the BOUND beside `_EXPANDS`: bash only prints these, and the reader refuses them on purpose
+        # one row what follows the `$` (or a backtick), one column where it stands: behind 0 to 4 backslashes, on the
+        # only line, the last, the first, or mid-line. Bash only prints most of these; the reader counts them all
+        marks = ("$(sh)", "${X}", "$[1]", "$X", "$_", "$1", "$@", "$*", "$#", "$?", "$$", "$!", "$-", "$'q'", '$"q"', "$",
+                 "`sh`", "`")
         case("backlog #1028 open body bound: a body bash would only print counts when it holds `$` or a backtick",
-             [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -")
-              for x in ("$HOME", "${HOME}", r"\$(sh)", r"\`sh\`", r"\$5", r"\\\$(sh)")], [True] * 12)
+             [[verdict(heredoc(h, line.replace("K", "\\" * n + x))) for n in range(5)
+               for line in ("K", "a\nK", "K\nb", "a K b", "a\tK") for h in (q + "; cat", q + "; git commit -F -")]
+              for x in marks], [[True] * 50] * 18)
         case("backlog #1028 open body: a body with neither character is text",
              [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -", "cat", "git commit -F -")
               for x in ("plain (a) {b,c} ~ 'q' \"d\"", push + " origin HEAD")], ["data"] * 8)
@@ -5772,20 +5788,17 @@ def _task3_cases(case, part: str = "all") -> None:
               for x in ("$(sh)", "`sh`", "$HOME")], [[]] * 12)
         case("backlog #1028 open body r1: either quote alone after a `${...}` operator may hide its end",
              [verdict("echo ${Y:-" + c + "}" + c + "}; " + push + "; echo " + c + " # " + c) for c in "'\""], [True] * 2)
-        case("backlog #1028 open body r1: a positional parameter is read as a named one is",
-             [verdict(q + ' "' + x + '"') for x in
-              ("${1:-x}", "${1%/}", "${10}", "${10##*/}", "${1:2}", "${@:2}", "${1[x]}", "${1:-$(sh)}")],
-             ["data"] * 4 + [True] * 4)
         # bash gives these six names their value through arithmetic, which runs a `$(...)` in a subscript (run: 3.2.57
         # and 4.2, 4.4, 5.0-5.3 built from source, about 1,500 names each; which bash evaluates which: `_EVALUATED`)
         evals = ("SECONDS", "SRANDOM", "RANDOM", "MAILCHECK", "HISTCMD", "OPTIND")
         evil = "in 'a[" + hid + "]'; do echo; done"
         case("backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter",
-             [verdict("for " + n + " " + evil) for n in evals + ("PATH", "Optind", "optind", "random", "x", "_f1")]
+             [verdict("for " + n + " " + evil) for n in
+              evals + ("PATH", "Optind", "pATH", "X", "x_Y", "optind", "random", "x", "_f1")]
              + [verdict(c) for c in ("for OPTIND in 'a[`" + push + "`]'; do echo; done", "echo $(for OPTIND " + evil + ")",
                                      loop + "for OPTIND in $x; do echo; done; done",
                                      loop + "for y in $x; do echo; done; done")],
-             [True] * 8 + ["data"] * 4 + [True] * 3 + ["data"])
+             [True] * 11 + ["data"] * 4 + [True] * 3 + ["data"])
         # the plain assignment, last in its list (`_assigns_ahead` refuses every other place). LINENO and BASHPID are
         # integers too, but only their `+=` was evaluated, and `+=` counts for every name
         said = "echo 'a[" + hid + "]'; "
