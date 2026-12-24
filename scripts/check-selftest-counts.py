@@ -107,13 +107,20 @@ sends both streams to one log. If stderr is FULL and never read, `run_suites` st
 
 A SUITE THAT DOES NOT PASS SHOWS WHAT IT PRINTED (backlog #1029)
 ----------------------------------------------------------------
-Under its line: its stdout and its stderr, each labelled and AS PRINTED: whole up to 200,000 characters, else its end,
-with how many characters are not shown. No line is chosen, because every rule that chose lines hid a cause
+Under its line: its stdout and its stderr, each labelled: whole up to 200,000 characters, else its end, with how many
+characters are not shown. The count is of what the suite printed; what is SHOWN is changed in three ways, so that GitHub's
+runner obeys no workflow command in it (backlog #1033): each line starts with a `| `, each line end (a carriage return is
+one) is shown as a line break, and `##[` is shown as `##[\\`. One sentence in the report says the last two. Every other
+text the report prints and did not write itself, a file's name or an exception's text, is shown the same way.
+No line is chosen, because every rule that chose lines hid a cause
 (`docs/reviews/architecture-review-2026-12-23-fix-1029-evidence.md`). In CI the `verify` job stops at this step, so the
 suite's own step never runs, and the bare "exited 1" was the only trace (PR #795). EVERY verdict on a suite that ran
 carries this, a wrong or unread count included; a suite whose count agrees shows nothing.
 ⚠ STATED BOUNDS: text before the last 200,000 characters of a stream is not shown. On a timeout, what the suite had not
-flushed is lost, and what it flushes after SIGTERM is not shown. Nothing is redacted, so a red suite that prints its
+flushed is lost, and what it flushes after SIGTERM is not shown; and a suite that had closed BOTH its streams and then
+hung is reported as having printed nothing, whatever it had flushed. That a stream did not end with a line end is not said,
+and a byte that is no UTF-8 is shown and counted as U+FFFD. What `argparse` or a Python traceback prints is not this
+report's and is not changed. Nothing is redacted, so a red suite that prints its
 environment (`PATH`, say) puts it in this log, as running that suite does.
 
 Usage:
@@ -122,7 +129,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 113 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 129 cases
 """
 from __future__ import annotations
 
@@ -265,6 +272,8 @@ POPULATION: frozenset[str] = frozenset({
     "check-memory-link.py",
     # ⟳ 2026-11-01 (backlog #438): the per-PR battery runner, pinned in the commit that creates it.
     "gates-for-pr.py",
+    # 2026-12-24 (backlog #1024): the before-a-push runner of verify's fast steps, pinned in the commit that creates it.
+    "pre-ci-gates.py",
     # ⟳ 2026-10-29 (backlog #393): the plan-leak push gate, pinned in the commit that creates it.
     "check-plan-leak.py",
     # ⟳ 2026-11-08 (backlog #428): the push gate's detection, pinned in the commit that creates it.
@@ -534,8 +543,7 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
     SIGTERM, then SIGKILL after `grace`. A descendant that leaves the group (`setsid` or `setpgid`)
     is not reached — the same stated bound as the repo's hooks."""
     proc = subprocess.Popen([sys.executable, str(script), "--self-test"], cwd=str(ROOT), env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            errors="replace",       # what it prints may stop inside a character
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,     # BYTES: a text pipe rewrites `\r`
                             start_new_session=True)
     try:
         out, err = proc.communicate(timeout=timeout)
@@ -543,7 +551,7 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
         if not kill_group(proc, grace):
             raise LeftRunning(exc.cmd, exc.timeout, exc.output, exc.stderr) from exc
         raise
-    return proc.returncode, out, err
+    return proc.returncode, decoded(out), decoded(err)
 
 
 def kill_group(proc: subprocess.Popen, grace: float) -> bool:
@@ -642,8 +650,8 @@ HEARTBEAT_JOIN = 10.0
 
 def still_running(started: dict[str, float], now: float) -> str:
     """The heartbeat line: each suite in flight and its age, the OLDEST first, since a hung one ages."""
-    return "still running: " + ", ".join(
-        f"{name} ({int(now - at)} s)" for name, at in sorted(started.items(), key=lambda kv: kv[1]))
+    return neutral("still running: " + ", ".join(
+        f"{name} ({int(now - at)} s)" for name, at in sorted(started.items(), key=lambda kv: kv[1])))
 
 
 def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]:
@@ -690,8 +698,8 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
                 try:
                     outcomes[name] = fut.result()
                 except Exception as exc:  # noqa: BLE001 — reported as CANNOT RUN, by name
-                    outcomes[name] = ("cannot", f"{name}: the check itself crashed "
-                                                f"({type(exc).__name__}: {exc}). NOT CHECKED.")
+                    outcomes[name] = ("cannot", neutral(f"{name}: the check itself crashed "
+                                                        f"({type(exc).__name__}: {exc}). NOT CHECKED."))
     finally:   # whatever a job raised, SystemExit included
         done.set()
         heart.join(HEARTBEAT_JOIN)
@@ -703,30 +711,47 @@ NOT_RUN_RC = 4
 
 # ── what a suite that did not pass printed (backlog #1029) ─────────────────────────────────────
 EVIDENCE_INDENT = "      "
+EVIDENCE_NOTE = "counted as printed; shown with every line end as a line break and a `\\` after each `##[`:"
+EVIDENCE_QUOTE = "| "     # before each of the suite's own lines: GitHub's runner trims an indent and obeys `::error::`
 SHOWN_CHARS = 200_000     # of each stream, from its END
+
+
+def line_ends(text: str) -> str:
+    """`text` with each line end as `\\n`. A lone carriage return is one: GitHub's runner ends a line there too."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def neutral(text: str) -> str:
+    """`text`, which this script did not write itself, so that GitHub's runner obeys no workflow command in it (backlog
+    #1033). The runner obeys `::error::` at the start of a line, so every line after the first starts with the bar; and
+    `##[error]` anywhere in a line, so that is broken. What a caller puts it in must start the FIRST line itself."""
+    return line_ends(text).replace("##[", "##[\\").replace("\n", f"\n{EVIDENCE_INDENT}{EVIDENCE_QUOTE}")
 
 
 def evidence(out: str, err: str) -> str:
     """What the suite printed, as the lines that go under its verdict: each stream whole when it fits, else its end.
-    ⛔ No line is chosen here and none is read: every rule that picked lines hid a cause (backlog #1029, r1-r3)."""
-    body = []
+    ⛔ No line is chosen here and none is read: every rule that picked lines hid a cause (backlog #1029, r1-r3).
+    ⛔ The count and the cut are of the text as it came: `neutral` runs after both (backlog #1033 review r1)."""
+    body = [EVIDENCE_NOTE]
     for name, text in (("stdout", out), ("stderr", err)):
-        text = text.rstrip()
         if not text:
             body.append(f"nothing on its {name}")
             continue
         cut = max(0, len(text) - SHOWN_CHARS)
         body.append(f"its {name}, {len(text)} character(s)" + (f", the first {cut} NOT SHOWN" if cut else "") + ":")
-        body.append(text[cut:])
-    return "".join(f"\n{EVIDENCE_INDENT}{ln}" for ln in "\n".join(body).split("\n"))
+        body.append(EVIDENCE_QUOTE + neutral(text[cut:]).removesuffix(neutral("\n")))     # the last line end opens no line
+    return "".join(f"\n{EVIDENCE_INDENT}{ln}" for ln in body)
+
+
+def decoded(part: bytes | None) -> str:
+    """What a suite's pipe gave (None: nothing yet). It may stop inside a character: that shows, and counts, as U+FFFD."""
+    return (part or b"").decode("utf-8", "replace")
 
 
 def captured(exc: subprocess.TimeoutExpired) -> tuple[str, str]:
-    """(stdout, stderr) of a timed-out suite so far. `communicate` hands them over as BYTES, even from a text pipe.
+    """(stdout, stderr) of a timed-out suite so far.
     ⚠ A suite whose stdout is a pipe buffers it, so lines it had not flushed when it was killed are lost."""
-    out, err = (part.decode("utf-8", "replace") if isinstance(part, bytes) else part or ""
-                for part in (exc.output, exc.stderr))
-    return out, err
+    return decoded(exc.output), decoded(exc.stderr)
 
 
 def verdict(script: Path, env: dict[str, str], count_drift, run) -> tuple[str, str] | None:
@@ -763,7 +788,8 @@ def verdict(script: Path, env: dict[str, str], count_drift, run) -> tuple[str, s
 def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple[str, str] | None:
     """`verdict`, with what the suite printed under EVERY one that is not a pass, attached here and nowhere else.
     ⛔ The verdict is read from stdout + stderr joined bare, as before #1029; only the evidence reads them apart
-    (review r2: reading the count apart accepted a suite that had been refused)."""
+    (review r2: reading the count apart accepted a suite that had been refused). It is read with each line end as `\\n`,
+    as a text pipe gave it before #1033 r1; the evidence gets the text as it came."""
     out = err = ""
 
     def joined(script: Path, env: dict[str, str]) -> tuple[int, str]:
@@ -773,9 +799,9 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
         except subprocess.TimeoutExpired as exc:
             out, err = captured(exc)
             raise
-        return rc, out + err
+        return rc, line_ends(out) + line_ends(err)
     bad = verdict(script, env, count_drift, joined)
-    return bad and (bad[0], bad[1] + evidence(out, err))
+    return bad and (bad[0], neutral(bad[1]) + evidence(out, err))
 
 
 # ── the node half (backlog #869) ────────────────────────────────────────────────────────────────
@@ -845,6 +871,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "goal-tree.py": f"{_NOT_ARGV} — a goal-tree node key",
     "page_chrome.py": _BINARY,
     "page_markup.py": f"{_NOT_ARGV} — a goal-tree node key",
+    "pre-ci-gates.py": f"{_EXCLUDES} — paths whose absence makes a step NOT RUN (113/113 with none, 2026-12-24)",
     "push-command.py": f"{_NOT_ARGV} — an interpreter-name list",
     "strace_reads.py": f"{_EXCLUDES} — a path inside a fixture trace line",
 }
@@ -901,7 +928,7 @@ def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
     cannot: list[str] = []
 
     found = declaring_scripts(root, count_drift)
-    problems.extend(population_errors(found, pinned))
+    problems.extend(map(neutral, population_errors(found, pinned)))
 
     def job(name: str) -> tuple[str, str] | None:
         with tempfile.TemporaryDirectory() as td:
@@ -909,7 +936,7 @@ def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
 
     names = sorted(pinned & found if only is None else pinned & found & only)
     names, not_run = node_half(root, names, node_suites)
-    cannot.extend(not_run)
+    cannot.extend(map(neutral, not_run))
     outcomes = run_suites(names, job, jobs)
     for outcome in outcomes:
         if outcome is not None:
@@ -1048,6 +1075,12 @@ def report(problems: list[str], cannot: list[str], agreed: int = 0) -> int:
     return 1 if problems else 0
 
 
+def cannot_run(exc: Exception) -> int:
+    """`main` stops: the reason on stderr, and the exit code. `exc` may quote a name from `--only`, or git."""
+    print(neutral(f"CANNOT RUN — {exc}. Treat this as NOT RUN."), file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if "--self-test" in argv:
@@ -1065,8 +1098,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         pc = _load_plan_code()
     except (ImportError, OSError) as exc:
-        print(f"CANNOT RUN — {exc}. Treat this as NOT RUN.", file=sys.stderr)
-        return 2
+        return cannot_run(exc)
     _SUMMARY[:] = [pc.summary_total]
 
     only = None
@@ -1076,8 +1108,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.changed:
             only = changed_scope(ROOT, POPULATION, args.base)
     except CannotScope as exc:
-        print(f"CANNOT RUN — {exc}. Treat this as NOT RUN.", file=sys.stderr)
-        return 2
+        return cannot_run(exc)
     scope = ("" if only is None else
              " (scope: --only)" if args.only else f" (scope: --changed against {args.base})")
 
@@ -1092,11 +1123,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"self-test counts: {len(POPULATION)} script(s) declare a count, "
               f"every one verified by running it ({jobs} at a time)")
     elif not only:
-        print(f"self-test counts: nothing to check{scope} — no changed file reaches a pinned suite; "
-              f"the population ratchet passed over all {len(POPULATION)}. The full run is CI's.")
+        print(neutral(f"self-test counts: nothing to check{scope} — no changed file reaches a pinned suite; "
+                      f"the population ratchet passed over all {len(POPULATION)}. The full run is CI's."))
     else:
-        print(f"self-test counts: {len(only)} of {len(POPULATION)} pinned suite(s) verified by running "
-              f"them{scope}: {', '.join(sorted(only))}. The full run is CI's.")
+        print(neutral(f"self-test counts: {len(only)} of {len(POPULATION)} pinned suite(s) verified by running "
+                      f"them{scope}: {', '.join(sorted(only))}. The full run is CI's."))
     return 0
 
 
@@ -1659,6 +1690,10 @@ def _self_test_body() -> int:
         # An accepted signal is really sent, to the suite's own group.
         refused, no_group = PermissionError(1, "Operation not permitted"), ProcessLookupError(3, "No such process")
 
+        def past(outcome: tuple[str, str] | None) -> tuple[str, str] | None:
+            """The outcome without the fixed sentence of `evidence`. One case holds that sentence; the others look past it."""
+            return outcome and (outcome[0], outcome[1].replace(f"\n{EVIDENCE_INDENT}{EVIDENCE_NOTE}", ""))
+
         def timed_out_suite(name: str, answers=None, timeout: float = 0.05, grace: float = 0.1):
             """(the outcome `run_suites` gives a suite that outlives `timeout`, the signals its group was sent)."""
             real, sent = os.killpg, []
@@ -1677,9 +1712,9 @@ def _self_test_body() -> int:
             if answers:
                 os.killpg = answering
             try:
-                return run_suites([name], lambda n: check_one(
+                return past(run_suites([name], lambda n: check_one(
                     root / n, dict(os.environ), cd,
-                    run=lambda s, env: run_self_test(s, env, timeout=timeout, grace=grace)), 1)[0], sent
+                    run=lambda s, env: run_self_test(s, env, timeout=timeout, grace=grace)), 1)[0]), sent
             finally:
                 os.killpg = real
 
@@ -1809,7 +1844,7 @@ def _self_test_body() -> int:
               "timed out or ended", (once_ready("cut.py"), ended),
               ((("cannot", "cut.py: --self-test did not finish. NOT CHECKED.\n"
                            f"{EVIDENCE_INDENT}its stdout, 4 character(s):\n"
-                           f"{EVIDENCE_INDENT}ok \ufffd\n{EVIDENCE_INDENT}nothing on its stderr"), True), (3, "ok \ufffd", "")))
+                           f"{EVIDENCE_INDENT}{EVIDENCE_QUOTE}ok \ufffd\n{EVIDENCE_INDENT}nothing on its stderr"), True), (3, "ok \ufffd", "")))
         # backlog #1029: a suite that hangs shows what it printed before the kill, from both its streams.
         (root / "hangs_red.py").write_text(
             "import sys, time\nprint('[FAIL] case delta\\nwaiting', end='', flush=True)\n"
@@ -1819,8 +1854,8 @@ def _self_test_body() -> int:
               once_ready("hangs_red.py"),
               (("cannot", "hangs_red.py: --self-test did not finish. NOT CHECKED.\n"
                           + "\n".join(EVIDENCE_INDENT + ln for ln in (
-                              "its stdout, 25 character(s):", "[FAIL] case delta", "waiting",
-                              "its stderr, 19 character(s):", "[FAIL] case epsilon"))), True))
+                              "its stdout, 25 character(s):", f"{EVIDENCE_QUOTE}[FAIL] case delta", f"{EVIDENCE_QUOTE}waiting",
+                              "its stderr, 20 character(s):", f"{EVIDENCE_QUOTE}[FAIL] case epsilon"))), True))
 
         def left_running(script: Path, env: dict[str, str]):
             raise LeftRunning("x", 1, b"[FAIL] case zeta\n", None)
@@ -1841,20 +1876,20 @@ def _self_test_body() -> int:
         finally:
             subprocess.Popen, globals()["kill_group"] = saved_popen, saved_kill
         check("backlog #1029: ...and so does a suite whose process group may still be running",
-              ((check_one(root / "x.py", {}, cd, run=left_running) or ("", ""))[1].split("\n")[1:], kept),
+              ((past(check_one(root / "x.py", {}, cd, run=left_running)) or ("", ""))[1].split("\n")[1:], kept),
               ([EVIDENCE_INDENT + ln for ln in (
-                  "its stdout, 16 character(s):", "[FAIL] case zeta", "nothing on its stderr")],
+                  "its stdout, 17 character(s):", f"{EVIDENCE_QUOTE}[FAIL] case zeta", "nothing on its stderr")],
                ("LeftRunning", b"out", b"err")))
 
         (root / "dies.py").write_text(
             "import os, signal\nprint('1/1 passed', flush=True)\nos.kill(os.getpid(), signal.SIGKILL)\n")
-        got = check_one(root / "dies.py", dict(os.environ), cd)
+        got = past(check_one(root / "dies.py", dict(os.environ), cd))
         check("a suite KILLED BY A SIGNAL is CANNOT RUN even after printing a passing count",
               got is not None and got[0] == "cannot" and got[1].startswith(
                   "dies.py: --self-test was killed by signal 9"), True)
         check("backlog #1029: ...and that verdict shows what it printed before the signal",
               got and got[1].split("\n")[1:],
-              [f"{EVIDENCE_INDENT}its stdout, 10 character(s):", f"{EVIDENCE_INDENT}1/1 passed",
+              [f"{EVIDENCE_INDENT}its stdout, 11 character(s):", f"{EVIDENCE_INDENT}{EVIDENCE_QUOTE}1/1 passed",
                f"{EVIDENCE_INDENT}nothing on its stderr"])
 
         # The contrasting inputs: a suite that FINISHES returns its own rc and output, under the env
@@ -1875,23 +1910,86 @@ def _self_test_body() -> int:
                 "Fix the suite first.")
 
         def under(out: str, err: str = "") -> list[str] | str:
-            """The lines under the red suite's ✗ line, unindented; the whole verdict if that line is not the usual one."""
-            kind, why = check_one(root / "drifts.py", {}, cd, run=lambda script, env: (1, out, err)) or ("", "")
+            """The lines under the red suite's ✗ line, unindented and unquoted; the whole verdict if that line is not the usual one."""
+            kind, why = past(check_one(root / "drifts.py", {}, cd, run=lambda script, env: (1, out, err))) or ("", "")
             first, *rest = why.split("\n")
-            return [ln.removeprefix(EVIDENCE_INDENT) for ln in rest] if (kind, first) == ("problem", bare) else why
+            return [ln.removeprefix(EVIDENCE_INDENT).removeprefix(EVIDENCE_QUOTE) for ln in rest] if (kind, first) == ("problem", bare) else why
         silent = "nothing on its stderr"
-        check("⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty",
-              [under("  ok 1\n\n[FAIL] a\n\tgot: 1\nok: the database is corrupt\nprogress", "\x1b[31mlast words\n\n"),
-               under("", "e\n"), under("only line\n"), under("\n")],
+        check("⭐ backlog #1029 r4: each stream is shown apart and whole, line by line, and an empty one is said to be empty",
+              [under("  ok 1\n\n[FAIL] a\n\tgot: 1\nok: the database is corrupt\nprogress", "\x1b[31mlast words\n"),
+               under("", "e\n"), under("only line\n"), under("")],
               [["its stdout, 61 character(s):", "  ok 1", "", "[FAIL] a", "\tgot: 1", "ok: the database is corrupt",
-                "progress", "its stderr, 15 character(s):", "\x1b[31mlast words"],
-               ["nothing on its stdout", "its stderr, 1 character(s):", "e"],
-               ["its stdout, 9 character(s):", "only line", silent], ["nothing on its stdout", silent]])
+                "progress", "its stderr, 16 character(s):", "\x1b[31mlast words"],
+               ["nothing on its stdout", "its stderr, 2 character(s):", "e"],
+               ["its stdout, 10 character(s):", "only line", silent], ["nothing on its stdout", silent]])
+        check("backlog #1033: whitespace at the end of a stream is shown and counted, and a stream of only whitespace is "
+              "not called empty",
+              [under(" \t\n"), under("\n"), under("[FAIL] a \t\n\n")],
+              [["its stdout, 3 character(s):", " \t", silent], ["its stdout, 1 character(s):", "", silent],
+               ["its stdout, 12 character(s):", "[FAIL] a \t", "", silent]])
+        # GitHub's runner trims a line's start and obeys a `::command::`; it ends a line at a carriage return too, and
+        # a suite's output keeps its own, whether the suite ended or timed out.
+        check("⭐ backlog #1033: every quoted line starts with a visible bar, a line that follows a carriage return "
+              "included, so CI's runner obeys no `::` command in it",
+              past(check_one(root / "drifts.py", {}, cd, run=lambda script, env: (
+                  1, "::error::oops\n  ::add-mask::a\n10%\r::add-mask::b\nend\n", "::stop-commands::t\n")))[1].split("\n")[1:],
+              ["      its stdout, 52 character(s):", "      | ::error::oops", "      |   ::add-mask::a", "      | 10%",
+               "      | ::add-mask::b", "      | end", "      its stderr, 19 character(s):", "      | ::stop-commands::t"])
+        check("⭐ backlog #1033: a workflow command in the older `##[` form, which the runner obeys anywhere in a line, is shown broken by a "
+              "backslash", under("x ##[error]a ##[debug]b\n"),
+              ["its stdout, 24 character(s):", "x ##[\\error]a ##[\\debug]b", silent])
+        # backlog #1033 review r1 (CX-1, CX-3, CL-2). The sentence is spelled out HERE and nowhere else in the suite.
+        note = "      counted as printed; shown with every line end as a line break and a `\\` after each `##[`:"
+
+        def progress(script: Path, env: dict[str, str]):
+            raise subprocess.TimeoutExpired("x", 1, b"10%\r20%\r\nx ##[error]y\r\n", None)
+        check("⭐ backlog #1033 r1: each count is of what the suite printed, a carriage return and the last line end "
+              "included, and one sentence says what the display changes",
+              [check_one(root / "drifts.py", {}, cd, run=run)[1].split("\n")[1:]
+               for run in (lambda script, env: (1, "a\r\nb", "x\n"), progress)],
+              [[note, "      its stdout, 4 character(s):", "      | a", "      | b",
+                "      its stderr, 2 character(s):", "      | x"],
+               [note, "      its stdout, 23 character(s):", "      | 10%", "      | 20%", "      | x ##[\\error]y",
+                "      nothing on its stderr"]])
+        (root / "crlf.py").write_text("import sys\nsys.stdout.buffer.write(b'a\\r\\nb')\nsys.stderr.buffer.write(b'c\\r')\nsys.exit(1)\n")
+        check("⭐ backlog #1033 r1: a suite that ENDED hands over its carriage returns too, not Python's translation of them",
+              run_self_test(root / "crlf.py", dict(os.environ), timeout=60, grace=1.0), (1, "a\r\nb", "c\r"))
+        check("backlog #1033 r1: ...and its tally is read as before, whichever line end follows it",
+              [check_one(root / "drifts.py", {}, lambda doc, total: f"printed {total}",
+                         run=lambda script, env, out=out: (0, out, ""))[1].split("\n")[0]
+               for out in ("7/7 passed\r\n", "10%\r8/8 passed\r")],
+              ["drifts.py: printed 7", "drifts.py: printed 8"])
+        # CX-2: whatever the report prints that it did not write itself. ⛔ ONE sample for EVERY place that prints such a
+        # text, holding all that `neutral` changes: a lone carriage return, a line feed and a `##[`. With a value picked
+        # per case, a place could lose half of `neutral` and stay green (5 of 9 did; the round 3 architecture review).
+        hostile = "a\r::error::b ##[error]c\nd"
+        safe = "a\n      | ::error::b ##[\\error]c\n      | d"
+        check("⭐ backlog #1033 r1: the verdict line shows the suite's own NAME with its workflow commands broken",
+              check_one(root / f"{hostile}.py", {}, cd, run=lambda script, env: (1, "ok", ""))[1].split(": --self-test")[0],
+              f"{safe}.py")
+
+        def dies_saying(name: str):
+            raise RuntimeError(hostile)
+        check("⭐ backlog #1033 r1: ...and so does the line for a check that crashed, its exception's text included",
+              run_suites([f"{hostile}.py"], dies_saying, 1),
+              [("cannot", f"{safe}.py: the check itself crashed (RuntimeError: {safe}). NOT CHECKED.")])
+        odd = root / "odd"
+        (odd / "scripts").mkdir(parents=True)
+        for name in (f"{hostile}new.py", f"{hostile}node.py"):
+            (odd / "scripts" / name).write_text('"""x\n\n    --self-test  # 1 cases\n"""\n')
+        problems, cannot, _ = audit(odd, frozenset({f"{hostile}node.py", f"{hostile}gone.py"}), cd, pc.child_env,
+                                    node_suites=frozenset({f"{hostile}node.py"}))
+        check("⭐ backlog #1033 r1: ...and so does a line about a suite that was not run: one missing from the population, "
+              "one missing on disk, one that needs `node_modules`",
+              [line.split(": ")[0] for line in problems + cannot],
+              [f"{safe}gone.py", f"{safe}new.py", f"{safe}node.py"])
+        check("⭐ backlog #1033 r1: ...and so does the heartbeat line", still_running({f"{hostile}.py": 0.0}, 1.0),
+              f"still running: {safe}.py (1 s)")
 
         def long(n: int, m: int) -> list[str | tuple[int, str, str]]:
             """`under` for an `n`-character stdout and an `m`-character stderr, a long line as (length, first, last)."""
             return [(len(ln), ln[0], ln[-1]) if len(ln) > 99 else ln
-                    for ln in under(*("<" + "x" * (size - 2) + ">\n" for size in (n, m)))]
+                    for ln in under(*("<" + "x" * (size - 2) + ">" for size in (n, m)))]
         check("⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not",
               [long(199_999, 200_000), long(200_001, 200_000), long(150_000, 200_345)],
               [["its stdout, 199999 character(s):", (199_999, "<", ">"),
@@ -1900,6 +1998,13 @@ def _self_test_body() -> int:
                 "its stderr, 200000 character(s):", (200_000, "<", ">")],
                ["its stdout, 150000 character(s):", (150_000, "<", ">"),
                 "its stderr, 200345 character(s), the first 345 NOT SHOWN:", (200_000, "x", ">")]])
+        # Round 3 (CL-2): 200,012 characters as printed and 200,010 once each CRLF is one line break. The cut is of the
+        # first, so what is shown starts exactly at the `<`.
+        check("backlog #1033 r3: the cut too is of the text as it came: carriage returns move neither where it falls nor how "
+              "many characters it says are not shown",
+              [(len(ln), ln[0], ln[-1]) if len(ln) > 99 else ln
+               for ln in under("0123456789\r\n<" + "x" * 199_995 + ">\r\nz")],
+              ["its stdout, 200012 character(s), the first 12 NOT SHOWN:", (199_997, "<", ">"), "z", silent])
         check("backlog #1029: a suite whose count agrees shows none of its output, even a [FAIL] line",
               check_one(root / "drifts.py", {}, lambda doc, total: None,
                         run=lambda script, env: (0, "[FAIL] a demo of the failure line\n1/1 passed\n", "a warning")), None)
@@ -1919,9 +2024,9 @@ def _self_test_body() -> int:
         shown = [(check_one(root / "drifts.py", {}, lambda doc, total: f"declares 2, printed {total}", run=run)
                   or ("", ""))[1].split("\n") for run in endings.values()]
         check("⭐ backlog #1029 r2: each of the seven verdicts that are not a pass shows the suite's output, from both streams",
-              [(words in first, [ln for ln in rest if ln.strip() in ("[FAIL] a", "cause", "last words")])
+              [(words in first, [ln for ln in rest if ln.strip(" |") in ("[FAIL] a", "cause", "last words")])
                for words, (first, *rest) in zip(endings, shown)],
-              [(True, [EVIDENCE_INDENT + ln for ln in ("[FAIL] a", "  cause", "last words")])] * 7)
+              [(True, [EVIDENCE_INDENT + EVIDENCE_QUOTE + ln for ln in ("[FAIL] a", "  cause", "last words")])] * 7)
 
         def first_line(rc: int, out: str, err: str) -> str | None:
             got = check_one(root / "drifts.py", {}, lambda doc, total: f"printed {total}",
@@ -1950,8 +2055,14 @@ def _self_test_body() -> int:
             "e_green.py": "print('[FAIL] a green demo\\n1/1 passed')\nsys.stderr.write('a warning\\n')\n"}
         for name, src in suites.items():
             (root / "scripts" / name).write_text(decl + src)
+        far = root / "far"      # suites whose cause is past character 1,000 of what they print
+        (far / "scripts").mkdir(parents=True)
+        far_suites = {"a_red.py": "print('A' * 2000 + ' cause one')\nsys.exit(1)\n",
+                      "b_uncounted.py": "print('B' * 2000 + ' cause two')\n"}
+        for name, src in far_suites.items():
+            (far / "scripts" / name).write_text(decl + src)
 
-        def printed_report(jobs: int) -> tuple[int, dict[str, list[str]], dict[str, list[str]]]:
+        def printed_report(jobs: int, root: Path = root, suites: dict[str, str] = suites) -> tuple[int, dict[str, list[str]], dict[str, list[str]]]:
             """(exit code, stdout, stderr) of `report` over the real suites, each stream as {verdict line: lines under it}."""
             result = audit(root, frozenset(suites), cd, pc.child_env, jobs=jobs)
             streams = io.StringIO(), io.StringIO()
@@ -1961,12 +2072,12 @@ def _self_test_body() -> int:
             for stream in streams:
                 under_line: dict[str, list[str]] = {}
                 name = ""
-                for ln in stream.getvalue().split("\n"):
+                for ln in stream.getvalue().replace(f"{EVIDENCE_INDENT}{EVIDENCE_NOTE}\n", "").split("\n"):
                     if ln.startswith(("  ✗ ", "  ? ")):
                         name = ln[2:].split(":")[0]
                         under_line[name] = []
                     elif name and ln.startswith(EVIDENCE_INDENT):
-                        under_line[name].append(ln.removeprefix(EVIDENCE_INDENT))
+                        under_line[name].append(ln.removeprefix(EVIDENCE_INDENT).removeprefix(EVIDENCE_QUOTE))
                 split.append(under_line)
             return rc, split[0], split[1]
         printed = [printed_report(1), printed_report(4)]
@@ -1976,16 +2087,20 @@ def _self_test_body() -> int:
                   "[FAIL] a demo", crash)], red.get("✗ f_drifts.py")) for rc, red, _ in printed],
               [(2, ["✗ a_red.py", "✗ b_crash.py", "✗ f_drifts.py"],
                 ["its stdout, 49 character(s):", "  [FAIL] case one", "    ok: is what it said", "out end",
-                 "its stderr, 15 character(s):", "[FAIL] case two"],
+                 "its stderr, 16 character(s):", "[FAIL] case two"],
                 ["[FAIL] a demo", crash],
-                ["its stdout, 46 character(s):", "[FAIL] case five", "  cause: lost data", "2/2 passed", silent])] * 2)
+                ["its stdout, 47 character(s):", "[FAIL] case five", "  cause: lost data", "2/2 passed", silent])] * 2)
         check("⭐ backlog #1029 r1: the PRINTED report has each CANNOT RUN suite's evidence under its own ? line, and nothing "
               "of a green suite",
               [stopped for _, _, stopped in printed],
-              [{"? c_killed.py": ["its stdout, 17 character(s):", "[FAIL] case three",
-                                  "its stderr, 10 character(s):", "last words"],
-                "? d_notrun.py": ["its stdout, 44 character(s):", "NOT RUN: case four — no page", "1 cases NOT RUN", silent],
-                "? g_uncounted.py": ["its stdout, 33 character(s):", "[FAIL] case six", "  cause: no tally", silent]}] * 2)
+              [{"? c_killed.py": ["its stdout, 18 character(s):", "[FAIL] case three",
+                                  "its stderr, 11 character(s):", "last words"],
+                "? d_notrun.py": ["its stdout, 45 character(s):", "NOT RUN: case four — no page", "1 cases NOT RUN", silent],
+                "? g_uncounted.py": ["its stdout, 34 character(s):", "[FAIL] case six", "  cause: no tally", silent]}] * 2)
+        check("backlog #1033: the PRINTED report shows a cause past character 1,000, of a red suite and of a CANNOT RUN one",
+              printed_report(1, far, far_suites),
+              (2, {"✗ a_red.py": ["its stdout, 2011 character(s):", "A" * 2000 + " cause one", silent]},
+               {"? b_uncounted.py": ["its stdout, 2011 character(s):", "B" * 2000 + " cause two", silent]}))
 
         # Explain wave 1, plan Task 8 (spec §8 Q8-A): rc 4 is "every case that ran passed; N cases NOT RUN". Its
         # tally counts only the cases that RAN, so it cannot be held to the declared count: CANNOT RUN, by count.
@@ -2038,7 +2153,8 @@ def _self_test_body() -> int:
         seen_node.append(node_suites)
         return [], [], 0
     import types
-    saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count)
+    saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count, globals()["POPULATION"],
+             globals()["changed_scope"])
     globals()["audit"] = fake_audit
     globals()["_load_plan_code"] = lambda: types.SimpleNamespace(count_drift=cd, child_env=pc.child_env,
                                                                       summary_total=pc.summary_total)
@@ -2056,8 +2172,55 @@ def _self_test_body() -> int:
             except SystemExit as exc:
                 code = exc.code
         check("--jobs 0 is refused before anything runs", (code, seen_jobs), (2, []))
+        # backlog #1033 review r1: what `main` itself prints that it did not write.
+        odd_name = f"{hostile}x.py"
+        globals()["POPULATION"] = frozenset({odd_name})
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rc = main(["--only", odd_name])
+        check("⭐ backlog #1033 r1: the line that names the suites a green scoped run verified breaks a workflow command in a name",
+              (rc, said.getvalue().split(" (scope: --only): ")[-1]), (0, f"{safe}x.py. The full run is CI's.\n"))
+        globals()["changed_scope"] = lambda root, pinned, base: frozenset()
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            rc = main(["--changed", "--base", hostile])
+        check("⭐ backlog #1033 r2: the line that says there is nothing to check breaks a workflow command in the `--base` it "
+              "quotes", (rc, said.getvalue().split(" — ")[0]),
+              (0, f"self-test counts: nothing to check (scope: --changed against {safe})"))
+
+        def unloadable():
+            raise ImportError(hostile)
+        stops = []
+        for load, only in ((globals()["_load_plan_code"], f"{hostile}y.py"), (unloadable, odd_name)):
+            globals()["_load_plan_code"] = load
+            with contextlib.redirect_stderr(io.StringIO()) as said:
+                stops.append((main(["--only", only]), said.getvalue()))
+        check("⭐ backlog #1033 r1: ...and so does each CANNOT RUN line of `main`, over the error it quotes", stops,
+              [(2, f"CANNOT RUN — not in POPULATION: {safe}y.py — no declared count to check (a name, e.g. "
+                   "check-run-hook.py). Treat this as NOT RUN.\n"),
+               (2, f"CANNOT RUN — {safe}. Treat this as NOT RUN.\n")])
     finally:
-        globals()["audit"], globals()["_load_plan_code"], os.cpu_count = saved
+        globals()["audit"], globals()["_load_plan_code"], os.cpu_count, globals()["POPULATION"], \
+            globals()["changed_scope"] = saved
+
+    def print_sites(node: ast.AST, inside: str = "<module>") -> list[str]:
+        """The function around each place under `node` that names `print`, `sys.stdout`, `sys.stderr`, `os.write` or a
+        `print_*` method. The `file=` of a `print` is part of that place. The self-test's own functions are left out.
+        ⚠ Not seen: a stream reached under another name, a child that inherits it, an exception that ends the script."""
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name in ("self_test", "_self_test_body"):
+                return []
+            inside = node.name
+        name = ast.unparse(node) if isinstance(node, (ast.Name, ast.Attribute)) else ""
+        found = [inside] if (name in ("print", "sys.stdout", "sys.stderr", "sys.__stdout__", "sys.__stderr__", "os.write")
+                             or isinstance(node, ast.Attribute) and node.attr.startswith("print_")) else []
+        for child in ast.iter_child_nodes(node):
+            if not (isinstance(child, ast.keyword) and child.arg == "file" and ast.unparse(node).startswith("print(")):
+                found += print_sites(child, inside)
+        return found
+    # Two review rounds each found a place that printed a foreign text raw. A NEW place is red here until someone has read
+    # it: does it print a value this script did not write? Then through `neutral`, with a case over `hostile`. Then list it.
+    check("⭐ backlog #1033 r3: the places outside the self-test that print, by function, are these and no others",
+          sorted(print_sites(ast.parse(Path(__file__).read_text(encoding="utf-8")))),
+          ["beat", "cannot_run", "main", "main", "main", "report", "report", "report", "report", "report"])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

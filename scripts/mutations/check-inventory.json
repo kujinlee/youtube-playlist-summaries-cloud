@@ -2237,7 +2237,7 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    " at >= 3x: {', '.join(sorted(now['over_3x']))}. An ask",
+    " at >= 3x: {_ids(now['over_3x'])}. An ask",
     " at >= 3x. An ask"
    ]
   ],
@@ -2248,7 +2248,7 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    " phase-1 rows: {', '.join(sorted(now['phase1']))}; \"",
+    " phase-1 rows: {_ids(now['phase1'])}; \"",
     " phase-1 rows; \""
    ]
   ],
@@ -2303,10 +2303,69 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "status = sys.stderr if \"--render\" in argv else sys.stdout",
+    "status = sys.stderr if render_md else sys.stdout",
     "status = sys.stderr"
    ]
   ],
   "expect": "run as a PROCESS, an unreadable input is told on stdout, and under --render on stderr with stdout empty"
+ },
+ {
+  "name": "backlog #1035: the stream is chosen from the raw arguments",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "if render_md else sys.stdout",
+    "if \"--render\" in argv else sys.stdout"
+   ]
+  ],
+  "expect": "backlog #1035: `--root --render` names a root and asks for no table, so its error is told on stdout"
+ },
+ {
+  "name": "backlog #1035: the arguments are read outside the net",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    try:\n        argv = sys.argv[1:] if argv is None else list(argv)\n",
+    "    argv = sys.argv[1:] if argv is None else list(argv)\n    try:\n"
+   ]
+  ],
+  "expect": "backlog #1035: an argument list that raises while it is read is rc 2 with INTERNAL ERROR, and does not escape"
+ },
+ {
+  "name": "backlog #1035: an id with a comma prints as two ids, in both sets",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "_ids(now['phase1'])",
+    "_ids(', '.join(sorted(now['phase1'])).split(', '))"
+   ],
+   [
+    "_ids(now['over_3x'])",
+    "_ids(', '.join(sorted(now['over_3x'])).split(', '))"
+   ]
+  ],
+  "expect": "⭐ backlog #1035: an id may hold a comma — two checkpoints whose ids join to one text print different lines"
+ },
+ {
+  "name": "backlog #1035 r1: the line that says how the checkpoint moved prints an id with a comma as two ids",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{label} {verb}: {_ids(ids)}",
+    "{label} {verb}: {_ids(', '.join(sorted(ids)).split(', '))}"
+   ]
+  ],
+  "expect": "⭐ backlog #1035 r1: ...and the line that says how the checkpoint moved keeps two such checkpoints apart too"
+ },
+ {
+  "name": "backlog #1035 r1: a usage error goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "[--render] | --self-test\", file=sys.stderr)",
+    "[--render] | --self-test\", file=status)"
+   ]
+  ],
+  "expect": "backlog #1035 r1: a usage error is told on stderr, and stdout stays empty"
  }
 ]

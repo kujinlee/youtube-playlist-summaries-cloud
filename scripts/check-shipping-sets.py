@@ -3691,7 +3691,12 @@ def _self_test_body() -> int:
         # still parses --status); `check-plan-task-order.py` -> `gen-work-lines.py` (the one task-heading pattern, held
         # by the file that ships with goal-tree); `gen-work-lines.py` -> `check-ask-store.py` (the one fence reader, so
         # a landing marker inside a code fence declares nothing). Lost: 0.
-        pinned = (468, "7d67951db32a75f7")
+        # ⟳ 2026-12-24 backlog #1024 (build-1024-pre-ci-gates): 468 + 9 = 477 on top of #999's. Gained: `check-selftest-counts.py` ->
+        # `pre-ci-gates.py` (its POPULATION row), and `pre-ci-gates.py` -> `fixture_git.py`, `gates-for-pr.py`,
+        # `check-selftest-counts.py` (its loads), `check-ask-store.py`, `check-fixture-variation.py`,
+        # `check-inventory.py`, `check-review-recorded.py` and `.claude/hooks/block-default-branch-push.sh` (commands
+        # it runs or names by path). Lost: 0.
+        pinned = (477, "7bfc705080b99870")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

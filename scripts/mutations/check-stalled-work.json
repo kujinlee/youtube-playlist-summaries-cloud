@@ -3618,7 +3618,7 @@
       ]
     ],
     "expect": [
-      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and every total"
+      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and the lowest and highest total"
     ]
   },
   {
@@ -3631,7 +3631,7 @@
       ]
     ],
     "expect": [
-      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and every total"
+      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and the lowest and highest total"
     ]
   },
   {
@@ -3657,7 +3657,59 @@
       ]
     ],
     "expect": [
-      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and every total"
+      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and the lowest and highest total"
+    ]
+  },
+  {
+    "name": "backlog #1034: the highest total named is the second one",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "from {totals[0]} to {totals[-1]}",
+        "from {totals[0]} to {totals[1]}"
+      ]
+    ],
+    "expect": [
+      "backlog #1034: 30 pages that give 30 different totals — the reason says how many, the lowest and the highest, and is not cut"
+    ]
+  },
+  {
+    "name": "backlog #1034: an unexpected exception from the job reader takes the over-capacity line with it",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            except Exception as exc:  # noqa: BLE001 — backlog #1034",
+        "            except ZeroDivisionError as exc:  # noqa: BLE001 — backlog #1034"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1034: a job reader that raises an unexpected exception keeps the hook's OVER-CAPACITY line, which names no run and gives the exception as its reason"
+    ]
+  },
+  {
+    "name": "backlog #1034 r1: the reason gives the number of pages as the number of different totals",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "f\"{len(totals)} different numbers",
+        "f\"{len(pages)} different numbers"
+      ]
+    ],
+    "expect": [
+      "backlog #1034 r1: three pages that give two different totals — the reason counts the different TOTALS, not the pages"
+    ]
+  },
+  {
+    "name": "backlog #1034 r1: Ctrl-C or an exit in the job reader is taken for a reason to withhold the advice",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "except Exception as exc:  # noqa: BLE001 — backlog #1034",
+        "except BaseException as exc:  # noqa: BLE001 — backlog #1034"
+      ]
+    ],
+    "expect": [
+      "backlog #1034 r1: a job reader stopped by Ctrl-C or by an exit stops the check: neither is taken for a reason to withhold the advice"
     ]
   }
 ]

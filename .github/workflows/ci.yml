@@ -1150,6 +1150,10 @@ jobs:
       # itself has no work here — only its suite does (the derived set, the exit statuses, the exit code).
       - name: gates-for-pr self-test
         run: python3 scripts/gates-for-pr.py --self-test
+      # backlog #1024: the check to run BEFORE a push. CI runs every step itself, so only its suite has work here: the
+      # plan it derives from this file (a stale exclusion is an error), what may never run, and each step's isolation.
+      - name: pre-ci-gates self-test
+        run: python3 scripts/pre-ci-gates.py --self-test
       # The gate itself. Needs the merge base, hence fetch-depth: 0 on the checkout.
       # BODY goes through env and then a FILE — never interpolated into the shell —
       # because a PR body is attacker-controlled text full of backticks and quotes.
@@ -1275,6 +1279,7 @@ jobs:
   verify:
     # ⭐ backlog #1021: THE REQUIRED CONTEXT, joining `verify-1` and `verify-2` — the `mutation-sweep-complete`
     # pattern. Branch protection requires `verify` by NAME, so the name stays here and the work moved to the halves.
+    # ⛔ No job here carries a `name:`: a check run is named by it, so a second job could report as `verify` (#1026).
     needs: [verify-1, verify-2]
     # ⛔ `always()`, so a failed or cancelled half still REPORTS. Without it this job is SKIPPED when a half fails, and
     # GitHub counts a SKIPPED required check as PASSING — a red half would merge. Because it always runs, its one step

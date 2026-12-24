@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1033-r1-claude.md": "100644 8f1193c3684750148b1fccff8b91e331dcd41a01",
+    "docs/reviews/codex/fix-1033-r1-codex.md": "100644 899509fe06132f4f1d6bb532658d08015680535e",
+    "docs/reviews/verdicts/fix-1033-r1-codex.verdict.json": "100644 d5175bca20b23f9fe5763f753dddf57d3df481e6"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8a3e4264dba9626d966dfe8ee230ad137210a13a",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6901 chars, names 8a3e4264dba9",
+  "refused": false,
+  "review": "fix-1033-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1033-report-gaps",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
