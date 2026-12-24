@@ -993,7 +993,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                seg.bodies.append(body)\n                if not quoted:\n                    seg.open_bodies.append(body)\n                seg.text += \"\\n\" + body",
+        "                seg.bodies.append(body)\n                seg.text += \"\\n\" + body",
         "                seg.subs.append(_parse(body, self.depth + 1)[0])"
       ]
     ],
@@ -1487,8 +1487,8 @@
         "    elif _proof_d(ws[i:]):\n        return True\n"
       ],
       [
-        "    return i < len(s.words) and (_proof_a(ws) or _proof_d(ws) or _git_data(ws, s.open_bodies))\n",
-        "    return i < len(s.words) and (_proof_d(ws) or _git_data(ws, s.open_bodies))\n"
+        "    return i < len(s.words) and (_proof_a(ws) or _proof_d(ws) or _git_data(ws))\n",
+        "    return i < len(s.words) and (_proof_d(ws) or _git_data(ws))\n"
       ]
     ],
     "expect": [
@@ -1600,7 +1600,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing\n        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:], s.open_bodies))):\n            return False\n    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n",
+        "    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing\n        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):\n            return False\n    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n",
         "    if _proof_a(ws[i:]) or _proof_d(ws[i:]):\n"
       ]
     ],
@@ -5246,25 +5246,12 @@
     ]
   },
   {
-    "name": "b845 an expanding heredoc body is data",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    return not any(_EXPANDS.search(b) for b in s.open_bodies)   # backlog #1022: a QUOTED delimiter expands nothing\n",
-        "    return True\n"
-      ]
-    ],
-    "expect": [
-      "backlog #845 negative (twenty-first command): still counts"
-    ]
-  },
-  {
     "name": "b845 any command's words are data",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if i >= len(s.words) or not _inert(s.words[i:]):\n        return False\n    return not any(",
-        "    if i >= len(s.words):\n        return False\n    return not any("
+        "    return i < len(s.words) and _inert(s.words[i:])\n",
+        "    return i < len(s.words)\n"
       ]
     ],
     "expect": [
@@ -5474,19 +5461,6 @@
     ],
     "expect": [
       "backlog #1022 security S3 option (first command): still counts"
-    ]
-  },
-  {
-    "name": "b1022 sec -- the git-data proof ignores an expanding heredoc body",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    if not ws or ws[0].lit != \"git\" or any(_EXPANDS.search(b) for b in bodies):\n",
-        "    if not ws or ws[0].lit != \"git\":\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1022 security S1 expanding body (first command): still counts"
     ]
   },
   {
@@ -5810,12 +5784,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "if j < 0 or _PARAM_HIDES.search(t, i + 2, j):",
-        "if j < 0:"
+        "if j < 0 or not _PARAM.fullmatch(t, i + 2, j):",
+        "if j < 0 or re.search(r\"[\\\\`'\\\"({]\", t[i + 2:j]):"
       ]
     ],
     "expect": [
-      "backlog #1028 r1: a `${...}` whose text may hide a command or its own end"
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
     ]
   },
   {
@@ -5914,38 +5888,103 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if any(_RUNS.search(b) for b in s.open_bodies):",
+        "    if any(_EXPANDS.search(b) for b in s.open_bodies):",
         "    if False:"
       ]
     ],
     "expect": [
-      "backlog #1028 r1: a heredoc body that runs a program may run the command's own data"
+      "backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only"
     ]
   },
   {
-    "name": "b1028 r2 an escaped heredoc substitution taken for one that runs",
+    "name": "b1028 open body -- an interpreter's unquoted body is not recorded as expanded",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "_RUNS = re.compile(r\"(?<!\\\\)(?:\\\\\\\\)*(?:`|\\$[(\\[{])\")",
-        "_RUNS = re.compile(r\"`|\\$[(\\[{]\")"
+        "            if not quoted:\n                seg.open_bodies.append(body) ",
+        "            if not quoted and not (seg.words and seg.words[0].lit in _INTERPRETERS):\n                seg.open_bodies.append(body) "
       ]
     ],
     "expect": [
-      "backlog #1028 r2: an escaped substitution in an unquoted heredoc body stays data"
+      "backlog #1028 open body: an unquoted body fed to a proven `batch-ci.py plan` is expanded too"
     ]
   },
   {
-    "name": "b1028 r2 any backslash before a heredoc substitution taken for an escape",
+    "name": "b1028 open body -- ${!X} read as a length",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "(?<!\\\\)(?:\\\\\\\\)*(?:`|",
-        "(?<!\\\\)(?:`|"
+        "_PARAM = re.compile(r\"#?[A-Za-z_]",
+        "_PARAM = re.compile(r\"[#!]?[A-Za-z_]"
       ]
     ],
     "expect": [
-      "backlog #1028 r1: an even run of backslashes before a heredoc substitution escapes only itself"
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a subscript of any text read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?:\\[(?:[0-9]+|[@*])\\])?",
+        "(?:\\[[^\\]]*\\])?"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a substring offset read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?::[-=?+]|[-=?+#%/^,])",
+        "(?::|[-=?+#%/^,])"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a [ after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[^\\\\`'\\\"({\\[]*)?\"",
+        "[^\\\\`'\\\"({]*)?\""
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a quote, backslash, ( or { after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "#%/^,])[^\\\\`'\\\"({\\[]*)?\"",
+        "#%/^,])[^\\[]*)?\""
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a `${...}` whose text may hide a command or its own end"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a special parameter in braces refused",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                    r\"|[0-9@*#?$!-]\")",
+        "                    r\"\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a special parameter in braces stays data"
     ]
   }
 ]

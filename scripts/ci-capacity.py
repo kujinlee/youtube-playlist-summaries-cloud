@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1099 cases
+    python3 scripts/ci-capacity.py --self-test  # 1105 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1120,10 +1120,13 @@ class _Word(NamedTuple):
 # command is bad (fail-closed: every consumer refuses), never the word merely dropped.
 _FD_VAR = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\}")
 _SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
-# backlog #1028 r1: an UNQUOTED number before `<` or `>` is part of the operator; and what a `${…}` body may hide a
-# command, or its own end, behind
+# backlog #1028 r1: an UNQUOTED number before `<` or `>` is part of the operator
 _FD_NUM = re.compile(r"[0-9]+")
-_PARAM_HIDES = re.compile(r"[\\`'\"({]")
+# backlog #1028 open body: the CLOSED list of `${…}` texts the lexer reads. Bash evaluates a subscript, a substring
+# offset and the name behind `${!X}` a second time, so a `$(…)` held in a variable's VALUE runs there: a subscript is
+# digits, `@` or `*`, and the text after an operator holds nothing that can open a command or hide the closing `}`.
+_PARAM = re.compile(r"#?[A-Za-z_][A-Za-z0-9_]*(?:\[(?:[0-9]+|[@*])\])?(?:(?::[-=?+]|[-=?+#%/^,])[^\\`'\"({\[]*)?"
+                    r"|[0-9@*#?$!-]")
 
 
 def _assign(w: _Word) -> bool:
@@ -1314,9 +1317,10 @@ class _Lexer:
     def _dollar(self, i: int, in_dq: bool) -> int:
         """The `$` at i; returns the index after what it opens. backlog #1028 r1: not modelled, so the command is bad: a
         backslash-newline after the `$` (bash drops it, then reads `$(`, `${`, `$X`), `$[…]` (arithmetic, whose
-        subscripts run a quoted `$(…)`), and a `${…}` whose text to the first `}` may hide a command or an earlier `}`.
-        BOUND (r2, CX-2, declined): so a harmless `"$[1]"` or `"${X:-'hello'}"` beside a trigger held as data counts too.
-        It is rare and errs toward counting; telling it from a harmful one needs a reader of arithmetic and of `${…}`."""
+        subscripts run a quoted `$(…)`), and a `${…}` whose text to the first `}` is not in the closed list `_PARAM`.
+        BOUND (r2, CX-2, declined): so a harmless `"$[1]"`, `"${X:-'hello'}"`, `${SHA:0:7}` or `${a[$i]}` beside a
+        trigger held as data counts too. It is rare and errs toward counting; telling it from a harmful one needs a
+        reader of arithmetic and of `${…}`."""
         t, nx = self.t, self.t[i + 1:i + 2]
         if nx == "[" or t.startswith(_CONT, i + 1):
             self.bad = True
@@ -1330,7 +1334,7 @@ class _Lexer:
             return j + 1
         if nx == "{":
             j = t.find("}", i + 2)
-            if j < 0 or _PARAM_HIDES.search(t, i + 2, j):
+            if j < 0 or not _PARAM.fullmatch(t, i + 2, j):
                 self.bad = True
                 return len(t)
             self._expand()
@@ -1400,6 +1404,8 @@ class _Lexer:
                     break
                 lines.append(line)
             body = "\n".join(lines)
+            if not quoted:
+                seg.open_bodies.append(body)              # an interpreter's too: bash expands it before the program reads
             cmd = seg.words[0].lit if seg.words else None
             if cmd in _INTERPRETERS and (quoted or "$(" not in body and "`" not in body):   # another language: §5.4
                 # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter;
@@ -1407,8 +1413,6 @@ class _Lexer:
                 self.skipped.append(body)
             else:
                 seg.bodies.append(body)
-                if not quoted:
-                    seg.open_bodies.append(body)
                 seg.text += "\n" + body
         self.pending = []
         return min(i, len(t))
@@ -2171,20 +2175,19 @@ def _inert(ws: list) -> bool:
 
 
 _EXPANDS = re.compile(r"[$`]")
-# backlog #1028 r1: an expansion in a heredoc body that can run a program (`$X` alone cannot). r2 (CX-3): not one behind
-# an ODD run of backslashes, which bash prints (`\$(sh)`); an even run escapes only itself (`\\$(sh)` runs)
-_RUNS = re.compile(r"(?<!\\)(?:\\\\)*(?:`|\$[(\[{])")
+# backlog #1028 open body: a heredoc body under an UNQUOTED delimiter that holds `$` or a backtick is not proven data,
+# and neither is anything else in its command (`_rule_holds`: its `$(sh)` can run another segment's data). BOUND: also
+# when bash would only print it (`$HOME`, `\$5`, `\$(x)`): the body is not lexed, on purpose, so `_Lexer._dollar` is the
+# one reader that knows bash's expansion grammar. Rephrase: quote the delimiter (`<<'EOF'`), which expands nothing.
 
 
 def _data(s: _Seg) -> bool:
     """backlog #845: a TRIGGERED segment whose command word is inert holds the start words as DATA (`grep 'gh run
-    view' f`, `echo 'see gh pr view'`): an inert command executes none of its words. Not a heredoc body holding `$`
-    or a backtick (bash expands it under an unquoted delimiter: `$(gh pr create)`). Its environment, writes and
-    parentheses are `_rule_holds`'s to refuse, and where the data then GOES is the whole-command rule's question."""
+    view' f`, `echo 'see gh pr view'`): an inert command executes none of its words. Its environment, writes,
+    parentheses and a heredoc body bash expands are `_rule_holds`'s to refuse, and where the data then GOES is the
+    whole-command rule's question."""
     i = _skip(s.words)
-    if i >= len(s.words) or not _inert(s.words[i:]):
-        return False
-    return not any(_EXPANDS.search(b) for b in s.open_bodies)   # backlog #1022: a QUOTED delimiter expands nothing
+    return i < len(s.words) and _inert(s.words[i:])
 
 
 # backlog #1022: the git subcommands whose words are DATA to git (a message, a path): they run no program the command
@@ -2204,11 +2207,10 @@ _GIT_DATA = {
 _GIT_MESSAGE = ("--message", "--file", "m", "F")
 
 
-def _git_data(ws: list, bodies: tuple = ()) -> bool:
-    """backlog #1022: `git [-C <dir>] commit|add …` whose words are data to git (see `_GIT_DATA`), with no `bodies`
-    (the segment's heredoc bodies under an UNQUOTED delimiter) that bash expands: `git commit -F - <<EOF` with
-    `$(gh pr create)` in its body runs it."""
-    if not ws or ws[0].lit != "git" or any(_EXPANDS.search(b) for b in bodies):
+def _git_data(ws: list) -> bool:
+    """backlog #1022: `git [-C <dir>] commit|add …` whose words are data to git (see `_GIT_DATA`). A heredoc body bash
+    expands is `_rule_holds`'s to refuse."""
+    if not ws or ws[0].lit != "git":
         return False
     i = 1
     while i < len(ws) and ws[i].lit == "-C":
@@ -2365,9 +2367,10 @@ def _writes_reach_nothing(every: list, cwd: Optional[str]) -> bool:
 def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     """The whole-command rule for one segment: it is a proof shape, a trigger-free inert one, an inert one whose
     words are data (backlog #845) or a `_git_data` one (backlog #1022), and it holds no environment, no unquoted
-    parenthesis and no command word that is an expansion; and no file write unless `writes_ok` (nothing after the
-    write runs a program: `_writes_reach_nothing`) and the writer is inert or `_git_data` (backlog #1022)."""
-    if any(_RUNS.search(b) for b in s.open_bodies):    # a body's `$(sh)` can run another segment's data
+    parenthesis, no heredoc body bash expands and no command word that is an expansion; and no file write unless
+    `writes_ok` (nothing after the write runs a program: `_writes_reach_nothing`) and the writer is inert or
+    `_git_data` (backlog #1022)."""
+    if any(_EXPANDS.search(b) for b in s.open_bodies):            # backlog #1028: see the BOUND beside `_EXPANDS`
         return False
     if s.paren:
         return False
@@ -2386,11 +2389,11 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     if i >= len(ws) or ws[i].lit is None:
         return False                                              # the command word is an expansion
     if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing
-        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:], s.open_bodies))):
+        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):
             return False
     elif _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
-    if _git_data(ws[i:], s.open_bodies):
+    if _git_data(ws[i:]):
         return True                                               # backlog #1022: its words are data to git
     return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)
 
@@ -2404,10 +2407,11 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
 # not listed are refused. No global option at all (`-c`, `-C`, `--exec-path`, `--git-dir`). An opaque program
 # (`python3 scripts/check-docs.py`) has no such bound, so beside a proof it still counts.
 # BOUND (r2, R2-CX-B1): "runs no program" means no program THE COMMAND names. A program the REPOSITORY'S
-# CONFIGURATION names (`core.fsmonitor`, a diff or textconv driver, a hook) or one an EARLIER command planted on PATH
-# runs anyway, and a gate that reads one command's text cannot see it. That was already so at base 2734ac8d: a plain
-# `git status` holds no trigger (`has_trigger` False) and classifies [] (case "backlog #845 r2 bound"), and runs the
-# same configured program, so pairing a git read with a proof gives the command no capability it lacked.
+# CONFIGURATION names (`core.fsmonitor`, a diff or textconv driver, a hook) or one an EARLIER command planted on PATH,
+# or in a directory `for PATH in <dir>` then searches (`_assigns_ahead` does not see that spelling), runs anyway, and a
+# gate that reads one command's text cannot see it. That was already so at base 2734ac8d: a plain `git status`
+# holds no trigger (`has_trigger` False) and classifies [] (case "backlog #845 r2 bound"), and runs the same configured
+# program, so pairing a git read with a proof gives the command no capability it lacked.
 _GIT_LOG = ("--oneline", "--graph", "--decorate", "--stat", "--shortstat", "--name-only", "--name-status", "--all",
             "--no-color", "--reverse", "--first-parent", "--no-merges", "--format", "--pretty", "--max-count",
             "--since", "--until", "--author", "-n", "-p", "--patch")
@@ -2464,7 +2468,7 @@ def _proven(s: _Seg) -> bool:
         return True
     i = _skip(s.words)
     ws = s.words[i:]
-    return i < len(s.words) and (_proof_a(ws) or _proof_d(ws) or _git_data(ws, s.open_bodies))
+    return i < len(s.words) and (_proof_a(ws) or _proof_d(ws) or _git_data(ws))
 
 
 # Round-1 fold: what may stand BEFORE a push that keeps its own-run exception (a closed list; everything else ends it).
@@ -5680,16 +5684,44 @@ def _task3_cases(case, part: str = "all") -> None:
             case("backlog #1028 r1: " + label, [all_counts(cl(c, cwd="/tmp/x")) for c in cmds], [True] * len(cmds))
         plain = ["echo '" + push + "' >& '/tmp/ab.txt'", "echo '" + push + "' >& /tmp/ab.txt", "echo '" + push + "' 2>&1",
                  "echo '" + push + "' >&2 2>&-", "echo '" + push + "' 2>/dev/null",
-                 "echo '" + push + "' ${X} ${X:-x} ${X##*/} ${a[1]} ${#X} \"${X}\"", "echo '$[1]" + hid + "'",
+                 "echo '$[1]" + hid + "'",
                  "echo '" + push + "' &&\\\n echo b |\\\n cat >\\\n /tmp/ab.txt", "cat <<'EOF'\na\\\n" + push + "\nEOF",
                  "cat > '~'/x.txt" + note, "echo '" + push + "'; > /tmp/ab.txt",
-                 "echo '" + push + "' | cat <<'EOF'\n$(sh)\nEOF", "echo '" + push + "'; cat <<EOF\n$HOME $X\nEOF"]
+                 "echo '" + push + "' | cat <<'EOF'\n$(sh)\nEOF", "echo '" + push + "'; cat <<EOF\nplain ~ * {a,b} \\ x\nEOF"]
         case("backlog #1028 r1: the ordinary spellings beside those stay data", [cl(c, cwd="/tmp/x") for c in plain],
              [[]] * len(plain))
-        # r2 CX-3: an odd run of backslashes escapes the `$` or the backtick, so bash prints it and runs nothing
-        case("backlog #1028 r2: an escaped substitution in an unquoted heredoc body stays data",
-             [cl("echo '" + push + "'; cat <<EOF\n" + b + "\nEOF", cwd="/tmp/x")
-              for b in (r"\$(sh)", r"\`sh\`", r"\\\$(sh)", r"$\$(sh)", r"\$[1] \${X}")], [[]] * 5)
+        # backlog #1028 open body (the design review of 2026-12-24): a heredoc body under an unquoted delimiter that holds
+        # `$` or a backtick is never proven data, and `${…}` is read only through the closed list `_PARAM`. What bash
+        # runs was measured on 3.2.57 with a marker for the command. `for X` gives X a value bash evaluates again.
+        q = "echo '" + push + "'"
+        loop = "for X in 'a[" + hid + "]'; do "
+        verdict = lambda c: "data" if cl(c, cwd="/tmp/x") == [] else all_counts(cl(c, cwd="/tmp/x"))   # noqa: E731
+        heredoc = lambda head, body, delim="EOF": head + " <<" + delim + "\n" + body + "\nEOF"          # noqa: E731
+        case("backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not",
+             [verdict(loop + "echo " + x + "; done") for x in
+              ("${a[X]}", '"${a[X]}"', "${!X}", "${HOME:X}", '"${HOME:0:X}"', "${a[$X]}", "${Y:-$[X]}")]
+             + [verdict(loop + "true; done; echo " + x) for x in ("${a[X]}", "${X}")], [True] * 8 + ["data"])
+        case("backlog #1028 open body: the plain `${...}` spellings stay data",
+             [verdict(loop + "echo " + x + ' "' + x + '"; done') for x in
+              ("$X", "${X}", "${X%x}", "${a[1]}", "${X:-x}", "${X##*/}", "${#X}", "${a[@]}", "${#a[@]}")], ["data"] * 9)
+        case("backlog #1028 open body: a special parameter in braces stays data",
+             [verdict(q + " " + x) for x in ("${1}", "${@}", "${*}", "${#}", "${?}", "${$}", "${!}", "${-}")], ["data"] * 8)
+        case("backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only",
+             [(verdict(heredoc(h, x)), verdict(heredoc(h, x, "'EOF'"))) for h in (q + " | cat", q + "; git commit -F -")
+              for x in ("$(sh)", "`sh`", r"\\$(sh)", "${X:-$(sh)}", "$[a['$(sh)']]")]
+             + [(verdict(loop + heredoc("cat", x) + "\ndone"), verdict(loop + heredoc("cat", x, "'EOF'") + "\ndone"))
+                for x in ("${a[X]}", "${!X}", "${HOME:X}", "${a[$X]}")], [(True, "data")] * 14)
+        # the BOUND beside `_EXPANDS`: bash only prints these, and the reader refuses them on purpose
+        case("backlog #1028 open body bound: a body bash would only print counts when it holds `$` or a backtick",
+             [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -")
+              for x in ("$HOME", "${HOME}", r"\$(sh)", r"\`sh\`", r"\$5")], [True] * 10)
+        case("backlog #1028 open body: a body with neither character is text",
+             [verdict(heredoc(h, x)) for h in (q + "; cat", q + "; git commit -F -", "cat", "git commit -F -")
+              for x in ("plain (a) {b,c} ~ 'q' \"d\"", push + " origin HEAD")], ["data"] * 8)
+        # the one interpreter shape that holds the rule (proof (d)): bash expands its unquoted body like any other
+        case("backlog #1028 open body: an unquoted body fed to a proven `batch-ci.py plan` is expanded too",
+             [verdict(heredoc(loop + "true; done; python3 scripts/batch-ci.py plan", x, d)) for x, d in
+              (("${a[X]}", "EOF"), ("$[X]", "EOF"), ("${a[X]}", "'EOF'"), ("x", "EOF"))], [True, True, "data", "data"])
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
