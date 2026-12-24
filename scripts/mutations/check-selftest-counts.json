@@ -349,7 +349,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        return (\"cannot\", f\"{name}: --self-test did not finish. NOT CHECKED.{evidence(*captured(exc))}\")",
+        "        return (\"cannot\", f\"{name}: --self-test did not finish. NOT CHECKED.\")",
         "        return None"
       ]
     ],
@@ -938,8 +938,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    except LeftRunning as exc:\n",
-        "    except ArithmeticError as exc:\n"
+        "    except LeftRunning:\n",
+        "    except ArithmeticError:\n"
       ]
     ],
     "expect": [
@@ -1033,42 +1033,16 @@
     ]
   },
   {
-    "name": "backlog #1029: a red suite's output is dropped again",
+    "name": "backlog #1029: no verdict carries what the suite printed",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "Fix the suite first.{evidence(out, err)}\")",
-        "Fix the suite first.\")"
+        "bad[1] + evidence(out, err, *also))",
+        "bad[1])"
       ]
     ],
     "expect": [
-      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
-    ]
-  },
-  {
-    "name": "backlog #1029: a suite killed by a signal shows nothing it printed",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "is not a verdict. NOT CHECKED.{evidence(out, err)}\")",
-        "is not a verdict. NOT CHECKED.\")"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: ...and that verdict shows the tail of what it printed before the signal"
-    ]
-  },
-  {
-    "name": "backlog #1029: a suite with NOT RUN cases does not show them",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "f\"NOT CHECKED.{evidence(out, err, 'NOT RUN:')}\")",
-        "f\"NOT CHECKED.\")"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: ...and it shows which cases were NOT RUN"
+      "⭐ backlog #1029 r2: EVERY verdict that is not a pass shows the suite's evidence, from both streams"
     ]
   },
   {
@@ -1076,25 +1050,12 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "did not finish. NOT CHECKED.{evidence(*captured(exc))}\")",
-        "did not finish. NOT CHECKED.\")"
+        "            out, err = captured(exc)\n",
+        ""
       ]
     ],
     "expect": [
       "backlog #1029: a TIMED-OUT suite's verdict carries the [FAIL] lines it printed before the kill"
-    ]
-  },
-  {
-    "name": "backlog #1029: a suite whose group may still be running shows nothing it printed",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "may still be running. NOT CHECKED.{evidence(*captured(exc))}\")",
-        "may still be running. NOT CHECKED.\")"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: ...and so does a suite whose process group may still be running"
     ]
   },
   {
@@ -1228,16 +1189,16 @@
     ]
   },
   {
-    "name": "backlog #1029: a suite that exits 0 has its output printed",
+    "name": "backlog #1029 r2: a wrong or unread count is reported without what the suite printed",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "return (\"problem\", f\"{name}: {why}\") if why",
-        "return (\"problem\", f\"{name}: {why}{evidence(out, err)}\") if why"
+        "    return bad and (bad[0],",
+        "    return bad if rc == 0 else bad and (bad[0],"
       ]
     ],
     "expect": [
-      "backlog #1029: a suite that exits 0 prints none of its output, even a [FAIL] line"
+      "⭐ backlog #1029 r2: EVERY verdict that is not a pass shows the suite's evidence, from both streams"
     ]
   },
   {
@@ -1293,16 +1254,16 @@
     ]
   },
   {
-    "name": "backlog #1029 r1: the count is read from streams joined mid-line",
+    "name": "backlog #1029 r2: the verdict is read from streams joined by a newline, which accepts a suite that was refused",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "printed_total(f\"{out}\\n{err}\")",
-        "printed_total(out + err)"
+        "        return rc, out + err\n",
+        "        return rc, f\"{out}\\n{err}\"\n"
       ]
     ],
     "expect": [
-      "backlog #1029 r1: a count line without a newline is still read when the suite also wrote to stderr"
+      "⭐ backlog #1029 r2: a verdict is read from stdout + stderr joined bare, as before #1029: two counts that run together are no count, and a digit before a NOT RUN line is part of it"
     ]
   },
   {
@@ -1401,8 +1362,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "evidence(out, err, 'NOT RUN:')",
-        "evidence(out, err)"
+        "    also = (\"NOT RUN:\",) if rc == NOT_RUN_RC else ()\n",
+        "    also = ()\n"
       ]
     ],
     "expect": [
@@ -1414,8 +1375,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "Fix the suite first.{evidence(out, err)}",
-        "Fix the suite first.{evidence(out, err, 'NOT RUN:')}"
+        "if rc == NOT_RUN_RC else ()",
+        "if rc else ()"
       ]
     ],
     "expect": [
@@ -1501,16 +1462,16 @@
     ]
   },
   {
-    "name": "backlog #1029 r1: a passing case's line is taken as another case's detail",
+    "name": "backlog #1029 r2: a detail line that reads like a passing case's is dropped",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "\n              and not PASSING.match(ln)):",
-        "):"
+        "indent(i) > indent(found[-1][0])):",
+        "indent(i) > indent(found[-1][0])\n              and not ln.lstrip().startswith(\"ok\")):"
       ]
     ],
     "expect": [
-      "backlog #1029 r1: a passing case's line ends a case's detail, however deep it is indented"
+      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
     ]
   }
 ]
