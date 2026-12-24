@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1030-r1-claude.md": "100644 278fb9585ea3bbb8e61e79c9ec654fca9bde7a47",
+    "docs/reviews/codex/fix-1030-r1-codex.md": "100644 a4c99490e3a7531c163f9e9d7d24f8371aea0b68",
+    "docs/reviews/verdicts/fix-1030-r1-codex.verdict.json": "100644 9598d2ae257599ab60987816fb39d12582317ba2"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b617dced37dedeb223ac6afaf004eeb9e52ec9cc",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7251 chars, names b617dced37de",
+  "refused": false,
+  "review": "fix-1030-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1030-agenda-one-snapshot",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
