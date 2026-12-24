@@ -1154,8 +1154,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "body.append(text[cut:])",
-        "body.append(text[:SHOWN_CHARS])"
+        "for ln in text[cut:]",
+        "for ln in text[:SHOWN_CHARS]"
       ]
     ],
     "expect": [
@@ -1225,6 +1225,97 @@
     ],
     "expect": [
       "⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty"
+    ]
+  },
+  {
+    "name": "backlog #1033: a quoted line has blanks in front of it, no visible character",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "EVIDENCE_QUOTE = \"| \"",
+        "EVIDENCE_QUOTE = \"  \""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033: every quoted line starts with a visible bar, a line that follows a carriage return included, so CI's runner obeys no `::` command in it"
+    ]
+  },
+  {
+    "name": "backlog #1033: a line after a carriage return has no bar",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "text.replace(\"\\r\\n\", \"\\n\").replace(\"\\r\", \"\\n\")",
+        "text"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033: every quoted line starts with a visible bar, a line that follows a carriage return included, so CI's runner obeys no `::` command in it"
+    ]
+  },
+  {
+    "name": "backlog #1033: a `##[` command is shown whole",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "ln.replace(\"##[\", \"##[\\\\\")",
+        "ln"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033: a workflow command in the older `##[` form, which the runner obeys anywhere in a line, is shown broken by a backslash"
+    ]
+  },
+  {
+    "name": "backlog #1033: a stream of only whitespace is called empty",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        if not text:\n            body",
+        "        if not text.strip():\n            body"
+      ]
+    ],
+    "expect": [
+      "backlog #1033: whitespace at the end of a stream is shown and counted, and a stream of only whitespace is not called empty"
+    ]
+  },
+  {
+    "name": "backlog #1033: whitespace at the end of a stream is not shown",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "text[cut:].removesuffix(\"\\n\")",
+        "text[cut:].rstrip()"
+      ]
+    ],
+    "expect": [
+      "backlog #1033: whitespace at the end of a stream is shown and counted, and a stream of only whitespace is not called empty"
+    ]
+  },
+  {
+    "name": "backlog #1033: the report cuts a red suite's verdict at 1,000 characters",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "\"  ✗ {p}\"",
+        "\"  ✗ {p[:1000]}\""
+      ]
+    ],
+    "expect": [
+      "backlog #1033: the PRINTED report shows a cause past character 1,000, of a red suite and of a CANNOT RUN one"
+    ]
+  },
+  {
+    "name": "backlog #1033: the report cuts a CANNOT RUN verdict at 1,000 characters",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "print(f\"  ? {c}\", file",
+        "print(f\"  ? {c[:1000]}\", file"
+      ]
+    ],
+    "expect": [
+      "backlog #1033: the PRINTED report shows a cause past character 1,000, of a red suite and of a CANNOT RUN one"
     ]
   }
 ]
