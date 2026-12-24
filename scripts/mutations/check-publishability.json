@@ -2781,5 +2781,42 @@
    ]
   ],
   "expect": "asking claude: one whose interpreter is missing is not said to be absent"
+ },
+ {
+  "name": "backlog #930: the stale warning says to replace all the names again, which drops the second block",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "To refresh: replace the names of its FIRST block with \"",
+    "To refresh: replace its names with \""
+   ],
+   [
+    ". Keep the second block: no session lists those names, this repository's instructions do\"]",
+    "\"]"
+   ]
+  ],
+  "expect": "CLI: the stale warning's refresh replaces the first block of names only, and keeps the second block"
+ },
+ {
+  "name": "backlog #930: the output of `claude --version` is decoded strictly, so a byte that is not UTF-8 crashes the scan",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "return r.stdout.decode(errors=\"replace\"), \"\"",
+    "return r.stdout.decode(), \"\""
+   ]
+  ],
+  "expect": "asking claude: bytes that are not UTF-8 are read with a replacement mark, not a crash"
+ },
+ {
+  "name": "backlog #930: what claude writes to stderr is read as part of its version",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "stdin=subprocess.DEVNULL, capture_output=True, timeout=limit)",
+    "stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=limit)"
+   ]
+  ],
+  "expect": "asking claude: what it writes to stderr is not part of the answer"
  }
 ]
