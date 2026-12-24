@@ -1916,7 +1916,7 @@ EXPECTED_MUTATIONS = {
     # it; the mandatory-clear entry is RE-ANCHORED, since the clear it pins remains.
     # ⟳ 2026-12-19, review explain-wave2-plan-amend1 r1: 32 -> 33 — a lettered heading names its own
     # unticked step (Task 5b, not Task 5).
-    "scripts/check-plan-progress.py": 33,
+    "scripts/check-plan-progress.py": 40,  # ⟳ 2026-12-23 backlog #999 Task 10: 33 -> 40, the derived line under --status's hand count
     # ⟳ 2026-09-07. Five targets in the PURE rules: the ternary probe's optional-chain
     # exclusion, the alias fullmatch, ALIAS_RHS's repeat quantifier, and the `||` and `??`
     # patterns. Verified through check-plan-code's OWN run_mutations, not a copy of it.

@@ -432,5 +432,100 @@
     "expect": [
       "next_pending_task names a lettered task as its own (Task 5b, not Task 5)"
     ]
+  },
+  {
+    "name": "backlog #999: --status does not print the derived line",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "    print(landed_line(plan_rel, landed))\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: --status keeps its first line and says next what merged subjects name, for the plan the sentinel names — two plans, two answers"
+    ]
+  },
+  {
+    "name": "backlog #999: --status prints the derived line before its first line",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "    print(f\"{plan_rel}: {done}/{total} steps ticked, {total - done} remaining\", flush=True)\n",
+        "    print(landed_line(plan_rel, landed))\n    print(f\"{plan_rel}: {done}/{total} steps ticked, {total - done} remaining\", flush=True)\n"
+      ],
+      [
+        "starting `PAUSED: `.\n    print(landed_line(plan_rel, landed))\n",
+        "starting `PAUSED: `.\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: --status keeps its first line and says next what merged subjects name, for the plan the sentinel names — two plans, two answers"
+    ]
+  },
+  {
+    "name": "backlog #999: an unread answer prints the NOT DECLARED form",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "    return f\"tasks: {text} — treat this line as NOT RUN\"",
+        "    return f\"tasks: {text.replace('NOT READ', 'NOT DECLARED')} — treat this line as NOT RUN\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a --landed that exits 2 gives NOT READ with its reason and `treat this line as NOT RUN`, and --status still exits 0"
+    ]
+  },
+  {
+    "name": "backlog #999: a count printed with a failing exit is believed",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "if rc == 0 and text.startswith(\"tasks \"):",
+        "if text.startswith(\"tasks \"):"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a crash, an empty answer, or a count printed with a failing exit is NOT READ, never a count"
+    ]
+  },
+  {
+    "name": "backlog #999: a --landed past its bound crashes --status",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "    except (OSError, ValueError, subprocess.SubprocessError) as exc:",
+        "    except (OSError, ValueError) as exc:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a --landed past its bound, or one that cannot start, is NOT READ; the count above it and the exit code stay"
+    ]
+  },
+  {
+    "name": "backlog #999: the --landed call has no bound",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "text=True, timeout=LANDED_BOUND_S)",
+        "text=True)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: without an injected reader --status runs `goal-tree.py --landed` on the sentinel's own plan, and stops it at the bound"
+    ]
+  },
+  {
+    "name": "backlog #999: --status reads the first line of --landed, not the second",
+    "file": "scripts/check-plan-progress.py",
+    "edits": [
+      [
+        "\"\".join(out.splitlines()[1:2])",
+        "\"\".join(out.splitlines()[:1])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: the real goal-tree.py's second line is the one --status reads"
+    ]
   }
 ]
