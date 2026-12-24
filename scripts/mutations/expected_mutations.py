@@ -698,7 +698,13 @@ EXPECTED_MUTATIONS = {
     # (a tuple) reaching suite_rc, killed by behaviour 8; the NOT RUN guard inverted, killed by behaviour 1.
     # ⟳ 2026-12-22, its r1 fold: 146 -> 148. `_main_with_data` not planting SAMPLE as BACKLOG, killed by the r1 CL-M1
     # own-backlog case; the trayless page cut short after its cards, killed by the restored size floor.
-    "scripts/gen-backlog-page.py": 148,
+    # ⟳ 2026-12-24, backlog #1045: 148 -> 150. A version the batch read does not answer skipped instead of asked of
+    # `git show`, and a batch answer cut short taken for the whole file, each killed by its own #1045 case.
+    # Its r1 fold: 150 -> 154. The byte after a batch answer unchecked, the batch still read after an answer of the
+    # wrong shape, any object type taken for the file, and the working copy added when it equals the last commit.
+    # Its r2 fold: 154 -> 156. An answer taken without checking which object it names, and the batch no longer read
+    # after a missing answer for the object asked for.
+    "scripts/gen-backlog-page.py": 156,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
@@ -1763,7 +1769,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-26, dashboard-retire S3 Task 14: 114 -> 117. The WCAG formula moved in from the
     # retired generator, with one mutation per term: the channel weights, the lighter-over-darker
     # ordering, and the 0.05 flare term.
-    "scripts/page_chrome.py": 118,  # 117 -> 118 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
+    # ⟳ 2026-12-24, backlog #1045: 118 -> 119. The kept parse dropped, killed by the parsed-once case.
+    "scripts/page_chrome.py": 119,  # 117 -> 118 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-09-16 — `peer-sites.py` arrives WITH its manifest rather than as debt, which is
     # backlog #122's lesson applied at birth: that file spent months unratcheted and seeding it
     # immediately found two live defects. Probing these seven before shipping found three more in
