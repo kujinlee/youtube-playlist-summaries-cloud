@@ -492,5 +492,148 @@
     "expect": [
       "⭐ #619: each malformed record is a problem of its own — wrong keys, schema, range, types, names"
     ]
+  },
+  {
+    "name": "#1037: an empty SWEEP is accepted",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "{\"SWEEP\": sweep, ",
+        "{"
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: an empty SWEEP is REFUSED, naming it alone, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037: an empty EVENT is accepted",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "\"EVENT\": event, ",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: an empty EVENT is REFUSED, naming it alone, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037: an empty SHA is accepted",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "\"SHA\": sha, ",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: an empty SHA is REFUSED, naming it alone, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037: an empty RUN_URL is accepted",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        ", \"RUN_URL\": run_url}",
+        "}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: an empty RUN_URL is REFUSED, naming it alone, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037: a SWEEP that is no job result is filed as a red",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "    if sweep and sweep not in SWEEP_RESULTS:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: a SWEEP that is no `needs.<job>.result` value is REFUSED, quoting it, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037: a cancelled sweep is refused, so it files no issue",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "\"failure\", \"cancelled\", \"skipped\")   #",
+        "\"failure\", \"skipped\")   #"
+      ]
+    ],
+    "expect": [
+      "#1037: a real result still does what it did (cancelled)"
+    ]
+  },
+  {
+    "name": "#1037: a skipped sweep is refused, so it files no issue",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        ", \"skipped\")   #",
+        ")   #"
+      ]
+    ],
+    "expect": [
+      "#1037: a real result still does what it did (skipped)"
+    ]
+  },
+  {
+    "name": "#1037: the refusal is printed and the alert still files",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "file=sys.stderr)\n        return 2\n",
+        "file=sys.stderr)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: run outside CI, with none of the four set, it REFUSES naming all four, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037: a pull request with an empty value is refused",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "    if event == \"pull_request\":\n        names, problems",
+        "    if event == \"pull_request\" and sha:\n        names, problems"
+      ]
+    ],
+    "expect": [
+      "#1037: a PULL REQUEST files nothing, so an empty value is not refused there"
+    ]
+  },
+  {
+    "name": "#1037 r1: a value of only white space is accepted",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "if not value.strip()]",
+        "if not value]"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: a value of only white space is REFUSED like an empty one, each of the four, with no gh call"
+    ]
+  },
+  {
+    "name": "#1037 r1: the refusal exits 1, as a crash does",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "        return 2\n    alert_red(",
+        "        return 1\n    alert_red("
+      ]
+    ],
+    "expect": [
+      "⭐ #1037: run outside CI, with none of the four set, it REFUSES naming all four, with no gh call"
+    ]
   }
 ]

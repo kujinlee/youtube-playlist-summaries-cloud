@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2998 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T07:59:02Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "421c029bc064deb0bf3d27775ccdf968cf3b18d1",
+  "intrusions": [],
+  "loosening_answers": {
+    "098e8e733e5e": "not a loosening",
+    "7a04cf604535": "not a loosening",
+    "cca3d065b937": "not a loosening",
+    "d350ba689717": "not a loosening",
+    "d44f727b0c51": "not a loosening",
+    "e764398bf8bb": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-998-redesign-r4-codex.txt",
+  "reason": "2998 chars",
+  "refused": false,
+  "review": "build-998-redesign-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T07:56:20Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-998-owner-stop"
+}
