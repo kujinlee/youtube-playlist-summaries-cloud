@@ -2071,7 +2071,7 @@ def _self_test_cases_s2(case) -> None:
         whole = row_states(tx(l5, l6, l7), rec({"6": pin(l6), "7": pin(l7)}, {A: {**p, "7": pin(l7)}}, {"5": A}), A,
                            body, no)[0]
         return ([bad[n]["state"] for n in (5, 6, 7)], [bad[n]["reads"] for n in (5, 6, 7)],
-                [report_line(n, bad[n]) for n in (5, 6, 7)], [whole[n]["state"] for n in (5, 6, 7)],
+                [report_line(5, bad[5]), report_line(6, bad[6]), report_line(7, bad[7])], [whole[n]["state"] for n in (5, 6, 7)],
                 whole[5]["reads"])
 
     case("a registered row whose line has too few cells still gets a state, and is never ready", _malformed_row,
