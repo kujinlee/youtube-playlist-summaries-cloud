@@ -650,6 +650,15 @@ def _self_test_body() -> int:
               "the group killed (backlog #938)",
               lambda e=error: run_when_kill_answers(e), (True, -signal.SIGKILL, [signal.SIGKILL]))
 
+    def run_inside_its_limit() -> tuple:
+        with tempfile.TemporaryDirectory() as t:
+            r = run([sys.executable, "-c", "import os, sys; sys.exit(3 if os.environ.get('RUN_938') == 'yes' "
+                     "and os.path.samefile('.', sys.argv[1]) else 4)", t], pathlib.Path(t),
+                    {**os.environ, "RUN_938": "yes"}, 60)
+        return r["timeout"], r["rc"]
+    check("run: a child that ends inside its limit is no timeout, and ran in the directory and environment it was given",
+          run_inside_its_limit, (False, 3))
+
     # Backlog #601 (the Phase 6 review's R1.1): the reader classifies no removal, so the cases that pinned the
     # removal-provenance model (round 1 X1-X3, round 2 X1, round 3 F3/F4, F8, the `copies` roots) went with it. What a
     # remover still yields is its raw count and, when its path cannot be written down from the line, `unresolved`.
