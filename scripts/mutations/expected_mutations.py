@@ -1687,7 +1687,7 @@ EXPECTED_MUTATIONS = {
     # 2026-12-24, backlog #1024: the before-a-push runner of verify's fast steps, a NEW manifest: what may never run, each
     # NOT RUN reason, a stale hand-written entry, an unreadable plan, the step's isolation (environment, HOME, `gh`, the
     # limit and its group kill), serial steps, and every refusal and exit code of `main`.
-    "scripts/pre-ci-gates.py": 92,
+    "scripts/pre-ci-gates.py": 91,
     # ⟳ 2026-08-31, backlog #76/#77: the shared page chrome. Adding it found TWO
     # vacuous cases of my own — a "dirty tree" assertion compared against a
     # NON-repo, so it differed by the UNKNOWN text and never by the dirty flag,

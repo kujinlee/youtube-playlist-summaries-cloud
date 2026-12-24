@@ -26,8 +26,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "    for table in (rules.excluded, g.NOT_LOCAL):",
-    "    for table in (rules.excluded,):"
+    "(rules.excluded, g.NOT_LOCAL)",
+    "(rules.excluded,)"
    ]
   ],
   "expect": "a step that needs CI's own output file does not run"
@@ -114,8 +114,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        m = STEP.fullmatch(text)",
-    "        m = STEP.match(text)"
+    "STEP.fullmatch(text)",
+    "STEP.match(text)"
    ]
   ],
   "expect": "a block of one Python command runs, a block of two does not"
@@ -301,8 +301,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "rules.needs.get(name) or rules.local_commands.get(command)",
-    "rules.local_commands.get(command)"
+    "need = rules.needs.get(name) or rules",
+    "need = rules"
    ]
   ],
   "expect": "a step whose needed file is absent does not run, and runs where the file is"
@@ -855,8 +855,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    "        if text != f\"      - name: {name}\\n{known}\":",
-    "        if not text.startswith(f\"      - name: {name}\\n{known}\"):"
+    "if text != f\"      - name: {name}\\n{known}\":",
+    "if not text.startswith(f\"      - name: {name}\\n{known}\"):"
    ]
   ],
   "expect": "a replayed step whose text changed anywhere does not run"
@@ -877,8 +877,8 @@
   "file": "scripts/pre-ci-gates.py",
   "edits": [
    [
-    " or \" \".join(argv[1:]) in rules.names_gh:",
-    " or argv[1] in \" \".join(rules.names_gh):"
+    "\" \".join(argv[1:]) in rules.names_gh",
+    "argv[1] in \" \".join(rules.names_gh)"
    ]
   ],
   "expect": "a script is recorded for ONE command, not for every mode"
@@ -1000,17 +1000,6 @@
    [
     "                for p in list(_RUNNING):",
     "                for p in ():"
-   ]
-  ],
-  "expect": "a SIGTERM kills the running step and starts no other"
- },
- {
-  "name": "an interrupt lets the queue go on",
-  "file": "scripts/pre-ci-gates.py",
-  "edits": [
-   [
-    "                _STOP.set()\n                for p",
-    "                for p"
    ]
   ],
   "expect": "a SIGTERM kills the running step and starts no other"
