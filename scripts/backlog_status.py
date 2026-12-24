@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 102 cases
+    python3 scripts/backlog_status.py --self-test  # 104 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -442,15 +442,25 @@ class Unread(ValueError):
     """The parser left a line unread: the backlog was not read whole."""
 
 
+def _parsed(text: str, unread: list[str] | None = None) -> list[Row]:
+    """`gen-backlog-page.parse` over `text`. Its `ShapeError` (a row whose cells do not match its header) comes back as
+    a `ValueError` with the same words, which every command here, and the walkthrough page, already reports: it was a
+    traceback (backlog #990)."""
+    GB = _load("gen-backlog-page")
+    try:
+        return GB.parse(text.split("\n"), unread)
+    except GB.ShapeError as e:
+        raise ValueError(str(e)) from e
+
+
 def classify_rows(text: str) -> list[Row]:
     """The classifier's only reader: `gen-backlog-page.parse` with every row pending (today's rule). Raises if the
     parser leaves a line unread, or a row's number is too long to be one (`_row_number`; the parser would hand it to
     `int()`)."""
-    GB = _load("gen-backlog-page")
     _row_index(text.split("\n"))
     unread: list[str] = []
     with bound_pending(EVERY_ROW):
-        rows = GB.parse(text.split("\n"), unread)
+        rows = _parsed(text, unread)
     if unread:
         raise Unread(f"the parser left {len(unread)} line(s) unread, first: {unread[0]!r}")
     return rows
@@ -766,12 +776,16 @@ def register_ask(record: dict, path, pins: dict) -> dict:
     return rec
 
 
+NO_STATUS = ("no Status cell", "none")                # what `_now` reads from a line with too few cells
+
+
 def _now(line: str) -> tuple[str, str]:
-    """PURE. `(status token, item lead)` a row's line reads now: its Status cell's first token, and the severity
-    glyph its Item cell leads with (`none` when it leads with no glyph)."""
+    """PURE, and never raises. `(status token, item lead)` a row's line reads now: its Status cell's first token, and
+    the severity glyph its Item cell leads with (`none` when it leads with no glyph). A line with too few cells to
+    hold both reads `NO_STATUS` (backlog #990)."""
     cells = _cells(line)
     if len(cells) < 3:
-        raise ValueError(f"not a table row: {line[:70]!r}")
+        return NO_STATUS
     item = line[cells[1][0]:cells[1][1]].lstrip()
     return _status_token(line[cells[-1][0]:cells[-1][1]]), next((g for g in SEVERITY_GLYPHS if item.startswith(g)),
                                                                 "none")
@@ -828,15 +842,17 @@ def needs_item_fn(rows: dict, needs_owner):
 
 def row_states(text: str, record: dict, ask_path: str, ask_text: str, needs_item) -> tuple[dict, Answers]:
     """PURE given `needs_item(num) -> bool`, and TOTAL: `({num: state}, answers)` for every row the ask lists and
-    every row an answer line names. It raises on nothing the backlog, the record or the ask can hold (an ask the
-    record does not register is the caller's refusal). The ask's jurisdiction over a row ENDS when `--apply` writes
+    every row an answer line names, a row whose line has too few cells included. Two refusals are `row_lines`' own, a
+    row number seen twice and one too long to be a number, and an ask the record does not register is the caller's.
+    The ask's jurisdiction over a row ENDS when `--apply` writes
     it (Phase 6, `docs/reviews/architecture-review-2026-12-17-backlog-status-answer-protocol.md`). First match wins:
 
       unlisted    the ask does not list the row                                   never written
       gone        the row has no line in the file                                 never written
       decided     the row is not pending (this ask or another decided it)         never written
       superseded  pending, and a LATER ask lists it                               never written
-      moved       pending, and its line no longer has the pin this ask recorded   never written
+      moved       pending, and its line no longer has the pin this ask recorded,  never written
+                  or has too few cells to be a row (an ask lists only rows it read)
       ready       pending, pinned, a value, and an item where one is needed       WRITTEN by `apply`
       waiting     pending, pinned, anything else (nothing, a half, or an Other)   never written
 
@@ -864,7 +880,7 @@ def row_states(text: str, record: dict, ask_path: str, ask_text: str, needs_item
         elif any(key in record["asks"][p] for p in later):
             s["state"] = "superseded"
             s["by"] = next(p for p in reversed(later) if key in record["asks"][p])
-        elif row_pin(lines[num]) != listed[key]:
+        elif row_pin(lines[num]) != listed[key] or s["reads"] == NO_STATUS:
             s["state"] = "moved"
         else:
             s["needs_item"] = bool(needs_item(num))
@@ -1044,11 +1060,10 @@ def verify(base_text: str, head_text: str, record: dict) -> list[str]:
         why = ("pending, and the migration gives it no reason" if k in record["pending"]
                else "given a reason by the migration, and is not pending")
         out.append(f"backlog #{k} is {why}")
-    GB = _load("gen-backlog-page")
     # A pending row is read as pending by its NUMBER here, whatever its line: a pending line that changed is the
     # violation reported below, never a refusal from the strict parser (backlog #471 Task 5, found by the probe).
     with bound_pending({n: row_pin(head[n]) for n in map(int, record["pending"]) if n in head}):
-        state = {r["num"]: r["state"] for r in GB.parse(head_text.split("\n"))}
+        state = {r["num"]: r["state"] for r in _parsed(head_text)}
     for n in sorted(set(base) | set(head)):
         if n not in head or n not in base:
             out.append(f"backlog #{n} is {'added' if n in head else 'deleted'}: the creating PR adds and deletes "
@@ -1245,9 +1260,8 @@ def verify_main(base: str) -> int:
 
 def _reread_counts(text: str, pending) -> dict:
     """The per-value counts the page parser reads from `text` under `pending`'s pins, plus the pending count."""
-    GB = _load("gen-backlog-page")
     with bound_pending(pending):
-        rows = GB.parse(text.split("\n"))
+        rows = _parsed(text)
     got = {v: sum(1 for r in rows if r["state"] == v) for v in _V.STATUSES}
     got["pending"] = sum(1 for r in rows if r["state"] is None)
     return got
@@ -1373,7 +1387,6 @@ def owner_list_main(root: pathlib.Path) -> int:
     git-ignored or absent), or a backlog it cannot read WHOLE: bytes that are not UTF-8, a parse error, a line
     the parser left unread, no rows at all, or rows that do not reconcile with the file's numbered table lines
     (`row_lines`, read from the text itself, not from the parse)."""
-    GB = _load("gen-backlog-page")
     GT = _load("goal-tree")
 
     def refuse(why: str) -> int:
@@ -1404,7 +1417,7 @@ def owner_list_main(root: pathlib.Path) -> int:
         numbered = row_lines(text)
     except Unread as e:
         return refuse(str(e))
-    except (GB.ShapeError, ValueError) as e:
+    except ValueError as e:
         return refuse(f"{path} does not parse: {e}")
     if not rows or sorted(r_["num"] for r_ in rows) != sorted(numbered):
         return refuse(f"{path} has {len(numbered)} numbered table line(s) and the parser read {len(rows)} row(s): "
@@ -2036,6 +2049,37 @@ def _self_test_cases_s2(case) -> None:
         return diff, diff <= {int(k) for k in r2["decided"]}
 
     case("the open set changes only for rows the owner decided", _open_set, ({2}, True))
+
+    # Backlog #990: a registered row whose line has too few cells still gets a state, whatever the record says of it: a
+    # decided row says it reads no Status cell; a pending one is `moved` (an ask lists only rows it could read), even
+    # with that very line pinned, so it is never written. The control: the same rows, whole.
+    def _malformed_row():
+        l5, l6, l7 = ln(5, "🟡 **T**", "done d"), ln(6, "🟡 **T**", "BUILT e"), ln(7, "🟡 **T**", "BUILT f")
+        p = {"5": pin(l5), "6": pin(l6), "7": pin("| 7 | x |")}
+        pend = {k: p[k] for k in ("6", "7")}
+        r = rec(pend, {A: dict(p)}, {"5": A})
+        body = f"# q\n\n{PROGRESS}\n- backlog #6: open\n- backlog #7: open\n"
+        no = lambda n: False  # noqa: E731
+        bad = row_states(tx("| 5 | done |", "| 6 | x |", "| 7 | x |"), r, A, body, no)[0]
+        whole = row_states(tx(l5, l6, l7), rec({"6": pin(l6), "7": pin(l7)}, {A: {**p, "7": pin(l7)}}, {"5": A}), A,
+                           body, no)[0]
+        return ([bad[n]["state"] for n in (5, 6, 7)], [bad[n]["reads"] for n in (5, 6, 7)],
+                [report_line(n, bad[n]) for n in (5, 6, 7)], [whole[n]["state"] for n in (5, 6, 7)],
+                whole[5]["reads"])
+
+    case("a registered row whose line has too few cells still gets a state, and is never ready", _malformed_row,
+         (["decided", "moved", "moved"], [("no Status cell", "none")] * 3,
+          ["backlog #5: decided; reads no Status cell", "backlog #6: not written, its line changed since the ask",
+           "backlog #7: not written, its line changed since the ask"], ["decided", "ready", "ready"], ("done", "🟡")))
+
+    def _malformed_cli():
+        whole, cut = ln(14, "🟡 **T**", "BUILT d"), "| 14 | x |"
+        t, r = tx(cut), rec({"14": pin(whole)}, {A: {"14": pin(whole)}})
+        rc, after, r2, out = _apply_cli(t, r, f"# q\n\n{PROGRESS}\n- backlog #14: done\n")
+        return rc, after == t, r2 == r, out.count("CANNOT RUN — "), cut in out
+
+    case("--apply over a backlog whose row has too few cells says CANNOT RUN and shows the row, writing nothing",
+         _malformed_cli, (2, True, True, 1, True))
 
     # 3.11
     def _deleted():
@@ -3085,8 +3129,8 @@ def _self_test_body() -> int:
     _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 102:
-        print(f"  [DRIFT] the docstring declares 102 cases; the suite ran {ok + fail}")
+    if ok + fail != 104:
+        print(f"  [DRIFT] the docstring declares 104 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

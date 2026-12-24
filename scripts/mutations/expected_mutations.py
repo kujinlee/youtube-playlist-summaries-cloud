@@ -3318,7 +3318,9 @@ EXPECTED_MUTATIONS = {
     # CL-L1), killed by hand by its named case on a copy.
     # ⟳ 2026-12-24, backlog #995 (a number of thousands of digits): 108 -> 112. 4 in — the two answer patterns
     # unbounded, a too-long row number handed to `int()`, `classify_rows` leaving one to the parser.
-    "scripts/backlog_status.py": 112,
+    # ⟳ 2026-12-24, backlog #990 (a row with too few cells): 112 -> 115. 3 in — `_now` raising on such a line, one with
+    # its pin read as ready, the parser's ShapeError a traceback; two anchors re-bound, same intent.
+    "scripts/backlog_status.py": 115,
     # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
     # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
     "scripts/backlog_vocab.py": 8,

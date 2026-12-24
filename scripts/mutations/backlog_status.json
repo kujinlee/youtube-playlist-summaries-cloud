@@ -807,8 +807,8 @@
     "file": "scripts/backlog_status.py",
     "edits": [
       [
-        "        elif row_pin(lines[num]) != listed[key]:",
-        "        elif False:"
+        "        elif row_pin(lines[num]) != listed[key] or s[\"reads\"] == NO_STATUS:",
+        "        elif s[\"reads\"] == NO_STATUS:"
       ]
     ],
     "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
@@ -1229,10 +1229,47 @@
     "file": "scripts/backlog_status.py",
     "edits": [
       [
-        "    GB = _load(\"gen-backlog-page\")\n    _row_index(text.split(\"\\n\"))\n",
-        "    GB = _load(\"gen-backlog-page\")\n"
+        "    _row_index(text.split(\"\\n\"))\n    unread: list[str] = []\n",
+        "    unread: list[str] = []\n"
       ]
     ],
     "expect": "a backlog row whose number has thousands of digits is refused by name, whichever reader meets it"
+  },
+  {
+    "name": "backlog #990: a line with too few cells raises when its state is read",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        return NO_STATUS\n",
+        "        raise ValueError(f\"not a table row: {line[:70]!r}\")\n"
+      ]
+    ],
+    "expect": "a registered row whose line has too few cells still gets a state, and is never ready"
+  },
+  {
+    "name": "backlog #990: a pinned line with too few cells is ready",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        " or s[\"reads\"] == NO_STATUS:",
+        ":"
+      ]
+    ],
+    "expect": "a registered row whose line has too few cells still gets a state, and is never ready"
+  },
+  {
+    "name": "backlog #990: the parser's ShapeError escapes as a traceback",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    except GB.ShapeError as e:\n        raise ValueError(str(e)) from e",
+        "    except GB.ShapeError as e:\n        raise"
+      ],
+      [
+        "    except ValueError as e:\n        return refuse(f\"{path} does not parse: {e}\")",
+        "    except Exception as e:\n        return refuse(f\"{path} does not parse: {e}\")"
+      ]
+    ],
+    "expect": "--apply over a backlog whose row has too few cells says CANNOT RUN and shows the row, writing nothing"
   }
 ]
