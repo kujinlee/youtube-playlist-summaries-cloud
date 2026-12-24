@@ -1037,12 +1037,12 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "bad[1] + evidence(out, err, *also))",
+        "bad[1] + evidence(out, err))",
         "bad[1])"
       ]
     ],
     "expect": [
-      "⭐ backlog #1029 r2: EVERY verdict that is not a pass shows the suite's evidence, from both streams"
+      "⭐ backlog #1029 r2: each of the seven verdicts that are not a pass shows the suite's output, from both streams"
     ]
   },
   {
@@ -1055,7 +1055,7 @@
       ]
     ],
     "expect": [
-      "backlog #1029: a TIMED-OUT suite's verdict carries the [FAIL] lines it printed before the kill"
+      "backlog #1029: a TIMED-OUT suite's verdict carries what it printed on each stream before the kill"
     ]
   },
   {
@@ -1081,111 +1081,7 @@
       ]
     ],
     "expect": [
-      "backlog #1029: a TIMED-OUT suite's verdict carries the [FAIL] lines it printed before the kill"
-    ]
-  },
-  {
-    "name": "backlog #1029: the HEAD of the output is shown as its tail",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "range(len(lines))[-TAIL_LINES:]",
-        "range(len(lines))[:TAIL_LINES]"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: a red suite with no FAIL marker shows the tail of its output, labelled as a tail"
-    ]
-  },
-  {
-    "name": "backlog #1029: no captured output is a silent nothing",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "return f\"\\n{EVIDENCE_INDENT}none of its output was captured\"",
-        "return \"\""
-      ]
-    ],
-    "expect": [
-      "backlog #1029: a red suite with no FAIL marker shows the tail of its output, labelled as a tail"
-    ]
-  },
-  {
-    "name": "backlog #1029: the marked lines are not bounded",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "in cases[:MAX_FAIL_LINES]:",
-        "in cases:"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: at most 40 marked lines are shown, then how many more"
-    ]
-  },
-  {
-    "name": "backlog #1029: the cut is not announced",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "    if len(cases) > MAX_FAIL_LINES:\n",
-        "    if len(cases) > 99:\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: at most 40 marked lines are shown, then how many more"
-    ]
-  },
-  {
-    "name": "backlog #1029: a marker in the middle of a line counts",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "        if ln.lstrip().startswith(markers):\n",
-        "        if any(m in ln for m in markers):\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
-    ]
-  },
-  {
-    "name": "backlog #1029: other markers' lines are mixed in with the [FAIL] lines",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "lines:\", (\"[FAIL]\", *also)),",
-        "lines:\", (\"[FAIL]\", \"✗\", *also)),"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
-    ]
-  },
-  {
-    "name": "backlog #1029: a bare FAIL marker is not recognised",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "(\"✗\", \"FAIL:\", \"FAIL \", \"FAILED\")\n# A terminal",
-        "(\"✗\", \"FAIL:\", \"FAILED\")\n# A terminal"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: with no [FAIL] line, a line that starts with another FAIL marker is shown before the tail"
-    ]
-  },
-  {
-    "name": "backlog #1029: marked lines hide the tail",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "    for name, lines in streams.items():\n        tail =",
-        "    for name, lines in ({} if cases else streams).items():\n        tail ="
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a demo's [FAIL] line never hides a later cause of death, on either stream"
+      "backlog #1029: a TIMED-OUT suite's verdict carries what it printed on each stream before the kill"
     ]
   },
   {
@@ -1193,12 +1089,12 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    return bad and (bad[0],",
-        "    return bad if rc == 0 else bad and (bad[0],"
+        "    bad = verdict(script, env, count_drift, joined)\n",
+        "    bad = verdict(script, env, count_drift, joined)\n    if bad and \"finish\" not in bad[1] and \"exited\" not in bad[1]:\n        return bad\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #1029 r2: EVERY verdict that is not a pass shows the suite's evidence, from both streams"
+      "⭐ backlog #1029 r2: each of the seven verdicts that are not a pass shows the suite's output, from both streams"
     ]
   },
   {
@@ -1241,19 +1137,6 @@
     ]
   },
   {
-    "name": "backlog #1029 r1: the streams are joined before they are read",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "{\"stdout\": printed_lines(out), \"stderr\": printed_lines(err)}",
-        "{\"stdout\": printed_lines(out + err), \"stderr\": []}"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a stream that ends without a newline does not swallow the other's first line"
-    ]
-  },
-  {
     "name": "backlog #1029 r2: the verdict is read from streams joined by a newline, which accepts a suite that was refused",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
@@ -1267,211 +1150,81 @@
     ]
   },
   {
-    "name": "backlog #1029 r1: the lines under a [FAIL] line are dropped",
+    "name": "backlog #1029 r4: the START of a long stream is shown, not its end",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "            found[-1].append(i)\n",
-        "            pass\n"
+        "body.append(text[cut:])",
+        "body.append(text[:SHOWN_CHARS])"
       ]
     ],
     "expect": [
-      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
     ]
   },
   {
-    "name": "backlog #1029 r1: a line at the marker's own indent is its detail",
+    "name": "backlog #1029 r4: a cut stream does not say so",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "indent(i) > indent(found[-1][0])",
-        "indent(i) >= indent(found[-1][0])"
+        "NOT SHOWN\" if cut else \"\")",
+        "NOT SHOWN\" if False else \"\")"
       ]
     ],
     "expect": [
-      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
     ]
   },
   {
-    "name": "backlog #1029 r1: a deeper line further down is taken as the last case's detail",
+    "name": "backlog #1029 r4: a stream has no bound",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "found and found[-1][-1] == i - 1 and",
-        "found and"
+        "        cut = max(0, len(text) - SHOWN_CHARS)\n",
+        "        cut = 0\n"
       ]
     ],
     "expect": [
-      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
     ]
   },
   {
-    "name": "backlog #1029 r1: a case's detail is not bounded",
+    "name": "backlog #1029 r4: the two streams share one bound",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "min(len(detail), MAX_DETAIL, left)",
-        "min(len(detail), left)"
+        "len(text) - SHOWN_CHARS)",
+        "len(text) + sum(map(len, body)) - SHOWN_CHARS)"
       ]
     ],
     "expect": [
-      "backlog #1029 r1: a long detail keeps both its ends, and says how many lines are between them"
+      "⭐ backlog #1029 r4: each stream has its own 200,000 characters; over that its END is shown, and how much is not"
     ]
   },
   {
-    "name": "backlog #1029 r1: a long detail loses its last lines",
+    "name": "backlog #1029 r4: an empty stream is not mentioned",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "detail[:keep // 2], detail[len(detail) - (keep - keep // 2):]",
-        "detail[:keep], []"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a long detail keeps both its ends, and says how many lines are between them"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: a cut detail does not say so",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "        if keep < len(detail):\n",
-        "        if False:\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a long detail keeps both its ends, and says how many lines are between them"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: the details have no bound together",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "        left -= keep\n",
+        "            body.append(f\"nothing on its {name}\")\n",
         ""
       ]
     ],
     "expect": [
-      "backlog #1029 r1: the details have one bound together, and every case keeps its own line"
+      "⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty"
     ]
   },
   {
-    "name": "backlog #1029 r1: NOT RUN lines are not marked at exit 4",
+    "name": "backlog #1029 r4: the streams are joined before they are shown",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    also = (\"NOT RUN:\",) if rc == NOT_RUN_RC else ()\n",
-        "    also = ()\n"
+        "((\"stdout\", out), (\"stderr\", err)):",
+        "((\"stdout\", out + err),):"
       ]
     ],
     "expect": [
-      "backlog #1029: ...and it shows which cases were NOT RUN"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: NOT RUN lines are marked in a red suite too",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "if rc == NOT_RUN_RC else ()",
-        "if rc else ()"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: NOT RUN lines are marked at that exit code only, not in a red suite"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: control characters are left in",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "CONTROLS.sub(\"\", raw)",
-        "raw"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a marker after a colour, a NUL or a carriage return counts, and no control character is shown"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: only colours are removed, not a NUL",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "                      r\"|[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]\")",
-        "                      )"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a marker after a colour, a NUL or a carriage return counts, and no control character is shown"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: a carriage return does not end a line",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "re.split(r\"[\\r\\n]\", text)",
-        "text.split(\"\\n\")"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a marker after a colour, a NUL or a carriage return counts, and no control character is shown"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: a line is never cut",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "{ln[:LINE_CHARS]}",
-        "{ln}"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a line is cut at 2,000 characters, and says how many are not shown"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: a cut line does not say so",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "if len(ln) > LINE_CHARS else \"\"",
-        "if False else \"\""
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a line is cut at 2,000 characters, and says how many are not shown"
-    ]
-  },
-  {
-    "name": "backlog #1029 r1: a line shown as marked is repeated in the tail",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "for i in tail if i not in seen[name]]",
-        "for i in tail]"
-      ]
-    ],
-    "expect": [
-      "backlog #1029: a red suite's [FAIL] lines come first under its line, then the tail without them"
-    ]
-  },
-  {
-    "name": "backlog #1029 r2: a detail line that reads like a passing case's is dropped",
-    "file": "scripts/check-selftest-counts.py",
-    "edits": [
-      [
-        "indent(i) > indent(found[-1][0])):",
-        "indent(i) > indent(found[-1][0])\n              and not ln.lstrip().startswith(\"ok\")):"
-      ]
-    ],
-    "expect": [
-      "backlog #1029 r1: a [FAIL] line keeps the deeper-indented lines after it, and no others"
+      "⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty"
     ]
   }
 ]
