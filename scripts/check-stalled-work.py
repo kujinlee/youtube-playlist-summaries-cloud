@@ -166,7 +166,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 372 cases
+    python3 scripts/check-stalled-work.py --self-test  # 374 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -1401,9 +1401,10 @@ def gh_started(repo: str, b: Budget, ids: list) -> list[int]:
             pages += cc.run_all(get, [page(n) for n in range(2, (total - 1) // JOBS_PAGE + 2)])
             took = run_started(rid, run, pages)
         if took is None:
-            totals = " and ".join(map(str, sorted({p["total_count"] for p in pages})))
+            totals = sorted({p["total_count"] for p in pages})     # up to 30, so never listed: the line is cut (#1034)
+            gave = totals[0] if len(totals) == 1 else f"{len(totals)} different numbers from {totals[0]} to {totals[-1]}"
             raise CannotRun(f"gh listed {len({j['id'] for p in pages for j in p['jobs']})} different jobs of run {rid}, "
-                            f"gave its total as {totals}, and none of those listed has started")
+                            f"gave its total as {gave}, and none of those listed has started")
         return took
     return [rid for rid, yes in zip(ids, cc.run_all(one, ids)) if yes]
 
@@ -1450,6 +1451,8 @@ def capacity_facts(runs, repo: str, b: "Budget | None", table, recent=list,
                 took = started(repo, b, [r.id for r in aged])
             except (CannotRun, cc.CannotRun) as exc:
                 unread = str(exc)
+            except Exception as exc:  # noqa: BLE001 — backlog #1034: it withholds the advice, never the count
+                unread = f"{type(exc).__name__}: {exc}"
         keep = sorted(aged, key=lambda r: r.id not in took)
         return [{"kind": "capacity", "n": len(heavy), "limit": limit,
                  "since": sorted(r.created for r in heavy)[limit],
@@ -3280,6 +3283,23 @@ def _self_test_body() -> int:
         check("811 T8 r1 M1: with NO runs=, main --hook, main, run and hook_output each reach the stub gh on PATH and "
               "print the OVER-CAPACITY line", _r1_wiring, [(True, True)] * 4)
 
+        def _1034_hook():
+            """The hook's answer when the job reader raises something no rule expects (a thread that cannot start)."""
+            path0, real = os.environ.get("PATH", ""), globals()["gh_started"]
+
+            def no_thread(repo, b, ids):
+                raise RuntimeError("can't start new thread")
+            os.environ["PATH"], globals()["gh_started"] = f"{wbin}{os.pathsep}{path0}", no_thread
+            try:
+                text = json.loads(_drive_main(["--repo", str(QUIET), "--hook"], "{}", [], NOW, runs=None)[1])[
+                    "hookSpecificOutput"]["additionalContext"]
+            finally:
+                os.environ["PATH"], globals()["gh_started"] = path0, real
+            return ("2 heavy CI runs in flight, limit 1: wire-0 run 501, wire-1 run 502 — cancel nothing yet: which run is "
+                    "doing work could not be read (RuntimeError: can't start new thread)" in text, "CANNOT RUN" in text)
+        check("⭐ backlog #1034: a job reader that raises an unexpected exception keeps the hook's OVER-CAPACITY line, which "
+              "names no run and gives the exception as its reason", _1034_hook, (True, False))
+
         # ── backlog #1010, END TO END: the two runs measured on PR #780 (2026-12-19), through main and the stub gh.
         # GitHub's run status said `queued` for both; the newer one had jobs in progress, the older (a re-run, which
         # keeps its first createdAt) had none.
@@ -3473,11 +3493,15 @@ def _self_test_body() -> int:
             "shifts: page 2 repeats a job of page 1": (("queued", [Q] * 10 + [{"id": 10, **Q}] + [Q] * 9),
                                                        "19 different jobs of run 2, gave its total as 20"),
             "grows: page 2 counts one more": (("queued", [Q] * 20, [20, 21]),
-                                              "20 different jobs of run 2, gave its total as 20 and 21")}
+                                              "20 different jobs of run 2, gave its total as 2 different numbers from 20 to 21")}
         check("#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — "
-              "NO run is named, and the line gives the different jobs and every total",
+              "NO run is named, and the line gives the different jobs and the lowest and highest total",
               lambda: {k: _1010({1: WAITS, 2: a}) for k, (a, _) in MOVED.items()},
               {k: _unread(f"gh listed {why}, and none of those listed has started") for k, (_, why) in MOVED.items()})
+        check("backlog #1034: 30 pages that give 30 different totals — the reason says how many, the lowest and the highest, "
+              "and is not cut", lambda: _1010({1: WAITS, 2: ("queued", [Q] * 300, list(range(300, 330)))}),
+              _unread("gh listed 300 different jobs of run 2, gave its total as 30 different numbers from 300 to 329, and "
+                      "none of those listed has started"))
 
         def _1010_together():
             """Two undecided runs of 30 jobs: 4 first reads (a status and a page each), then 4 more pages. Every read
