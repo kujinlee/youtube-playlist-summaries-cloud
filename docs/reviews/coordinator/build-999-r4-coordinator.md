@@ -34,3 +34,17 @@ in round 3, and an input no subject carries in round 4. Neither comes from the f
 round 3's fold changed only wording.
 
 **The bet written before this round** held: no BLOCKER, no Major, and none of its failure observations occurred.
+
+## Architecture review, and its ruling (2026-12-24)
+
+`check-review-decision.py --subject build-999` answered ARCHITECTURE_REVIEW, so the review ran:
+`docs/reviews/architecture-review-2026-12-24-plan-landed.md`. It recommends KEEP, with one small change made later.
+
+**Accepted.** The slice goes on as written, and its reviews stop here. Backlog #1036 is fixed as the one-pass reader the
+review describes, in its own branch. After that, a grammar finding is filed unless a subject on master shows it.
+
+The coordinator checked these claims by running them at `c3928c463`: `Task 3rd pass` names `3r`; `Tasks 1-1-1` names 1;
+1 of 112 committed plans declares `lands-as`; the subjects of PR #734 and PR #735 name no task. The prototype's
+comparison with the shipped reader was not re-run here.
+
+The decision script still answers ARCHITECTURE_REVIEW after the review. That is left as it is.
