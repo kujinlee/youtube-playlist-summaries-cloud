@@ -983,15 +983,17 @@ jobs:
       - name: check-inventory self-test
         run: python3 scripts/check-inventory.py --self-test
       # The live inventory (marketplace-inventory plan, Task 20): every component in docs/marketplace/components.json
-      # has a row that meets the row contract. rc 3 is the D1 checkpoint firing UNANSWERED — a STOP for the owner (Human
-      # step H4), printed, and NOT a CI failure; once inventory.json records the H4 answer over the same checkpoint it
-      # is rc 0 (backlog #1001). Only rc 1 (an inventory error) and rc 2 (CANNOT RUN) fail the job.
+      # has a row that meets the row contract. rc 3 is the D1 checkpoint firing UNANSWERED with an OPEN ask named for it: a
+      # STOP for the owner (Human step H4), printed, and NOT a CI failure; once inventory.json records the H4 answer over
+      # the same checkpoint it is rc 0 (backlog #1001). Every other code fails the job: rc 1 (an inventory error), rc 2
+      # (CANNOT RUN) and rc 4 (the stop fired and no open ask's FILE NAME carries its slug, backlog #998). Pass rc 3 and
+      # nothing else: this test is the only thing that turns rc 4 into a red job.
       - name: check-inventory (live)
         run: |
           set +e
           python3 scripts/check-inventory.py
           rc=$?
-          if [ "$rc" -eq 3 ]; then echo "::warning::check-inventory rc 3: the D1 checkpoint fired, unanswered or answered over a different checkpoint (owner's stop, not a CI failure)"; exit 0; fi
+          if [ "$rc" -eq 3 ]; then echo "::warning::check-inventory rc 3: the D1 checkpoint fired, unanswered or answered over a different checkpoint, and its ask is open (owner's stop, not a CI failure)"; exit 0; fi
           exit "$rc"
       # The component map's completeness check (marketplace-inventory plan, Task 5): every supporting
       # artifact is in a component or a reasoned exclusion, and no glob exclusion hides a file a
@@ -1023,12 +1025,14 @@ jobs:
         # and from Task 11 (cut G: gen-backlog-page writes under brief-compose's served_root) w2-page-under-project-root;
         # and from Task 12 (cut H: a missing backlog is one named refusal, rc 2, pointing at the shipped template)
         # w2-no-backlog-refusal; and from Task 13 (cut I: gen-backlog-page's real-content cases are NOT RUN by name in a
-        # fresh repository, its main RUN and layout cases run there) w2-suites-fresh;
-        # the other red-before targets read NOT MET (rc unaffected) until their cuts land, and a MET one outside --require exits 1 (the ratchet). Measured
-        # locally 2026-12-19: 81 s for all thirteen. Each child has a 240 s inner bound, so ONE early hang is named
+        # fresh repository, its main RUN and layout cases run there) w2-suites-fresh; and from Task 15 (the tray driver:
+        # the first page served by the world's wave-1 server, its own `send` driven in jsdom from node_modules, which
+        # is why this step sits after `npm ci`) w2-tray-on-first-page — all thirteen targets are now required, and a MET one outside --require exits 1 (the ratchet). Measured
+        # locally 2026-12-19: 81 s for all thirteen, BEFORE the tray target ran (it was NOT RUN then: no driver); it now
+        # adds a generator run, a server start and stop and a jsdom drive bounded at 60 s. Each child has a 240 s inner bound, so ONE early hang is named
         # inside the cap: 240 s + ~100 s -> 8 min. Needs the full history (fetch-depth: 0 above) for 1b995b75.
         timeout-minutes: 8
-        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing,w2-no-foreign-content,w2-page-under-project-root,w2-no-backlog-refusal,w2-suites-fresh
+        run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing,w2-no-foreign-content,w2-page-under-project-root,w2-no-backlog-refusal,w2-suites-fresh,w2-tray-on-first-page
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test

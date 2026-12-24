@@ -620,8 +620,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "Stop: Human step H4.\", file=status)\n        return 3",
-    "Stop: Human step H4.\", file=status)\n        return 0"
+    "docs/asks/{max(asked)}.md\", file=status)\n            return 3",
+    "docs/asks/{max(asked)}.md\", file=status)\n            return 0"
    ]
   ],
   "expect": "a clean inventory over the threshold exits 3"
@@ -1934,5 +1934,379 @@
    ]
   ],
   "expect": "an answer with a record whose rejection text and record line are joined by '\\x0b' exits 1"
+ },
+ {
+  "name": "backlog #998: a stop with no open ask exits 3",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        return 4\n",
+    "        return 3\n"
+   ]
+  ],
+  "expect": "a fired stop with no open ask exits 4 naming the ask to write; the open ask makes it 3, naming the file"
+ },
+ {
+  "name": "backlog #998: an ANSWERED ask is read as open",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "for a in opened if fits(a[\"stem\"])]",
+    "for a in opened + was if fits(a[\"stem\"])]"
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
+ },
+ {
+  "name": "backlog #998: the ask's name is searched for, not matched whole",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "(-[0-9]+)?\").fullmatch",
+    "(-[0-9]+)?\").search"
+   ]
+  ],
+  "expect": "an open ask whose name is only ADJACENT to the slug does not satisfy the stop"
+ },
+ {
+  "name": "backlog #998: any kebab tail after the slug counts",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{re.escape(slug)}(-[0-9]+)?",
+    "{re.escape(slug)}(-[a-z0-9]+)?"
+   ]
+  ],
+  "expect": "an open ask whose name is only ADJACENT to the slug does not satisfy the stop"
+ },
+ {
+  "name": "backlog #998: a numeric tail does not count",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{re.escape(slug)}(-[0-9]+)?\").fullmatch",
+    "{re.escape(slug)}\").fullmatch"
+   ]
+  ],
+  "expect": "an open ask with a numeric tail satisfies the stop, beside the answered ask of the same day"
+ },
+ {
+  "name": "backlog #998: a problem in the ask store is ignored",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    if problems:\n        raise CannotRun(f\"the D1",
+    "    if False:\n        raise CannotRun(f\"the D1"
+   ]
+  ],
+  "expect": "an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`"
+ },
+ {
+  "name": "backlog #998: a problem both readers report is counted twice",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "[p for p in more if p not in problems]",
+    "more"
+   ]
+  ],
+  "expect": "an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`"
+ },
+ {
+  "name": "backlog #998: an ask-store problem is printed raw",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{problems[0]!r}",
+    "{problems[0]}"
+   ]
+  ],
+  "expect": "of two ask-store problems the count is printed and the first is quoted ESCAPED, on one line"
+ },
+ {
+  "name": "backlog #998: the stop site does not catch an unreadable ask store",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            asked, was = stop_asks(root, OWNER_ASK)\n        except CannotRun as e:",
+    "            asked, was = stop_asks(root, OWNER_ASK)\n        except ZeroDivisionError as e:"
+   ]
+  ],
+  "expect": "an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`"
+ },
+ {
+  "name": "backlog #998: an answered ask always reads as unrecorded",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        elif answer is None:",
+    "        elif True:"
+   ]
+  ],
+  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, the later ask and the SAME remedy"
+ },
+ {
+  "name": "backlog #998: an answered ask never reads as unrecorded",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        elif answer is None:\n            print(",
+    "        elif False:\n            print("
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
+ },
+ {
+  "name": "backlog #998: the `no open ask` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "no answered one. Its ask: an OPEN {new}.\",\n                  file=status)",
+    "no answered one. Its ask: an OPEN {new}.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the slug changes",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "OWNER_ASK = \"marketplace-d1-checkpoint\"",
+    "OWNER_ASK = \"marketplace-d1\""
+   ]
+  ],
+  "expect": "OWNER_ASK is the slug the owner's ask must carry"
+ },
+ {
+  "name": "backlog #998: the ask store is read before the fired check",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    if fired:\n        head = (",
+    "    stop_asks(root, OWNER_ASK)\n    if fired:\n        head = ("
+   ]
+  ],
+  "expect": "the ask store is read ONLY when the stop fires: below the threshold, and fired-and-answered, exit 0 without it"
+ },
+ {
+  "name": "backlog #998: the last open ask in FILE-NAME order is named",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{max(asked)}",
+    "{asked[-1]}"
+   ]
+  ],
+  "expect": "of three open asks for the stop, the line names the LATEST"
+ },
+ {
+  "name": "backlog #998: the first open ask in file-name order is named",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "docs/asks/{max(asked)}.md",
+    "docs/asks/{asked[0]}.md"
+   ]
+  ],
+  "expect": "of three open asks for the stop, the line names the LATEST"
+ },
+ {
+  "name": "backlog #998: the older answered ask is named",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{max(was)}.md IS answered and",
+    "{min(was)}.md IS answered and"
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
+ },
+ {
+  "name": "backlog #998: the process's exit code is capped at 3",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    sys.exit(main())",
+    "    sys.exit(min(main(), 3))"
+   ]
+  ],
+  "expect": "run as a PROCESS, a fired stop exits 4 with no open ask and 3 with one (backlog #998)"
+ },
+ {
+  "name": "backlog #998: an unrecorded answered ask is told only to record it",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "records no answer. \"\n                  f\"{remedy}\"",
+    "records no answer: \"\n                  \"record it, exactly as answered.\""
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 4; with no recorded answer the line names the later ask and the remedy"
+ },
+ {
+  "name": "backlog #998: the remedy forgets an ask that chose no bar",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "remedy = (\"If that ask answers THIS checkpoint and chose a bar, record",
+    "remedy = (\"If that ask answers THIS checkpoint, record"
+   ]
+  ],
+  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, the later ask and the SAME remedy"
+ },
+ {
+  "name": "backlog #998: over a moved checkpoint the older answered ask is named",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{max(was)}.md IS answered, and",
+    "{min(was)}.md IS answered, and"
+   ]
+  ],
+  "expect": "an ANSWERED ask and a recorded answer over a DIFFERENT checkpoint: exit 4, the later ask and the SAME remedy"
+ },
+ {
+  "name": "backlog #998: the `Its ask is open` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "docs/asks/{max(asked)}.md\", file=status)",
+    "docs/asks/{max(asked)}.md\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the unreadable-ask-store verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "            print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\", file=status)",
+    "            print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the `records no answer` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "records no answer. \"\n                  f\"{remedy}\", file=status)",
+    "records no answer. \"\n                  f\"{remedy}\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the `different checkpoint` verdict goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "different checkpoint (above). {remedy}\", file=status)",
+    "different checkpoint (above). {remedy}\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the stop line goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "{head}. Stop: Human step H4.\", file=status)",
+    "{head}. Stop: Human step H4.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the line naming what moved goes to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "checkpoint: {'; '.join(moved)}.\", file=status)",
+    "checkpoint: {'; '.join(moved)}.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the stop counts the rows at >= 3x and does not name them",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    " at >= 3x: {', '.join(sorted(now['over_3x']))}. An ask",
+    " at >= 3x. An ask"
+   ]
+  ],
+  "expect": "a stop prints the checkpoint NOW, both id sets: two answered, unrecorded stops with other rows at >= 3x differ"
+ },
+ {
+  "name": "backlog #998: the stop counts the phase-1 rows and does not name them",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    " phase-1 rows: {', '.join(sorted(now['phase1']))}; \"",
+    " phase-1 rows; \""
+   ]
+  ],
+  "expect": "a stop prints the checkpoint NOW, both id sets: two answered, unrecorded stops with other rows at >= 3x differ"
+ },
+ {
+  "name": "backlog #998: the checkpoint now is printed only when no answer is recorded",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "        print(f\"This checkpoint is",
+    "        if answer is None: print(f\"This checkpoint is"
+   ]
+  ],
+  "expect": "a stop prints the checkpoint NOW, both id sets: two answered, unrecorded stops with other rows at >= 3x differ"
+ },
+ {
+  "name": "backlog #998: the checkpoint's two id sets go to stdout",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "An ask for this stop lists both sets.\",\n              file=status)",
+    "An ask for this stop lists both sets.\")"
+   ]
+  ],
+  "expect": "--render over a stop prints only the table on stdout, whichever of its five verdicts it reaches"
+ },
+ {
+  "name": "backlog #998: the unreadable-input verdict goes to stdout under --render",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\", file=status)",
+    "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}. Treat this check as NOT RUN.\")"
+   ]
+  ],
+  "expect": "run as a PROCESS, an unreadable input is told on stdout, and under --render on stderr with stdout empty"
+ },
+ {
+  "name": "backlog #998: the net's INTERNAL ERROR goes to stdout under --render",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "treat this check as NOT RUN.\", file=status)\n        # ",
+    "treat this check as NOT RUN.\")\n        # "
+   ]
+  ],
+  "expect": "run as a PROCESS with no ask-store script, a fired stop is INTERNAL ERROR: on stdout, and under --render on stderr"
+ },
+ {
+  "name": "backlog #998: every verdict goes to stderr, --render or not",
+  "file": "scripts/check-inventory.py",
+  "edits": [
+   [
+    "status = sys.stderr if \"--render\" in argv else sys.stdout",
+    "status = sys.stderr"
+   ]
+  ],
+  "expect": "run as a PROCESS, an unreadable input is told on stdout, and under --render on stderr with stdout empty"
  }
 ]

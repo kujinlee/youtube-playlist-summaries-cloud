@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 246 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 307 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -53,6 +53,13 @@ class NotRun(Exception):
     """The target could not be observed; its line is `NOT RUN: <id> — <reason>`."""
 
 
+class CannotRun(NotRun):   # this module's: NOT css.CannotRun (the shipping-set map's) nor iso.CannotRun (the world's)
+    """This instrument could not run its own part of an observation — a start SIGKILLed past its SIGINT wait, a
+    server that could not claim its child (no `ps`), a server left answering that no claim names: the word the
+    redesign (architecture review 2026-12-22 §3.1) and the spec's done item 7 use is CANNOT RUN, rc 2 (backlog
+    #1016 CX-3). A NotRun still, so every reader that takes a NotRun (wave 1's targets) reads it unchanged."""
+
+
 @dataclass(frozen=True)
 class Target:
     id: str
@@ -65,12 +72,14 @@ class Started:
     port: int
     rc: int
     out: str
+    claim: str = ""     # the claim path `served` handed the start (§3.1); "" for a stand-in that writes none
 
 
 @dataclass(frozen=True)
 class Wave:
     """One wave of the explain plugin (wave-2 plan Task 5): the subset it ships, its targets, the builder of its tree
-    (`(src, dst, extra=(), drop=(), files=None) -> Path`) and its acceptance run (`(world_dir, port) -> Accepted`)."""
+    (`(src, dst, extra=(), drop=(), files=None) -> Path`) and its acceptance run (`(world_dir, port, judged) ->
+    Accepted`, `judged` a list it may append each judged `(n, line)` to, `accept_main`'s to print if it raises)."""
     subset: str
     targets: tuple
     tree: Callable
@@ -252,23 +261,140 @@ def socket_answers(port: int) -> bool:
         return False
 
 
-@contextlib.contextmanager
-def served(tree: Path, root=None):
-    """The tree's server started on a free port, and stopped on every exit path (`--stop`, then SIGTERM)."""
-    port = port_finder()
-    rc, out = run_child(tree, [SERVER], port, root=root)
-    try:
-        yield Started(port, rc, out)
-    finally:
+_SERVE = None
+# What the acceptance borrows from the server it starts (architecture review 2026-12-22 §3.1): the claim's env name, its
+# reader and record, the ending of a claimed server, the stamp the claim compares, and the wait a claimed start gets
+# after a SIGINT (D2: the server's own bound, never a second literal here).
+SERVE_BORROWS = ("CLAIM_ENV", "read_claim", "Server", "end_server", "process_stamp", "AFTER_FORK_WAIT")
+
+
+def _serve():
+    """`explainer-serve.py`, loaded once as a module: its claim is read by its own reader, never a copy of it."""
+    global _SERVE
+    if _SERVE is None:
+        spec = importlib.util.spec_from_file_location("explainer_serve_for_waves", SCRIPTS / "explainer-serve.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod        # its NamedTuples resolve their module through sys.modules
+        spec.loader.exec_module(mod)
+        _SERVE = _serve_borrowed(mod)
+    return _SERVE
+
+
+def _serve_borrowed(mod):
+    """`mod`, or a NAMED refusal naming the first borrowed name it lacks — a rename upstream reads "re-point the
+    borrow", never a bare AttributeError deep in a teardown."""
+    for name in SERVE_BORROWS:
+        if not hasattr(mod, name):
+            raise ImportError(f"scripts/explainer-serve.py no longer defines {name} — check-explain-waves.py borrows "
+                              "its claim reader rather than copying it. Re-point the borrow, or no acceptance server is "
+                              "owned")
+    return mod
+
+
+def _sigint_default():
+    """In the start's child, before its exec: SIGINT back to its default. A run launched in the background (`cmd &`
+    in a non-interactive shell) inherits SIGINT IGNORED, and an ignored disposition survives exec — so the start
+    would never hear the SIGINT that lets the server reap an unclaimed child, and every timeout would escalate to the
+    SIGKILL that leaks one (measured 2026-12-22: the self-test, backgrounded, went red on exactly that)."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
+def start_owned(cmd, cwd, env, claim, timeout=120, grace=None, label=SERVER) -> tuple[int, str]:
+    """(rc, output) of a server start run as `cmd` in `cwd` under `env`, with the claim env naming `claim`: the
+    start's parent writes there the server it forked (architecture review 2026-12-22 §3.1). The output goes to a FILE,
+    never a pipe (a daemon inherits it). A start that outlives `timeout` is sent SIGINT — the server reaps an
+    unclaimed child on it; a SIGKILL would leak one — and given `grace` seconds (the server's own `AFTER_FORK_WAIT`,
+    D2); past that it is SIGKILLed and the run is CannotRun naming the escalation. A start whose server could not claim
+    its child is CannotRun quoting the server's line: the claim is this instrument's, so its failure is never item 7's
+    NOT MET. Any other exit, nonzero included, is returned unchanged. The start hears SIGINT even when this run
+    was launched with SIGINT ignored (`_sigint_default`)."""
+    grace = _serve().AFTER_FORK_WAIT if grace is None else grace
+    with tempfile.TemporaryFile("w+") as out:
+        p = subprocess.Popen(cmd, cwd=cwd, env={**env, _serve().CLAIM_ENV: str(claim)}, stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=subprocess.STDOUT, preexec_fn=_sigint_default)
         try:
-            run_child(tree, [SERVER, "--stop"], port, timeout=30, root=root)
-        except NotRun:
-            pass
-        if socket_answers(port):
-            m = re.search(r"\(pid (\d+)\)", out)
-            if m:
-                with contextlib.suppress(OSError):
-                    os.kill(int(m.group(1)), signal.SIGTERM)
+            rc = p.wait(timeout)
+        except subprocess.TimeoutExpired:
+            p.send_signal(signal.SIGINT)
+            try:
+                rc = p.wait(grace)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+                raise CannotRun(f"`{label}` did not finish within {timeout} s and ignored SIGINT for {grace} s: it was "
+                             "SIGKILLed, so a server it forked may be unclaimed") from None
+            raise NotRun(f"`{label}` did not finish within {timeout} s; it was sent SIGINT and exited (rc {rc})") from None
+        out.seek(0)
+        text = out.read()
+    said = [ln for ln in text.splitlines() if f"could not claim it in {claim}" in ln]
+    if rc != 0 and said:
+        raise CannotRun(f"the server could not claim the child it forked: {said[0]}")
+    return rc, text
+
+
+def end_claimed(claim, port: int, root="") -> str:
+    """The one teardown (§3.1): the server `claim` names — read by the server's own `read_claim` — ended by its own
+    `end_server` (its group, each signal sent only on an "alive" observation, and waited for), then `port` looked at
+    as a REPORTER, never a way to find what to end. '' when nothing is left; else why. No claim and a silent port is a
+    start that forked nothing: ''. A claim whose stamp no longer matches is a reused pid: "gone", nobody signalled."""
+    s = _serve()
+    try:
+        got = s.read_claim(claim)
+    except (RuntimeError, OSError) as e:
+        return f"the claim could not be read ({e}): a server may still be running"
+    if got is not None:
+        found, left = s.end_server(s.Server(*got, str(root), port), None)
+        if left != "gone":
+            return f"the claimed server pid {got[0]} is still {left} after its group was ended"
+    if socket_answers(port):
+        return f"port {port} still answers " + ("after its claimed server ended" if got else
+                                                "and no claim names what holds it")
+    return ""
+
+
+@contextlib.contextmanager
+def served(tree: Path, root=None, launch=None, find_port=None, timeout=120):
+    """The tree's server started on a free port, and ended on every exit path. `launch` is `(argv, port, start) ->
+    (cmd, cwd, env)`, how the server is run: `python3` in the tree under `_env` by default; wave 2's acceptance passes
+    the world's (`world_launch`), so ONE teardown serves both. The start is `start_owned`, handed a claim path that
+    is this block's own and lies outside the tree and the page root; the end is the signed `--stop`, then
+    `end_claimed` — the server the claim names ended and waited for, the port only a reporter. A start that raised
+    (a timeout) gets the same end: what it claimed before the interrupt is ended. What is left is CannotRun — unless
+    a BaseException outside Exception (a Ctrl-C, a SystemExit) is unwinding the block: that is never replaced, and
+    carries what is left as a note (backlog #1016 r1 CL-1). A Ctrl-C landing during the `--stop` itself is that same
+    in-flight interrupt: `end_claimed` still runs, and the interrupt propagates carrying what is left (backlog #1016 r3
+    CL-3)."""
+    launch = launch or (lambda argv, p, _start: ([sys.executable, *argv], tree, _env(tree, p, root)))
+    port = (find_port or port_finder)()
+    own = Path(tempfile.mkdtemp(prefix="served-claim-"))
+    claim = own / "claim.json"
+    unwinding = None
+    try:
+        try:
+            rc, out = start_owned(*launch([SERVER], port, True), claim, timeout=timeout)
+            yield Started(port, rc, out, str(claim))
+        except BaseException as e:      # noqa: BLE001 — recorded, never handled: re-raised as it was
+            unwinding = e
+            raise
+        finally:
+            try:
+                with contextlib.suppress(OSError, subprocess.SubprocessError):
+                    cmd, cwd, env = launch([SERVER, "--stop"], port, False)
+                    subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=30)
+            except BaseException as e:  # noqa: BLE001 — a second Ctrl-C during the --stop: end_claimed still runs (r3 CL-3)
+                unwinding = e
+                raise
+            finally:
+                left = end_claimed(claim, port, tree / (root or "explainers"))
+                if left and isinstance(unwinding, BaseException) and not isinstance(unwinding, Exception):
+                    # a Ctrl-C or SystemExit in flight is never replaced: it carries the leftover as a note, and
+                    # propagates to the seam (backlog #1016 r1 CL-1)
+                    unwinding.add_note(f"the teardown: {left}")
+                elif left:
+                    raise CannotRun(f"the teardown: {left}")
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
 
 
 def request(port: int, method: str, path: str, body=None):
@@ -1141,6 +1267,26 @@ def _same_dir(path, known: os.stat_result) -> bool:
         return False
 
 
+def world_refusal(world_dir, port, iso) -> Path:
+    """The `--world` and `--port` refusals EVERY wave's acceptance makes before it builds anything (wave 2 Task 15
+    behaviour 10: "refused, as wave 1 refuses it" — one rule, called by both). Returns the resolved world directory;
+    raises NotRun naming the refusal."""
+    if port == LIVE_PORT:
+        raise NotRun(f"port {LIVE_PORT} is the live server's; the acceptance run never uses it")
+    wd = Path(world_dir).resolve()
+    if wd == REPO or REPO in wd.parents:
+        raise NotRun(f"--world {wd} is inside this repository; the world must lie outside it")
+    if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):
+        raise NotRun(f"--world {wd} is not an empty directory")
+    why = iso.port_reason(port)     # r1 CL1-L1: BEFORE the world is built, so a corrected re-run finds it empty
+    if why:
+        raise NotRun(f"the world's preflight refused it: {why}")
+    if socket_answers(port):        # r2 CL2-L4: likewise. `preflight` asks again once the world is there
+        raise NotRun(f"the world's preflight refused it: port {port} is already listening: a server this run did "
+                     f"not start would answer")
+    return wd
+
+
 def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isolate, find_port=None,
                timeout=900, lsof="lsof") -> Accepted:
     """The acceptance run (wave-1 plan Task 11; spec §6). `tree(dst)` writes the repository at `dst` and returns it;
@@ -1178,19 +1324,7 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
     refused = False
     try:
         port = (find_port or port_finder)() if port is None else port
-        if port == LIVE_PORT:
-            raise NotRun(f"port {LIVE_PORT} is the live server's; the acceptance run never uses it")
-        wd = Path(world_dir).resolve()
-        if wd == REPO or REPO in wd.parents:
-            raise NotRun(f"--world {wd} is inside this repository; the world must lie outside it")
-        if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):
-            raise NotRun(f"--world {wd} is not an empty directory")
-        why = iso.port_reason(port)     # r1 CL1-L1: BEFORE the world is built, so a corrected re-run finds it empty
-        if why:
-            raise NotRun(f"the world's preflight refused it: {why}")
-        if socket_answers(port):        # r2 CL2-L4: likewise. `preflight` asks again once the world is there
-            raise NotRun(f"the world's preflight refused it: port {port} is already listening: a server this run did "
-                         f"not start would answer")
+        wd = world_refusal(world_dir, port, iso)
         world = iso.build_world(wd / "world", list(ACCEPT_ALLOW))
         reasons = iso.preflight(world, port)
         if reasons:
@@ -1342,7 +1476,13 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
 def accept_main(argv, wave: Wave) -> int:
     """`--wave N --acceptance --world <dir> [--port <n>]`, for `wave` (`WAVES[N]`). Every refusal prints on stdout, where `acceptance` prints its own:
     one channel holds both layers (backlog #789). The port's range is `mkt_isolate.port_reason`'s alone — one bound,
-    one place; only the not-a-number refusal is here, which `port_reason` cannot see."""
+    one place; only the not-a-number refusal is here, which `port_reason` cannot see. Any exception an acceptance lets
+    out is the one outer seam's, caught inside the outermost `isolated()` so its reporter never sees it (backlog #1016
+    r3 CL-1): one `CANNOT RUN: <class>: <message>` line, each of the exception's notes `; `-joined
+    onto it (`served()`'s teardown leftover rides a KeyboardInterrupt as a note, backlog #1016 r2 CX-1), and rc 2, never 1 (architecture review
+    2026-12-22 §3.2) — any BaseException, so a callee's SystemExit(1) or a KeyboardInterrupt ends the run rc 2 too,
+    never an exit 1 with no item NOT MET; and every item already judged (`judged`, which the acceptance fills as it
+    goes) is printed first, so a judged NOT MET stays visible (backlog #1016 CX-2)."""
     opts = dict(zip(argv[::2], argv[1::2]))
     if len(argv) % 2 or set(opts) - {"--world", "--port"} or "--world" not in opts:
         print(__doc__.strip().splitlines()[-1].strip())
@@ -1353,14 +1493,30 @@ def accept_main(argv, wave: Wave) -> int:
         print(f"CANNOT RUN: --port {opts['--port']!r} is not a number")
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
-    with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
-        got = wave.accept(opts["--world"], port)
+    judged: list = []
+
+    def cannot_run(e: BaseException) -> int:
+        said = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__     # KeyboardInterrupt has no message
+        said = "; ".join([said, *map(str, getattr(e, "__notes__", ()))])   # served()'s teardown leftover (backlog #1016 r2 CX-1)
+        print("\n".join([_printable(ln) for _, ln in sorted(judged)] + [_printable(f"CANNOT RUN: {said}")]))
+        return 2
+    try:
+        with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
+            try:
+                got = wave.accept(opts["--world"], port, judged)
+            except BaseException as e:  # noqa: BLE001 — the ONE outer seam (§3.2): anything nobody named is CANNOT RUN, rc 2
+                # caught INSIDE isolated(): at the CLI its block is the outermost, whose reporter would print the
+                # suite's '[FAIL] ended early' line and rewrite a SystemExit()/(0) to a bare SystemExit(1) (r3 CL-1/CL-2)
+                return cannot_run(e)
+    except BaseException as e:  # noqa: BLE001 — the same seam, for a raise out of isolated()'s own setup or teardown
+        return cannot_run(e)
     print("\n".join(got.lines))
     return got.rc
 
 
-def _accept_wave1(world_dir, port) -> Accepted:
-    """Wave 1's acceptance run: its tree, with the first page's fragment, staged in `world_dir`."""
+def _accept_wave1(world_dir, port, judged=None) -> Accepted:
+    """Wave 1's acceptance run: its tree, with the first page's fragment, staged in `world_dir`. `judged` is unused:
+    wave 1's `acceptance` keeps its own lines and catches its own refusals (backlog #1016 CX-2 is wave 2's)."""
     return acceptance(lambda dst: wave_tree(1, REPO, dst, files={FRAGMENT_FILE: FIRST_FRAGMENT}), world_dir, port)
 
 
@@ -1376,6 +1532,7 @@ BACKLOG = "docs/backlog.md"
 TEMPLATE = "scripts/backlog-template.md"      # Task 12's shipped template
 REFUSED_NO_BACKLOG = 2                        # Task 12's named refusal rc
 TRAY_DRIVER = "scripts/explain-tray-drive.mjs"  # Task 15's
+PAGE_SLUG = "backlog-table"                     # the path the wave-1 server serves the page at (Task 11)
 WAVE2_ALLOW = ("python3", "git", "node", "sh")
 # Until Task 7 (cut E) every generator run in a wave-2 world dies loading the features checker, which the subset does
 # not carry. A target that fails for that reason says so by name, never with the raw traceback (the brief, point 6).
@@ -1412,14 +1569,16 @@ def no_backlog_rule(obs):
 
 
 def under_root_rule(obs):
-    """`w2-page-under-project-root`: the page's resolved path is inside the world's page root, and nothing is at the
-    old default destination `<HOME>/explainers/backlog-table.html`."""
-    rc, out, page = obs["rc"], obs["out"], obs["page"]
+    """`w2-page-under-project-root`: the page's resolved path is inside the world's page root, a file IS at that path
+    (`made`, the caller's observation: a `wrote <path>` line with nothing written is not a page, r1 CX-3), and nothing
+    is at the old default destination `<HOME>/explainers/backlog-table.html`."""
+    rc, out, page, made = obs["rc"], obs["out"], obs["page"], obs["made"]
     if cut_e(out):
         return False, f"rc {rc} — {CUT_E}"
     inside = page is not None and Path(os.path.realpath(page)).is_relative_to(os.path.realpath(obs["root"]))
-    ok = rc == 0 and inside and not obs["home_page"]
+    ok = rc == 0 and inside and made and not obs["home_page"]
     return ok, (f"rc {rc}, page {page or 'not named'} " + ("inside" if inside else "NOT inside") + " the page root"
+                + ("" if made or page is None else ", and no file is at it")
                 + (", <HOME>/explainers/backlog-table.html EXISTS" if obs["home_page"] else ""))
 
 
@@ -1508,20 +1667,35 @@ def foreign_rule(obs):
                                           f"page holds its own rows, the row sets differ")
 
 
+SENT = "✓ Sent"   # how the page's `send` opens #sentnote on success; the sentence after it is the page's to word
+
+
+def sent_note(note) -> bool:
+    """`#sentnote` is the page's success sentence: exactly `✓ Sent`, or `✓ Sent` ending its sentence with `.` (the page
+    writes "✓ Sent. The session is watching…"). A bare prefix would take "✓ Sent failed" (r1 CX-6)."""
+    return isinstance(note, str) and (note == SENT or note.startswith(SENT + "."))
+
+
 def tray_rule(obs):
     """`w2-tray-on-first-page` (done item 3): the first page holds `id="qbox"`, the click sends a POST to `/questions`
-    (the page's own `/_rev` and `/_stale` polls are not counted), `#sentnote` reads `✓ Sent`, and the marker is in the
-    world's `questions.md`."""
+    (the page's own `/_rev` and `/_stale` polls are not counted), `#sentnote` reads `✓ Sent` (the whole word, then end or
+    `.`: the page writes "✓ Sent. The session is watching questions.md — …", `sent_note`), and the marker is in the world's `questions.md`. A page the
+    server did not answer with 200 was never driven, and says so. The tray's own observation, `obs["tray"]`
+    (`serve_and_drive`), is `need`ed here: a tray that could not be driven is item 3 NOT RUN by construction."""
+    obs = {**obs, **need(obs.get("tray", {}))}
     if obs.get("gen") is not None:
         rc, out = obs["gen"]
         if rc != 0:
             return False, f"the generator did not write the first page: {_said_out(rc, out)}"
+    if "status" in obs and obs["status"] != 200:
+        return False, f"GET /{PAGE_SLUG} answered {obs['status']}: the tray was not driven"
+    note = obs.get("sentnote")
     posts = [p for p in obs.get("posts") or [] if p.get("method") == "POST" and
              urllib.parse.urlsplit(p.get("url", "")).path == "/questions"]
     said = [] if obs["qbox"] else ['no id="qbox"']
     if obs["qbox"]:
         said += [] if posts else ["no POST to /questions"]
-        said += [] if obs.get("sentnote") == "✓ Sent" else [f"#sentnote reads {obs.get('sentnote')!r}"]
+        said += [] if sent_note(note) else [f"#sentnote reads {note!r}"]
         said += [] if obs.get("marker_in_questions") else ["the marker is absent from questions.md"]
     return not said, "; ".join(said) or "qbox, one POST to /questions, ✓ Sent, the marker in questions.md"
 
@@ -1542,8 +1716,9 @@ MUST_RUN = {"scripts/gen-backlog-page.py": (
 
 
 def suites_fresh_rule(obs):
-    """`w2-suites-fresh`: every shipped suite (the subset's own, beyond wave 1's) exits 0 or 4 in the staged world, and
-    a 4 names its NOT RUN cases (`NOT RUN: <name> — ` lines, as many as its `<k> cases NOT RUN` line says)."""
+    """`w2-suites-fresh` and done item 6: every suite the fetch ran (`fetch_suites_fresh`: the subset's own, beyond
+    wave 1's; `fetch_every_suite`: all of them, r2 CX-1) exits 0 or 4 in the staged world, and a 4 names its NOT RUN
+    cases (`NOT RUN: <name> — ` lines, as many as its `<k> cases NOT RUN` line says)."""
     suites = obs["suites"]
     if not suites:
         return False, "no shipped suite was found"
@@ -1700,21 +1875,24 @@ def goals_refuses_rule(obs):
 
 
 # ------------------------------------------------------------------------------ wave 2's fetches
-def wave2_world(ctx, name, files=None):
-    """(world, tree): a fresh `build_world` world, and beside it a wave-2 tree (the subset's files, plus `files`)."""
+def wave2_world(ctx, name, files=None, allow=WAVE2_ALLOW):
+    """(world, tree): a fresh `build_world` world allowing `allow`, and beside it a wave-2 tree (the subset's files,
+    plus `files`)."""
     iso = _mkt_isolate()
     base = Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch))
     try:
-        world = iso.build_world(base / "world", list(WAVE2_ALLOW))
+        world = iso.build_world(base / "world", list(allow))
     except iso.CannotRun as e:
         raise NotRun(f"the wave-2 world cannot be built: {e}") from e
     return world, wave_tree(2, ctx.src, base / "tree", files=files)
 
 
-def world_child(world, tree, argv, timeout=120):
+def world_child(world, tree, argv, timeout=120, port=None):
     """(rc, output) of the world's `python3 <argv>` in the tree, under the world's own env, with
-    `EXPLAINER_SERVE_ROOT` the tree's page root (never under the world's HOME)."""
-    env = {**world.env, "EXPLAINER_SERVE_ROOT": str(tree / PAGE_ROOT)}
+    `EXPLAINER_SERVE_ROOT` the tree's page root (never under the world's HOME); with a port, `EXPLAINER_SERVE_PORT`
+    too (the wave-1 server, Task 15)."""
+    env = {**world.env, "EXPLAINER_SERVE_ROOT": str(tree / PAGE_ROOT),
+           **({} if port is None else {"EXPLAINER_SERVE_PORT": str(port)})}
     with tempfile.TemporaryFile("w+") as out:
         try:
             rc = subprocess.run([str(world.bindir / "python3"), *argv], cwd=tree, env=env, stdin=subprocess.DEVNULL,
@@ -1746,6 +1924,7 @@ def fetch_under_root(ctx):
     m = WROTE.search(out)
     page = None if m is None else str((tree / m.group(1)) if not Path(m.group(1)).is_absolute() else m.group(1))
     return {"rc": rc, "out": out, "page": page, "root": str(tree / PAGE_ROOT),
+            "made": page is not None and Path(page).is_file(),
             "home_page": (world.home / "explainers" / "backlog-table.html").exists()}
 
 
@@ -1779,14 +1958,140 @@ def _jsdom_present(src: Path) -> bool:
     return (src / "node_modules" / "jsdom" / "package.json").is_file()
 
 
-def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None):
-    """The first page, written in a wave-2 world; then the page's own `send` handler driven in jsdom by Task 15's
-    driver. No Node, no jsdom or no driver is NOT RUN, named."""
+TRAY_TIMEOUT = 60       # s: the driver waits up to 15 s for #sentnote; the rest is jsdom's start and the page's load
+
+
+DRIVE_KEYS = ("qbox", "posts", "sentnote", "error")
+
+
+def _drive_shape(got) -> str:
+    """'' when `got` is the driver's one object, `{qbox, posts: [{url, method, body}], sentnote, error}` — every key
+    present, no other (r1 CX-7) — else what is wrong with it."""
+    if not isinstance(got, dict):
+        return "no JSON object"
+    if sorted(got) != sorted(DRIVE_KEYS):
+        return f"an object whose keys are {sorted(got)}, not {list(DRIVE_KEYS)}"
+    if not isinstance(got.get("qbox"), bool):
+        return "no boolean qbox"
+    posts = got.get("posts")
+    if not isinstance(posts, list) or not all(isinstance(p, dict) and isinstance(p.get("url"), str)
+                                              and isinstance(p.get("method"), str) and "body" in p
+                                              and (p["body"] is None or isinstance(p["body"], str)) for p in posts):
+        return "posts that are not a list of {url, method, body}"
+    bad = [k for k in ("sentnote", "error") if got.get(k) is not None and not isinstance(got[k], str)]
+    return f"a {bad[0]} that is neither text nor null" if bad else ""
+
+
+def tray_drive(url: str, marker: str, timeout: float = TRAY_TIMEOUT, *, run=subprocess.run, node="node",
+               src=REPO) -> dict:
+    """Task 15's driver, `node scripts/explain-tray-drive.mjs <url> <marker>`, run from `src` (jsdom resolves from its
+    `node_modules`) and OUTSIDE any staged world, as the instrument's liveness probes are. Returns its one JSON object,
+    validated: its stdout is that ONE line. The driver not starting (rc 2: no jsdom, the page not fetched), no Node, a timeout, any other rc, or an
+    object of another shape is NotRun, named — never an observation. `run` is a case's stand-in."""
+    try:
+        r = run([node, str(src / TRAY_DRIVER), url, marker], cwd=src, capture_output=True, text=True,
+                timeout=timeout, stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise NotRun(f"{node} is not installed: the tray is driven in jsdom") from None
+    except subprocess.TimeoutExpired:
+        raise NotRun(f"the tray driver did not finish within {timeout} s") from None
+    said = (r.stdout or "").strip().splitlines()
+    try:
+        got = json.loads(said[-1]) if said else None
+    except ValueError:
+        got = None
+    if r.returncode == 2:
+        why = got.get("error") if isinstance(got, dict) else None
+        raise NotRun(f"the tray driver could not start: {why or _tail((r.stdout or '') + (r.stderr or ''))}")
+    if r.returncode != 0:
+        raise NotRun(f"the tray driver exited {r.returncode}: {_tail((r.stdout or '') + (r.stderr or ''))}")
+    # r1 CX-7: stdout carries the ONE object and nothing else
+    bad = f"{len(said)} lines, not one object" if len(said) > 1 else _drive_shape(got)
+    if bad:
+        raise NotRun(f"the tray driver printed {bad}: {_tail(r.stdout or '')}")
+    return got
+
+
+def world_launch(world, tree, ps="ps"):
+    """`served`'s launch for the world's tree: the world's `python3` under the world's env, `EXPLAINER_SERVE_ROOT` the
+    tree's page root, `EXPLAINER_SERVE_PORT` the port. The START alone runs on a bin of its own — every entry of the
+    world's `bin/` plus `ps` (`ps` found on THIS process's PATH; architecture review 2026-12-22 D1): the server's
+    parent stamps its claim with `ps`, and `WAVE2_ALLOW` is not widened, so items 1-6 reach what they reached. A
+    host with no `ps` (or a case's `ps` naming none) gets no link, and the server says it could not claim."""
+    start_bin = Path(tempfile.mkdtemp(prefix="start-bin-", dir=world.root))
+    for e in sorted(Path(world.bindir).iterdir()):
+        os.symlink(os.readlink(e) if e.is_symlink() else e, start_bin / e.name)
+    found = shutil.which(ps)
+    if found and not (start_bin / "ps").exists():
+        os.symlink(found, start_bin / "ps")
+
+    def launch(argv, port, start):
+        bindir = start_bin if start else Path(world.bindir)
+        env = {**world.env, "EXPLAINER_SERVE_ROOT": str(tree / PAGE_ROOT), "EXPLAINER_SERVE_PORT": str(port),
+               **({"PATH": str(start_bin)} if start else {})}
+        return [str(bindir / "python3"), *argv], tree, env
+    return launch
+
+
+def world_served(world, tree, find_port=None, ps="ps"):
+    """The wave-1 server of the world's tree, run by the world's python3 under the world's env (`world_launch`),
+    serving the tree's page root on a free port (`find_port`, else `port_finder`); `served`'s start and teardown. No
+    server file is NotRun (done item 7: CANNOT RUN, rc 2)."""
+    if not (tree / SERVER).is_file():
+        raise NotRun(f"no server file: the world's tree has no {SERVER}")
+    return served(tree, launch=world_launch(world, tree, ps), find_port=find_port)
+
+
+def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None, page=None) -> dict:
+    """Done items 7 and 3 over ONE started server: `serve` is a context manager yielding `Started` and stopping the
+    server on every exit path; `root` is the page root it serves. `GET /backlog-table` (its status, and whether the
+    body OPENS with the built file's bytes — the server appends its Ask panel, footer and live-reload client after
+    them, `page_body`), then — only when that GET answered 200 with a tray — the tray driven at that URL
+    with a fresh marker, then `<root>/questions.md` read for the marker. `page`, when given, is the path item 2
+    accepted ("" when the generator named none): `same_page` says whether it IS the file served at `/backlog-table`
+    (r2 CX-3: items 2 and 7 observe ONE page). The tray's observation is `obs["tray"]`, an `attempt` value of its
+    own — what the driver returned, or a `Failed` carrying why — which item 3's rule `need`s (backlog #1016 CX-1)."""
+    marker = marker or f"w2-tray-{os.urandom(8).hex()}"
+    built = root / f"{PAGE_SLUG}.html"
+    same = {} if page is None else {"page": page, "same_page": bool(page) and Path(page).is_file() and built.is_file()
+                                    and os.path.samefile(page, built)}
+    with serve as st:
+        status, text = request(st.port, "GET", f"/{PAGE_SLUG}")
+        body = built.read_bytes().decode("utf-8", "replace") if built.is_file() else None
+        obs = {**same, "start": (st.rc, st.out), "status": status, "said": "" if status == 200 else text,
+               "body_is_file": status == 200 and bool(body) and text.startswith(body), "qbox": status == 200 and 'id="qbox"' in text}
+        if obs["qbox"]:     # the tray's own observation, carried (§3.2; backlog #1016 CX-1): item 7's survives it
+            obs["tray"] = attempt(lambda: drive(f"http://127.0.0.1:{st.port}/{PAGE_SLUG}", marker),
+                                  "the tray could not be driven: ")
+        q = root / "questions.md"
+        obs["marker_in_questions"] = q.is_file() and marker in q.read_text(encoding="utf-8", errors="replace")
+    return obs
+
+
+def served_rule(obs):
+    """Done item 7: the wave-1 server answers `/backlog-table` with 200, its body opening with the bytes of the page
+    item 2 built (what the server appends after them is its own)."""
+    st, same, one = obs["status"], obs["body_is_file"], obs.get("same_page", True)
+    start_rc, start_out = obs.get("start") or (0, "")
+    text = (f"GET /{PAGE_SLUG}: {st}" + (", the body opens with the built file" if same else ", the body does NOT open with the built file")
+            + ("" if one else f"; the page item 2 accepted ({obs.get('page') or 'none named'}) is NOT the file served "
+                              f"at /{PAGE_SLUG}")
+            + ("" if st == 200 else f" — {_tail(obs.get('said') or '')}")
+            + ("" if start_rc == 0 else f"; the server's start: {_said_out(start_rc, start_out)}"))
+    return st == 200 and same and one, text
+
+
+def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None, drive=None):
+    """The first page, written in a wave-2 world to the generator's own default destination (`default_out`, Task 11:
+    the world's page root); then served by the wave-1 server started IN the world, and the page's own `send` handler
+    driven in jsdom by Task 15's driver at that URL (`serve_and_drive`). No Node, no jsdom or no driver is NOT RUN,
+    named. `first_page` ((rc, out), html) and `drive` are a case's stand-ins."""
+    world = tree = None
     if first_page is None:
         world, tree = wave2_world(ctx, "tray", files={BACKLOG: fixture_backlog(*FOREIGN_SETS[0])})
-        page = tree / "w2-first.html"
-        rc, out = world_child(world, tree, [GENERATOR, "--out", str(page)])
-        html = page.read_text() if page.is_file() else ""
+        rc, out = world_child(world, tree, [GENERATOR])
+        page = tree / PAGE_ROOT / f"{PAGE_SLUG}.html"
+        html = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
     else:
         (rc, out), html = first_page
     obs = {"gen": (rc, out), "qbox": 'id="qbox"' in html}
@@ -1796,10 +2101,12 @@ def fetch_tray(ctx, node=shutil.which, jsdom=_jsdom_present, first_page=None):
         raise NotRun("node is not installed: the tray is driven in jsdom")
     if not jsdom(ctx.src):
         raise NotRun("jsdom is not installed (node_modules/jsdom)")
-    drive = globals().get("tray_drive")
-    if not (ctx.src / TRAY_DRIVER).is_file() or drive is None:
-        raise NotRun(f"the tray driver {TRAY_DRIVER} and tray_drive are plan Task 15's, not yet built")
-    return {**obs, **drive(ctx, html)}
+    if not (ctx.src / TRAY_DRIVER).is_file():
+        raise NotRun(f"the tray driver {TRAY_DRIVER} is not in {ctx.src}")
+    if world is None:
+        raise NotRun("a stand-in first page has no world to serve it from")
+    got = serve_and_drive(world_served(world, tree), tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=ctx.src))
+    return {**obs, **got, **need(got.get("tray", {}))}
 
 
 def _subset_scripts(src: Path, subset: str) -> set:
@@ -1819,6 +2126,25 @@ def fetch_suites_fresh(ctx):
         raise NotRun(f"the map {MAP} cannot name the wave-2 suites: {e}") from e
     world, tree = wave2_world(ctx, "suites")
     return {"suites": {rel: world_child(world, tree, [rel, "--self-test"], timeout=240) for rel in rels}}
+
+
+def _shipped_suites(src: Path) -> list:
+    """Every suite the wave-2 subset ships, wave 1's included (a `.py` file offering `--self-test`)."""
+    try:
+        files = _subset_scripts(src, WAVE2) | _subset_scripts(src, SUBSET)
+    except (_css().Refused, _css().CannotRun, KeyError) as e:
+        raise NotRun(f"the map {MAP} cannot name the shipped suites: {e}") from e
+    return sorted(r for r in files if r.endswith(".py") and "--self-test" in (src / r).read_text(encoding="utf-8"))
+
+
+def fetch_every_suite(ctx, suites=_shipped_suites, world=None, child=None):
+    """Done item 6 (r2 CX-1: the spec's EVERY shipped suite, not `w2-suites-fresh`'s wave-2-only population): each
+    suite of `suites(src)` run in ONE wave-2 world with no backlog of this repository. The world allows wave 1's
+    acceptance programs (`ACCEPT_ALLOW`): wave 1's suites launch `lsof`, `ps`, `true` and the rest, as they do in wave
+    1's own staged world. `world` and `child` are a case's stand-ins for `wave2_world` and `world_child`."""
+    rels = suites(ctx.src)
+    w, tree = (world or wave2_world)(ctx, "every", allow=ACCEPT_ALLOW)
+    return {"suites": {rel: (child or world_child)(w, tree, [rel, "--self-test"], timeout=240) for rel in rels}}
 
 
 def here_tree(ctx) -> Path:
@@ -2287,8 +2613,11 @@ W2_CUT_H = ("w2-no-backlog-refusal",)
 # Task 13 (cut I) turns `w2-suites-fresh` MET (gen-backlog-page's real-content cases are NOT RUN by name in a fresh
 # repository, and its main RUN and layout cases run there), so W-5 gains it in the same task, as Tasks 7, 9-12 did.
 W2_CUT_I = ("w2-suites-fresh",)
+# Task 15 (the tray driver) turns `w2-tray-on-first-page` MET (the first page is served by the world's wave-1 server
+# and its own `send` driven in jsdom), so W-5 gains it in the same task and requires all thirteen targets.
+W2_TRAY = ("w2-tray-on-first-page",)
 W5 = ("python3 scripts/check-explain-waves.py --wave 2 --run --require "
-      + ",".join(W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I))
+      + ",".join(W2_GUARDS + W2_CUT_E + W2_CUT_F_PRIME + W2_CUT_F + W2_CUT_G + W2_CUT_H + W2_CUT_I + W2_TRAY))
 # W-7 (Task 7): the subset closure over wave 2's components — a load of a package file the subset does not carry is a
 # gap here, as the explain-wave-1 step is for wave 1.
 W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
@@ -2298,9 +2627,130 @@ W7 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shippin
 W6 = "python3 scripts/check-regen-backlog-hook.py --self-test"
 
 
-def _accept_wave2(world_dir, port) -> Accepted:
-    """Wave 2's acceptance run is plan Task 15's; until then it cannot run, and says so."""
-    return Accepted(2, ["CANNOT RUN: wave 2's acceptance run is plan Task 15's, not yet built"], [])
+WAVE2_ITEMS = {1: "the set is closed", 2: "a fresh repository builds a page under its own root",
+               3: "the page has a working tray", 4: "no foreign content, and each page shows its own",
+               5: "a missing input is a named refusal", 6: "the shipped suites answer for themselves",
+               7: "the wave-1 server serves the page"}
+# Items 1, 4 and 5 are the wave's own targets and item 6 runs EVERY shipped suite (r2 CX-1: the spec's done item 6, wider
+# than `w2-suites-fresh`), each building its own world under `<world>/items`; items 2, 3 and 7
+# are observed over ONE world and ONE served page, the shape an adopter meets.
+WAVE2_OTHERS = ((1, fetch_closure2, wave2_closed_rule), (4, fetch_foreign, foreign_rule),
+                (5, fetch_no_backlog, no_backlog_rule), (6, fetch_every_suite, suites_fresh_rule))
+
+
+def _not_run(why):
+    raise NotRun(why)
+
+
+class Failed(tuple):
+    """An observation that could not be made, carrying why (architecture review 2026-12-22 §3.2) and its word —
+    NOT RUN, or CANNOT RUN when this instrument could not run its own part (a `CannotRun`, backlog #1016 CX-3):
+    `attempt` returns it in place of a result, and `need` turns it back into the same exception class at the moment
+    an item reads it."""
+    def __new__(cls, why, word="NOT RUN"):
+        return tuple.__new__(cls, (why, word))
+
+    @property
+    def why(self):
+        return self[0]
+
+    @property
+    def word(self):
+        return self[1]
+
+
+def attempt(fn, what=""):
+    """`fn()`'s result, or a `Failed` carrying why it could not be had: a NotRun's own message, or an OSError named by
+    its class after `what` (the boundary it crossed). The ONE catch of an observation's NotRun and OSError — every
+    other exception is a defect and escapes to `accept_main`'s seam."""
+    try:
+        return fn()
+    except NotRun as e:
+        return Failed(str(e), "CANNOT RUN" if isinstance(e, CannotRun) else "NOT RUN")
+    except OSError as e:    # r1 CL-3 / r2 CX-4: the instrument could not read, write or run; never rc 1's NOT MET
+        return Failed(f"{what}{type(e).__name__}: {e}")
+
+
+def need(x):
+    """`x`, or — when it is a `Failed` — the NotRun it carries, raised where an item reads it: every item that depends
+    on an observation that could not be made is NOT RUN by construction, naming why."""
+    if isinstance(x, Failed):
+        raise (CannotRun if x.word == "CANNOT RUN" else NotRun)(x.why)
+    return x
+
+
+def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
+                 others=WAVE2_OTHERS, tree=None, src=REPO, ps="ps", judged=None) -> Accepted:
+    """Wave 2's acceptance run (plan Task 15, the spec's done items 1-7): refused as wave 1 refuses (`world_refusal`);
+    then a `build_world` world, a wave-2 tree holding only the shipped template as its backlog, the generator run in
+    the world (item 2), the page served by the world's wave-1 server on `port` and its tray driven at that URL (items 7
+    and 3), and the wave's other targets (items 1, 4-6). One `ITEM n <name>: MET|NOT MET|NOT RUN — <reason>` line per
+    item, then `acceptance: rc N`: 2 when anything could not run (a server the teardown could not end, a start
+    SIGKILLed or unable to claim its child, is item 7's CANNOT RUN — backlog #1016 CX-3), 1 when an item is NOT
+    MET, 0 when all seven are MET. `judged`, when given, is a list each judged `(n, line)` is appended to the moment
+    it is judged, so `accept_main`'s seam can still print them when a later step raises (backlog #1016 CX-2). `drive`, `gen` ((world, tree) -> (rc, out)), `tree` ((dst, world) -> Path) and
+    `others` are a case's stand-ins; `ps`, the program the server's start stamps its claim with (`world_launch`)."""
+    verdicts, lines = {}, ([] if judged is None else judged)
+
+    def item(n, judge):
+        got = attempt(judge)
+        if isinstance(got, Failed):
+            word, text = got.word, got.why
+        else:
+            ok, text = got
+            word = "MET" if ok else "NOT MET"
+        verdicts[n] = word
+        lines.append((n, f"ITEM {n} {WAVE2_ITEMS[n]}: {word} — {text}"))
+    try:
+        iso = load() if iso is None else iso
+        port = (find_port or port_finder)() if port is None else port
+        wd = world_refusal(world_dir, port, iso)
+        world = iso.build_world(wd / "world", list(WAVE2_ALLOW))
+        reasons = iso.preflight(world, port)
+        if reasons:
+            raise NotRun("the world's preflight refused it: " + "; ".join(reasons))
+        tree = (tree or (lambda dst, _w: wave_tree(2, src, dst, files={
+            BACKLOG: (src / TEMPLATE).read_text(encoding="utf-8")})))(wd / "tree", world)
+        root, home = Path(os.path.realpath(tree / PAGE_ROOT)), Path(os.path.realpath(world.home))
+        if root.is_relative_to(home) or home.is_relative_to(root):
+            raise NotRun(f"the world's HOME {home} and its page root {root} are not disjoint")
+        serve = world_served(world, tree, find_port=lambda: port, ps=ps)
+    except NotRun as e:
+        return Accepted(2, [_printable(f"CANNOT RUN: {e}")], [])
+    except OSError as e:        # r1 CL-3: as wave 1's `acceptance` takes it
+        return Accepted(2, [_printable(f"CANNOT RUN: {type(e).__name__}: {e}")], [])
+    except getattr(iso, "CannotRun", NotRun) as e:
+        return Accepted(2, [_printable(f"CANNOT RUN: the wave-2 world cannot be built: {e}")], [])
+    # Each observation is a value carrying its own NOT RUN (§3.2): an item `need`s what it reads, so a generator that
+    # did not finish is items 2, 3 AND 7 NOT RUN (r1 CX-5, r3 CL-2), a page that could not be served items 7 and 3,
+    # a scratch that could not be made items 1, 4, 5 and 6 (r2 CX-4) — each named, never a traceback.
+    ran = attempt(lambda: (gen or (lambda w, t: world_child(w, t, [GENERATOR])))(world, tree),
+                  "the generator could not be run: ")
+    page = attempt(lambda: (lambda m: None if m is None else str(tree / m.group(1)))(WROTE.search(need(ran)[1])))
+    item(2, lambda: under_root_rule({      # an absolute page stays itself: `tree / "/x"` is "/x"
+        "rc": need(ran)[0], "out": need(ran)[1], "page": need(page), "root": str(tree / PAGE_ROOT),
+        "made": need(page) is not None and Path(need(page)).is_file(),
+        "home_page": (world.home / "explainers" / f"{PAGE_SLUG}.html").exists()}))
+    obs = attempt(lambda: serve_and_drive(serve, tree / PAGE_ROOT, drive or functools.partial(tray_drive, src=src),
+                                          page=need(page) or ""), "the page could not be served: ")
+    item(7, lambda: served_rule(need(obs)))
+    item(3, lambda: tray_rule({**need(obs), "gen": need(ran)}))
+    scratch = wd / "items"
+    made = attempt(scratch.mkdir, f"the items' scratch directory {scratch} could not be made: ")
+    ctx = Ctx(src, scratch)
+    for n, fetch, rule in others:
+        item(n, lambda fetch=fetch, rule=rule: need(made) or rule(fetch(ctx)))
+    said = [ln for _, ln in sorted(lines)]
+    words = [verdicts.get(n, "NOT RUN") for n in WAVE2_ITEMS]
+    rc = 2 if {"CANNOT RUN", "NOT RUN"} & set(words) else 1 if "NOT MET" in words else 0
+    ends = [f"{w}: item {', '.join(str(n) for n in WAVE2_ITEMS if verdicts.get(n, 'NOT RUN') == w)}"
+            for w in ("CANNOT RUN", "NOT RUN", "NOT MET") if w in words]
+    said.append(f"acceptance: rc {rc} — " + ("; ".join(ends) or "every item MET"))
+    return Accepted(rc, [_printable(ln) for ln in said], [])
+
+
+def _accept_wave2(world_dir, port, judged=None) -> Accepted:
+    return accept_wave2(world_dir, port, judged=judged)
 
 
 WAVES: dict[int, Wave] = {
@@ -2426,9 +2876,34 @@ import subprocess
 p = subprocess.Popen([sys.executable, __file__, "--serve"], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      env={**os.environ, "STANDIN_TABLE": json.dumps(table)})
+
+
+def claim():
+    """The real server's claim, from the parent side, in its format: {pid, token, stamp}, O_EXCL, 0600. Stamped once
+    the server answers: a framework Python re-execs itself, so the argv `ps` reports settles only then."""
+    path = os.environ.get("EXPLAINER_SERVE_CLAIM")
+    if not path:
+        return
+    try:
+        r = subprocess.run(["ps", "-o", "lstart=,args=", "-p", str(p.pid)], capture_output=True, text=True, timeout=5)
+        stamp = r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        stamp = ""
+    if not stamp:
+        p.kill()
+        p.wait()
+        print(f"FAIL: forked pid {p.pid} but could not claim it in {path} (ps could not stamp it); reaped it. "
+              "NOT RUNNING.", file=sys.stderr)
+        sys.exit(1)
+    import secrets
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
+        fh.write(json.dumps({"pid": p.pid, "token": secrets.token_hex(16), "stamp": stamp}) + "\n")
+
+
 PID.write_text(str(p.pid))
 for _ in range(500):
     if up():
+        claim()
         print(f"serving {TREE} on http://127.0.0.1:{PORT}  (pid {p.pid})")
         sys.exit(0)
     time.sleep(0.01)
@@ -2502,6 +2977,12 @@ def _raised(exc: BaseException) -> str:
     return _fixture_git().raised(exc)
 
 
+def _unparsed(value) -> str:
+    """`repr(value)` with the got-delimiter broken up, as `fixture_git.raised` breaks it, so a `[FAIL]` line's LAST
+    `": got "` is the runner's own and `check-plan-code.parse_fail_names` reads exactly the case's name."""
+    return repr(value).replace(": got", ":got")
+
+
 def _stand_page(summary3="Third summary.", members=(1, 2), edge_row=1) -> str:
     """A stand-in backlog page in the generator's markup: two group rows, one rest row, one dependency edge."""
     row = lambda n, s, dep="": (f'<tr class="r"><td class="mono"><a href="#i{n}">#{n}</a><span class="dot"></span></td>'  # noqa: E731
@@ -2543,15 +3024,21 @@ def _wave2_cases(case, met):
          "destination (DEFAULT_OUT restored) is NOT MET; a page outside the root is NOT MET; a page inside it while "
          "<HOME>/explainers/backlog-table.html is also written is NOT MET; cut E is named",
          lambda: (under_root_rule({"rc": 0, "out": "wrote /w/t/docs/explainers/backlog-table.html", "root": "/w/t/docs/explainers",
-                                   "page": "/w/t/docs/explainers/backlog-table.html", "home_page": False})[0],
+                                   "page": "/w/t/docs/explainers/backlog-table.html", "made": True, "home_page": False})[0],
                   under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers",
-                                   "page": "/w/h/explainers/backlog-table.html", "home_page": True})[0],
+                                   "page": "/w/h/explainers/backlog-table.html", "made": True, "home_page": True})[0],
                   under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers", "page": "/w/t/docs/x.html",
-                                   "home_page": False})[0],
-                  under_root_rule({"rc": 1, "out": tb, "root": "/r", "page": None, "home_page": False})[1],
+                                   "made": True, "home_page": False})[0],
+                  under_root_rule({"rc": 1, "out": tb, "root": "/r", "page": None, "made": False, "home_page": False})[1],
                   under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers",
-                                   "page": "/w/t/docs/explainers/backlog-table.html", "home_page": True})[0]),
+                                   "page": "/w/t/docs/explainers/backlog-table.html", "made": True, "home_page": True})[0]),
          (True, False, False, f"rc 1 — {CUT_E}", False))
+    case("r1 CX-3: w2-page-under-project-root — a page named inside the root with NO file at it is NOT MET, said; the "
+         "same page with its file is MET",
+         lambda: [under_root_rule({"rc": 0, "out": "", "root": "/w/t/docs/explainers", "made": made, "home_page": False,
+                                   "page": "/w/t/docs/explainers/backlog-table.html"}) for made in (False, True)],
+         [(False, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root, and no file is at it"),
+          (True, "rc 0, page /w/t/docs/explainers/backlog-table.html inside the page root")])
 
     def page(rows, extra=""):
         return "".join(f'<tr id="i{n}"><td>Kestrel item {n}</td></tr>' for n in rows) + extra
@@ -2760,7 +3247,7 @@ def _wave2_cases(case, met):
          "condition, not cut E (page root, foreign content, first-page tray)",
          lambda: [(ok, CUT_E in why, why) for ok, why in (
              under_root_rule({"rc": 0, "out": "wrote /w/h/explainers/backlog-table.html", "root": "/w/t/docs/explainers",
-                              "page": "/w/h/explainers/backlog-table.html", "home_page": True}),
+                              "page": "/w/h/explainers/backlog-table.html", "made": True, "home_page": True}),
              foreign_rule(varied(0, html=page((1, 2), f"<p>x {W2_MARK}SUMMARIES</p>"))),
              tray_rule({"gen": (0, "wrote x"), "qbox": False}))],
          [(False, False, "rc 0, page /w/h/explainers/backlog-table.html NOT inside the page root, "
@@ -2794,7 +3281,8 @@ def _wave2_cases(case, met):
     case("behaviour 1's wave: WAVES[2] ships the subset explain-wave-2 with the thirteen targets of the plan and its "
          "two amendments, and W-5 requires the five regression guards, from Task 7 the two closure targets, from "
          "Task 9 w2-goals-refuses-missing, from Task 10 w2-no-foreign-content, from Task 11 "
-         "w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, and from Task 13 w2-suites-fresh",
+         "w2-page-under-project-root, from Task 12 w2-no-backlog-refusal, from Task 13 w2-suites-fresh, and from "
+         "Task 15 w2-tray-on-first-page — all thirteen",
          lambda: (WAVES[2].subset, [t.id for t in WAVES[2].targets], W5.split("--require ")[1].split(",")),
          (WAVE2, ["w2-closure", "w2-closure-generator", "w2-no-backlog-refusal", "w2-page-under-project-root",
                   "w2-no-foreign-content", "w2-tray-on-first-page", "w2-suites-fresh", "w2-goals-refuses-missing",
@@ -2802,11 +3290,12 @@ def _wave2_cases(case, met):
                   "w2-group-claims-still-reads"],
           ["w2-home-page-unchanged", "w2-epic-still-refused", "w2-g3-still-reads", "w2-goals-still-reads",
            "w2-group-claims-still-reads", "w2-closure", "w2-closure-generator", "w2-goals-refuses-missing",
-           "w2-no-foreign-content", "w2-page-under-project-root", "w2-no-backlog-refusal", "w2-suites-fresh"]))
+           "w2-no-foreign-content", "w2-page-under-project-root", "w2-no-backlog-refusal", "w2-suites-fresh",
+           "w2-tray-on-first-page"]))
     w5_wf = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     case("pin W-5: a step of ci.yml runs `--wave 2 --run --require <the five guards, the two closure targets, "
-         "w2-goals-refuses-missing, w2-no-foreign-content, w2-page-under-project-root, w2-no-backlog-refusal and "
-         "w2-suites-fresh>`; "
+         "w2-goals-refuses-missing, w2-no-foreign-content, w2-page-under-project-root, w2-no-backlog-refusal, "
+         "w2-suites-fresh and w2-tray-on-first-page>`; "
          "with that step's command only in a comment, the pin is red",
          lambda: (pin_red(w5_wf, W5), pin_red(re.sub(rf"^( *)run: {re.escape(W5)}$",
                                                      lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {W5}', w5_wf, flags=re.M),
@@ -3146,6 +3635,822 @@ def _stage_cases(case):
                   for f in (plant_sites, g3_sites, goals_sites, group_sites)], [True] * 4)
 
 
+SENT_FULL = "✓ Sent. The session is watching questions.md — if nothing comes back, say “read my questions”."
+QBOX_PAGE = '<html><body><div id="tray"><textarea id="qbox"></textarea></div></body></html>\n'
+
+
+@contextlib.contextmanager
+def _standin_serve(root: Path, status=200, alter=False, port=0):
+    """A case's stand-in for the wave-1 server: `GET /backlog-table` answers `status` with the built file's bytes (or
+    other bytes when `alter`), `POST /questions` appends the JSON's `text` to `<root>/questions.md`. In-thread, on a
+    free port (or `port`), shut down on every exit path."""
+    import http.server
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            f = root / f"{PAGE_SLUG}.html"
+            body = b"<p>other bytes</p>" if alter or not f.is_file() else f.read_bytes() + b"<script>appended</script>"
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):  # noqa: N802
+            got = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            with open(root / "questions.md", "a", encoding="utf-8") as q:
+                q.write(got["text"] + "\n")
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        yield Started(srv.server_address[1], 0, "")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def _standin_drive(sentnote=SENT_FULL, post=True, polls=(), calls=None):
+    """A case's stand-in for `tray_drive`: records each call, POSTs the marker to `/questions` the way the page's own
+    `send` does (when `post`), and returns the driver's object with `sentnote` and the given poll requests."""
+    def drive(url, marker):
+        if calls is not None:
+            calls.append((url, marker))
+        port = urllib.parse.urlsplit(url).port
+        posts = [{"url": f"http://127.0.0.1:{port}{p}", "method": m, "body": None} for m, p in polls]
+        if post:
+            request(port, "POST", "/questions", {"doc": f"{PAGE_SLUG}.html", "text": marker})
+            posts.append({"url": f"http://127.0.0.1:{port}/questions", "method": "POST", "body": marker})
+        return {"qbox": True, "posts": posts, "sentnote": sentnote, "error": None}
+    return drive
+
+
+def _tray_accept_cases(case):
+    """Plan Task 15 step 4's behaviours 1-11, over stand-ins: the tray rule's prefix, `tray_drive`'s refusals,
+    `serve_and_drive` over a stand-in server, and `accept_wave2` over a stand-in world, tree, generator and drive."""
+    full = {"gen": (0, "wrote x"), "qbox": True, "posts": [{"url": "http://127.0.0.1:1/questions", "method": "POST"}],
+            "sentnote": SENT_FULL, "marker_in_questions": True}
+    case("w2-tray-on-first-page: #sentnote is a PREFIX test — the page's real full sentence is MET; its adjacent "
+         "neighbours 'Sending…', 'Send failed (…)' and a #sentnote never written are NOT MET, named",
+         lambda: (tray_rule(full)[0],
+                  [(tray_rule({**full, "sentnote": n})[0], f"#sentnote reads {n!r}" in tray_rule({**full, "sentnote": n})[1])
+                   for n in ("Sending…", "Send failed (HTTP 500). Is the server still running? "
+                             "python3 scripts/explainer-serve.py", None)]),
+         (True, [(False, True)] * 3))
+    case("r1 CX-6: #sentnote must be the WHOLE word '✓ Sent' then end or '.': bare '✓ Sent' is MET; '✓ Sent failed', "
+         "'✓ Sentinel' and '✓ Sent, then lost' are NOT MET, named",
+         lambda: [(tray_rule({**full, "sentnote": n})[0], tray_rule({**full, "sentnote": n})[1].startswith("#sentnote"))
+                  for n in ("✓ Sent", "✓ Sent failed", "✓ Sentinel", "✓ Sent, then lost")],
+         [(True, False), (False, True), (False, True), (False, True)])
+    case("w2-tray-on-first-page: a page the server answered with 404 is NOT MET — the tray was not driven",
+         lambda: tray_rule({**full, "status": 404}), (False, f"GET /{PAGE_SLUG} answered 404: the tray was not driven"))
+
+    def drive_with(rc=0, out="", err="", raises=None):
+        seen = []
+
+        def run(argv, **kw):
+            seen.append((argv, kw.get("cwd")))
+            if raises is not None:
+                raise raises
+            return subprocess.CompletedProcess(argv, rc, out, err)
+        try:
+            return ("ok", tray_drive("http://x/backlog-table", "m1", run=run, src=Path("/src")), seen)
+        except NotRun as e:
+            return ("NotRun", str(e), seen)
+    good = json.dumps({"qbox": True, "posts": [{"url": "http://x/questions", "method": "POST", "body": "m1"}],
+                       "sentnote": SENT_FULL, "error": None})
+    case("tray_drive: runs `node <src>/scripts/explain-tray-drive.mjs <url> <marker>` from src and returns the "
+         "driver's one object",
+         lambda: drive_with(out=good + "\n"),
+         ("ok", json.loads(good), [(["node", f"/src/{TRAY_DRIVER}", "http://x/backlog-table", "m1"], Path("/src"))]))
+    case("tray_drive: the driver's rc 2 is NotRun 'could not start' naming its error; another rc, a timeout, no Node, "
+         "and objects of another shape are each NotRun, named — never an observation",
+         lambda: [(lambda g: (g[0], g[1].split(":")[0]))(drive_with(**kw)) for kw in (
+             {"rc": 2, "out": json.dumps({"qbox": False, "posts": [], "sentnote": None, "error": "jsdom missing"})},
+             {"rc": 1, "err": "boom"},
+             {"raises": subprocess.TimeoutExpired("node", 60)},
+             {"raises": FileNotFoundError("node")},
+             {"out": json.dumps({"qbox": "yes", "posts": [], "sentnote": None, "error": None})},
+             {"out": json.dumps({"qbox": True, "posts": {}, "sentnote": None, "error": None})},
+             {"out": json.dumps({"qbox": True, "posts": [], "sentnote": 5, "error": None})},
+             {"out": "not json"})],
+         [("NotRun", "the tray driver could not start"), ("NotRun", "the tray driver exited 1"),
+          ("NotRun", "the tray driver did not finish within 60 s"), ("NotRun", "node is not installed"),
+          ("NotRun", "the tray driver printed no boolean qbox"),
+          ("NotRun", "the tray driver printed posts that are not a list of {url, method, body}"),
+          ("NotRun", "the tray driver printed a sentnote that is neither text nor null"),
+          ("NotRun", "the tray driver printed no JSON object")])
+    nobody = json.dumps({"qbox": True, "posts": [{"url": "http://x/questions", "method": "POST"}], "sentnote": SENT_FULL,
+                         "error": None})
+    case("r1 CX-7: tray_drive takes ONE object, complete — any line before it, a missing error or sentnote key, an extra "
+         "key, and a post with no body key are each NotRun, named; a null body is accepted",
+         lambda: [(lambda g: (g[0], g[1] if g[0] == "NotRun" else None))(drive_with(out=o)) for o in (
+             "log line\n" + good,
+             json.dumps({"qbox": True, "posts": [], "sentnote": None}),
+             json.dumps({"qbox": True, "posts": [], "error": None}),
+             json.dumps({"qbox": True, "posts": [], "sentnote": None, "error": None, "extra": 1}),
+             nobody,
+             json.dumps({"qbox": True, "posts": [{"url": "http://x/questions", "method": "POST", "body": None}],
+                         "sentnote": None, "error": None}))],
+         [("NotRun", f"the tray driver printed 2 lines, not one object: {_tail('log line' + chr(10) + good)}"),
+          ("NotRun", "the tray driver printed an object whose keys are ['posts', 'qbox', 'sentnote'], not "
+                     "['qbox', 'posts', 'sentnote', 'error']: " + _tail(json.dumps({"qbox": True, "posts": [], "sentnote": None}))),
+          ("NotRun", "the tray driver printed an object whose keys are ['error', 'posts', 'qbox'], not "
+                     "['qbox', 'posts', 'sentnote', 'error']: " + _tail(json.dumps({"qbox": True, "posts": [], "error": None}))),
+          ("NotRun", "the tray driver printed an object whose keys are ['error', 'extra', 'posts', 'qbox', 'sentnote'], "
+                     "not ['qbox', 'posts', 'sentnote', 'error']: " + _tail(json.dumps(
+                         {"qbox": True, "posts": [], "sentnote": None, "error": None, "extra": 1}))),
+          ("NotRun", f"the tray driver printed posts that are not a list of {{url, method, body}}: {_tail(nobody)}"),
+          ("ok", None)])
+    case("tray_drive: rc 2's reason is the driver's own error text",
+         lambda: drive_with(rc=2, out=json.dumps({"qbox": False, "posts": [], "sentnote": None,
+                                                  "error": "jsdom missing"}))[1],
+         "the tray driver could not start: jsdom missing")
+
+    def drive_elsewhere():
+        """tray_drive called with every parameter other than drive_with's: what the stand-in run was handed."""
+        seen = []
+
+        def run_at(argv, **kw):
+            seen.append((argv, kw.get("cwd"), kw.get("timeout")))
+            return subprocess.CompletedProcess(argv, 0, good + "\n", "")
+        got = tray_drive("http://y:9/other-page", "m2", 7, run=run_at, node="nodejs", src=Path("/elsewhere"))
+        return got == json.loads(good), seen
+    case("tray_drive (fixture variation): the url, marker, timeout, node and src it is handed are the ones it runs — "
+         "`nodejs /elsewhere/<driver> <url> m2` from /elsewhere, timeout 7 — never drive_with's",
+         drive_elsewhere,
+         (True, [(["nodejs", f"/elsewhere/{TRAY_DRIVER}", "http://y:9/other-page", "m2"], Path("/elsewhere"), 7)]))
+    case("cut_e (fixture variation): a Traceback naming check-features.py is cut E; a Traceback naming another file, "
+         "and check-features.py named with no Traceback, are not",
+         lambda: (cut_e('Traceback (most recent call last):\n  File "scripts/check-features.py", line 1'),
+                  cut_e('Traceback (most recent call last):\n  File "scripts/other.py", line 1'),
+                  cut_e("could not read scripts/check-features.py")),
+         (True, False, False))
+
+    d = Path(tempfile.mkdtemp(prefix="w2-tray-"))
+    try:
+        def page_root(html=QBOX_PAGE):
+            r = Path(tempfile.mkdtemp(dir=d))
+            if html is not None:
+                (r / f"{PAGE_SLUG}.html").write_text(html, encoding="utf-8")
+            return r
+
+        def sd(html=QBOX_PAGE, status=200, alter=False, **dkw):
+            r = page_root(html)
+            calls = []
+            drive = dkw.pop("drive", None) or _standin_drive(calls=calls, **dkw)
+            obs = serve_and_drive(_standin_serve(r, status, alter), r, drive)
+            return obs, calls
+        o1, c1 = sd()
+        case("behaviour 1: a served page whose tray POSTs the marker and reads ✓ Sent… is tray MET and served MET, "
+             "driven once at the served URL with the marker that reached questions.md",
+             lambda: (tray_rule({**o1, "gen": (0, "wrote x")})[0], served_rule(o1)[0], len(c1),
+                      c1[0][0].endswith(f"/{PAGE_SLUG}"), o1["marker_in_questions"]),
+             (True, True, 1, True, True))
+        o2, c2 = sd(html="<html><body><p>no tray</p></body></html>")
+        case("behaviour 2: a served page with no #qbox is tray NOT MET naming qbox, and the driver is never run",
+             lambda: (tray_rule({**o2, "gen": (0, "wrote x")}), c2),
+             ((False, 'no id="qbox"'), []))
+        o3, _ = sd(sentnote="", post=False, polls=(("GET", "/_rev"), ("GET", "/_approval")))
+        case("behaviour 3: the page's script removed (only its polls, #sentnote unchanged) is NOT MET naming the "
+             "missing POST",
+             lambda: (lambda r: (r[0], "no POST to /questions" in r[1]))(tray_rule({**o3, "gen": (0, "wrote x")})),
+             (False, True))
+        o4, _ = sd(sentnote="Type a question first.", post=False, polls=(("POST", "/_stale"), ("GET", "/_rev")))
+        case("behaviours 4-5: a send that returns early, the page's own POST /_stale poll firing, is NOT MET naming "
+             "the POST, #sentnote and questions.md — a poll is never counted as the send",
+             lambda: (lambda r: (r[0], "no POST to /questions" in r[1], "#sentnote reads 'Type a question first.'"
+                                 in r[1], "questions.md" in r[1]))(tray_rule({**o4, "gen": (0, "wrote x")})),
+             (False, True, True, True))
+        o7a, _ = sd(alter=True)
+        o7b, c7b = sd(status=404)
+        case("behaviour 7: a body that does not open with the built file is served NOT MET; a 404 is served NOT MET "
+             "and the tray is not driven",
+             lambda: (served_rule(o7a), served_rule(o7b)[0], c7b, tray_rule({**o7b, "gen": (0, "wrote x")})[0]),
+             ((False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"), False, [], False))
+        # Driven INSIDE the case: a mutant whose tray failure escapes serve_and_drive is a red case, never a suite crash.
+        untrayed = (lambda url, marker: _not_run("the tray driver could not start: jsdom missing"),
+                    lambda url, marker: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        case("backlog #1016 CX-1: a tray that could not be driven — the driver raising NotRun, or OSError — keeps the "
+             "served observation (MET) and carries why as the tray's own Failed, no sentinel key; item 3's rule "
+             "reads it as NOT RUN, naming it",
+             lambda: [(served_rule(o)[0], type(o.get("tray")).__name__, getattr(o.get("tray"), "why", None),
+                       "not_run" in o, str(_raised_by(lambda o=o: tray_rule({**o, "gen": (0, "wrote x")}))))
+                      for o in (sd(drive=dv)[0] for dv in untrayed)],
+             [(True, "Failed", "the tray driver could not start: jsdom missing", False,
+               "the tray driver could not start: jsdom missing"),
+              (True, "Failed", "the tray could not be driven: OSError: [Errno 28] No space left on device", False,
+               "the tray could not be driven: OSError: [Errno 28] No space left on device")])
+        o8e, _ = sd(html="")
+        # r2 CX-1: done item 6 is EVERY shipped suite (the spec), wave 1's with wave 2's — not `w2-suites-fresh`'s
+        # wave-2-only population — run in a world that allows wave 1's programs.
+        ran, worlds = [], []
+        every = fetch_every_suite(Ctx(REPO, d), suites=lambda s: ["scripts/a.py", "scripts/b.py"],
+                                  world=lambda c, n, allow: (worlds.append(tuple(allow)) or "W", "T"),
+                                  child=lambda w, tr, argv, timeout: (ran.append((w, tr, argv)) or (0, "1/1 passed")))
+        def shipped_fixture() -> list:
+            """r3 CL-1: `_shipped_suites` over a git-inited copy of the map (cut to the two subsets' components, so
+            no other component's files must exist) and those components' files — never over `REPO` itself: a tree
+            with no `.git` (the mutation harness's copy) must still run this case."""
+            t = Path(tempfile.mkdtemp(prefix="shipped-", dir=d))
+            m = json.loads((REPO / MAP).read_text(encoding="utf-8"))
+            keep = {cid for s in (WAVE2, SUBSET) for cid in m["subsets"][s]["components"]}
+            m["components"] = [c for c in m["components"] if c["id"] in keep]
+            (t / MAP).parent.mkdir(parents=True)
+            (t / MAP).write_text(json.dumps(m), encoding="utf-8")
+            for rel in {f for c in m["components"] for f in c["files"]}:
+                srcs = [p for p in (REPO / rel).rglob("*") if p.is_file()] if rel.endswith("/") else [REPO / rel]
+                for p in srcs:
+                    (t / p.relative_to(REPO)).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(p, t / p.relative_to(REPO))
+            for argv in (["git", "init", "-q"], ["git", "add", "-A"],
+                         ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "s"]):
+                subprocess.run(argv, cwd=t, capture_output=True, check=True)
+            return _shipped_suites(t)
+        case("r2 CX-1: item 6 runs every shipped suite — wave 1's suites and wave 2's own are both listed, the list is "
+             "the union of the two subsets' suites, item 6's fetch is fetch_every_suite, and each suite runs once with "
+             "--self-test in ONE world allowing wave 1's programs",
+             lambda: (lambda listed: (
+                      set(STEP1_SUITES) <= set(listed), GENERATOR in listed, "scripts/backlog_vocab.py" in listed,
+                      dict((n, f) for n, f, _ in WAVE2_OTHERS)[6] is fetch_every_suite, sorted(every["suites"]),
+                      ran, worlds, set(ACCEPT_ALLOW) <= set(worlds[0])))(shipped_fixture()),
+             (True, True, True, True, ["scripts/a.py", "scripts/b.py"],
+              [("W", "T", ["scripts/a.py", "--self-test"]), ("W", "T", ["scripts/b.py", "--self-test"])],
+              [tuple(ACCEPT_ALLOW)], True))
+
+        def every_elsewhere():
+            """fetch_every_suite over another ctx and other stand-ins: what each was asked, and what came back."""
+            asked, built, ran2 = [], [], []
+            got = fetch_every_suite(Ctx(d / "other-src", d / "other-scratch"),
+                                    suites=lambda s: asked.append(s) or ["scripts/c.py"],
+                                    world=lambda c, n, allow: (built.append((c.src, n)) or "W2", "T2"),
+                                    child=lambda w, tr, argv, timeout: (ran2.append((w, tr, argv, timeout))
+                                                                        or (1, "0/1 passed")))
+            return asked, built, ran2, got
+        case("fetch_every_suite (fixture variation): the suites are listed from the ctx's src, the world is built "
+             "from that ctx, and each suite runs by the child it is handed in that world — its result returned "
+             "unchanged",
+             every_elsewhere,
+             ([d / "other-src"], [(d / "other-src", "every")], [("W2", "T2", ["scripts/c.py", "--self-test"], 240)],
+              {"suites": {"scripts/c.py": (1, "0/1 passed")}}))
+
+        def sd_given():
+            """serve_and_drive with a marker and a page handed in, then over a root the server does not serve."""
+            r, other = page_root(), page_root(html=None)
+            calls = []
+            mine = serve_and_drive(_standin_serve(r), r, _standin_drive(calls=calls), marker="w2-tray-given",
+                                   page=str(r / f"{PAGE_SLUG}.html"))
+            elsewhere = serve_and_drive(_standin_serve(r), other, _standin_drive(), page=str(other / "x.html"))
+            return ([m for _, m in calls], mine["marker_in_questions"], mine["same_page"], mine["body_is_file"],
+                    elsewhere["same_page"], elsewhere["body_is_file"], elsewhere["marker_in_questions"])
+        case("serve_and_drive (fixture variation): a marker handed in is the one driven and found in questions.md; a "
+             "page handed in that IS the built file is the same page; a root other than the served one has no built "
+             "file to open the body with and no questions.md holding the marker",
+             sd_given, (["w2-tray-given"], True, True, True, False, False, False))
+        case("r1 CL-8: an EMPTY built file is served NOT MET — every body opens with zero bytes",
+             lambda: served_rule(o8e), (False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"))
+        # Step 6 (architecture review 2026-12-22): the server is owned by the claim its start's parent writes. (a) A
+        # start interrupted AFTER its claim — a daemon listening in a session of its own, then a hang — still gets the
+        # teardown; (b) a start that succeeds and a --stop that fails still has its claimed server ended.
+        claimer = ("import json, os, pathlib, socket, subprocess, sys, time\nport = int(sys.argv[1])\n"
+                   "daemon = ('import socket, sys\\ns = socket.socket()\\ns.setsockopt(socket.SOL_SOCKET, "
+                   "socket.SO_REUSEADDR, 1)\\ns.bind((\"127.0.0.1\", int(sys.argv[1])))\\ns.listen()\\n"
+                   "while True:\\n    s.accept()[0].close()\\n')\n"
+                   "d = subprocess.Popen([sys.executable, '-c', daemon, str(port)], start_new_session=True, "
+                   "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                   "while True:\n    try:\n        socket.create_connection(('127.0.0.1', port), 0.2).close()\n"
+                   "        break\n    except OSError:\n        time.sleep(0.02)\n"
+                   "stamp = subprocess.run(['ps', '-o', 'lstart=,args=', '-p', str(d.pid)], capture_output=True, "
+                   "text=True).stdout.strip()\n"
+                   "pathlib.Path(os.environ['EXPLAINER_SERVE_CLAIM']).write_text(json.dumps({'pid': d.pid, "
+                   "'token': 't' * 32, 'stamp': stamp}))\n"
+                   "pathlib.Path(sys.argv[2]).write_text(str(d.pid))\ntime.sleep(60)\n")
+
+        def interrupted():
+            port, mark, stopped = free_port(), d / "interrupted.pid", d / "interrupted.stop"
+
+            def launch(argv, p, is_start):
+                if is_start:
+                    return [sys.executable, "-c", claimer, str(p), str(mark)], d, dict(os.environ)
+                return [sys.executable, "-c", f"open({str(stopped)!r}, 'w').write('stop')"], d, dict(os.environ)
+
+            def enter():
+                with served(d, launch=launch, find_port=lambda: port, timeout=5):
+                    pass
+            said = str(_raised_by(enter))
+            pid = int(mark.read_text())
+            return said.startswith(f"`{SERVER}` did not finish within 5 s; it was sent SIGINT") or said, stopped.exists(), \
+                _pid_alive(pid), socket_answers(port)
+        case("r1 CX-4 / step 6: a start interrupted AFTER its claim (a timeout, a daemon listening) still gets the "
+             "teardown — --stop runs, the claimed daemon is ended and waited for, the port is silent — and the NotRun "
+             "still reaches the caller",
+             interrupted, (True, True, False, False))
+
+        def raised_over_leftover(exc):
+            """What escapes `served()` when its block raises `exc` while a listener no claim names holds the port —
+            the teardown has something left (its class, its text, and whether a note names the teardown)."""
+            port = free_port()
+            lsn = socket.socket()
+            lsn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+            def launch(argv, p, is_start):     # a start that forks nothing, a --stop that stops nothing
+                return [sys.executable, "-c", "pass"], d, dict(os.environ)
+            got = None
+            try:
+                try:
+                    with served(d, launch=launch, find_port=lambda: port, timeout=30):
+                        lsn.bind(("127.0.0.1", port))
+                        lsn.listen()
+                        raise exc
+                except BaseException as e:  # noqa: BLE001 — what escaped is the observation
+                    got = e
+            finally:
+                lsn.close()
+            return (type(got).__name__, str(got).split(":")[0],
+                    any(n.startswith(f"the teardown: port {port} still answers") for n in getattr(got, "__notes__", ())))
+        case("backlog #1016 r1 CL-1: a KeyboardInterrupt or SystemExit raised in served()'s block while the teardown "
+             "leaves a listener behind still propagates, carrying the leftover as a note; an ordinary exception there "
+             "is replaced by the teardown's CannotRun",
+             lambda: [raised_over_leftover(e) for e in (KeyboardInterrupt("Ctrl-C"), SystemExit(3),
+                                                        RuntimeError("a defect"))],
+             [("KeyboardInterrupt", "Ctrl-C", True), ("SystemExit", "3", True), ("CannotRun", "the teardown", False)])
+
+        def interrupted_stop(first):
+            """What escapes `served()` when the teardown's `--stop` is interrupted by a Ctrl-C (`launch` raising it for
+            the --stop, the seam where the --stop runs) while a listener no claim names holds the port — after the
+            block returned (`first` None) or while the block's own `first` raise unwinds. The note proves end_claimed
+            still ran (backlog #1016 r3 CL-3)."""
+            port = free_port()
+            lsn = socket.socket()
+            lsn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+            def launch(argv, p, is_start):     # a start that forks nothing; the --stop is a second Ctrl-C
+                if not is_start:
+                    raise KeyboardInterrupt("second")
+                return [sys.executable, "-c", "pass"], d, dict(os.environ)
+            got = None
+            try:
+                try:
+                    with served(d, launch=launch, find_port=lambda: port, timeout=30):
+                        lsn.bind(("127.0.0.1", port))
+                        lsn.listen()
+                        if first is not None:
+                            raise first
+                except BaseException as e:  # noqa: BLE001 — what escaped is the observation
+                    got = e
+            finally:
+                lsn.close()
+            return (type(got).__name__, str(got).split(":")[0],
+                    any(n.startswith(f"the teardown: port {port} still answers") for n in getattr(got, "__notes__", ())))
+        case("backlog #1016 r3 CL-3: a second Ctrl-C during the teardown's --stop still runs end_claimed — the "
+             "interrupt propagates carrying the leftover as a note — after a block that returned and over a block's "
+             "own Ctrl-C or ordinary raise",
+             lambda: [interrupted_stop(e) for e in (None, KeyboardInterrupt("first"), RuntimeError("a defect"))],
+             [("KeyboardInterrupt", "second", True)] * 3)
+
+        def real_server():
+            """The one real-server case (§3.4 step 10): the SHIPPED server, its scripts copied into a temp tree whose
+            HOME is its own, started through `served()` on an ephemeral port. NOT RUN, named, where `ps` or `lsof` is
+            missing — a red case, never a pass."""
+            missing = [p for p in ("ps", "lsof") if shutil.which(p) is None]
+            if missing:
+                return f"NOT RUN: the real-server case needs {', '.join(missing)}, absent from PATH"
+            t = d / "real-server"
+            (t / "scripts").mkdir(parents=True)
+            for f in (REPO / "scripts").glob("*.py"):
+                shutil.copy2(f, t / "scripts" / f.name)
+            with served(t) as st:
+                pid = int(re.search(r"\(pid (\d+)\)", st.out).group(1))
+                named = (_serve().read_claim(st.claim) or (None,))[0] == pid
+                up = socket_answers(st.port)
+            return st.rc, up, named, _pid_alive(pid), socket_answers(st.port), (t / "home").is_dir()
+        case("step 10: the shipped server, started through served() under a temp HOME, answers, its claim names the "
+             "pid it printed, and it is gone — the port silent — the moment the block returns",
+             real_server, (0, True, True, False, False, True))
+
+        def failed_stop():
+            t = d / "failed-stop"
+            (t / "scripts").mkdir(parents=True)
+            (t / SERVER).write_text(STANDIN_SERVER)
+            port = free_port()
+
+            def launch(argv, p, is_start):
+                if is_start:
+                    return [sys.executable, *argv], t, _env(t, p, None)
+                return [sys.executable, "-c", "import sys; sys.exit(1)"], t, dict(os.environ)
+            with served(t, launch=launch, find_port=lambda: port) as s:
+                pid = int(re.search(r"\(pid (\d+)\)", s.out).group(1))
+                up = socket_answers(port)
+            return up, _pid_alive(pid), socket_answers(port)
+        case("step 6: a --stop that fails still ends the claimed server, and waits for it — gone the moment the block "
+             "returns, the port silent",
+             failed_stop, (True, False, False))
+        case("behaviour 8: a world's tree with no server file is NotRun 'no server file'",
+             lambda: str(_raised_by(lambda: world_served(None, page_root()))).startswith("no server file"), True)
+
+        def world_served_reads():
+            """(the start bin's `ps` is `sh` when handed `sh`, its `ps` when handed a missing program, what entering
+            the block raises when its port finder cannot find a port) over a stand-in world and a tree WITH a server
+            file. Nothing is started: the block raises before it starts anything."""
+            w = d / "ws-world"
+            (w / "bin").mkdir(parents=True)
+            os.symlink(sys.executable, w / "bin" / "python3")
+            world = types.SimpleNamespace(root=w, bindir=w / "bin", env={"PATH": ""})
+            t = d / "ws-tree"
+            (t / "scripts").mkdir(parents=True)
+            (t / SERVER).write_text("", encoding="utf-8")
+
+            def ps_link(ps):
+                before = set(w.glob("start-bin-*"))
+                world_served(world, t, ps=ps)
+                (made,) = set(w.glob("start-bin-*")) - before
+                return os.path.realpath(made / "ps") if (made / "ps").exists() else None
+            with_sh, with_none = ps_link("sh"), ps_link("no-such-program-for-the-claim")
+            refused = _raised_by(lambda: world_served(world, t, find_port=lambda: _not_run("no free port")).__enter__())
+            return with_sh == os.path.realpath(shutil.which("sh")), with_none, type(refused).__name__, str(refused)
+        case("world_served (fixture variation): the start bin links the `ps` it is handed (`sh`; a missing program "
+             "links none), and the block takes its port from the finder it is handed — one that finds none raises "
+             "NotRun naming it, before anything starts",
+             world_served_reads, (True, None, "NotRun", "no free port"))
+
+        class Iso:
+            class CannotRun(Exception):
+                pass
+            ALWAYS = []
+
+            @staticmethod
+            def port_reason(port):
+                return None
+
+            @staticmethod
+            def build_world(root, allow):
+                (root / "home").mkdir(parents=True)
+                (root / "bin").mkdir()
+                os.symlink(sys.executable, root / "bin" / "python3")
+                return types.SimpleNamespace(root=root, home=root / "home", bindir=root / "bin",
+                                             env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
+                                                  "LANG": "C.UTF-8"})
+
+            @staticmethod
+            def preflight(world, port):
+                return []
+
+        def stub_tree(server=True, under_home=False):
+            def build(dst, world):
+                dst.mkdir(parents=True)
+                if server:      # the wave-1 server and the three modules it imports, nothing else
+                    (dst / "scripts").mkdir()
+                    for f in (SERVER, "scripts/ask_answerer.py", "scripts/page_chrome.py", "scripts/page_markup.py"):
+                        shutil.copy(REPO / f, dst / f)
+                if under_home:
+                    os.symlink(world.home, dst / "docs")
+                return dst
+            return build
+
+        def gen_at(where):
+            def gen(world, tree):
+                out = (world.home / "explainers") if where == "home" else tree / PAGE_ROOT
+                out.mkdir(parents=True, exist_ok=True)
+                (out / f"{PAGE_SLUG}.html").write_text(QBOX_PAGE, encoding="utf-8")
+                return 0, f"wrote {out / f'{PAGE_SLUG}.html'}  (0 rows)"
+            return gen
+        met_item = lambda o: (True, "met")      # noqa: E731
+        all_met = tuple((n, lambda c: {}, met_item) for n in (1, 4, 5, 6))
+        mixed = ((1, lambda c: {}, met_item), (4, lambda c: {}, lambda o: (False, "a planted marker leaked")),
+                 (5, lambda c: _not_run("no world for it"), met_item), (6, lambda c: {}, met_item))
+
+        def acc(name, **kw):
+            kw.setdefault("tree", stub_tree())
+            kw.setdefault("gen", gen_at("root"))
+            kw.setdefault("drive", _standin_drive())
+            kw.setdefault("others", all_met)
+            # Most acceptances below run OUTSIDE their case's lambda, so one that raises would end the whole suite as
+            # an unattributed traceback, no case red (a kill proof found three such mutants, 12-22). A raise is
+            # returned instead as an acceptance whose rc and every line are the RAISED text: each case reading it is
+            # red, named, carrying the message.
+            try:
+                return accept_wave2(d / name, iso=Iso(), **kw)
+            except Exception as e:  # noqa: BLE001 — a crash is a red case, never a pass and never a suite traceback
+                return Accepted(_raised(e), [_raised(e)] * 12, [])
+        a0 = acc("all-met")
+        case("behaviour 11: a run where every item holds prints seven ITEM lines, each MET with its reason, and "
+             "'acceptance: rc 0 — every item MET'; the server is gone when it returns",
+             lambda: (a0.rc, [ln.split(":")[0] for ln in a0.lines[:7]], [ln.split(": ")[1].startswith("MET — ") for ln in a0.lines[:7]],
+                      a0.lines[-1]),
+             (0, [f"ITEM {n} {WAVE2_ITEMS[n]}" for n in range(1, 8)], [True] * 7, "acceptance: rc 0 — every item MET"))
+        # Called DIRECTLY, inside the case (not through `acc`, whose `**kw` the fixture-variation guard cannot read):
+        # this is the suite's one call site that hands accept_wave2 a `ps` of its own.
+        case("step 4 / backlog #1016 CX-3: in a world whose start has no `ps`, the server cannot claim its child, and "
+             "the acceptance is rc 2 with item 7 CANNOT RUN quoting the server's 'could not claim' line — never item 7 "
+             "NOT MET, never the NOT RUN of an observation",
+             lambda: (lambda anp: (
+                 anp.rc, anp.lines[6].startswith(f"ITEM 7 {WAVE2_ITEMS[7]}: CANNOT RUN — the server could not "
+                                                 "claim the child it forked: FAIL: forked pid "),
+                 "could not claim it in" in anp.lines[6],
+                 anp.lines[-1].startswith("acceptance: rc 2 — CANNOT RUN: item 3, 7")))(
+                 accept_wave2(d / "no-ps", iso=Iso(), tree=stub_tree(), gen=gen_at("root"), drive=_standin_drive(),
+                              others=all_met, ps="no-such-program-for-the-claim")),
+             (2, True, True, True))
+        def judged_then_raise():
+            """(rc, each stdout line up to its ' — ') of `accept_main` over wave 2's own acceptance whose item 4 raises
+            a class nobody names AFTER items 2, 7, 3 and 1 were judged — item 1 NOT MET."""
+            raising = ((1, lambda c: {}, lambda o: (False, "a planted marker leaked")),
+                       (4, lambda c: (_ for _ in ()).throw(ValueError("boom")), met_item),
+                       (5, lambda c: {}, met_item), (6, lambda c: {}, met_item))
+            wave = Wave(WAVE2, (), None, lambda w, p, judged: accept_wave2(
+                w, p, iso=Iso(), tree=stub_tree(), gen=gen_at("root"), drive=_standin_drive(), others=raising,
+                judged=judged))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = accept_main(["--world", str(d / "judged-raise"), "--port", str(free_port())], wave)
+            return rc, [ln.split(" — ")[0] for ln in out.getvalue().splitlines()]
+        case("backlog #1016 CX-2: an acceptance that raises after items were judged prints every judged line — a judged "
+             "NOT MET stays visible — then the CANNOT RUN line, rc 2",
+             judged_then_raise,
+             (2, [f"ITEM 1 {WAVE2_ITEMS[1]}: NOT MET", f"ITEM 2 {WAVE2_ITEMS[2]}: MET", f"ITEM 3 {WAVE2_ITEMS[3]}: MET",
+                  f"ITEM 7 {WAVE2_ITEMS[7]}: MET", "CANNOT RUN: ValueError: boom"]))
+        def interrupted_with_note():
+            """(rc, stdout lines) of `accept_main` over an acceptance that raises a KeyboardInterrupt carrying the
+            note `served()` attaches when its teardown leaves a listener behind (backlog #1016 r1 CL-1)."""
+            def accept(w, p, judged):
+                e = KeyboardInterrupt()
+                e.add_note("the teardown: port 12345 still answers")
+                raise e
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    rc = accept_main(["--world", str(d / "interrupt-note")], Wave(WAVE2, (), None, accept))
+            except BaseException as e:  # noqa: BLE001 — what escaped accept_main is the case's red, never the suite's end
+                # (PR #795 CI: with the seam narrowed to Exception, the KeyboardInterrupt ended the whole suite rc 130,
+                # which the mutation harness reads as not caught — backlog #1016 CX-2's mutation SURVIVED)
+                rc = f"ESCAPED {type(e).__name__}"
+            return rc, out.getvalue().splitlines()
+        case("backlog #1016 r2 CX-1: a KeyboardInterrupt carrying the teardown's leftover as a note ends the "
+             "acceptance rc 2 with the CANNOT RUN line naming the note — the listener left behind is never lost",
+             interrupted_with_note,
+             (2, ["CANNOT RUN: KeyboardInterrupt; the teardown: port 12345 still answers"]))
+
+        def outermost(exc):
+            """(rc, stdout lines) of `accept_main` run as the CLI runs it — its `isolated()` the OUTERMOST, the
+            process's isolation depth reset to 0 for the call and restored after — over an acceptance raising `exc`.
+            Every other accept_main case runs nested in the suite's own `isolated()`, where its reporter neither
+            prints nor rewrites (backlog #1016 r3 CL-1 / CL-2)."""
+            import fixture_git     # noqa: E402 — its depth counter is the one the reporter reads
+            def accept(w, p, judged):
+                raise exc
+            depth, out = fixture_git._DEPTH, io.StringIO()
+            saved, depth[0] = depth[0], 0
+            try:
+                with contextlib.redirect_stdout(out):
+                    rc = accept_main(["--world", str(d / "outermost")], Wave(WAVE2, (), None, accept))
+            except BaseException as e:  # noqa: BLE001 — what escaped accept_main is the case's red
+                rc = f"ESCAPED {type(e).__name__}"
+            finally:
+                depth[0] = saved
+            return rc, out.getvalue().splitlines()
+
+        def noted(e):
+            e.add_note("the teardown: port 12345 still answers")
+            return e
+        case("backlog #1016 r3 CL-1 / CL-2: run as the CLI runs it (its isolated() the outermost), an acceptance "
+             "raising SystemExit() or SystemExit(0) carrying the teardown's note, or a ValueError, prints exactly one "
+             "CANNOT RUN line naming the raise as raised and its note, rc 2 — never 'SystemExit: 1', never the "
+             "suite's '[FAIL] the suite ended early' line",
+             lambda: [outermost(noted(SystemExit())), outermost(noted(SystemExit(0))), outermost(ValueError("boom"))],
+             [(2, ["CANNOT RUN: SystemExit; the teardown: port 12345 still answers"]),
+              (2, ["CANNOT RUN: SystemExit: 0; the teardown: port 12345 still answers"]),
+              (2, ["CANNOT RUN: ValueError: boom"])])
+        am = acc("mixed", others=mixed)
+        case("behaviour 11: an item NOT MET and an item NOT RUN are each named on their own line, and NOT RUN makes "
+             "the run rc 2",
+             lambda: (am.rc, am.lines[3], am.lines[4], am.lines[-1]),
+             (2, f"ITEM 4 {WAVE2_ITEMS[4]}: NOT MET — a planted marker leaked",
+              f"ITEM 5 {WAVE2_ITEMS[5]}: NOT RUN — no world for it", "acceptance: rc 2 — NOT RUN: item 5; NOT MET: item 4"))
+        ah = acc("home", gen=gen_at("home"))
+        case("behaviour 9: a generator that writes to <HOME>/explainers is item 2 NOT MET naming the old destination, "
+             "and items 3 and 7 NOT MET (nothing was served); the run is rc 1",
+             lambda: (ah.rc, [ln.split(": ")[1].split(" — ")[0] for ln in ah.lines[:7]],
+                      "explainers/backlog-table.html" in ah.lines[1]),
+             (1, ["MET", "NOT MET", "NOT MET", "MET", "MET", "MET", "NOT MET"], True))
+        case("behaviour 9: a tree whose page root lies under the world's HOME is CANNOT RUN, rc 2, before anything runs",
+             lambda: (lambda g: (g.rc, g.lines[0].startswith("CANNOT RUN: the world's HOME "),
+                                 g.lines[0].endswith("are not disjoint")))(acc("disjoint", tree=stub_tree(under_home=True))),
+             (2, True, True))
+        case("behaviour 8: a tree with no server file is CANNOT RUN, rc 2, naming it; a port finder that cannot find a "
+             "port is CANNOT RUN, rc 2",
+             lambda: ((lambda g: (g.rc, g.lines))(acc("no-server", tree=stub_tree(server=False))),
+                      (lambda g: (g.rc, g.lines))(accept_wave2(d / "no-port", iso=Iso(), tree=stub_tree(),
+                                                               find_port=lambda: _not_run("no free port")))),
+             ((2, [f"CANNOT RUN: no server file: the world's tree has no {SERVER}"]), (2, ["CANNOT RUN: no free port"])))
+
+        class RefusingIso(Iso):
+            @staticmethod
+            def build_world(root, allow):
+                raise Iso.CannotRun("no sandbox here")
+        case("accept_wave2 (fixture variation): it builds its world with the isolation it is HANDED, and loads one by "
+             "`load` only when handed none — a handed iso, and a loaded one, whose world cannot be built are each "
+             "CANNOT RUN, rc 2, naming why",
+             lambda: [(lambda g: (g.rc, g.lines))(g) for g in (
+                 accept_wave2(d / "iso-handed", iso=RefusingIso(), tree=stub_tree()),
+                 accept_wave2(d / "iso-loaded", load=RefusingIso, tree=stub_tree()))],
+             [(2, ["CANNOT RUN: the wave-2 world cannot be built: no sandbox here"])] * 2)
+        case("accept_wave2 (fixture variation): the default tree is built from the `src` it is handed — a src with no "
+             "shipped template is CANNOT RUN, rc 2, naming that src's template",
+             lambda: (lambda g: (g.rc, len(g.lines), g.lines[0].startswith("CANNOT RUN: FileNotFoundError: "),
+                                 str(d / "no-such-src" / TEMPLATE) in g.lines[0]))(
+                 accept_wave2(d / "src-elsewhere", iso=Iso(), src=d / "no-such-src")),
+             (2, 1, True, True))
+        busy = d / "busy"
+        busy.mkdir()
+        (busy / "x").write_text("x")
+        # A name of this run's own, and removed if made: a mutant that skips the refusal builds its world THERE, in
+        # the tree, and a fixed name left behind turned the next run's control red (PR #795 CI shard 11 re-control).
+        inside = REPO / "scripts" / f"never-made-by-wave-2-{os.getpid()}-{os.urandom(4).hex()}"
+
+        def refused_and_nothing_made():
+            try:
+                return (accept_wave2(busy, iso=Iso(), tree=stub_tree()).lines,
+                        accept_wave2(inside, iso=Iso(), tree=stub_tree()).lines, inside.exists(),
+                        sorted(p.name for p in busy.iterdir()))
+            finally:
+                shutil.rmtree(inside, ignore_errors=True)
+        case("behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the "
+             "same words — and nothing is made",
+             refused_and_nothing_made,
+             ([f"CANNOT RUN: --world {busy.resolve()} is not an empty directory"],
+              [f"CANNOT RUN: --world {inside} is inside this repository; the world must lie outside it"], False, ["x"]))
+
+        def gen_both(world, tree):      # the page under the root AND the old <HOME>/explainers copy
+            gen_at("home")(world, tree)
+            return gen_at("root")(world, tree)
+
+        def gen_nofile(world, tree):    # says it wrote the page under the root; wrote nothing
+            return 0, f"wrote {tree / PAGE_ROOT / f'{PAGE_SLUG}.html'}  (0 rows)"
+        item_word = lambda g, n: g.lines[n - 1].split(": ")[1].split(" — ")[0]      # noqa: E731
+        a_both, a_none = acc("both", gen=gen_both), acc("nofile", gen=gen_nofile)
+        case("r1 CL-1 / CX-3: item 2 is NOT MET when the page lands under the root AND <HOME>/explainers holds the old "
+             "copy (named), and when the generator names a page under the root but no file is there (said)",
+             lambda: ((item_word(a_both, 2), a_both.lines[1].endswith("<HOME>/explainers/backlog-table.html EXISTS")),
+                      (item_word(a_none, 2), a_none.lines[1].endswith("and no file is at it"))),
+             (("NOT MET", True), ("NOT MET", True)))
+        timed = f"`{GENERATOR}` did not finish within 120 s in the wave-2 world"
+        # The acceptance runs INSIDE the case, as r2 CX-4's do: a boundary whose catch is gone raises there, a red
+        # CASE, never a traceback that ends the whole suite unattributed (a kill proof found the latter, 12-22).
+        case("r1 CX-5 / r3 CL-2: a generator that did not finish is items 2, 3 and 7 NOT RUN naming it, the other "
+             "items still judged, rc 2 — never a traceback",
+             lambda: (lambda a_to: (a_to.rc, a_to.lines[1], a_to.lines[2], item_word(a_to, 1), a_to.lines[-1]))(
+                 acc("gen-timeout", gen=lambda w, tr: _not_run(timed))),
+             (2, f"ITEM 2 {WAVE2_ITEMS[2]}: NOT RUN — {timed}", f"ITEM 3 {WAVE2_ITEMS[3]}: NOT RUN — {timed}", "MET",
+              "acceptance: rc 2 — NOT RUN: item 2, 3, 7"))
+
+        def gen_failed(world, tree):    # writes the page and says so, then exits 1
+            said = gen_at("root")(world, tree)[1]
+            return 1, f"{said}\nboom"
+        a_f = acc("gen-failed", gen=gen_failed)
+        case("r1 CL-4: a generator that wrote the page but exited 1 is item 3 NOT MET naming the generator, although "
+             "the page was served and its tray worked",
+             lambda: (item_word(a_f, 7), a_f.lines[2]),
+             ("MET", f"ITEM 3 {WAVE2_ITEMS[3]}: NOT MET — the generator did not write the first page: "
+                     f"{_said_out(1, 'boom')}"))
+
+        # r2 CX-3: items 2 and 7 observe ONE page. A generator that reports and writes another file while leaving a
+        # backlog-table.html behind satisfies item 2; item 7 must not read MET over the file it did not accept.
+        def gen_two(world, tree):
+            gen_at("root")(world, tree)
+            other = tree / PAGE_ROOT / "w2-other-page.html"
+            other.write_text(QBOX_PAGE, encoding="utf-8")
+            return 0, f"wrote {other}  (0 rows)"
+
+        def gen_unnamed(world, tree):   # writes backlog-table.html, names nothing
+            gen_at("root")(world, tree)
+            return 0, "done"
+        a_two, a_unnamed = acc("two-files", gen=gen_two), acc("unnamed", gen=gen_unnamed)
+        case("r2 CX-3: item 7 judges the page item 2 accepted — a reported w2-other-page.html beside a stray "
+             "backlog-table.html is item 2 MET and item 7 NOT MET, naming it; a generator that names no page is item 7 "
+             "NOT MET too",
+             lambda: (item_word(a_two, 2), item_word(a_two, 7),
+                      a_two.lines[6].endswith(f"w2-other-page.html) is NOT the file served at /{PAGE_SLUG}"),
+                      item_word(a_unnamed, 7), "(none named) is NOT the file served" in a_unnamed.lines[6]),
+             ("MET", "NOT MET", True, "NOT MET", True))
+
+        # r2 CX-4: an OSError at each remaining boundary — running the generator, serving the page, making the items'
+        # scratch — is a named NOT RUN and rc 2, never a traceback.
+        def gen_oserror(world, tree):
+            raise PermissionError(13, "Permission denied", str(tree / GENERATOR))
+
+        def serve_oserror(name):
+            """`acc(name)` whose serve's own read of the world's questions.md raises PermissionError, an OSError
+            outside the tray's observation (a driver's own OSError is the tray's, CX-1). Injected AT that read —
+            `Path.read_text` raising for that one path, restored in `finally` — never by `chmod 0`, which root can
+            still read (backlog #1016 r1 CX-1 / CL-2)."""
+            q, real = os.path.realpath(d / name / "tree" / PAGE_ROOT / "questions.md"), Path.read_text
+
+            def read_text(self, *a, **kw):
+                if os.path.realpath(self) == q:
+                    raise PermissionError(13, "Permission denied", str(self))
+                return real(self, *a, **kw)
+            Path.read_text = read_text
+            try:
+                return acc(name)
+            finally:
+                Path.read_text = real
+
+        def gen_blocks_scratch(world, tree):
+            (tree.parent / "items").write_text("in the way", encoding="utf-8")
+            return gen_at("root")(world, tree)
+        # The acceptances run INSIDE the case: a boundary whose catch is gone raises there, a red CASE the mutation
+        # harness can read, never a raise that ends the suite.
+        case("r2 CX-4: an OSError running the generator is items 2 and 3 NOT RUN naming it; one serving the page is "
+             "items 7 and 3 NOT RUN naming it; one making the items' scratch is items 1, 4, 5 and 6 NOT RUN naming "
+             "it — each rc 2",
+             lambda: (lambda a_go, a_so, a_sc: (
+                      (a_go.rc, a_go.lines[1].split(" — ", 1)[1].startswith("the generator could not be run: "
+                                                                            "PermissionError"),
+                       item_word(a_go, 3)),
+                      (a_so.rc, item_word(a_so, 7), "the page could not be served: PermissionError: [Errno 13] "
+                                                    "Permission denied: " in a_so.lines[6],
+                       item_word(a_so, 3)),
+                      (a_sc.rc, [item_word(a_sc, n) for n in (1, 4, 5, 6)],
+                       "the items' scratch directory" in a_sc.lines[0] and "FileExistsError" in a_sc.lines[0])))(
+                 acc("os-gen", gen=gen_oserror), serve_oserror("os-serve"),
+                 acc("os-scratch", gen=gen_blocks_scratch)),
+             ((2, True, "NOT RUN"), (2, "NOT RUN", True, "NOT RUN"), (2, ["NOT RUN"] * 4, True)))
+
+        # step 8 (§3.2): every failed observation is NOT RUN on exactly the items that read it, named, rc 2 — the
+        # one `attempt` driven at five inputs: the generator raising NotRun and OSError, the serve raising NotRun (its
+        # start could not claim the child) and OSError, the scratch an OSError.
+        def not_run_items(a):
+            return a.rc, [n for n in WAVE2_ITEMS if item_word(a, n) in ("NOT RUN", "CANNOT RUN")]
+        case("step 8: a generator raising NotRun or OSError is items 2, 3 AND 7 NOT RUN (r3 CL-2); a serve raising "
+             "NotRun or OSError is items 7 and 3; a scratch that could not be made is items 1, 4, 5 and 6; a tray that "
+             "could not be driven (its driver raising NotRun or OSError, backlog #1016 CX-1) is item 3 alone — each rc "
+             "2, each item naming the one failure",
+             lambda: [(not_run_items(a), len({a.lines[n - 1].split(" — ", 1)[1] for n in not_run_items(a)[1]}))
+                      for a in (acc("s8-gen-notrun", gen=lambda w, tr: _not_run(timed)),
+                                acc("s8-gen-os", gen=gen_oserror),
+                                acc("s8-serve-notrun", ps="no-such-program-for-the-claim"),
+                                serve_oserror("s8-serve-os"),
+                                acc("s8-scratch-os", gen=gen_blocks_scratch),
+                                acc("s8-tray", drive=lambda url, marker: _not_run("the tray driver could not start")),
+                                acc("s8-tray-os", drive=lambda url, marker: (_ for _ in ()).throw(
+                                    OSError(28, "No space left on device"))))],
+             [((2, [2, 3, 7]), 1), ((2, [2, 3, 7]), 1), ((2, [3, 7]), 1), ((2, [3, 7]), 1), ((2, [1, 4, 5, 6]), 1),
+              ((2, [3]), 1), ((2, [3]), 1)])
+
+        def os_tree(dst, world):
+            raise PermissionError(13, "Permission denied", str(dst))
+        os_others = ((1, lambda c: (_ for _ in ()).throw(OSError(28, "No space left on device")), met_item),
+                     (4, lambda c: {}, met_item), (5, lambda c: {}, met_item), (6, lambda c: {}, met_item))
+        case("r1 CL-3: an OSError in setup is CANNOT RUN rc 2, and in an item's fetch that item NOT RUN, rc 2 — never "
+             "the NOT MET rc 1 with a traceback",
+             lambda: ((lambda g: (g.rc, g.lines))(acc("os-setup", tree=os_tree)),
+                      (lambda g: (g.rc, g.lines[0]))(acc("os-item", others=os_others))),
+             ((2, [f"CANNOT RUN: PermissionError: [Errno 13] Permission denied: '{d.resolve() / 'os-setup' / 'tree'}'"]),
+              (2, f"ITEM 1 {WAVE2_ITEMS[1]}: NOT RUN — OSError: [Errno 28] No space left on device")))
+
+        # r1 CL-2: a server that outlives the teardown. The tree's "server" is a script that starts nothing and exits 0;
+        # the generator stand-in opens an in-thread listener on the run's port AFTER the refusals checked it, which no
+        # teardown of the run can stop. The case shuts it down itself.
+        def fake_server_tree(dst, world):
+            dst.mkdir(parents=True)
+            (dst / "scripts").mkdir()
+            (dst / SERVER).write_text("print('started nothing')\n", encoding="utf-8")
+            return dst
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            free = s.getsockname()[1]
+        held = []
+
+        def gen_and_listen(world, tree):
+            res = gen_at("root")(world, tree)
+            cm = _standin_serve(tree / PAGE_ROOT, port=free)
+            cm.__enter__()
+            held.append(cm)
+            return res
+        try:
+            a_out = acc("outlived", tree=fake_server_tree, gen=gen_and_listen, find_port=lambda: free)
+        finally:
+            for cm in held:
+                cm.__exit__(None, None, None)
+        case("r1 CL-2 / step 6 / backlog #1016 CX-3: a port still answering after the teardown, with no claim naming "
+             "what holds it, is item 7 CANNOT RUN naming the teardown (and item 3 with it), rc 2 — the one teardown is "
+             "the one reporter",
+             lambda: (a_out.rc, [item_word(a_out, n) for n in range(1, 8)],
+                      a_out.lines[6].endswith(f"the teardown: port {free} still answers and no claim names what holds "
+                                              "it"), a_out.lines[-1]),
+             (2, ["MET", "MET", "CANNOT RUN", "MET", "MET", "MET", "CANNOT RUN"], True,
+              "acceptance: rc 2 — CANNOT RUN: item 3, 7"))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _self_test_body() -> int:
     global port_finder
     ok = fail = 0
@@ -3160,7 +4465,10 @@ def _self_test_body() -> int:
             ok += 1
         else:
             fail += 1
-            print(f"[FAIL] {name}: got {got!r} want {want!r}")
+            # The got and want reprs with every `": got"` broken up, as `_raised` breaks a message's: a got holding a
+            # captured suite's own `[FAIL] …: got …` line moved the LAST `": got "` into the got, and the harness read
+            # the case's name as the name plus half its got (PR #795 CI, backlog #1016 r3 CL-1's mutation).
+            print(f"[FAIL] {name}: got {_unparsed(got)} want {_unparsed(want)}")
 
     # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
     # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
@@ -3171,6 +4479,22 @@ def _self_test_body() -> int:
     ok, fail = _counts
     case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
          lambda: _attributes, True)
+
+    def got_attributes():
+        """The `[FAIL]` line THIS runner prints for a red case named 'a: b' whose got and want each hold a captured
+        `[FAIL] x: got 1` line, read back by `check-plan-code.parse_fail_names`'s rule, typed here as
+        `fixture_git.runner_attributes_raise` types it (no import edge). The counters are restored around the red probe."""
+        nonlocal ok, fail
+        counts, buf = (ok, fail), io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            case("a: b", lambda: ["[FAIL] x: got 1"], ["[FAIL] y: got 2"])
+        ok, fail = counts
+        return [ln.strip()[7:].rsplit(": got ", 1)[0].strip()
+                for ln in buf.getvalue().split("\n") if ln.strip().startswith("[FAIL] ")]
+    case("a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses "
+         "back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'",
+         lambda: got_attributes() == ["a: b"], True)  # r6 C6-1: compared to True, so THIS case's own [FAIL] line
+    # holds no delimiter and parses back to its name even under the mutant that switches the escape off.
 
     def met(rule, yes, no):
         """A rule at a met and a not-met observation, in ONE case (plan Task 1)."""
@@ -3682,14 +5006,17 @@ def _self_test_body() -> int:
              [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2)")] * 2
              + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2)")])
 
-        def accept_io(rc):
+        def accept_io(rc, raises=None):
             """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
-            wave 1's acceptance replaced by a fake that records its arguments and returns `rc`; WAVES is restored."""
+            wave 1's acceptance replaced by a fake that records its arguments and returns `rc` — or raises `raises`;
+            WAVES is restored."""
             calls, real = [], WAVES[1]
             world = Path(tempfile.mkdtemp(prefix="accept-", dir=work))
 
-            def fake(world_dir, port):
+            def fake(world_dir, port, judged):
                 calls.append((world_dir == str(world), port))
+                if raises is not None:
+                    raise raises
                 return Accepted(rc, [f"fake acceptance: rc {rc}"], [])
             WAVES[1] = Wave(real.subset, real.targets, real.tree, fake)
             try:
@@ -3701,6 +5028,24 @@ def _self_test_body() -> int:
              "--port given, prints its lines and returns its rc — 0 when it passes, 1 when it does not",
              lambda: [accept_io(0), accept_io(1)],
              [(0, ["fake acceptance: rc 0"], [(True, 50123)]), (1, ["fake acceptance: rc 1"], [(True, 50123)])])
+        case("step 9: an acceptance raising a class nobody names (ValueError, KeyError) is rc 2 with one 'CANNOT RUN: "
+             "<class>: <message>' line — never rc 1, never a traceback",
+             lambda: [accept_io(0, raises=ValueError("boom")), accept_io(1, raises=KeyError("page"))],
+             [(2, ["CANNOT RUN: ValueError: boom"], [(True, 50123)]),
+              (2, ["CANNOT RUN: KeyError: 'page'"], [(True, 50123)])])
+
+        def seam(exc):
+            """accept_io over an acceptance raising `exc`, or ("ESCAPED", its class) when it got past `main`."""
+            try:
+                return accept_io(0, raises=exc)
+            except BaseException as e:  # noqa: BLE001 — what escaped the seam is the case's red, never the suite's end
+                return "ESCAPED", type(e).__name__
+        case("backlog #1016 CX-2: an acceptance raising SystemExit(1), KeyboardInterrupt or GeneratorExit — classes "
+             "outside Exception — is rc 2 with one 'CANNOT RUN: <class>: <message>' line, never an exit 1 with no item "
+             "NOT MET",
+             lambda: [seam(SystemExit(1)), seam(KeyboardInterrupt()), seam(GeneratorExit("closed"))],
+             [(2, ["CANNOT RUN: SystemExit: 1"], [(True, 50123)]), (2, ["CANNOT RUN: KeyboardInterrupt"], [(True, 50123)]),
+              (2, ["CANNOT RUN: GeneratorExit: closed"], [(True, 50123)])])
         case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, "
              "wave 2; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
              lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
@@ -4919,9 +6264,169 @@ sock.serve_forever()
     finally:
         shutil.rmtree(work, ignore_errors=True)
     _wave2_cases(case, met)
+    _tray_accept_cases(case)
+    _claim_cases(case)
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
+
+
+def _claim_cases(case):
+    """The Phase 6 redesign of Task 15's server ownership (architecture-review-2026-12-22-t15-acceptance-run §3.1):
+    the server is owned by the claim its start's parent writes, read through `explainer-serve.py`'s own reader."""
+    d = Path(tempfile.mkdtemp(prefix="claim-cases-")).resolve()
+    try:
+        def borrow():
+            names = {n: getattr(_serve(), n, None) for n in SERVE_BORROWS}
+            gone = types.SimpleNamespace(**{n: v for n, v in names.items() if n != "read_claim"})
+            return all(v is not None for v in names.values()), str(_raised_by(lambda: _serve_borrowed(gone)))
+        case("step 2: explainer-serve.py is borrowed as a module — every borrowed name is there; a module missing one "
+             "is refused NAMING it",
+             borrow,
+             (True, "scripts/explainer-serve.py no longer defines read_claim — check-explain-waves.py borrows its "
+                    "claim reader rather than copying it. Re-point the borrow, or no acceptance server is owned"))
+
+        def real_claim():
+            t = d / "real"
+            (t / "scripts").mkdir(parents=True)
+            for f in (SERVER, "scripts/ask_answerer.py", "scripts/page_chrome.py", "scripts/page_markup.py"):
+                shutil.copy(REPO / f, t / f)
+            port, claim = free_port(), d / "real.claim"
+            with tempfile.TemporaryFile("w+") as out:
+                rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT, timeout=60,
+                                    env={**_env(t, port, None), _serve().CLAIM_ENV: str(claim)}).returncode
+            got = _serve().read_claim(claim)
+            if got is None:
+                return rc, "no claim"
+            srv = _serve().Server(*got, str(t / "explainers"), port)
+            alive = _serve().process_stamp(srv.pid) == srv.stamp
+            return rc, alive, _serve().end_server(srv, None), socket_answers(port)
+        case("step 2: a real start's claim round-trips through the borrowed reader — it names the live server by its "
+             "stamp, and the borrowed end_server ends it",
+             real_claim, (0, True, ("alive", "gone"), False))
+
+        def standin_claim(env_claim=True):
+            t = d / f"standin-{env_claim}"
+            (t / "scripts").mkdir(parents=True)
+            (t / SERVER).write_text(STANDIN_SERVER)
+            port, claim = free_port(), d / f"standin-{env_claim}.claim"
+            extra = {_serve().CLAIM_ENV: str(claim)} if env_claim else {}
+            with tempfile.TemporaryFile("w+") as out:
+                rc = subprocess.run([sys.executable, SERVER], cwd=t, stdin=subprocess.DEVNULL, stdout=out,
+                                    stderr=subprocess.STDOUT, timeout=60, env={**_env(t, port, None), **extra}).returncode
+            try:
+                got = _serve().read_claim(claim)
+                return rc, got is not None and _serve().process_stamp(got[0]) == got[2]
+            finally:
+                subprocess.run([sys.executable, SERVER, "--stop"], cwd=t, env=_env(t, port, None),
+                               capture_output=True, timeout=30)
+        case("step 3: the stand-in server writes a claim, in the server's format and from the parent side, that the "
+             "borrowed read_claim reads and whose stamp names the live stand-in; with no claim env it writes none",
+             lambda: (standin_claim(), standin_claim(env_claim=False)), ((0, True), (0, False)))
+
+        def start(name, body, timeout=30, grace=5.0, label="scripts/x.py"):
+            """(rc, out) of `start_owned` over a `python3 -c body` start, or ("RAISED", message); `body` sees
+            `MARK`, a path it may write, and `CLAIM`, the claim path it was handed."""
+            mark, claim = d / f"{name}.mark", d / f"{name}.claim"
+            src = f"MARK, CLAIM = {str(mark)!r}, {str(claim)!r}\n" + body
+            try:
+                return start_owned([sys.executable, "-c", src], d, dict(os.environ), claim, timeout=timeout,
+                                   grace=grace, label=label)
+            except CannotRun as e:      # backlog #1016 CX-3: the word is part of what a case reads
+                return "CANNOT RUN", str(e)
+            except NotRun as e:
+                return "RAISED", str(e)
+            finally:
+                mark_text = mark.read_text() if mark.exists() else ""
+                start.marks[name] = mark_text
+        start.marks = {}
+        on_int = ("import pathlib, signal, sys, time\n"
+                  "signal.signal(signal.SIGINT, lambda *a: (pathlib.Path(MARK).write_text('INT'), sys.exit(3)))\n"
+                  "time.sleep(60)\n")
+        ignores = "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\ntime.sleep(60)\n"
+        case("step 5: a start that outlives its timeout is sent SIGINT, never SIGKILL first, and the run says why it "
+             "is NOT RUN",
+             lambda: (start("int", on_int, timeout=0.5), start.marks["int"]),
+             (("RAISED", "`scripts/x.py` did not finish within 0.5 s; it was sent SIGINT and exited (rc 3)"), "INT"))
+
+        def inherited_ignore():
+            was = signal.signal(signal.SIGINT, signal.SIG_IGN)
+            try:
+                got = start("inh", "import time\ntime.sleep(60)\n", timeout=0.5, grace=5.0)
+            finally:
+                signal.signal(signal.SIGINT, was)
+            # rc 1 (KeyboardInterrupt) or -2 (SIGINT before the interpreter's handler): either way SIGINT ended it
+            return got[0], re.fullmatch(r"`scripts/x\.py` did not finish within 0\.5 s; it was sent SIGINT and exited "
+                                        r"\(rc (1|-2)\)", got[1]) is not None
+        case("step 5: a run launched with SIGINT ignored (backgrounded) still hands its start a default SIGINT — the "
+             "timeout's SIGINT ends it, never the SIGKILL escalation",
+             inherited_ignore, ("RAISED", True))
+        case("step 5 / backlog #1016 CX-3: a start that ignores SIGINT past the wait is SIGKILLed, and that is CANNOT "
+             "RUN naming the escalation — a child it forked may be unclaimed",
+             lambda: start("ign", ignores, timeout=0.3, grace=0.3),
+             ("CANNOT RUN", "`scripts/x.py` did not finish within 0.3 s and ignored SIGINT for 0.3 s: it was SIGKILLed, so "
+                        "a server it forked may be unclaimed"))
+        case("step 5: a start that exits nonzero yields its rc and output unchanged; one that exits 0 was handed the "
+             "claim path in the claim env",
+             lambda: (start("rc5", "import sys\nprint('boom')\nsys.exit(5)\n"),
+                      start("env", f"import os\nprint(os.environ[{_serve().CLAIM_ENV!r}] == CLAIM)\n")),
+             ((5, "boom\n"), (0, "True\n")))
+        case("step 4 / backlog #1016 CX-3: a start whose server could not claim its child (no `ps` to stamp it) is "
+             "CANNOT RUN quoting the server's line — never a served page judged NOT MET",
+             lambda: start("noclaim", "import sys\nprint(f'FAIL: forked pid 7 but could not claim it in {CLAIM} (ps "
+                                      "could not stamp it); reaped it. NOT RUNNING.')\nsys.exit(1)\n"),
+             ("CANNOT RUN", f"the server could not claim the child it forked: FAIL: forked pid 7 but could not claim it in "
+                        f"{d / 'noclaim.claim'} (ps could not stamp it); reaped it. NOT RUNNING."))
+
+        def start_direct():
+            """start_owned called directly with a cwd, an env and a claim other than `start`'s: what the start saw."""
+            here = d / "elsewhere"
+            here.mkdir()
+            c = d / "direct.claim"
+            rc, out = start_owned([sys.executable, "-c", "import os\nprint(os.getcwd())\nprint(os.environ['W2_PROBE'])\n"
+                                   f"print(os.environ[{_serve().CLAIM_ENV!r}])\n"],
+                                  here, {**os.environ, "W2_PROBE": "probe-value"}, c)
+            return rc, out.splitlines() == [os.path.realpath(here), "probe-value", str(c)]
+        case("step 5 (fixture variation): the start runs the cmd it is handed, in the cwd it is handed, under the env "
+             "it is handed with the claim env naming the claim it is handed",
+             start_direct, (0, True))
+        case("step 5 (fixture variation): the escalation names the label, the timeout and the grace it is handed",
+             lambda: str(_raised_by(lambda: start_owned([sys.executable, "-c", ignores], d, os.environ,
+                                                        d / "labelled.claim", 0.4, 0.2, "scripts/labelled.py"))),
+             "`scripts/labelled.py` did not finish within 0.4 s and ignored SIGINT for 0.2 s: it was SIGKILLed, so a "
+             "server it forked may be unclaimed")
+
+        def stale():
+            p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+            try:
+                claim = d / "stale.claim"
+                claim.write_text(json.dumps({"pid": p.pid, "token": "t" * 32, "stamp": "Mon Jan  1 00:00:00 2001  x"}))
+                return end_claimed(claim, free_port()), p.poll() is None
+            finally:
+                p.kill()
+                p.wait()
+
+        def answering():
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            s.listen()
+            try:
+                port = s.getsockname()[1]
+                return end_claimed(d / "no-such.claim", port) == f"port {port} still answers and no claim names " \
+                                                                  "what holds it"
+            finally:
+                s.close()
+        bad = d / "bad.claim"
+        bad.write_text("{}")
+        case("step 6: no claim and a silent port ends nothing and says nothing; no claim and an answering port is "
+             "said; a malformed claim is said; a claim whose stamp no longer matches (a reused pid) signals nobody",
+             lambda: (end_claimed(d / "no-such.claim", free_port()), answering(),
+                      end_claimed(bad, free_port()).startswith("the claim could not be read (backlog #863: the claim"),
+                      stale()),
+             ("", True, True, ("", True)))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def _serve_get(tree):

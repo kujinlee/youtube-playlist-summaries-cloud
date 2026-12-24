@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1016-t15-residuals-r3-claude.md": "100644 a7331a34bda9f60333569d683f2571e8eff1e95f"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "092bc5ef22537379a9f3771fe4f4224da4770ee6",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1016-r3-claude.txt",
+  "reason": "claude half filed: 9271 chars, names 092bc5ef2253",
+  "refused": false,
+  "review": "fix-1016-t15-residuals-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1016-t15-residuals",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

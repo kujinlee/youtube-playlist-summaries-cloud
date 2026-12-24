@@ -3,7 +3,7 @@
 (backlog #330, #495, #619). It NEVER closes one.
 
     python3 scripts/sweep-red-alert.py              # in CI: reads SWEEP, SHA, EVENT, RUN_URL, RECORD_DIR; acts via gh
-    python3 scripts/sweep-red-alert.py --self-test  # 42 cases
+    python3 scripts/sweep-red-alert.py --self-test  # 56 cases
 
 WHY THIS EXISTS. A pull request's sweep is diff-scoped, so what it does not select is measured only by the full
 sweep on master, AFTER merge. A red full sweep therefore opens an issue labelled `sweep-red` (or comments on the
@@ -36,6 +36,10 @@ step raises — "file first, then go red", as the red alert does (#495 r3 Claude
 problem is red, and NOTHING is filed — so a pull request that breaks the record path is red on its own CI, not on
 master after merge.
 
+⛔ WITH A VALUE MISSING IT REFUSES (backlog #1037): on the path that files, an empty or blank SWEEP, EVENT, SHA or RUN_URL,
+or a SWEEP that is not a `needs.<job>.result` value, is CANNOT RUN (exit 2) before any `gh` call. That stops a plain run
+in a shell, where none of them is set. It does not test for CI: a caller that sets all four reaches `gh`.
+
 A `gh` call that fails raises, so the CI step goes red and the run says so — never a silent pass.
 """
 from __future__ import annotations
@@ -55,6 +59,33 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 STEP_NAME = ("- name: Read every shard's record; on master open or comment on the sweep-red and sweep-flaky issues, "
              "never closing one")
+# The alert step of ci.yml and its job's `needs:` line, literally (backlog #1037). `main` refuses without SWEEP, EVENT, SHA
+# and RUN_URL, so an edit that stops one arriving costs a red sweep its issue. Two self-test cases ask one thing: is this
+# text in ci.yml, as whole lines? They read no YAML: every reader of it built here let some edit through (architecture
+# review of 2026-12-24, whose retreat this is).
+# CAUGHT: a line of the step, or the `needs:` line, changed, removed or added to on that line; a line added inside the
+# step, or two of its lines swapped. A harmless edit is red too, and the case's name says what to check.
+# ⛔ NOT CAUGHT, each of these leaves both cases green:
+#   - a line after `run:` that continues the command or adds a key to the step, or a deeper line that continues `needs:`;
+#   - a comment there whose `#` follows a no-break space: YAML (libyaml) reads it as part of the command;
+#   - WHERE the text is: in another job, or inside a string, while the live step or `needs:` differs;
+#   - a second step running this script, or a wrapper that runs it;
+#   - anything else in ci.yml: the job's other lines (its `if:`, `permissions:`) and steps, another job (`mutation-sweep`
+#     itself with `continue-on-error:`, a second sweep job not in `needs:`), a workflow-wide `defaults:`, the triggers;
+#   - what GitHub puts in an expression, and an editor who updates the literal without the check the case asks for.
+ALERT_NEEDS = "    needs: mutation-sweep"
+ALERT_STEP = ["      " + STEP_NAME] + """\
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          SWEEP: ${{ needs.mutation-sweep.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RECORD_DIR: ${{ runner.temp }}/sweep-records
+        run: python3 scripts/sweep-red-alert.py""".split("\n")
+SWEEP_RESULTS = ("success", "failure", "cancelled", "skipped")   # every value GitHub gives `needs.<job>.result`
 RECORD_SCHEMA = 1   # `check-plan-code.shard_record` writes this; a record of any other schema is a problem
 RECORD_KEYS = ("complete", "flaky", "schema", "shard", "total")
 
@@ -207,6 +238,15 @@ def main(env=None) -> int:
                                f"files FLAKY mutants from is broken on this branch: " + "; ".join(problems))
         print(f"the shard records are valid ({len(names)} FLAKY name(s)); a pull request files nothing")
         return 0
+    # ⛔ backlog #1037: in a plain shell these are unset, and an empty SWEEP read as a red commented on a real issue.
+    given = {"SWEEP": sweep, "EVENT": event, "SHA": sha, "RUN_URL": run_url}
+    bad = [f"{name} is empty" for name, value in given.items() if not value.strip()]
+    if sweep and sweep not in SWEEP_RESULTS:
+        bad.append(f"SWEEP is {sweep!r}, not one of {', '.join(SWEEP_RESULTS)}")
+    if bad:
+        print(f"CANNOT RUN — {'; '.join(bad)}. The CI alert step sets all four; nothing was written to GitHub, and "
+              f"no sweep was reported. For the cases, run --self-test.", file=sys.stderr)
+        return 2
     alert_red(sweep, event, sha, run_url)
     # backlog #495 r1: AFTER the red alert, so a missing RECORD_DIR (which raises) can never cost a red its issue.
     names, problems = read_records(record_dir)
@@ -326,10 +366,10 @@ def _rec(shard: int, total: int, flaky=(), complete=True) -> dict:
     return {"schema": 1, "shard": shard, "total": total, "complete": complete, "flaky": list(flaky)}
 
 
-def _writer():
-    """`check-plan-code.py`, loaded: the WRITER of the records this script reads (backlog #619 R1)."""
+def _load(alias: str, filename: str):
+    """A sibling script, loaded as a module: its hyphenated name cannot be imported."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("check_plan_code_619", ROOT / "scripts" / "check-plan-code.py")
+    spec = importlib.util.spec_from_file_location(alias, ROOT / "scripts" / filename)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod   # a dataclass resolves its module through `sys.modules`
     spec.loader.exec_module(mod)
@@ -438,7 +478,7 @@ def _self_test_body() -> int:
              (["a"], True))
 
     # ── backlog #619 R1: the REAL writer's records, read here — one schema, two scripts, a case between them ──
-    _w = _writer()
+    _w = _load("check_plan_code_619", "check-plan-code.py")   # the WRITER of the records this script reads
     import coverage_verdict as _cv
     _m = _cv.Measured(files={}, declared=2, mutations=[{"name": _n1, "measured": True, "flaky": True},
                                                          {"name": "k", "measured": True}], survivors=[_n1],
@@ -454,6 +494,14 @@ def _self_test_body() -> int:
 
     # ── the workflow step's real `run:` block, against a fake gh ──
     wf = WORKFLOW.read_text(encoding="utf-8")
+    # backlog #1037: before `step_run_block`, which stops the suite on a renamed step, so a rename prints these first.
+    case("⭐ #1037: ci.yml holds the lines of ALERT_STEP — if this is red the alert step was edited: check that on a "
+         "scheduled run the step still runs, with no arguments, and gets SWEEP, EVENT, SHA, RUN_URL and GH_TOKEN; then update "
+         "ALERT_STEP (its first line is STEP_NAME) in scripts/sweep-red-alert.py",
+         "\n" + "\n".join(ALERT_STEP) + "\n" in wf, True)
+    case("⭐ #1037: ci.yml holds the line ALERT_NEEDS — if this is red the alert job's `needs:` was edited: check that on "
+         "a scheduled run `needs.mutation-sweep.result` still gives SWEEP the sweep's result; then update ALERT_NEEDS in "
+         "scripts/sweep-red-alert.py", "\n" + ALERT_NEEDS + "\n" in wf, True)
     run_block = step_run_block(wf)
     case("the alert step's run block runs this helper", "python3 scripts/sweep-red-alert.py" in run_block, True)
     _dl = wf.split("- name: Download every shard's sweep record", 1)[-1].split("- name:", 1)[0]
@@ -481,9 +529,10 @@ def _self_test_body() -> int:
         n_shards = 6
 
         def step(sweep: str, at: str, flaky: "dict | None" = None, record_dir: "str | None" = None,
-                 drop: tuple = (), event: str = "push") -> tuple[int, str]:
+                 drop: tuple = (), event: str = "push", unset: tuple = (), **env: str) -> tuple[int, str]:
             """`flaky`: {shard: its FLAKY names}, written as a FRESH RECORD_DIR holding EVERY shard's record, each in
-            its own artifact subdirectory as `download-artifact` lays them out, except the shards in `drop`."""
+            its own artifact subdirectory as `download-artifact` lays them out, except the shards in `drop`.
+            `env` overrides the step's variables; `unset` removes them, as in a shell outside CI."""
             fd = pathlib.Path(tempfile.mkdtemp(dir=td))
             for i in range(1, n_shards + 1):
                 if i not in drop:
@@ -493,6 +542,9 @@ def _self_test_body() -> int:
             e = dict(os.environ, PATH=f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}", FAKE_GH_STATE=str(state),
                      SWEEP=sweep, SHA=sha.get(at, at), EVENT=event, RUN_URL=f"https://run/{sweep}/{at}",
                      RECORD_DIR=str(fd) if record_dir is None else record_dir)
+            e.update(env)
+            for k in unset:
+                e.pop(k, None)
             r = subprocess.run(["bash", "-c", "set -eu\n" + run_block], cwd=repo, env=e, capture_output=True,
                                text=True)
             return r.returncode, r.stdout + r.stderr
@@ -576,6 +628,38 @@ def _self_test_body() -> int:
         case("⭐ #619 (c): on a PULL REQUEST a missing record, or none, is RED naming it — still with no gh call",
              ([(rc != 0, "NOT VALID" in out) for rc, out in _prb], "shard 6" in _prb[0][1], st()["calls"]),
              ([(True, True), (True, True)], True, []))
+        # ── backlog #1037: run outside CI, the alert wrote to a real issue with an empty result, commit and run ──
+        _four = ("SWEEP", "EVENT", "SHA", "RUN_URL")
+
+        def refused(**kw) -> tuple:
+            """(the exit code, the names the CANNOT RUN line gives as empty, every gh call) for a red sweep's step."""
+            state.write_text(json.dumps({"issues": [], "calls": []}))
+            rc, out = step("failure", "c", event="schedule", **kw)
+            line = next((l for l in out.splitlines() if l.startswith("CANNOT RUN")), "")
+            return rc, [k for k in _four if f"{k} is empty" in line], st()["calls"]
+
+        for k in _four:
+            case(f"⭐ #1037: an empty {k} is REFUSED, naming it alone, with no gh call", refused(**{k: ""}),
+                 (2, [k], []))
+        case("#1037 r1: a value of only white space is REFUSED like an empty one, each of the four, with no gh call",
+             [refused(**{k: b}) for k, b in zip(_four, (" ", "  ", "\t", " \n"))], [(2, [k], []) for k in _four])
+        case("⭐ #1037: run outside CI, with none of the four set, it REFUSES naming all four, with no gh call",
+             refused(unset=_four), (2, list(_four), []))
+        state.write_text(json.dumps({"issues": [], "calls": []}))
+        rc, out = step("timed_out", "c", event="schedule")
+        case("⭐ #1037: a SWEEP that is no `needs.<job>.result` value is REFUSED, quoting it, with no gh call",
+             (rc, any(l.startswith("CANNOT RUN") and "'timed_out'" in l for l in out.splitlines()), st()["calls"]),
+             (2, True, []))
+        for word, files in (("success", []), ("failure", [[LABEL]]), ("cancelled", [[LABEL]]), ("skipped", [[LABEL]])):
+            state.write_text(json.dumps({"issues": [], "calls": []}))
+            rc, out = step(word, "c", event="schedule")
+            case(f"#1037: a real result still does what it did ({word})",
+                 (rc, [i["labels"] for i in st()["issues"]], all(f"'{word}'" in i["body"] for i in st()["issues"])),
+                 (0, files, True))
+        state.write_text(json.dumps({"issues": [], "calls": []}))
+        rc, out = step("", "c", event="pull_request", SHA="", RUN_URL="")
+        case("#1037: a PULL REQUEST files nothing, so an empty value is not refused there",
+             (rc, "a pull request files nothing" in out, st()["calls"]), (0, True, []))
         (bin_ / "gh").write_text("#!/bin/sh\necho 'HTTP 502' >&2\nexit 1\n")
         for sweep in ("success", "failure"):
             rc, out = step(sweep, "c")

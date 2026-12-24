@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1029-r1-claude.md": "100644 10fad1f9fae77f4f52b44e2be9e8d17e563bc856",
+    "docs/reviews/codex/fix-1029-r1-codex.md": "100644 c81ef8279e7df911dad4dc57526f1a458381e7d9",
+    "docs/reviews/verdicts/fix-1029-r1-codex.verdict.json": "100644 d4de896ee23852ca32bfc388be046c2afc41f95d"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "184d6c0da0c19be268c5a39a884eb304668a49bf",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1029-r1-codex.txt",
+  "reason": "claude half filed: 7838 chars, names 184d6c0da0c1",
+  "refused": false,
+  "review": "fix-1029-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1029-selftest-fail-lines",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
