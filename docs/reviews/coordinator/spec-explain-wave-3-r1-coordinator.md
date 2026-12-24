@@ -9,14 +9,14 @@ halves:
   claude: ran
 findings:
   - id: CL-1
-    severity: Blocker
+    severity: Blocking
     aim: deliverable
     fix_induced: false
     component: cuts
     disposition: fixed
     summary: "the first page of a new project does not build: exit 1, no page, because the generator never retries with the seed page"
   - id: CX-1
-    severity: Blocker
+    severity: Blocking
     aim: deliverable
     fix_induced: false
     component: done-items
