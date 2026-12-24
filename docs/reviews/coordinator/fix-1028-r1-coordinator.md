@@ -59,6 +59,11 @@ Fixed at 23fa8663f (WIP), 6c3c9098c, 137dfa56a and 48d3b3b08. The fold went past
   `awk 0000000001>/dev/null '…'` be read as an argument. The same pass caught it before round 2;
 - `${…}` holding a quote, backslash, backtick, `(` or `{`, and `$[…]`, count.
 
+A later security pass found one more, fixed at d83932246 before round 2: an unquoted heredoc body holding `$(sh)` or a
+backtick can run text held as data elsewhere in the command. Three pipe spellings were open on master too; three that
+write the text to a file first were counted on master and lost on the backlog #1022 branch. Self-test 1096/1096; its mutant and
+the neighbouring one were killed by hand.
+
 As the fold agent reported it: the new harmful cases are red on d0270c5f7, except the long-descriptor inputs, which are
 red on 23fa8663f only; 132,917 session commands, no verdict changed. Self-test 1095/1095.
 NOT RUN: the mutation sweep, and any bash other than 3.2.57.
