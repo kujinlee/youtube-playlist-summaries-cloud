@@ -55,7 +55,7 @@ S2 of the 12-18 plan (not on master at `da86da277`) touches `scripts/goal-tree.p
 - **One rule, one place.** The agenda is read only through `snap_agenda`; a plan file only through
   `gen-work-lines.parse_plan` (and its `LANDS_AS` / `TASKS_FROM` patterns, imported where `parse_plan` does not fit,
   as in `begin-plan`'s re-arm); the ask store only through `check-ask-store.read_asks`; a plan's task headings only
-  through `check-plan-task-order`'s `_TASK_HEAD`; the merged subjects only through ONE function,
+  through `gen-work-lines.TASK_HEAD` (⟳ r1 fold: moved from `check-plan-task-order`, which loads it); the merged subjects only through ONE function,
   `goal-tree.parse_merged_log` over the one command `MERGED_LOG_ARGS` (Task 8), which `collect` and `--landed`
   both use. No task adds a second reader
   of any of them.
@@ -570,7 +570,9 @@ three.
 
 **Interfaces:**
 - Consumes: `lands_as`, `tasks_from` (Task 7); `collect`'s `src["merged_rows"]` and `errors["merged"]`;
-  `_sibling("check-plan-task-order")._TASK_HEAD` for a plan's task ids (read as it is; that script is not edited).
+  `gen-work-lines.TASK_HEAD` for a plan's task ids (⟳ 2026-12-23, r1 fold: the pattern moved there from
+  `check-plan-task-order.py`, which now loads it. Loading that script from `goal-tree.py` put it in the shipped
+  package's closure, and `check-shipping-sets --map` went red with a gap).
 - Produces: `tasks_named`, `plan_landed`, and `landed` / `landed_why` on each snapshot plan.
 
 **FAILS IF:** over the corpus below, `plan_landed("explain wave 2", <the 18 ids>, <the subjects>)` names fewer

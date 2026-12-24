@@ -64,3 +64,9 @@ match is kept and overlapping declared phrases are refused. The wave-2 plan stil
 
 The shallow test covers the plans only. A first version refused the whole merged log, which stopped the page from being
 written in a shallow clone at all; the merges a short log does show are still merges.
+
+**Found by the fold, reported by neither half.** `check-shipping-sets.py --map` (a `ci.yml` step) printed 2 gaps on the
+reviewed head and 0 on `origin/master`: `goal-tree.py` ships in a package and loaded `check-plan-task-order.py`, which
+does not. The task-heading pattern moved to `gen-work-lines.py` (`TASK_HEAD`), which ships already and which
+`check-plan-task-order.py` now loads, so there is still one copy. `backfill-work-lines.py`, loaded only by an excluded
+script's self-test, is an exclusion with that reason. After: 0 gaps.

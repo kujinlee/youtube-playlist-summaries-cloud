@@ -2981,7 +2981,7 @@ def declared_landing(path: pathlib.Path, checkout: pathlib.Path, rec: dict, wl) 
     weak = wl.phrase_error(lands_as)
     if weak:
         return None, f'the phrase "{lands_as}" in {shown} {weak}', note
-    heads = _sibling("check-plan-task-order")._TASK_HEAD.findall(wl.unfenced(text))
+    heads = wl.TASK_HEAD.findall(wl.unfenced(text))
     ids = list(dict.fromkeys(n + letter for n, letter in heads))
     if not ids:
         return None, f"no task headings (`### Task N:`) in {shown}", note
@@ -11192,8 +11192,8 @@ def _plan_landed_cases(case) -> None:
              "CI capacity gate S1 Task 9 (backlog #811): register the hook, price it in the sweep, the checklists row "
              "names deciding symbols; S1 done (#708)",
              "Backlog #811 Task 13: steps 1, 2 and 4 observed on GitHub; the OVER-CAPACITY line names the wrong run "
-             "(backlog #1010) (#781)"])), plan_landed("backlog #811", ["9", "13"], others)["named"]],
-         [{"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": [], "unseen": True}, [["9", 708], ["13", 781]]])
+             "(backlog #1010) (#781)"])), (deep_811 := plan_landed("backlog #811", ["9", "13"], others, 500))["named"], deep_811["depth"]],
+         [{"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": [], "unseen": True}, [["9", 708], ["13", 781]], 500])
     case("⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`",
          [plan_landed(phrase, ids, _merged_rows([f"Explain wave 2 Task {t}: x (#9)"]))["named"]
           for t, ids in (("13", ["1", "13"]), ("5b", ["5", "5b"]))], [[["13", 9]], [["5b", 9]]])
@@ -11326,11 +11326,11 @@ def _plan_landed_cases(case) -> None:
              [land_plans(ps := [{"id": "x", "plan": "x", "lands_as": "a b"}], [], None, wl), ps[0].get("landed_why")],
              [[], "the plan belongs to no checkout, so its file was NOT READ"])
         own = lambda: [{"id": (str(co), "own"), "plan": "own", "lands_as": phrase}]
-        land_plans(read_ok := own(), _merged_rows(["Explain wave 2 Task 12: x (#789)"]), None, _sibling("gen-work-lines"))
+        land_plans(read_ok := own(), _merged_rows(["Explain wave 2 Task 12: x (#789)"]), None, _sibling("gen-work-lines"), 500)
         land_plans(read_no := own(), _merged_rows(["Explain wave 2 Task 13: x (#793)"]), "log gone", wl)
         case("backlog #999: land_plans judges each plan by the rows and the log failure it is handed",
              (read_ok[0].get("landed"), read_no[0].get("landed"), read_no[0].get("landed_why")),
-             ({"phrase": phrase, "tasks": ["12", "13"], "named": [["12", 789]], "stray": []}, None,
+             ({"phrase": phrase, "tasks": ["12", "13"], "named": [["12", 789]], "stray": [], "depth": 500}, None,
               "merged log NOT READ: log gone"))
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The plan-file reader: every checkout's `.claude/plans/`, each plan's parent, objective and progress.
 
-    python3 scripts/gen-work-lines.py --self-test  # 57 cases
+    python3 scripts/gen-work-lines.py --self-test  # 58 cases
     python3 scripts/gen-work-lines.py              # RETIRED: exits 2, naming the archive
 
 ⛔ THE WORK-LINES PAGE IS RETIRED (backlog #389, the owner's decision D2, 2026-10-28). The goal tree
@@ -100,6 +100,9 @@ SOURCE = re.compile(r"^<!--\s*parent-source:\s*(.+?)\s*-->\s*$", re.M)
 # through `declared`, never by `.search`: it skips fenced code and shows a repeat.
 LANDS_AS = re.compile(r"^<!--[ \t]*lands-as:[ \t]*(\S.*?)[ \t]*-->[ \t]*$", re.M)
 TASKS_FROM = re.compile(r"^<!--[ \t]*tasks-from:[ \t]*(\S.*?)[ \t]*-->[ \t]*$", re.M)
+# A plan's task heading: a number and an optional lower-case letter (`### Task 5b:`). The ONE pattern: `goal-tree.py` reads
+# a plan's task ids with it and `check-plan-task-order.py` loads it. It lives here because this file ships with goal-tree.
+TASK_HEAD = re.compile(r"^### Task (\d+)([a-z]?):", re.M)
 TICKED = re.compile(r"^\s*- \[x\]", re.M)
 UNTICKED = re.compile(r"^\s*- \[ \]", re.M)
 
@@ -665,8 +668,11 @@ def _self_test_body() -> int:
           ["a b", None, "declares `tasks-from:` 3 times, so none was chosen"],
           [None, None, "declares `lands-as:` 2 times and `tasks-from:` 2 times, so none was chosen"]])
     case("backlog #999 r1 CL-4: a phrase of one word has a reason, one of two has none",
-         [phrase_error(p) for p in ("wave", " wave ", "wave 2")],
+         [phrase_error("wave"), phrase_error(" wave "), phrase_error("wave 2")],
          ["needs at least two words: one word matches other plans' merged subjects"] * 2 + [None])
+    case("backlog #999 r1: TASK_HEAD reads a lettered task as its own, and only a whole heading at the line's start",
+         TASK_HEAD.findall("### Task 5: a\n### Task 5b: b\n#### Task 6: c\n - ### Task 7: d\n### Task 8 e\n"),
+         [("5", ""), ("5", "b")])
 
     # ── the forest ───────────────────────────────────────────────────────────────────────────
     _mk = lambda s, par, done=True, when="2026-10-01": {

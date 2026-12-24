@@ -33,6 +33,7 @@ both halves). A task is now keyed `(number, letter)`, so 5 < 5b < 5c < 6.
 """
 from __future__ import annotations
 
+import importlib.util
 import re
 import subprocess
 import sys
@@ -84,8 +85,16 @@ def identifiers_in(line: str) -> set[str]:
     return found
 
 
+def _work_lines():
+    """`gen-work-lines.py`, which holds the one task-heading pattern (it ships with `goal-tree.py`, which reads it too)."""
+    spec = importlib.util.spec_from_file_location("_gwl_task_head", Path(__file__).resolve().parent / "gen-work-lines.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 # A task heading: a number and an optional lower-case letter (`### Task 5b:`), which orders after its number.
-_TASK_HEAD = re.compile(r"^### Task (\d+)([a-z]?):", re.M)
+_TASK_HEAD = _work_lines().TASK_HEAD
 
 
 def task_key(number: str | int, letter: str = "") -> tuple[int, str]:

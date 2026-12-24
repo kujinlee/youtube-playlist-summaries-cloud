@@ -551,5 +551,18 @@
     "expect": [
       "backlog #999 r1 CL-4: a phrase of one word has a reason, one of two has none"
     ]
+  },
+  {
+    "name": "backlog #999 r1: TASK_HEAD reads digits only, so a lettered task is no task",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "TASK_HEAD = re.compile(r\"^### Task (\\d+)([a-z]?):\", re.M)",
+        "TASK_HEAD = re.compile(r\"^### Task (\\d+)():\", re.M)"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1: TASK_HEAD reads a lettered task as its own, and only a whole heading at the line's start"
+    ]
   }
 ]
