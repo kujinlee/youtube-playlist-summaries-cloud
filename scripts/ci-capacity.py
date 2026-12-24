@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1095 cases
+    python3 scripts/ci-capacity.py --self-test  # 1096 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2169,6 +2169,7 @@ def _inert(ws: list) -> bool:
 
 
 _EXPANDS = re.compile(r"[$`]")
+_RUNS = re.compile(r"`|\$[(\[{]")      # backlog #1028 r1: an expansion that can run a program (`$X` alone cannot)
 
 
 def _data(s: _Seg) -> bool:
@@ -2362,6 +2363,8 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     words are data (backlog #845) or a `_git_data` one (backlog #1022), and it holds no environment, no unquoted
     parenthesis and no command word that is an expansion; and no file write unless `writes_ok` (nothing after the
     write runs a program: `_writes_reach_nothing`) and the writer is inert or `_git_data` (backlog #1022)."""
+    if any(_RUNS.search(b) for b in s.open_bodies):    # a body's `$(sh)` can run another segment's data
+        return False
     if s.paren:
         return False
     ws = s.words
@@ -5645,6 +5648,9 @@ def _task3_cases(case, part: str = "all") -> None:
             "a heredoc with no command before it is still expanded":
                 ["echo '" + push + "'; <<EOF\n" + hid + "\nEOF", "echo '" + push + "' | <<EOF\n`" + push + "`\nEOF",
                  "echo '" + push + "'; > /tmp/ab.txt <<-EOF\n\t" + hid + "\n\tEOF"],
+            "a heredoc body that runs a program may run the command's own data":
+                ["echo '" + push + "' | <<EOF\n$(sh)\nEOF", "echo '" + push + "' | cat <<EOF\n`sh`\nEOF",
+                 "echo '" + push + "' > /tmp/x/t.txt; cat <<EOF\n$(sh /tmp/x/t.txt)\nEOF"],
             "a `${...}` whose text may hide a command or its own end":
                 ['echo "${Y:-' + hid + '}"', "echo ${Y:-`" + push + "`}", "echo ${X:'a[" + hid + "]'}",
                  "echo \"${Y:-${Z}\"'" + hid + "'\"}\"", "echo ${X:a[\\" + hid + "]}", "echo ${Y:-<(" + push + ")}"],
@@ -5666,7 +5672,8 @@ def _task3_cases(case, part: str = "all") -> None:
                  "echo '" + push + "' >&2 2>&-", "echo '" + push + "' 2>/dev/null",
                  "echo '" + push + "' ${X} ${X:-x} ${X##*/} ${a[1]} ${#X} \"${X}\"", "echo '$[1]" + hid + "'",
                  "echo '" + push + "' &&\\\n echo b |\\\n cat >\\\n /tmp/ab.txt", "cat <<'EOF'\na\\\n" + push + "\nEOF",
-                 "cat > '~'/x.txt" + note, "echo '" + push + "'; > /tmp/ab.txt"]
+                 "cat > '~'/x.txt" + note, "echo '" + push + "'; > /tmp/ab.txt",
+                 "echo '" + push + "' | cat <<'EOF'\n$(sh)\nEOF", "echo '" + push + "'; cat <<EOF\n$HOME $X\nEOF"]
         case("backlog #1028 r1: the ordinary spellings beside those stay data", [cl(c, cwd="/tmp/x") for c in plain],
              [[]] * len(plain))
 

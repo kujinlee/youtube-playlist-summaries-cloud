@@ -5908,5 +5908,18 @@
     "expect": [
       "backlog #1028 r1: a heredoc with no command before it is still expanded"
     ]
+  },
+  {
+    "name": "b1028 r1 a heredoc body that runs a program taken for data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(_RUNS.search(b) for b in s.open_bodies):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a heredoc body that runs a program may run the command's own data"
+    ]
   }
 ]
