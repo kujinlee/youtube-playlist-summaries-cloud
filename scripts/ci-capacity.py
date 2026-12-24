@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1082 cases
+    python3 scripts/ci-capacity.py --self-test  # 1093 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1096,6 +1096,7 @@ _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _DURATION = re.compile(r"^\d+[smhd]?$")
 _REDIR = re.compile(r"&>>|&>|<<<|<<-|<<|<>|<&|<|>>|>\||>&|>")
 _SEP = re.compile(r";;&|;;|;&|&&|\|\||\|&|;|&|\|")
+_OP = re.compile(_REDIR.pattern + "|" + _SEP.pattern)
 _WRITE_OPS = (">", ">>", ">|", "&>", "&>>", "<>")
 
 
@@ -1123,13 +1124,6 @@ _SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
 # command, or its own end, behind
 _FD_NUM = re.compile(r"[0-9]{1,9}")
 _PARAM_HIDES = re.compile(r"[\\`'\"({]")
-
-
-def _joined(t: str, i: int) -> int:
-    """The index at or after i of the next character bash reads there: it drops each backslash-newline pair first."""
-    while t.startswith(_CONT, i):
-        i += 2
-    return i
 
 
 def _assign(w: _Word) -> bool:
@@ -1383,7 +1377,7 @@ class _Lexer:
         """The heredoc bodies that follow the newline before i, in order; returns the index after the last."""
         t = self.t
         for seg, delim, dash, quoted in self.pending:
-            lines, first = [], i
+            lines = []
             while True:
                 if i >= len(t):
                     self.bad = True                       # an unterminated heredoc
@@ -1391,14 +1385,12 @@ class _Lexer:
                     return len(t)
                 e = t.find("\n", i)
                 e = len(t) if e < 0 else e
-                line, last = t[i:e], i
+                line = t[i:e]
                 # backlog #1028 r1: under an UNQUOTED delimiter bash joins a line that ends in an unescaped backslash to
-                # the next one BEFORE it looks for the delimiter: `EO\⏎F` ends the body, `x\⏎EOF` does not
-                while not quoted and e < len(t) and (len(t[i:e]) - len(t[i:e].rstrip("\\"))) % 2:
-                    i = e + 1
-                    e = t.find("\n", i)
-                    e = len(t) if e < 0 else e
-                    line = line[:-1] + t[i:e]
+                # the next one BEFORE it looks for the delimiter (`EO\⏎F` ends the body, `x\⏎EOF` does not) or for a
+                # `$(`: not modelled
+                if not quoted and (len(line) - len(line.rstrip("\\"))) % 2:
+                    self.bad = True
                 i = e + 1
                 if (line.lstrip("\t") if dash else line) == delim:
                     break
@@ -1408,7 +1400,7 @@ class _Lexer:
             if cmd in _INTERPRETERS and (quoted or "$(" not in body and "`" not in body):   # another language: §5.4
                 # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter;
                 # backlog #845: under a QUOTED delimiter (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) bash expands nothing, so not)
-                self.skipped.append(t[first:max(first, last - 1)])   # as typed: `classify` removes it from the command
+                self.skipped.append(body)
             else:
                 seg.bodies.append(body)
                 if not quoted:
@@ -1424,10 +1416,8 @@ class _Lexer:
             if c == "\\":
                 if t[i + 1:i + 2] == "\n":                     # a continuation joins
                     self.i = i + 2
-                elif i + 1 == len(t):                          # backlog #1028 r1: bash 3.2 drops a last lone backslash
-                    self.bad = True
                 else:
-                    self.chars.append(t[i + 1])
+                    self.chars.append(t[i + 1:i + 2] or "\\")
                     self.inword = self.quoted = True
                     self.i = i + 2
             elif c in " \t":
@@ -1486,16 +1476,12 @@ class _Lexer:
                     self.bad = True                             # r3 security: `{v}>f` consumes the word: not modelled
                 else:
                     self._flush()
-                op = _REDIR.match(t, i).group(0)
-                nx = _joined(t, i + len(op))
-                if nx > i + len(op) and _REDIR.match(op + t[nx:nx + 2]).group(0) != op:
-                    self.bad = True                 # backlog #1028 r1: `<\⏎<EOF` is `<<EOF`, `<<\⏎-EOF` is `<<-EOF`
-                self.redir = op
-                self.i = i + len(op)
+                self.redir = self._op(i)
+                self.i = i + len(self.redir)
             elif c in ";&|":
-                self.seg.sep = _SEP.match(t, i).group(0)
+                self.seg.sep = op = self._op(i)
                 self._end_seg_at(i)
-                self.i = i + len(_SEP.match(t, i).group(0))
+                self.i = i + len(op)
                 self.start = self.i
             elif c in "()":
                 self._flush()
@@ -1519,6 +1505,16 @@ class _Lexer:
             if self.pending:
                 self.bad = True                                 # an unterminated heredoc
         return self.segs, self.bad, self.skipped
+
+    def _op(self, i: int) -> str:
+        """The operator at i. backlog #1028 r1: bash drops a backslash-newline INSIDE one before it reads it (`&\\⏎>` is
+        `&>`, `<<\\⏎-` is `<<-`), so an operator the text after such a pair would lengthen makes the command bad."""
+        op = _OP.match(self.t, i).group(0)
+        rest = self.t[i + len(op):]
+        while rest.startswith(_CONT):
+            rest = rest[2:]
+            self.bad |= _OP.match(op + rest[:2]).group(0) != op
+        return op
 
     def _end_seg_at(self, i: int):
         save, self.i = self.i, i
@@ -2282,7 +2278,7 @@ def _scratch_file(w: Optional[_Word], dirs: set) -> bool:
     """backlog #1022 r1: the write target `w` (None: no literal) is a scratch document under EVERY directory in `dirs`
     (each one the command may stand in; None is an unknown one, which makes a relative target count). A leading `~` is
     the home directory only when it is unquoted (backlog #1028): `> '~'/x` is relative, under a directory named `~`
-    (`>& '~'/x` is the home directory again in bash 3.2; `_flush` hands None for it, so it never reaches here). An
+    (`>& '~'/x` is the home directory again in bash 3.2, and `_flush` makes that command bad). An
     existing target must be a regular file with one link and no execute bit (r2); a later command running the file is
     outside this one-command reader (the bound in the reader's header comment)."""
     if w is None or w.lit is None:
@@ -5626,6 +5622,46 @@ def _task3_cases(case, part: str = "all") -> None:
         case("backlog #1028: ~user, ~+, ~- and a ~ after `=` or `:` name no known file, and quoted they are literal",
              [(all_counts(wr(t, "/tmp/x")), wr("'" + t + "'", "/tmp/x"))
               for t in ("~root/x.txt", "~+/x.txt", "~-/x.txt", "a=~/x.txt", "a:~/x.txt")], [(True, [])] * 5)
+
+        # backlog #1028 r1: spellings the lexer read as data and bash (measured on 3.2.57, with a marker for the command)
+        # reads otherwise. Text only: nothing here is executed.
+        hid = "$(" + push + " origin HEAD)"
+        note = " <<'EOF'\n" + push + "\nEOF"
+        r1028 = {
+            "the target of `>&` is expanded again after its quotes are removed":
+                ["echo hi >& '/tmp/a" + hid + ".txt'", "echo '" + push + "'; 1>&'" + hid + "'", "echo '" + push + "' >& '/tmp/$X.txt'",
+                 "echo '" + push + "' >& '~/b.txt'", "echo '" + push + "' >& '/tmp/a*.txt'"],
+            "a quoted `&1` after `>` is a file name, no descriptor":
+                ["echo '" + push + "' > '&1'", "echo '" + push + "' > \\&1"],
+            "a quoted number before `>` is an argument":
+                ["git commit -m \"2\">/dev/null -e -m '" + push + "'"],
+            "a number bash reads as no descriptor before `>` is an argument":
+                ["git commit -m \u00b2>/dev/null -e -m '" + push + "'",
+                 "git commit -m 4294967296>/dev/null -e -m '" + push + "'"],
+            "a `${...}` whose text may hide a command or its own end":
+                ['echo "${Y:-' + hid + '}"', "echo ${Y:-`" + push + "`}", "echo ${X:'a[" + hid + "]'}",
+                 "echo \"${Y:-${Z}\"'" + hid + "'\"}\"", "echo ${X:a[\\" + hid + "]}", "echo ${Y:-<(" + push + ")}"],
+            "`$[...]` runs a quoted substitution in a subscript":
+                ["echo $[a['" + hid + "']]", "echo $['" + hid + "']", 'echo "$[a[\\' + hid + ']]"'],
+            "a backslash-newline after `$` is dropped before bash reads what the `$` opens":
+                ['echo "$\\\n(' + push + ' origin HEAD)"'],
+            "a backslash-newline inside a redirection is dropped before bash reads it":
+                ["cat <<\\\n-EOF\nx\n\tEOF\n" + push + "\n-EOF"],
+            "a backslash-newline inside a separator is dropped before bash reads it":
+                ["echo '" + push + "' &\\\n> ~/bin/tool.txt", "echo '" + push + "' &\\\n\\\n> ~/bin/tool.txt",
+                 "cd ./docs |\\\n| cat > n.txt" + note],
+            "a continued line in an unquoted heredoc is joined before bash looks for its end":
+                ["cat <<EOF\nEO\\\nF\n" + push + "\nEOF", "cat <<EOF\nfoo\\\nEOF\necho '\nEOF\n" + push + "\necho '"],
+        }
+        for label, cmds in r1028.items():
+            case("backlog #1028 r1: " + label, [all_counts(cl(c, cwd="/tmp/x")) for c in cmds], [True] * len(cmds))
+        plain = ["echo '" + push + "' >& '/tmp/ab.txt'", "echo '" + push + "' >& /tmp/ab.txt", "echo '" + push + "' 2>&1",
+                 "echo '" + push + "' >&2 2>&-", "echo '" + push + "' 2>/dev/null",
+                 "echo '" + push + "' ${X} ${X:-x} ${X##*/} ${a[1]} ${#X} \"${X}\"", "echo '$[1]" + hid + "'",
+                 "echo '" + push + "' &&\\\n echo b |\\\n cat >\\\n /tmp/ab.txt", "cat <<'EOF'\na\\\n" + push + "\nEOF",
+                 "cat > '~'/x.txt" + note]
+        case("backlog #1028 r1: the ordinary spellings beside those stay data", [cl(c, cwd="/tmp/x") for c in plain],
+             [[]] * len(plain))
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",

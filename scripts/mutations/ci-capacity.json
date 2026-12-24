@@ -5739,5 +5739,148 @@
     "expect": [
       "backlog #1025: a comma or `..` before the first `{` or after the last `}` is literal, one between is not"
     ]
+  },
+  {
+    "name": "b1028 r1 an unsafe >& target makes only its own segment unknown",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.bad = True\n\n    def _end_seg(self):",
+        "                self.seg.targets[-1] = None\n\n    def _end_seg(self):"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: the target of `>&` is expanded again after its quotes are removed"
+    ]
+  },
+  {
+    "name": "b1028 r1 a quoted character of a >& target taken for a literal",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if not (w.safe and all(c in _SAFE for c in (w.lit[1:] if w.tilde else w.lit))):",
+        "if not w.safe:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: the target of `>&` is expanded again after its quotes are removed"
+    ]
+  },
+  {
+    "name": "b1028 r1 a quoted &1 after > taken for a descriptor",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "w.lit != \"/dev/null\":          # backlog #1028 r1",
+        "w.lit not in (\"/dev/null\", \"&1\"):          # backlog #1028 r1"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a quoted `&1` after `>` is a file name, no descriptor"
+    ]
+  },
+  {
+    "name": "b1028 r1 a quoted number taken for a descriptor",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "not self.nonlit and not self.quoted and _FD_NUM.fullmatch",
+        "not self.nonlit and _FD_NUM.fullmatch"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a quoted number before `>` is an argument"
+    ]
+  },
+  {
+    "name": "b1028 r1 any digits taken for a descriptor",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_FD_NUM.fullmatch(\"\".join(self.chars)):",
+        "\"\".join(self.chars).isdigit():"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a number bash reads as no descriptor before `>` is an argument"
+    ]
+  },
+  {
+    "name": "b1028 r1 a ${...} body not searched",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if j < 0 or _PARAM_HIDES.search(t, i + 2, j):",
+        "if j < 0:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a `${...}` whose text may hide a command or its own end"
+    ]
+  },
+  {
+    "name": "b1028 r1 $[...] read as text",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if nx == \"[\" or t.startswith(_CONT, i + 1):",
+        "if t.startswith(_CONT, i + 1):"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: `$[...]` runs a quoted substitution in a subscript"
+    ]
+  },
+  {
+    "name": "b1028 r1 a backslash-newline after $ not seen",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if nx == \"[\" or t.startswith(_CONT, i + 1):",
+        "if nx == \"[\":"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a backslash-newline after `$` is dropped before bash reads what the `$` opens"
+    ]
+  },
+  {
+    "name": "b1028 r1 a continued redirection read as typed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.redir = self._op(i)\n",
+        "                self.redir = _REDIR.match(t, i).group(0)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a backslash-newline inside a redirection is dropped before bash reads it"
+    ]
+  },
+  {
+    "name": "b1028 r1 a continued separator read as typed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.seg.sep = op = self._op(i)\n",
+        "                self.seg.sep = op = _SEP.match(t, i).group(0)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a backslash-newline inside a separator is dropped before bash reads it"
+    ]
+  },
+  {
+    "name": "b1028 r1 a continued heredoc line compared as typed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if not quoted and (len(line) - len(line.rstrip(\"\\\\\"))) % 2:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a continued line in an unquoted heredoc is joined before bash looks for its end"
+    ]
   }
 ]
