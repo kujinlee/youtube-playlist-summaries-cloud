@@ -204,8 +204,8 @@ Coordinating sessions: `279bdd64-8948-4e49-bcff-836d5c407b21`.
 Same plan, Tasks 5–16; same rules as the section above. Row is the plan's pricing row: `component work` (Tasks 5,
 6, 15, 16) or `cuts E–I` (Tasks 5b, 5c and 7–14; the plan's choice 20 puts 5b and 5c there).
 
-**These lines were rebuilt from harness records on 2026-12-24, not typed live.** They cover Tasks 5–15; Task 16 was
-still running. Two Codex calls ended without a verdict and were made again (Task 8 r2 and Task 11 r4): each first
+**These lines were rebuilt from harness records on 2026-12-24, not typed live.** They cover Tasks 5–15, and
+Task 16's two agent runs so far. Two Codex calls ended without a verdict and were made again (Task 8 r2 and Task 11 r4): each first
 call's line cites its Codex session file, `~/.codex/sessions/2026/12/20/<name>.jsonl`, which gives its times, and is
 `reconstructed`. The lines named "residuals" are backlog #1016, Task 15's leftovers, merged in Task 15's own pull
 request. The longest idle gaps inside a run are 211 of the Task 12 build's 327 minutes and 139 of the Task 5c r1
@@ -341,3 +341,5 @@ Coordinating sessions: `ee35bdb4-9f4d-479b-848b-345c9effe36f`, `16dc5032-f2c7-4d
 | Task 15 residuals r5 review, Codex | 15 | review | `fix-1016-t15-residuals-r5-codex` | 2026-12-22 21:33 | 2026-12-22 21:35 | component work |
 | Task 15 CI fix, mutation sweep | 15 | fold | `afix-795-sweep-1a072d291a266338` | 2026-12-23 05:53 | 2026-12-23 07:02 | component work |
 | Task 15 r6 review, Claude (CI fix) | 15 | review | `areview-795-r6-54655ac0bd87ce71` | 2026-12-23 07:37 | 2026-12-23 07:42 | component work |
+| Task 16 acceptance run and record | 16 | build | `aw2-t16-accept-0b744644475a81a4` | 2026-12-24 08:55 | 2026-12-24 09:05 | component work |
+| Task 16 run lines of this section | 16 | build | `aw2-spend-log-818c719bd54408fb` | 2026-12-24 08:55 | 2026-12-24 09:02 | component work |
