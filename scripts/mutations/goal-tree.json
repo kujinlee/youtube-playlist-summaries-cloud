@@ -12720,5 +12720,122 @@
     "expect": [
       "⛔ backlog #997: the page's NEEDS YOU SHOWS the clause as text in all three states, by the build clock, and the quiet line's title says it too"
     ]
+  },
+  {
+    "name": "backlog #997 r1: --print's NEEDS YOU is judged at the snapshot's own time",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "needs_lines(snap, at) + [\"\"]",
+        "needs_lines(snap) + [\"\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #997 r1 CL-2: --print's NEEDS YOU is judged at the clock it is rendered at"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: the page's NEEDS YOU is judged at the snapshot's own time",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "needs_html(live if live is not None else newest, built)",
+        "needs_html(live if live is not None else newest)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #997 r1 CL-2: the page's NEEDS YOU is judged at the page's build clock"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: main hands --print no clock",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        print(render_text(shown, now, nodes=",
+        "        print(render_text(shown, None, nodes="
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #997 r1 CL-2: main hands --print the reader's clock, not the logged snapshot's"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: the timeline is silent when a declared end moves",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if ends[0] != ends[1]:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997 r1 CX-2: the timeline says when a recorded agenda's declared end was added, removed or changed, and nothing when it stands"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: the timeline tells a moved end only when both ends are declared",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ends = pa.get(\"until\"), ca.get(\"until\")\n",
+        "        ends = pa.get(\"until\", ca.get(\"until\")), ca.get(\"until\", pa.get(\"until\"))\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997 r1 CX-2: the timeline says when a recorded agenda's declared end was added, removed or changed, and nothing when it stands"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: recording an agenda already past its end says nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        gone = agenda_expiry(ag, now)[0] == \"expired\"\n",
+        "        gone = False\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997 r1 CL-4: recording an agenda whose end is already past WARNS, and still records it"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: the page's expired agenda line loses its warning style",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "<p class=\"meta{\" warn\" if gone else \"\"}\">",
+        "<p class=\"meta\">"
+      ]
+    ],
+    "expect": [
+      "backlog #997 r1 CL-6: the page's expired agenda line is drawn in the warning style, a current one is not"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: a page's current agenda does not say when it was judged",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "not judged since\" if form == \"current\" else \"\"",
+        "not judged since\" if False else \"\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997 r1 CX-1/CL-3: a page's current agenda says the minute it was judged at, and that nothing judges it later; an expired one needs no such words"
+    ]
+  },
+  {
+    "name": "backlog #997 r1: a page's current agenda names the snapshot's minute as its judge's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "current as of {_instant(now).strftime(",
+        "current as of {_instant(snap.get('at')).strftime("
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #997 r1 CX-1/CL-3: a page's current agenda says the minute it was judged at, and that nothing judges it later; an expired one needs no such words"
+    ]
   }
 ]

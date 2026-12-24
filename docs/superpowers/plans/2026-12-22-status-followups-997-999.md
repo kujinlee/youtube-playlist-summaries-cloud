@@ -808,7 +808,13 @@ the merge.
 
 - **Slice A.** An agenda recorded before slice A reads `end NOT DECLARED` until Task 3 re-records it. `until` is
   the owner's local wall time with no zone; a snapshot read in another zone is judged against the wrong clock.
-  A wrong `until` (a typo a week out) is believed. Nothing records a new agenda when one expires.
+  A wrong `until` (a typo a week out) is believed; one already past when it is recorded is recorded with a warning.
+  Nothing records a new agenda when one expires. The PAGE judges expiry once, when it is built: opened after the
+  end, a page built before it still shows the agenda as current and NEEDS YOU as "nothing" until it is rebuilt
+  (Refresh or `/goal-tree`), so its agenda line says "current as of <minute>, not judged since". The page's NEEDS YOU
+  reads the live snapshot and its agenda section the newest logged one, so after an incomplete live run the two can
+  disagree (older than this slice). The `/agenda` command's script lives outside the repository and rewrites the
+  heading, so it prints no EXPIRED until the owner changes it.
 - **Slice B.** The guard knows the stops in `STOPS` and no others: a new gate that stops for the owner and is not
   registered is invisible to it, and nothing scans `ci.yml` for an rc rewritten to a warning. `check-merge-ready`'s
   HOLD is not registered (P6). The guard checks that an open ask with the right NAME exists, not that its text is

@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 1010 cases
+    python3 scripts/goal-tree.py --self-test                 # 1017 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2154,6 +2154,11 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     if ck == "ok" and (pk != "ok" or (ca["id"], ca["at"]) != (pa["id"], pa["at"])):
         out.append(f"agenda recorded: set {ca['at']}, {len(ca.get('steps') or [])} step(s)")
     elif ck == "ok" and pk == "ok":
+        # backlog #997 r1 CX-2: the declared end is what makes it EXPIRED, so a move of it is never "only wording"
+        ends = pa.get("until"), ca.get("until")
+        if ends[0] != ends[1]:
+            out.append("agenda end " + (f"added: {ends[1]}" if ends[0] is None else f"removed: was {ends[0]}"
+                                        if ends[1] is None else f"changed: {ends[0]} → {ends[1]}"))
         was = {st["n"]: st["state"] for st in pa["steps"]}
         # backlog #1000 r3 CL-2: a hand tick is marked through free_step_hand, the ONE reader of the stored stamp
         out += [f"agenda step {st['n']}: {was[st['n']]} → {step_glyph(st['state'])} {st['state']} — {st['text']}"
@@ -3986,7 +3991,8 @@ def _open_or_refuse(cur: list[dict]) -> None:
 
 def record_agenda(path: pathlib.Path, ag: dict, now: str, src: dict | None, threads: list[dict] = ()) -> str:
     """Append `ag` as the current agenda. The one it replaces is closed FIRST with each step's state
-    at this moment (from `src`), so the history records what was done by the time it changed."""
+    at this moment (from `src`), so the history records what was done by the time it changed.
+    An end already past at `now` is recorded AND said (backlog #997 r1 CL-4): a typo in the year is the likely cause."""
     def write(cur):
         _open_or_refuse(cur)
         lines = []
@@ -4001,7 +4007,10 @@ def record_agenda(path: pathlib.Path, ag: dict, now: str, src: dict | None, thre
                           for s in derive_agenda(prev, src, threads, now)["steps"]]
             lines.append({"kind": "replaced", "at": now, "of": prev["id"], "states": states})
         lines.append(dict(ag, kind="agenda", at=now, id=len(cur) + 1))
-        return lines, f"agenda recorded at {now} ({len(ag['steps'])} step(s)) -> {AGENDA_REL}"
+        gone = agenda_expiry(ag, now)[0] == "expired"
+        return lines, (f"agenda recorded at {now} ({len(ag['steps'])} step(s)) -> {AGENDA_REL}"
+                       + (f"\n⚠ it is already past its end {ag['until']}, so it reads EXPIRED: check its `until:` line"
+                          if gone else ""))
     return _locked(path, write)
 
 
@@ -5336,7 +5345,8 @@ def agenda_html(snap: dict, now=None) -> str:
     """The AGENDA section, under NEEDS YOU: the current plan grouped by when, then every earlier agenda as ONE
     collapsed line (its `history_line`), newest first, expanding to its steps in their frozen states. `now` is the
     clock the page is BUILT at, which judges every declared worktree (PR #606 r1 Codex MAJOR 1) and whether the agenda
-    is past its end (backlog #997); absent, the snapshot's own `at`."""
+    is past its end (backlog #997); absent, the snapshot's own `at`. ⚠ Judged ONCE, at the build: nothing on the page
+    re-judges it, so a current agenda says as of which minute it was (r1 CX-1, CL-3)."""
     now = snap.get("at") if now is None else now
     (kind, ag), repo = snap_agenda(snap), snap.get("repo")
     lead = agenda_head_html(snap)
@@ -5360,6 +5370,7 @@ def agenda_html(snap: dict, now=None) -> str:
     form, said = agenda_heading(snap, ag, now)
     said = re.sub("^AGENDA — (the current plan, )?", lambda m: "the current plan · " if m[1] else "", said).replace(
         f"set {ag['at']}", f"set {ag['at']}{age}", 1)
+    said += f" · current as of {_instant(now).strftime(MINUTE_FMT)}, not judged since" if form == "current" else ""
     gone = form == "expired"
     parts = [f'<section class="agenda{" expired" if gone else ""}">', lead, '<h2 class="agenda-h">Agenda</h2>',
              f'<p class="meta{" warn" if gone else ""}">{html.escape(said)}</p>']
@@ -14013,6 +14024,38 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⭐ backlog #997: --print judges the agenda at the clock it is rendered at",
              [next((ln for ln in render_text(_sn997, t).splitlines() if ln.startswith("AGENDA")), "")
               for t in (_late997, _early997)], [_exp997, _cur997])
+        # r1 CL-2: each CALL SITE hands its clock on. The callee's own words are pinned above, so each case compares the
+        # caller's output with the callee's at the same clock; the snapshot is taken before the end, so a dropped clock
+        # answers the late read with the early words.
+        case("⭐ backlog #997 r1 CL-2: --print's NEEDS YOU is judged at the clock it is rendered at",
+             [_t20(lambda: render_text(_sn997, t).startswith("\n".join(needs_lines(_sn997, t)) + "\n"))
+              for t in (_late997, _early997)], [True, True])
+        case("⭐ backlog #997 r1 CL-2: the page's NEEDS YOU is judged at the page's build clock",
+             [_t20(lambda: needs_html(_sn997, t) in render_page([_sn997], t)) for t in (_late997, _early997)], [True, True])
+        case("backlog #997 r1 CL-6: the page's expired agenda line is drawn in the warning style, a current one is not",
+             ['<p class="meta warn">' in _t20(lambda: agenda_html(_sn997, t)) for t in (_late997, _early997)], [True, False])
+        _asof997 = lambda t: re.findall(r"current as of (.*?), not judged since", _pg997(_sn997, t)[1])
+        case("⛔ backlog #997 r1 CX-1/CL-3: a page's current agenda says the minute it was judged at, and that nothing judges "
+             "it later; an expired one needs no such words",
+             [_asof997(t) for t in (_early997, "2026-12-18 00:30:59", _late997)],
+             [["2026-12-18 01:59"], ["2026-12-18 00:30"], []])
+        _un997 = lambda v: dict(_sn997, agenda={k: x for k, x in dict(_dag997, until=v).items() if x is not None},
+                                undeclared=[], inflight_loose=[])
+        _ch997 = lambda a, b: _t20(lambda: [c for c in changes(_un997(a), _un997(b)) if c.startswith("agenda")])
+        case("⛔ backlog #997 r1 CX-2: the timeline says when a recorded agenda's declared end was added, removed or changed, "
+             "and nothing when it stands",
+             [_ch997(a, b) for a, b in ((None, _end997), (_end997, None), (_end997, "2026-12-17 21:00"), (_end997, _end997))],
+             [[f"agenda end added: {_end997}"], [f"agenda end removed: was {_end997}"],
+              [f"agenda end changed: {_end997} → 2026-12-17 21:00"], []])
+
+        def _rec_said997(v):
+            """What recording an agenda that ends at `v`, at 2026-12-17 20:00, says; and the end the log then holds."""
+            said = record_agenda(_p997, dict(_rec997, until=v), "2026-12-17 20:00", src())
+            return f"already past its end {v}" in said, read_agenda_log(_p997)[-1].get("until")
+        case("⛔ backlog #997 r1 CL-4: recording an agenda whose end is already past WARNS, and still records it",
+             [_t20(lambda: _rec_said997(v)) for v in ("2025-12-25 02:00", "2026-12-17 20:00", "2026-12-17 20:01")],
+             [(True, "2025-12-25 02:00"), (True, "2026-12-17 20:00"), (False, "2026-12-17 20:01")])
+        _p997.unlink()
 
         # ── backlog #970: a step's status source is DECLARED; a row filed on an open branch is pending; no `#<path>` ──
         _mag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- watch the sweep on PR #20's re-price · status: backlog #12\n"
@@ -15291,6 +15334,17 @@ def _self_test_cases(st, *, outside: dict) -> None:
               _pg.count('class="fold agenda-hist"'),
               0 < _pg.find('<section class="needs') < _pg.find('<section class="agenda"') < _pg.find("<h2>Now</h2>")),
              (0, [1], "later", 1, True))
+        _heads997 = lambda text: [ln for ln in text.splitlines() if ln.startswith(("NEEDS YOU", "AGENDA"))]
+
+        def _print997(t):
+            """The head lines `main --print` prints at clock `t`, over the snapshot logged above (its agenda ends 12-25 02:00)."""
+            b = io.StringIO()
+            with contextlib.redirect_stdout(b):
+                main(["--print"], root=r, run=fake(ok)[0], now=t)
+            return _heads997(b.getvalue())
+        case("⭐ backlog #997 r1 CL-2: main hands --print the reader's clock, not the logged snapshot's",
+             [(len(got) >= 2, got == _heads997(render_text(_last, t))) for t in ("2026-12-25 03:00", "2026-12-25 01:59")
+              for got in [_t20(lambda: _print997(t))]], [(True, True)] * 2)
         with contextlib.redirect_stdout(io.StringIO()):
             _rc_badtick = main(["--tick-agenda", "1"], root=r, run=fake(ok)[0], now="2026-11-04 12:03")
         case("⛔ main exits 1 on a refused tick (a derived step)", _rc_badtick, 1)
