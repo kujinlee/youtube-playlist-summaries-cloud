@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 344 cases
+    python3 scripts/brief-compose.py --self-test  # 345 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2136,8 +2136,9 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
          replaced page that declares a type, or whose declaration is refused, is refused: a recompose never drops
          a type;
       4. else refused, naming the two types and the meta line to add.
+    A declaration outside what becomes the page's head is refused under every rule (`unread_declaration`).
     THE SUBJECT (backlog #475): a refused `subject` declaration is refused under every rule. A topic must declare
-    one, in what becomes the page's head (before the fragment's first `</style>`); a walkthrough and an untyped
+    one; a walkthrough and an untyped
     fragment (rules 2-4) must not — an untyped fragment with no subject composes exactly as before.
     BOUNDS: a hand-written compose naming a generated slug with `--out` composes untyped (the wrong statement is in
     the command); any untyped compose over an existing untyped file is a recompose."""
@@ -2148,9 +2149,12 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
         return None, f"brief-compose: the fragment's declaration is refused — {exc}"
     try:
         subj = page_markup.subject(content)
-        in_head = page_markup.subject(content.split("</style>", 1)[0])   # what `compose` puts in the page's head
+        unread = page_markup.unread_declaration(content, content.split("</style>", 1)[0])   # `compose` splits there
     except ValueError as exc:
         return None, f"brief-compose: the fragment's subject is refused — {exc}"
+    if unread:
+        return None, (f"brief-compose: the {unread} must sit in the page's head: before the fragment's first "
+                      "</style>, inside no other element, with every quote closed. Anywhere else no reader sees it")
     if kind == "walkthrough":
         if subj is not None:
             return None, (f"brief-compose: a walkthrough declares no {page_markup.SUBJECT_META} meta — a walkthrough's "
@@ -2172,9 +2176,6 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
                           f"{SUBJECT_LINE} — content is one of {SUBJECT_FORMS_TEXT}: `backlog #N` for a page that "
                           "explains one backlog row, `node:<slug>` for one node of docs/features.md, `PR #N` for one "
                           "pull request, `concept` for anything else")
-        if in_head is None:
-            return None, (f"brief-compose: the {page_markup.SUBJECT_META} meta must sit before the fragment's first "
-                          "</style>, in the page's head — everything after it is the page's body")
         return kind, ""
     if subj is not None:
         return None, (f"brief-compose: this fragment declares a subject ({page_markup.SUBJECT_META} meta) and no page "
@@ -5183,6 +5184,14 @@ const out = {};
         case("backlog #475 2.12: a subject after the fragment's first </style> is refused, exit 2, the message "
              "holding </style>, the output directory unchanged",
              (_rc212, "</style>" in _err212, _ls(_d212)) == (2, True, []), _err212)
+
+        # backlog #959: each of the four, written where no reader sees it (the topic beside it is complete), is refused
+        _r959 = [_refused8(_TOPIC + _subj("concept") + f"<template>{_m}</template>") for _m in (
+            _TOPIC, _WALKS, _subj("PR #3"), '<meta name="historical" content="old">')]
+        case("backlog #959: a page-type, walks, subject or historical declaration inside a <template> is refused, "
+             "exit 2, naming it, nothing written",
+             [(rc, f"the {n} meta (" in err, ls) for (rc, err, ls), n in
+              zip(_r959, ("page-type", "walks", "subject", "historical"))] == [(2, True, [])] * 4, str(_r959)[:300])
 
         # ── backlog #475 Task 2b: THE TOPIC PAGE SHOWS ITS SUBJECT, AS A LINK TO ITS HOME ────────────────────────
         # Every call through `_try8`: a missing name is a failing case, never an aborted suite.

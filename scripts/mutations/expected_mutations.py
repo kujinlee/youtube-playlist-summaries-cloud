@@ -837,7 +837,10 @@ EXPECTED_MUTATIONS = {
     # reason untrimmed; the banner unescaped; the banner matched as text; drawn twice; drawn before <body>; drawn
     # before </style>; drawn at the start instead of refused; drawn for a fixed reason. The R1-CL-L3 subject-trim
     # entry re-anchored on its following `_SUBJECT_NUMBERED` line (`historical` now has the same strip line), same intent.
-    "scripts/page_markup.py": 159,
+    # ⟳ 2026-12-24, backlog #959: 159 -> 168, the head read token by token: a template let in; an open quote closed;
+    # an end tag with attributes missed; a script holding <!-- trusted; --!> and <!--> misread; the last duplicate
+    # attribute read; the byte order mark; a declaration outside the head never named.
+    "scripts/page_markup.py": 168,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules

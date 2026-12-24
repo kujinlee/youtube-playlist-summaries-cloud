@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 323 cases
+    python3 scripts/page_markup.py --self-test  # 332 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -891,16 +891,47 @@ TYPE_META = "page-type"
 WALKS_META = "walks"
 
 
+# backlog #959: THE HEAD OF A PAGE, one token at a time, as the HTML Standard's tokenizer reads it (§13.2.5) — quotes
+# included, so an unterminated one matches nothing. `html.parser` is not asked: it reads a `<meta>` inside a
+# `<template>`, a `<noscript>` or an `<svg>`, and inside a `<textarea>`, a `<title>` or an open quote it answers
+# differently by Python version. What does not match ENDS the head, so a construct missing here is a declaration NOT
+# read, never one a browser does not have. That is the bound: do not add an element because a page could hold one.
+_WS = r"[ \t\n\f\r]"
+_ATTR = rf"""{_WS}+([^\s"'<>/=]+)(?:{_WS}*={_WS}*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?"""
+_ATTRS = "(?:" + _ATTR.replace("([^", "(?:[^") + ")*"
+_HEAD_TOKEN = re.compile(
+    rf"{_WS}+|<!doctype{_WS}+html{_WS}*>"
+    r"|<!--(?!-?>)(?:(?!--!?>).)*-->"
+    rf"|<(?P<text>title|style|script){_ATTRS}{_WS}*>(?:(?!</(?P=text)[ \t\n\f\r/>]|<!--).)*</(?P=text){_WS}*>"
+    rf"|<(?P<tag>html|head|meta|link|base)(?P<attrs>{_ATTRS}){_WS}*/?>", re.I | re.A | re.S)
+
+
 def _meta_contents(document: str, name: str) -> list[str]:
-    """PURE. The `content` of every `<meta name=NAME>` html.parser sees as a TAG — never a regex over the text,
-    so a declaration inside a comment or a script (data to the parser) is not one."""
-    found = []
-    for kind, _at, tag, attrs, _raw in _events(document):
-        if kind in ("start", "startend") and tag == "meta":
-            a = dict(attrs)
-            if (a.get("name") or "").strip().lower() == name:
-                found.append(a.get("content") or "")
+    """PURE. The `content` of every `<meta name=NAME>` in the document's HEAD: the run of `_HEAD_TOKEN`s it starts
+    with (after a byte order mark). A declaration in a comment, in a script or inside another element, or after
+    anything else, is not one. Of an attribute written twice the first counts, as in a browser."""
+    found, at = [], document.startswith("\ufeff")
+    while m := _HEAD_TOKEN.match(document, at):
+        at = m.end()
+        if (m["tag"] or "").lower() == "meta":
+            a: dict[str, str] = {}
+            for key, *value in re.findall(_ATTR, m["attrs"], re.A):
+                a.setdefault(key.lower(), _html.unescape("".join(value)))
+            if a.get("name", "").strip().lower() == name:
+                found.append(a.get("content", ""))
     return found
+
+
+def unread_declaration(document: str, head: str) -> str | None:
+    """PURE. The first of the four declarations that `document` writes as a tag more often than `head`, the part of it
+    that becomes a page's head, declares it; as "NAME meta (every value written)", or None. For a WRITER, which
+    must refuse a declaration no reader will see (backlog #959). Loose on purpose (`_events`): it only ever refuses."""
+    for name in (TYPE_META, WALKS_META, SUBJECT_META, HISTORICAL_META):
+        written = [a.get("content") or "" for _k, _at, tag, attrs, _raw in _events(document) if tag == "meta"
+                   for a in [dict(attrs or ())] if (a.get("name") or "").strip().lower() == name]
+        if len(written) > len(_meta_contents(head, name)):
+            return f"{name} meta ({', '.join(map(repr, written))})"
+    return None
 
 
 def page_type(document: str) -> str | None:
@@ -972,8 +1003,8 @@ EXPLAINED_CLASS = "explained"
 
 def subject(document: str) -> tuple[str, str] | None:
     """PURE. The one `<meta name="subject">` as `(kind, key)` — `("backlog", "475")`, `("node", "<slug>")`,
-    `("PR", "12")`, `("concept", "")` — or None when there is none. Read as a TAG (`_meta_contents`), so one inside
-    a comment or a script is not a declaration. The content is trimmed of ASCII white space at both ends; the rest
+    `("PR", "12")`, `("concept", "")` — or None when there is none. Read in the page's HEAD (`_meta_contents`), so
+    one inside a comment, a script or a `<template>` is not a declaration. The content is trimmed of ASCII white space at both ends; the rest
     must be exactly one of `SUBJECT_FORMS` (case matters, no leading zero). RAISES ValueError on two declarations
     (naming both) and on any other content (naming the four forms; `goal:`/`feature:` say `node:<slug>`)."""
     found = _meta_contents(document, SUBJECT_META)
@@ -1330,8 +1361,8 @@ _HISTORICAL_STYLE = ("margin:0 0 1.2rem;padding:.7rem 1rem;border:2px solid #8f6
 
 def historical(document: str) -> str | None:
     """PURE. The content of the one `<meta name="historical">`, trimmed of ASCII white space — the reason the page
-    is history — or None when there is none. Read as a TAG (`_meta_contents`), so one in a comment or a script is not
-    a declaration. RAISES ValueError on two declarations (naming both) and on an empty or blank one."""
+    is history — or None when there is none. Read in the page's HEAD (`_meta_contents`), so one in a comment or a
+    script is not a declaration. RAISES ValueError on two declarations (naming both) and on an empty or blank one."""
     found = _meta_contents(document, HISTORICAL_META)
     if len(found) > 1:
         raise ValueError(f"two {HISTORICAL_META} declarations: {found[0]!r} and {found[1]!r}")
@@ -2054,6 +2085,51 @@ def _subject_cases(case, head: str) -> None:
     # 1.7 none is none
     case("1.7: subject: a page with a page-type and no subject is None",
          _try(lambda: subject(head.format('<meta name="page-type" content="topic">'))), None)
+    # 1.31-1.38 backlog #959: a declaration counts only where a browser builds it as a <meta> of the page's HEAD, and
+    # the answer is the same on every Python. Each refusal sits beside the page that differs only in what is refused.
+    _m959 = '<meta name="subject" content="concept">'
+
+    def _reads(*heads: str) -> list:
+        return [_try(lambda h=h: subject(head.format(h))) for h in heads]
+
+    case("1.31: subject: a declaration inside a template, noscript, svg, textarea, iframe or title, or after a body "
+         "element, is none; the same one straight in the head is read",
+         _reads(*(f"<{t}>{_m959}</{t}>" for t in ("template", "noscript", "svg", "textarea", "iframe", "title")),
+                f"<p>x</p>{_m959}", _m959), [None] * 7 + [("concept", "")])
+    case("1.32: subject: a quote left open before the declaration swallows it, as in a browser",
+         _reads(f"<meta x='>{_m959}", f'<meta x=">{_m959}', f"<meta x='>'>{_m959}", f'<meta x=">">{_m959}'),
+         [None, None, ("concept", ""), ("concept", "")])
+    case("1.33: subject: a title, style or script ends at the first end tag a browser ends it at",
+         _reads(*(f"<{t}>a</{t} x><div></{t}>{_m959}" for t in ("title", "style", "script")),
+                *(f"<{t}>a<div></{t}>{_m959}" for t in ("title", "style", "script"))),
+         [None] * 3 + [("concept", "")] * 3)
+    case("1.34: subject: a script holding `<!--` may run past its end tag, so nothing after it is read",
+         _reads(f"<script><!--<script></script>{_m959}</script>", f"<script>a<b</script>{_m959}"),
+         [None, ("concept", "")])
+    case("1.35: subject: a comment ends where a browser ends it, so an element it no longer hides ends the head",
+         _reads(f"<!-- a --!><div>-->{_m959}", f"<!-- a <div> -->{_m959}"), [None, ("concept", "")])
+    case("1.36: subject: a comment opened as `<!-->` or `<!--->` is already closed",
+         _reads(f"<!--><div>-->{_m959}", f"<!---><div>-->{_m959}", f"<!----><!-- -->{_m959}"),
+         [None, None, ("concept", "")])
+    case("1.37: subject: of an attribute written twice the first is read",
+         _reads('<meta name="subject" content="concept" content="PR #1">',
+                '<meta name="subject" name="walks" content="PR #1">'), [("concept", ""), ("PR", "1")])
+    case("1.38: subject: read in any case, quoting and order, after a byte order mark, comments, links, a base, a "
+         "title, styles and scripts, its character references decoded",
+         [_try(lambda d=d: subject(d)) for d in (
+             "\ufeff<!DOCTYPE HTML>\n<HTML LANG=en>\n<HEAD>\n<META CONTENT='PR #7' NAME=SUBJECT />",
+             '<!-- c --><link rel="x" href=y><base href="/"><title>a > b & c</title><style media="print">p>q{}</style>'
+             '<script src="s.js"></script><meta charset="utf-8">\n<meta\n name = "subject"\tcontent = "PR &#35;8">',
+             _m959)],
+         [("PR", "7"), ("PR", "8"), ("concept", "")])
+    case("1.39: unread_declaration names the first declaration written but not in the head, with every value; none for "
+         "a complete head, nor for one in a comment",
+         [_try(lambda: unread_declaration(_m959, _m959)),
+          _try(lambda: unread_declaration(f"{_m959}<!-- {_m959} -->", _m959)),
+          _try(lambda: unread_declaration(_m959, "")),
+          _try(lambda: unread_declaration(f'{_m959}<p>x</p><meta name="Subject" content="PR #1">', _m959)),
+          _try(lambda: unread_declaration('<p>x</p><meta name="walks">', ""))],
+         [None, None, "subject meta ('concept')", "subject meta ('concept', 'PR #1')", "walks meta ('')"])
     # 1.8 the table names two kinds, and only two (an independent literal + the identity case)
     _home = _try(lambda: SUBJECT_HOME)
     case("1.8: SUBJECT_HOME is exactly backlog -> backlog-table and node -> goals",

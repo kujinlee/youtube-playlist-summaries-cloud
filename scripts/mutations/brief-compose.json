@@ -2410,7 +2410,7 @@
     "edits": [
       [
         "        return None, f\"brief-compose: the fragment's subject is refused — {exc}\"",
-        "        subj = in_head = (\"concept\", \"\")"
+        "        subj, unread = (\"concept\", \"\"), None"
       ],
    [
     "subject_line_html(page_markup.subject(content), ",
@@ -2442,12 +2442,12 @@
     "expect": "backlog #475 2.7: an untyped fragment declaring a subject is refused, exit 2, the existing page unchanged and no fragment copy written"
   },
   {
-    "name": "backlog #475 Task 2: the head-placement check removed, so a subject after the first </style> composes",
+    "name": "backlog #475 Task 2: the head-placement check removed, so a subject after the first </style> is not refused for its place",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "        if in_head is None:",
-        "        if False:"
+        "    if unread:",
+        "    if False:"
       ]
     ],
     "expect": "backlog #475 2.12: a subject after the fragment's first </style> is refused, exit 2, the message holding </style>, the output directory unchanged"
