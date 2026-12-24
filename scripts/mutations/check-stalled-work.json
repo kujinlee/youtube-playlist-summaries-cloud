@@ -3353,7 +3353,7 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    if {p[\"total_count\"] for p in pages} != {len({str(j.get(\"id\")) for j in jobs})}:\n        return None",
+        "    if {p[\"total_count\"] for p in pages} != {len({j[\"id\"] for j in jobs})}:\n        return None",
         "    if False:\n        return None"
       ]
     ],
@@ -3515,6 +3515,97 @@
     ],
     "expect": [
       "#1010 r1 CL-3: the count waits for the recent answer only while half of its own share is left, then goes on without it; one that has come is used"
+    ]
+  },
+  {
+    "name": "backlog #1010 r2 CX2-2: a job with no usable id is counted",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if type(jid) is not int or reads not in to_start:",
+        "        if reads not in to_start:"
+      ]
+    ],
+    "expect": [
+      "#1010 r2 CX2-1, CX2-2: a job that is not positively one still to start, or has no usable id, leaves NO run named, and the line quotes it"
+    ]
+  },
+  {
+    "name": "backlog #1010 r2 CX2-1: a job that contradicts itself is taken for one that has not started",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        " or reads not in to_start:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "#1010 r2 CX2-1, CX2-2: a job that is not positively one still to start, or has no usable id, leaves NO run named, and the line quotes it"
+    ]
+  },
+  {
+    "name": "backlog #1010 r2 CX2-1: a job with no conclusion field is taken for one with a null conclusion",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "j.get(\"conclusion\", \"missing\")",
+        "j.get(\"conclusion\")"
+      ]
+    ],
+    "expect": [
+      "#1010 r2 CX2-1, CX2-2: a job that is not positively one still to start, or has no usable id, leaves NO run named, and the line quotes it"
+    ]
+  },
+  {
+    "name": "backlog #1010 r2 CX2-1: a skipped job is refused, so an honest held run is never named",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        " + [(\"completed\", \"skipped\")]\n",
+        "\n"
+      ]
+    ],
+    "expect": [
+      "#1010 r2: every honest job that has not started (each waiting status, and a skipped one) lets its run be named"
+    ]
+  },
+  {
+    "name": "backlog #1010 r2 CX2-1: only queued counts as waiting",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "[(word, None) for word in cc.WAITING]",
+        "[(\"queued\", None)]"
+      ]
+    ],
+    "expect": [
+      "#1010 r2: every honest job that has not started (each waiting status, and a skipped one) lets its run be named"
+    ]
+  },
+  {
+    "name": "backlog #1010 r2 CX2-3: the command to look by hand reads one page",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "f'gh api --paginate \"repos/{{owner}}/{{repo}}/actions/runs/{rid}/",
+        "f'gh api \"repos/{{owner}}/{{repo}}/actions/runs/{rid}/"
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010 r2 CX2-3: the command to look by hand does not print the conclusion",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        " \\\\(.conclusion)\\\")'\" for _, rid, _ in runs)",
+        "\\\")'\" for _, rid, _ in runs)"
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
     ]
   }
 ]

@@ -66,14 +66,15 @@ THE SIX SIGNALS:
       ⟳ backlog #1010: "a runner took it" is read from the run's JOBS, by ci-capacity's own rule (`_sample_shape`), asked
       only when the count is over the limit and no run is in doubt: per counted run its status and its first 10 jobs, and
       the other pages only when none of those 10 has started (r1 CL-1). One started job settles a run; "none started"
-      needs every job GitHub says there is, else the run is unread. The
+      needs every job GitHub says there is, each with an id and each waiting or skipped (r2), else the run is unread. The
       run's status word cannot say it: measured 2026-12-19, a run with 19 jobs in progress read `queued`, and the held
       re-run beside it kept its first attempt's older `createdAt`, so the line named the working run for cancelling.
       ONLY a run with no started job is ever named for `gh run cancel`; when more runs than the limit have started, the
       line says how many are too many and leaves that choice to a person. When one run's jobs cannot be read, or that
       read says the run has ended, NO run is named and the line says why. ⚠ BOUND: a run named as not started can start
       between this read and the cancel. ⚠ BOUND: a run whose status word is `in_progress` with no started job is two
-      answers that disagree, so it is not read. ⚠ BOUND (r1 CL-2): a re-run of only the FAILED jobs lists the
+      answers that disagree, so it is not read (seen live 2026-12-23 on public runs whose only listed job was skipped:
+      the next job may start at any moment, so not naming such a run is the safe side). ⚠ BOUND (r1 CL-2): a re-run of only the FAILED jobs lists the
       jobs it carried over as `completed`, so one that is still held can read as started. It is then never named for
       cancelling (the safe side), and the line says that a re-run lists its earlier attempt's jobs. Telling them
       apart (by `started_at`) would need every page of such a run. The held re-run measured on 2026-12-19 listed none.
@@ -165,7 +166,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 369 cases
+    python3 scripts/check-stalled-work.py --self-test  # 371 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -893,9 +894,10 @@ def capacity_item(f: dict, now: float) -> Item:
                   f"{len(started) - limit} to stop"
                   + (f". Not started, so safe to cancel now: {cancel}" if cancel else ""))
     if f["unread"]:
-        # one page: `gh run view --json jobs` reads 100 jobs at a time, which GitHub often answers with HTTP 502 (r1 CL-1)
-        look = "; ".join(f'gh api "repos/{{owner}}/{{repo}}/actions/runs/{rid}/jobs?per_page={JOBS_PAGE}" '
-                         "--jq '.total_count, .jobs[].status'" for _, rid, _ in runs)
+        # small pages, every one of them (r2 CX2-3): `gh run view --json jobs` reads 100 jobs at a time, which GitHub often
+        # answers with HTTP 502 (r1 CL-1). The conclusion tells a skipped job from one that ran.
+        look = "; ".join(f'gh api --paginate "repos/{{owner}}/{{repo}}/actions/runs/{rid}/jobs?per_page={JOBS_PAGE}" '
+                         "--jq '.total_count, (.jobs[] | \"\\(.status) \\(.conclusion)\")'" for _, rid, _ in runs)
         action = (f"cancel nothing yet: which run is doing work could not be read "
                   f"({shape(f['unread'], 'error', 200, free=True)}). Check, and if the count is really over the limit, "
                   f"choose and cancel the extra by hand: {look}")
@@ -1334,11 +1336,13 @@ def recent_in_time(future, b: Budget) -> list:
 
 def run_started(rid: int, run: dict, pages: list) -> "bool | None":
     """PURE. A run and the pages of its jobs read so far -> has a runner taken a job of it? None when these pages cannot
-    say. One started job settles it, whatever is unread; "none started" needs EVERY job, so it is None until the pages hold
-    as many different jobs as each page's `total_count` says there are (backlog #1010 r1 CL-1). The rule for a started job
-    is ci-capacity's (`_sample_shape` over its `STARTED`; a skipped job never ran). CannotRun, never a guess, when the run's
-    status word is not one ci-capacity knows (r1 CX-1), when the run has ended since it was counted (the run kept might
-    be the ended one), and when it reads `in_progress` while no job has started, two answers that disagree."""
+    say. One started job settles it, whatever is unread; the rule for one is ci-capacity's (`_sample_shape` over its
+    `STARTED`; a skipped job never ran). "None started" is never read from what a job is NOT (r2 CX2-1, CX2-2): every job
+    has a whole-number id and is one still to start (`to_start`: a waiting word with a null conclusion, or completed and
+    skipped), and the pages hold as many different ids as each page's `total_count` says; until they do it is None
+    (backlog #1010 r1 CL-1). CannotRun, never a guess, for a job that is neither, when the run's status word is not one
+    ci-capacity knows (r1 CX-1), when the run has ended since it was counted (the run kept might be the ended one), and
+    when it reads `in_progress` while no job has started, two answers that disagree."""
     cc = ci_capacity()
     status, known = run.get("status"), (*cc.IN_FLIGHT_STATUSES, "completed")
     if status not in known:
@@ -1353,7 +1357,13 @@ def run_started(rid: int, run: dict, pages: list) -> "bool | None":
         raise CannotRun(f"run {rid} holds {fault}")
     if cc._sample_shape({"jobs": jobs}) == cc.RUNNING:
         return True
-    if {p["total_count"] for p in pages} != {len({str(j.get("id")) for j in jobs})}:
+    to_start = [(word, None) for word in cc.WAITING] + [("completed", "skipped")]
+    for j in jobs:
+        jid, reads = j.get("id"), (j["status"], j.get("conclusion", "missing"))
+        if type(jid) is not int or reads not in to_start:
+            raise CannotRun(f"run {rid} holds a job (id {jid!r}, status {reads[0]!r}, conclusion {reads[1]!r}) that is not "
+                            "known to have started, nor to be waiting or skipped")
+    if {p["total_count"] for p in pages} != {len({j["id"] for j in jobs})}:
         return None
     if status == "in_progress":
         raise CannotRun(f"run {rid} reads in_progress but none of its jobs has started")
@@ -3345,7 +3355,7 @@ def _self_test_body() -> int:
                         return 0, a, ""
                     if page is None:
                         return 0, json.dumps({"status": a[0]}), ""
-                    jobs = [{"id": k, **j} for k, j in enumerate(a[1])][10 * int(page) - 10:10 * int(page)]
+                    jobs = [{"id": k, **j} for k, j in enumerate(a[1], 1)][10 * int(page) - 10:10 * int(page)]
                     return 0, json.dumps({"total_count": a[2] if len(a) > 2 else len(a[1]), "jobs": jobs}), ""
             facts = capacity_facts(lambda repo, b=None: listed or [_wr(i, f"b{i}", status="queued", age=1000 - 100 * i)
                                                                    for i in sorted(answers)],
@@ -3353,7 +3363,7 @@ def _self_test_body() -> int:
             return [ln.split(" — ", 1)[1] for ln in render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, [])[1]
                     if ln.startswith("OVER-CAPACITY")]
 
-        def _job(status, conclusion=""):
+        def _job(status, conclusion=None):
             return {"status": status, "conclusion": conclusion}
         WORKS, WAITS = ("queued", [_job("in_progress")]), ("queued", [])
         KEEP_1 = ["cancel down to the limit, keeping run 1 (running first, then oldest): gh run cancel 2"]
@@ -3391,8 +3401,8 @@ def _self_test_body() -> int:
         def _unread(why):
             return [f"cancel nothing yet: which run is doing work could not be read ({why}). Check, and if the count is "
                     "really over the limit, choose and cancel the extra by hand: "
-                    + "; ".join(f'gh api "repos/{{owner}}/{{repo}}/actions/runs/{i}/jobs?per_page=10" '
-                                "--jq '.total_count, .jobs[].status'" for i in (1, 2))]
+                    + "; ".join(f'gh api --paginate "repos/{{owner}}/{{repo}}/actions/runs/{i}/jobs?per_page=10" '
+                                "--jq '.total_count, (.jobs[] | \"\\(.status) \\(.conclusion)\")'" for i in (1, 2))]
         check("#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and "
               "the line says why, for each way the read fails",
               lambda: {k: _1010({1: a, 2: WORKS}) for k, (a, _) in UNREAD.items()},
@@ -3407,6 +3417,22 @@ def _self_test_body() -> int:
               "shows a started job", lambda: [_1010({1: ("new_status", jobs), 2: WAITS}) for jobs in ([], WORKS[1])],
               [_unread("run 1 has the status 'new_status', not one of queued, in_progress, waiting, requested, pending, "
                        "completed")] * 2)
+
+
+        ODD = {
+            "in_progress and skipped": ({"id": 7, **_job("in_progress", "skipped")},
+                                        "id 7, status 'in_progress', conclusion 'skipped'"),
+            "queued and ended": ({"id": 8, **_job("queued", "success")}, "id 8, status 'queued', conclusion 'success'"),
+            "no conclusion field": ({"id": 9, "status": "queued"}, "id 9, status 'queued', conclusion 'missing'"),
+            "no id": ({"id": None, **_job("queued")}, "id None, status 'queued', conclusion None"),
+            "an id that is not a number": ({"id": "7", **_job("waiting")}, "id '7', status 'waiting', conclusion None")}
+        check("#1010 r2 CX2-1, CX2-2: a job that is not positively one still to start, or has no usable id, leaves NO run "
+              "named, and the line quotes it", lambda: {k: _1010({1: ("queued", [j]), 2: WORKS}) for k, (j, _) in ODD.items()},
+              {k: _unread(f"run 1 holds a job ({reads}) that is not known to have started, nor to be waiting or skipped")
+               for k, (_, reads) in ODD.items()})
+        check("#1010 r2: every honest job that has not started (each waiting status, and a skipped one) lets its run be "
+              "named", lambda: _1010({1: ("queued", [_job(w) for w in ("queued", "waiting", "pending", "requested")]
+                                          + [_job("completed", "skipped")]), 2: WORKS}), KEEP_2)
 
         # r1 CL-1: the jobs come in pages of 10. A started job on any page read settles it; "none started" needs them all.
         def _paged(jobs, *total):
