@@ -3704,8 +3704,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "            except Exception as exc:  # noqa: BLE001 — backlog #1034",
-        "            except BaseException as exc:  # noqa: BLE001 — backlog #1034"
+        "except Exception as exc:  # noqa: BLE001 — backlog #1034",
+        "except BaseException as exc:  # noqa: BLE001 — backlog #1034"
       ]
     ],
     "expect": [
