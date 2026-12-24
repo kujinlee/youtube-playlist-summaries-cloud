@@ -2097,8 +2097,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    ag = agenda_lines(snap)\n    return",
-        "    ag = []\n    return"
+        "    ag = agenda_lines(snap, at)   # r1 CX-4",
+        "    ag = []   # r1 CX-4"
       ]
     ],
     "expect": [
@@ -2770,7 +2770,7 @@
     ],
     "expect": [
       "⭐ #509: a step's goals are goal_agenda_steps read backwards — two goals on one step, one goal on two, none on a free or unclaimed step",
-      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step says nothing"
+      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step names no goal — only its hand mark (backlog #1000 r1 CX-2: built at render for a step stored without a stamp)"
     ]
   },
   {
@@ -2874,7 +2874,7 @@
       ]
     ],
     "expect": [
-      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step says nothing"
+      "⭐ #509: each step line ends with its goals; an unclaimed step says `no goal`; a free step names no goal — only its hand mark (backlog #1000 r1 CX-2: built at render for a step stored without a stamp)"
     ]
   },
   {
@@ -3221,7 +3221,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    parts.append(f'<p class=\"recap\">{html.escape(agenda_recap(d))}</p>')",
+        "    parts.append(f'<p class=\"recap\">{html.escape(agenda_recap(d))} · {html.escape(mark)}</p>')",
         "    pass"
       ]
     ],
@@ -3442,8 +3442,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (\"\" if owed else \"<li>nothing owed</li>\")",
-        "+ \"\""
+        "else \"\" if owed else \"<li>nothing owed</li>\")",
+        "else \"\")"
       ]
     ],
     "expect": [
@@ -4294,8 +4294,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    outside = _sibling_outside_probe()\n    with _sibling_sweep():\n",
-        "    with _sibling_sweep():\n        outside = _sibling_outside_probe()\n"
+        "    outside = _sibling_outside_probe()\n    seen: list = []\n    with _sibling_sweep():\n",
+        "    seen: list = []\n    with _sibling_sweep():\n        outside = _sibling_outside_probe()\n"
       ]
     ],
     "expect": [
@@ -4310,8 +4310,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    with _sibling_sweep():\n        _self_test_cases(st, outside=outside)",
-        "    if True:\n        _self_test_cases(st, outside=outside)"
+        "    with _sibling_sweep():\n        with _collect_tap(seen):\n            _self_test_cases(st, outside=outside)",
+        "    if True:\n        with _collect_tap(seen):\n            _self_test_cases(st, outside=outside)"
       ]
     ],
     "expect": [
@@ -4649,8 +4649,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        for k, ln in agenda_step_items(snap, ag)) + \"</pre>\")",
-        "        for k, ln in agenda_step_items(snap, ag)[1:]) + \"</pre>\")"
+        "        for k, ln in agenda_step_items(snap, ag, now)) + \"</pre>\")",
+        "        for k, ln in agenda_step_items(snap, ag, now)[1:]) + \"</pre>\")"
       ]
     ],
     "expect": [
@@ -5198,8 +5198,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "waits = _join_waits(\"; \".join(recorded), *live_until,",
-        "waits = _join_waits(None, *live_until,"
+        "    hand = _join_waits(*recorded, *live_until)",
+        "    hand = _join_waits(*live_until)"
       ]
     ],
     "expect": [
@@ -6978,8 +6978,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "passed_until.append(words + (\"\" if builds else \", not started\"))",
-        "passed_until.append(words + \", not started\")"
+        "passed_until.append(f\"{words} {DECLARED_TAG}\" + (\"\" if builds else \", not started\"))",
+        "passed_until.append(f\"{words} {DECLARED_TAG}\" + \", not started\")"
       ]
     ],
     "expect": [
@@ -7057,8 +7057,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    waits = _join_waits(\"; \".join(recorded), *live_until,",
-        "    waits = _join_waits(\"; \".join(recorded),"
+        "(*recorded, *live_until)",
+        "(*recorded)"
       ]
     ],
     "expect": [
@@ -7897,8 +7897,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (\"\" if run or unread or d.get(\"checkouts_not_read\") else \"<li>nothing running</li>\")",
-        "+ (\"\" if run or d.get(\"checkouts_not_read\") else \"<li>nothing running</li>\")"
+        "(\"\" if run or unread or d.get(\"checkouts_not_read\") or d.get",
+        "(\"\" if run or d.get(\"checkouts_not_read\") or d.get"
       ]
     ],
     "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
@@ -8832,8 +8832,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)",
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, min(60, ASKS_BUDGET_S))"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, min(60, ASKS_BUDGET_S))"
       ]
     ],
     "expect": "⭐ backlog #862 Phase 6: a fetch slower than the whole ask budget is given its own 60 s and succeeds — the merged section is not failed and the branches' asks are read (R1-CX-5's 'one deadline over the fetch' reversed by architecture-review-2026-12-07-asks-reader)"
@@ -8843,8 +8843,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)",
-        "    asks_deadline_top = time.monotonic() + ASKS_BUDGET_S\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)"
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
+        "    asks_deadline_top = time.monotonic() + ASKS_BUDGET_S\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)"
       ],
       [
         "    asks_deadline = time.monotonic() + ASKS_BUDGET_S\n    own_asks: dict = {}",
@@ -9642,8 +9642,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ (\"\" if run or unread or d.get(\"checkouts_not_read\") else",
-        "+ (\"\" if run or unread else"
+        "unread or d.get(\"checkouts_not_read\") or d.get(\"sources_unread\")\n",
+        "unread or d.get(\"sources_unread\")\n"
       ]
     ],
     "expect": [
@@ -11050,8 +11050,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "_undeclared_goal_flag(u) + f\" · {done_note(u, at)}\")",
-        "_undeclared_goal_flag(u))"
+        "_undeclared_goal_flag(u) + f\" · {done_note(u, at)}\"\n",
+        "_undeclared_goal_flag(u)\n"
       ]
     ],
     "expect": [
@@ -11064,8 +11064,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if u.get(\"landed\") else \"\")\n                         + f\" · {done_note(u, at)}\")",
-        "if u.get(\"landed\") else \"\"))"
+        "+ f\" · {done_note(u, at)}\"   # backlog #996 Task 4",
+        "   # backlog #996 Task 4"
       ]
     ],
     "expect": [
@@ -11189,6 +11189,1289 @@
     ],
     "expect": [
       "⭐ backlog #996 T2 row 17 (r1 CL-M1): a PR merged into ANOTHER branch (gh says MERGED, master's log does not name it) is DW_OPEN, its evidence `not on master's log`; the SAME PR on master's log is DW_MET, in one case"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a thread's declared wait drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        detail += f\" · waits on {t['waits']} {DECLARED_TAG}\"",
+        "        detail += f\" · waits on {t['waits']} (declared)\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a ledger entry's declared wait drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ [w for _, w in said])\n                       + f\" (ledger entry {x['id']} · declared · {NOT_VERIFIED})\")",
+        "+ [w for _, w in said])\n                       + f\" (ledger entry {x['id']} · declared)\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the Owed list's recorded wait drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    waits = _join_waits(f\"{hand} {DECLARED_TAG}\" if hand else \"\",",
+        "    waits = _join_waits(f\"{hand}\" if hand else \"\","
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a free step ticked by hand drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return f\"{NOT_VERIFIED} — ticked by hand {age} ago\"",
+        "    return f\"ticked by hand {age} ago\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6 r3 CL-1 (replaces the equivalent `hand=None`): a free step's stored hand stamp drops the agenda's time, so its age reads NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "hand={\"ticked\": False, \"at\": ag[\"at\"]}",
+        "hand={\"ticked\": False, \"at\": None}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 4: a free step ticked says when it was ticked; one not ticked says it is hand-written and nothing checks it — ages from the tick record and the agenda record"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the text focus line drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " + \" · \" + hand_mark(ag.get(\"at\"), now or snap.get(\"at\"))))",
+        "))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the page's Focus heading drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(f' <span class=\"what\">· {html.escape(mark)}</span>' if d[\"focus\"] else \"\")",
+        "\"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: the page's recap drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(agenda_recap(d))} · {html.escape(mark)}</p>",
+        "{html.escape(agenda_recap(d))}</p>"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a plan's ticked count drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "ticked by hand · {NOT_VERIFIED}) · ",
+        "ticked by hand) · "
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a goal node's done word drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "was marked done {d['done']} {DECLARED_TAG}, and",
+        "was marked done {d['done']}, and"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (text): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name",
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: a derived merged thread line carries the mark it must not",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"merged {merge_when(_merge_time(n, src))} · {merged[n]}\"",
+        "f\"merged {merge_when(_merge_time(n, src))} · {merged[n]} · {NOT_VERIFIED}\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 2 (adjacent negative): a merged thread is derived — no mark on its line; with an entry declaring a wait on it, the mark appears ONCE, inside the wait clause only"
+    ]
+  },
+  {
+    "name": "backlog #1000 T6: an unread age prints `0 min` instead of age NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return not_verified(age_text(at, now))",
+        "    return not_verified(\"0 min\" if age_text(at, now) == \"age NOT READ\" else age_text(at, now))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 6: an age that cannot be read says age NOT READ — never `0 min ago`, never `0`"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-2: a live or unread declared date on an Owed item left out of the tagged hand part",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_join_waits(f\"{hand} {DECLARED_TAG}\" if hand else \"\",",
+        "_join_waits(f\"{'; '.join(recorded)} {DECLARED_TAG}\" if recorded else \"\", *live_until,"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-2/CX-1: every declared date on an Owed item carries the mark — a live one alone, an unread one alone, beside a recorded wait (ONE tag after the hand part, before the derived prerequisite), and a passed one in the alarm"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-1: a passed declared date in the Owed alarm prints without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"{words} {DECLARED_TAG}\" + (",
+        "words + ("
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-2/CX-1: every declared date on an Owed item carries the mark — a live one alone, an unread one alone, beside a recorded wait (ONE tag after the hand part, before the derived prerequisite), and a passed one in the alarm"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-1: a leaf's passed declared date prints without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ f\" (ledger entry {x['id']} · declared · {NOT_VERIFIED})\")   # r1 CX-1: the date is declared",
+        "+ f\" (ledger entry {x['id']})\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-1: a leaf whose entry's declared date has PASSED marks the date, in text and HTML"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-2: an old snapshot's open free step (no stored stamp) renders without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return {\"ticked\": False, \"at\": ag_at}",
+        "        return None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-2: an old snapshot's free steps carry no stored hand stamp, and the mark is BUILT at render — the open one aged from the agenda record, the ticked one `age NOT READ` (its tick time was never stored); the derived step still carries none"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-2: an old snapshot's hand-ticked step (no stored stamp) renders without the mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return {\"ticked\": True, \"at\": None}",
+        "        return None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-2: an old snapshot's free steps carry no stored hand stamp, and the mark is BUILT at render — the open one aged from the agenda record, the ticked one `age NOT READ` (its tick time was never stored); the derived step still carries none"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-4: --print ages the agenda's hand marks at the snapshot's clock, not the render clock",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "agenda_lines(snap, at)",
+        "agenda_lines(snap)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-4: ONE snapshot rendered at two clocks shows two ages — the free step and the focus in --print, the recap on the page: the age is measured at RENDER time, never the snapshot's own"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CX-4: the page ages the recap's mark at the snapshot's clock, not the build clock",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    mark = hand_mark(ag.get(\"at\"), now or snap.get(\"at\"))   # backlog #1000 T6",
+        "    mark = hand_mark(ag.get(\"at\"), snap.get(\"at\"))   # backlog #1000 T6"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CX-4: ONE snapshot rendered at two clocks shows two ages — the free step and the focus in --print, the recap on the page: the age is measured at RENDER time, never the snapshot's own"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: a hand-ticked free step frozen without `ticked` when its agenda is replaced",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                          | ({\"ticked\": True} if (free_step_hand(s) or {}).get(\"ticked\") else {})   # r3 CL-4\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: a free step ticked by hand is frozen as TICKED when its agenda is replaced — the derived step and the unticked free step are not"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: agenda_history drops the frozen `ticked` flag",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "dict(st, n=n, state=frozen.get(n) or \"cannot\") | ({\"ticked\": True} if n in ticked else {})",
+        "dict(st, n=n, state=frozen.get(n) or \"cannot\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: the history line says how many of its done steps were ticked by hand, marked; the expanded history marks the ticked step only — the merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: the history line drops its count of hand ticks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            + (f\" ({k} of them ticked by hand · {NOT_VERIFIED})\" if k else \"\") + f\" · {h['window']}\")",
+        "            + f\" · {h['window']}\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: the history line says how many of its done steps were ticked by hand, marked; the expanded history marks the ticked step only — the merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: the page's expanded history drops a ticked step's mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                     + (f\" — ticked by hand · {NOT_VERIFIED}\" if st.get(\"ticked\") is True else \"\")   # r1 CL-1",
+        "                     + \"\"   # r1 CL-1"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 row 1 (HTML): every hand kind's line is drawn and carries NOT VERIFIED in that kind's OWN clause — the kinds from an independent literal, failing by name"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1 (adjacent negative): the page's expanded history marks EVERY step, a merged one too",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if st.get(\"ticked\") is True else \"\")   # r1 CL-1",
+        "if True else \"\")   # r1 CL-1"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: the history line says how many of its done steps were ticked by hand, marked; the expanded history marks the ticked step only — the merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r1 CL-1: `every step is done` drops its count of hand ticks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"⚠ every step is done\" + (f\" ({k} of them ticked by hand · {NOT_VERIFIED})\" if k else \"\")",
+        "\"⚠ every step is done\" + \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r1 CL-1: `every step is done` says how many were ticked by hand, marked; when every step is done by its PR, it carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r2 CX-1: `every step is done` counts only a STORED hand stamp, so an old snapshot's hand tick goes uncounted",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(free_step_hand(st) or {}).get(\"ticked\"))   # r2 CX-1",
+        "isinstance(st.get(\"hand\"), dict) and st[\"hand\"].get(\"ticked\"))   # r2 CX-1"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r2 CX-1: an OLD snapshot (no stored hand stamp) whose done steps are one hand tick and one merged PR counts the hand tick, marked, in text and HTML; one whose done steps are all merged PRs carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: the Timeline's agenda-step line drops the hand-tick mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (f\" · ticked by hand · {NOT_VERIFIED}\" if (free_step_hand(st) or {}).get(\"ticked\") else \"\")",
+        "+ \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: the Timeline's hand-tick mark reads only a STORED stamp, so a step logged before Task 6 goes unmarked",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if (free_step_hand(st) or {}).get(\"ticked\") else \"\")\n                for st",
+        "if (st.get(\"hand\") or {}).get(\"ticked\") else \"\")\n                for st"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: a newly owing plan's ticked count in the Timeline drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "({cp[k]['ticked']}/{cp[k]['total']} ticked by hand · \"\n            f\"{NOT_VERIFIED})\"",
+        "({cp[k]['ticked']}/{cp[k]['total']})\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-2: plan progress in the Timeline drops its mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            f\" (ticked by hand · {NOT_VERIFIED})\"\n            for k",
+        "            for k"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-2: the Timeline and --since (changes()) mark a hand-ticked step NOT VERIFIED and a PR-merged step not at all, and the plan's ticked counts with the tree's words — in changes() and the page's Timeline, for a new snapshot and one logged before Task 6 (no stored stamp)"
+    ]
+  },
+  {
+    "name": "backlog #1000 r3 CL-3: agenda_history ignores the tick records, so a record replaced before Task 6 loses its hand tick",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ticked |= set(ag.get(\"ticked\") or [])",
+        "        ticked |= set()"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T6 r3 CL-3: an agenda replaced before Task 6 (no frozen `ticked`) still counts and marks its hand tick from the tick record, in text and HTML; its PR-merged step carries no mark"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the page header says only `unread` when the merged read failed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return f\"NOT READ — {why}\" if why else \"unread\"",
+        "    return \"unread\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: merged unread alone — header says NOT READ or CANNOT RUN and the reason, on the page only (--print draws no such section)"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: UNDECLARED drops its NOT READ row when gh was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                  unread_why(snap, \"gh\"))",
+        "                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: gh unread alone — UNDECLARED says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the agenda's Now never says gh was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        ",\n                (\"gh\", \"the open PRs\", \"an open PR cannot be seen\"))",
+        ",)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: gh unread alone — Running now says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: IN FLIGHT, UNDER NO GOAL drops its NOT READ row when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                   for u in snap[\"inflight_loose\"]],\n                  unread_why(snap, \"ledger\"))",
+        "                   for u in snap[\"inflight_loose\"]],\n                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — IN FLIGHT, UNDER NO GOAL says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: PARKED / QUEUED drops its NOT READ row when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                   for u in snap.get(\"parked_loose\") or []],\n                  unread_why(snap, \"ledger\"))",
+        "                   for u in snap.get(\"parked_loose\") or []],\n                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — PARKED / QUEUED says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the agenda's Now never says the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_NOW_SOURCES = ((\"ledger\", \"the in-flight ledger\",",
+        "_NOW_SOURCES = ((\"ledger (off)\", \"the in-flight ledger\","
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — agenda Now says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: PLANS NOT TICKED CLOSED drops its NOT READ row when the plans were not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                  unread_why(snap, \"plans\"))",
+        "                  None)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: plans unread alone — PLANS NOT TICKED CLOSED says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: a done-when backlog ref unread by a failed fates read drops the read's reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return src.get(\"fates_error\") or src.get(\"branch_rows_error\") or \"\"",
+        "    return src.get(\"branch_rows_error\") or \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: fates_error unread alone — done-when says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: the --print now: line drops the checkouts' CANNOT RUN",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if d.get(\"checkouts_unread\") else [])",
+        "        if False else [])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: checkouts_error unread alone — Running now says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7: NEEDS YOU prints the all-clear when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"needs_not_read\": [f\"{k}: {src['errors'][k]}\" for k in NEEDS_SOURCES if src[\"errors\"].get(k)],",
+        "\"needs_not_read\": [] if src[\"errors\"].get(\"ledger\") else [f\"{k}: {src['errors'][k]}\" for k in NEEDS_SOURCES if src[\"errors\"].get(k)],"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 2: the ledger and the asks unread — NEEDS YOU never says nothing needs you"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CX-1: with the ledger unread a thread line reads a silent ⬜ queued",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "and (state in _LEDGER_FED_STATES",
+        "and (state in ()"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — row thread lines says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CX-2: an agenda log that is a directory raises past main",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except (OSError, UnicodeDecodeError) as exc:\n        raise Malformed(f\"{path.name} NOT READ",
+        "    except UnicodeDecodeError as exc:\n        raise Malformed(f\"{path.name} NOT READ"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r1 CX-2/CL-6: through main, an agenda log that is a directory or not UTF-8 — the agenda block says NOT READ and the error, MALFORMED is printed with a non-zero rc, and main does not raise"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CX-2: an agenda log that is not UTF-8 raises past main",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    except (OSError, UnicodeDecodeError) as exc:\n        raise Malformed(f\"{path.name} NOT READ (",
+        "    except OSError as exc:\n        raise Malformed(f\"{path.name} NOT READ ("
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r1 CX-2/CL-6: through main, an agenda log that is a directory or not UTF-8 — the agenda block says NOT READ and the error, MALFORMED is printed with a non-zero rc, and main does not raise"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-2: the recap keeps only the last warning",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"\".join(f\" ({w})\" for w in warns)",
+        "\"\".join(f\" ({w})\" for w in warns[-1:])"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r1 CL-2: the ledger and the checkouts unread (and with gh too) — the recap says every one"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-3: the page's Owed list goes empty, with no NOT READ, when the ledger was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        + (f'<li class=\"warn\">⚠ NOT READ — the in-flight ledger: {html.escape(lw)} — owed work cannot be seen</li>'",
+        "        + (''"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: ledger unread alone — Owed says NOT READ or CANNOT RUN and the reason, on the page only (--print draws no such section)"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-5: a done-when PR ref unread by the merge log or gh drops the reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"; \".join(w for w in (errs.get(\"merged\"), errs.get(\"gh\")) if w)",
+        "        return \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: merged unread alone — done-when PR refs says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-5: a done-when backlog ref unread by the branches read drops the reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "or src.get(\"branch_rows_error\") or \"\"",
+        "or \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: branch_rows_error unread alone — done-when says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r1 CL-7: the PLANS heading says `— 0` while the plans were not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{f'NOT READ ({pw})' if (pw := unread_why(snap, 'plans')) else len(plans)}",
+        "{len(plans)}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 1: plans unread alone — PLANS heading says NOT READ or CANNOT RUN and the reason, in --print and on the page"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: a row merged by its Status cell reads a silent ✅ with the ledger unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                                                             or (state == \"merged\" and by_cell)):",
+        "                                                             or False):"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: backlog #12 ✅ in its Status cell, no PR names it — the ledger unread says NOT READ and the reason on the merged line (text and page); read with a live entry it is in flight, no NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: derive_thread never marks a warned leaf ledger_unread, so the text form folds its NOT READ away",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ledger_unread = True\n",
+        "        ledger_unread = False\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: backlog #12 ✅ in its Status cell, no PR names it — the ledger unread says NOT READ and the reason on the merged line (text and page); read with a live entry it is in flight, no NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ folds like any other",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return \"now\" if b in (\"older\", \"later\") else b\n",
+        "        return b\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ never folds — a side thread is not `later`, a withdrawn row is not `older`; without the mark each folds as before"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 r2 CX-1: a `later` leaf carrying the ledger's NOT READ still folds",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if b in (\"older\", \"later\") else b",
+        "if b in (\"older\",) else b"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 r2 CX-1: a leaf carrying the ledger's NOT READ never folds — a side thread is not `later`, a withdrawn row is not `older`; without the mark each folds as before"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: observed_marks ignores the src kind",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    marks = {k: v for k, v in src.items() if isinstance(k, str) and k.endswith(\"_error\")}\n",
+        "    marks = {}\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET only where truthy"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: observed_marks ignores the errors kind",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    errs = src.get(\"errors\") or {}   # the errors kind\n",
+        "    errs = {}\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET only where truthy"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: observed_marks calls every present mark SET",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return {\"errors\": {\"present\": set(errs), \"set\": {k for k, v in errs.items() if v}},\n",
+        "    return {\"errors\": {\"present\": set(errs), \"set\": set(errs)},\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 observed_marks: an empty read has no mark; a read with both kinds says each PRESENT, and SET only where truthy"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the merged world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[(\"git\", \"fetch\")] = (1, \"FETCH WENT AWAY\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the gh world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[_MW_OPEN] = (1, \"GH WENT AWAY\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the ledger world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (r / \"main\" / \".claude\" / \"inflight.jsonl\").write_text(\"not json at all\\n\", encoding=\"utf-8\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the backlog world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (r / BACKLOG_REL).unlink()   # the backlog world\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the asks world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (r / ASKS_REL).rmdir()   # the asks world\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the documents world writes a well-formed Status",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (d / \"2026-10-19-x-design.md\").write_text(\"# X\\n\\n**Status:** needs-you, sort of, but not a state\\n\", encoding=\"utf-8\")\n",
+        "    (d / \"2026-10-19-x-design.md\").write_text(\"# X\\n\\n**Status:** draft\\n\", encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the answered-asks world leaves the reader alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    _sibling(\"check-ask-store\").read_answered_asks = gone   # undone by _mark_worlds, inside its sweep\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the fates world leaves the backlog as the base world wrote it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    (r / BACKLOG_REL).write_text(\"# B\\n\\n## Items\\n\\n| # | Item |\\n|---|---|\\n| 1 | **WITHDRAWN** |\\n| 1 | dup |\\n\",\n                                 encoding=\"utf-8\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the branch-rows world lists no open PR",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[_MW_OPEN] = (0, '[{\"number\": 21, \"title\": \"t\"}]')\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the checkouts world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[(\"git\", \"worktree\")] = (1, \"WORKTREES WENT AWAY\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the plans world reads plans",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    raise OSError(\"PLANS WENT AWAY\")\n",
+        "    return [], []\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: a listed mark loses its world",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "               \"documents\": (_mw_documents, None), ANSWERED_KEY: (_mw_answered, None), \"plans\": (_mw_control, _mw_plans),\n",
+        "               \"documents\": (_mw_documents, None), ANSWERED_KEY: (_mw_answered, None),\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a listed mark with no world' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3a never names a world for no mark",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"a world naming no listed mark\": sorted(worlds - marks),\n",
+        "            \"a world naming no listed mark\": [],\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no mark, a world that set nothing or raised, a control that set a mark, a key outside the literal"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3a never reads the control",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    worlds = {w for w in obs if w != \"(control)\"}\n",
+        "    worlds = set(obs)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no mark, a world that set nothing or raised, a control that set a mark, a key outside the literal"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3a never names a key outside the literal",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    good = {w: o for w, o in obs.items() if isinstance(o, dict)}\n",
+        "    good = {w: dict(o, errors=dict(o[\"errors\"], present=set()), src=dict(o[\"src\"], present=set())) for w, o in obs.items() if isinstance(o, dict)}\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a red side: each assertion names its own defect — a mark with no world, a world for no mark, a world that set nothing or raised, a control that set a mark, a key outside the literal"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the tap is never installed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    globals()[\"collect\"] = tapped\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; the tap restores what it replaced"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the tap records nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        seen.append(observed_marks(out))\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; the tap restores what it replaced"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: row 3b never names a key outside the literal",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"a key PRESENT outside the literal\": sorted({f\"{k}: {m}\" for o in seen for k in lit\n",
+        "            \"a key PRESENT outside the literal\": sorted({f\"{k}: {m}\" for o in seen[:0] for k in lit\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3b: the tap sees an unlisted key a collect call carries; a tap that saw no call is red; the tap restores what it replaced"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the seal is not called at collect's return",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    _seal_marks(src)   # backlog #1000 Task 7 Phase 6: an unlisted mark is said, never silent\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the seal reads only the errors kind",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        o = observed_marks(src)\n",
+        "        o = observed_marks({\"errors\": src[\"errors\"]})\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6: the seal reads only SET marks, not PRESENT ones",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        extra = sorted(f\"{k}: {m}\" for k in lit for m in o[k][\"present\"] - lit[k])\n",
+        "        extra = sorted(f\"{k}: {m}\" for k in lit for m in o[k][\"set\"] - lit[k])\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 seal: through main, a collect carrying an unlisted mark (src or errors, set or falsy) prints CANNOT RUN naming it, logs nothing and exits 2; the control is read whole and logged"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: a landed leaf never carries inflight_unseen",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        inflight_unseen = lw\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: only a merged leaf, not a closed one, carries inflight_unseen",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    elif lw and state in (\"merged\", \"closed\"):\n",
+        "    elif lw and state == \"merged\":\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: the older fold never reads inflight_unseen",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        unseen = next((t[\"inflight_unseen\"] for t in older if t.get(\"inflight_unseen\")), None)\n",
+        "        unseen = None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: the fold's text line (--print) drops the NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"… {len(older)} older {text} (collapsed on the page){why}\"",
+        "f\"… {len(older)} older {text} (collapsed on the page)\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: the fold's page summary drops the NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "folds.append((\"older\", f\"older ({len(older)}) — {summary}{why}\",",
+        "folds.append((\"older\", f\"older ({len(older)}) — {summary}\","
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T7 Phase 6 item 6: derive_thread never stores inflight_unseen on the leaf",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        out[\"inflight_unseen\"] = inflight_unseen\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 Phase 6 item 6 (r3 CL-1): the ledger unread, every leaf whose state or placement it changes says NOT READ on a drawn line — a landed leaf folded with work in flight says it on the fold line"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: the behind count is taken before the fetch",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)\n",
+        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, None, time.monotonic() + MEASURE_BUDGET_S)\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)\n"
+      ],
+      [
+        "    src[\"behind\"], src[\"behind_error\"] = behind_master(root, run, fetch_why, deadline)\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 1: a real clone 3 first-parent commits behind origin/master prints `main checkout 3 merges behind origin/master` before the tree, then `1 merge` at 1 behind; the seam returns the same sentence"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: a failed count is read as level (0)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return None, f\"git rev-list --count exited {rc}: {_SS.clean(out, 120)}\"\n",
+        "        return 0, None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 3: a count that exits non-zero, or prints no number, is `main checkout: distance from origin/master NOT READ (<why>)` — never silent, never 0"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: the count drops --first-parent",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "BEHIND_COUNT = [\"git\", \"rev-list\", \"--count\", \"--first-parent\", \"HEAD..origin/master\"]\n",
+        "BEHIND_COUNT = [\"git\", \"rev-list\", \"--count\", \"HEAD..origin/master\"]\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 1 variant: origin/master gaining ONE merge of a two-commit branch is 1 merge behind, never 3 (--first-parent)"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: main never prints the behind line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            print(behind)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 1: a real clone 3 first-parent commits behind origin/master prints `main checkout 3 merges behind origin/master` before the tree, then `1 merge` at 1 behind; the seam returns the same sentence"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: derive copies src['behind'] into the snapshot",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            \"cannot\": [f\"{k}: {v}\" for k, v in sorted(src[\"errors\"].items()) if v]} | _priority_fact(src) \\\n",
+        "            \"behind\": src.get(\"behind\"), \"cannot\": [f\"{k}: {v}\" for k, v in sorted(src[\"errors\"].items()) if v]} | _priority_fact(src) \\\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 7: the snapshot never holds the count — derive of two srcs equal but for `behind` is equal (so are the fingerprints), the sentence is in neither render, and main --page writes a page without it"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: behind_line(None) returns None (a bare --print is silent)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return f\"⚠ distance from origin/master NOT READ ({BEHIND_NO_SOURCE})\"\n",
+        "        return None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 8: a --print that read no source says the distance is NOT READ, never silent and never a number; behind_line(None) returns the same sentence"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8: the behind world breaks nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    a[(\"git\", \"rev-list\", \"--count\")] = (1, \"COUNT WENT AWAY\")\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T7 row 3a: no 'a world that raised or does not SET its mark' — UNREAD_AUDIT's marks equal what collect SETS, world by world"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r1 CX-1: the fetch does not name master, so a deleted remote master leaves a stale origin/master read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC, MASTER_FETCH_REFSPEC], root, 60)",
+        "run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r1 CX-1: remote master DELETED (another branch kept) — the fetch fails, so the behind line is NOT READ naming the fetch, before the tree; never a number, never silent over a stale origin/master"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r1 CL-2: every checkout is told to fast-forward, a feature-branch worktree included",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "             else \"a merge of origin/master in (`git merge origin/master`)\")",
+        "             else \"`git merge --ff-only origin/master`\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r1 CL-2: off the main checkout the remedy is to merge origin/master in (no --ff-only, which a feature branch refuses); the main checkout keeps `git merge --ff-only origin/master`"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r1 CL-3: a count that prints no number is read as 0",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return None, f\"git rev-list --count printed {_SS.clean(out.strip(), 60)!r}, not a count\"",
+        "        return 0, None"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 row 3: a count that exits non-zero, or prints no number, is `main checkout: distance from origin/master NOT READ (<why>)` — never silent, never 0"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-1: the shallow guard is dropped, so a shallow clone prints the inflated count",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if sh_out.strip() == \"true\" and n > 0:\n        return None, (\"shallow history",
+        "    if False:\n        return None, (\"shallow history"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-1: a depth-1 clone of a feature branch diverged from master — the behind line is `main checkout: distance from origin/master NOT READ (shallow history …)`, never the count the shallow boundary inflates"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r3 CL-1: the shallow guard fires at a count of 0 too, so a level shallow clone says NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if sh_out.strip() == \"true\" and n > 0:\n",
+        "    if sh_out.strip() == \"true\":\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r3 CL-1: a depth-1 clone LEVEL with origin/master prints no behind line — a shallow count of 0 is trusted; only a positive one is NOT READ"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-1: a shallow probe that fails is read as full history, and the count printed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if sh_rc != 0 or sh_out.strip() not in (\"true\", \"false\"):\n        return None, (f\"the shallow-history",
+        "    if False:\n        return None, (f\"the shallow-history"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-1: a shallow repository, or a shallow probe that fails, is NOT READ naming why — never the count"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-2: the remedy is chosen from the checkout's label, so a diverged main checkout is told to fast-forward",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if src.get(\"behind_ff\") is True",
+        "if src.get(\"behind_label\") == \"main checkout\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-2: the MAIN checkout on a branch diverged from origin/master (where `git merge --ff-only` is refused) is told to merge origin/master in, never to fast-forward — the remedy follows the ancestry, not the checkout's label"
+    ]
+  },
+  {
+    "name": "backlog #1000 T8 r2 CX-2: an ancestry probe that fails (exit other than 0 or 1) claims a fast-forward",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return {0: True, 1: False}.get(rc)\n",
+        "    return rc != 1\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1000 T8 r2 CX-2: the ancestry probe picks the remedy — exit 0 (HEAD an ancestor) is `git merge --ff-only origin/master`; exit 1 (diverged) and any other exit are `git merge origin/master`, no --ff-only"
     ]
   }
 ]

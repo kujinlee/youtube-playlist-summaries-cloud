@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2815 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-22T23:06:32Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "98e8f5cc8752436d7646d20afc0fef91f41f75e4",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-gtts-s2-t7-r2-codex.txt",
+  "reason": "2815 chars",
+  "refused": false,
+  "review": "goal-tree-true-status-s2-t7-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-22T23:02:35Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/goal-tree-true-status-s2"
+}
