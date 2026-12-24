@@ -4394,9 +4394,10 @@ AGENDA_UNHELD = {"absent": "AGENDA — not captured in this snapshot", "none": "
 
 def snap_history(snap: dict) -> tuple[list, str | None]:
     """PURE. The ONE reader of a snapshot's `agenda_history`: (the earlier agendas, None), or ([], why not). The why is
-    the snapshot's own when it says one (`{"malformed": why}`, as `snap_agenda` reads the current agenda)."""
+    the snapshot's own when it says one (`{"malformed": why}`, as `snap_agenda` reads the current agenda); a blank why
+    says none, so the shape is the why (r3 CL-1). ⛔ A why is never blank: both callers test it for truth."""
     hist = snap.get("agenda_history", [])
-    if isinstance(hist, dict) and _is(hist.get("malformed"), str):
+    if isinstance(hist, dict) and _is(hist.get("malformed"), str) and hist["malformed"].strip():
         return [], hist["malformed"]
     # ⛔ no `or []`: a FALSY malformed value (false, "", 0) is still malformed, and is said (r3 Codex L2)
     ok = _is(hist, list) and all(
@@ -15033,6 +15034,10 @@ def _self_test_cases(st, *, outside: dict) -> None:
             ("null", {"agenda_history": None}, [f"  ⚠ {_shape1030}"], [f"  ⚠ {_shape1030}"], [f"⚠ {_shape1030}"]),
             ("said unread", {"agenda_history": {"malformed": "why <b>"}}, ["  ⚠ earlier agendas NOT READ — why <b>"],
              ["  ⚠ earlier agendas NOT READ — why <b>"], ["⚠ earlier agendas NOT READ — why <b>"]),
+            ("said unread, no reason", {"agenda_history": {"malformed": ""}},
+             [f"  ⚠ {_shape1030}"], [f"  ⚠ {_shape1030}"], [f"⚠ {_shape1030}"]),
+            ("said unread, a blank reason", {"agenda_history": {"malformed": " \n\t"}},
+             [f"  ⚠ {_shape1030}"], [f"  ⚠ {_shape1030}"], [f"⚠ {_shape1030}"]),
             ("two", {"agenda_history": _rows1030},
              ["  earlier agendas (2), newest first — collapsed on the page", *("    " + x for x in _two1030r2)],
              ["  earlier agendas: 2, not listed here (--print lists them)"], ["Earlier agendas (2), newest first", *_two1030r2])]

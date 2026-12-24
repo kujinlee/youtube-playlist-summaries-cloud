@@ -14334,6 +14334,19 @@
     ]
   },
   {
+    "name": "backlog #1030 r3 CL-1: a blank reason is taken as the reason, so earlier agendas not read are said nowhere",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and hist[\"malformed\"].strip():\n",
+        ":\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1030 r2: what is said of the earlier agendas does not depend on the current one — every state of each, in --print, --agenda and the page"
+    ]
+  },
+  {
     "name": "backlog #1030 r2 CX-1: an agenda log that cannot be read is logged as holding no earlier agendas",
     "file": "scripts/goal-tree.py",
     "edits": [
