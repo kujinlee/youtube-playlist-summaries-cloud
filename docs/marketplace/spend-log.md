@@ -343,3 +343,33 @@ Coordinating sessions: `ee35bdb4-9f4d-479b-848b-345c9effe36f`, `16dc5032-f2c7-4d
 | Task 15 r6 review, Claude (CI fix) | 15 | review | `areview-795-r6-54655ac0bd87ce71` | 2026-12-23 07:37 | 2026-12-23 07:42 | component work |
 | Task 16 acceptance run and record | 16 | build | `aw2-t16-accept-0b744644475a81a4` | 2026-12-24 08:55 | 2026-12-24 09:05 | component work |
 | Task 16 run lines of this section | 16 | build | `aw2-spend-log-818c719bd54408fb` | 2026-12-24 08:55 | 2026-12-24 09:02 | component work |
+
+| Row | Tasks | Runs | Measured minutes | Reconstructed minutes | Review rounds | Elapsed (labelled, not used) |
+|---|---|---|---|---|---|---|
+| Cuts E–I | 5b, 5c, 7–14 | 74 | 2042.2 (72 runs) | 4.0 (2 runs) | 33 | 12-19 11:20 → 12-22 05:54 |
+| Wave 2 component work | 5, 6, 15, 16 | 54 | 1046.2 (54 runs) | 0 | 15 | 12-18 15:49 → 12-24 09:05 |
+| Coordinator time, `estimated` | the wave | — | — | — | — | 350 minutes attributed; in no ratio |
+
+The minutes are the checker's (`docs/marketplace/spend-log-wave-2-check.txt`, its whole output): `Cuts E–I` 2046.2,
+graded `reconstructed` because 4.0 of them are; `Wave 2 component work` 1046.2, graded `measured`. Task 16's own row
+holds its two agent runs so far; the coordinator wrote the rest of it. Review rounds count each task's numbered
+rounds once, as in wave 1's table; the Phase 6 reviews are runs and not rounds. The minutes include idle gaps inside
+a run (the longest two are named above). The coordinator figure is the checker's estimate from the two sessions'
+records that name a slice branch of the wave (18 + 332 minutes).
+
+**What waves 3–7 are re-priced by** (wave 2 spec §8 Q11, option A: one pooled ratio, measured over plan-priced, wave
+2's cuts included because its plan priced them; the component-only ratios beside it):
+
+| Ratio | Measured | Priced by the plan | Result | Grade |
+|---|---|---|---|---|
+| **Pooled, waves 1 and 2** | 871 + 2046.2 + 1046.2 = 3963.4 min | 525 + 960 + 390 = 1,875 min | **2.11** | `reconstructed` |
+| Wave 1, component work only | 871 min | 525 min | 1.66 | `reconstructed` |
+| Wave 2, component work only | 1046.2 min | 390 min | 2.68 | `measured` |
+| Wave 2, cuts only | 2046.2 min | 960 min | 2.13 | `reconstructed` |
+
+**Wave 1's 579 cut minutes are in no ratio, because wave 1 never priced them.** So the pool joins a wave without its
+cuts to a wave with them, and can understate a later wave that needs cuts like wave 1's (the cost Q11 states). The
+prerequisites (Tasks 1–4) are on neither side. **The plan's Task 16 said 1,635 priced minutes**, which would give
+2.42: that figure kept the cuts' price from before Tasks 5b and 5c joined the row. The plan now carries the
+correction. Nothing in `docs/marketplace/inventory.json` moves: its figures are the argued ones, and wave 3's own
+plan applies the ratio.

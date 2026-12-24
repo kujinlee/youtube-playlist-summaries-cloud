@@ -2477,8 +2477,13 @@ retraction is kept beside the reasoning it replaces.
         run transcripts, not timed live, against the argued 4.75 h and 8.75 h; `docs/marketplace/spend-log.md`), the ticks.
         ⚠ Task 7's FAILS IF clause "a clock time taken from `date`" and Task 12's "graded `measured`" are **NOT MET** for wave 1 (the page grades it `reconstructed`); backlog #788 times wave 2 live. PR #676, ticked in its own pull request.
         Human step W1-H2 decided: no tier-A re-run on the stranger account (the plan runs none).
-  - **Next:** waves 3–7 are re-priced only after wave 2 is measured (marketplace plan H4); wave 2 (backlog page)
-        needs its own spec, approved by the owner, before it is planned.
+  - [x] **Wave 2, the backlog page** (plan `docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`, Tasks 1–16) —
+        done items 1–7 MET by `check-explain-waves.py --wave 2 --acceptance` (`docs/marketplace/wave-2-acceptance.md`,
+        which names what items 8 and 9 rest on). Last build pull requests: PR #793 (Task 14), PR #795 (Task 15); the
+        record and this tick are in Task 16's own pull request. Measured 2.11 times its plan price, pooled with wave 1
+        (`docs/marketplace/spend-log.md`).
+  - **Next:** wave 3 (`docs/superpowers/specs/`, the wave 3 spec) needs the owner's approval before it is planned; its
+        plan prices waves 3–7 by the pooled ratio.
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
 - [ ] **NOT CONVERGED. One review round is DEFERRED, by the owner's decision of 2026-10-17** —
