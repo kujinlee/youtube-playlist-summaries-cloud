@@ -1119,6 +1119,17 @@ class _Word(NamedTuple):
 # command is bad (fail-closed: every consumer refuses), never the word merely dropped.
 _FD_VAR = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\}")
 _SAFE = frozenset(string.ascii_letters + string.digits + "-_./=:,@+%")
+# backlog #1028 r1: an UNQUOTED number before `<` or `>` is part of the operator; and what a `${…}` body may hide a
+# command, or its own end, behind
+_FD_NUM = re.compile(r"[0-9]{1,9}")
+_PARAM_HIDES = re.compile(r"[\\`'\"({]")
+
+
+def _joined(t: str, i: int) -> int:
+    """The index at or after i of the next character bash reads there: it drops each backslash-newline pair first."""
+    while t.startswith(_CONT, i):
+        i += 2
+    return i
 
 
 def _assign(w: _Word) -> bool:
@@ -1267,12 +1278,18 @@ class _Lexer:
                 self.bad = True
             else:
                 self.pending.append((self.seg, w.lit, op == "<<-", quoted))
-        elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
+        elif op in _WRITE_OPS and w.lit != "/dev/null":          # backlog #1028 r1: `> '&1'` writes a file named `&1`
             self.seg.writes = True
             self.seg.targets.append(w if w.safe else None)       # backlog #1022: an expanding name names no one file
-        elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
+        elif op == ">&" and not re.fullmatch(r"[0-9]+|-", w.lit or ""):
+            # backlog #1028 r1: bash 3.2 expands THIS operator's target a second time after removing its quotes
+            # (measured: `>&` and `1>&` alone), so `'~'/x`, `'$X'` and `'$(…)'` are no literals here: a quoted character
+            # must be one that means nothing unquoted either (`_SAFE`). A leading unquoted `~` is the first expansion's.
+            # Any other target makes the COMMAND bad: `1>&'$(…)'` needs no word, and a segment without one is dropped.
             self.seg.writes = True
-            self.seg.targets.append(w if w.safe else None)
+            self.seg.targets.append(w)
+            if not (w.safe and all(c in _SAFE for c in (w.lit[1:] if w.tilde else w.lit))):
+                self.bad = True
 
     def _end_seg(self):
         self._flush()
@@ -1299,8 +1316,13 @@ class _Lexer:
         self.seg.subs.append(segs)
 
     def _dollar(self, i: int, in_dq: bool) -> int:
-        """The `$` at i; returns the index after what it opens."""
+        """The `$` at i; returns the index after what it opens. backlog #1028 r1: not modelled, so the command is bad: a
+        backslash-newline after the `$` (bash drops it, then reads `$(`, `${`, `$X`), `$[…]` (arithmetic, whose
+        subscripts run a quoted `$(…)`), and a `${…}` whose text to the first `}` may hide a command or an earlier `}`."""
         t, nx = self.t, self.t[i + 1:i + 2]
+        if nx == "[" or t.startswith(_CONT, i + 1):
+            self.bad = True
+            return len(t)
         if nx == "(":
             j = _close(t, i + 2)
             if j < 0:
@@ -1310,7 +1332,7 @@ class _Lexer:
             return j + 1
         if nx == "{":
             j = t.find("}", i + 2)
-            if j < 0:
+            if j < 0 or _PARAM_HIDES.search(t, i + 2, j):
                 self.bad = True
                 return len(t)
             self._expand()
@@ -1361,7 +1383,7 @@ class _Lexer:
         """The heredoc bodies that follow the newline before i, in order; returns the index after the last."""
         t = self.t
         for seg, delim, dash, quoted in self.pending:
-            lines = []
+            lines, first = [], i
             while True:
                 if i >= len(t):
                     self.bad = True                       # an unterminated heredoc
@@ -1369,7 +1391,14 @@ class _Lexer:
                     return len(t)
                 e = t.find("\n", i)
                 e = len(t) if e < 0 else e
-                line = t[i:e]
+                line, last = t[i:e], i
+                # backlog #1028 r1: under an UNQUOTED delimiter bash joins a line that ends in an unescaped backslash to
+                # the next one BEFORE it looks for the delimiter: `EO\⏎F` ends the body, `x\⏎EOF` does not
+                while not quoted and e < len(t) and (len(t[i:e]) - len(t[i:e].rstrip("\\"))) % 2:
+                    i = e + 1
+                    e = t.find("\n", i)
+                    e = len(t) if e < 0 else e
+                    line = line[:-1] + t[i:e]
                 i = e + 1
                 if (line.lstrip("\t") if dash else line) == delim:
                     break
@@ -1379,7 +1408,7 @@ class _Lexer:
             if cmd in _INTERPRETERS and (quoted or "$(" not in body and "`" not in body):   # another language: §5.4
                 # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter;
                 # backlog #845: under a QUOTED delimiter (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) bash expands nothing, so not)
-                self.skipped.append(body)
+                self.skipped.append(t[first:max(first, last - 1)])   # as typed: `classify` removes it from the command
             else:
                 seg.bodies.append(body)
                 if not quoted:
@@ -1395,8 +1424,10 @@ class _Lexer:
             if c == "\\":
                 if t[i + 1:i + 2] == "\n":                     # a continuation joins
                     self.i = i + 2
+                elif i + 1 == len(t):                          # backlog #1028 r1: bash 3.2 drops a last lone backslash
+                    self.bad = True
                 else:
-                    self.chars.append(t[i + 1:i + 2] or "\\")
+                    self.chars.append(t[i + 1])
                     self.inword = self.quoted = True
                     self.i = i + 2
             elif c in " \t":
@@ -1449,13 +1480,16 @@ class _Lexer:
                 self._sub(t[i + 2:j], i, j + 1)
                 self.i = j + 1
             elif c in "<>" or (c == "&" and t[i + 1:i + 2] == ">"):
-                if self.inword and not self.nonlit and "".join(self.chars).isdigit():
+                if self.inword and not self.nonlit and not self.quoted and _FD_NUM.fullmatch("".join(self.chars)):
                     self._new_word()                            # an fd number: part of the operator
                 elif self.inword and not self.nonlit and not self.quoted and _FD_VAR.fullmatch("".join(self.chars)):
                     self.bad = True                             # r3 security: `{v}>f` consumes the word: not modelled
                 else:
                     self._flush()
                 op = _REDIR.match(t, i).group(0)
+                nx = _joined(t, i + len(op))
+                if nx > i + len(op) and _REDIR.match(op + t[nx:nx + 2]).group(0) != op:
+                    self.bad = True                 # backlog #1028 r1: `<\⏎<EOF` is `<<EOF`, `<<\⏎-EOF` is `<<-EOF`
                 self.redir = op
                 self.i = i + len(op)
             elif c in ";&|":
@@ -2247,7 +2281,8 @@ def _scratch_roots() -> list:
 def _scratch_file(w: Optional[_Word], dirs: set) -> bool:
     """backlog #1022 r1: the write target `w` (None: no literal) is a scratch document under EVERY directory in `dirs`
     (each one the command may stand in; None is an unknown one, which makes a relative target count). A leading `~` is
-    the home directory only when it is unquoted (backlog #1028): `'~'/x` is relative, under a directory named `~`. An
+    the home directory only when it is unquoted (backlog #1028): `> '~'/x` is relative, under a directory named `~`
+    (`>& '~'/x` is the home directory again in bash 3.2; `_flush` hands None for it, so it never reaches here). An
     existing target must be a regular file with one link and no execute bit (r2); a later command running the file is
     outside this one-command reader (the bound in the reader's header comment)."""
     if w is None or w.lit is None:
