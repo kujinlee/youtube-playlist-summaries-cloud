@@ -3954,11 +3954,13 @@ def _self_test_body() -> int:
          lambda: [_history_world(_HIST, _HIST_NOW, batch=f"print({bad} + asked[1] + ' blob 11\\n| 1 | bad |')")[:2]
                   for bad in ("asked[0] + ' blob 10\\n| 1 | one |'", "'no header\\n'")]
          == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 2)
-    # The real answers follow one that nobody asked for: a line naming no object, then a whole blob.
+    # The real answers follow one that nobody asked for: a line naming no object, then a whole blob. In the third output
+    # the answer for the first version is lost, so the first one read is a good answer for the second.
     case("backlog #1045: an answer that names another object is no version's, and every version stays with its own commit",
-         lambda: [_history_world(_HIST, _HIST_NOW, batch=f"print({extra!r}); real()")[:2]
-                  for extra in ("extra missing", "0" * 40 + " blob 11\n| 1 | bad |")]
-         == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 2)
+         lambda: [_history_world(_HIST, _HIST_NOW, batch=out)[:2]
+                  for out in ("print('extra missing'); real()", "print('0' * 40 + ' blob 11\\n| 1 | bad |'); real()",
+                              "print(asked[1] + ' blob 11\\n| 1 | bad |')")]
+         == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 3)
     case("backlog #1045: a working copy equal to the last commit adds no version of its own",
          lambda: (list(with_working([("c3", 1003, "same")], "same")), _history_world(_HIST, _HIST_NOW)[2])
          == ([("c3", 1003, "same")], (1000, 1003, "c3", " one |")))
