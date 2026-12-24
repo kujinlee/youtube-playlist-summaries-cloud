@@ -105,13 +105,21 @@ has GONE, a green run that printed a heartbeat exits 120 (Python's failed flush 
 sends both streams to one log. If stderr is FULL and never read, `run_suites` still returns after
 `HEARTBEAT_JOIN`, but the process does not end: Python's flush at exit waits for a reader.
 
+A SUITE THAT EXITS NON-ZERO OR IS KILLED SHOWS WHY (backlog #1029)
+------------------------------------------------------------------
+Under its line: its `[FAIL]` lines (at most 40, then how many more). With none, its lines that start with another
+FAIL marker, if any, and the last 15 lines it printed, labelled as such. In CI the `verify` job stops at this step,
+so the suite's own step never runs, and the bare "exited 1" was the only trace (PR #795). A suite that exits 0
+prints none of its output.
+⚠ STATED BOUND: what a killed suite had not flushed is lost; "none of its output was captured" is then the line.
+
 Usage:
     python3 scripts/check-selftest-counts.py                       # every pinned suite (CI)
     python3 scripts/check-selftest-counts.py --changed             # the local gate
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 103 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 112 cases
 """
 from __future__ import annotations
 
@@ -530,7 +538,7 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         if not kill_group(proc, grace):
-            raise LeftRunning(exc.cmd, exc.timeout) from exc
+            raise LeftRunning(exc.cmd, exc.timeout, exc.output, exc.stderr) from exc
         raise
     return proc.returncode, out + err
 
@@ -690,28 +698,64 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
 # `fixture_git.NOT_RUN_RC` (explain wave 1, plan Task 8; spec §8 Q8-A): "every case that ran passed; N NOT RUN".
 NOT_RUN_RC = 4
 
+# ── a red suite's own evidence (backlog #1029) ──────────────────────────────────────────────────
+EVIDENCE_INDENT = "      "
+MAX_FAIL_LINES = 40
+TAIL_LINES = 15
+# How the few suites that never print `[FAIL]` mark a failed case. MEASURED 2026-12-23: `check-goal-status.py` prints
+# two such lines when GREEN (its fixtures' output), so they are read only when there is no `[FAIL]` line, and never
+# instead of the tail: a crash after such a line would be hidden by it.
+OTHER_FAIL_MARKERS = ("✗", "FAIL:", "FAIL ", "FAILED")
+
+
+def evidence(out: str | None) -> str:
+    """What a suite that did not end well printed, as the lines that go under its verdict: its `[FAIL]` lines, else
+    its lines that start with another marker, if any, AND the tail of its output. At most `MAX_FAIL_LINES` marked
+    lines, then how many more. ⚠ A line is never cut, so the bound is on lines, not bytes."""
+    lines = [ln.rstrip() for ln in (out or "").split("\n") if ln.strip()]
+    if not lines:
+        return f"\n{EVIDENCE_INDENT}none of its output was captured"
+
+    def marked(label: str, *markers: str) -> list[str]:
+        hits = [ln for ln in lines if ln.lstrip().startswith(markers)]
+        more = len(hits) - MAX_FAIL_LINES
+        return ([label] if hits else []) + hits[:MAX_FAIL_LINES] + ([f"… {more} more"] if more > 0 else [])
+    shown = marked("its [FAIL] lines:", "[FAIL]")
+    if not shown:
+        tail = lines[-TAIL_LINES:]
+        shown = (marked("its lines that start with another FAIL marker:", *OTHER_FAIL_MARKERS)
+                 + [f"no [FAIL] line; the last {len(tail)} line(s) it printed:", *tail])
+    return "".join(f"\n{EVIDENCE_INDENT}{ln}" for ln in shown)
+
+
+def captured(exc: subprocess.TimeoutExpired) -> str:
+    """What a timed-out suite had printed. `communicate` hands it over as BYTES, even from a text pipe. ⚠ A suite whose
+    stdout is a pipe buffers it, so lines it had not flushed when it was killed are lost."""
+    return "".join(part.decode("utf-8", "replace") if isinstance(part, bytes) else part or ""
+                   for part in (exc.output, exc.stderr))
+
 
 def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple[str, str] | None:
     """One suite's verdict: None (its count agrees), ("problem", why) or ("cannot", why)."""
     name = script.name
     try:
         rc, out = (run or run_self_test)(script, env)
-    except LeftRunning:
+    except LeftRunning as exc:
         return ("cannot", f"{name}: --self-test did not finish, and its process group was not seen to end: a "
-                          f"process in it may still be running. NOT CHECKED.")
-    except subprocess.TimeoutExpired:
-        return ("cannot", f"{name}: --self-test did not finish. NOT CHECKED.")
+                          f"process in it may still be running. NOT CHECKED.{evidence(captured(exc))}")
+    except subprocess.TimeoutExpired as exc:
+        return ("cannot", f"{name}: --self-test did not finish. NOT CHECKED.{evidence(captured(exc))}")
     if rc < 0:
         return ("cannot", f"{name}: --self-test was killed by signal {-rc} before it finished, "
-                          f"so whatever count it printed is not a verdict. NOT CHECKED.")
+                          f"so whatever count it printed is not a verdict. NOT CHECKED.{evidence(out)}")
     if rc == NOT_RUN_RC:
         counts = re.findall(r"(\d+) cases NOT RUN", out)
         return ("cannot", f"{name}: --self-test exited {NOT_RUN_RC} — {counts[-1] if counts else '?'} cases NOT RUN, "
                           f"so its tally counts only the cases that ran and cannot meet its declared count. "
-                          f"NOT CHECKED.")
+                          f"NOT CHECKED.{evidence(out)}")
     if rc != 0:
         return ("problem", f"{name}: --self-test exited {rc} — its own cases are red, so its "
-                           f"declared count proves nothing. Fix the suite first.")
+                           f"declared count proves nothing. Fix the suite first.{evidence(out)}")
     total = printed_total(out)
     if total is None:
         return ("cannot", f"{name}: --self-test printed no `N/M … passed` line, so the count "
@@ -1627,7 +1671,8 @@ def _self_test_body() -> int:
                 os.killpg = real
 
         (root / "sleeps.py").write_text("import time\ntime.sleep(60)\n")
-        finished_not = ("cannot", "sleeps.py: --self-test did not finish. NOT CHECKED.")
+        nothing = f"\n{EVIDENCE_INDENT}none of its output was captured"
+        finished_not = ("cannot", "sleeps.py: --self-test did not finish. NOT CHECKED." + nothing)
         for label, answers, kills in (
                 ("it died on SIGTERM (macOS)", (None, [refused], [no_group]), 1),
                 ("it had exited before SIGTERM (macOS)", (refused, [refused], [no_group]), 1),
@@ -1639,7 +1684,7 @@ def _self_test_body() -> int:
             check(f"⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: {label}",
                   timed_out_suite("sleeps.py", answers), (finished_not, [signal.SIGTERM] + [signal.SIGKILL] * kills))
         left = ("cannot", "sleeps.py: --self-test did not finish, and its process group was not seen to end: a process "
-                          "in it may still be running. NOT CHECKED.")
+                          "in it may still be running. NOT CHECKED." + nothing)
         for label, answers, kills in (
                 ("the whole group refuses both signals", (refused, [refused], [refused]), 1),
                 ("the suite took them, another user's helper is left", (None, [None], [refused]), 20),
@@ -1739,7 +1784,7 @@ def _self_test_body() -> int:
             os.kill(int(ready.read_text()), signal.SIGKILL)     # never leave the probe's helper behind
         check("⭐ backlog #917: with real signals, a suite that dies on SIGTERM and one that had already exited both "
               "\"did not finish\"", real_runs,
-              [(("cannot", f"{n}: --self-test did not finish. NOT CHECKED."), True) for n in ("sleeps.py", "escapes.py")])
+              [(("cannot", f"{n}: --self-test did not finish. NOT CHECKED." + nothing), True) for n in ("sleeps.py", "escapes.py")])
         cut = "import sys, time\nsys.stdout.buffer.write(b'ok \\xe2\\x9c')\nsys.stdout.flush()\n"
         (root / "cut.py").write_text(cut + f"open({str(root / 'cut.py.ready')!r}, 'w').close()\ntime.sleep(60)\n")
         (root / "cut_ends.py").write_text(cut + "sys.exit(3)\n")
@@ -1749,7 +1794,42 @@ def _self_test_body() -> int:
             ended = repr(exc)
         check("backlog #917: output that stops inside a UTF-8 character is not a crash of the check, whether the suite "
               "timed out or ended", (once_ready("cut.py"), ended),
-              ((("cannot", "cut.py: --self-test did not finish. NOT CHECKED."), True), (3, "ok \ufffd")))
+              ((("cannot", "cut.py: --self-test did not finish. NOT CHECKED.\n"
+                           f"{EVIDENCE_INDENT}no [FAIL] line; the last 1 line(s) it printed:\n"
+                           f"{EVIDENCE_INDENT}ok \ufffd"), True), (3, "ok \ufffd")))
+        # backlog #1029: a suite that hangs shows what it printed before the kill, from both its streams.
+        (root / "hangs_red.py").write_text(
+            "import sys, time\nprint('[FAIL] case delta', flush=True)\n"
+            "print('[FAIL] case epsilon', file=sys.stderr, flush=True)\n"
+            f"open({str(root / 'hangs_red.py.ready')!r}, 'w').close()\ntime.sleep(60)\n")
+        check("backlog #1029: a TIMED-OUT suite's verdict carries the [FAIL] lines it printed before the kill",
+              once_ready("hangs_red.py"),
+              (("cannot", "hangs_red.py: --self-test did not finish. NOT CHECKED.\n"
+                          f"{EVIDENCE_INDENT}its [FAIL] lines:\n{EVIDENCE_INDENT}[FAIL] case delta\n"
+                          f"{EVIDENCE_INDENT}[FAIL] case epsilon"), True))
+
+        def left_running(script: Path, env: dict[str, str]):
+            raise LeftRunning("x", 1, b"[FAIL] case zeta\n", None)
+
+        class Survivor:
+            """A timed-out suite with output, whose group `kill_group` reports as not gone."""
+            def __init__(self, *args, **kwargs): pass
+
+            def communicate(self, timeout):
+                raise subprocess.TimeoutExpired("x", timeout, b"out", b"err")
+        saved_popen, saved_kill = subprocess.Popen, globals()["kill_group"]
+        subprocess.Popen, globals()["kill_group"] = Survivor, lambda proc, grace: False
+        try:
+            run_self_test(root / "x.py", {})
+            kept = None
+        except subprocess.TimeoutExpired as exc:
+            kept = (type(exc).__name__, exc.output, exc.stderr)
+        finally:
+            subprocess.Popen, globals()["kill_group"] = saved_popen, saved_kill
+        check("backlog #1029: ...and so does a suite whose process group may still be running",
+              ((check_one(root / "x.py", {}, cd, run=left_running) or ("", ""))[1].split("\n")[1:], kept),
+              ([f"{EVIDENCE_INDENT}its [FAIL] lines:", f"{EVIDENCE_INDENT}[FAIL] case zeta"],
+               ("LeftRunning", b"out", b"err")))
 
         (root / "dies.py").write_text(
             "import os, signal\nprint('1/1 passed', flush=True)\nos.kill(os.getpid(), signal.SIGKILL)\n")
@@ -1757,6 +1837,10 @@ def _self_test_body() -> int:
         check("a suite KILLED BY A SIGNAL is CANNOT RUN even after printing a passing count",
               got is not None and got[0] == "cannot" and got[1].startswith(
                   "dies.py: --self-test was killed by signal 9"), True)
+        check("backlog #1029: ...and that verdict shows the tail of what it printed before the signal",
+              got and got[1].split("\n")[1:],
+              [f"{EVIDENCE_INDENT}no [FAIL] line; the last 1 line(s) it printed:",
+               f"{EVIDENCE_INDENT}1/1 passed"])
 
         # The contrasting inputs: a suite that FINISHES returns its own rc and output, under the env
         # it was given; and a count the docstring disagrees with is a named problem.
@@ -1769,6 +1853,42 @@ def _self_test_body() -> int:
               check_one(root / "drifts.py", {}, lambda doc, total: f"declares 2, printed {total}",
                         run=lambda script, env: (0, "1/1 passed")),
               ("problem", "drifts.py: declares 2, printed 1"))
+
+        # backlog #1029: a red suite's verdict carries its own evidence, through `check_one`, never the helper alone.
+        bare = ("drifts.py: --self-test exited 1 — its own cases are red, so its declared count proves nothing. "
+                "Fix the suite first.")
+
+        def under(out: str, rc: int = 1) -> list[str] | str:
+            """The lines under the suite's ✗ line, unindented; the whole verdict if that line is not the usual one."""
+            kind, why = check_one(root / "drifts.py", {}, cd, run=lambda script, env: (rc, out)) or ("", "")
+            first, *rest = why.split("\n")
+            return ([ln.removeprefix(EVIDENCE_INDENT) for ln in rest]
+                    if rc != 1 or (kind, first) == ("problem", bare) else why)
+        check("backlog #1029: a red suite's [FAIL] lines appear under its line, and nothing else it printed",
+              [under("  ✓ fine\n  [FAIL] case alpha\nsays [FAIL] later\n✗ a demo\n2/3 passed\n"),
+               under("[FAIL] case beta\n  [FAIL] case gamma\n0/2 passed\n")],
+              [["its [FAIL] lines:", "  [FAIL] case alpha"],
+               ["its [FAIL] lines:", "[FAIL] case beta", "  [FAIL] case gamma"]])
+        many = [f"line {i}" for i in range(1, 21)]
+        check("backlog #1029: a red suite with no FAIL marker shows the tail of its output, labelled as a tail",
+              [under("\n".join(many)), under("only line\n\n"), under("\n")],
+              [["no [FAIL] line; the last 15 line(s) it printed:", *many[5:]],
+               ["no [FAIL] line; the last 1 line(s) it printed:", "only line"], ["none of its output was captured"]])
+        check("backlog #1029: with no [FAIL] line, a line that starts with another FAIL marker is shown before the tail",
+              [under("\n".join([f"  {m} x", f"says {m} later", *many]))[:3] for m in ("✗", "FAIL:", "FAIL ", "FAILED")],
+              [["its lines that start with another FAIL marker:", f"  {m} x",
+                "no [FAIL] line; the last 15 line(s) it printed:"] for m in ("✗", "FAIL:", "FAIL ", "FAILED")])
+        check("backlog #1029: a suite that exits 0 prints none of its output, even a [FAIL] line",
+              [check_one(root / "drifts.py", {}, lambda doc, total: why,
+                         run=lambda script, env: (0, "[FAIL] a demo of the failure line\n1/1 passed"))
+               for why in ("declares 2, printed 1", None)],
+              [("problem", "drifts.py: declares 2, printed 1"), None])
+
+        def marked_lines(n: int) -> list[str]:
+            return under("".join(f"[FAIL] c{i}\n" for i in range(n)))[1:]
+        check("backlog #1029: at most 40 marked lines are shown, then how many more",
+              [(len(got), got[-1:]) for got in map(marked_lines, (40, 41, 55))],
+              [(40, ["[FAIL] c39"]), (41, ["… 1 more"]), (41, ["… 15 more"])])
 
         # Explain wave 1, plan Task 8 (spec §8 Q8-A): rc 4 is "every case that ran passed; N cases NOT RUN". Its
         # tally counts only the cases that RAN, so it cannot be held to the declared count: CANNOT RUN, by count.
@@ -1783,6 +1903,8 @@ def _self_test_body() -> int:
         check("⭐ a suite that exits 4 is CANNOT RUN (exit 2), naming NOT RUN and its count (explain wave 1 Task 8)",
               (got and got[0], got is not None and "NOT RUN" in got[1] and "3 cases" in got[1], rc4),
               ("cannot", True, 2))
+        check("backlog #1029: ...and it shows which cases were NOT RUN",
+              f"{EVIDENCE_INDENT}NOT RUN: a case — its page is absent" in (got or ("", ""))[1].split("\n"), True)
         (root / "notrun_red.py").write_text(
             "import sys\nprint('NOT RUN: a case — x')\nprint('1 cases NOT RUN')\nprint('4/5 passed')\nsys.exit(1)\n")
         got = check_one(root / "notrun_red.py", dict(os.environ), cd)
