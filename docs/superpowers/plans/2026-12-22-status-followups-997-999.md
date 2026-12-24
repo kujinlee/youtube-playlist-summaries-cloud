@@ -624,6 +624,11 @@ assert tasks_named("Explain wave 2 Task 5 and backlog #811 Task 9", "explain wav
 `Tasks` opens a list or a range; a date such as `2026-12-23` names nothing under either word. Every assertion above
 still holds. Over the 1,992 subjects of `origin/master` the ids named are the same under both.
 
+⟳ 2026-12-24, backlog #1036: the shipped reader no longer rewrites the subject. `TASK_WORD` finds `Task` or `Tasks`, and
+`_ids_at` reads what follows once, left to right (`docs/reviews/architecture-review-2026-12-24-plan-landed.md`). An id is
+a whole word of at most `TASK_DIGITS` digits, so `Task 3rd` names nothing. Every assertion above still holds, and so
+does the count over those 1,992 subjects.
+
 **The corpus** is an INDEPENDENT literal in the self-test, copied from `git log origin/master` and not computed by
 the code under test: the 13 subjects that carry the phrase, of which 11 name tasks (PR #731, PR #776, PR #779,
 PR #780, PR #782 through PR #787, PR #789) and 2 name none (PR #677, PR #727), and this negative set, each adjacent
@@ -835,7 +840,8 @@ the merge.
   credits that number to this plan (Task 8 row 16). A range that is descending or wider than 20 (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only `Tasks` opens a list, joined by
   commas, `and`, `/`, `&`, `+` or a dash; a singular `Task` names one id, so `Task 5 and 6` names 5 alone. `Tasks 3 to 5`
   names 3 alone, and a count that ends a `Tasks` list is read as a task (`Tasks 1, 2 and 3 fixes` names 3 too). A date
-  written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read as numbers, so `Tasks 12-23` is a range. Only the newest 500 subjects of `origin/master` are read
+  written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read as numbers, so `Tasks 12-23` is a range. The list also ends at a
+  second dash (`Tasks 1-3-5` names 1 to 3) and at a number glued to more letters or longer than four digits (⟳ backlog #1036). Only the newest 500 subjects of `origin/master` are read
   (`MERGED_DEPTH`; the clause says so once the log is that long, and an older merge is not seen), and only those ending in a pull-request number; the read is not `--first-parent`, so a future
   non-squash merge would bring its branch's commits in (none in the newest 500 today; the newest merge commit is
   from 2026-07-30). `--landed` reads the local `origin/master` without fetching, so it is as old as the last

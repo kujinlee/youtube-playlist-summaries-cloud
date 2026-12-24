@@ -12865,12 +12865,12 @@
     ]
   },
   {
-    "name": "backlog #999: a task id is read as digits only, so 5b reads as 5",
+    "name": "backlog #999: a lettered task id is not read",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "TASK_ID = re.compile(r\"\\d+[a-z]?\")",
-        "TASK_ID = re.compile(r\"\\d+\")"
+        "([0-9]+)([a-z]?)(?!\\w)",
+        "([0-9]+)()(?!\\w)"
       ]
     ],
     "expect": [
@@ -12882,8 +12882,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1) or m.group(2)))",
-        "TASK_ID.findall(m.group(1) or m.group(2))"
+        "        if hi and not lo.group(2) and not hi.group(2):",
+        "        if False:"
       ]
     ],
     "expect": [
@@ -12895,8 +12895,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if lo < hi <= lo + MAX_SPAN else \"\"",
-        "if lo < hi <= lo + MAX_SPAN else m.group(0)"
+        "<= first + MAX_SPAN else []",
+        "<= first + MAX_SPAN else [lo.group(), hi.group()]"
       ]
     ],
     "expect": [
@@ -13506,8 +13506,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "and|&|\\+|-|",
-        "and|&|-|"
+        "and\\b|&|\\+)\\s*\"",
+        "and\\b|&)\\s*\""
       ]
     ],
     "expect": [
@@ -13519,7 +13519,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        ",(?:\\s*(?:and|&))?|",
+        ",(?:\\s*(?:and\\b|&))?|",
         ",|"
       ]
     ],
@@ -13558,8 +13558,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "r\"\\bTask(?:s\\s+(",
-        "r\"\\bTask(?:s?\\s+("
+        "many=bool(m.group(1))",
+        "many=True"
       ]
     ],
     "expect": [
@@ -13567,25 +13567,12 @@
     ]
   },
   {
-    "name": "backlog #999 r2: the letter of an id after a singular `Task` is dropped",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "r\"|\\s+(\\d+[a-z]?))\")",
-        "r\"|\\s+(\\d+))\")"
-      ]
-    ],
-    "expect": [
-      "⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`"
-    ]
-  },
-  {
     "name": "backlog #999 r2: a date is read as task numbers",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "TASK_LIST.finditer(TASK_DATE.sub(\"#\", subject))",
-        "TASK_LIST.finditer(subject)"
+        "(?![0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2})",
+        ""
       ]
     ],
     "expect": [
@@ -13597,8 +13584,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "r\"\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}\"",
-        "r\"\\d{4}-\\d{1,2}-\\d{1,2}\""
+        "{4}[-/]",
+        "{4}-"
       ]
     ],
     "expect": [
@@ -13606,16 +13593,224 @@
     ]
   },
   {
-    "name": "backlog #999 r2: a date leaves no mark, so the number after it joins the list",
+    "name": "backlog #1036: an id may be cut out of a longer word",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "TASK_DATE.sub(\"#\", subject)",
-        "TASK_DATE.sub(\"\", subject)"
+        "[a-z]?)(?!\\w)\"",
+        "[a-z]?)\""
       ]
     ],
     "expect": [
-      "⛔ backlog #999 r2 CX2-2: a date names no task under either word, nor does its year, month or day; the same numbers in a `Tasks` list do"
+      "⛔ backlog #1036: over every generated subject, an id returned is a whole word of the subject or lies inside an ascending range of two whole numbers, and nothing raises"
+    ]
+  },
+  {
+    "name": "backlog #1036: a capital after a number does not make it a longer word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "([a-z]?)(?!\\w)",
+        "([a-z]?)(?![0-9a-z])"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: an id ends where its word ends, so none is cut out of `3rd`, `5bx`, `5B` or `and4`; the same ids standing alone are read"
+    ]
+  },
+  {
+    "name": "backlog #1036: `and` glued to a number joins a list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "|/|and\\b|",
+        "|/|and|"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: an id ends where its word ends, so none is cut out of `3rd`, `5bx`, `5B` or `and4`; the same ids standing alone are read"
+    ]
+  },
+  {
+    "name": "backlog #1036: `, and` glued to a number joins a list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(?:and\\b|&))?",
+        "(?:and|&))?"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: an id ends where its word ends, so none is cut out of `3rd`, `5bx`, `5B` or `and4`; the same ids standing alone are read"
+    ]
+  },
+  {
+    "name": "backlog #1036: the en dash opens no range",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\\s*[-\\u2013]\\s*\"",
+        "\\s*[-]\\s*\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1036: a subject of every shape master really carries names what it always named"
+    ]
+  },
+  {
+    "name": "backlog #1036: a number of any length is an id",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if any(len(e.group(1)) > TASK_DIGITS for e in ends):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of TASK_DIGITS is read"
+    ]
+  },
+  {
+    "name": "backlog #1036: only a range's low end is held to TASK_DIGITS",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "> TASK_DIGITS for e in ends):",
+        "> TASK_DIGITS for e in [lo]):"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of TASK_DIGITS is read"
+    ]
+  },
+  {
+    "name": "backlog #1036: a number of exactly TASK_DIGITS is refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "> TASK_DIGITS",
+        ">= TASK_DIGITS"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of TASK_DIGITS is read"
+    ]
+  },
+  {
+    "name": "backlog #1036: a second dash joins the list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\\+)\\s*\"",
+        "\\+|-)\\s*\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: a second dash ends the list, so a refused range leaves no endpoint and no number is the end of two ranges; a comma after a range goes on"
+    ]
+  },
+  {
+    "name": "backlog #1036: a range of one number to itself names it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if first < last <=",
+        "if first <= last <="
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: a second dash ends the list, so a refused range leaves no endpoint and no number is the end of two ranges; a comma after a range goes on"
+    ]
+  },
+  {
+    "name": "backlog #1036: a range ends the list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "ends[-1].end()",
+        "lo.end()"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: a second dash ends the list, so a refused range leaves no endpoint and no number is the end of two ranges; a comma after a range goes on"
+    ]
+  },
+  {
+    "name": "backlog #1036: a range of any width is expanded",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "first < last <= first + MAX_SPAN",
+        "first < last"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, never its two endpoints"
+    ]
+  },
+  {
+    "name": "backlog #1036: a lettered low end opens a range",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "not lo.group(2) and ",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, never its two endpoints"
+    ]
+  },
+  {
+    "name": "backlog #1036: a lettered high end closes a range",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not hi.group(2)",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, never its two endpoints"
+    ]
+  },
+  {
+    "name": "backlog #1036: a dash beside a lettered id names the first alone",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[e.group() for e in ends]",
+        "[lo.group()]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, never its two endpoints"
+    ]
+  },
+  {
+    "name": "backlog #1036: a singular `Task` opens a range",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "TASK_DASH.match(text, lo.end()) if many else None",
+        "TASK_DASH.match(text, lo.end())"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-2: a singular `Task` names ONE id, so a count after it is no task, nor is a list or a range begun with it; each `Task N` of a subject is still read, and `Tasks` still opens a list"
+    ]
+  },
+  {
+    "name": "backlog #1036: a singular `Task` is joined to the next number",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "TASK_JOIN.match(text, ends[-1].end()) if many else None",
+        "TASK_JOIN.match(text, ends[-1].end())"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r2 CX2-2: a singular `Task` names ONE id, so a count after it is no task, nor is a list or a range begun with it; each `Task N` of a subject is still read, and `Tasks` still opens a list"
     ]
   }
 ]

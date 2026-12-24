@@ -6,7 +6,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1066 cases
+    python3 scripts/goal-tree.py --self-test                 # 1071 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2881,22 +2881,42 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
 # depth once the log reaches it. A singular `Task` names ONE id, so `Task 5 and 6` names 5 alone; `Tasks` opens a list
 # or a range, where `Tasks 3 to 5` names 3 alone and a count that ends the list (`Tasks 1, 2 and 3 fixes`) is read as a
 # task. A date written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read
-# as numbers, so `Tasks 12-23` is a range. A task whose merge was reverted still counts as named: a revert names
-# nothing and un-names nothing. A plan under a directory that cannot be listed, or that a symlink stands for, is not
-# asked for a longer phrase.
-TASK_LIST = re.compile(r"\bTask(?:s\s+(\d+[a-z]?(?:\s*(?:,(?:\s*(?:and|&))?|/|and|&|\+|-|\u2013)\s*\d+[a-z]?)*)"
-                       r"|\s+(\d+[a-z]?))")
-TASK_DATE = re.compile(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}")
-TASK_ID = re.compile(r"\d+[a-z]?")
-TASK_RANGE = re.compile(r"(\d+)\s*[-\u2013]\s*(\d+)(?![0-9a-z])")
+# as numbers, so `Tasks 12-23` is a range. The list also ends at a second dash (`Tasks 1-3-5` names 1 to 3), and at a
+# number glued to more letters or longer than TASK_DIGITS. A task whose merge was reverted still counts as named: a
+# revert names nothing and un-names nothing. A plan under a directory that cannot be listed, or that a symlink stands
+# for, is not asked for a longer phrase.
+# ⛔ The text after `Task` is read ONCE, left to right, and never rewritten: when a date, a range and an id were three
+# rewrites in a row, each read the last one's leftovers and named ids nobody wrote (backlog #1036).
+TASK_WORD = re.compile(r"\bTask(s?)\s+")
+# one id: a whole word (`3` is not in `3rd`), and not the year that opens a date
+TASK_ID = re.compile(r"(?![0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2})([0-9]+)([a-z]?)(?!\w)")
+TASK_DASH = re.compile(r"\s*[-\u2013]\s*")
+TASK_JOIN = re.compile(r"\s*(?:,(?:\s*(?:and\b|&))?|/|and\b|&|\+)\s*")
+TASK_DIGITS = 4         # no plan has 10,000 tasks, and `int` raises on a number of thousands of digits
 MAX_SPAN = 20
 
 
-def _expand_range(m) -> str:
-    """PURE. `13-15` as `13, 14, 15`. A range that is not ascending, or is wider than MAX_SPAN, names NOTHING — not
-    its two endpoints, which would be a guess about what the writer meant."""
-    lo, hi = int(m.group(1)), int(m.group(2))
-    return ", ".join(str(i) for i in range(lo, hi + 1)) if lo < hi <= lo + MAX_SPAN else ""
+def _ids_at(text: str, pos: int, many: bool) -> list[str]:
+    """PURE. The ids written at `pos`: one, or with `many` a list of ids and ranges, up to the first thing that is
+    neither. A range that is not ascending, or is wider than MAX_SPAN, names NOTHING — not its two endpoints, which
+    would be a guess about what the writer meant. A dash beside a lettered id (`5b-5c`) names the two ids."""
+    ids: list[str] = []
+    while lo := TASK_ID.match(text, pos):
+        dash = TASK_DASH.match(text, lo.end()) if many else None
+        hi = TASK_ID.match(text, dash.end()) if dash else None
+        ends = [lo, hi] if hi else [lo]
+        if any(len(e.group(1)) > TASK_DIGITS for e in ends):
+            break
+        if hi and not lo.group(2) and not hi.group(2):
+            first, last = int(lo.group(1)), int(hi.group(1))
+            ids += [str(i) for i in range(first, last + 1)] if first < last <= first + MAX_SPAN else []
+        else:
+            ids += [e.group() for e in ends]
+        join = TASK_JOIN.match(text, ends[-1].end()) if many else None
+        if not join:
+            break
+        pos = join.end()
+    return ids
 
 
 def carries(text: str, phrase: str) -> bool:
@@ -2907,12 +2927,13 @@ def carries(text: str, phrase: str) -> bool:
 def tasks_named(subject: str, phrase: str) -> list[str]:
     """PURE. The task ids a merged subject names under `phrase`, in the order it names them, each once. [] when it
     does not carry the phrase, or is git's own `Revert "…"` subject, which quotes the merge it takes back. `Task` is
-    followed by one id, `Tasks` by a list or a range of them; a year-first date is neither (r2 CX2-2)."""
+    followed by one id, `Tasks` by a list or a range of them; a year-first date is neither (r2 CX2-2). Every id is a
+    whole word of the subject or lies inside a range two whole words span, and nothing raises (backlog #1036)."""
     if not carries(subject, phrase) or subject.startswith('Revert "'):
         return []
     ids: list[str] = []
-    for m in TASK_LIST.finditer(TASK_DATE.sub("#", subject)):       # `#`: no digit, so nothing after it joins the list
-        ids += TASK_ID.findall(TASK_RANGE.sub(_expand_range, m.group(1) or m.group(2)))
+    for m in TASK_WORD.finditer(subject):
+        ids += _ids_at(subject, m.end(), many=bool(m.group(1)))
     return list(dict.fromkeys(ids))
 
 
@@ -11170,6 +11191,79 @@ def _merged_rows(subjects: list) -> list:
     return [(f"sha{i}", int(s.rsplit("(#", 1)[1].rstrip(")")), s) for i, s in enumerate(subjects)]
 
 
+# backlog #1036: one subject of each shape `Task N` is really written in, copied from `git log origin/master --format=%s`
+# at 122b38170, each with a phrase it carries and the ids it names.
+TASK_SHAPES = [
+    ("explain wave 2", "Explain wave 2 Task 14: the regen-backlog-page hook's five cases ship with the hook, in its own suite "
+     "(cut I) (#793)", ["14"]),
+    ("explain wave 2", "Explain wave 2 Task 5b: backlog status vocabulary moves to its own module (backlog_vocab.py); D1 "
+     "re-affirmed over 34 rows (#779)", ["5b"]),
+    ("explain wave-2", "Explain wave-2 plan amendment: Tasks 5b/5c unblock Task 6 (status vocab split, cut E); checker reads "
+     "lettered tasks (#778)", ["5b", "5c", "6"]),
+    ("explain wave 2", "Land 12-10: explainer page types (comprehensibility suite S3), Codex verdict times and the spend-log "
+     "checker (explain wave 2 Tasks 3 and 4) (#731)", ["3", "4"]),
+    ("ci capacity", "CI capacity gate S1b-1 (backlog #811): the probe's verdict as a lookup (Task 10 Step 0), then push "
+     "first, cancel after (#709)", ["10"]),
+    ("mutation early stop", "Mutation early stop, plan Tasks 1\u20132: suite_stop + allow-list routing (backlog #481) (#692)",
+     ["1", "2"]),
+    ("explain wave 1", "Explain wave 1 S7 (plan Tasks 7, 11, 12): spend-log rows, the acceptance run and its record "
+     "(backlog #762) (#676)", ["7", "11", "12"]),
+    ("explain wave 1", "Explain wave 1 S1 (Task 1, backlog #762): --component-closure and check-explain-wave1.py name the "
+     "prototype's targets (#664)", ["1"]),
+    ("goal node tree", "Goal node tree S4 (Tasks 17\u201321): the views share one node id, one link kind and two-way links "
+     "(#659)", ["17", "18", "19", "20", "21"]),
+    ("ask store", "Ask store S2: the dashboard-entry rule retired, the old asks file frozen, the gate renamed "
+     "check-ask-store (backlog #736, Tasks 7\u201312) (#640)", ["7", "8", "9", "10", "11", "12"]),
+    ("goal-threads.md line 229", "goal-threads.md line 229: Task 16 is PR #613, not PR #376 (the duplicate broke the "
+     "/goal-tree page build) (#623)", ["16"]),
+    ("marketplace slice e", "Marketplace slice E (Tasks 13-15): seeded stranger repo + tier A/B install experiments \u2014 the "
+     "package installs but a stranger never gets an askable page (#604)", ["13", "14", "15"]),
+    ("dev-login implemented", "docs(backlog): mark #13 dev-login IMPLEMENTED (pending Task 7 + merge)", ["7"]),
+    ("token_hash", "docs(1f-b): fix stale plan comment (token_hash 32->64 hex) [Task 5 review]", ["5"]),
+    ("task 2", "test(1f-b): strengthen share_tokens RLS/definer isolation tests (Task 2 review fixes)", ["2"]),
+    ("review trail", "docs(1f-a): Task 5 review trail (shared render, \u00a78 converged; Task 7 CSP-wiring carry-forwards)",
+     ["5", "7"]),
+    ("task 0 spike", "docs(dig): Task 0 spike PASSED \u2014 clipping honored, absolute ts, $0.046/section", ["0"]),
+    ("quality fixes", "fix(components): quality fixes from code review for Tasks 6+7", ["6", "7"]),
+    ("shared types", "feat: Task 2 \u2014 shared types with Zod schemas", ["2"]),
+    ("claude review", "fix: address Claude review findings for Task 1 scaffold", ["1"]),
+    ("feat(dig)", "feat(dig): POST /api/videos/[id]/dig/[sectionId] route + 25-test suite (Task 9)", ["9"]),
+    ("dual review", "docs(reviews): Task 2 persist RPCs dual review + fix re-review CONVERGED", ["2"]),
+]
+
+
+def _generated_task_tails():
+    """Every one to three of five numbers with a separator between them, under each word, and numbers too long for
+    `int`. A separator that starts with a letter glues itself to the number before it."""
+    import itertools
+    nums, seps = ("1", "3", "5b", "12", "12026"), (", ", " and ", "-", "\u2013", "/", " to ", "x ", "B", "rd ")
+    for head in ("Task ", "Tasks "):
+        for n in (1, 2, 3):
+            for ns in itertools.product(nums, repeat=n):
+                for ss in itertools.product(seps, repeat=n - 1):
+                    yield head + "".join(a + b for a, b in zip(ns, ss)) + ns[-1]
+        for long in ("9" * 5000, "1-" + "9" * 5000, "1, " + "9" * 5000, "9" * 5000 + "-3", "9" * 5000 + "b"):
+            yield head + long
+
+
+def _unearned_ids(tail: str, ids: list) -> list:
+    """The self-test's own oracle, sharing nothing with the reader: the `ids` that are neither a whole word of `tail`
+    nor inside a range two NEIGHBOURING whole numbers span upward. It knows no date, no list and no MAX_SPAN."""
+    words, gaps, inside = [], [""], False           # gaps[i] is the text between words[i - 1] and words[i]
+    for ch in tail:
+        if ch.isalnum() or ch == "_":
+            if not inside:
+                words.append("")
+                gaps.append("")
+            words[-1] += ch
+        else:
+            gaps[-1] += ch
+        inside = ch.isalnum() or ch == "_"
+    spans = [(int(a), int(b)) for a, b, gap in zip(words, words[1:], gaps[1:])
+             if gap.strip() in ("-", "\u2013") and a.isdecimal() and b.isdecimal() and len(a) < 9 > len(b)]
+    return [i for i in ids if i not in words and not (i.isdecimal() and any(lo <= int(i) <= hi for lo, hi in spans))]
+
+
 def _plan_landed_cases(case) -> None:
     """backlog #999: which of a plan's tasks its merged subjects name."""
     import tempfile
@@ -11213,9 +11307,9 @@ def _plan_landed_cases(case) -> None:
          "never its two endpoints",
          [tasks_named(f"Explain wave 2 ({s}): x (#9)", phrase) for s in
           ("Tasks 3 and 4", "Tasks 5b/5c", "Tasks 1, 2 and 3", "Task 7 (Cut E)", "Tasks 13-15", "Tasks 1\u20132",
-           "Tasks 5b-5c", "Tasks 1-30", "Tasks 9-3", "Tasks 2, 9-3", "Tasks 1-15b")],
+           "Tasks 5b-5c", "Tasks 1-30", "Tasks 9-3", "Tasks 2, 9-3", "Tasks 1-15b", "Tasks 5b-7")],
          [["3", "4"], ["5b", "5c"], ["1", "2", "3"], ["7"], ["13", "14", "15"], ["1", "2"], ["5b", "5c"], [], [],
-          ["2"], ["1", "15b"]])
+          ["2"], ["1", "15b"], ["5b", "7"]])
     case("backlog #999 r1 CL-2: `, and`, `, &` and `+` join a `Tasks` list too; `to` does not, and a count that ends the "
          "list is read as a task — the last two pin stated BOUNDS, not goals",
          [tasks_named(f"Explain wave 2 ({s}): x (#9)", phrase) for s in
@@ -11233,6 +11327,31 @@ def _plan_landed_cases(case) -> None:
           ("Task 1 and 2026-12-23", "Task 2026-12-23: x", "Tasks 1 and 2026-12-23", "Tasks 2026-12-23: x",
            "Tasks 1, 2 and 2026/1/9", "Tasks 2026-12-23 5 fixes", "Tasks 12 and 23: x")],
          [["1"], [], ["1"], [], ["1", "2"], [], ["12", "23"]])
+    def read_tail(tail: str):
+        try:
+            return tasks_named(f"alpha one {tail}", "alpha one")
+        except Exception as exc:
+            return type(exc).__name__
+    read = [(t, read_tail(t)) for t in _generated_task_tails()]
+    case("⛔ backlog #1036: over every generated subject, an id returned is a whole word of the subject or lies inside an "
+         "ascending range of two whole numbers, and nothing raises",
+         (len(read), [(t[:30], got) for t, got in read if isinstance(got, str) or _unearned_ids(t, got)][:5]), (20720, []))
+    case("⭐ backlog #1036: a subject of every shape master really carries names what it always named",
+         [tasks_named(s, p) for p, s, _ids in TASK_SHAPES], [ids for _p, _s, ids in TASK_SHAPES])
+    case("⛔ backlog #1036: an id ends where its word ends, so none is cut out of `3rd`, `5bx`, `5B` or `and4`; the same "
+         "ids standing alone are read",
+         [read_tail(t) for t in ("Task 3rd pass", "Tasks 5bx", "Task 5B", "Tasks 3 and4", "Tasks 3, and4", "Tasks 2, 3rd",
+                                 "Task 3 pass", "Tasks 5b x", "Tasks 3 and 4")],
+         [[], [], [], ["3"], ["3"], ["2"], ["3"], ["5b"], ["3", "4"]])
+    case("⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends "
+         "in one names nothing, thousands of digits included; one of TASK_DIGITS is read",
+         [read_tail(t) for t in ("Tasks 12026-12-23", "Tasks 1-" + "9" * 5000, "Tasks 1-12026", "Tasks 2, 1-12026",
+                                 "Task 12026", "Tasks 2, 12026, 3", "Task 1202", "Tasks 1201-1202")],
+         [[], [], [], ["2"], [], ["2"], ["1202"], ["1201", "1202"]])
+    case("⛔ backlog #1036: a second dash ends the list, so a refused range leaves no endpoint and no number is the end of "
+         "two ranges; a comma after a range goes on",
+         [read_tail(t) for t in ("Tasks 1-1-1", "Tasks 2, 1-1-5", "Tasks 1-3-5", "Tasks 5b-5c-7", "Tasks 1-3, 5")],
+         [[], ["2"], ["1", "2", "3"], ["5b", "5c"], ["1", "2", "3", "5"]])
     revert = 'Revert "Explain wave 2 Task 5: x (#776)" (#801)'
     case("⛔ backlog #999 r1 CL-6: git's `Revert \"…\"` subject names no task, though it carries the phrase; the merge it "
          "takes back still names its own (a stated BOUND), and a subject that only says Revert is read as any other",
