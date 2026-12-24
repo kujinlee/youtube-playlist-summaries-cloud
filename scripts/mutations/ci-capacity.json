@@ -6126,8 +6126,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        return len(ws) > 1 and ws[1].lit is not None and ws[1].lit == ws[1].lit.lower()\n",
-        "        return True\n"
+        "        return len(ws) > 1 and ws[1].lit is not None and _name_safe(ws[1].lit, True) ",
+        "        return True "
       ]
     ],
     "expect": [
@@ -6139,12 +6139,64 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "ws[1].lit == ws[1].lit.lower()",
-        "ws[1].lit not in (\"OPTIND\", \"HISTCMD\")"
+        "_name_safe(ws[1].lit, True)",
+        "_name_safe(ws[1].lit, False)"
       ]
     ],
     "expect": [
       "backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- an assignment's name not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\n                and all(_name_safe(w.head.split(\"=\", 1)[0], False) for w in ws[k:]))",
+        "\n                )"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- only a segment's first assigned name asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "for w in ws[k:]))",
+        "for w in ws[k:k + 1]))"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- an assignment refused for any upper-case name",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_name_safe(w.head.split(\"=\", 1)[0], False)",
+        "_name_safe(w.head.split(\"=\", 1)[0], True)"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- HISTCMD taken for a name bash does not evaluate",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_EVALUATED = (\"OPTIND\", \"HISTCMD\")",
+        "_EVALUATED = (\"OPTIND\",)"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
     ]
   }
 ]

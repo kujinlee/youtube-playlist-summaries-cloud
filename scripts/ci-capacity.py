@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1114 cases
+    python3 scripts/ci-capacity.py --self-test  # 1116 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2162,15 +2162,24 @@ def _awk_inert(ws: list) -> bool:
     return i < len(ws) and ws[i].lit is not None and not _AWK_RUNS.search(ws[i].lit)
 
 
+_EVALUATED = ("OPTIND", "HISTCMD")
+
+
+def _name_safe(name: str, ahead: bool) -> bool:
+    """backlog #1028 r1: may a command put a value in this variable? Never in one whose value bash 3.2 EVALUATES, which
+    runs a `$(…)` in it (`_EVALUATED`: the only two of about 2,000 names measured, by `for` and by `NAME=value`). With
+    programs still `ahead` (a `for`) no name with an upper-case letter either: PATH moves them. BOUND: `for PR in 1 2`
+    counts too; use `pr`. BOUND: `${OPTIND:=$x}` is not asked: measured, it ran nothing (nor after `unset`, `OPTIND=`)."""
+    return name not in _EVALUATED and (not ahead or name == name.lower())
+
+
 def _inert(ws: list) -> bool:
     """An INERT shape, from its command word: it executes nothing it is given and writes no file of its own."""
     w = ws[0].lit
     if w in _INERT:
         return True
     if w == "for":
-        # backlog #1028 r1: it ASSIGNS its name, and a variable bash itself reads (OPTIND and HISTCMD evaluate the value
-        # and run a `$(…)` in it, PATH moves the programs) is upper case. BOUND: `for PR in 1 2` counts too; use `pr`
-        return len(ws) > 1 and ws[1].lit is not None and ws[1].lit == ws[1].lit.lower()
+        return len(ws) > 1 and ws[1].lit is not None and _name_safe(ws[1].lit, True)      # it ASSIGNS its name
     flags = [x.lit for x in ws[1:] if x.lit is not None and x.lit.startswith("-")]
     if w == "printf":
         return not flags and all(x.safe for x in ws[1:])          # backlog #1022: `{-v,PATH}` is `-v PATH`
@@ -2396,7 +2405,8 @@ def _rule_holds(s: _Seg, writes_ok: bool = False) -> bool:
     while j < len(ws) and _assign(ws[j]):
         j += 1
     if j == len(ws):
-        return not has_trigger(s.text)                            # NAME=value words alone (last: `_assigns_ahead`)
+        return (not has_trigger(s.text)                           # NAME=value words alone (last: `_assigns_ahead`)
+                and all(_name_safe(w.head.split("=", 1)[0], False) for w in ws[k:]))
     if j > k or ws[j].lit == "env":
         return False                                              # an environment before a command
     i = _skip(ws)
@@ -5769,6 +5779,17 @@ def _task3_cases(case, part: str = "all") -> None:
                                      loop + "for OPTIND in $x; do echo; done; done",
                                      loop + "for y in $x; do echo; done; done")],
              [True] * 4 + ["data"] * 3 + [True] * 3 + ["data"])
+        # the plain assignment, last in its list (`_assigns_ahead` refuses every other place): 2,075 names tried
+        said = "echo 'a[" + hid + "]'; "
+        case("backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not",
+             [[verdict(c.replace("@", n)) for n in ("OPTIND", "HISTCMD", "OPTINDS", "optind", "S", "PATH")] for c in
+              (said + "@=$_", said + 'y=1 @="$_"', said + "@=$_ y=1", 'echo "$(' + said + '@=$_)"',
+               loop + "echo $(@=$x); done", loop + "echo `@=$x`; done")], [[True] * 2 + ["data"] * 4] * 6)
+        case("backlog #1028 open body r1: every other form that assigns a name bash evaluates counts",
+             [verdict(said + c.replace("@", n)) for n in ("OPTIND", "HISTCMD") for c in
+              ("@+=$_", "@[0]=$_", "read @ <<< $_", "printf -v @ %s $_", "printf {-v,@} $_", "export @=$_", "declare @=$_",
+               "typeset @=$_", "readonly @=$_", "let @=$_", "select @ in $_; do break; done", "getopts x: @ -x $_",
+               "@=$_ echo", "@=; echo ${@:=$_}")], [True] * 28)
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
