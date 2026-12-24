@@ -637,159 +637,81 @@
     ]
   },
   {
-    "name": "#1037 r1: the spaces inside `${{ }}` are compared",
+    "name": "#1037 literal: a second line naming the script is not counted",
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "r\"${{ \\1 }}\", value)",
-        "r\"\\g<0>\", value)"
+        "    if len(at) != 1:\n",
+        "    if len(at) < 1:\n"
       ]
     ],
     "expect": [
-      "#1037 r1: spaces inside `${{ }}`, extra or missing, change nothing"
+      "#1037: a second line naming this script, or none, is a difference"
     ]
   },
   {
-    "name": "#1037 r1: the quotes around an `env` value are compared",
+    "name": "#1037 literal: the step is compared without its first three lines",
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "r\"\\2\", v.group(3))",
-        "r\"\\g<0>\", v.group(3))"
+        "    if step != ALERT_STEP:\n",
+        "    if step[3:] != ALERT_STEP[3:]:\n"
       ]
     ],
     "expect": [
-      "#1037 r1: quotes around a value change nothing"
+      "#1037: a change to any ONE line of the step is a difference, each of its lines in turn"
     ]
   },
   {
-    "name": "#1037 r1: a variable nested under another key of `env:` counts as set",
+    "name": "#1037 literal: a line of the step after its `run:` is not looked at",
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "if all(own) and len({v.group(1) for v in own}) == 1:",
-        "if all(own):"
+        "    if depth(after) > depth(ALERT_STEP[0]):\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
-      "#1037 r1: a variable nested under another key of `env:` is not set"
+      "#1037: a line after `run:` that belongs to the step — a continued command, or another key — is a difference"
     ]
   },
   {
-    "name": "#1037 r1: any key of the step is read as its `env:`",
+    "name": "#1037 literal: any one `needs:` line will do",
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "inside = line.strip().partition(\":\")[0] == \"env\"",
-        "inside = True"
+        "    if len(needs) != 1 or job[needs[0]] != ALERT_NEEDS:\n",
+        "    if len(needs) != 1:\n"
       ]
     ],
     "expect": [
-      "#1037 r1: a step whose `env:` is renamed, or sits under another key, sets nothing"
+      "#1037: `needs:` is the alert's own job's — removed, another value, a comment after it, or continued on a deeper line, is a difference"
     ]
   },
   {
-    "name": "#1037 r1: another job's `needs:` is read as the alert job's",
+    "name": "#1037 literal: a continued `needs:` is not looked at",
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "needs: (.*)$\", block, re.M)",
-        "needs: (.*)$\", workflow_text, re.M)"
+        "    if depth(cont) > 4:\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
-      "#1037 r1: `needs:` is the alert's own job's — removed, renamed or a list — never another job's"
+      "#1037: `needs:` is the alert's own job's — removed, another value, a comment after it, or continued on a deeper line, is a difference"
     ]
   },
   {
-    "name": "#1037 r1: a `needs:` list is read as one name",
+    "name": "#1037 literal: `needs:` is compared up to a comment",
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        ".split(\",\") if text",
-        ".split(\"\\n\") if text"
+        "job[needs[0]] != ALERT_NEEDS:",
+        "job[needs[0]].split(\" #\")[0] != ALERT_NEEDS:"
       ]
     ],
     "expect": [
-      "#1037 r1: `needs:` is the alert's own job's — removed, renamed or a list — never another job's"
-    ]
-  },
-  {
-    "name": "#1037 r1: the first step of any job is read as the alert step",
-    "file": "scripts/sweep-red-alert.py",
-    "edits": [
-      [
-        "            if ALERT_RUN not in [line.strip() for line in step.body]:\n",
-        "            if False:\n"
-      ]
-    ],
-    "expect": [
-      "#1037 r1: the step's own `env:` and its job's `needs:` are read, no other step's"
-    ]
-  },
-  {
-    "name": "#1037 r1: a workflow with no alert step reads as setting nothing",
-    "file": "scripts/sweep-red-alert.py",
-    "edits": [
-      [
-        "    raise ValueError(\"no job holds the alert step\")\n",
-        "    return [], {}\n"
-      ]
-    ],
-    "expect": [
-      "#1037 r1: a workflow with no alert step RAISES"
-    ]
-  },
-  {
-    "name": "#1037 r2: a `needs:` name is read up to the first character that is not in one",
-    "file": "scripts/sweep-red-alert.py",
-    "edits": [
-      [
-        "NEEDS_NAME.fullmatch(",
-        "NEEDS_NAME.match("
-      ]
-    ],
-    "expect": [
-      "#1037 r2: a `needs:` that is not a bare name or a `[a, b]` list of them reads as none"
-    ]
-  },
-  {
-    "name": "#1037 r2: a line of `env:` that is not understood is skipped",
-    "file": "scripts/sweep-red-alert.py",
-    "edits": [
-      [
-        "ENV_LINE.fullmatch(line) for line in under]",
-        "ENV_LINE.fullmatch(line) for line in under if ENV_LINE.fullmatch(line)]"
-      ]
-    ],
-    "expect": [
-      "#1037 r2: one line of `env:` that is not a plain `NAME: value` leaves the whole `env:` unread"
-    ]
-  },
-  {
-    "name": "#1037 r2: a second step running this script is not looked for",
-    "file": "scripts/sweep-red-alert.py",
-    "edits": [
-      [
-        "for line in workflow_text.splitlines()) > 1:",
-        "for line in workflow_text.splitlines()) > 9:"
-      ]
-    ],
-    "expect": [
-      "#1037 r2: a second step running this script, whatever its name or `run:` form, reads as setting nothing"
-    ]
-  },
-  {
-    "name": "#1037 r2: a step with the alert step's name counts as the alert step, whatever it runs",
-    "file": "scripts/sweep-red-alert.py",
-    "edits": [
-      [
-        "for line in step.body]:\n",
-        "for line in step.body] and step.body[0].strip() != STEP_NAME[2:]:\n"
-      ]
-    ],
-    "expect": [
-      "#1037 r1: a workflow with no alert step RAISES"
+      "#1037: `needs:` is the alert's own job's — removed, another value, a comment after it, or continued on a deeper line, is a difference"
     ]
   }
 ]
