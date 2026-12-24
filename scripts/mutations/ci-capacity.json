@@ -5628,8 +5628,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                  not (self.unsafe or self.nonlit or expands))",
-        "                  not (self.unsafe or expands))"
+        "                  not (self.unsafe or self.nonlit or expands), self.tilde)",
+        "                  not (self.unsafe or expands), self.tilde)"
       ]
     ],
     "expect": [
@@ -5686,6 +5686,19 @@
     ],
     "expect": [
       "backlog #1022 r3 security: an fd-variable redirection counts (first command)"
+    ]
+  },
+  {
+    "name": "b1028 -- a quoted ~ in a write target is read as the home directory",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if w.tilde:                                                   # backlog #1028",
+        "    if t == \"~\" or t.startswith(\"~/\"):                          # backlog #1028"
+      ]
+    ],
+    "expect": [
+      "backlog #1028: a write to ~/ is under the home directory, one to a quoted ~ is under the cwd"
     ]
   }
 ]

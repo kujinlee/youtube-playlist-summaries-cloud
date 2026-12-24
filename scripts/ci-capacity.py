@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1075 cases
+    python3 scripts/ci-capacity.py --self-test  # 1077 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1103,6 +1103,7 @@ class _Word(NamedTuple):
     glob: bool           # holds an unquoted * ? or [
     head: str            # its literal text before the first expansion (all of it when `lit` is not None)
     safe: bool = True    # backlog #1022: every UNQUOTED character is in `_SAFE` (see there)
+    tilde: bool = False  # backlog #1028: it starts with an UNQUOTED `~`; without it a leading `~` in `lit` is a name
 
 
 # backlog #1022 security fold: the characters a word may hold UNQUOTED and still be read as the one literal bash
@@ -1129,7 +1130,7 @@ class _Seg:
     def __init__(self, depth: int):
         self.depth, self.words, self.subs, self.bodies = depth, [], [], []
         self.open_bodies = []           # backlog #1022: the bodies under an UNQUOTED delimiter (bash expands those)
-        self.targets = []               # backlog #1022: each written file's name (None when not a literal)
+        self.targets = []               # backlog #1022: each written file's `_Word` (None when it is not `safe`)
         self.paren = self.writes = False
         self.text, self.sep = "", ";"   # sep: the operator after it; a newline or the end reads as `;`
 
@@ -1229,6 +1230,7 @@ class _Lexer:
         self.unsafe = False                    # backlog #1022: an unquoted character outside `_SAFE`
         self.brace, self.bare = False, []      # r3 (C3-1): an unquoted `{`/`}` seen; the unquoted characters, joined
         self.quoted = False                    # backlog #845: any part of the word was quoted or escaped
+        self.tilde = False                     # backlog #1028: the word starts with an unquoted `~`
 
     def _expand(self):
         """The word holds an expansion from here on: it has no literal spelling."""
@@ -1248,7 +1250,7 @@ class _Lexer:
         # backlog #1022 pass 5: `safe` IMPLIES literal: an expansion anywhere (`$X`, `${X:-…}`, `$(…)`, a backtick, a
         # decoded escape) makes the word unsafe, so no reader that trusts `safe` can be handed a None `lit`
         w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit,
-                  not (self.unsafe or self.nonlit or expands))
+                  not (self.unsafe or self.nonlit or expands), self.tilde)
         self._new_word()
         if self.redir is None:
             self.seg.words.append(w)
@@ -1261,10 +1263,10 @@ class _Lexer:
                 self.pending.append((self.seg, w.lit, op == "<<-", quoted))
         elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
             self.seg.writes = True
-            self.seg.targets.append(w.lit if w.safe else None)   # backlog #1022: an expanding name names no one file
+            self.seg.targets.append(w if w.safe else None)       # backlog #1022: an expanding name names no one file
         elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
             self.seg.writes = True
-            self.seg.targets.append(w.lit if w.safe else None)
+            self.seg.targets.append(w if w.safe else None)
 
     def _end_seg(self):
         self._flush()
@@ -1466,6 +1468,8 @@ class _Lexer:
                     self.brace = True                           # r3 (C3-1): judged at the flush, beside `,`/`..`
                 elif c not in _SAFE and not (c == "~" and not self.inword and t[i + 1:i + 2] in ("", "/", " ", "\t", "\n")):
                     self.unsafe = True
+                if c == "~" and not self.inword:
+                    self.tilde = True
                 self.bare.append(c)
                 self.chars.append(c)
                 self.inword = True
@@ -2234,14 +2238,16 @@ def _scratch_roots() -> list:
     return out
 
 
-def _scratch_file(t: Optional[str], dirs: set) -> bool:
-    """backlog #1022 r1: the literal write target `t` is a scratch document under EVERY directory in `dirs` (each one
-    the command may stand in; None is an unknown one, which makes a relative target count). An existing target must be a
-    regular file with one link and no execute bit (r2); a later command running the file is outside this one-command
-    reader (the bound in the reader's header comment)."""
-    if t is None:
+def _scratch_file(w: Optional[_Word], dirs: set) -> bool:
+    """backlog #1022 r1: the write target `w` (None: no literal) is a scratch document under EVERY directory in `dirs`
+    (each one the command may stand in; None is an unknown one, which makes a relative target count). A leading `~` is
+    the home directory only when it is unquoted (backlog #1028): `'~'/x` is relative, under a directory named `~`. An
+    existing target must be a regular file with one link and no execute bit (r2); a later command running the file is
+    outside this one-command reader (the bound in the reader's header comment)."""
+    if w is None or w.lit is None:
         return False
-    if t == "~" or t.startswith("~/"):
+    t = w.lit
+    if w.tilde:                                                   # backlog #1028: `safe` leaves only `~` and `~/…`
         home = os.environ.get("HOME") or ""
         if not home.startswith("/"):
             return False
@@ -5543,6 +5549,17 @@ def _task3_cases(case, part: str = "all") -> None:
              [cl(c) for c in ("gh api repos/{owner} /x --jq .t", "gh api repos/{owner}/{repo}/pulls --jq .t 2>/dev/null",
                               "gh api repos/{owner}/x '{v}'>/dev/null")],
              [[], [], []])
+        # backlog #1028: bash expands a leading `~` only when it is UNQUOTED; a quoted one is a directory NAMED `~`
+        # under the cwd (`/r/docs` is no scratch root, `/tmp/x` is one)
+        wr = lambda t, cwd: cl("cat > " + t + " <<'EOF'\n" + push + " origin HEAD\nEOF", cwd=cwd)   # noqa: E731
+        under = "/.claude-tmp/p6probe/x.txt"
+        case("backlog #1028: a write to ~/ is under the home directory, one to a quoted ~ is under the cwd",
+             [wr("~" + under, "/r/docs")]
+             + [all_counts(wr(t, "/r/docs")) for t in ("'~'" + under, "'~" + under + "'", '"~' + under + '"', "\\~" + under)]
+             + [wr("'~'/x.txt", "/tmp/x")], [[], True, True, True, True, []])
+        case("backlog #1028: ~user, ~+, ~- and a ~ after `=` or `:` name no known file, and quoted they are literal",
+             [(all_counts(wr(t, "/tmp/x")), wr("'" + t + "'", "/tmp/x"))
+              for t in ("~root/x.txt", "~+/x.txt", "~-/x.txt", "a=~/x.txt", "a:~/x.txt")], [(True, [])] * 5)
 
         row43 =[r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
