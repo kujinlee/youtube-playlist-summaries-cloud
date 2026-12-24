@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 342 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 347 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -67,7 +67,7 @@ shape is exactly how #46 and #50 were once closed while both were open.
 """
 from __future__ import annotations
 
-from typing import Callable, Sequence
+from typing import BinaryIO, Callable, Iterable, Iterator, Sequence
 
 import argparse
 import contextlib
@@ -918,7 +918,7 @@ def rows_of(text: str) -> dict[int, str]:
     return out
 
 
-def changes_from_versions(versions: Sequence[tuple[str, int, str]]) -> dict[int, dict]:
+def changes_from_versions(versions: Iterable[tuple[str, int, str]]) -> dict[int, dict]:
     """PURE. Versions OLDEST FIRST as (sha, unix_ts, file_text) → per item:
 
         first   when the item first appeared
@@ -1389,6 +1389,56 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
     return rows
 
 
+def _batch_blob(stream: BinaryIO) -> bytes | None:
+    """The next answer of `git cat-file --batch`, or None when it is not one whole blob: the object is missing, is not
+    a blob, or the output ended. The size git states is what is read, and a shorter read is never taken for the file."""
+    head = re.fullmatch(rb"[0-9a-f]+ ([a-z]+) (\d+)\n", stream.readline())
+    if head is None:
+        return None
+    size = int(head[2])
+    body = stream.read(size + 1)                             # the content, then the one newline git adds
+    return body[:size] if head[1] == b"blob" and len(body) == size + 1 else None
+
+
+def committed_versions(entries: Sequence[tuple[str, int]]) -> Iterator[tuple[str, int, str]]:
+    """`docs/backlog.md` at each (sha, unix_ts), in the order given, as (sha, unix_ts, text).
+
+    ONE `git cat-file --batch` for all of them (backlog #1045): a `git show` per commit was 525 processes, and it grew
+    with every commit. A version the batch does not answer is asked of `git show`, which decides as it always did: the
+    file's text, or no version there. One text is held at a time; all 525 together were 2.5 GB."""
+    if not entries:
+        return
+    with tempfile.TemporaryFile() as asked:                  # a file, not a pipe: both ends of a pipe could fill
+        asked.write("".join(f"{sha}:docs/backlog.md\n" for sha, _ in entries).encode())
+        asked.seek(0)
+        batch = subprocess.Popen(["git", "-C", str(REPO), "cat-file", "--batch"], stdin=asked,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            for sha, ts in entries:
+                blob = _batch_blob(batch.stdout)
+                if blob is None:
+                    one = subprocess.run(["git", "-C", str(REPO), "show", f"{sha}:docs/backlog.md"],
+                                         capture_output=True)
+                    if one.returncode != 0:
+                        continue
+                    blob = one.stdout
+                yield sha, ts, io.TextIOWrapper(io.BytesIO(blob)).read()     # decoded as `text=True` decodes
+        finally:
+            batch.stdout.close()
+            batch.kill()
+            batch.wait()
+
+
+def with_working(versions: Iterable[tuple[str, int, str]], working_text: str) -> Iterator[tuple[str, int, str]]:
+    """`versions`, then the working copy when it differs from the last of them; nothing when there are none."""
+    last = None
+    for version in versions:
+        last = version[2]
+        yield version
+    if last is not None and last != working_text:
+        yield "working", int(BACKLOG.stat().st_mtime), working_text
+
+
 def attach_history(rows: list[dict], working_text: str) -> None:
     """Hang each row's change history off it, in place. Impure by design — it shells out to git.
 
@@ -1398,17 +1448,9 @@ def attach_history(rows: list[dict], working_text: str) -> None:
     appended only when it actually differs from HEAD, so a clean tree produces no phantom entry."""
     log = subprocess.run(["git", "-C", str(REPO), "log", "--format=%H %ct", "--",
                           "docs/backlog.md"], capture_output=True, text=True)
-    entries = [ln.split() for ln in log.stdout.splitlines() if ln.strip()]
-    versions: list[tuple[str, int, str]] = []
-    for sha, ts in reversed(entries):                       # git logs newest first; walk forwards
-        blob = subprocess.run(["git", "-C", str(REPO), "show", f"{sha}:docs/backlog.md"],
-                              capture_output=True, text=True)
-        if blob.returncode == 0:
-            versions.append((sha, int(ts), blob.stdout))
-    if versions and versions[-1][2] != working_text:
-        versions.append(("working", int(BACKLOG.stat().st_mtime), working_text))
-
-    hist = changes_from_versions(versions)
+    entries = [(sha, int(ts)) for sha, ts in (ln.split() for ln in log.stdout.splitlines() if ln.strip())]
+    entries.reverse()                                       # git logs newest first; walk forwards
+    hist = changes_from_versions(with_working(committed_versions(entries), working_text))
     live = rows_of(working_text)
     for r in rows:
         h = hist.get(r["num"])
@@ -3805,6 +3847,76 @@ def _self_test_body() -> int:
          lambda: changes_from_versions(V + [("d", 400, V[-1][2])])[2]["last"] == 200)
     case("history of an empty file is empty, not an error",
          lambda: changes_from_versions([]) == {})
+
+    # ── backlog #1045: every committed version comes from ONE git read, not one process per commit ──
+    def _history_world(texts: list, working: str, batch=None, show_fails: bool = False) -> tuple:
+        """`attach_history` over a real repository holding one commit per text (None deletes the file)
+        -> (each row's history with commits named c0, c1…, the git subcommands it ran). `batch`, a python
+        program, stands in for `git cat-file`; `show_fails` makes every `git show` a git that exits 128."""
+        import fixture_git
+        keep, real_popen, ran = (REPO, BACKLOG), subprocess.Popen, []
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            f = root / "docs/backlog.md"
+            f.parent.mkdir()
+
+            def git(*a: str, at: int = 0) -> str:
+                when = f"@{1000 + at} +0000"
+                return subprocess.run(["git", "-C", td, *a], capture_output=True, text=True, check=True,
+                                      env=fixture_git.env(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                                                          GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
+                                                          GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)).stdout.strip()
+            git("init", "-q")
+            names = {}
+            for n, text in enumerate(texts):
+                f.unlink(missing_ok=True) if text is None else f.write_bytes(text.encode("utf-8"))
+                git("add", "docs", at=n) if text is not None else git("rm", "-q", "--cached", "docs/backlog.md")
+                git("commit", "-q", "--allow-empty", "-m", "c", at=n)
+                names[git("rev-parse", "HEAD")] = f"c{n}"
+
+            class Popen(real_popen):
+                def __init__(self, args, *a, **k):
+                    ran.append(args[3])
+                    if args[3] == "cat-file" and batch is not None:
+                        args = [sys.executable, "-c", batch]
+                    if args[3:4] == ["show"] and show_fails:
+                        args = [sys.executable, "-c", "raise SystemExit(128)"]
+                    super().__init__(args, *a, **k)
+            f.write_text(working, encoding="utf-8")
+            os.utime(f, (5000, 5000))
+            rows = [{"num": n} for n in sorted(rows_of(working))]
+            globals().update(REPO=root, BACKLOG=f)
+            subprocess.Popen = Popen
+            try:
+                attach_history(rows, working)
+            finally:
+                subprocess.Popen = real_popen
+                globals().update(REPO=keep[0], BACKLOG=keep[1])
+        return [(r["num"], r["hist"] and (r["hist"]["first"], r["hist"]["last"],
+                                          names.get(r["hist"]["sha"], r["hist"]["sha"]), r["hist"]["prev"]))
+                for r in rows], ran
+
+    # CRLF, a non-ASCII row, and a line spelled like a batch header: the bytes are counted, never searched.
+    _HIST = ["| 1 | one |\n", "| 1 | one |\r\n| 2 | 🟡 two |\r\n" + "0" * 40 + " blob 3\n",
+             "| 1 | one |\n| 2 | 🟢 two |\n", "| 1 | uno |\n| 2 | 🟢 two |\n"]
+    _HIST_WANT = [(1, (1000, 1003, "c3", " one |")), (2, (1001, 5000, "working", " 🟢 two |"))]
+    _HIST_NOW = "| 1 | uno |\n| 2 | 🟣 two |\n"
+
+    case("backlog #1045: the history is read by two git processes, whether the file has 2 commits or 4, and it is right",
+         lambda: (_history_world(_HIST[:2], _HIST[1].replace("\r", "")), _history_world(_HIST, _HIST_NOW))
+         == (([(1, (1000, 1000, "c0", None)), (2, (1001, 1001, "c1", None))], ["log", "cat-file"]),
+             (_HIST_WANT, ["log", "cat-file"])))
+    case("backlog #1045: a commit that deleted the file is skipped, so the version before it is the one compared",
+         lambda: _history_world([_HIST[0], None, _HIST[3]], _HIST[3])[0]
+         == [(1, (1000, 1002, "c2", " one |")), (2, (1002, 1002, "c2", None))])
+    case("backlog #1045: a batch read that answers nothing loses no history — each version is asked of `git show`",
+         lambda: _history_world(_HIST, _HIST_NOW, batch="pass")
+         == (_HIST_WANT, ["log", "cat-file"] + ["show"] * 4))
+    case("backlog #1045: a batch read cut off inside a version is not taken for that version",
+         lambda: _history_world(_HIST, _HIST_NOW, batch="print('0' * 40 + ' blob 12\\n| 1 | o', end='')")[0]
+         == _HIST_WANT)
+    case("backlog #1045: when git can read no version at all, no row claims a history (as before the batch read)",
+         lambda: _history_world(_HIST, _HIST_NOW, batch="pass", show_fails=True)[0] == [(1, None), (2, None)])
     # An item can only be reported NEW or UPDATED if `first` and `last` differ where they should;
     # if the walk collapsed them the page would silently report nothing has ever changed.
     case("first and last are NOT the same field",

@@ -1818,5 +1818,7 @@
     "expect": [
       "…and the page was written at all — an unread row does not stop the build"
     ]
-  }
+  },
+  {"name": "backlog #1045: a version the batch read does not answer is skipped, not asked of `git show`", "file": "scripts/gen-backlog-page.py", "edits": [["                if blob is None:\n                    one = ", "                if blob is None:\n                    continue\n                    one = "]], "expect": ["backlog #1045: a batch read that answers nothing loses no history — each version is asked of `git show`"]},
+  {"name": "backlog #1045: a batch answer shorter than its stated size is taken for the whole file", "file": "scripts/gen-backlog-page.py", "edits": [[" and len(body) == size + 1 else None", " else None"]], "expect": ["backlog #1045: a batch read cut off inside a version is not taken for that version"]}
 ]
