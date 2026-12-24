@@ -3392,8 +3392,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "        if took is None:\n            raise CannotRun(f\"gh listed",
-        "        if False:\n            raise CannotRun(f\"gh listed"
+        "        if took is None:\n            totals = ",
+        "        if False:\n            totals = "
       ]
     ],
     "expect": [
@@ -3606,6 +3606,58 @@
     ],
     "expect": [
       "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010 r3 CL3-1: a job listed twice counts twice, so a list that shifted between two page reads reads as complete",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "len({j[\"id\"] for j in jobs})",
+        "len([j[\"id\"] for j in jobs])"
+      ]
+    ],
+    "expect": [
+      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and every total"
+    ]
+  },
+  {
+    "name": "backlog #1010 r3 CL3-1: only the first page's total is compared, so a run that grew between two page reads reads as complete",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "{p[\"total_count\"] for p in pages} != {",
+        "{pages[0][\"total_count\"]} != {"
+      ]
+    ],
+    "expect": [
+      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and every total"
+    ]
+  },
+  {
+    "name": "backlog #1010 r3 CL3-2: the command to look by hand does not print the run's own status",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "actions/runs/{rid}\" '\n                     \"--jq '\\\"run \\\\(.id) \\\\(.status)\\\"'; \"",
+        "actions/runs/{rid}\" '\n                     \"--jq '\\\"run \\\\(.id)\\\"'; \""
+      ]
+    ],
+    "expect": [
+      "#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and the line says why, for each way the read fails"
+    ]
+  },
+  {
+    "name": "backlog #1010 r3 CL3-3: the line counts a job listed twice as two",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "{len({j['id'] for p in pages for j in p['jobs']})}",
+        "{len([j['id'] for p in pages for j in p['jobs']])}"
+      ]
+    ],
+    "expect": [
+      "#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — NO run is named, and the line gives the different jobs and every total"
     ]
   }
 ]

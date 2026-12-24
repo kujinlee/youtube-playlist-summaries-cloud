@@ -166,7 +166,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 371 cases
+    python3 scripts/check-stalled-work.py --self-test  # 372 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -893,17 +893,20 @@ def capacity_item(f: dict, now: float) -> Item:
                   "earlier attempt's jobs), so cancelling one may throw work away: choose by hand which "
                   f"{len(started) - limit} to stop"
                   + (f". Not started, so safe to cancel now: {cancel}" if cancel else ""))
+    # What a person is given to look by hand, for every run on the line. The run's own status says whether it is over (r3
+    # CL3-2: a held run and an ended one can both list 0 jobs); which run is at work is read from the jobs, never from that
+    # word (r3 CL3-4). Small pages, every one of them (r2 CX2-3): `gh run view --json jobs` reads 100 jobs at a time, which
+    # GitHub often answers with HTTP 502 (r1 CL-1). The conclusion tells a skipped job from one that ran.
+    look = "; ".join(f'gh api "repos/{{owner}}/{{repo}}/actions/runs/{rid}" '
+                     "--jq '\"run \\(.id) \\(.status)\"'; "
+                     f'gh api --paginate "repos/{{owner}}/{{repo}}/actions/runs/{rid}/jobs?per_page={JOBS_PAGE}" '
+                     "--jq '.total_count, (.jobs[] | \"\\(.status) \\(.conclusion)\")'" for _, rid, _ in runs)
     if f["unread"]:
-        # small pages, every one of them (r2 CX2-3): `gh run view --json jobs` reads 100 jobs at a time, which GitHub often
-        # answers with HTTP 502 (r1 CL-1). The conclusion tells a skipped job from one that ran.
-        look = "; ".join(f'gh api --paginate "repos/{{owner}}/{{repo}}/actions/runs/{rid}/jobs?per_page={JOBS_PAGE}" '
-                         "--jq '.total_count, (.jobs[] | \"\\(.status) \\(.conclusion)\")'" for _, rid, _ in runs)
         action = (f"cancel nothing yet: which run is doing work could not be read "
                   f"({shape(f['unread'], 'error', 200, free=True)}). Check, and if the count is really over the limit, "
                   f"choose and cancel the extra by hand: {look}")
     if f["unsure"]:
         doubt = ", ".join(f"run {rid}" for rid in f["unsure"])
-        look = "; ".join(f"gh run view {rid} --json status" for rid in f["unsure"])
         action = (f"cancel nothing yet: two reads of GitHub do not agree about {doubt}. Check, and if the count is "
                   f"really over the limit, choose and cancel the extra by hand: {look}")
     return Item("OVER-CAPACITY", "ci", max(0, int(now - f["since"])),
@@ -1398,8 +1401,9 @@ def gh_started(repo: str, b: Budget, ids: list) -> list[int]:
             pages += cc.run_all(get, [page(n) for n in range(2, (total - 1) // JOBS_PAGE + 2)])
             took = run_started(rid, run, pages)
         if took is None:
-            raise CannotRun(f"gh listed {sum(len(p['jobs']) for p in pages)} of {total} jobs of run {rid} and none of them "
-                            "has started")
+            totals = " and ".join(map(str, sorted({p["total_count"] for p in pages})))
+            raise CannotRun(f"gh listed {len({j['id'] for p in pages for j in p['jobs']})} different jobs of run {rid}, "
+                            f"gave its total as {totals}, and none of those listed has started")
         return took
     return [rid for rid, yes in zip(ids, cc.run_all(one, ids)) if yes]
 
@@ -3138,12 +3142,20 @@ def _self_test_body() -> int:
         # ── backlog #840 r1 + r2 folds (X1-M1, CL1-L1, X2-M1, X2-M2): the two reads are taken at different moments. When
         # there is a recent answer, a counted run that is not in both reads with one status word is in doubt: the line
         # keeps the gate's count and names the run to check, never one to cancel.
-        def _doubt(*ids):
-            """The whole line for runs 1 and 2 over a limit of 1, with `ids` in doubt."""
+        def _look(*ids):
+            """The commands a person is given to look at the runs `ids`: each run's own status, then its jobs."""
+            return "; ".join(
+                f'gh api "repos/{{owner}}/{{repo}}/actions/runs/{i}" '
+                "--jq '\"run \\(.id) \\(.status)\"'; "
+                f'gh api --paginate "repos/{{owner}}/{{repo}}/actions/runs/{i}/jobs?per_page=10" '
+                "--jq '.total_count, (.jobs[] | \"\\(.status) \\(.conclusion)\")'" for i in ids)
+
+        def _doubt(*ids, runs=(1, 2)):
+            """The whole line for runs 1 and 2 over a limit of 1, with `ids` in doubt; the commands look at `runs`."""
             return ["OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: b1 run 1, b2 run 2 — cancel nothing yet: "
                     f"two reads of GitHub do not agree about {', '.join(f'run {i}' for i in ids)}. Check, and if the count "
                     "is really over the limit, choose and cancel the extra by hand: "
-                    + "; ".join(f"gh run view {i} --json status" for i in ids)]
+                    + _look(*runs)]
         ONE, TWO = _wr(1, "b1", age=900), _wr(2, "b2")
         check("#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named "
               "for cancel, run 1 is named to check; run 2 too when the recent answer alone holds it",
@@ -3155,7 +3167,7 @@ def _self_test_body() -> int:
               "not ask for",
               lambda: [(w, [(ln.split(":")[0].split("ci ")[1].strip(), "gh run cancel" in ln, ln.split(": ")[-1])
                             for ln in _over([TWO], recent=[TWO, ONE._replace(status=w)])]) for w in WORDS],
-              [(w, [("2 heavy CI runs in flight, limit 1", False, "gh run view 1 --json status")]) for w in WORDS])
+              [(w, [("2 heavy CI runs in flight, limit 1", False, _look(1, 2))]) for w in WORDS])
         check("#840 r2 X2-M1: both reads hold a run in flight, queued in one and in_progress in the other — it is in doubt, "
               "whichever read says running",
               lambda: [_over([ONE._replace(status=a), TWO._replace(status="queued")],
@@ -3169,7 +3181,7 @@ def _self_test_body() -> int:
               lambda: [ln.split(" — ")[1] for ln in _over(
                   [_wr(5, "b5", age=900), _wr(6, "b6", age=700)],
                   recent=[_wr(6, "b6", age=700), _wr(4, "b4", age=950), _wr(5, "b5", status="completed", age=900)])],
-              [_doubt(4, 5)[0].split(" — ")[1]])
+              [_doubt(4, 5, runs=(4, 5, 6))[0].split(" — ")[1]])
 
         def _840_five(recent):
             """The line when run 2 starts between two of the five queries: `queued` holds 1 and 2, `in_progress` holds 2."""
@@ -3334,12 +3346,12 @@ def _self_test_body() -> int:
               [([], [4.0]), ([], [0.0]), ["a run"]])
 
         # #1010's neighbours: run 1 is OLDER than run 2 and both status words say queued; the real job reader runs
-        # over a fake `gh run view`.
+        # over a fake `gh api`.
         asked = []
 
         def _1010(answers, listed=None, recent=(), meet=None):
             """What the line advises (after its dash) when GitHub answers `answers[id]` about run id: (run status, jobs)
-            or (run status, jobs, the total it claims), its jobs served in pages of 10; a string is the raw output of
+            or (run status, jobs, the total it claims: one, or a list of one per page), its jobs served in pages of 10; a string is the raw output of
             both reads, a callable is called for both."""
             class ViewBudget:
                 def call(self, what, argv, cwd=None, stdin=None):
@@ -3356,7 +3368,9 @@ def _self_test_body() -> int:
                     if page is None:
                         return 0, json.dumps({"status": a[0]}), ""
                     jobs = [{"id": k, **j} for k, j in enumerate(a[1], 1)][10 * int(page) - 10:10 * int(page)]
-                    return 0, json.dumps({"total_count": a[2] if len(a) > 2 else len(a[1]), "jobs": jobs}), ""
+                    total = a[2] if len(a) > 2 else len(a[1])
+                    return 0, json.dumps({"total_count": total[int(page) - 1] if isinstance(total, list) else total,
+                                          "jobs": jobs}), ""
             facts = capacity_facts(lambda repo, b=None: listed or [_wr(i, f"b{i}", status="queued", age=1000 - 100 * i)
                                                                    for i in sorted(answers)],
                                    str(QUIET), ViewBudget(), ci_capacity().TABLE, lambda: list(recent), gh_started)[0]
@@ -3401,8 +3415,7 @@ def _self_test_body() -> int:
         def _unread(why):
             return [f"cancel nothing yet: which run is doing work could not be read ({why}). Check, and if the count is "
                     "really over the limit, choose and cancel the extra by hand: "
-                    + "; ".join(f'gh api --paginate "repos/{{owner}}/{{repo}}/actions/runs/{i}/jobs?per_page=10" '
-                                "--jq '.total_count, (.jobs[] | \"\\(.status) \\(.conclusion)\")'" for i in (1, 2))]
+                    + _look(1, 2)]
         check("#1010: one run's jobs cannot be read — NO run is named for cancel, though the other is known to work, and "
               "the line says why, for each way the read fails",
               lambda: {k: _1010({1: a, 2: WORKS}) for k, (a, _) in UNREAD.items()},
@@ -3450,11 +3463,21 @@ def _self_test_body() -> int:
               lambda: _1010({1: WAITS, 2: ("queued", [Q] * 25)}), KEEP_1)
         check("#1010 r1 CL-1: none started among 25 jobs when GitHub says there are 26, or gives no whole number — NO run is "
               "named", lambda: [_paged([Q] * 25, n)[0] for n in (26, None)],
-              [_unread("gh listed 25 of 26 jobs of run 1 and none of them has started"),
+              [_unread("gh listed 25 different jobs of run 1, gave its total as 26, and none of those listed has started"),
                _unread("gh's answer for run 1 has no job list or no job count")])
         check("#1010 r1 CL-1: none started on the first page of a run past JOBS_MAX jobs — the rest is not asked for, and NO "
               "run is named", lambda: _paged([Q] * 10, 301),
-              (_unread("gh listed 10 of 301 jobs of run 1 and none of them has started"), [1]))
+              (_unread("gh listed 10 different jobs of run 1, gave its total as 301, and none of those "
+                                                              "listed has started"), [1]))
+        MOVED = {
+            "shifts: page 2 repeats a job of page 1": (("queued", [Q] * 10 + [{"id": 10, **Q}] + [Q] * 9),
+                                                       "19 different jobs of run 2, gave its total as 20"),
+            "grows: page 2 counts one more": (("queued", [Q] * 20, [20, 21]),
+                                              "20 different jobs of run 2, gave its total as 20 and 21")}
+        check("#1010 r3 CL3-1, CL3-3: a job list that shifts, or a total that grows, between two page reads was not all seen — "
+              "NO run is named, and the line gives the different jobs and every total",
+              lambda: {k: _1010({1: WAITS, 2: a}) for k, (a, _) in MOVED.items()},
+              {k: _unread(f"gh listed {why}, and none of those listed has started") for k, (_, why) in MOVED.items()})
 
         def _1010_together():
             """Two undecided runs of 30 jobs: 4 first reads (a status and a page each), then 4 more pages. Every read
