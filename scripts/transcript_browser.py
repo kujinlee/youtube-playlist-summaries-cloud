@@ -2146,28 +2146,33 @@ def _self_test_body() -> int:
                                "'result': 'fixture model reply'}))\nsys.stdout.flush()\nsys.exit(2)\n")
             case("2.10 call: a success-shaped reply from a run that exits non-zero is TitleFailed, never a title",
                  title_failed(lambda: call_model("p", binary=liar)), "the call answered but exited 2")
-            gpid = td / "grandchild.pid"
             held = fake_claude(
-                "import subprocess\n"
-                "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
-                f"open({str(gpid)!r}, 'w').write(str(g.pid))\n"
+                "import os, subprocess\n"
+                "os.setpgid(0, 0)\n"
+                "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
                 "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'r'}))\n")
             # ⟳ Phase 6 on titles-call: the one case where something the run started holds its output open, so
-            # the call's read can never see EOF. It needs no seam and cannot race: whether the run has printed and
-            # exited, is still starting, or was killed first, the pipe is held (by the run or by what it started)
-            # until the 1 s timeout fires, and the only sentence a timeout has is "no answer". The returncode is not
-            # asserted: it is 0 or -9 depending on whether the run exited before the kill
+            # the call's read can never see EOF. ⟳ backlog #973: the 1 s clock starts only once the run has EXITED (seen
+            # here, in the test, without reaping it), so its sleeper is started and is ALL that holds the pipe — a
+            # slow start timed out the same way with nothing held. The run leads its own process group, killed at the
+            # end: that kill finding a process is the proof the sleeper was alive, and leaves none behind
+            real_read11, pids11, gone11 = _read_call, [], []
+
+            def read_held(p, data, timeout):
+                pids11.append(p.pid)
+                gone11.append(_exited(p, 60))
+                return real_read11(p, data, timeout)
             try:
-                why11 = attempt(lambda: call_model("p", binary=held, timeout=1))
+                why11 = recorded(lambda: call_model("p", binary=held, timeout=1), read=read_held)
             finally:
-                if gpid.is_file():
-                    try:
-                        os.kill(int(gpid.read_text(encoding="utf-8")), signal.SIGKILL)
-                    except (OSError, ValueError):
-                        pass
+                try:
+                    os.killpg(pids11[0], signal.SIGKILL)
+                    slept11 = True
+                except (IndexError, OSError):
+                    slept11 = False
             case("2.11 call: a run whose output stays held open by something it started still ends, TitleFailed "
                  "at its timeout",
-                 why11, "raised TitleFailed: no answer in 1 s")
+                 (why11, gone11, slept11), (("raised TitleFailed: no answer in 1 s", [0]), [True], True))
             flood = fake_claude(f"sys.stdout.buffer.write(b'x' * {3 * CALL_OUT_MAX})\nsys.stdout.flush()\n"
                                 "time.sleep(600)\n")
             began12 = time.monotonic()
