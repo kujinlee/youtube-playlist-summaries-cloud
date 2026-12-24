@@ -3320,7 +3320,8 @@ EXPECTED_MUTATIONS = {
     # unbounded, a too-long row number handed to `int()`, `classify_rows` leaving one to the parser.
     # ⟳ 2026-12-24, backlog #990 (a row with too few cells): 112 -> 115. 3 in — `_now` raising on such a line, one with
     # its pin read as ready, the parser's ShapeError a traceback; two anchors re-bound, same intent.
-    "scripts/backlog_status.py": 115,
+    # ⟳ 2026-12-24, backlog #965 (1): 115 -> 116. 1 in — a git read that fails under a readable commit is "no record".
+    "scripts/backlog_status.py": 116,
     # 2026-12-19, explain wave 2 Task 5b: the status vocabulary's own module — the seven entries moved from
     # `backlog_status.json` with their text, and the `sys.modules` alias dropped (its `__main__` case).
     "scripts/backlog_vocab.py": 8,

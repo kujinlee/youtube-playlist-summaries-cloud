@@ -1271,5 +1271,16 @@
       ]
     ],
     "expect": "--apply over a backlog whose row has too few cells says CANNOT RUN and shows the row, writing nothing"
+  },
+  {
+    "name": "backlog #965: a tree git cannot read is an absent record",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if g.returncode != 0:\n            raise ValueError(f\"cannot read `{rel}`",
+        "        if g.returncode != 0:\n            return b\"\"\n            raise ValueError(f\"cannot read `{rel}`"
+      ]
+    ],
+    "expect": "a commit whose tree or file object cannot be read raises, never reads as holding no record"
   }
 ]

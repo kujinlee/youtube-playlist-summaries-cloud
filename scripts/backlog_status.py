@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 104 cases
+    python3 scripts/backlog_status.py --self-test  # 105 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -674,18 +674,25 @@ def landed_state(show, base_ref) -> bool:
 
 def _git_show(ref: str, rel: str, root=None) -> str | None:
     """`rel`'s text at `ref` in `root`'s repository; None when the ref holds no such file; RAISES when the ref is
-    not a commit (never "no file" for a ref that cannot be read)."""
+    not a commit, or when git cannot read that commit's trees or the file (never "no file" for what cannot be read;
+    backlog #965). Absent is what `git ls-tree` SAYS: it exits 0 and lists nothing."""
     root = str(root or _V.ROOT)
     r = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise ValueError(f"cannot read `{ref}`: no such commit")
     sha = r.stdout.strip()
-    if subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}:{rel}"], capture_output=True,
-                      timeout=60).returncode != 0:
+
+    def read(*args: str) -> bytes:
+        g = subprocess.run(["git", "-C", root, *args], capture_output=True, timeout=60)
+        if g.returncode != 0:
+            raise ValueError(f"cannot read `{rel}` at `{ref}`: git {args[0]} exited {g.returncode}: "
+                             f"{g.stderr.decode('utf-8', 'replace').strip()}")
+        return g.stdout
+
+    if not read("ls-tree", "--full-tree", sha, "--", rel):
         return None
-    return subprocess.run(["git", "-C", root, "show", f"{sha}:{rel}"], capture_output=True, check=True,
-                          timeout=60).stdout.decode("utf-8")
+    return read("show", f"{sha}:{rel}").decode("utf-8")
 
 
 def git_show_record(ref: str, root=None) -> str | None:
@@ -2399,6 +2406,32 @@ def _self_test_cases_s2(case) -> None:
     case("the real landing adapter raises on a missing ref and reads an absent record as none", _real_adapter,
          (True, None, '{"pending": {}}\n', None, True))
 
+    # Backlog #965 (1): the commit reads and an object under it does not (a corrupt or partial clone). That is not
+    # "this commit holds no record", which every caller answers with "the migration has not landed". The control: the
+    # same commit, whole, holds the record and no other file of that name.
+    def _unreadable_object():
+        def read(part, rel=RECORD_REL):
+            with tempfile.TemporaryDirectory() as td:
+                g = ["git", "-C", td, "-c", "user.name=t", "-c", "user.email=t@t"]
+                run = lambda *a: subprocess.run(g + list(a), capture_output=True, check=True, text=True).stdout  # noqa: E731
+                run("init", "-q")
+                (pathlib.Path(td) / "scripts").mkdir()
+                (pathlib.Path(td) / RECORD_REL).write_text('{"pending": {}}\n')
+                run("add", RECORD_REL)
+                run("commit", "-qm", "r")
+                if part:
+                    sha = run("rev-parse", part).strip()
+                    (pathlib.Path(td) / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+                try:
+                    return _git_show("HEAD", rel, td)
+                except ValueError as e:
+                    return f"ValueError {'cannot read' in str(e) and rel in str(e)}"
+        return ([read(p) for p in ("HEAD^{tree}", "HEAD:scripts", f"HEAD:{RECORD_REL}")],
+                read(None), read(None, "scripts/other.json"))
+
+    case("a commit whose tree or file object cannot be read raises, never reads as holding no record",
+         _unreadable_object, (["ValueError True"] * 3, '{"pending": {}}\n', None))
+
     # 3.32 (status-s2 r1, Codex High): the first record's pending set is EXACTLY the rows the migration gives a
     # reason — a clean row smuggled into `pending`, or a reasoned row given a word, is named by `verify`.
     def _pending_is_owed():
@@ -3129,8 +3162,8 @@ def _self_test_body() -> int:
     _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 104:
-        print(f"  [DRIFT] the docstring declares 104 cases; the suite ran {ok + fail}")
+    if ok + fail != 105:
+        print(f"  [DRIFT] the docstring declares 105 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 
