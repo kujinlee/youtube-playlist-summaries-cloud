@@ -3,7 +3,7 @@
 (backlog #330, #495, #619). It NEVER closes one.
 
     python3 scripts/sweep-red-alert.py              # in CI: reads SWEEP, SHA, EVENT, RUN_URL, RECORD_DIR; acts via gh
-    python3 scripts/sweep-red-alert.py --self-test  # 61 cases
+    python3 scripts/sweep-red-alert.py --self-test  # 56 cases
 
 WHY THIS EXISTS. A pull request's sweep is diff-scoped, so what it does not select is measured only by the full
 sweep on master, AFTER merge. A red full sweep therefore opens an issue labelled `sweep-red` (or comments on the
@@ -47,7 +47,6 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
@@ -60,7 +59,19 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 STEP_NAME = ("- name: Read every shard's record; on master open or comment on the sweep-red and sweep-flaky issues, "
              "never closing one")
-# The alert step of ci.yml, and its job's `needs:`, line for line: `alert_step_drift` compares them.
+# The alert step of ci.yml and its job's `needs:` line, literally (backlog #1037). `main` refuses without SWEEP, EVENT, SHA
+# and RUN_URL, so an edit that stops one arriving costs a red sweep its issue. Two self-test cases ask one thing: is this
+# text in ci.yml, as whole lines? They read no YAML: every reader of it built here let some edit through (architecture
+# review of 2026-12-24, whose retreat this is).
+# CAUGHT: a line of the step, or the `needs:` line, changed, removed or added to on that line; a line added inside the
+# step, or two of its lines swapped. A harmless edit is red too, and the case's name says what to check.
+# ⛔ NOT CAUGHT, each of these leaves both cases green:
+#   - a line after `run:` that continues the command or adds a key to the step, or a deeper line that continues `needs:`;
+#   - a comment there whose `#` follows a no-break space: YAML (libyaml) reads it as part of the command;
+#   - WHERE the text is: in another job, or inside a string, while the live step or `needs:` differs;
+#   - a second step running this script, or a wrapper that runs it;
+#   - the job's other lines (its `if:`, `permissions:`), its other steps, the workflow's triggers;
+#   - what GitHub puts in an expression, and an editor who updates the literal without the check the case asks for.
 ALERT_NEEDS = "    needs: mutation-sweep"
 ALERT_STEP = ["      " + STEP_NAME] + """\
         if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') }}
@@ -342,43 +353,6 @@ def step_run_block(workflow_text: str) -> str:
     raise ValueError("the alert step has no `run:` key")
 
 
-def alert_step_drift(text: str) -> "str | None":
-    """PURE. None when `text` (ci.yml) holds the alert step exactly as ALERT_STEP, as the only lines naming this script,
-    with nothing of the step after its `run:`, in a job whose `needs:` line is ALERT_NEEDS; else what differs.
-
-    WHY A LITERAL (backlog #1037, the architecture review of 2026-12-24): `main` refuses without SWEEP, EVENT, SHA and
-    RUN_URL, so an edit that stops one arriving costs a red sweep its issue. Two review rounds in a row found an edit
-    that a reader of the YAML let through. This compares text, so it reads no YAML: ANY edit of these lines is a
-    difference, a harmless one included, and the message says what to do.
-    ⛔ FOUR BOUNDS. (1) Only the step and the `needs:` line are compared: not the job's `if:`, `permissions:` or other
-    lines, not its other steps. (2) Not what GitHub puts in an expression. (3) Not a wrapper that runs this script
-    without naming it. (4) It detects a change and does not judge it: an editor can update the literal without the check
-    the message asks for. It also trusts two spaces of indentation per level in that job."""
-    lines = text.splitlines()
-    code = lambda l: bool(l.strip()) and not l.lstrip().startswith("#")   # noqa: E731
-    depth = lambda l: len(l) - len(l.lstrip())                            # noqa: E731
-    at = [i for i, l in enumerate(lines) if "sweep-red-alert.py" in l and code(l)]
-    if len(at) != 1:
-        return f"{len(at)} lines of the workflow name this script, comments aside; exactly 1 may"
-    end = at[0] + 1
-    step = lines[max(0, end - len(ALERT_STEP)):end]
-    if step != ALERT_STEP:
-        diff = [f"  line {n + 1}: have {h!r}, want {w!r}" for n, (h, w) in enumerate(zip(step, ALERT_STEP)) if h != w]
-        return "the alert step is not ALERT_STEP:\n" + "\n".join(diff or ["  it is shorter"])
-    after = next((l for l in lines[end:] if code(l)), "")
-    if depth(after) > depth(ALERT_STEP[0]):
-        return f"a line follows the alert step's `run:` and belongs to the step: {after!r}"
-    start = max(i for i in range(end) if code(lines[i]) and depth(lines[i]) == 2)   # the job's own key
-    job = lines[start:end]
-    needs = [i for i, l in enumerate(job) if re.match(r"    needs\b", l)]
-    if len(needs) != 1 or job[needs[0]] != ALERT_NEEDS:
-        return f"the alert job's `needs:` is {[job[i] for i in needs]!r}, not {ALERT_NEEDS!r}"
-    cont = next((l for l in job[needs[0] + 1:] if l.strip()), "")
-    if depth(cont) > 4:
-        return f"a deeper line follows the alert job's `needs:` and continues it: {cont!r}"
-    return None
-
-
 def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
@@ -519,46 +493,19 @@ def _self_test_body() -> int:
 
     # ── the workflow step's real `run:` block, against a fake gh ──
     wf = WORKFLOW.read_text(encoding="utf-8")
+    # backlog #1037: before `step_run_block`, which stops the suite on a renamed step, so a rename prints these first.
+    case("⭐ #1037: ci.yml holds the lines of ALERT_STEP — if this is red the alert step was edited: check that on a "
+         "scheduled run the step still runs, with no arguments, and gets SWEEP, EVENT, SHA and RUN_URL; then update "
+         "ALERT_STEP (its first line is STEP_NAME) in scripts/sweep-red-alert.py",
+         "\n" + "\n".join(ALERT_STEP) + "\n" in wf, True)
+    case("⭐ #1037: ci.yml holds the line ALERT_NEEDS — if this is red the alert job's `needs:` was edited: check that on "
+         "a scheduled run `needs.mutation-sweep.result` still gives SWEEP the sweep's result; then update ALERT_NEEDS in "
+         "scripts/sweep-red-alert.py", "\n" + ALERT_NEEDS + "\n" in wf, True)
     run_block = step_run_block(wf)
     case("the alert step's run block runs this helper", "python3 scripts/sweep-red-alert.py" in run_block, True)
     _dl = wf.split("- name: Download every shard's sweep record", 1)[-1].split("- name:", 1)[0]
     case("⭐ #619 (b): the download step exists, is NOT continue-on-error, and does NOT merge the artifacts",
          ("actions/download-artifact" in _dl, "continue-on-error" in _dl, "merge-multiple" in _dl), (True, False, False))
-    # backlog #1037: `main` refuses an empty value, so a value the workflow stops setting costs a red its issue.
-    case("⭐ #1037: ci.yml holds the alert step as ALERT_STEP and its job's `needs:` as ALERT_NEEDS — if this is red "
-         "you edited that step: check SWEEP, EVENT, SHA and RUN_URL still arrive on a scheduled run, then update "
-         "ALERT_STEP in scripts/sweep-red-alert.py to the new lines", alert_step_drift(wf), None)
-    _fx = "\n".join(["jobs:", "  other:", "    needs: verify", "    steps:", "      - run: x", "  alert:", ALERT_NEEDS,
-                     "    steps:", "      - name: before", "        run: x", *ALERT_STEP, "", "  after:",
-                     "    needs: verify", "    # scripts/sweep-red-alert.py in a comment", ""])
-
-    def drift(*edits) -> bool:
-        """True when the fixture after `edits`, each of which must change it, is reported as a difference."""
-        text = _fx
-        for old, new in edits:
-            assert text.count(old) == 1, old
-            text = text.replace(old, new)
-        return alert_step_drift(text) is not None
-
-    _run = ALERT_STEP[-1]
-    case("#1037: the step and its job's `needs:` as the literals, comments and other jobs around them, is no "
-         "difference", drift(), False)
-    case("#1037: a change to any ONE line of the step is a difference, each of its lines in turn",
-         [drift((l + "\n", l + " \n")) for l in ALERT_STEP], [True] * len(ALERT_STEP))
-    case("#1037: a line of the step removed, or one added inside it, is a difference",
-         [drift((ALERT_STEP[6] + "\n", "")), drift((ALERT_STEP[6] + "\n", ALERT_STEP[6] + "\n          X: 1\n"))],
-         [True, True])
-    case("#1037: a second line naming this script, or none, is a difference",
-         [drift(("      - run: x", "      - run: python3 scripts/sweep-red-alert.py")),
-          drift(("  after:\n", "  after:\n    steps:\n      - run: python3 scripts/sweep-red-alert.py\n")),
-          drift((_run, _run.replace("sweep-red-alert", "other")))], [True, True, True])
-    case("#1037: a line after `run:` that belongs to the step — a continued command, or another key — is a difference",
-         [drift((_run + "\n", _run + "\n          --self-test\n")),
-          drift((_run + "\n", _run + "\n\n        continue-on-error: true\n"))], [True, True])
-    case("#1037: `needs:` is the alert's own job's — removed, another value, a comment after it, or continued on a "
-         "deeper line, is a difference",
-         [drift((ALERT_NEEDS + "\n", "")), drift((ALERT_NEEDS, "    needs: verify # , mutation-sweep")),
-          drift((ALERT_NEEDS, ALERT_NEEDS + " # x")), drift((ALERT_NEEDS, ALERT_NEEDS + "\n      -x"))], [True] * 4)
     with tempfile.TemporaryDirectory() as td:
         repo, bin_ = pathlib.Path(td) / "repo", pathlib.Path(td) / "bin"
         (repo / "scripts").mkdir(parents=True)

@@ -2143,7 +2143,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 60 -> 54, #1037 redesign (architecture review 2026-12-24): the reader of the alert step went, and its 12 with it.
     # Six arrive on the literal comparison: a second line naming the script, the step's first three lines, a line after
     # its `run:`, and `needs:` with another value, continued on a deeper line, or followed by a comment.
-    "scripts/sweep-red-alert.py": 54,
+    # ⟳ 54 -> 48, #1037 retreat (that review, section 4): the comparison went too, and its six with it. Two plain "is this
+    # text in ci.yml" cases replace it, and the script has no line of its own behind them to mutate.
+    "scripts/sweep-red-alert.py": 48,
     # backlog #588 (2026-11-14): the sweep's cost-table generator, pinned in the commit that creates it — the
     # log parse (the 0-based index, fractional seconds, an unfinished, selected or mismatched shard), the exact
     # attribution (a name, the count, a control's and a re-control's target), and the table (median fixed costs,
