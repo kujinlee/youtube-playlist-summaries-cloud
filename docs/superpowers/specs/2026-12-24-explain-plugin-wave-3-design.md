@@ -3,11 +3,14 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** 🟡 DRAFT — written 2026-12-24 for the owner to approve. Nothing is implemented. No review round has
-run. Every open decision is a question in §8, each with a recommended answer, its cost, and whether it is
-structural or transitional. Figures were measured at commit `f828b3cd5` (wave 2 built up to its Task 15); §9 gives
-the command behind each one. The plan for this wave may not be written until wave 2's acceptance record exists
-(wave-2 spec §7; restated in §6 here).
+**Status:** 🟡 DRAFT — written 2026-12-24 for the owner to approve. Nothing is implemented. Every open decision is
+a question in §8, each with a recommended answer, its cost, and whether it is structural or transitional.
+
+**What the figures rest on.** They were measured at commit `f828b3cd5`, which holds wave 2 built up to its Task 15.
+That task is not merged: it is the branch `explain-w2-t15`, PR #795, and the tray driver this spec relies on
+(`scripts/explain-tray-drive.mjs`) exists only there. Every measurement in §9 is run again on `master` after wave
+2's Task 16 and before the plan is written; a figure that moves is corrected here first. The plan for this wave
+may not be written while either of wave 2's two calibration rows is absent (wave-2 spec §7; §6 here).
 
 ## In plain words
 
@@ -16,88 +19,153 @@ Wave 1 shipped the explainer page and its Ask tray. Wave 2 shipped the backlog p
 decisions, specs and recent changes. It also ships the two checkers the page is built from, `check-features` and
 `check-anchors`.
 
-**Measured first, the wave is small.** The three components reach nothing that waves 1 and 2 have not already
-shipped. Declaring the wave-3 set is one line, and the closure check already passes on it. What is left is five
-cuts, each a place where one of the three still assumes it is running in this repository:
+Three terms are used throughout:
+
+- **Subset**: the named list of components a wave ships, declared in `docs/marketplace/components.json`.
+- **Page root**: the one folder pages are written to and served from. It is `~/explainers` unless the variable
+  `EXPLAINER_SERVE_ROOT` is set. A project keeps its own pages by setting that variable to its own
+  `docs/explainers` folder; that is a step the person takes, and the goal below names it.
+- **Other pages**: the pages the features page links to. There are three: the backlog page (`/backlog-table`,
+  wave 2), the goals page (`/goals`) and the goal-tree page (`/goal-tree`), both wave 4.
+
+**The components are already reachable; the work is in five cuts.** The three components reach nothing that waves
+1 and 2 have not already shipped, and declaring the wave-3 subset is one line. Each cut is a place where one of
+the three still assumes it is running in this repository:
 
 | # | Today, in a new project | After wave 3 |
 |---|---|---|
-| J | the page is written to `~/explainers`, ignoring the project's page root | it follows the one page-root rule wave 2 uses |
-| K | no `docs/features.md`: "CANNOT RUN — … is missing", and nothing says what to write | the refusal names a shipped template to copy |
-| L | `check-features` refuses unless two goal-tree files exist (the goal tree is wave 4) | with no goal tree, those two checks have nothing to check |
-| M | the page links every feature to two pages that do not exist yet (`/goals`, `/goal-tree`) | a link is drawn only when its page exists |
+| J | the page is written to `~/explainers` even when the project has set its page root | it follows the one page-root rule the backlog page uses |
+| K | the first build fails twice: with no feature tree nothing says what to write, and with one, a project that has no page yet gets exit 1 and no page | the refusal names a shipped template to copy, and the first page is built with its Ask tray |
+| L | `check-features` refuses unless two goal-tree files exist (the goal tree is wave 4) | a project with neither file keeps no goal tree, and the checks that read them say so |
+| M | the page links to other pages whether or not they exist | a link to another page is drawn only when that page exists |
 | N | the suites of all three read this repository's own files and crash or fail without them | each suite builds its own fixtures; a case that needs a real file says NOT RUN by name |
 
-**What is cut from the wave.** `check-anchors` ships as a library only (§8 Q1): its own audit is hard-wired to
-this repository (a floor of 22 documents, a cut-off date, two fixed directories) and cannot pass in a new project.
-Making it configurable is real work that no second project has asked for. The hook that rebuilds the page on every
-edit stays in wave 6.
+**What is cut from the wave.** `check-anchors` ships as a library only (§8 Q1). Claimed: it loads, and its suite
+passes. Not claimed: its plain run in another project, which is hard-wired to this repository (a floor of 22
+documents, a cut-off date, two fixed directories). The hook that rebuilds the page on every edit stays in wave 6.
+
+**There is a smaller wave.** The goal speaks only of the page. Leaving out cuts L and N ships the page and makes
+all three components libraries: 11.5 h against 16.5 h (§3, §8 Q6).
 
 ## 1. Why this is a spec and not a plan
 
-The steering page prices wave 3 at 1.5 hours for two components and treats it as packaging. Measuring found five
-behaviours a new project would hit (§4), two of which are decisions and not mechanical work: what `check-anchors`
-is to a stranger (Q1) and what `check-features` does when a project has no goal tree (Q2). Those belong to the
-owner. Everything else carries decisions the owner already made for waves 1 and 2.
+The steering page prices wave 3 at 1.5 hours for two components and treats it as packaging. Measuring found seven
+things a new project would hit (§4). Three are decisions and not mechanical work: what `check-anchors` is to a
+stranger (Q1), what `check-features` does when a project has no goal tree (Q2), and how much of the wave to ship
+(Q6). Those belong to the owner.
 
 ## 2. Goal, and what "done" means
 
-**Goal.** In a repository that has only the wave-1, wave-2 and wave-3 sets installed, a person writes a feature
-tree from the shipped template, runs one command, and gets the features page with a working Ask tray, served by
-the wave-1 server. Nothing on the page describes this repository, and no link on it is dead.
+**Goal.** In a repository that has only the wave-3 subset installed, a person sets `EXPLAINER_SERVE_ROOT` to the
+project's `docs/explainers`, writes a feature tree from the shipped template, runs one command, and gets the
+features page with a working Ask tray, served by the wave-1 server. No sentence on the page describes this
+repository, and no link on it is dead.
 
-**Done** is the following observations, each made by the wave instrument (`scripts/check-explain-waves.py
---wave 3`, wave-2 Q8-A) on the merged tree. Each names what makes it FAIL.
+**Done** is the ten observations below. Each is a named case of the wave instrument
+(`scripts/check-explain-waves.py --wave 3`, wave-2 Q8-A) run on the merged tree, and each states the exit code and
+text it requires. "The world" is a folder the instrument stages: an empty git repository holding only the files the
+map lists for the `explain-wave-3` subset, its own `HOME`, `EXPLAINER_SERVE_ROOT` set to its `docs/explainers`,
+`docs/backlog.md` copied from `scripts/backlog-template.md` and `docs/features.md` copied from
+`scripts/features-template.md`, neither edited.
 
-1. **The set is closed.** `check-shipping-sets.py --closure <sets> <map> --subset explain-wave-3` prints `0 gaps`
-   and exits 0. The subset is cumulative: wave 2's eleven components plus `gen-features-page`, `check-features`
-   and `check-anchors`. FAILS IF the command exits non-zero, prints any `gap:` or `REFUSED:` line, or the CI step
-   that runs it is absent. *Present state: green on a simulated subset (§4 finding 1).*
-2. **A fresh repository builds the page.** In a staged world holding only the shipped files, a backlog from the
-   shipped backlog template and a feature tree from the shipped features template, `gen-features-page.py` exits 0
-   and `features.html` exists under that world's page root. FAILS IF the exit code is not 0, or the page is
-   written anywhere else. *Present state: red — exit 0, but the page lands in `$HOME/explainers` (finding 3).*
-3. **The first run is a named refusal.** In the same world with no `docs/features.md`, the generator exits 2 and
-   its message names the template file and the one command to copy it. FAILS IF the message does not name a file
-   that exists in the shipped set, or the exit code is 0. *Present state: red — the message names no template.*
-4. **The page has a working tray.** The page of item 2, fetched from the wave-1 server, is loaded in a browser
-   by the wave-2 tray driver; a question typed in the tray is written to that world's question file. FAILS IF
-   the question file does not gain the line. *Present state: the tray markup is present (finding 3); the round
-   trip is not measured.*
-5. **No link is dead.** Every `href` on the page of item 2 that starts with `/` answers 200 from the server of
-   item 4. FAILS IF any answers otherwise. *Present state: red — six links on a three-feature page point at
-   `/goals` and `/goal-tree`, which wave 4 ships (finding 5).*
-6. **The tree checker runs with no goal tree.** In the world of item 2, `check-features.py` exits 0 and its
-   summary counts that world's nodes. FAILS IF it exits non-zero, or names a file under `docs/` that the world
-   does not hold. *Present state: red — exit 2 twice over, for `docs/goal-threads.md` and
-   `docs/goal-tree-answers.json` (finding 4).*
-7. **A broken tree is still refused.** In the world of item 2 with one backlog area claimed by two nodes,
-   `check-features.py` exits 1 and names the area. With a `docs/goal-threads.md` that names a node the tree does
-   not have, it exits 1 and names the slug. FAILS IF either exits 0. This is the guard that cut L did not loosen
-   the checker.
-8. **Each suite answers for itself.** In a world holding only the shipped files, each of the three `--self-test`
-   runs exits 0 or 4; exit 4 prints every case it did not run, by name (wave-1 Q8-A). FAILS IF any suite exits
-   with a traceback, exits 1, or exits 4 without naming a case. *Present state: red for all three (finding 6).*
-9. **Nothing of this repository is on the page.** The page of item 2 is built twice, from two feature trees that
-   share no node name; no node name, backlog title or ADR title of the first appears in the second, and neither
-   page contains any slug of this repository's `docs/features.md`. FAILS IF one does.
-10. **This repository is unchanged.** Here, the three suites pass with the case counts they have at the merge
-    base plus the cases this wave adds, `check-features.py` and `check-anchors.py` exit 0, and the features page
-    built here is byte-equal to the one built at the merge base once the build date is masked. FAILS IF any
-    differs. *Present state: green (finding 2).*
+1. **The subset is closed, and it is what the world is built from.** `check-shipping-sets.py --closure
+   docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-3` exits 0 and prints
+   `0 gaps`. The subset is wave 2's eleven components plus `gen-features-page`, `check-features` and
+   `check-anchors`. FAILS IF the exit code is not 0, a `gap:` or `REFUSED:` line is printed, the subset does not
+   hold exactly those fourteen, or the CI step that runs the command is absent. Because the world of items 2 to 9
+   is staged from the subset's own file list, a subset that leaves a needed file out turns those items red.
+   *Present state: the subset is not declared; a simulated one closes (§4 finding 1).*
+2. **The first page builds, in the project's page root.** In the world, with the page root empty,
+   `python3 scripts/gen-features-page.py` exits 0, prints a line beginning `wrote <world>/docs/explainers/features.html`,
+   that file exists, it holds one node heading for each node of the template tree, and nothing exists under
+   `<HOME>/explainers`. FAILS IF any of those is false. A generator that built nothing, or built an empty page,
+   fails on the node headings. *Present state: red — exit 1 and no page: `FAILED — brief-compose did not write
+   <HOME>/explainers/features.html` (§4 finding 3).*
+3. **No feature tree is a named refusal that leads to a page.** In the world with `docs/features.md` removed,
+   the generator exits 2, writes no page, and prints `CANNOT RUN — <world>/docs/features.md is missing.` followed
+   by one copy command naming `scripts/features-template.md`. The instrument then runs that printed command as it
+   stands and builds again: exit 0, and the page of item 2. FAILS IF the first exit code is not 2, the message
+   lacks the command, the named file is not in the subset, or the build after the copy does not exit 0.
+   *Present state: red — exit 2, and the message names no template.*
+4. **The tray works on that first page.** The page of item 2 is fetched from the wave-1 server started in the
+   world and loaded by the wave-2 tray driver (`scripts/explain-tray-drive.mjs`). The driver runs the page's own
+   script in jsdom, a library that stands in for a browser; it is not a real browser, which is wave 2's bound and
+   stays. It types a marker made fresh for the run into `#qbox`, clicks `#sendbtn`, and waits for `#sentnote` to
+   read `✓ Sent`; the marker is then a line of the world's `questions.md`. FAILS IF the note does not appear, the
+   marker is not in that file, or the driver did not start (that is CANNOT RUN, exit 2, never a pass). *Present
+   state: red — there is no first page (item 2). On a second page the tray markup is present; the round trip was
+   not driven.*
+5. **No link is dead, and links appear when their pages do.** Two builds in the world. First, with only the
+   features page in the page root: the page holds no link to `/backlog-table`, `/goals` or `/goal-tree`, and the
+   text of each such link is still there as plain text. Second, after the backlog page is built and stand-in files
+   `goals.html` and `goal-tree.html` are placed in the page root: the rebuilt page holds, for every node, one link
+   to `/goals` and one to `/goal-tree`, and one link for every backlog row shown. After each build, every `href`
+   on the page that starts with `/` answers 200 from the server of item 4; and for a link into the features page
+   or the backlog page, the served page holds an element whose id is the link's fragment. FAILS IF the first build
+   holds such a link, the second lacks one, any link answers other than 200, or a fragment has no target. A
+   generator that drew no links at all fails the second build. *Present state: red — the links are drawn
+   whichever pages exist (§4 finding 5).* Not claimed: fragments into the goals and goal-tree pages, which are
+   stand-ins here until wave 4.
+6. **The tree checker runs with no goal tree.** In the world, which holds neither `docs/goal-threads.md` nor
+   `docs/goal-tree-answers.json`, `python3 scripts/check-features.py` exits 0 and prints one line that begins
+   `feature map: ` with the template tree's node count and ends by saying no goal tree is kept. With one more node
+   added to the tree, the count is one higher. FAILS IF the exit code is not 0, the count is not the tree's, or the
+   line does not say that the goal-tree checks did not run. *Present state: red — exit 2: `CANNOT RUN —
+   <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked.` (§4
+   finding 4).*
+7. **Cut L loosened nothing else.** Six runs of `check-features.py` in the world, each changing one thing:
+
+   | The world, plus | Required |
+   |---|---|
+   | one backlog area claimed by two nodes | exit 1, `FAILED — 1 feature-map problem(s):`, naming the area |
+   | a backlog row whose area no node claims | exit 1, same heading, naming the area |
+   | `docs/goal-threads.md` only | exit 2, `CANNOT RUN`, naming `docs/goal-tree-answers.json` |
+   | `docs/goal-tree-answers.json` only | exit 2, `CANNOT RUN`, naming `docs/goal-threads.md` |
+   | both files, the answers file not valid JSON | exit 2, `CANNOT RUN`, naming the answers file |
+   | neither file, and a node carrying a `done:` line | exit 2, `CANNOT RUN`, naming `docs/goal-threads.md` |
+
+   And with both files present and well formed, a `docs/goal-threads.md` naming a node the tree does not have:
+   exit 1, naming the slug. FAILS IF any run differs in exit code or does not name what the row says.
+8. **Each suite answers for itself.** In the world, each of `gen-features-page.py`, `check-features.py` and
+   `check-anchors.py`, run with `--self-test`, exits 0 or 4. Exit 4 means every case that ran passed and the cases
+   not run are printed by name (wave-1 Q8-A). The instrument holds, for each suite, the list of cases allowed to
+   be NOT RUN: only cases whose point is one of this repository's real files. The lists are fixed in the plan,
+   once cut N's first step shows what the suites reach after they stop crashing; the cases known today are in §4
+   finding 6. FAILS IF a suite exits 1 or 2 or with a traceback, a case outside its list is NOT RUN, or the number
+   of cases that ran is below the suite's count in this repository minus the length of its list. A suite that
+   runs nothing fails on that count. *Present state: red for all three (§4 finding 6).*
+9. **Nothing on the page describes this repository.** The page of item 2 is built from two feature trees and two
+   backlogs that share no node name, row title or area. No node name or row title of one appears on the other's
+   page; neither page holds any slug of this repository's `docs/features.md`; and the world's page, where no hook
+   is installed, holds neither the sentence saying a hook rebuilds the page nor the sentence about a self-test
+   (cut K). FAILS IF any of those strings is found. *Present state: red — both sentences are on the page (§4
+   finding 3).*
+10. **This repository is unchanged, except as named.** Here: the three suites, and the suites of
+    `explainer-serve.py` and `regen-pages.py`, exit 0 with at least the case counts they have at the merge base;
+    `check-features.py` and `check-anchors.py` exit 0. And the instrument runs the merge-base copy of the
+    generator and the new one over one fixed input: the same commit, documents, git history and page root, with
+    the backlog, goals and goal-tree pages present. The two pages are equal once two things are set aside: the
+    whole provenance line (date, commit, the mark for uncommitted changes, the count of PR subjects read), and the
+    self-test sentence cut K removes. FAILS IF any other text differs, or a suite's count falls. *Present state:
+    green for the suites and plain runs (§4 finding 2); the two-generator comparison does not exist yet.*
 
 ## 3. Scope
 
 | Part | What | Argued hours |
 |---|---|---|
-| Set | the `explain-wave-3` subset; the wave-3 targets in the instrument, red where §2 says red | 2.0 |
-| Cut J | the page root | 1.0 |
-| Cut K | named refusal, `scripts/features-template.md`, the tray on a first page | 1.5 |
-| Cut L | goal-tree files optional in `check-features` | 1.5 |
-| Cut M | cross-view links only to pages that exist | 1.0 |
+| Set | the `explain-wave-3` subset; the wave-3 cases in the instrument, red where §2 says red | 2.0 |
+| Cut J | the page root: the generator, the server's list, the page-location case | 2.0 |
+| Cut K | named refusal, `scripts/features-template.md`, the first page through one shared retry, two sentences of page text | 3.0 |
+| Cut L | no goal tree kept | 1.5 |
+| Cut M | one rule for links to other pages, in the one link function | 2.0 |
 | Cut N | own fixtures for three suites | 3.5 |
-| Run | `--wave 3 --acceptance`, the record, the calibration rows | 2.0 |
-| | **Total** | **12.5** |
+| Run | `--wave 3 --acceptance`, the tray round trip, the record, the calibration rows | 2.5 |
+| | **Total, recommended** | **16.5** |
+| | **Total, page only** (no cut L, no cut N; §8 Q6-B) | **11.5** |
+
+Cuts J, K and M cost more than their first reading because each touches a file other waves already shipped; §5
+lists the readers. Wave 2 argued 1.0 h for the page root of one generator and 2.0 h for its refusal, template and
+first-page tray.
 
 All hours are **argued**, in the inventory's unit (agent-run hours, review to the round cap included). Nothing was
 run to price them. For scale: the inventory argues 2.0 h next-project for the three components
@@ -106,38 +174,45 @@ run to price them. For scale: the inventory argues 2.0 h next-project for the th
 3.0 h. The owner's H4 answer says waves 3–7 are re-priced once waves 1 and 2 are measured; that ratio does not
 exist until wave 2's Task 16, so the plan, not this spec, applies it (§6).
 
-**Out of scope.** The hook that rebuilds the page (`hook-regen-features-page`, wave 6: its closure is 27
-components). The goals page and the goal tree (wave 4). Making the `check-anchors` audit configurable (Q1). The
-public bar for any of the three (owner answers of 2026-11-23, 2026-12-18 and 2026-12-19: next project first).
-Changing what the features page shows.
+**Out of scope.** The hook that rebuilds the page (`hook-regen-features-page`, wave 6: it reaches 27 components).
+The goals page and the goal tree (wave 4). Making the `check-anchors` audit configurable (Q1). The public bar for
+any of the three (owner answers of 2026-11-23, 2026-12-18 and 2026-12-19: next project first). Changing what the
+features page shows, with two named exceptions: links to pages that do not exist become plain text (cut M), and
+two sentences that describe this repository change (cut K).
 
 ## 4. What measuring found
 
-All in a scratch world: the wave-2 set's files plus the three new components, 14 components, with its own HOME
-and page root. Commands are in §9.
+All in a scratch world: the files of the fourteen components in an empty git repository, with its own `HOME` and
+page root, a three-node feature tree and the template backlog. Commands are in §9.
 
 1. **The wave adds exactly three components.** Each of the three reaches 10 or 11 components; set against the
-   wave-2 subset, the only ones outside it are the three themselves. `check-features` and `check-anchors` import
-   each other, so the three cannot be split without a code cut. A simulated cumulative subset closes with
-   `0 gaps`.
+   wave-2 subset, the only ones outside it are the three themselves. `check-features` and `check-anchors` load
+   each other, so the three cannot be split without a code cut. A simulated subset closes with `0 gaps`.
 2. **Here, all is green.** Suites: `gen-features-page` 80 of 80, `check-features` 132 of 132, `check-anchors`
    38 of 38. Plain runs of both checkers exit 0.
-3. **The page builds, in the wrong place.** With a three-node feature tree and a template backlog, the generator
-   exits 0 and the page carries the Ask tray. It is written to `$HOME/explainers/features.html`; the world's
-   `EXPLAINER_SERVE_ROOT` is ignored (`scripts/gen-features-page.py:71`, `DEFAULT_OUT`). `gen-backlog-page`, in
-   the same world, writes under the page root.
+3. **The first page is not built, and a later one lands in the wrong place.** With the page root empty the
+   generator exits 1 and writes nothing: the composer refuses a page when no page in the root has an Ask tray to
+   lift, and names the remedy (`--source .agents/skills/explain-topic/seed-page.html`). The backlog generator
+   reads that remedy and retries once (`gen-backlog-page.py`, `_seed_names` and `_compose`); the features
+   generator calls the composer once and stops. Run after the backlog page exists, it exits 0 with the tray, but
+   writes `<HOME>/explainers/features.html`: its location is a constant (`gen-features-page.py`, `DEFAULT_OUT`)
+   and `EXPLAINER_SERVE_ROOT` is not read. The backlog generator, in the same world, writes under the page root.
+   The page also carries two sentences about this repository: that "the regen hook rebuilds it", where no hook is
+   installed, and a footer note on what "the self-test asserts".
 4. **`check-features` needs two goal-tree files.** With the tree and backlog present it exits 2 because
-   `docs/goal-threads.md` cannot be read; given that file, exits 2 because `docs/goal-tree-answers.json` is
-   missing; given `{"answers": []}`, exits 0. Both files belong to the goal tree, which is wave 4.
-5. **Six dead links on a three-node page.** Each node heading links to `/goals#goal-<slug>` and
-   `/goal-tree#goal-<slug>` (`scripts/gen-features-page.py:1189`, `xview_html`). Neither page exists in the
-   world. The four `/backlog-table#…` links resolve: wave 2 built that page.
-6. **No suite survives a fresh world.** With no `docs/`: `gen-features-page --self-test` dies with a traceback at
-   `:1494` after 45 passing cases (it reads the real `docs/features.md`); `check-features --self-test` dies at
-   `:924` (it reads the real `docs/backlog.md`); `check-anchors --self-test` passes 37 of 38 (one case reads the
-   real `docs/backlog-page.json`). With a stranger's own files present, the first two still fail: four cases
-   compare against this repository's tree, one looks up ADR-0010 by number (`:1908`), one looks up backlog row 381
-   (`check-features.py:925`).
+   `docs/goal-threads.md` cannot be read. Given that file alone, it exits 2 because `docs/goal-tree-answers.json`
+   is missing. Given the answers file alone, it exits 2 for the threads file again. Given both, it exits 0. Both
+   files belong to the goal tree, which is wave 4.
+5. **Links are drawn whether or not their page exists.** Each node heading links to `/goals` and `/goal-tree`
+   (`gen-features-page.py`, `xview_html`): two per node, six on the three-node tree, and neither page exists.
+   Each backlog row shown links to `/backlog-table`: four on that page. Those four resolved only because the
+   backlog page had been built first; nothing in the features generator looks.
+6. **No suite survives a fresh world.** With the template backlog and the three-node tree in place:
+   `gen-features-page --self-test` exits 1 with a traceback after 45 passing cases. Three cases that read "the
+   REAL tree" fail, and the suite then dies looking up ADR-0010 by number (`:1908`). `check-features --self-test`
+   exits 1, dying on its first lookup of backlog row 381 (`:925`) before any case reports. `check-anchors
+   --self-test` exits 1 with 37 of 38: the case "G3 reads the shipped data file at docs/backlog-page.json" has
+   no such file. What lies behind the two crashes has not been seen.
 7. **`check-anchors` cannot pass as a command in a new project.** Its plain run exits 2 without
    `docs/backlog-page.json`, then exits 1 for want of `docs/superpowers/specs` and `…/plans`, then exits 1
    because "only 0 documents carry a valid anchor header, below the floor of 22". The floor, the cut-off date
@@ -145,60 +220,137 @@ and page root. Commands are in §9.
    `CUTOFF`, `SUBDIRS`). As a library it works: the page of finding 3 was built through it.
 
 **Already met by wave 2's work, so not in this wave:** every component the three reach besides themselves is
-shipped; `gen-backlog-page` is portable (template, page root, tray, data file); `check-anchors` reads the
-per-project data file and not the generator (wave-2 cut F′); the instrument takes `--wave N`; the tray driver
-exists; the features hook's cases already live in the hook's own suite (wave-1 Q1-A1).
+shipped; `gen-backlog-page` is portable (template, page root, first-page tray, data file); `check-anchors` reads
+the per-project data file and not the generator (wave-2 cut F′); the instrument takes `--wave N`. The tray driver
+exists on the unmerged Task 15 branch (see Status).
 
 ## 5. The cuts
 
-Each cut keeps finding 2 true: this repository's behaviour does not change (§2 item 10).
+Each cut lists what else reads the thing it changes. The lists come from searching the tree for the name changed,
+not only from the files the cut edits.
 
-**J — page root.** The default output becomes `<page root>/features.html`, the root from `brief-compose.py`'s
-`served_root` (the one rule; wave-1 Q4-A, wave-2 cut G). `--out` still wins. Red before: §2 item 2. Guard: with
-`EXPLAINER_SERVE_ROOT` unset the default is still `~/explainers`.
+**J — page root.** The default location becomes `<page root>/features.html`, the root from `served_root` in
+`brief-compose.py` (the one rule; wave-1 Q4-A, wave-2 Task 11). The generator gains `--print-out`, which prints
+that path and writes nothing, as the backlog generator has. Seven behaviours, wave 2's own list:
 
-**K — first run.** A missing `docs/features.md` stays exit 2; the message adds the template's path and the copy
-command. `scripts/features-template.md` is new text: a three-node tree in the documented grammar that claims the
-areas `scripts/backlog-template.md` uses, so the two templates build a page together with no edits. Red before:
-§2 item 3. Guard: the instrument builds the page from the two templates untouched (§2 item 2), so the templates
-cannot drift apart silently.
+1. variable set: the page is under it and nothing is under `<HOME>/explainers`;
+2. variable unset or blank: `~/explainers/features.html`, as today;
+3. variable names a file, or a symlink: refused, exit 2, nothing written;
+4. variable names a missing folder that is not the project's own `docs/explainers`: refused, exit 2, nothing
+   created;
+5. the project's own `docs/explainers` is missing: it is created after the page builds, exit 0;
+6. `--out` wins and the root is never asked; `--fragment-only` likewise; the fragment file is written beside the
+   page in every case;
+7. loading the generator as a module resolves nothing and writes nothing.
 
-**L — no goal tree.** In `check-features`, an absent `docs/goal-threads.md` and an absent
-`docs/goal-tree-answers.json` each mean "this project keeps no goal tree": the checks that read them have nothing
-to check and say so in the summary line. A file that is present and unreadable or malformed stays CANNOT RUN.
-One exception keeps the gate honest: if any node carries a `done:` line, `goal-threads.md` is required as today,
-because that line is a claim only the file can check. Red before: §2 item 6. Guards: §2 item 7, and this
-repository's CI gains one line asserting both files exist, so deleting one here stays loud (§7 risk 1).
+Readers of the location:
 
-**M — links.** A cross-view link is drawn only when its page exists under the page root at build time. Red
-before: §2 item 5. Guard: here, where both pages exist, the page is byte-equal (§2 item 10).
+- `explainer-serve.py`, `SERVED_ROOT_PAGES`: the server's list of pages written under the page root. It gains
+  `features`. A shipped wave-1 file; its suite runs in item 10.
+- `regen-pages.py`: its case "every generator writes its page into the directory the markers go to" expects the
+  constant, and goes red until it asks `--print-out` as it does for the backlog page. Not in the wave-3 subset;
+  it is this repository's own. Its suite runs in item 10.
+- `.claude/hooks/regen-features-page.sh` and `check-regen-features-hook.py`: hold no path. No change.
+- `check-page-links.py`, `check-page-types.py`: pass `--out`. No change.
+- `check-page-links.py` run with neither `--build` nor `--dir` reads `~/explainers`. Unchanged where the variable
+  is unset, which is this repository. Bound: in a project that sets the variable, that mode reads the wrong
+  folder; the script is not in the subset.
+- `scripts/mutations/gen-features-page.json`: no mutation names the constant.
 
-**N — own fixtures.** The cases named in finding 6 either build their own world (the default; wave-1 Q7-A) or,
-where the point of the case is this repository's real file, report NOT RUN by name with exit 4 when that file is
-absent (wave-1 Q8-A). No case is deleted. Red before: §2 item 8. Guard: here every case still runs, so the counts
-only grow.
+Red before: item 2. Guard: behaviour 2, and item 10.
+
+**K — first run.** Three parts.
+
+- *The refusal.* A missing `docs/features.md` stays exit 2; the message adds the template's path and the copy
+  command. `scripts/features-template.md` is new: a three-node tree in the documented grammar that claims the
+  areas `scripts/backlog-template.md` uses, so the two templates build a page together with no edits.
+- *The first page.* The retry with the seed page is one function that both generators call; it is not copied
+  into the features generator. Both generators then end the same way, the way wave 2 built it for the backlog
+  page (the owner's wave-2 Q4-A: a first page has the tray, from the seed page): one retry with the seed page; if that also fails, a page without the tray, a printed
+  warning that says so, exit 0. This changes one thing here: a composer failure that today ends the features
+  build with exit 1 and no page will end with a tray-less page and the warning. The plan names where the shared
+  function lives; both generators already load `brief-compose.py`.
+- *The page text.* The sentence saying a hook rebuilds the page is shown only where that hook is installed;
+  elsewhere the page names the command to rebuild it. The footer sentence about a self-test is removed
+  everywhere.
+
+Readers: `gen-backlog-page.py` (`main`, `_seed_names`, `_compose`) and its suite, which holds the retry's cases
+today; the mutations in `scripts/mutations/gen-backlog-page.json` that name those cases, which move with them;
+`regen-pages.py`, which reads the generator's exit code to mark a failed rebuild. No mutation in
+`gen-features-page.json` names the composer call or the missing-file message.
+
+Red before: items 2, 3 and 9. Guard: the instrument builds from the two templates untouched (item 2), so they
+cannot drift apart silently; item 10 holds the backlog generator's suite count.
+
+**L — no goal tree.** This is the one cut that changes what a check answers in this repository. In
+`check-features`:
+
+- both `docs/goal-threads.md` and `docs/goal-tree-answers.json` missing: the project keeps no goal tree. The
+  checks that read them do not run, and the summary line says so in those words;
+- exactly one missing: CANNOT RUN, exit 2, naming the missing file, as today;
+- a file that is present and unreadable or malformed: CANNOT RUN, exit 2, as today;
+- any node carrying a `done:` line: `goal-threads.md` is required, as today, because that line is a claim only
+  the file can check.
+
+So here, deleting both files would now pass where today it is exit 2. This repository's CI gains one line that
+fails if either file is missing (§7 risk 1). The suite's two existing cases ("an unreadable threads file is
+CANNOT RUN", "an unreadable answers file is CANNOT RUN") each remove one file with the other present, so both
+keep their expectation. The summary line already uses "absent" for a node declared absent, so the new clause
+says "no goal tree kept".
+
+Readers: the CI step that runs `check-features.py`; and eight scripts that load it as a module for its parser and
+never call `main` (`check-anchors`, `gen-features-page`, `gen-goals-page`, `goal-tree`, `session-state`,
+`batch-ci`, `check-goal-status`, `check-page-links`). The other scripts that read the two files (`goal-tree`,
+`gen-goals-page`, `session-state`, `batch-ci`, `regen-pages`) are not in the subset and are not changed; how
+each behaves with a file missing was not traced.
+
+Red before: item 6. Guard: item 7 and the CI line.
+
+**M — links.** One rule for every link to another page, backlog rows included: it is drawn as a link only when
+that page's file exists under the page root at build time, and as plain text otherwise. The rule lives in the
+one function that builds every link (`page_markup.py`, `key_link`), which already draws plain text for a backlog
+row that does not exist (`use_rows`, `missing_row`); the generator tells it which pages exist the same way.
+Bound: a page added or deleted later is picked up by the next build of the features page, not before.
+
+Readers: `key_link` is called by the other page generators (`gen-backlog-page`, `gen-goals-page`, `goal-tree`,
+`gen-status-ask-page`, `brief-compose`, `explainer-serve`). A caller that does not say which pages exist gets
+today's links, unchanged; only the features generator says. `check-page-links.py` builds the features page with
+`--out` into a folder that holds the other pages, or as a fragment in CI; the plan states what the rule does
+under `--out` and `--fragment-only` so that check keeps reading real links.
+
+Red before: item 5. Guard: item 5's second build, and item 10, where all three pages are present.
+
+**N — own fixtures.** The cases named in finding 6 either build their own world (the default) or, where the
+point of the case is this repository's real file, report NOT RUN by name with exit 4 when that file is absent.
+No case is deleted. Readers: the mutation manifests of the three suites (101, 81 and 17 mutations), each of
+which names the case that kills it, so a renamed or split case is a two-file edit; `check-selftest-counts.py`,
+which holds each suite's stated count. Red before: item 8. Guard: here every case still runs, so the counts only
+grow (item 10).
 
 ### One concern, one mechanism
 
 | Concern | Mechanism | What already does this |
 |---|---|---|
-| where a page is written | `served_root` in `scripts/brief-compose.py:90` | that function; cut J removes a second rule, adds none |
-| what a new project writes first | a shipped template named by the refusal | `scripts/backlog-template.md` does it for the backlog; nothing does for the feature tree |
-| whether a project keeps a goal tree | the two files' presence | nothing; today absence is an error |
-| which views exist | the page file's presence under the page root | nothing; the links are unconditional |
-| a suite's inputs in a fresh world | own fixtures, exit 4 naming NOT RUN cases | the wave-1 and wave-2 suites, same rule |
+| where a page is written | `served_root` in `brief-compose.py` | that function; cut J removes a second rule, adds none |
+| what a new project writes first | a shipped template named by the refusal | `scripts/backlog-template.md` for the backlog; nothing for the feature tree |
+| the first page's tray | one retry with the seed page | `gen-backlog-page.py`; cut K shares it, adds no second |
+| whether a project keeps a goal tree | both files missing | nothing; today a missing file is an error |
+| whether a link is drawn | `key_link`, told what exists | it does this for backlog rows; cut M adds pages |
+| a suite's inputs in a fresh world | own fixtures, exit 4 naming NOT RUN cases | the wave-1 and wave-2 suites |
 | is the wave met | `check-explain-waves.py --wave 3` | that script, extended; no second instrument |
 
 ## 6. Staging, and the acceptance run
 
-Slices, in order: the set and red targets; J; K; L; M; N; the acceptance run; the record. J to N touch different
-functions and may be built side by side, except that K's template must exist before the item-2 target can go
-green. The acceptance run is `check-explain-waves.py --wave 3 --acceptance --world <empty dir>`, the wave-2 seam
-with one more page, recorded in `docs/marketplace/wave-3-acceptance.md` with the commit it ran against.
+Slices, in order: the subset and red cases; J; K; L; M; N; the acceptance run; the record. J and K both edit the
+generator's `main` and go one after the other. L and N touch other functions and may be built beside them. M
+waits for J, since it asks what is under the page root. The acceptance run is `check-explain-waves.py --wave 3
+--acceptance --world <empty dir>`, the wave-2 seam with one more page, recorded in
+`docs/marketplace/wave-3-acceptance.md` with the commit it ran against.
 
 **Order against wave 2.** Wave-2 spec §7 fails if the wave-3 plan is written while either wave-2 calibration row
-is absent. So: this spec may be approved now; its plan waits for wave 2's Task 16. FAILS IF the plan's first
-commit predates those rows.
+is absent. Wave 2's Task 16 writes both. So: this spec may be approved now; §9 is run again on `master` after
+Task 16; then the plan is written. FAILS IF the plan's first commit predates those rows, or §9's table carries a
+commit older than Task 16's merge.
 
 **Calibration.** Wave 3 logs its runs in `docs/marketplace/spend-log.md` under the rules wave 2 set (wave-2 Q10-C,
 Q11-A): times from harness records, each graded `measured` or `reconstructed`, one pooled ratio. This spec adds
@@ -206,16 +358,18 @@ no rule.
 
 ## 7. Risks
 
-1. **Cut L could hide a deleted file here.** If `docs/goal-threads.md` vanished from this repository, the
-   checker would now pass. Answer: the CI line in cut L. It FAILS IF either file is absent from this repository.
+1. **Cut L could hide two deleted files here.** If both goal-tree files vanished from this repository, the
+   checker would pass. Answer: the CI line in cut L. It FAILS IF either file is missing from this repository.
 2. **A template is a second copy of the grammar.** If the grammar changes, the template can rot. Answer: the
-   instrument builds from the templates on every run (§2 item 2).
-3. **Cut M makes a missing page silent.** A project that ships wave 4 but forgot to build a page loses links
-   without a message. Answer: the generator prints one line naming each view it did not link. Transitional: wave
-   4 owns those pages and can tighten it.
-4. **The price is argued.** Wave 2's plan was 7× its steering-page figure. The same may happen here; §3 says what
-   the figure leans on.
-5. **Library-only `check-anchors` (Q1) means a new project gets no anchors audit.** That is the cut, stated, not
+   instrument builds from the templates on every run (item 2).
+3. **Cut M makes a missing page quiet.** A page built before another page exists shows plain text until the
+   features page is built again. Answer: the generator prints one line naming each page it did not link to, and
+   says to build again once that page exists. Transitional: wave 4 ships those pages and can tighten it.
+4. **Cut K's shared ending turns one failure here into a tray-less page.** Answer: the page and the printed
+   warning both say the tray is missing, as the backlog page does. If the owner prefers exit 1 for the features
+   page, the function is still shared and only its ending differs; that is Q3.
+5. **The price is argued.** Wave 2's plan was 7× its steering-page figure. §3 says what each figure leans on.
+6. **Library-only `check-anchors` (Q1) means a new project gets no anchors audit.** That is the cut, stated, not
    an accident. The data it collects still feeds the page.
 
 ## 8. Questions for the owner
@@ -223,79 +377,110 @@ no rule.
 | Q | Question | Recommended | Kind |
 |---|---|---|---|
 | Q1 | What is `check-anchors` to a new project? | A — a library only | transitional |
-| Q2 | What does `check-features` do with no goal tree? | A — absent files mean nothing to check | structural |
-| Q3 | What does a project with no feature tree get? | A — named refusal and a shipped template | transitional |
-| Q4 | What about links to pages wave 4 has not shipped? | A — draw a link only when its page exists | transitional |
-| Q5 | Do the earlier waves' decisions carry? | DECIDED — they carry | — |
+| Q2 | What does `check-features` do with no goal tree? | A — both files missing means no goal tree is kept | structural |
+| Q3 | What does a project get on its first build? | A — named refusal, shipped template, the backlog page's ending | transitional |
+| Q4 | What about links to pages that do not exist? | A — a link only when its page exists | transitional |
+| Q5 | Do two wave-1 and wave-2 answers carry to these three components? | A — they carry, by wave 2's reasoning | structural |
+| Q6 | How much of the wave ships? | A — all five cuts, 16.5 h | structural |
 
 ### Q1 — What is `check-anchors` to a new project?
 
 Its audit cannot pass outside this repository (finding 7).
 
-- **A (recommended) — library only.** It ships because the page and `check-features` import it. Its plain run is
-  not a wave-3 target and its constants stay. Same shape as `check-docs` in wave 2 (wave-2 Q7-A). Cost: 0 h.
-  Transitional: revisit when a second project wants to audit its own document headers.
-- **B — make the audit per-project.** Floor, cut-off and directories move into `docs/backlog-page.json`; absent
+- **A (recommended) — library only.** It ships because the page and `check-features` load it. Claimed: it loads,
+  and its suite passes. Not claimed: its plain run in another project. Same shape as `check-docs` in wave 2
+  (wave-2 Q7-A). Cost: 0 h. Transitional: revisit when a second project wants to audit its own document headers.
+- **B — make the audit per-project.** Floor, cut-off and directories move into `docs/backlog-page.json`; missing
   means no floor. Cost: about 3 h argued, and a second structural question (does a new project want a floor at
   all).
-- **C — move it out of wave 3.** Not possible without a code cut: `check-features` imports it.
+- **C — move it out of wave 3.** Not possible without a code cut: `check-features` loads it.
 
 ### Q2 — What does `check-features` do with no goal tree?
 
-- **A (recommended) — absent means nothing to check** (cut L), with the `done:` exception and the CI line.
-  Cost: 1.5 h, already in §3. Structural: it changes what CANNOT RUN means for two files, in this repository too.
-- **B — ship two empty files and name them in the refusal.** No rule changes. Cost: about 1 h. A new project then
-  carries two files for a feature it does not have, and must create four files before its first green check.
-- **C — `check-features` ships library-only, like Q1-A.** Cost: 0 h. The page still reports tree problems itself
-  (`scripts/gen-features-page.py:2333`), but the stranger has no gate to put in CI.
+- **A (recommended) — both files missing means no goal tree is kept** (cut L), with one file missing still an
+  error, the `done:` exception and the CI line. Cost: 1.5 h, in §3. Structural: it changes what this repository's
+  own check answers when both files are gone.
+- **B — ship two empty files and name them in the refusal.** No rule changes. Cost: about 1 h in place of cut
+  L's 1.5 h. A new project then carries two files for a feature it does not have, and must create four files
+  before its first green check.
+- **C — `check-features` ships library-only, like Q1-A.** Cut L and items 6 and 7 go: 1.5 h less, total 15.0 h.
+  The page still reports tree problems itself, but the new project has no check to put in its CI.
 
-### Q3 — What does a project with no feature tree get?
+### Q3 — What does a project get on its first build?
 
-- **A (recommended) — a named refusal and `scripts/features-template.md`** (cut K). The owner chose this for the
-  backlog (wave-2 Q3-A). Cost: 1.5 h, in §3. Transitional: an installer could copy the template later.
-- **B — build an empty page.** Cost: about 1 h. A page with no nodes teaches nothing, and absent stops being
-  distinguishable from misplaced.
+- **A (recommended) — a named refusal, `scripts/features-template.md`, and the first page built through the
+  retry shared with the backlog page, ending as that page ends** (cut K). The owner chose the refusal and
+  template for the backlog page (wave-2 Q3-A) and the tray on its first page (wave-2 Q4-A); both were answered
+  for that page, so they are asked again here. Cost: 3.0 h, in §3. Transitional: an
+  installer could copy the template later.
+- **A′ — the same, but a failed retry stays exit 1 with no page for the features page.** Same cost. Keeps
+  today's behaviour here; the two generators then end differently.
+- **B — build an empty page when there is no tree.** Cost: about 1 h less. A page with no nodes teaches nothing,
+  and a missing tree stops being distinguishable from a misplaced one.
 
-### Q4 — Links to pages wave 4 has not shipped
+### Q4 — Links to pages that do not exist
 
-- **A (recommended) — draw a link only when its page exists** (cut M). Cost: 1 h, in §3. Transitional: wave 4
-  ships the pages.
-- **B — leave them until wave 4.** Cost: 0 h. Six dead links on the smallest possible page, for as long as wave 4
-  takes.
-- **C — remove the links from the shipped page.** Cost: about 1 h, and wave 4 has to put them back.
+- **A (recommended) — a link only when its page exists, for every other page** (cut M). Cost: 2.0 h, in §3.
+  Transitional for the goals and goal-tree pages, which wave 4 ships; lasting for the backlog page, which a
+  project may simply not have built yet.
+- **B — leave them until wave 4.** Cost: 0 h, total 14.5 h. Two dead links per feature for as long as wave 4
+  takes, and item 5 cannot be met.
+- **C — remove the goals and goal-tree links from the shipped page.** Cost: about 1 h, and wave 4 has to put
+  them back. Backlog links stay unconditional.
 
-### Q5 — Do the earlier decisions carry? — DECIDED
+### Q5 — Do two earlier answers carry to these three components?
 
-Not asked again, listed so the plan can cite them: the page root is per project (wave-1 Q4-A); suites build their
-own fixtures and exit 4 names what did not run (wave-1 Q7-A, Q8-A); the subset is cumulative (wave-2 Q5); one
-instrument, by wave (wave-2 Q8-A); the data file is `docs/backlog-page.json`, absent meaning empty for a
-generator (wave-2 Q2-A); timing and the pooled ratio (wave-2 Q10-C, Q11-A); the bar is the owner's next project
-(H4, re-affirmed 2026-12-18 and 2026-12-19). If the owner wants one reopened, that is a new question.
+Both were answered for named wave-1 files, so they are asked, not assumed:
+
+- **Suites build their own fixtures** (wave-1 Q7-A). **A (recommended) — carries**, by wave 2's reasoning: a
+  suite that reads the installer's files tests those files, not the tool. This is cut N, 3.5 h.
+  **B — does not carry:** the three suites are not claimed outside this repository (Q6-B).
+- **The subset is cumulative** (wave-2 Q5): wave 3 is wave 2's eleven plus three. **A (recommended) — carries**:
+  the three reach eight of the eleven, and the page links to the backlog page. **B — a subset of the three and
+  what they reach:** the same files less two components, and a second way to state a wave.
+
+Decided earlier and not scoped to a wave, so cited and not asked: the page root is per project (wave-1 Q4-A);
+exit 4 names what did not run (wave-1 Q8-A); one instrument, by wave (wave-2 Q8-A); the data file is
+`docs/backlog-page.json`, missing meaning empty for a generator (wave-2 Q2-A); timing and the pooled ratio
+(wave-2 Q10-C, Q11-A); the bar is the owner's next project (H4, re-affirmed 2026-12-18 and 2026-12-19).
+
+### Q6 — How much of the wave ships?
+
+- **A (recommended) — all five cuts: 16.5 h.** A new project gets the page, a tree check it can put in its CI,
+  and three suites it can run.
+- **B — the page only: 11.5 h.** Set, J, K, M and Run. Cuts L and N go, with items 6, 7 and 8. The goal as
+  written is met. All three components are then libraries in a new project: `check-features` refuses there for
+  want of the goal-tree files, and none of the three suites is claimed to run. The 5.0 h is deferred, not saved,
+  if a later wave or a second project wants the check.
 
 ## 9. How the figures were measured
 
 All on 2026-12-24 at `f828b3cd5`, from the worktree `spec-explain-wave-3`. The scratch world was built by copying
-the map's files for the 14 components into an empty git repository, with `HOME` and `EXPLAINER_SERVE_ROOT` set to
-scratch directories.
+the map's files for the fourteen components into an empty git repository, with `HOME` and `EXPLAINER_SERVE_ROOT`
+set to scratch folders. The whole table is run again on `master` after wave 2's Task 16 (§6).
 
 | Figure | Command |
 |---|---|
-| closures of 11, 10, 10 components (7.5 h, 6.5 h, 6.5 h next-project; 34 h, 29 h, 29 h public) | `python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json <c> --expect <c>` for each of the three |
-| only the three are outside wave 2 | the same with `--subset explain-wave-2`, reading the `outside:` lines |
-| the hook reaches 27 components | the same for `hook-regen-features-page` |
+| closures of 11, 10, 10 components (7.5 h, 6.5 h, 6.5 h next-project; 34 h, 29 h, 29 h public), and only the three outside wave 2 | `python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json <c> --subset explain-wave-2` for each of the three, reading the summary and `outside:` lines. The command takes `--subset` or `--expect`, one only |
+| the hook reaches 27 components | the same for `hook-regen-features-page`, with `--expect hook-regen-features-page` |
 | `0 gaps` for wave 3 | `python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json <copy of the map with the subset added> --subset explain-wave-3` |
 | suite counts here | `python3 scripts/<script>.py --self-test`, last line, for each of the three |
-| findings 3–7 | the same scripts run inside the scratch world, adding one input file at a time and reading the exit code and message |
-| six and four links | counting `href="/…"` in the page built for finding 3 |
+| finding 3 | `gen-features-page.py` in the world with the page root empty; then `gen-backlog-page.py`; then `gen-features-page.py` again; exit code, message and files each time |
+| findings 4, 6 and 7 | the same scripts in the world, adding or removing one input file at a time |
+| six and four links, and the two sentences | counting `href="/…"` by first path segment in the page of finding 3, and searching it for the sentences |
 | inventory hours | the three rows' `cost` in `docs/marketplace/inventory.json` |
+| readers in §5 | searching `scripts/`, `.claude/hooks/` and `.github/workflows/ci.yml` for each name a cut changes |
 
 **Unverified.**
 
-- The tray round trip on a features page (§2 item 4). Only the markup was seen; no browser was driven.
-- §2 item 9. The generator was read for where its content comes from, not exhaustively searched for literals of
-  this repository. The two-tree test is what settles it, and it has not been run.
-- The pass counts of `check-features --self-test` in the fresh world: it dies before printing a tally.
-- The closure tool's full self-test was not run (it takes minutes); its two modes were used as shipped.
-- Whether `check-anchors`' one failing case in a fresh world is the only one once cut N lands in the other two
-  suites: the suites import each other, and only one order was tried.
+- The tray round trip on a features page (item 4). Only the markup was seen; the driver was not run.
+- Item 9's two-tree test has not been run. The generator was read for where its content comes from, not searched
+  exhaustively for text about this repository; the two sentences of finding 3 are the ones found.
+- What the `gen-features-page` and `check-features` suites reach after their crashes (finding 6), and so the
+  final lists of item 8.
+- Links from the page into `/src/…` (a document of the project, served by the wave-1 server). The fixture had no
+  spec or plan, so the page drew none; item 5 covers them, and their present state is not known.
+- How the scripts outside the subset that read the two goal-tree files behave when a file is missing (cut L).
+- That no reader of `key_link` changes under cut M: the callers were listed, not each traced.
+- The closure tool's full self-test was not run; its two modes were used as shipped.
 - Every hour in §3.
