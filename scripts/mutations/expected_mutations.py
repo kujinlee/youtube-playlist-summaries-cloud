@@ -2138,7 +2138,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 46 -> 56, #1037 r1 fold: a blank value accepted, the refusal exiting 1, and eight in the reader of the alert
     # step's `env:` and its job's `needs:` (spaces, quotes, nesting, a renamed `env:`, another job's `needs:`, a list,
     # another step, no step).
-    "scripts/sweep-red-alert.py": 56,
+    # ⟳ 56 -> 60, #1037 r2 fold (Codex CX-1, CX-2): a `needs:` name or an `env:` line read in part, a second step running
+    # this script not looked for, and the alert step found by name. Six r1 entries re-bound to the rewritten reader.
+    "scripts/sweep-red-alert.py": 60,
     # backlog #588 (2026-11-14): the sweep's cost-table generator, pinned in the commit that creates it — the
     # log parse (the 0-based index, fractional seconds, an unfinished, selected or mismatched shard), the exact
     # attribution (a name, the count, a control's and a re-control's target), and the table (median fixed costs,

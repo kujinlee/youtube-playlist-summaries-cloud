@@ -654,8 +654,8 @@
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "r\"\\2\", value.strip())",
-        "r\"\\g<0>\", value.strip())"
+        "r\"\\2\", v.group(3))",
+        "r\"\\g<0>\", v.group(3))"
       ]
     ],
     "expect": [
@@ -667,8 +667,8 @@
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "                    if indent == depth:\n",
-        "                    if True:\n"
+        "if all(own) and len({v.group(1) for v in own}) == 1:",
+        "if all(own):"
       ]
     ],
     "expect": [
@@ -680,7 +680,7 @@
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "inside = key == \"env\"",
+        "inside = line.strip().partition(\":\")[0] == \"env\"",
         "inside = True"
       ]
     ],
@@ -693,8 +693,8 @@
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "needs:(.*)$\", block, re.M)",
-        "needs:(.*)$\", workflow_text, re.M)"
+        "needs: (.*)$\", block, re.M)",
+        "needs: (.*)$\", workflow_text, re.M)"
       ]
     ],
     "expect": [
@@ -706,8 +706,8 @@
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        ".strip(\" []\").split(\",\")]",
-        ".strip(\" []\").split(\"\\n\")]"
+        ".split(\",\") if text",
+        ".split(\"\\n\") if text"
       ]
     ],
     "expect": [
@@ -719,7 +719,7 @@
     "file": "scripts/sweep-red-alert.py",
     "edits": [
       [
-        "            if step.body[0].strip() != STEP_NAME[2:]:\n",
+        "            if ALERT_RUN not in [line.strip() for line in step.body]:\n",
         "            if False:\n"
       ]
     ],
@@ -734,6 +734,58 @@
       [
         "    raise ValueError(\"no job holds the alert step\")\n",
         "    return [], {}\n"
+      ]
+    ],
+    "expect": [
+      "#1037 r1: a workflow with no alert step RAISES"
+    ]
+  },
+  {
+    "name": "#1037 r2: a `needs:` name is read up to the first character that is not in one",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "NEEDS_NAME.fullmatch(",
+        "NEEDS_NAME.match("
+      ]
+    ],
+    "expect": [
+      "#1037 r2: a `needs:` that is not a bare name or a `[a, b]` list of them reads as none"
+    ]
+  },
+  {
+    "name": "#1037 r2: a line of `env:` that is not understood is skipped",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "ENV_LINE.fullmatch(line) for line in under]",
+        "ENV_LINE.fullmatch(line) for line in under if ENV_LINE.fullmatch(line)]"
+      ]
+    ],
+    "expect": [
+      "#1037 r2: one line of `env:` that is not a plain `NAME: value` leaves the whole `env:` unread"
+    ]
+  },
+  {
+    "name": "#1037 r2: a second step running this script is not looked for",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "for line in workflow_text.splitlines()) > 1:",
+        "for line in workflow_text.splitlines()) > 9:"
+      ]
+    ],
+    "expect": [
+      "#1037 r2: a second step running this script, whatever its name or `run:` form, reads as setting nothing"
+    ]
+  },
+  {
+    "name": "#1037 r2: a step with the alert step's name counts as the alert step, whatever it runs",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "for line in step.body]:\n",
+        "for line in step.body] and step.body[0].strip() != STEP_NAME[2:]:\n"
       ]
     ],
     "expect": [

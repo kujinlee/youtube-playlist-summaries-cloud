@@ -3,7 +3,7 @@
 (backlog #330, #495, #619). It NEVER closes one.
 
     python3 scripts/sweep-red-alert.py              # in CI: reads SWEEP, SHA, EVENT, RUN_URL, RECORD_DIR; acts via gh
-    python3 scripts/sweep-red-alert.py --self-test  # 62 cases
+    python3 scripts/sweep-red-alert.py --self-test  # 65 cases
 
 WHY THIS EXISTS. A pull request's sweep is diff-scoped, so what it does not select is measured only by the full
 sweep on master, AFTER merge. A red full sweep therefore opens an issue labelled `sweep-red` (or comments on the
@@ -60,6 +60,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 STEP_NAME = ("- name: Read every shard's record; on master open or comment on the sweep-red and sweep-flaky issues, "
              "never closing one")
+ALERT_RUN = "run: python3 scripts/sweep-red-alert.py"   # how `alert_wiring` finds the alert step
+NEEDS_NAME = re.compile(r"(['\"]?)([A-Za-z_][\w-]*)\1")
+ENV_LINE = re.compile(r"""( +)(\w+): +("[^"\\]*"|'[^']*'|[^'"#\s][^#]*)""")
 SWEEP_RESULTS = ("success", "failure", "cancelled", "skipped")   # every value GitHub gives `needs.<job>.result`
 RECORD_SCHEMA = 1   # `check-plan-code.shard_record` writes this; a record of any other schema is a problem
 RECORD_KEYS = ("complete", "flaky", "schema", "shard", "total")
@@ -331,30 +334,40 @@ def step_run_block(workflow_text: str) -> str:
 
 def alert_wiring(workflow_text: str) -> tuple[list[str], dict[str, str]]:
     """PURE. `(needs, env)`: the jobs named by `needs:` on the job holding the alert step, and the variables DIRECTLY
-    under that step's own `env:`. An `env` value is read without its quotes and with one space inside `${{ }}`, so an
-    edit GitHub reads the same gives the same answer. Jobs and steps are split by `check-python-pin.py`'s readers
-    (there is no YAML parser here). `needs:` is read as one name or a `[a, b]` list; any other form reads as none, so
-    the case over it goes red. Raises when the step is absent."""
+    under that step's own `env:`. The alert step is the one whose `run:` is `ALERT_RUN`, whatever its name. An `env`
+    value is read without its quotes and with one space inside `${{ }}`, so an edit GitHub reads the same gives the
+    same answer. Jobs and steps are split by `check-python-pin.py`'s readers.
+
+    There is no YAML parser here, so only the forms understood whole are read, and any other reads as NOTHING, so the
+    case over it goes red. `needs:` is one bare name or a `[a, b]` list of them, each optionally quoted. Each line under
+    `env:` is `NAME: value`, all in one column, the value quoted or with no `#`; one other line leaves the whole `env:`
+    unread. A second line naming this script, comments aside, also reads as nothing: it may be a step that runs it with
+    other values. Raises when no step's `run:` is `ALERT_RUN`."""
     pin = _load("check_python_pin_1037", "check-python-pin.py")
+    script = ALERT_RUN.rsplit("/", 1)[1]
+    if sum(script in line and not line.lstrip().startswith("#") for line in workflow_text.splitlines()) > 1:
+        return [], {}
     for block in pin.job_blocks(workflow_text).values():
         for step in pin._steps(block):
-            if step.body[0].strip() != STEP_NAME[2:]:
+            if ALERT_RUN not in [line.strip() for line in step.body]:
                 continue
-            m = re.search(r"^    needs:(.*)$", block, re.M)
-            needs = [n.strip(" '\"") for n in m.group(1).strip(" []").split(",")] if m else []
-            env, depth, inside = {}, None, False
-            for line in step.body[1:]:
-                key, _, value = line.strip().partition(":")
-                if not key:   # a blank line; a comment is already gone, `_steps` drops it
-                    continue
-                indent = len(line) - len(line.lstrip())
-                if indent <= step.indent + 2:
-                    inside = key == "env"
+            m = re.search(r"^    needs: (.*)$", block, re.M)
+            text = m.group(1).strip(" ") if m else ""
+            items = text[1:-1].split(",") if text[:1] + text[-1:] == "[]" else [text]
+            names = [NEEDS_NAME.fullmatch(item.strip(" ")) for item in items]
+            needs = [n.group(2) for n in names] if all(names) else []
+            under, inside = [], False
+            for line in filter(str.strip, step.body[1:]):   # a comment is already gone, `_steps` drops it
+                if len(line) - len(line.lstrip()) <= step.indent + 2:
+                    inside = line.strip().partition(":")[0] == "env"
                 elif inside:
-                    depth = depth or indent   # the first variable's column; anything deeper belongs to another key
-                    if indent == depth:
-                        value = re.sub(r"^(['\"])(.*)\1$", r"\2", value.strip())
-                        env[key] = re.sub(r"\$\{\{\s*(.*?)\s*\}\}", r"${{ \1 }}", value)
+                    under.append(line.rstrip(" "))
+            own = [ENV_LINE.fullmatch(line) for line in under]
+            env = {}
+            if all(own) and len({v.group(1) for v in own}) == 1:   # one column: a deeper line is another key's
+                for v in own:
+                    value = re.sub(r"^(['\"])(.*)\1$", r"\2", v.group(3))
+                    env[v.group(2)] = re.sub(r"\$\{\{\s*(.*?)\s*\}\}", r"${{ \1 }}", value)
             return needs, env
     raise ValueError("no job holds the alert step")
 
@@ -517,7 +530,7 @@ def _self_test_body() -> int:
     _fx = ("jobs:\n  other:\n    needs: sweep\n    steps:\n      - run: x\n  alert:\n    needs: sweep\n    steps:\n"
            "      - name: before\n        env:\n          A: no\n        run: x\n      " + STEP_NAME + "\n"
            "        env:\n          # a comment\n          A: ${{ a.b }}\n          B: ${{ c }}/x/${{ d }}\n"
-           "        run: x\n")
+           "        run: python3 scripts/sweep-red-alert.py\n")
     _want = {"A": "${{ a.b }}", "B": "${{ c }}/x/${{ d }}"}
 
     def wired(*edits) -> tuple:
@@ -535,17 +548,27 @@ def _self_test_body() -> int:
     case("#1037 r1: quotes around a value change nothing",
          wired(("${{ a.b }}", '"${{ a.b }}"'), ("${{ c }}/x/${{ d }}", "'${{ c }}/x/${{ d }}'")), (["sweep"], _want))
     case("#1037 r1: a variable nested under another key of `env:` is not set",
-         [wired(("          B:", "          N:\n            B:"))[1], wired(("          A:", "          N:\n            A:"),
-                                                                         ("          B:", "            B:"))[1]],
-         [{"A": "${{ a.b }}", "N": ""}, {"N": ""}])
+         [wired(("          B:", "          N: &n\n            B:"))[1],
+          wired(("          A:", "          N: &n\n            A:"), ("          B:", "            B:"))[1]], [{}, {}])
     case("#1037 r1: a step whose `env:` is renamed, or sits under another key, sets nothing",
          [wired(("        env:", "        with:"))[1], wired(("        env:", "        with:\n          env:"))[1]],
          [{}, {}])
     case("#1037 r1: `needs:` is the alert's own job's — removed, renamed or a list — never another job's",
          [wired(("    needs: sweep\n", ""))[0], wired(("needs: sweep", "needs: verify"))[0],
           wired(("needs: sweep", 'needs: [verify, "sweep"]'))[0]], [[], ["verify"], ["verify", "sweep"]])
+    case("#1037 r2: a `needs:` that is not a bare name or a `[a, b]` list of them reads as none",
+         [wired(("needs: sweep", "needs: " + v))[0] for v in ("verify # , sweep", "[verify] # , sweep]", "[verify, sweep")],
+         [[], [], []])
+    case("#1037 r2: one line of `env:` that is not a plain `NAME: value` leaves the whole `env:` unread",
+         [wired(("${{ a.b }}", v))[1] for v in ("${{ a.b }} # x", "${{ a.b }}\n            more", "'${{ a.b }}")],
+         [{}, {}, {}])
+    _run = "        run: python3 scripts/sweep-red-alert.py\n"
+    case("#1037 r2: a second step running this script, whatever its name or `run:` form, reads as setting nothing",
+         [wired((_run, _run + "      " + STEP_NAME + "\n" + _run)),
+          wired((_run, _run + "      - name: again\n        run: |\n          python3 scripts/sweep-red-alert.py\n"))],
+         [([], {}), ([], {})])
     try:
-        alert_wiring(_fx.replace(STEP_NAME, "- name: renamed"))
+        alert_wiring(_fx.replace("sweep-red-alert.py", "other.py"))
         _raised_w = False
     except ValueError:
         _raised_w = True
