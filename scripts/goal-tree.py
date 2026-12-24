@@ -3,10 +3,12 @@
 
     python3 scripts/regen-pages.py --page goal-tree          # build the SERVED page (the Refresh button, /goal-tree)
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
+    python3 scripts/goal-tree.py --agenda                    # the current agenda alone, read now (it fetches, as
+                                                             # --snapshot does) and logged nowhere (backlog #1032)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1080 cases
+    python3 scripts/goal-tree.py --self-test                 # 1088 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -4875,6 +4877,18 @@ def _agenda_body_lines(snap: dict, now=None) -> list[str]:
     return out
 
 
+def agenda_view_lines(snap: dict, now) -> list[str]:
+    """PURE (backlog #1032). What `--agenda` prints: `agenda_lines`, the text `--print` prints, its heading whole. Two
+    things differ, because this is read alone and at a glance: the earlier agendas are counted, not listed, and a
+    snapshot with no agenda says so, where the tree's text leaves the section out. An earlier-agendas list that is not
+    readable is left to `agenda_lines`, which says NOT READ."""
+    hist, _ = snap_history(snap)
+    out = agenda_lines(dict(snap, agenda_history=[]) if hist else snap, now)
+    if snap_agenda(snap)[0] == "none":
+        out.append("AGENDA — none recorded")
+    return out + ([f"  earlier agendas: {len(hist)}, not listed here (--print lists them)"] if hist else [])
+
+
 def agenda_step_items(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
     """PURE. The steps grouped by when, each ending with its goals, as (kind, line) with kind "when" or "step" — ONE
     source for the text and the page, so the page never slices them out of the text by counting the lines above (r1
@@ -6413,6 +6427,9 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                          "`window: <prose>` and `until: YYYY-MM-DD HH:MM`, the local minute it ends (backlog #997)")
     ap.add_argument("--tick-agenda", type=int, metavar="N",
                     help="tick step N of the current agenda by hand (only a step naming no row or PR)")
+    ap.add_argument("--agenda", action="store_true",
+                    help="print the current agenda alone, read now as --snapshot reads it, fetch included, and logged nowhere, its heading "
+                         "whole (EXPIRED, end NOT DECLARED); used without any other mode (backlog #1032)")
     ap.add_argument("--owed-idle", action="store_true",
                     help="print the Owed items with no reason or a finished blocker, from the newest LOGGED snapshot "
                          "(no network; the SessionStart hook's mode, backlog #650)")
@@ -6431,6 +6448,13 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     a = ap.parse_args(raw)
     if a.self_test:
         return _self_test(suite_stop.stop_arg(raw))
+    others = [flag for flag, on in (
+        ("--snapshot", a.snapshot), ("--page", a.page), ("--print", a.print_), ("--record-agenda", a.record_agenda),
+        ("--tick-agenda", a.tick_agenda is not None), ("--owed-idle", a.owed_idle), ("--since-query", a.since_query),
+        ("--landed", a.landed)) if on]
+    if a.agenda and others:   # backlog #1032: beside a mode that writes, "read only" would not be true
+        print(f"CANNOT RUN — --agenda is used alone, not with {', '.join(others)}. Nothing was read or written.")
+        return 2
     if a.landed:         # reads the plan files and this clone's origin/master: no fetch, no derive, no write
         rc, lines = landed_report(a.landed, root, run or _SS._run)
         print("\n".join(lines))
@@ -6463,7 +6487,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         print("\n".join(lines))
         return OWED_IDLE_RC if lines[0].startswith(OWED_IDLE_CANNOT) else 0
     now, judge = read_clock()
-    if not (a.snapshot or a.page or a.print_ or a.record_agenda or a.tick_agenda is not None):
+    if not (a.snapshot or a.page or a.print_ or a.agenda or a.record_agenda or a.tick_agenda is not None):
         a.snapshot = a.page = True
     main_root, why = _SS.main_checkout(root, run or _SS._run)
     if why:
@@ -6493,7 +6517,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         threads = root / THREADS_REL
         # the declared threads lend a step their `waits`; read only by the modes that derive (not --page)
         declared = ([t for g in parse_threads(threads.read_text(), tree()) for t in g["threads"]]
-                    if (a.record_agenda or a.snapshot) and threads.is_file() else [])
+                    if (a.record_agenda or a.snapshot or a.agenda) and threads.is_file() else [])
         if a.record_agenda:
             try:
                 text = a.record_agenda.read_text(encoding="utf-8")
@@ -6510,7 +6534,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                                 None if src["errors"] and any(src["errors"].values()) else src, declared))
         if a.tick_agenda is not None:
             print(tick_agenda(agenda_path, a.tick_agenda, now))
-        if a.snapshot:
+        if a.snapshot or a.agenda:   # ONE derivation: --agenda is this reading, printed and not logged (backlog #1032)
             if not threads.is_file():
                 print(f"CANNOT RUN — {THREADS_REL} does not exist, so there is no tree to draw.")
                 return 2
@@ -6532,6 +6556,11 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 live["agenda_history"] = []
                 print(f"MALFORMED — {exc}")
                 rc = 1
+            if a.agenda:
+                hole = live["cannot"] and ["CANNOT RUN — this reading is INCOMPLETE; what needed these was NOT READ: "
+                                           + "; ".join(live["cannot"])]
+                print("\n".join([*hole, *filter(None, [behind_line(src)]), *agenda_view_lines(live, now)]))
+                return 2 if hole else rc
             if live["cannot"]:
                 print("CANNOT RUN — the snapshot was NOT logged: " + "; ".join(live["cannot"]))
                 rc = 2
@@ -16303,7 +16332,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
                        for c in ("needs", "agenda")]
             return "EXPIRED" in nd, re.search(r"AGENDA — NOT READ|EXPIRED|the current plan", ag_).group(0)
         for _n1030, _u1030 in ((1, "2026-12-18 02:00"), (2, "2026-12-25 02:00")):
-            (r / f"a1030-{_n1030}.txt").write_text(f"window: w{_n1030}\nuntil: {_u1030}\n## g\n- backlog #12 · go\n")
+            (r / f"a1030-{_n1030}.txt").write_text(f"window: w{_n1030}\nuntil: {_u1030}\n## g\n- backlog #12 · go\n"
+                                                 + "- backlog #11 · its thread declares a wait\n" * (_n1030 - 1))
         _w1030 = [_t20(lambda: _pg1030("2026-12-17 20:00", "--record-agenda", str(r / "a1030-1.txt"), down=False)),
                   _t20(lambda: _pg1030("2026-12-18 03:00")),
                   _t20(lambda: _pg1030("2026-12-18 03:00", "--record-agenda", str(r / "a1030-2.txt")))]
@@ -16314,7 +16344,85 @@ def _self_test_cases(st, *, outside: dict) -> None:
              (_w1030, (read_log(r / "main" / LOG_REL)[-1].get("agenda") or {}).get("until")),
              ([(False, "the current plan"), (True, "EXPIRED"), (False, "the current plan"), (False, "AGENDA — NOT READ")],
               "2026-12-18 02:00"))
+        # backlog #1032: `--agenda`, the agenda alone, through main. The two agendas above are recorded again, then the
+        # log is cut to the shapes: one ending 12-18 02:00, the later one, and one from before `until:` was asked for.
         (r / "main" / AGENDA_REL).unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            for _n1032, _t1032 in ((1, "2026-12-17 20:00"), (2, "2026-12-18 02:30")):
+                main(["--record-agenda", str(r / f"a1030-{_n1032}.txt")], root=r, now=_t1032, run=fake(ok)[0])
+        _two1032 = (r / "main" / AGENDA_REL).read_text()
+        _one1032 = _two1032.splitlines()[0] + "\n"
+        _old1032 = json.dumps({k: v for k, v in json.loads(_one1032).items() if k != "until"}) + "\n"
+
+        def _run1032(*argv, log=_one1032, now="2026-12-18 03:00", down=False, clock=None, extra=()):
+            """(rc, the lines printed, the files changed) of one `main` over an agenda log of `log` (None: no log)."""
+            p, seen = r / "main" / AGENDA_REL, lambda: {f: f.read_bytes() for f in r.rglob("*") if f.is_file()}
+            p.write_text(log) if log is not None else p.unlink(missing_ok=True)
+            was, buf_, stdin_ = seen(), io.StringIO(), sys.stdin
+            sys.stdin = io.StringIO()       # were --since-query let through, it reads this, never a terminal
+            try:
+                with contextlib.redirect_stdout(buf_), contextlib.redirect_stderr(buf_):
+                    rc_ = main(list(argv), root=r, now=now, clock=clock,
+                               run=fake(([(["git", "fetch"], (128, "offline"))] if down else []) + list(extra) + ok)[0])
+            except (Exception, SystemExit) as exc:      # noqa: BLE001 - a red value, never the end of the suite
+                rc_ = f"raised {type(exc).__name__}"
+            finally:
+                sys.stdin = stdin_
+            now_ = seen()
+            return rc_, buf_.getvalue().splitlines(), sorted(f.name for f in was.keys() | now_.keys()
+                                                             if was.get(f) != now_.get(f))
+        _from1032 = lambda lines, pre: next((lines[i:] for i, ln in enumerate(lines) if ln.startswith(pre)), [])
+        _gl1032 = (r / "main" / LOG_REL).read_text()
+        _view1032 = [_run1032("--agenda", log=lg, now=t) for lg, t in
+                     ((_one1032, "2026-12-18 03:00"), (_one1032, "2026-12-18 01:00"), (_old1032, "2026-12-18 03:00"))]
+        case("⭐ backlog #1032: --agenda prints the agenda's heading line whole — EXPIRED, current and `end NOT DECLARED`",
+             [(rc_, _from1032(ls, "AGENDA")[:1]) for rc_, ls, _ in _view1032],
+             [(0, ["AGENDA — EXPIRED 2026-12-18 02:00 — no current agenda (set 2026-12-17 20:00 · w1)"]),
+              (0, ["AGENDA — the current plan, set 2026-12-17 20:00 · until 2026-12-18 02:00 · w1"]),
+              (0, ["AGENDA — the current plan, set 2026-12-17 20:00 · w1 · end NOT DECLARED"])])
+        _runs1032 = [_run1032(*x, log=_two1032) for x in (["--agenda"], ["--snapshot", "--print"])]
+        _both1032 = [_from1032(ls, "AGENDA") for _, ls, _ in _runs1032]
+        (r / "main" / LOG_REL).write_text(_gl1032)
+        case("⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one "
+             "line instead of listing them; with none it says nothing of them",
+             (len(_both1032[0]) > 2 and _both1032[0][:-1] == _both1032[1][:len(_both1032[0]) - 1], _both1032[0][-1:],
+              [sum("earlier agendas" in ln for ln in ls) for ls in (*_both1032, _view1032[0][1])]),
+             (True, ["  earlier agendas: 1, not listed here (--print lists them)"], [1, 1, 0]))
+        (r / "main" / LOG_REL).write_text("not json\n")
+        _nolog1032 = _run1032("--agenda")
+        (r / "main" / LOG_REL).write_text(_gl1032)
+        case("⛔ backlog #1032: --agenda writes nothing, not one file differs, where --snapshot over the same world logs; nor "
+             "does it read the snapshot log, so one that cannot be read changes nothing it prints",
+             ([c for _, _, c in _view1032 + _runs1032], _nolog1032[0], _nolog1032 == _view1032[0]),
+             ([[], [], [], [], [pathlib.Path(LOG_REL).name]], 0, True))
+        _down1032 = _run1032("--agenda", down=True)
+        case("⛔ backlog #1032: --agenda over a reading with a hole exits 2, names the hole first in its own words, and "
+             "still prints the agenda",
+             (_down1032[0], [ln.split(";")[0] for ln in _down1032[1][:1]], "offline" in str(_down1032[1][:1]),
+              "logged" in " ".join(_down1032[1]), len(_from1032(_down1032[1], "AGENDA — EXPIRED")) > 1),
+             (2, ["CANNOT RUN — this reading is INCOMPLETE"], True, False, True))
+        case("⛔ backlog #1032: --agenda is never silent — an agenda log it cannot read exits 1 and says NOT READ, and with "
+             "none recorded it says so",
+             [(rc_, [ln.split(" line")[0] for ln in _from1032(ls, "AGENDA")]) for rc_, ls, _ in (_run1032("--agenda", log="not json\n"),
+                                                                 _run1032("--agenda", log=None))],
+             [(1, ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl"]), (0, ["AGENDA — none recorded"])])
+        _with1032 = [_run1032("--agenda", *x) for x in
+                     (["--snapshot"], ["--page", "--out", str(r / "p1032.html")], ["--print"], ["--tick-agenda", "1"],
+                      ["--record-agenda", str(r / "a1030-2.txt")], ["--owed-idle"], ["--since-query"], ["--landed", "x"])]
+        case("⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written",
+             [(rc_, [re.split(r"(?<= with )", ln)[0] for ln in ls], c) for rc_, ls, c in _with1032],
+             [(2, ["CANNOT RUN — --agenda is used alone, not with "], [])] * 8)
+        _ticks1032 = iter([_dt.datetime(2026, 12, 18, 1, 59), _dt.datetime(2026, 12, 18, 2, 1)])
+        case("⛔ backlog #1032: --agenda judges the end by the clock read AFTER the fetch, not the one the run began at",
+             _from1032(_run1032("--agenda", now=None, clock=lambda: next(_ticks1032))[1], "AGENDA")[:1],
+             ["AGENDA — EXPIRED 2026-12-18 02:00 — no current agenda (set 2026-12-17 20:00 · w1)"])
+        case("⛔ backlog #1032: --agenda says how far behind origin/master the checkout it read is, or that it could not tell",
+             [[re.search(r"NOT READ|\d+ merges? behind|$", ln).group(0) for ln in ls if "origin/master" in ln] for ls in
+              (_view1032[0][1], *(_run1032("--agenda", extra=[(["git", "rev-list", "--count"], (0, n)),
+                                                         (["git", "rev-parse", "--is-shallow-repository"], (0, "false\n"))])[1]
+                                  for n in ("3\n", "0\n")))],
+             [["NOT READ"], ["3 merges behind"], []])
+        (r / "main" / AGENDA_REL).unlink(missing_ok=True)
         if _log_before is not None:
             _log_p.write_text(_log_before)
         run, _ = fake([(["git", "fetch"], (128, "offline"))] + ok[1:])

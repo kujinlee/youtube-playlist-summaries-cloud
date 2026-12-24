@@ -14007,5 +14007,161 @@
     "expect": [
       "backlog #1030: the page says which reading its agenda is, beside NEEDS YOU's — this run's, or the snapshot's"
     ]
+  },
+  {
+    "name": "backlog #1032: --agenda drops `end NOT DECLARED` from the heading",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    out = agenda_lines(dict(snap, agenda_history=[]) if hist else snap, now)",
+        "    out = [ln.replace(' · end NOT DECLARED', '') for ln in agenda_lines(dict(snap, agenda_history=[]) if hist else snap, now)]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1032: --agenda prints the agenda's heading line whole — EXPIRED, current and `end NOT DECLARED`"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda lists every earlier agenda",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "dict(snap, agenda_history=[]) if hist else snap",
+        "snap"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one line instead of listing them; with none it says nothing of them"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda drops the earlier agendas without a word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return out + ([f\"  earlier agendas: {len(hist)}, not listed here (--print lists them)\"] if hist else [])",
+        "    return out"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one line instead of listing them; with none it says nothing of them"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda with no agenda recorded prints nothing of it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        out.append(\"AGENDA — none recorded\")",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is never silent — an agenda log it cannot read exits 1 and says NOT READ, and with none recorded it says so"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda logs the snapshot it read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                return 2 if hole else rc",
+        "                hole or append_if_changed(log_path, live, tree())\n                return 2 if hole else rc"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda writes nothing, not one file differs, where --snapshot over the same world logs; nor does it read the snapshot log, so one that cannot be read changes nothing it prints"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda beside another mode runs",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if a.agenda and others:",
+        "    if False and others:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda with --landed is not refused",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        ",\n        (\"--landed\", a.landed)) if on]",
+        ") if on]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda exits 0 over a reading with a hole",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return 2 if hole else rc",
+        "return rc"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda over a reading with a hole exits 2, names the hole first in its own words, and still prints the agenda"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda does not say which source was not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[*hole, *filter(",
+        "[*filter("
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda over a reading with a hole exits 2, names the hole first in its own words, and still prints the agenda"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda exits 0 over an agenda log it cannot read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "*agenda_view_lines(live, now)]))\n                return 2 if hole else rc",
+        "*agenda_view_lines(live, now)]))\n                return 2 if hole else 0"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda is never silent — an agenda log it cannot read exits 1 and says NOT READ, and with none recorded it says so"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda does not say how far behind the checkout is",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "*filter(None, [behind_line(src)]), ",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda says how far behind origin/master the checkout it read is, or that it could not tell"
+    ]
+  },
+  {
+    "name": "backlog #1032: --agenda reads no declared thread, so a step's declared wait is lost",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "or a.snapshot or a.agenda) and threads",
+        "or a.snapshot) and threads"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one line instead of listing them; with none it says nothing of them"
+    ]
   }
 ]
