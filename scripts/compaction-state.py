@@ -84,7 +84,7 @@ different compaction — SESSION_NOT_COMPACTION, printed, not fixed; STALE_AFTER
 
     python3 scripts/compaction-state.py --snapshot < payload.json   # what the PreCompact hook runs
     python3 scripts/compaction-state.py --print    < payload.json   # what the SessionStart hook runs
-    python3 scripts/compaction-state.py --self-test  # 129 cases
+    python3 scripts/compaction-state.py --self-test  # 140 cases
 
 EXIT CODES: 0 for every hook mode (failure is IN the text); 0/1 for --self-test; a child mode exits 0 when it wrote
 its file.
@@ -155,6 +155,12 @@ def _load(filename: str, alias: str):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+@functools.lru_cache(maxsize=None)
+def _gates():
+    """gates-for-pr.py, whose `aggregate_problems` is the ONE allow-list for the aggregate `verify` (backlog #1021 r1)."""
+    return _load("gates-for-pr.py", "_gates_for_pr_for_compaction")
 
 
 @functools.lru_cache(maxsize=None)
@@ -992,7 +998,7 @@ def real_time_cases(env) -> bool:
     return env.get(MUTATION_RUN_ENV) != "1"
 
 
-REQUIRED_JOB = "verify"   # THE required check (dev-process.md: renaming or splitting it leaves every PR pending)
+REQUIRED_JOB = "verify"   # THE required check (renaming it leaves every PR pending); backlog #1021: an aggregate of halves
 SELF_TEST_RUN = "python3 scripts/compaction-state.py --self-test"
 
 
@@ -1008,12 +1014,38 @@ def _block(lines: list[str], i: int) -> int:
     return j
 
 
+def _self_test_step(lines: list[str], job: int, name: str):
+    """In the job opened at `lines[job]`: None when no step runs SELF_TEST_RUN; a problem string when the line is there
+    but is not a step directly under the job's `steps:`; else (name, job, the step's line, its dash indent)."""
+    job_end = _block(lines, job)
+    # r2 (Codex M2): a step is a list item DIRECTLY under the job's own `steps:` key — the same text under
+    # `strategy.matrix` is data GitHub never runs.
+    key = next((i for i in range(job + 1, job_end) if re.fullmatch(r"    steps:\s*", lines[i])), None)
+    if key is None:
+        return None
+    steps_end = _block(lines, key)
+    item = next((len(l) - len(l.lstrip()) for l in lines[key + 1:steps_end]
+                 if l.strip() and not l.strip().startswith("#")), None)
+    run = next((i for i in range(key + 1, steps_end)
+                if re.fullmatch(rf"\s*(?:- )?run:\s*{re.escape(SELF_TEST_RUN)}\s*", lines[i])), None)
+    if run is None:
+        return None
+    run_ind = len(lines[run]) - len(lines[run].lstrip())
+    step = run if lines[run].lstrip().startswith("- ") else next(
+        (i for i in range(run - 1, key, -1)
+         if lines[i].lstrip().startswith("- ") and len(lines[i]) - len(lines[i].lstrip()) == run_ind - 2), None)
+    if step is None or len(lines[step]) - len(lines[step].lstrip()) != item:
+        return f"the `{SELF_TEST_RUN}` line is not a step directly under the `{name}` job's `steps:`"
+    return name, job, step, len(lines[step]) - len(lines[step].lstrip())
+
+
 def ci_runs_real_time(ci_text: str) -> str | None:
     """None when CI's REQUIRED job has a step running this self-test, with MUTATION_RUN_ENV unset; otherwise why
     not. Backlog #407's FAILS IF: the real-time run is dropped from CI, or kept where it cannot fail a PR.
 
     Read by LINE STRUCTURE (the project is stdlib-only, so no YAML parser): the `jobs:` key, the job REQUIRED_JOB at
-    the next indent, its `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
+    the next indent — or, when it carries `needs:` (backlog #1021, the aggregate of halves), the first job it needs
+    whose steps run the self-test, the aggregate allowed `if: always()` and nothing else — that job's `steps:` key, the list item directly under that key whose `run:` is SELF_TEST_RUN, and an
     `if:` or `continue-on-error:` on that job or step.
     ⚠ BOUND, stated rather than hidden: block-style YAML as `ci.yml` is written, with the step list indented deeper
     than `steps:` (a list at the key's own indent is refused). Flow-style steps (`- {run: …}`),
@@ -1021,39 +1053,66 @@ def ci_runs_real_time(ci_text: str) -> str | None:
     `if:` is refused, and `continue-on-error:` is refused unless literally `false`. The marker is caught only by its
     NAME anywhere in the file, so one assembled from `vars` or `fromJSON` is not seen. Also NOT seen (r3, F2): a
     `needs:` on a job that is skipped (GitHub then skips `verify` too), a step-level `shell:`, and a job-level or
-    workflow-level `defaults.run.shell`, any of which can make the step not run the script."""
+    workflow-level `defaults.run.shell`, any of which can make the step not run the script — on the job holding the
+    self-test; the AGGREGATE (backlog #1021 r1) is held to gates-for-pr.py `aggregate_problems`, its allow-list, and
+    (r3) the workflow's top level to its `workflow_problems`."""
     lines = ci_text.splitlines()
     try:
         top = next(i for i, l in enumerate(lines) if l.rstrip() == "jobs:")
     except StopIteration:
         return "no top-level `jobs:` in the workflow"
     end = _block(lines, top)
-    job = next((i for i in range(top + 1, end) if re.fullmatch(rf"  {REQUIRED_JOB}:\s*", lines[i])), None)
+    def job_at(name: str) -> int | None:
+        return next((i for i in range(top + 1, end) if re.fullmatch(rf"  {re.escape(name)}:\s*", lines[i])), None)
+
+    def own_keys(job: int) -> list[str]:
+        return [l for l in lines[job + 1:_block(lines, job)] if re.match(r"    [A-Za-z_-]+:", l)]
+
+    job = job_at(REQUIRED_JOB)
     if job is None:
         return f"no `{REQUIRED_JOB}` job, the required check"
-    job_end = _block(lines, job)
-    # r2 (Codex M2): a step is a list item DIRECTLY under the job's own `steps:` key — the same text under
-    # `strategy.matrix` is data GitHub never runs.
-    key = next((i for i in range(job + 1, job_end) if re.fullmatch(r"    steps:\s*", lines[i])), None)
-    if key is None:
-        return f"no `steps:` key in the `{REQUIRED_JOB}` job"
-    steps_end = _block(lines, key)
-    item = next((len(l) - len(l.lstrip()) for l in lines[key + 1:steps_end]
-                 if l.strip() and not l.strip().startswith("#")), None)
-    run = next((i for i in range(key + 1, steps_end)
-                if re.fullmatch(rf"\s*(?:- )?run:\s*{re.escape(SELF_TEST_RUN)}\s*", lines[i])), None)
-    if run is None:
-        return f"no `run: {SELF_TEST_RUN}` step in the `{REQUIRED_JOB}` job"
-    run_ind = len(lines[run]) - len(lines[run].lstrip())
-    step = run if lines[run].lstrip().startswith("- ") else next(
-        (i for i in range(run - 1, key, -1)
-         if lines[i].lstrip().startswith("- ") and len(lines[i]) - len(lines[i].lstrip()) == run_ind - 2), None)
-    if step is None or len(lines[step]) - len(lines[step].lstrip()) != item:
-        return f"the `{SELF_TEST_RUN}` line is not a step directly under the `{REQUIRED_JOB}` job's `steps:`"
-    dash = len(lines[step]) - len(lines[step].lstrip())
+    # backlog #1021: `verify` may be an AGGREGATE joining halves (its `needs:`); the self-test then runs in a half. The
+    # aggregate may carry `if: always()` — it must, to report a failed half (gates-for-pr.py `split_problems`) — and
+    # nothing else that could skip it or make it non-fatal. Its verdict (red unless every half succeeded) is
+    # gates-for-pr.py `--results`, guarded there; this reader only finds the half that runs the step.
+    agg = own_keys(job)
+    needs = next((m.group(1) for m in (re.match(r"    needs:\s*(.*?)\s*$", l) for l in agg) if m), None)
+    if needs is None:
+        holders = [REQUIRED_JOB]
+    else:
+        for k in agg:
+            m = re.match(r"\s*(if|continue-on-error):\s*(.*?)\s*$", k)
+            if m and not (m.group(1) == "if" and m.group(2) == "always()"):
+                return (f"the aggregate `{REQUIRED_JOB}` carries `{m.group(1)}: {m.group(2)}`, so the required check may "
+                        f"not run or not fail")
+        fm = re.fullmatch(r"\[([^\]]*)\]", needs)
+        holders = [n.strip() for n in (fm.group(1) if fm else needs).split(",")]
+        missing = [n for n in holders if job_at(n) is None]
+        if missing:
+            return f"the aggregate `{REQUIRED_JOB}` needs `{missing[0]}`, which the workflow does not define"
+        # r1 C1-M2: the aggregate's ALLOW-list is gates-for-pr's, never a second copy here — a `shell:` on its results
+        # step or a job-level `defaults:` makes it not run `--results`, so the required check could be green anyway.
+        # r3 R3-1: and the WORKFLOW's top level, gates-for-pr's `workflow_problems` — a quoted `"defaults":` there
+        # reaches the results step's shell as surely as one on the job.
+        allow = _gates().workflow_problems(ci_text) + _gates().aggregate_problems(
+            _gates()._pin().job_blocks(ci_text).get(REQUIRED_JOB, ""))
+        if allow:
+            return f"the aggregate `{REQUIRED_JOB}` fails gates-for-pr.py's allow-list: {allow[0]}"
+    found = None
+    for name in holders:
+        hit = _self_test_step(lines, job_at(name), name)
+        if hit is not None:
+            found = hit
+            break
+    if found is None:
+        where = f"`{REQUIRED_JOB}` job" if holders == [REQUIRED_JOB] else f"halves `{REQUIRED_JOB}` needs ({', '.join(holders)})"
+        return f"no `run: {SELF_TEST_RUN}` step in the {where}"
+    if isinstance(found, str):
+        return found
+    name, holder, step, dash = found
     step_lines = [lines[step][:dash] + "  " + lines[step][dash + 2:]] + lines[step + 1:_block(lines, step)]
-    job_keys = [l for l in lines[job + 1:job_end] if re.match(r"    [A-Za-z_-]+:", l)]
-    for where, keys in ((f"the `{REQUIRED_JOB}` job", job_keys),
+    job_keys = own_keys(holder)
+    for where, keys in ((f"the `{name}` job", job_keys),
                         ("the step", [l for l in step_lines if len(l) - len(l.lstrip()) == dash + 2])):
         for k in keys:
             m = re.match(r"\s*(if|continue-on-error):\s*(.*?)\s*$", k)
@@ -2163,6 +2222,50 @@ def _self_test_body() -> int:
                            is None,
                            ci_runs_real_time(wf().replace("  zz-other:", "  verify-extra:")) is None)),
              (False, False, True))
+        def split(half_extra="", agg_if="    if: always()\n", needs="[verify-1, verify-2]", agg_extra="", res_extra=""):
+            """backlog #1021: the SPLIT shape — the self-test in half `verify-1`, an aggregate `verify` needing both."""
+            return ("on: push\njobs:\n"
+                    f"  verify-1:\n    runs-on: ubuntu-latest\n{half_extra}    steps:\n"
+                    f"      - name: compaction-state self-test\n        run: {SELF_TEST_RUN}\n"
+                    "  verify-2:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"
+                    f"  verify:\n    needs: {needs}\n{agg_if}{agg_extra}    runs-on: ubuntu-latest\n    steps:\n"
+                    "      - env:\n          NEEDS: ${{ toJSON(needs) }}\n"
+                    f"        run: python3 scripts/gates-for-pr.py --results\n{res_extra}")
+        case("#1021: a SPLIT verify — the self-test in a half the aggregate `verify` needs — is found and accepted",
+             safe(lambda: (ci_runs_real_time(split()), ci_runs_real_time(split(needs="verify-1")))), (None, None))
+        case("#1021: ...and refused when that half may not run or not fail (`if:`, `continue-on-error:`)",
+             safe(lambda: [ci_runs_real_time(split(half_extra=x)) is None for x in
+                           ("    if: false\n", "    continue-on-error: true\n", "    timeout-minutes: 30\n")]),
+             [False, False, True])
+        case("#1021: ...and refused when the half holding it is one the aggregate does NOT need",
+             safe(lambda: ci_runs_real_time(split(needs="[verify-2]")) is None), False)
+        case("#1021: ...and the aggregate's own `if:` is allowed ONLY as `always()`; `continue-on-error` never",
+             safe(lambda: [ci_runs_real_time(split(agg_if=x, agg_extra=y)) is None for x, y in
+                           (("    if: always()\n", ""), ("    if: false\n", ""), ("    if: success()\n", ""),
+                            ("    if: always()\n", "    continue-on-error: true\n"))]), [True, False, False, False])
+        case("⭐ #1021 r1 C1-M2: ...and the aggregate held to gates-for-pr's ALLOW-list: `shell: true {0}` on its results "
+             "step, `defaults:` or `env:` on the job -> refused, the base shape accepted",
+             safe(lambda: [ci_runs_real_time(split(res_extra=r, agg_extra=a)) is None for r, a in
+                           (("", ""), ("        shell: true {0}\n", ""),
+                            ("", "    defaults:\n      run:\n        shell: true {0}\n"), ("", "    env:\n      X: y\n"))]),
+             [True, False, False, False])
+        case("⭐ #1021 r3 R3-1: ...and the WORKFLOW's top level held to gates-for-pr's allow-list: a quoted "
+             "`\"defaults\":` (`run: shell: true {0}` reaches the results step), `env:` or `---` -> refused",
+             safe(lambda: [ci_runs_real_time(p + split()) is None for p in
+                           ("", '"defaults":\n  run:\n    shell: true {0}\n', "env:\n  X: y\n", "---\n")]),
+             [True, False, False, False])
+        def hidden(c):
+            """backlog #1021 r4 C4-1: the reviewer's Text B — a job-level `defaults:` after the aggregate's `runs-on:`,
+            joined by `c`, which PyYAML reads as new lines and a `\\n` line reader as one."""
+            return split().replace("    runs-on: ubuntu-latest\n    steps:\n      - env:",
+                                   f"    runs-on: ubuntu-latest{c}    defaults:{c}      run:{c}        shell: true {{0}}\n"
+                                   "    steps:\n      - env:", 1)
+        for label, c in (("U+2028", " "), ("U+2029", " "), ("U+0085", "\x85"), ("a form feed", "\x0c")):
+            case(f"{'⭐ ' if c == chr(0x2028) else ''}#1021 r4 C4-1: the aggregate hiding `defaults: run: shell: true "
+                 f"{{0}}` behind {label} after its `runs-on:` -> refused (gates-for-pr's workflow_problems)",
+                 safe(lambda c=c: (hidden(c) != split(), ci_runs_real_time(hidden(c)) is None)), (True, False))
+        case("#1021: ...and the aggregate's `needs:` naming a job the workflow lacks is refused",
+             safe(lambda: ci_runs_real_time(split(needs="[verify-1, verify-9]")) is None), False)
         matrix = ("on: push\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        include:\n"
                   f"          - name: compaction-state self-test\n            run: {SELF_TEST_RUN}\n"
                   "    steps:\n      - run: echo no self-test\n")
