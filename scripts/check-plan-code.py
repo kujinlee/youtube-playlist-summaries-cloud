@@ -763,7 +763,8 @@ DATA_PATHS = {
                    "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
                    "scripts/gen-status-ask-page.py", "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
                    "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py",
-                   "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
+                   "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/pre-ci-gates.py",
+                   "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
                    "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
                    "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py",
                    "scripts/transcript_browser.py",
@@ -7561,6 +7562,8 @@ def _self_test_body() -> int:
                                       "scripts/explainer-serve.py",
                                       "scripts/fixture_git.py",
                                       "scripts/gates-for-pr.py",
+                                      # backlog #1024: the before-a-push runner of verify's fast steps.
+                                      "scripts/pre-ci-gates.py",
                                       "scripts/gen-backlog-page.py",
                                       "scripts/gen-features-page.py",
                                       "scripts/gen-goals-page.py",

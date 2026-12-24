@@ -3686,7 +3686,12 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-23 backlog #998 (build-998-owner-stop): 463 + 1 = 464 on top of explain wave 2 Task 15's. Gained: `check-inventory.py` ->
         # `check-ask-store.py` (`stop_asks` reads `docs/asks/` through its one reader, by load, when the D1 checkpoint
         # fires). Lost: 0.
-        pinned = (464, "afec8a0bcfaf4dbd")
+        # ⟳ 2026-12-24 backlog #1024 (build-1024-pre-ci-gates): 464 + 9 = 473. Gained: `check-selftest-counts.py` ->
+        # `pre-ci-gates.py` (its POPULATION row), and `pre-ci-gates.py` -> `fixture_git.py`, `gates-for-pr.py`,
+        # `check-selftest-counts.py` (its loads), `check-ask-store.py`, `check-fixture-variation.py`,
+        # `check-inventory.py`, `check-review-recorded.py` and `.claude/hooks/block-default-branch-push.sh` (commands
+        # it runs or names by path). Lost: 0.
+        pinned = (473, "d2ab39c2137fbbad")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

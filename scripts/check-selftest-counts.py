@@ -272,6 +272,8 @@ POPULATION: frozenset[str] = frozenset({
     "check-memory-link.py",
     # ⟳ 2026-11-01 (backlog #438): the per-PR battery runner, pinned in the commit that creates it.
     "gates-for-pr.py",
+    # 2026-12-24 (backlog #1024): the before-a-push runner of verify's fast steps, pinned in the commit that creates it.
+    "pre-ci-gates.py",
     # ⟳ 2026-10-29 (backlog #393): the plan-leak push gate, pinned in the commit that creates it.
     "check-plan-leak.py",
     # ⟳ 2026-11-08 (backlog #428): the push gate's detection, pinned in the commit that creates it.
@@ -869,6 +871,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "goal-tree.py": f"{_NOT_ARGV} — a goal-tree node key",
     "page_chrome.py": _BINARY,
     "page_markup.py": f"{_NOT_ARGV} — a goal-tree node key",
+    "pre-ci-gates.py": f"{_EXCLUDES} — paths whose absence makes a step NOT RUN (113/113 with none, 2026-12-24)",
     "push-command.py": f"{_NOT_ARGV} — an interpreter-name list",
     "strace_reads.py": f"{_EXCLUDES} — a path inside a fixture trace line",
 }

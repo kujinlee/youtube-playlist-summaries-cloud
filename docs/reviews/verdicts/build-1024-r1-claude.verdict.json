@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-1024-r1-claude.md": "100644 a08e7728a3fe5575be6b697d6afd67529aa401c8",
+    "docs/reviews/codex/build-1024-r1-codex.md": "100644 e8d41f85e4cc7da0e048a25945b5914388251d80",
+    "docs/reviews/verdicts/build-1024-r1-codex.verdict.json": "100644 badd7024e6bbdf3b24c796327ed7ee0ec661c2cf"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "33524c5bd7114e150459555e7eed25e0546a9077",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 13804 chars, names 33524c5bd711",
+  "refused": false,
+  "review": "build-1024-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-1024-pre-ci-gates",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
