@@ -1,0 +1,25 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3315 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T05:52:30Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ec3b7e8d6e91dde8edbf704d9ef2b90cd9145df1",
+  "intrusions": [],
+  "loosening_answers": {
+    "45cea1cdaaf2": "not a loosening",
+    "48bac9ada42e": "not a loosening",
+    "e7afe24ee241": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-999-r1-codex.txt",
+  "reason": "3315 chars",
+  "refused": false,
+  "review": "build-999-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T05:49:02Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-999-plan-progress"
+}
