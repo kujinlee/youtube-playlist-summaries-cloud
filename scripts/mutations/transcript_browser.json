@@ -161,8 +161,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    if not LOCK.acquire(blocking=False):\n        return 409",
-        "    if not LOCK.acquire(blocking=False) and False:\n        return 409"
+        "    if not LOCK.acquire(timeout=0 if report is None else BUILD_WAIT):\n        return 409",
+        "    if not LOCK.acquire(timeout=0 if report is None else BUILD_WAIT) and False:\n        return 409"
       ]
     ],
     "expect": [
@@ -1895,6 +1895,58 @@
     ],
     "expect": [
       "P27 token (S2 r2 Codex L1): a token whose write fails raises, and leaves no token file behind"
+    ]
+  },
+  {
+    "name": "a Refresh no longer tests the page's lock before its title pass (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if LOCK.locked():\n            return 409, held\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.26 who calls (backlog #974): a Refresh while a build holds the page is refused 409 BEFORE its title pass — no call starts and no title is saved"
+    ]
+  },
+  {
+    "name": "a Refresh whose pass ran does not wait for the build that took the page (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "timeout=0 if report is None else BUILD_WAIT",
+        "timeout=0"
+      ]
+    ],
+    "expect": [
+      "4.27 who calls (backlog #974): a build that takes the page DURING a Refresh's pass is waited for — the Refresh then rebuilds, 200, with its pass's counts"
+    ]
+  },
+  {
+    "name": "the 409 after a pass says only that a build is running, not what the pass made (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "(held if report is None\n                     else json.dumps({\"ok\": False, \"error\": pass_unshown(report)}).encode())",
+        "held"
+      ]
+    ],
+    "expect": [
+      "4.28 who calls (backlog #974): when that build outlasts the wait, the 409 SAYS the pass ran and what it made — its counts, or that they are unknown — never that they are shown, and the page is untouched"
+    ]
+  },
+  {
+    "name": "the 409 after a pass ended at its limit says its titles are shown (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "{pass_note(report).partition(' — ')[0]}",
+        "{pass_note(report)}"
+      ]
+    ],
+    "expect": [
+      "4.28 who calls (backlog #974): when that build outlasts the wait, the 409 SAYS the pass ran and what it made — its counts, or that they are unknown — never that they are shown, and the page is untouched"
     ]
   }
 ]

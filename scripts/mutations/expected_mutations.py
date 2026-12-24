@@ -3269,7 +3269,10 @@ EXPECTED_MUTATIONS = {
     # the gist never through md(), the message shown under a title, the failed and pending marks, the blank-message
     # title, the titling-off header, the busy label) — each seen red on a scratch copy via its named case; "the
     # section title is no longer escaped" re-bound to `section_head`'s `return html.escape(head), ...`.
-    "scripts/transcript_browser.py": 145,
+    # 2026-12-24, backlog #974: +4 — a held page refused before the pass, a build taken during the pass waited for,
+    # the 409 after a pass saying what it made and never that it is shown (4.26-4.28) — each seen red by hand on a
+    # scratch copy via its named case; "the busy check is dropped" re-bound to the acquire with a timeout.
+    "scripts/transcript_browser.py": 149,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's

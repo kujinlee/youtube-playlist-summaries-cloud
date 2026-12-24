@@ -60,7 +60,7 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 142 cases
+    python3 scripts/transcript_browser.py --self-test  # 145 cases
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROJECTS_ENV = "TRANSCRIPTS_PROJECTS_DIR"
 DEFAULT_DAYS = 3
 MAX_DAYS = 30
-BUILD_WAIT = 240          # seconds a first GET waits for a build already running
+BUILD_WAIT = 240          # seconds a first GET, or a Refresh whose title pass ran, waits for a build already running
 GIT_TIMEOUT = 30
 CAP = 1500
 # Overrides for the self-tests (and nothing else): None means the default path.
@@ -1320,24 +1320,40 @@ def page_response() -> tuple[int, bytes, dict]:
     return 200, (page if n else page + bar).encode(), headers
 
 
+def pass_unshown(report: dict) -> str:
+    """The error of a Refresh whose pass RAN and whose rebuild could not start (backlog #974): what the pass made,
+    that it is kept, and what to press. The page was not rebuilt, so nothing else would say it."""
+    made = (f"{report['new']} new, {report['failed']} failed, {report['pending']} still due" if "new" in report
+            else f"how many it made is unknown: {pass_note(report).partition(' — ')[0]}")
+    return (f"the title pass ran ({made}) and the titles it saved are kept, but another build has held the page for over "
+            f"{BUILD_WAIT} s, so the page was NOT rebuilt — press Refresh again to show them")
+
+
 def refresh_response(payload: dict) -> tuple[int, bytes]:
     """POST /transcripts/refresh `{"days": N}`: with titling on, ONE title pass in a child process (`run_pass`,
     bounded by TITLE_PASS_LIMIT, outside the lock); then rebuild under the lock. 400 bad days, 409 busy (a pass or a
-    build already running), 500 failed. ⟳ Phase 6 (2026-12-15): the server never calls the model itself."""
+    build already running), 500 failed. ⟳ Phase 6 (2026-12-15): the server never calls the model itself.
+    ⟳ backlog #974: a build that already holds the page is refused BEFORE the pass, so a refusal has spent no call.
+    The lock is only TESTED there, never held through the calls: a build may still take it during the pass, and that
+    one is WAITED for, up to BUILD_WAIT, because the calls are spent. Past the wait the 409 says what the pass made."""
     try:
         days = parse_days(payload.get("days"))
     except ValueError as exc:
         return 400, json.dumps({"ok": False, "error": str(exc)}).encode()
+    held = json.dumps({"ok": False, "error": "a build is already running — one at a time"}).encode()
     report = None
     if titles_on(_out()):
+        if LOCK.locked():
+            return 409, held
         try:
             report = run_pass(_out(), days)
         except Exception as exc:  # noqa: BLE001 — a pass that could not start is a failed refresh, said
             return 500, json.dumps({"ok": False, "error": _failed(exc)}).encode()
         if report.get("busy"):
             return 409, json.dumps({"ok": False, "error": "a title pass is already running — one at a time"}).encode()
-    if not LOCK.acquire(blocking=False):
-        return 409, json.dumps({"ok": False, "error": "a build is already running — one at a time"}).encode()
+    if not LOCK.acquire(timeout=0 if report is None else BUILD_WAIT):
+        return 409, (held if report is None
+                     else json.dumps({"ok": False, "error": pass_unshown(report)}).encode())
     try:
         info = build(days, report=report)
         STATE["error"] = None
@@ -2795,6 +2811,57 @@ def _self_test_body() -> int:
             a14.stdout.close()
             case("4.18 who calls: a Refresh while a pass runs answers 409 and builds nothing",
                  (grew14, busy14[0], "title pass is already running" in busy14[1].decode()), (True, 409, True))
+            # backlog #974: the page's build lock and a Refresh with titling ON. BUILD_WAIT is short here, so a Refresh
+            # that waits for a lock nobody releases ends soon. The section is DUE (4.14 removed the cache)
+            real_wait, real_run_pass = BUILD_WAIT, run_pass
+            n0 = started(ok_marks)
+            globals()["BUILD_WAIT"] = 0.2
+            LOCK.acquire()
+            try:
+                held26 = refresh_response({"days": 3})
+            finally:
+                globals()["BUILD_WAIT"] = real_wait
+                if LOCK.locked():
+                    LOCK.release()
+            case("4.26 who calls (backlog #974): a Refresh while a build holds the page is refused 409 BEFORE its title "
+                 "pass — no call starts and no title is saved",
+                 (held26[0], "a build is already running" in held26[1].decode(), started(ok_marks) - n0,
+                  titles_path(out4).exists()), (409, True, 0, False))
+
+            def refresh_with(rep: dict, wait: float, hold: float | None) -> tuple[int, dict]:
+                """A Refresh whose pass reports `rep`, while another build TAKES the lock during that pass and holds
+                it for `hold` s (None: past the Refresh's own `wait`)."""
+                timers = []
+
+                def pass_then_build(*a, **k):
+                    LOCK.acquire(blocking=False)
+                    if hold is not None:
+                        timers.append(threading.Timer(hold, LOCK.release))
+                        timers[0].start()
+                    return dict(rep)
+                globals()["run_pass"], globals()["BUILD_WAIT"] = pass_then_build, wait
+                try:
+                    code, body = refresh_response({"days": 3})
+                    return code, json.loads(body)
+                finally:
+                    globals()["run_pass"], globals()["BUILD_WAIT"] = real_run_pass, real_wait
+                    for t in timers:
+                        t.join()
+                    if LOCK.locked():
+                        LOCK.release()
+            rep27 = {"new": 2, "failed": 1, "calls": 3, "pending": 0, "stop": "", "why": {"k": "fixture"}, "note": ""}
+            c27, b27 = refresh_with(rep27, 60, 1.0)
+            case("4.27 who calls (backlog #974): a build that takes the page DURING a Refresh's pass is waited for — the "
+                 "Refresh then rebuilds, 200, with its pass's counts",
+                 (c27, b27.get("titles", {}).get("new"), b27.get("titles", {}).get("failed")), (200, 2, 1))
+            page28 = out4.read_bytes()
+            got28 = [refresh_with(r, 0.2, None) for r in (rep27, {"limit": True})]
+            case("4.28 who calls (backlog #974): when that build outlasts the wait, the 409 SAYS the pass ran and what it "
+                 "made — its counts, or that they are unknown — never that they are shown, and the page is untouched",
+                 ([(c, "the title pass ran" in str(b.get("error")), "2 new, 1 failed" in str(b.get("error")),
+                    "unknown" in str(b.get("error")), "are shown" in str(b.get("error"))) for c, b in got28],
+                  out4.read_bytes() == page28),
+                 ([(409, True, True, False, False), (409, True, False, True, False)], True))
             err15 = io.StringIO()
             with contextlib.redirect_stderr(err15):
                 rc15 = main(["--title-rounds", "1", "--out", str(td / "t4f" / OUT_REL), "--projects", str(proj)])
