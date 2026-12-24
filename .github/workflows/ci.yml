@@ -983,15 +983,17 @@ jobs:
       - name: check-inventory self-test
         run: python3 scripts/check-inventory.py --self-test
       # The live inventory (marketplace-inventory plan, Task 20): every component in docs/marketplace/components.json
-      # has a row that meets the row contract. rc 3 is the D1 checkpoint firing UNANSWERED — a STOP for the owner (Human
-      # step H4), printed, and NOT a CI failure; once inventory.json records the H4 answer over the same checkpoint it
-      # is rc 0 (backlog #1001). Only rc 1 (an inventory error) and rc 2 (CANNOT RUN) fail the job.
+      # has a row that meets the row contract. rc 3 is the D1 checkpoint firing UNANSWERED with an OPEN ask named for it: a
+      # STOP for the owner (Human step H4), printed, and NOT a CI failure; once inventory.json records the H4 answer over
+      # the same checkpoint it is rc 0 (backlog #1001). Every other code fails the job: rc 1 (an inventory error), rc 2
+      # (CANNOT RUN) and rc 4 (the stop fired and no open ask's FILE NAME carries its slug, backlog #998). Pass rc 3 and
+      # nothing else: this test is the only thing that turns rc 4 into a red job.
       - name: check-inventory (live)
         run: |
           set +e
           python3 scripts/check-inventory.py
           rc=$?
-          if [ "$rc" -eq 3 ]; then echo "::warning::check-inventory rc 3: the D1 checkpoint fired, unanswered or answered over a different checkpoint (owner's stop, not a CI failure)"; exit 0; fi
+          if [ "$rc" -eq 3 ]; then echo "::warning::check-inventory rc 3: the D1 checkpoint fired, unanswered or answered over a different checkpoint, and its ask is open (owner's stop, not a CI failure)"; exit 0; fi
           exit "$rc"
       # The component map's completeness check (marketplace-inventory plan, Task 5): every supporting
       # artifact is in a component or a reasoned exclusion, and no glob exclusion hides a file a
