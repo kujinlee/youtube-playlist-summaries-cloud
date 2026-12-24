@@ -3,7 +3,7 @@
 
     python3 scripts/check-explainer-inventory.py               # judge HEAD's pages against the inventory
     python3 scripts/check-explainer-inventory.py --stamp       # write the mark (and banner) the inventory owes
-    python3 scripts/check-explainer-inventory.py --self-test   # 43 cases
+    python3 scripts/check-explainer-inventory.py --self-test   # 45 cases
 
 Backlog #814. A composed page under `docs/explainers/` is rebuilt from the fragment beside it; a page with NO
 fragment can only be hand-edited, and a fragment with NO page is an input nothing composes. Counted again at
@@ -21,6 +21,7 @@ THE RULES, each a FAIL line naming the file:
       (`page_markup.has_historical_banner`); a `historical` fragment declares the mark (the composer draws the banner);
   R5  a `node:` entry does not declare the mark — owned and historical are two different answers;
   R6  over EVERY tracked page: a page declaring the mark shows the banner, and a banner never shows without the mark.
+A listed member or a page that writes a declaration outside its head, where no reader sees it, is a FAIL line too.
 
 THE POPULATION is read from git at `--rev` (HEAD) by check-page-types' own readers (`snapshot`, `fragment_texts`), never
 re-derived: a page is a tracked regular `*.html` DIRECTLY under docs/explainers/ (the spec's command has no `-r`) that
@@ -106,11 +107,14 @@ def parse_inventory(text: str) -> "tuple[dict[str, tuple[int, str]], list[str]]"
 
 
 def _mark(text: str, where: str) -> "tuple[str | None, str | None]":
-    """PURE. (the declared historical reason or None, why page_markup refused the declaration or None)."""
+    """PURE. (the declared historical reason or None, why the file's declarations are refused or None): `page_markup`
+    refused the mark, or the file writes a declaration where no reader sees it (`page_markup.unread_declaration`)."""
     try:
-        return page_markup.historical(text), None
+        declared, unread = page_markup.historical(text), page_markup.unread_declaration(text, text)
     except ValueError as exc:
         return None, f"{where}: its historical mark is refused — {exc}"
+    return (None, f"{where}: not every {unread} sits in its head, and no reader sees one anywhere else") if unread else (
+        declared, None)
 
 
 def evaluate(pages: "dict[str, str]", fragments: "dict[str, str]", inventory: str, nodes: "set[str]") -> "list[str]":
@@ -166,9 +170,10 @@ def stamp_reason(name: str) -> str:
 
 def stamped(text: str, reason: str, is_page: bool) -> str:
     """PURE. `text` with the historical mark after its first `</title>` end TAG (when it declares none) and, for a page,
-    the banner. The end tag is read as html.parser reads it (`page_markup._events`), the reading `historical` uses, so
-    a `</title>` in a comment or a script is not one and a second stamp finds the first mark. Idempotent. RAISES
-    ValueError when there is no `</title>` tag, or the banner has nowhere to go."""
+    the banner. The end tag is read as html.parser reads it (`page_markup._events`), so a `</title>` in a comment or a
+    script is not one. `historical` reads the head more strictly, so the mark is read back before it is returned: a
+    second stamp finds the first mark. RAISES ValueError when there is no `</title>` tag, the mark does not read back
+    (something before it ends the page's head), or the banner has nowhere to go."""
     if page_markup.historical(text) is None:
         at = next((text.index(">", pos) + 1 for kind, pos, tag, _attrs, _raw in page_markup._events(text)
                    if kind == "end" and tag == "title"), None)
@@ -176,6 +181,9 @@ def stamped(text: str, reason: str, is_page: bool) -> str:
             raise ValueError("no </title> to put the historical mark after")
         meta = f'<meta name="{page_markup.HISTORICAL_META}" content="{page_markup.escape(reason)}">'
         text = text[:at] + meta + text[at:]
+        if page_markup.historical(text) is None:
+            raise ValueError("something before the first </title> ends the page's head, so no reader would find the "
+                             "historical mark after it")
     return page_markup.with_historical_banner(text) if is_page else text
 
 
@@ -405,6 +413,10 @@ def _cases(shelf: pathlib.Path) -> int:
     case("I.16: a page declaring the mark twice is named for page_markup's refusal",
          lambda: (len(_r16), "2026-08-17-brief-old.html: its historical mark is refused" in _r16[0], "'b'" in _r16[0]),
          (1, True, True))
+    _r18 = [ev(pages={**PAGES, n: page("p", body="<p>b</p>" + mark("r"))}) for n in ("owned.html", "composed.html")]
+    case("I.18 (backlog #959): a page declaring the mark outside its head, owned by a node or composed, is refused, once",
+         [(len(r), all(s in r[0] for s in (n, "historical meta ('r')")) if r else False)
+          for r, n in zip(_r18, ("owned.html", "composed.html"))], [(1, True)] * 2)
     case("I.17: a composed page stamped whole (mark and banner) is clean — R6 is no ban on composed history",
          ev(pages={**PAGES, "composed.html": stamped(page("c"), "r", True)}), [])
 
@@ -452,6 +464,18 @@ def _cases(shelf: pathlib.Path) -> int:
         return out
     case("S.7: a </title> inside a comment or a script before the real title is no title — three stamps write ONE "
          "mark, after the real </title>, and one banner", _s7, [("z", 1, 1, True)] * 2)
+
+    def _s8() -> list:
+        out = []
+        for before in ("<noscript><style>a{}</style></noscript>", "<style><!-- a{} --></style>", "<object></object>",
+                       '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "x.dtd">', "<style>a{}</style>"):
+            try:
+                out.append(page_markup.historical(stamped(f"{before}<title>t</title><p>x</p>", "z", False)))
+            except ValueError as exc:
+                out.append("ends the page's head" in str(exc))
+        return out
+    case("S.8 (backlog #959): a mark no reader would find, after something that ends the head, is refused, saying why; "
+         "after a plain <style> it is written", _s8, [True] * 4 + ["z"])
 
     # End to end, through `main`, over a git repository built per case
     TREE = "# F\n## PRODUCT\n### alpha\nfor: A.\n### beta\nfor: B.\n"

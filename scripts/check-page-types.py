@@ -52,9 +52,10 @@ it on a clean tree. A topic page in a subdirectory of docs/explainers/ about a r
 "Must NOT show" cell of the spec with no marking element, and a second borrowed number nobody registered. That
 `read_open_rows` CALLS the owner's function is read from its source, not that it returns what the call gave; a
 difference is NUMBER's to see. The order of the list's lines, and a line repeated, are not judged.
-A type declared only inside `<template>`, `<noscript>` or `<svg>`, or on a meta tag with two `name` attributes, is
-accepted, though a browser may read no such declaration (round 1, CL1-L1, declined: no page builder here writes
-that). SECTIONS knows a section by its tag and class alone: the same content under another element or class, drawn
+A declaration (page-type, walks, subject, historical) written outside the page's head is refused; one inside a `<title>`
+or a `<textarea>` may be refused on one Python version and not on another (`page_markup.unread_declaration`), and is
+read on none. A fragment is asked only for its subject.
+SECTIONS knows a section by its tag and class alone: the same content under another element or class, drawn
 by a script, or in a document the page embeds (an iframe's `srcdoc`, a `data:` address) is not seen. Pages are read as
 UTF-8: a tag spelled through another declared charset's escapes (ISO-2022-JP), or a page a browser takes for UTF-16, is not seen.
 SECTIONS is for a section copied or drawn by mistake: the pages come from our own builders and agents, and a page
@@ -77,7 +78,7 @@ Usage:
         # T=$(mktemp -d); python3 scripts/gen-backlog-page.py --out "$T/backlog-table.html";
         # python3 scripts/gen-goals-page.py --out "$T/goals.html"; python3 scripts/gen-features-page.py --out
         # "$T/features.html"; python3 scripts/goal-tree.py --page --out "$T/goal-tree.html"; then --built "$T"
-    python3 scripts/check-page-types.py --self-test  # 81 cases
+    python3 scripts/check-page-types.py --self-test  # 88 cases
 """
 from __future__ import annotations
 
@@ -178,11 +179,14 @@ def list_lines(blob: bytes, rev: str) -> list[str]:
 
 
 def declaration(text: str) -> "tuple[str | None, str | None]":
-    """PURE. (the page's declared type or None, why `page_markup.page_type` refused its declaration or None)."""
+    """PURE. (the page's declared type or None, why its declaration is refused or None): `page_markup.page_type` refused
+    it, or the page writes one of the four declarations where no reader sees it (`page_markup.unread_declaration`)."""
     try:
-        return page_markup.page_type(text), None
+        kind, unread = page_markup.page_type(text), page_markup.unread_declaration(text, text)
     except ValueError as exc:
         return None, str(exc)
+    return (None, f"not every {unread} sits in the page's head, and no reader sees one anywhere else") if unread else (
+        kind, None)
 
 
 def untyped(pages: dict[str, str]) -> set[str]:
@@ -1164,6 +1168,23 @@ def _cases(shelf: str) -> int:
           run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ(" backlog #7 ")})[:2],
           found(run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ("goal:x")}), FRAG, "node:<slug>")),
          (ONE, ONE, (0, []), ONE))
+    # backlog #959: a declaration the page's head does not hold is read by nobody, so the page is refused (round 1, CL-1)
+    KIND = '<meta name="page-type" content="{}">'.format
+    for what, at, text, says in (
+            ("a second page-type in a topic page's body", NEW, page("topic") + KIND("walkthrough"),
+             "page-type meta ('topic', 'walkthrough')"),
+            ("a second subject in a topic page's body", NEW, page("topic") + SUBJ("PR #9"),
+             "subject meta ('concept', 'PR #9')"),
+            ("a second subject in the body, in no known form", NEW, page("topic") + SUBJ("bad"),
+             "subject meta ('concept', 'bad')"),
+            ("a page-type in a legacy page's body", OLD, page() + KIND("topic"), "page-type meta ('topic')"),
+            ("an unknown page-type in a legacy page's body", OLD, page() + KIND("nonsense"),
+             "page-type meta ('nonsense')"),
+            ("a subject in a legacy page's body", OLD, page() + SUBJ("concept"), "subject meta ('concept')"),
+            ("a subject in a legacy page's <template>", OLD, page(None, f"<template>{SUBJ('concept')}</template>"),
+             "subject meta ('concept')")):
+        case(f"backlog #959: {what} is refused, once, naming the page and what was written",
+             found(run({X + at: text}), at, says), ONE)
     fresh = {X + "n.html": page("topic"), X + "n.fragment.html": page(None, SUBJ("concept"))}
     case("5.15 a fragment added since the fork is not a page, and is compared with its page",
          (run(fresh)[:2], found(run({**fresh, X + "n.fragment.html": SUBJ("PR #7")}), "n.html", "PR #7", "concept")),

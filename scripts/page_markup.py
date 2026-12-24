@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 332 cases
+    python3 scripts/page_markup.py --self-test  # 336 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -891,8 +891,10 @@ TYPE_META = "page-type"
 WALKS_META = "walks"
 
 
-# backlog #959: THE HEAD OF A PAGE, one token at a time, as the HTML Standard's tokenizer reads it (§13.2.5) — quotes
-# included, so an unterminated one matches nothing. `html.parser` is not asked: it reads a `<meta>` inside a
+# backlog #959: THE HEAD OF A PAGE, one token at a time, as the HTML Standard's tokenizer splits it (§13.2.5) — quotes
+# included, so an unterminated one matches nothing. Two details of a VALUE are not the Standard's: its character
+# references are decoded by the rule for text (`html.unescape`), and a name is trimmed with `str.strip`, so of a
+# no-break space too. `html.parser` is not asked: it reads a `<meta>` inside a
 # `<template>`, a `<noscript>` or an `<svg>`, and inside a `<textarea>`, a `<title>` or an open quote it answers
 # differently by Python version. What does not match ENDS the head, so a construct missing here is a declaration NOT
 # read, never one a browser does not have. That is the bound: do not add an element because a page could hold one.
@@ -923,12 +925,15 @@ def _meta_contents(document: str, name: str) -> list[str]:
 
 
 def unread_declaration(document: str, head: str) -> str | None:
-    """PURE. The first of the four declarations that `document` writes as a tag more often than `head`, the part of it
-    that becomes a page's head, declares it; as "NAME meta (every value written)", or None. For a WRITER, which
-    must refuse a declaration no reader will see (backlog #959). Loose on purpose (`_events`): it only ever refuses."""
+    """PURE. A declaration that `document` writes as a tag more often than `head`, the part of it that becomes a page's
+    head, declares it; as "NAME meta (every value written)", or None. Asked by kind, in the order page-type, walks,
+    subject, historical: of two, that order says which is named, not the place on the page. For the composer and the
+    gates over committed pages, which must refuse a declaration no reader will see (backlog #959). RAISES ValueError on
+    markup `_events` cannot read. BOUND: `_events` is html.parser's loose reading, so unlike the four readers this
+    answer can differ by Python version (a declaration inside a `<title>` or a `<textarea>`); it only ever refuses."""
+    metas = [dict(reversed(attrs or ())) for _k, _at, tag, attrs, _raw in _events(document) if tag == "meta"]
     for name in (TYPE_META, WALKS_META, SUBJECT_META, HISTORICAL_META):
-        written = [a.get("content") or "" for _k, _at, tag, attrs, _raw in _events(document) if tag == "meta"
-                   for a in [dict(attrs or ())] if (a.get("name") or "").strip().lower() == name]
+        written = [a.get("content") or "" for a in metas if (a.get("name") or "").strip().lower() == name]
         if len(written) > len(_meta_contents(head, name)):
             return f"{name} meta ({', '.join(map(repr, written))})"
     return None
@@ -2122,14 +2127,29 @@ def _subject_cases(case, head: str) -> None:
              '<script src="s.js"></script><meta charset="utf-8">\n<meta\n name = "subject"\tcontent = "PR &#35;8">',
              _m959)],
          [("PR", "7"), ("PR", "8"), ("concept", "")])
-    case("1.39: unread_declaration names the first declaration written but not in the head, with every value; none for "
-         "a complete head, nor for one in a comment",
+    case("1.39: unread_declaration names a declaration written but not in the head, with every value; none for a "
+         "complete head, nor for one in a comment",
          [_try(lambda: unread_declaration(_m959, _m959)),
           _try(lambda: unread_declaration(f"{_m959}<!-- {_m959} -->", _m959)),
           _try(lambda: unread_declaration(_m959, "")),
           _try(lambda: unread_declaration(f'{_m959}<p>x</p><meta name="Subject" content="PR #1">', _m959)),
           _try(lambda: unread_declaration('<p>x</p><meta name="walks">', ""))],
          [None, None, "subject meta ('concept')", "subject meta ('concept', 'PR #1')", "walks meta ('')"])
+    _kinds959 = [f'<meta name="{n}" content="v">' for n in ("historical", "subject", "walks", "page-type")]
+    case("1.40: unread_declaration answers by kind (page-type, walks, subject, historical), not by place on the page",
+         [_try(lambda k=k: unread_declaration("<p>x</p>".join(_kinds959[:k]), "")) for k in (4, 3, 2, 1)],
+         ["page-type meta ('v')", "walks meta ('v')", "subject meta ('v')", "historical meta ('v')"])
+    case("1.41: unread_declaration: of a name written twice on one tag the first counts, as for the reader",
+         [_try(lambda d=d: unread_declaration(d, d)) for d in (
+             f'<meta name="subject" name="x" content="concept"><template>{_m959}</template>',
+             f'<meta name="x" name="subject" content="concept"><p>x</p><meta name="x" name="subject">')],
+         ["subject meta ('concept', 'concept')", None])
+    case("1.42: subject: a declaration after a `<body>` tag is none",
+         _try(lambda: subject(f"<title>t</title><body>{_m959}")), None)
+    case("1.43: subject: a tag is named in ASCII letters, so one spelled with a letter that only folds to s or k ends "
+         "the head",
+         _reads(f"<\u017ftyle>a{{}}</\u017ftyle>{_m959}", f"<lin\u212a rel=x>{_m959}",
+                f"<STYLE>a{{}}</STYLE>{_m959}", f"<LINK rel=x>{_m959}"), [None, None, ("concept", ""), ("concept", "")])
     # 1.8 the table names two kinds, and only two (an independent literal + the identity case)
     _home = _try(lambda: SUBJECT_HOME)
     case("1.8: SUBJECT_HOME is exactly backlog -> backlog-table and node -> goals",

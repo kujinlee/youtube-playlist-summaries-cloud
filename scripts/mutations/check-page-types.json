@@ -966,5 +966,16 @@
       ]
     ],
     "expect": "5.18 an id `key_link` would not build is no card, and a void element is never open around a link"
+  },
+  {
+    "name": "backlog #959: a declaration written outside the head is not asked for",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "kind, unread = page_markup.page_type(text), page_markup.unread_declaration(text, text)",
+        "kind, unread = page_markup.page_type(text), None"
+      ]
+    ],
+    "expect": "backlog #959: a second page-type in a topic page's body is refused, once, naming the page and what was written"
   }
 ]

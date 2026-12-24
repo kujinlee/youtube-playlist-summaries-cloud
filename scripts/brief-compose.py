@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 345 cases
+    python3 scripts/brief-compose.py --self-test  # 346 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -3543,7 +3543,7 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
     case("the requested title reaches the document's <title>, not a placeholder",
          "<title>Quarterly review</title>" in _titled)
     # backlog #958: a title is TEXT. Read back as a browser reads a <title>: its raw text, references decoded.
-    _asked958 = 'a < b & "c" </title><b>bold</b>'
+    _asked958 = 'a < b & "c" &lt; &copy; </title><b>bold</b>'
     _got958 = re.findall(r"<title>(.*?)</title>",
                          compose("<title>x</title><style>:root{--nobody-defines-this:#123}</style><p>p</p>", _asked958,
                                  ocss, omk, osc), re.S)
@@ -5192,6 +5192,13 @@ const out = {};
              "exit 2, naming it, nothing written",
              [(rc, f"the {n} meta (" in err, ls) for (rc, err, ls), n in
               zip(_r959, ("page-type", "walks", "subject", "historical"))] == [(2, True, [])] * 4, str(_r959)[:300])
+        # The page's head is what `compose` puts there: the fragment up to its first </style>, not the whole fragment
+        _k959 = [_refused8(f"{_TOPIC}{a}<style>a{{}}</style>{b}") for a, b in (
+            ("", _subj("concept")), (_subj("concept"), ""))]
+        case("backlog #959: a subject straight after the fragment's first </style> is refused, naming it; the same one "
+             "before it composes",
+             [(rc, "the subject meta ('concept')" in err, bool(ls)) for rc, err, ls in _k959]
+             == [(2, True, False), (0, False, True)], str(_k959)[:300])
 
         # ── backlog #475 Task 2b: THE TOPIC PAGE SHOWS ITS SUBJECT, AS A LINK TO ITS HOME ────────────────────────
         # Every call through `_try8`: a missing name is a failing case, never an aborted suite.

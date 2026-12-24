@@ -2576,5 +2576,27 @@
       ]
     ],
     "expect": "backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked"
+  },
+  {
+    "name": "backlog #959: the whole fragment is taken as the page's head",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "unread_declaration(content, content.split(\"</style>\", 1)[0])",
+        "unread_declaration(content, content)"
+      ]
+    ],
+    "expect": "backlog #959: a subject straight after the fragment's first </style> is refused, naming it; the same one before it composes"
+  },
+  {
+    "name": "backlog #958: only the < of a title is escaped",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "{page_markup.escape(title)}</title>",
+        "{title.replace('<', '&lt;')}</title>"
+      ]
+    ],
+    "expect": "backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked"
   }
 ]
