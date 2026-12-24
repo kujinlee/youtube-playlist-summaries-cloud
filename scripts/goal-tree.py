@@ -6,7 +6,7 @@
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
     python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
-    python3 scripts/goal-tree.py --self-test                 # 1071 cases
+    python3 scripts/goal-tree.py --self-test                 # 1075 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -121,6 +121,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -2882,31 +2883,40 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
 # or a range, where `Tasks 3 to 5` names 3 alone and a count that ends the list (`Tasks 1, 2 and 3 fixes`) is read as a
 # task. A date written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read
 # as numbers, so `Tasks 12-23` is a range. The list also ends at a second dash (`Tasks 1-3-5` names 1 to 3), and at a
-# number glued to more letters or longer than TASK_DIGITS. A task whose merge was reverted still counts as named: a
-# revert names nothing and un-names nothing. A plan under a directory that cannot be listed, or that a symlink stands
-# for, is not asked for a longer phrase.
+# number that cannot be read: longer than four digits, glued to more letters (an accent counts as one), or the start of
+# a date. A range whose high end cannot be read names nothing (`Tasks 12-9B`), and the ids before it stay. A task whose
+# merge was reverted still counts as named: a revert names nothing and un-names nothing. A plan under a directory that
+# cannot be listed, or that a symlink stands for, is not asked for a longer phrase.
 # ⛔ The text after `Task` is read ONCE, left to right, and never rewritten: when a date, a range and an id were three
 # rewrites in a row, each read the last one's leftovers and named ids nobody wrote (backlog #1036).
 TASK_WORD = re.compile(r"\bTask(s?)\s+")
-# one id: a whole word (`3` is not in `3rd`), and not the year that opens a date
-TASK_ID = re.compile(r"(?![0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2})([0-9]+)([a-z]?)(?!\w)")
-TASK_DASH = re.compile(r"\s*[-\u2013]\s*")
+# one id: a whole word (`3` is not in `3rd`), and not the year that opens a date. At most four digits: no plan has 10,000
+# tasks, and `int` raises on a number of thousands of digits
+TASK_ID = re.compile(r"(?![0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2})([0-9]{1,4})([a-z]?)(?!\w)")
+TASK_DASH = re.compile(r"\s*[-\u2013]\s*(?=\d)")      # a range's dash: a number follows it, readable or not
 TASK_JOIN = re.compile(r"\s*(?:,(?:\s*(?:and\b|&))?|/|and\b|&|\+)\s*")
-TASK_DIGITS = 4         # no plan has 10,000 tasks, and `int` raises on a number of thousands of digits
 MAX_SPAN = 20
+
+
+def _id_at(text: str, pos: int) -> re.Match[str] | None:
+    """PURE. The id written at `pos`, or None. A combining mark after it is part of its word, which `\\w` does not know."""
+    m = TASK_ID.match(text, pos)
+    return None if m and unicodedata.category(text[m.end():m.end() + 1] or " ").startswith("M") else m
 
 
 def _ids_at(text: str, pos: int, many: bool) -> list[str]:
     """PURE. The ids written at `pos`: one, or with `many` a list of ids and ranges, up to the first thing that is
-    neither. A range that is not ascending, or is wider than MAX_SPAN, names NOTHING — not its two endpoints, which
-    would be a guess about what the writer meant. A dash beside a lettered id (`5b-5c`) names the two ids."""
+    neither. A range names NOTHING, not its endpoints, which would be a guess about what the writer meant, in two cases:
+    its high end cannot be read (too long, glued to more letters, a date), which also ends the list; or it is readable
+    but not ascending, or wider than MAX_SPAN, and the list goes on. A dash between two ids of which one is lettered
+    (`5b-5c`) names the two."""
     ids: list[str] = []
-    while lo := TASK_ID.match(text, pos):
+    while lo := _id_at(text, pos):
         dash = TASK_DASH.match(text, lo.end()) if many else None
-        hi = TASK_ID.match(text, dash.end()) if dash else None
-        ends = [lo, hi] if hi else [lo]
-        if any(len(e.group(1)) > TASK_DIGITS for e in ends):
+        hi = _id_at(text, dash.end()) if dash else None
+        if dash and not hi:
             break
+        ends = [lo, hi] if hi else [lo]
         if hi and not lo.group(2) and not hi.group(2):
             first, last = int(lo.group(1)), int(hi.group(1))
             ids += [str(i) for i in range(first, last + 1)] if first < last <= first + MAX_SPAN else []
@@ -11234,11 +11244,14 @@ TASK_SHAPES = [
 
 def _generated_task_tails():
     """Every one to three of five numbers with a separator between them, under each word, and numbers too long for
-    `int`. A separator that starts with a letter glues itself to the number before it."""
+    `int`. A separator that starts with a letter glues itself to the number before it. One and two numbers also meet a
+    full-width digit, an underscore, a precomposed accent and a combining one (three would triple the run)."""
     import itertools
-    nums, seps = ("1", "3", "5b", "12", "12026"), (", ", " and ", "-", "\u2013", "/", " to ", "x ", "B", "rd ")
     for head in ("Task ", "Tasks "):
         for n in (1, 2, 3):
+            nums, seps = ("1", "3", "5b", "12", "12026"), (", ", " and ", "-", "\u2013", "/", " to ", "x ", "B", "rd ")
+            if n < 3:
+                nums, seps = nums + ("\uff15",), seps + ("_", "\u00e9 ", "\u0301 ")
             for ns in itertools.product(nums, repeat=n):
                 for ss in itertools.product(seps, repeat=n - 1):
                     yield head + "".join(a + b for a, b in zip(ns, ss)) + ns[-1]
@@ -11248,20 +11261,23 @@ def _generated_task_tails():
 
 def _unearned_ids(tail: str, ids: list) -> list:
     """The self-test's own oracle, sharing nothing with the reader: the `ids` that are neither a whole word of `tail`
-    nor inside a range two NEIGHBOURING whole numbers span upward. It knows no date, no list and no MAX_SPAN."""
+    nor inside a range two NEIGHBOURING whole numbers span upward, or are not ASCII. An accent belongs to its word,
+    written either way. It knows no date, no list and no MAX_SPAN."""
     words, gaps, inside = [], [""], False           # gaps[i] is the text between words[i - 1] and words[i]
     for ch in tail:
-        if ch.isalnum() or ch == "_":
+        letter = ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
+        if letter:
             if not inside:
                 words.append("")
                 gaps.append("")
             words[-1] += ch
         else:
             gaps[-1] += ch
-        inside = ch.isalnum() or ch == "_"
+        inside = letter
     spans = [(int(a), int(b)) for a, b, gap in zip(words, words[1:], gaps[1:])
              if gap.strip() in ("-", "\u2013") and a.isdecimal() and b.isdecimal() and len(a) < 9 > len(b)]
-    return [i for i in ids if i not in words and not (i.isdecimal() and any(lo <= int(i) <= hi for lo, hi in spans))]
+    return [i for i in ids if not i.isascii()
+            or i not in words and not (i.isdecimal() and any(lo <= int(i) <= hi for lo, hi in spans))]
 
 
 def _plan_landed_cases(case) -> None:
@@ -11335,7 +11351,7 @@ def _plan_landed_cases(case) -> None:
     read = [(t, read_tail(t)) for t in _generated_task_tails()]
     case("⛔ backlog #1036: over every generated subject, an id returned is a whole word of the subject or lies inside an "
          "ascending range of two whole numbers, and nothing raises",
-         (len(read), [(t[:30], got) for t, got in read if isinstance(got, str) or _unearned_ids(t, got)][:5]), (20720, []))
+         (len(read), [(t[:30], got) for t, got in read if isinstance(got, str) or _unearned_ids(t, got)][:5]), (21136, []))
     case("⭐ backlog #1036: a subject of every shape master really carries names what it always named",
          [tasks_named(s, p) for p, s, _ids in TASK_SHAPES], [ids for _p, _s, ids in TASK_SHAPES])
     case("⛔ backlog #1036: an id ends where its word ends, so none is cut out of `3rd`, `5bx`, `5B` or `and4`; the same "
@@ -11343,8 +11359,22 @@ def _plan_landed_cases(case) -> None:
          [read_tail(t) for t in ("Task 3rd pass", "Tasks 5bx", "Task 5B", "Tasks 3 and4", "Tasks 3, and4", "Tasks 2, 3rd",
                                  "Task 3 pass", "Tasks 5b x", "Tasks 3 and 4")],
          [[], [], [], ["3"], ["3"], ["2"], ["3"], ["5b"], ["3", "4"]])
-    case("⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends "
-         "in one names nothing, thousands of digits included; one of TASK_DIGITS is read",
+    case("⛔ backlog #1036 r1 CL-3/CX-1: an accent is part of the word, so `5é` is no id whether the accent is one character "
+         "with its letter or a combining mark after it, at either end of a range; `5e` is",
+         [read_tail(t) for t in ("Task 5\u00e9 x", "Task 5e\u0301 x", "Tasks 2, 5\u0301", "Tasks 1-5e\u0301", "Task 5e x")],
+         [[], [], ["2"], [], ["5e"]])
+    case("⛔ backlog #1036 r1 CL-1: a range whose high end cannot be read names nothing and ends the list, and the ids "
+         "before it stay; a dash with no number after it opens no range",
+         [read_tail(t) for t in ("Tasks 12-9B", "Tasks 1-3rd", "Tasks 3-2026-12-23", "Tasks 1-12026", "Tasks 5b-12026",
+                                 "Tasks 3-\uff15", "Tasks 2, 1-12026", "Tasks 2, 12-9B, 4", "Tasks 3 and 4 - the rest")],
+         [[], [], [], [], [], [], ["2"], ["2"], ["3", "4"]])
+    case("⛔ backlog #1036 r1 CX-2: what is not a separator ends the list — an em dash, a minus sign, `;`, `.`, `or` or a "
+         "space alone",
+         [read_tail(f"Tasks 1{sep}3") for sep in ("\u2014", " \u2014 ", "\u2212", "; ", ". ", " or ", " ")], [["1"]] * 7)
+    case("backlog #1036 r1 CL-4: a range may reach 20 past its low end, and no further",
+         [read_tail("Tasks 1-21"), read_tail("Tasks 1-22")], [[str(i) for i in range(1, 22)], []])
+    case("⛔ backlog #1036 CX4-1/CX4-2: a number longer than four digits is no id and ends the list, and a range that ends "
+         "in one names nothing, thousands of digits included; one of four is read",
          [read_tail(t) for t in ("Tasks 12026-12-23", "Tasks 1-" + "9" * 5000, "Tasks 1-12026", "Tasks 2, 1-12026",
                                  "Task 12026", "Tasks 2, 12026, 3", "Task 1202", "Tasks 1201-1202")],
          [[], [], [], ["2"], [], ["2"], ["1202"], ["1201", "1202"]])

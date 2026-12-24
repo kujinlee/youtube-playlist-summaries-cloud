@@ -12869,8 +12869,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "([0-9]+)([a-z]?)(?!\\w)",
-        "([0-9]+)()(?!\\w)"
+        "([0-9]{1,4})([a-z]?)(?!\\w)",
+        "([0-9]{1,4})()(?!\\w)"
       ]
     ],
     "expect": [
@@ -13649,8 +13649,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\\s*[-\\u2013]\\s*\"",
-        "\\s*[-]\\s*\""
+        "\\s*[-\\u2013]\\s*(",
+        "\\s*[-]\\s*("
       ]
     ],
     "expect": [
@@ -13662,38 +13662,25 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if any(len(e.group(1)) > TASK_DIGITS for e in ends):",
-        "if False:"
+        "([0-9]{1,4})",
+        "([0-9]+)"
       ]
     ],
     "expect": [
-      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of TASK_DIGITS is read"
+      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than four digits is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of four is read"
     ]
   },
   {
-    "name": "backlog #1036: only a range's low end is held to TASK_DIGITS",
+    "name": "backlog #1036: a number of exactly four digits is refused",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "> TASK_DIGITS for e in ends):",
-        "> TASK_DIGITS for e in [lo]):"
+        "{1,4}",
+        "{1,3}"
       ]
     ],
     "expect": [
-      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of TASK_DIGITS is read"
-    ]
-  },
-  {
-    "name": "backlog #1036: a number of exactly TASK_DIGITS is refused",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "> TASK_DIGITS",
-        ">= TASK_DIGITS"
-      ]
-    ],
-    "expect": [
-      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than TASK_DIGITS is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of TASK_DIGITS is read"
+      "⛔ backlog #1036 CX4-1/CX4-2: a number longer than four digits is no id and ends the list, and a range that ends in one names nothing, thousands of digits included; one of four is read"
     ]
   },
   {
@@ -13811,6 +13798,136 @@
     ],
     "expect": [
       "⛔ backlog #999 r2 CX2-2: a singular `Task` names ONE id, so a count after it is no task, nor is a list or a range begun with it; each `Task N` of a subject is still read, and `Tasks` still opens a list"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-1: a range whose high end cannot be read names its low end",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if dash and not hi:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 r1 CL-1: a range whose high end cannot be read names nothing and ends the list, and the ids before it stay; a dash with no number after it opens no range"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-1: a dash with no number after it opens a range",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(?=\\d)\")",
+        "\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 r1 CL-1: a range whose high end cannot be read names nothing and ends the list, and the ids before it stay; a dash with no number after it opens no range"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-1: a high end in other digits opens no range",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "*(?=\\d)\")",
+        "*(?=[0-9])\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 r1 CL-1: a range whose high end cannot be read names nothing and ends the list, and the ids before it stay; a dash with no number after it opens no range"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-3/CX-1: a combining mark ends a word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        ".startswith(\"M\") else m",
+        ".startswith(\"?\") else m"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 r1 CL-3/CX-1: an accent is part of the word, so `5é` is no id whether the accent is one character with its letter or a combining mark after it, at either end of a range; `5e` is"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-2: an accented letter ends a word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "?)(?!\\w)\"",
+        "?)(?![0-9A-Za-z_])\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: over every generated subject, an id returned is a whole word of the subject or lies inside an ascending range of two whole numbers, and nothing raises"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-2: an underscore ends a word",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        ")(?!\\w)\")",
+        ")(?![^\\W_])\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: over every generated subject, an id returned is a whole word of the subject or lies inside an ascending range of two whole numbers, and nothing raises"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-2: a number in other digits is an id",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[0-9]{1,4}",
+        "\\d{1,4}"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036: over every generated subject, an id returned is a whole word of the subject or lies inside an ascending range of two whole numbers, and nothing raises"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CX-2: an em dash joins a list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "|\\+)\\s*\"",
+        "|\\+|\\u2014)\\s*\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 r1 CX-2: what is not a separator ends the list — an em dash, a minus sign, `;`, `.`, `or` or a space alone"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CX-2: an em dash opens a range",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[-\\u2013]\\s*",
+        "[-\\u2013\\u2014]\\s*"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #1036 r1 CX-2: what is not a separator ends the list — an em dash, a minus sign, `;`, `.`, `or` or a space alone"
+    ]
+  },
+  {
+    "name": "backlog #1036 r1 CL-4: a range one wider is expanded",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "MAX_SPAN = 20",
+        "MAX_SPAN = 21"
+      ]
+    ],
+    "expect": [
+      "backlog #1036 r1 CL-4: a range may reach 20 past its low end, and no further"
     ]
   }
 ]
