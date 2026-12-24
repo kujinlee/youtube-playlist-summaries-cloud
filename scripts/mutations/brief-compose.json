@@ -2598,5 +2598,27 @@
       ]
     ],
     "expect": "backlog #958: a title holding <, & and quotes reaches the page as text, and reads back as it was asked"
+  },
+  {
+    "name": "backlog #959: a replaced page's page-type outside its head is not asked for",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "if had is None and unread.startswith(page_markup.TYPE_META):",
+        "if False:"
+      ]
+    ],
+    "expect": "backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming it; over one that writes only a historical mark there it recomposes"
+  },
+  {
+    "name": "backlog #959: any stray declaration of a replaced page stops the recompose",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "unread.startswith(page_markup.TYPE_META)",
+        "unread"
+      ]
+    ],
+    "expect": "backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming it; over one that writes only a historical mark there it recomposes"
   }
 ]

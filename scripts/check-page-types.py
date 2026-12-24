@@ -54,7 +54,7 @@ it on a clean tree. A topic page in a subdirectory of docs/explainers/ about a r
 difference is NUMBER's to see. The order of the list's lines, and a line repeated, are not judged.
 A declaration (page-type, walks, subject, historical) written outside the page's head is refused; one inside a `<title>`
 or a `<textarea>` may be refused on one Python version and not on another (`page_markup.unread_declaration`), and is
-read on none. A fragment is asked only for its subject.
+read on none. A page's fragment is asked for its subject and for such a declaration, and for nothing else.
 SECTIONS knows a section by its tag and class alone: the same content under another element or class, drawn
 by a script, or in a document the page embeds (an iframe's `srcdoc`, a `data:` address) is not seen. Pages are read as
 UTF-8: a tag spelled through another declared charset's escapes (ISO-2022-JP), or a page a browser takes for UTF-16, is not seen.
@@ -78,7 +78,7 @@ Usage:
         # T=$(mktemp -d); python3 scripts/gen-backlog-page.py --out "$T/backlog-table.html";
         # python3 scripts/gen-goals-page.py --out "$T/goals.html"; python3 scripts/gen-features-page.py --out
         # "$T/features.html"; python3 scripts/goal-tree.py --page --out "$T/goal-tree.html"; then --built "$T"
-    python3 scripts/check-page-types.py --self-test  # 88 cases
+    python3 scripts/check-page-types.py --self-test  # 89 cases
 """
 from __future__ import annotations
 
@@ -178,15 +178,21 @@ def list_lines(blob: bytes, rev: str) -> list[str]:
     return text.removesuffix("\n").split("\n") if text else []
 
 
+def unread(text: str) -> "str | None":
+    """PURE. Why a page or a fragment that writes one of the four declarations where no reader sees it is refused, or
+    None. The rule, and the ValueError it RAISES, are `page_markup.unread_declaration`'s."""
+    found = page_markup.unread_declaration(text, text)
+    return f"not every {found} sits in the page's head, and no reader sees one anywhere else" if found else None
+
+
 def declaration(text: str) -> "tuple[str | None, str | None]":
     """PURE. (the page's declared type or None, why its declaration is refused or None): `page_markup.page_type` refused
-    it, or the page writes one of the four declarations where no reader sees it (`page_markup.unread_declaration`)."""
+    it, or `unread` did."""
     try:
-        kind, unread = page_markup.page_type(text), page_markup.unread_declaration(text, text)
+        kind, refused = page_markup.page_type(text), unread(text)
     except ValueError as exc:
         return None, str(exc)
-    return (None, f"not every {unread} sits in the page's head, and no reader sees one anywhere else") if unread else (
-        kind, None)
+    return (None, refused) if refused else (kind, None)
 
 
 def untyped(pages: dict[str, str]) -> set[str]:
@@ -485,8 +491,9 @@ def _subject_of(text: str) -> "tuple[str, str] | None":
 
 def subject_problems(pages: dict[str, str], fragments: dict[str, str], rows: "set[int]", nodes: "set[str]") -> list[str]:
     """PURE. 5.1-5.5 (backlog #475): a typed topic page declares one subject, in one of the forms, naming a row or
-    node that exists; no other page declares one; and a page and its tracked fragment declare the same. A page whose
-    page-type declaration is refused is skipped: `page_problems` names it."""
+    node that exists; no other page declares one; and a page and its tracked fragment declare the same. A
+    fragment with a declaration no reader sees is refused (`unread`, backlog #959). A page whose page-type declaration
+    is refused is skipped, its fragment too: `page_problems` names it."""
     out = []
     forms = ", ".join(f"`{f}`" for f in page_markup.SUBJECT_FORMS)
     for name, text in sorted(pages.items()):
@@ -515,9 +522,11 @@ def subject_problems(pages: dict[str, str], fragments: dict[str, str], rows: "se
         if name in fragments:
             frag = PAGES_REL + name[:-len(".html")] + FRAGMENT_SUFFIX
             try:
-                theirs = page_markup.subject(fragments[name])
+                theirs, refused = page_markup.subject(fragments[name]), unread(fragments[name])
             except ValueError as exc:
-                out.append(f"{frag}: {exc}")
+                theirs, refused = None, str(exc)
+            if refused:
+                out.append(f"{frag}: {refused}")
                 continue
             if theirs != subj:
                 out.append(f"{where} declares subject {_said(subj)!r} and its fragment {frag} declares "
@@ -1185,6 +1194,17 @@ def _cases(shelf: str) -> int:
              "subject meta ('concept')")):
         case(f"backlog #959: {what} is refused, once, naming the page and what was written",
              found(run({X + at: text}), at, says), ONE)
+    HISTORY = '<meta name="historical" content="{}">'.format
+    case("backlog #959: a page's fragment with a second declaration of any of the four kinds outside its head is refused, "
+         "once, naming the fragment and what was written; one in a comment is not a second",
+         ([found(run({X + NEW: page("topic"), FRAG: SUBJ("concept") + first + "<style>x{}</style><p>x</p>" + second}),
+                 FRAG, says) for first, second, says in (
+             (KIND("topic"), KIND("walkthrough"), "page-type meta ('topic', 'walkthrough')"),
+             ('<meta name="walks" content="a.md">', '<meta name="walks" content="b.md">', "walks meta ('a.md', 'b.md')"),
+             ("", SUBJ("bogus"), "subject meta ('concept', 'bogus')"),
+             (HISTORY("a"), HISTORY("b"), "historical meta ('a', 'b')"))],
+          run({X + NEW: page("topic"), FRAG: SUBJ("concept") + HISTORY("a") + f"<p>x</p><!-- {SUBJ('bogus')} -->"})[:2]),
+         ([ONE] * 4, (0, [])))
     fresh = {X + "n.html": page("topic"), X + "n.fragment.html": page(None, SUBJ("concept"))}
     case("5.15 a fragment added since the fork is not a page, and is compared with its page",
          (run(fresh)[:2], found(run({**fresh, X + "n.fragment.html": SUBJ("PR #7")}), "n.html", "PR #7", "concept")),

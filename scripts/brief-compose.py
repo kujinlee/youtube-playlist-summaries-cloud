@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 346 cases
+    python3 scripts/brief-compose.py --self-test  # 347 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2133,8 +2133,8 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
          `repo`; a topic must not declare `walks`;
       2. else `slug` is a generated type and `out` is given → `generated`, composed exactly as today;
       3. else a regular file exists at `replaces` and it declares no type → `recompose` of a legacy page. A
-         replaced page that declares a type, or whose declaration is refused, is refused: a recompose never drops
-         a type;
+         replaced page that declares a type, in its head or outside it, or whose declaration is refused, is refused:
+         a recompose never drops a type;
       4. else refused, naming the two types and the meta line to add.
     A declaration outside what becomes the page's head is refused under every rule (`unread_declaration`).
     THE SUBJECT (backlog #475): a refused `subject` declaration is refused under every rule. A topic must declare
@@ -2184,7 +2184,10 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
         return "generated", ""
     if replaces is not None and replaces.is_file():
         try:
-            had = page_markup.page_type(replaces.read_text(encoding="utf-8", errors="replace"))
+            old = replaces.read_text(encoding="utf-8", errors="replace")
+            had, unread = page_markup.page_type(old), page_markup.unread_declaration(old, old) or ""
+            if had is None and unread.startswith(page_markup.TYPE_META):    # asked for first, so named first
+                raise ValueError(f"no reader sees the {unread}: it is not in the page's head")
         except (OSError, ValueError) as exc:
             return None, f"brief-compose: the page this compose replaces ({replaces}) cannot be read as typed — {exc}"
         if had is None:
@@ -5103,6 +5106,19 @@ const out = {};
              "page untouched), over a topic page refused naming topic; a typed fragment composes all three times",
              _res15 == [(2, False, True, None), (0, True, True, None), (2, False, True, True),
                         (0, True, True, None), (0, True, True, None), (0, True, True, None)])
+
+        # backlog #959: the replaced page's type is asked for outside its head too, and only its type: a legacy page with
+        # another stray declaration is what a recompose repairs
+        _res959 = []
+        for _m in (_TOPIC, '<meta name="historical" content="old">'):
+            _legacy.write_text(good + _m, encoding="utf-8")
+            _o959 = _dir8("private") / "p.html"
+            _rc959, _err959 = _main8(["--content", str(_untyped8), "--slug", "x", "--out", str(_o959),
+                                      "--replaces", str(_legacy)] + _src8, _dir8("served"))
+            _res959.append((_rc959, "the page-type meta ('topic')" in _err959, _o959.is_file()))
+        case("backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming "
+             "it; over one that writes only a historical mark there it recomposes",
+             _res959 == [(2, True, False), (0, False, True)], str(_res959))
 
         # ── backlog #475 Task 2: A TOPIC FRAGMENT DECLARES ITS SUBJECT, OR DOES NOT COMPOSE ─────────────────────
         # Read through `page_markup.subject`; only the page's HEAD counts (`compose` puts everything after the

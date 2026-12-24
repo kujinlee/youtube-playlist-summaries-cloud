@@ -939,7 +939,7 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "                out.append(f\"{frag}: {exc}\")\n                continue",
+        "                theirs, refused = None, str(exc)",
         "                continue"
       ]
     ],
@@ -972,10 +972,21 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "kind, unread = page_markup.page_type(text), page_markup.unread_declaration(text, text)",
-        "kind, unread = page_markup.page_type(text), None"
+        "kind, refused = page_markup.page_type(text), unread(text)",
+        "kind, refused = page_markup.page_type(text), None"
       ]
     ],
     "expect": "backlog #959: a second page-type in a topic page's body is refused, once, naming the page and what was written"
+  },
+  {
+    "name": "backlog #959: a fragment's declaration written outside its head is not asked for",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "page_markup.subject(fragments[name]), unread(fragments[name])",
+        "page_markup.subject(fragments[name]), None"
+      ]
+    ],
+    "expect": "backlog #959: a page's fragment with a second declaration of any of the four kinds outside its head is refused, once, naming the fragment and what was written; one in a comment is not a second"
   }
 ]

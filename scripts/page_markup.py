@@ -1084,7 +1084,9 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[s
     as declared — unreadable, not a regular file (never opened; or, swapped after the type check, opened and
     refused), larger than `MAX_PAGE_BYTES` (not read past it), not UTF-8, a refused `subject` or `page-type`, or a
     `subject` on a page that is not a `topic` (only a topic page declares one) — and one note per listed page whose
-    file name `key_link` will not link (it is drawn as text). No title is read (`explained_html` says why). Reads every `*.html` directly in `directory` except a
+    file name `key_link` will not link (it is drawn as text). A declaration outside a page's head is not read and makes
+    NO note, a second or an invalid one included: `check-page-types.py` refuses it once the page is committed.
+    No title is read (`explained_html` says why). Reads every `*.html` directly in `directory` except a
     `*.fragment.html` and a GENERATED page, which is skipped BY NAME before it is opened (`<t>.html` for each
     generated type: no explainer, and several MB). A directory that does not exist is `({}, [])`."""
     if not directory.is_dir():
