@@ -835,7 +835,7 @@ the merge.
   credits that number to this plan (Task 8 row 16). A range that is descending or wider than 20 (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only `Tasks` opens a list, joined by
   commas, `and`, `/`, `&`, `+` or a dash; a singular `Task` names one id, so `Task 5 and 6` names 5 alone. `Tasks 3 to 5`
   names 3 alone, and a count that ends a `Tasks` list is read as a task (`Tasks 1, 2 and 3 fixes` names 3 too). A date
-  written with its year names nothing and ends the list; one without (`Tasks 12-23`) is read as a range. Only the newest 500 subjects of `origin/master` are read
+  written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read as numbers, so `Tasks 12-23` is a range. Only the newest 500 subjects of `origin/master` are read
   (`MERGED_DEPTH`; the clause says so once the log is that long, and an older merge is not seen), and only those ending in a pull-request number; the read is not `--first-parent`, so a future
   non-squash merge would bring its branch's commits in (none in the newest 500 today; the newest merge commit is
   from 2026-07-30). `--landed` reads the local `origin/master` without fetching, so it is as old as the last

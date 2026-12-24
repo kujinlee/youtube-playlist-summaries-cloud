@@ -2880,9 +2880,10 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
 # declares, or a phrase two plans both declare; a merge older than MERGED_DEPTH is not seen, and the clause names that
 # depth once the log reaches it. A singular `Task` names ONE id, so `Task 5 and 6` names 5 alone; `Tasks` opens a list
 # or a range, where `Tasks 3 to 5` names 3 alone and a count that ends the list (`Tasks 1, 2 and 3 fixes`) is read as a
-# task. A date written with its year names nothing and ends the list; one without (`Tasks 12-23`) is read as a range. A
-# task whose merge was reverted still counts as named: a revert names nothing and un-names nothing. A plan under a
-# directory that cannot be listed, or that a symlink stands for, is not asked for a longer phrase.
+# task. A date written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read
+# as numbers, so `Tasks 12-23` is a range. A task whose merge was reverted still counts as named: a revert names
+# nothing and un-names nothing. A plan under a directory that cannot be listed, or that a symlink stands for, is not
+# asked for a longer phrase.
 TASK_LIST = re.compile(r"\bTask(?:s\s+(\d+[a-z]?(?:\s*(?:,(?:\s*(?:and|&))?|/|and|&|\+|-|\u2013)\s*\d+[a-z]?)*)"
                        r"|\s+(\d+[a-z]?))")
 TASK_DATE = re.compile(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}")
@@ -2906,7 +2907,7 @@ def carries(text: str, phrase: str) -> bool:
 def tasks_named(subject: str, phrase: str) -> list[str]:
     """PURE. The task ids a merged subject names under `phrase`, in the order it names them, each once. [] when it
     does not carry the phrase, or is git's own `Revert "…"` subject, which quotes the merge it takes back. `Task` is
-    followed by one id, `Tasks` by a list or a range of them, and a date is neither (r2 CX2-2)."""
+    followed by one id, `Tasks` by a list or a range of them; a year-first date is neither (r2 CX2-2)."""
     if not carries(subject, phrase) or subject.startswith('Revert "'):
         return []
     ids: list[str] = []
