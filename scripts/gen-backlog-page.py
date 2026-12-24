@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 348 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 350 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -80,6 +80,7 @@ import json
 import importlib.util
 import pathlib
 import re
+import shutil
 import subprocess
 import datetime as _dt
 import sys
@@ -1389,15 +1390,19 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
     return rows
 
 
-def _batch_blob(stream: BinaryIO) -> bytes | None:
-    """The next answer of `git cat-file --batch`, or None when it is not one whole blob: the object is missing, is not
-    a blob, or the output ended. The size git states is what is read, and a shorter read is never taken for the file."""
-    head = re.fullmatch(rb"[0-9a-f]+ ([a-z]+) (\d+)\n", stream.readline())
+def _batch_blob(stream: BinaryIO) -> tuple[bytes | None, bool]:
+    """The next answer of `git cat-file --batch` -> (the blob, or None when it is not one whole blob; whether the next
+    answer can be read). Git states a size, writes that many bytes and one newline. Any other shape (a line that is no
+    header, a body cut short, a byte that is not that newline) leaves the reader at an unknown place in the output,
+    where a line of the file could pass for a header, so nothing after it may be read."""
+    line = stream.readline()
+    head = re.fullmatch(rb"[0-9a-f]+ ([a-z]+) (\d+)\n", line)
     if head is None:
-        return None
+        return None, line.endswith(b" missing\n")
     size = int(head[2])
     body = stream.read(size + 1)                             # the content, then the one newline git adds
-    return body[:size] if head[1] == b"blob" and len(body) == size + 1 else None
+    whole = body[size:] == b"\n"
+    return body[:size] if whole and head[1] == b"blob" else None, whole
 
 
 def committed_versions(entries: Sequence[tuple[str, int]]) -> Iterator[tuple[str, int, str]]:
@@ -1413,9 +1418,10 @@ def committed_versions(entries: Sequence[tuple[str, int]]) -> Iterator[tuple[str
         asked.seek(0)
         batch = subprocess.Popen(["git", "-C", str(REPO), "cat-file", "--batch"], stdin=asked,
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        in_step = True
         try:
             for sha, ts in entries:
-                blob = _batch_blob(batch.stdout)
+                blob, in_step = _batch_blob(batch.stdout) if in_step else (None, False)
                 if blob is None:
                     one = subprocess.run(["git", "-C", str(REPO), "show", f"{sha}:docs/backlog.md"],
                                          capture_output=True)
@@ -3407,8 +3413,8 @@ def _self_test_body() -> int:
     # proxies satisfied and the suite green. So `main` is RUN, against a doctored copy of the real
     # backlog, and both the terminal output and the written page are read back.
     #
-    # ⚠ `attach_history` is stubbed: it shells out to `git show` once per historical version of
-    # docs/backlog.md, which is seconds of work irrelevant to this path. ⚠ `--out` and `$HOME` both
+    # ⚠ `attach_history` is stubbed: it reads every historical version of docs/backlog.md through
+    # one `git cat-file --batch`, which is seconds of work irrelevant to this path. ⚠ `--out` and `$HOME` both
     # point into a `TemporaryDirectory`, so nothing reaches `~/explainers/`. The one file written
     # outside it is `main`'s intermediate fragment (`NamedTemporaryFile`, the system temp dir),
     # which is unlinked in its own `finally` — named here because r4 read the previous wording as
@@ -3850,7 +3856,8 @@ def _self_test_body() -> int:
 
     # ── backlog #1045: every committed version comes from ONE git read, not one process per commit ──
     def _history_world(texts: list, working: str, batch=None, show_fails: bool = False) -> tuple:
-        """`attach_history` over a real repository holding one commit per text (None deletes the file)
+        """`attach_history` over a real repository holding one commit per text (None deletes the file,
+        "/" puts a directory in its place)
         -> (each row's history with commits named c0, c1…, the git subcommands it ran, the commit row 1 last
         changed in when the working copy IS the last commit). `batch`, a python program, stands in for
         `git cat-file`; `show_fails` makes every `git show` a git that exits 128."""
@@ -3870,7 +3877,12 @@ def _self_test_body() -> int:
             git("init", "-q")
             names = {}
             for n, text in enumerate(texts):
-                f.unlink(missing_ok=True) if text is None else f.write_bytes(text.encode("utf-8"))
+                shutil.rmtree(f) if f.is_dir() else f.unlink(missing_ok=True)
+                if text == "/":
+                    f.mkdir()
+                    (f / "inside").write_text("x", encoding="utf-8")
+                elif text is not None:
+                    f.write_bytes(text.encode("utf-8"))
                 git("add", "docs", at=n) if text is not None else git("rm", "-q", "--cached", "docs/backlog.md")
                 git("commit", "-q", "--allow-empty", "-m", "c", at=n)
                 names[git("rev-parse", "HEAD")] = f"c{n}"
@@ -3914,14 +3926,24 @@ def _self_test_body() -> int:
     case("backlog #1045: a commit that deleted the file is skipped, so the version before it is the one compared",
          lambda: _history_world([_HIST[0], None, _HIST[3]], _HIST[3])[0]
          == [(1, (1000, 1002, "c2", " one |")), (2, (1002, 1002, "c2", None))])
+    case("backlog #1045: a commit with a directory at the path is not read as the file — that version alone is asked of `git show`",
+         lambda: _history_world([_HIST[0], "/", _HIST[3]], _HIST[3])[:2]
+         == ([(1, (1002, 1002, "c2", None)), (2, (1002, 1002, "c2", None))], ["log", "cat-file", "show"]))
     case("backlog #1045: a batch read that answers nothing loses no history — each version is asked of `git show`",
          lambda: _history_world(_HIST, _HIST_NOW, batch="pass")[:2]
          == (_HIST_WANT, ["log", "cat-file"] + ["show"] * 4))
     case("backlog #1045: a batch read cut off inside a version is not taken for that version",
-         lambda: " o" not in [h and h[3] for _, h in _history_world(      # " o" is all the cut read gave of row 1
-             _HIST[:2], _HIST_NOW.replace("uno", "one"), batch="print('0' * 40 + ' blob 12\\n| 1 | o', end='')")[0]])
+         lambda: _history_world(_HIST, _HIST_NOW, batch="print('0' * 40 + ' blob 12\\n| 1 | o', end='')")[:2]
+         == (_HIST_WANT, ["log", "cat-file"] + ["show"] * 4))
+    # Both outputs go wrong at the first version and then hold a well-formed answer: the size 10 is one too small for
+    # "| 1 | one |", and the second opens with a line that is no header.
+    case("backlog #1045: after an answer of the wrong shape nothing more is taken from the batch, for that version or a later one",
+         lambda: [_history_world(_HIST, _HIST_NOW, batch=f"print({bad + '0' * 40 + ' blob 11' + chr(10) + '| 1 | bad |'!r})")[:2]
+                  for bad in ("0" * 40 + " blob 10\n| 1 | one |", "no header\n")]
+         == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 2)
     case("backlog #1045: a working copy equal to the last commit adds no version of its own",
-         lambda: _history_world(_HIST, _HIST_NOW)[2] == (1000, 1003, "c3", " one |"))
+         lambda: (list(with_working([("c3", 1003, "same")], "same")), _history_world(_HIST, _HIST_NOW)[2])
+         == ([("c3", 1003, "same")], (1000, 1003, "c3", " one |")))
     case("backlog #1045: when git can read no version at all, no row claims a history (as before the batch read)",
          lambda: _history_world(_HIST, _HIST_NOW, batch="pass", show_fails=True)[0] == [(1, None), (2, None)])
     # An item can only be reported NEW or UPDATED if `first` and `last` differ where they should;

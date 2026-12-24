@@ -695,7 +695,9 @@ EXPECTED_MUTATIONS = {
     # own-backlog case; the trayless page cut short after its cards, killed by the restored size floor.
     # ⟳ 2026-12-24, backlog #1045: 148 -> 150. A version the batch read does not answer skipped instead of asked of
     # `git show`, and a batch answer cut short taken for the whole file, each killed by its own #1045 case.
-    "scripts/gen-backlog-page.py": 150,
+    # Its r1 fold: 150 -> 154. The byte after a batch answer unchecked, the batch still read after an answer of the
+    # wrong shape, any object type taken for the file, and the working copy added when it equals the last commit.
+    "scripts/gen-backlog-page.py": 154,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
