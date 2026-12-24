@@ -482,5 +482,49 @@
       ]
     ],
     "expect": "W-2 r2 Codex L: the pin reads one form — a step written `run: <cmd> # note` is red and its message names the supported form; `run:` text inside a block scalar never satisfies it"
+  },
+  {
+    "name": "backlog #909: an End that precedes its Start is refused as a line no year places",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        if back:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming the year; a Start still in the future is not called backwards"
+  },
+  {
+    "name": "backlog #909: a Start still in the future is called backwards",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "if b < a <= now + END_SLACK]",
+        "if b < a]"
+      ]
+    ],
+    "expect": "backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming the year; a Start still in the future is not called backwards"
+  },
+  {
+    "name": "backlog #909: the January End of a December 9999 Start is refused as no date in 9999",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        if wrap:        # backlog #909",
+        "        if False:        # backlog #909"
+      ]
+    ],
+    "expect": "backlog #909: the January End of a December 9999 Start is refused naming the year it was read in, 10000; a date its Start's own year lacks still names that year"
+  },
+  {
+    "name": "backlog #909: the refused January End is said to be read in its Start's year, not the next",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "read in {sy + wrap}, {FAR_YEAR}",
+        "read in {sy}, {FAR_YEAR}"
+      ]
+    ],
+    "expect": "backlog #909: the January End of a December 9999 Start is refused naming the year it was read in, 10000; a date its Start's own year lacks still names that year"
   }
 ]
