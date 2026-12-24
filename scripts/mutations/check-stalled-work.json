@@ -3685,5 +3685,31 @@
     "expect": [
       "⭐ backlog #1034: a job reader that raises an unexpected exception keeps the hook's OVER-CAPACITY line, which names no run and gives the exception as its reason"
     ]
+  },
+  {
+    "name": "backlog #1034 r1: the reason gives the number of pages as the number of different totals",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "f\"{len(totals)} different numbers",
+        "f\"{len(pages)} different numbers"
+      ]
+    ],
+    "expect": [
+      "backlog #1034 r1: three pages that give two different totals — the reason counts the different TOTALS, not the pages"
+    ]
+  },
+  {
+    "name": "backlog #1034 r1: Ctrl-C or an exit in the job reader is taken for a reason to withhold the advice",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            except Exception as exc:  # noqa: BLE001 — backlog #1034",
+        "            except BaseException as exc:  # noqa: BLE001 — backlog #1034"
+      ]
+    ],
+    "expect": [
+      "backlog #1034 r1: a job reader stopped by Ctrl-C or by an exit stops the check: neither is taken for a reason to withhold the advice"
+    ]
   }
 ]

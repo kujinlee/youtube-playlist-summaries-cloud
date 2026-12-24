@@ -166,7 +166,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 374 cases
+    python3 scripts/check-stalled-work.py --self-test  # 376 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -3300,6 +3300,19 @@ def _self_test_body() -> int:
         check("⭐ backlog #1034: a job reader that raises an unexpected exception keeps the hook's OVER-CAPACITY line, which "
               "names no run and gives the exception as its reason", _1034_hook, (True, False))
 
+        def _1034_stop(kind):
+            """What leaves `capacity_facts` when the job reader raises `kind`."""
+            def stopped(repo, b, ids):
+                raise kind()
+            two = [_wr(i, f"b{i}", status="queued", age=1000 - 100 * i) for i in (1, 2)]
+            try:
+                return capacity_facts(lambda repo, b=None: two, str(QUIET), None, ci_capacity().TABLE, started=stopped)
+            except BaseException as exc:  # noqa: BLE001 — what escaped is the answer
+                return type(exc).__name__
+        check("backlog #1034 r1: a job reader stopped by Ctrl-C or by an exit stops the check: neither is taken for a reason "
+              "to withhold the advice", lambda: [_1034_stop(kind) for kind in (KeyboardInterrupt, SystemExit)],
+              ["KeyboardInterrupt", "SystemExit"])
+
         # ── backlog #1010, END TO END: the two runs measured on PR #780 (2026-12-19), through main and the stub gh.
         # GitHub's run status said `queued` for both; the newer one had jobs in progress, the older (a re-run, which
         # keeps its first createdAt) had none.
@@ -3502,6 +3515,10 @@ def _self_test_body() -> int:
               "and is not cut", lambda: _1010({1: WAITS, 2: ("queued", [Q] * 300, list(range(300, 330)))}),
               _unread("gh listed 300 different jobs of run 2, gave its total as 30 different numbers from 300 to 329, and "
                       "none of those listed has started"))
+        check("backlog #1034 r1: three pages that give two different totals — the reason counts the different TOTALS, not the "
+              "pages", lambda: _1010({1: WAITS, 2: ("queued", [Q] * 21, [21, 20, 20])}),
+              _unread("gh listed 21 different jobs of run 2, gave its total as 2 different numbers from 20 to 21, and none of "
+                      "those listed has started"))
 
         def _1010_together():
             """Two undecided runs of 30 jobs: 4 first reads (a status and a page each), then 4 more pages. Every read
