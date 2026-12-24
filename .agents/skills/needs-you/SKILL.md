@@ -28,8 +28,11 @@ S3). `docs/dashboard-entries.md` is a **frozen** record.
 `docs/asks/YYYY-MM-DD-<slug>.md` — the date you write it, then a **specific** lowercase-kebab slug
 (`2026-11-26-archive-form`, not `2026-11-26-question`). The name must match
 `^\d{4}-\d{2}-\d{2}-[a-z0-9]+(-[a-z0-9]+)*\.md$`; anything else is refused.
-**An ask for a gate's stop takes the name the gate prints**, never one you choose: the check that a stop has an open ask
-matches the slug exactly.
+**An ask for a gate's stop takes the slug the gate prints**, never one you choose: `check-owner-stop.py` matches the file
+name, and only the name. When that day's name is already taken (an answered ask is never reopened), add a number:
+`YYYY-MM-DD-<slug>-2.md`, then `-3`. If the gate stops again after its ask was answered, compare what the gate prints
+with the answer: an answer never recorded is recorded as given; a stop over something that has CHANGED since needs a new
+ask, and the gate's record is never edited to fit the old answer.
 
 ```md
 # Which archive form do we keep?

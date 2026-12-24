@@ -620,8 +620,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "(write it with /needs-you).\",\n              file=status)\n        return 3",
-    "(write it with /needs-you).\",\n              file=status)\n        return 0"
+    "(write it with /needs-you).\", file=status)\n        return 3",
+    "(write it with /needs-you).\", file=status)\n        return 0"
    ]
   ],
   "expect": "a clean inventory over the threshold exits 3"
@@ -1940,7 +1940,7 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).\",\n              file=status)\n",
+    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name \"\n              \"is taken (write it with /needs-you).\", file=status)\n",
     ""
    ]
   ],
@@ -1951,12 +1951,12 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).\",\n              file=status)\n",
+    "        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name \"\n              \"is taken (write it with /needs-you).\", file=status)\n",
     ""
    ],
    [
     "    if fired:\n        head = (",
-    "    if fired:\n        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).\",\n              file=status)\n        head = ("
+    "    if fired:\n        print(f\"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name \"\n              \"is taken (write it with /needs-you).\", file=status)\n        head = ("
    ]
   ],
   "expect": "no stop prints no ask line: below the threshold, and fired-and-answered, both exit 0"
@@ -1966,8 +1966,8 @@
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "-{OWNER_STOP['ask']}.md (write",
-    "-marketplace-d1-checkpoint.md (write"
+    "-{OWNER_STOP['ask']}.md, or",
+    "-marketplace-d1-checkpoint.md, or"
    ],
    [
     "\"ask\": \"marketplace-d1-checkpoint\"}",

@@ -1,28 +1,34 @@
 #!/usr/bin/env python3
-"""A gate that stops for the owner cannot fire without an OPEN ask (backlog #998).
+"""A registered gate's owner stop cannot fire without an open ask whose FILE NAME carries its slug (backlog #998).
 
     python3 scripts/check-owner-stop.py              # every registered stop, over this repository
     python3 scripts/check-owner-stop.py --root DIR   # another tree: its stop scripts and its docs/asks/
-    python3 scripts/check-owner-stop.py --self-test  # 16 cases
+    python3 scripts/check-owner-stop.py --self-test  # 22 cases
 
 WHY THIS EXISTS. `ci.yml` turns `check-inventory.py`'s rc 3 (the marketplace D1 checkpoint: a stop for the owner) into
 a warning, so the stop fired in CI for days while nothing asked the owner anything. A stop nobody is asked about is a
 stop nobody can clear. This guard is what fails.
 
+WHAT IT CHECKS, AND NO MORE: that an open ask with the stop's slug in its FILE NAME exists. Not that the ask is about the
+stop, and not that its date is a real day: a file so named asking about something else passes.
+
 HOW. Each entry of `STOPS` is a script and the name of its declaration, a dict: `rc` (the exit code that IS the stop),
 `step` (what the owner must do) and `ask` (a slug). The guard imports the declaration, runs the script with `--root`,
 and, when the script exits that `rc`, requires an OPEN ask named `docs/asks/<YYYY-MM-DD>-<ask>.md`, or
 `<YYYY-MM-DD>-<ask>-<n>.md` with `<n>` digits only (a second ask on the day of an answered one). The asks are read
-only through `check-ask-store.py`, and only when some stop fired.
+only through `check-ask-store.py`, and only when some stop fired. A stop with no open ask has its script's own output
+printed under the verdict (`  | ` lines), quoted and never parsed: the gate says why it stopped, this guard does not.
 
-Exit codes: 0 no stop fired, or every fired stop has an open ask; 1 a stop fired with no open ask; 2 CANNOT RUN, treat
-as NOT RUN (a declaration that cannot be read, a stop script that itself failed, or any problem in the ask store while
-a stop fired: the unreadable file may be the ask). 2 outranks 1; every stop's line is printed.
+Exit codes: 0 no stop fired, or every fired stop has an open ask by that name; 1 a stop fired with none; 2 CANNOT RUN,
+treat as NOT RUN (no stop registered, a declaration that cannot be read, a slug an earlier stop declares, a stop script
+that itself failed or did not finish within STOP_TIMEOUT_S, or any problem in the ask store while a stop fired: the
+unreadable file may be the ask). 2 outranks 1; every stop's line is printed.
 
 BOUNDS. It knows the stops in `STOPS` and no others: a new gate that stops for the owner and is not registered is
-invisible to it, and it does not scan `ci.yml`. It reads an ask's NAME, not whether its text is about the stop. It
-reads the working directory, so an untracked ask satisfies it locally and not in CI. An ask answered before the gate's
-own record holds the answer is red in between; that is intended, and the line says so.
+invisible to it, and it does not scan `ci.yml`. It reads the working directory, so an untracked ask satisfies it locally
+and not in CI. An ask answered before the gate's own record holds the answer is red in between; that is intended. So is
+a stop that fires again after its answer; the guard cannot tell the two apart, and the line says so. A stop script that
+runs out of time is killed; a process it started itself is not.
 """
 from __future__ import annotations
 
@@ -37,6 +43,10 @@ ROOT = Path(__file__).resolve().parent.parent
 # (script path relative to --root, the name of its declaration)
 STOPS = (("scripts/check-inventory.py", "OWNER_STOP"),)
 
+# How long one stop script may run. Today's one takes under a second, so 60 s is slack for a loaded machine; and it is far
+# under the CI job's 30 minutes, whose own expiry would cancel the job and name no stop.
+STOP_TIMEOUT_S = 60
+
 NOT_RUN = "treat this as NOT RUN"
 _SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 _NUMERIC_TAIL = re.compile(r".*-[0-9]+")
@@ -48,7 +58,8 @@ class CannotRun(Exception):
 
 def ask_fits(stem: str, slug: str) -> bool:
     """True when the ask `stem` is `<YYYY-MM-DD>-<slug>` or `<YYYY-MM-DD>-<slug>-<n>`, `<n>` digits only. PURE.
-    `declaration_problem` refuses a slug ending in `-<digits>`, so no stem fits two registered slugs."""
+    `declaration_problem` refuses a slug ending in `-<digits>`, so no stem fits two DIFFERENT
+    registered slugs; `_check` refuses the same slug twice."""
     return re.fullmatch(rf"[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}-{re.escape(slug)}(-[0-9]+)?", stem) is not None
 
 
@@ -85,13 +96,17 @@ def judge(rc: int, stop: dict, open_stems: list[str], answered_stems: list[str],
                    f"any of which may be its ask — {NOT_RUN}: {'; '.join(problems)}")
     fitting = [s for s in open_stems if ask_fits(s, stop["ask"])]
     if fitting:
-        return 0, f"the owner stop {stop['step']} fired and its ask is open: docs/asks/{fitting[-1]}.md"
+        return 0, (f"the owner stop {stop['step']} fired and an open ask carries its slug in its file name: "
+                   f"docs/asks/{fitting[-1]}.md")
     was = [s for s in answered_stems if ask_fits(s, stop["ask"])]
     if was:
-        return 1, (f"the owner stop {stop['step']} fired and its ask docs/asks/{was[-1]}.md IS answered, but the gate "
-                   "still stops: the answer is not recorded where the gate reads it. Record it there, or open a new "
-                   f"ask, docs/asks/<YYYY-MM-DD>-{stop['ask']}.md")
-    return 1, (f"the owner stop {stop['step']} fired and no ask for it is open: write "
+        return 1, (f"the owner stop {stop['step']} fired and its ask docs/asks/{max(was)}.md IS answered, but the gate "
+                   "still stops. This guard cannot tell which of two things happened; the gate's own output, below, may "
+                   "say. Either that answer was never recorded where the gate reads it: record it, exactly as answered. "
+                   "Or what it was given over has changed since: the owner has not answered THIS stop, so ask again in "
+                   f"a NEW ask, docs/asks/<YYYY-MM-DD>-{stop['ask']}.md (or <YYYY-MM-DD>-{stop['ask']}-2.md, then -3, "
+                   "when that day's name is taken), and never edit the gate's record to fit the old answer")
+    return 1, (f"the owner stop {stop['step']} fired and no open ask carries its slug in its file name: write "
                f"docs/asks/<YYYY-MM-DD>-{stop['ask']}.md with /needs-you")
 
 
@@ -127,30 +142,51 @@ def read_store(root: Path) -> tuple[list[str], list[str], list[str]]:
             problems + [p for p in more if p not in problems])
 
 
-def _check(root: Path, stops: tuple) -> int:
+def run_stop(root: Path, script: str, timeout_s: float) -> tuple[int, list[str]]:
+    """(exit code, output lines) of `script --root <root>`, or CannotRun when it outlives `timeout_s`."""
+    try:
+        child = subprocess.run([sys.executable, str(root / script), "--root", str(root)], cwd=root,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout_s)
+    except subprocess.TimeoutExpired as e:
+        raise CannotRun(f"it did not finish within {timeout_s} s and was killed, so whether its owner stop fired is "
+                        "not known") from e
+    return child.returncode, child.stdout.decode("utf-8", "replace").strip().splitlines()
+
+
+def _check(root: Path, stops: tuple, timeout_s: float) -> int:
+    if not stops:
+        print(f"CANNOT RUN: no stop is registered in STOPS, so nothing was checked — {NOT_RUN}")
+        return 2
     codes = [0]
     store = None
+    slugs: dict[str, str] = {}      # ask slug -> the stop that declared it first
     for script, name in stops:
+        said: list[str] = []
         try:
             stop = read_declaration(root / script, name)
-            child = subprocess.run([sys.executable, str(root / script), "--root", str(root)], cwd=root,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            fired = child.returncode == stop["rc"]
+            if stop["ask"] in slugs:
+                raise CannotRun(f"its {name} declares ask {stop['ask']!r}, which {slugs[stop['ask']]} declares too: one "
+                                "open ask would satisfy both stops")
+            slugs[stop["ask"]] = f"{script} ({name})"
+            rc, said = run_stop(root, script, timeout_s)
+            fired = rc == stop["rc"]
             if fired and store is None:
                 store = read_store(root)
             open_stems, answered_stems, problems = store if fired else ([], [], [])
-            code, line = judge(child.returncode, stop, open_stems, answered_stems, problems)
+            code, line = judge(rc, stop, open_stems, answered_stems, problems)
             if code == 2 and not fired:
-                said = child.stdout.decode("utf-8", "replace").strip().splitlines()
                 line += f". Its last line: {said[-1]}" if said else ". It printed nothing"
         except CannotRun as e:
             code, line = 2, f"CANNOT RUN: {e} — {NOT_RUN}"
         codes.append(code)
         print(f"{'ok' if code == 0 else 'FAIL'} — {script}: {line}")
+        if code == 1:
+            for told in said:       # the prefix also keeps a `::command::` line from being one to CI
+                print(f"  | {told}")
     return max(codes)
 
 
-def main(argv: list[str], stops: tuple = STOPS) -> int:
+def main(argv: list[str], stops: tuple = STOPS, timeout_s: float = STOP_TIMEOUT_S) -> int:
     """`_check`, behind a net: an exception no rule anticipated is rc 2, never Python's own 1, which is this guard's
     code for "no open ask"."""
     if argv == ["--self-test"]:
@@ -163,7 +199,7 @@ def main(argv: list[str], stops: tuple = STOPS) -> int:
         return 2
     root = Path(argv[1]).resolve() if argv else ROOT
     try:
-        return _check(root, stops)
+        return _check(root, stops, timeout_s)
     except Exception as e:      # noqa: BLE001 — the net; rc 2, never success
         print(f"INTERNAL ERROR: check-owner-stop.py raised {type(e).__name__}: {e}; this is a defect in the guard, "
               f"not a verdict on a stop — {NOT_RUN}.")
@@ -208,16 +244,19 @@ def _self_test_body() -> int:
     with tempfile.TemporaryDirectory(prefix="owner-stop-") as tmp:
         made: list[Path] = []
 
-        def world(rc: int, asks: "dict[str, str | bytes] | None", declared: str = f"OWNER_STOP = {GOOD}") -> Path:
-            """A tree with one stop script, `scripts/stop.py`, that exits `rc`, or 99 unless it was run with
-            `--root <this tree>`; and a `docs/asks/` holding `.gitkeep` and `asks`, or none at all for None."""
+        def world(rc: int, asks: "dict[str, str | bytes] | None", declared: str = f"OWNER_STOP = {GOOD}",
+                  sleeps: float = 0) -> Path:
+            """A tree with one stop script, `scripts/stop.py`, that sleeps `sleeps` seconds and exits `rc`, or 99
+            unless it was run in this tree with `--root <this tree>`; and a `docs/asks/` holding `.gitkeep` and `asks`,
+            or none at all for None."""
             root = (Path(tmp) / f"w{len(made)}").resolve()
             made.append(root)
             (root / "scripts").mkdir(parents=True)
             (root / "scripts" / "stop.py").write_text(
-                f"import sys\n{declared}\nif __name__ == '__main__':\n"
-                f"    print('the stop script spoke')\n"
-                f"    sys.exit({rc} if sys.argv[1:] == ['--root', {str(root)!r}] else 99)\n")
+                f"import os, sys, time\n{declared}\nif __name__ == '__main__':\n"
+                f"    print('the stop script spoke')\n    print('and gave its reason', flush=True)\n"
+                f"    time.sleep({sleeps})\n"
+                f"    sys.exit({rc} if (sys.argv[1:], os.getcwd()) == (['--root', {str(root)!r}], {str(root)!r}) else 99)\n")
             if asks is not None:
                 (root / "docs" / "asks").mkdir(parents=True)
                 (root / "docs" / "asks" / ".gitkeep").write_text("")
@@ -228,10 +267,10 @@ def _self_test_body() -> int:
         def add(root: Path, name: str, text: "str | bytes") -> None:
             (root / "docs" / "asks" / name).write_bytes(text if isinstance(text, bytes) else text.encode())
 
-        def quiet(argv: list[str], stops: tuple = ONE) -> tuple[int, str]:
+        def quiet(argv: list[str], stops: tuple = ONE, timeout_s: float = STOP_TIMEOUT_S) -> tuple[int, str]:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-                rc = main(argv, stops)
+                rc = main(argv, stops, timeout_s)
             return rc, buf.getvalue()
 
         def run(root: Path, stops: tuple = ONE) -> tuple[int, str]:
@@ -243,7 +282,7 @@ def _self_test_body() -> int:
 
         def acceptance() -> tuple:
             root = world(7, {})
-            before = rc_and(root, "scripts/stop.py", "H9", WANTED)
+            before = rc_and(root, "FAIL — scripts/stop.py", "H9", WANTED)
             add(root, f"2026-12-22-{SLUG}.md", OPEN)
             return before, rc_and(root, f"docs/asks/2026-12-22-{SLUG}.md")
         case("a fired stop with no open ask exits 1 naming the script, the step and the ask; the open ask makes it 0",
@@ -254,19 +293,31 @@ def _self_test_body() -> int:
         case("an open ask whose name is only ADJACENT to the slug does not satisfy the stop",
              lambda: [rc_and(world(7, {f"2026-12-22-{n}.md": OPEN}), WANTED)
                       for n in (f"{SLUG}x", f"x-{SLUG}", "another-thing", f"{SLUG}-b")], [(1, True)] * 4)
-        case("an ANSWERED ask is not open: exit 1, saying it IS answered and the gate still stops",
-             lambda: rc_and(world(7, {f"2026-12-22-{SLUG}.md": ANSWERED}), f"docs/asks/2026-12-22-{SLUG}.md IS answered",
-                            "the gate still stops", "not recorded where the gate reads it"), (1, True, True, True))
+        case("an ANSWERED ask is not open: exit 1, naming the LATEST answered ask and BOTH causes, claiming neither",
+             lambda: rc_and(world(7, {f"2026-12-22-{SLUG}.md": ANSWERED, f"2026-12-22-{SLUG}-2.md": ANSWERED}),
+                            f"docs/asks/2026-12-22-{SLUG}-2.md IS answered", "the gate still stops",
+                            "cannot tell which", "was never recorded where the gate reads it",
+                            "has changed since", "never edit the gate's record to fit"), (1, *[True] * 6))
+        case("a second ask on one day: the answered line names a free file name, and the guard accepts that name",
+             lambda: (rc_and(world(7, {f"2026-12-22-{SLUG}.md": ANSWERED}),
+                             f"{WANTED} (or <YYYY-MM-DD>-{SLUG}-2.md, then -3, when that day's name is taken)"),
+                      rc_and(world(7, {f"2026-12-22-{SLUG}.md": ANSWERED, f"2026-12-22-{SLUG}-2.md": ANSWERED,
+                                       f"2026-12-22-{SLUG}-3.md": OPEN}), f"file name: docs/asks/2026-12-22-{SLUG}-3.md")),
+             ((1, True), (0, True)))
+        case("a stop with no open ask prints every line its script printed under the verdict; a satisfied one does not",
+             lambda: [[line for line in run(world(7, asks))[1].splitlines() if line.startswith("  | ")]
+                      for asks in ({}, {f"2026-12-22-{SLUG}.md": ANSWERED}, {f"2026-12-22-{SLUG}.md": OPEN})],
+             [["  | the stop script spoke", "  | and gave its reason"]] * 2 + [[]])
         case("a stop that did not fire exits 0 with a fitting ask, with none, and with docs/asks/ missing",
              lambda: [rc_and(world(0, asks), "did not fire") for asks in ({f"2026-12-22-{SLUG}.md": OPEN}, {}, None)],
              [(0, True)] * 3)
         case("a stop script that exits 1, 2 or any code not its own is NOT RUN, quoting its last line, open ask or not",
-             lambda: [rc_and(world(rc, {f"2026-12-22-{SLUG}.md": OPEN}), NOT_RUN, "the stop script spoke")
+             lambda: [rc_and(world(rc, {f"2026-12-22-{SLUG}.md": OPEN}), NOT_RUN, "Its last line: and gave its reason")
                       for rc in (1, 2, 8)], [(2, True, True)] * 3)
         case("an unreadable ask store while the stop fired is NOT RUN, never `no ask`",
-             lambda: [rc_and(world(7, asks), NOT_RUN, "is open", "no ask for it") for asks in (
+             lambda: [rc_and(world(7, asks), NOT_RUN, "slug in its file name") for asks in (
                  None, {f"2026-12-22-{SLUG}.md": b"# Which \xff bar?\n"}, {f"{SLUG}.md": OPEN},
-                 {f"2026-12-22-{SLUG}.md": OPEN, "Not An Ask.md": OPEN})], [(2, True, False, False)] * 4)
+                 {f"2026-12-22-{SLUG}.md": OPEN, "Not An Ask.md": OPEN})], [(2, True, False)] * 4)
         case("a script that is absent, cannot be imported, or declares no such name is NOT RUN",
              lambda: [rc_and(root, NOT_RUN) for root in (
                  (lambda r: ((r / "scripts" / "stop.py").unlink(), r)[1])(world(7, {})),
@@ -284,12 +335,38 @@ def _self_test_body() -> int:
              lambda: ([declaration_problem({**STOP, "rc": rc}) is None for rc in (0, 1, 2, 256, True, "3", 3, 255)],
                       declaration_problem({**STOP, "step": " "}) is None), ([False] * 6 + [True, True], False))
 
-        def outranks() -> tuple:
-            root = world(7, {})
-            rc, out = run(root, (("scripts/stop.py", "OWNER_STOP"), ("scripts/stop.py", "ABSENT")))
+        def outranks(names: tuple) -> tuple:
+            rc, out = run(world(7, {}), tuple(("scripts/stop.py", n) for n in names))
             return rc, WANTED in out, "declares no ABSENT" in out
-        case("2 outranks 1: a stop with no ask, then an unreadable declaration, exits 2 and prints both lines",
-             outranks, (2, True, True))
+        case("2 outranks 1 in EITHER order: a stop with no ask and an unreadable declaration exit 2, both lines printed",
+             lambda: [outranks(("OWNER_STOP", "ABSENT")), outranks(("ABSENT", "OWNER_STOP"))], [(2, True, True)] * 2)
+
+        def shared(other: str) -> tuple:
+            """Two stops of one script, both fired, the first's ask open; `other` is the second's slug."""
+            root = world(7, {f"2026-12-22-{SLUG}.md": OPEN},
+                         f"OWNER_STOP = {GOOD}\nTWIN = {{'rc': 7, 'step': 'H10', 'ask': {other!r}}}")
+            rc, out = run(root, (("scripts/stop.py", "OWNER_STOP"), ("scripts/stop.py", "TWIN")))
+            return rc, f"declares ask '{SLUG}'" in out and NOT_RUN in out
+        case("two registered stops with one slug are NOT RUN, though its ask is open; with two slugs each is judged",
+             lambda: (shared(SLUG), shared("another-bar")), ((2, True), (1, False)))
+        case("an empty table of stops is NOT RUN, never a silent 0",
+             lambda: (lambda r: (r[0], NOT_RUN in r[1], "INTERNAL ERROR" in r[1]))(run(world(7, {}), ())),
+             (2, True, False))
+        # Independent literals, never built from STOPS or OWNER_STOP: this is what notices the registration going away.
+        case("the SHIPPED table registers check-inventory's owner stop, its declaration reads, and main defaults to it",
+             lambda: (("scripts/check-inventory.py", "OWNER_STOP") in STOPS,
+                      read_declaration(ROOT / "scripts" / "check-inventory.py", "OWNER_STOP"),
+                      read_declaration(world(7, {}, f"OTHER = {GOOD}") / "scripts" / "stop.py", "OTHER"),
+                      main.__defaults__ == (STOPS, STOP_TIMEOUT_S), 0 < STOP_TIMEOUT_S <= 270),
+             (True, {"rc": 3, "step": "H4", "ask": "marketplace-d1-checkpoint"}, STOP, True, True))
+
+        def slow() -> tuple:
+            """A stop script that outlives a small bound, its ask open: it would exit 7, and so pass, if waited for."""
+            root = world(7, {f"2026-12-22-{SLUG}.md": OPEN}, sleeps=6)
+            rc, out = quiet(["--root", str(root)], ONE, 0.5)
+            return rc, "scripts/stop.py: CANNOT RUN" in out, "did not finish within 0.5 s" in out, "INTERNAL ERROR" in out
+        case("a stop script that does not finish within the bound is NOT RUN, naming the script and the bound",
+             slow, (2, True, True, False))
         case("ask_fits is anchored at both ends of the slug and takes a digits-only tail",
              lambda: ([ask_fits("2026-12-22-a", "a"), ask_fits("2026-12-22-a-b", "a-b"),
                        ask_fits("2026-12-22-a-b-2", "a-b"), ask_fits("2026-12-22-a-12", "a")],

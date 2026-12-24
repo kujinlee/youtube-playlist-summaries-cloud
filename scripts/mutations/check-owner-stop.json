@@ -4,8 +4,8 @@
   "file": "scripts/check-owner-stop.py",
   "edits": [
    [
-    "    return 1, (f\"the owner stop {stop['step']} fired and no ask for it is open",
-    "    return 0, (f\"the owner stop {stop['step']} fired and no ask for it is open"
+    "    return 1, (f\"the owner stop {stop['step']} fired and no open ask carries its slug",
+    "    return 0, (f\"the owner stop {stop['step']} fired and no open ask carries its slug"
    ]
   ],
   "expect": "a fired stop with no open ask exits 1 naming the script, the step and the ask; the open ask makes it 0"
@@ -19,7 +19,7 @@
     "for s in open_stems + answered_stems if"
    ]
   ],
-  "expect": "an ANSWERED ask is not open: exit 1, saying it IS answered and the gate still stops"
+  "expect": "an ANSWERED ask is not open: exit 1, naming the LATEST answered ask and BOTH causes, claiming neither"
  },
  {
   "name": "ask_fits looks for the slug anywhere in the name",
@@ -59,8 +59,8 @@
   "file": "scripts/check-owner-stop.py",
   "edits": [
    [
-    "judge(child.returncode, stop, open_stems, answered_stems, problems)",
-    "judge(child.returncode, stop, open_stems, answered_stems, [])"
+    "judge(rc, stop, open_stems, answered_stems, problems)",
+    "judge(rc, stop, open_stems, answered_stems, [])"
    ]
   ],
   "expect": "an unreadable ask store while the stop fired is NOT RUN, never `no ask`"
@@ -104,7 +104,7 @@
     "    return codes[1]"
    ]
   ],
-  "expect": "2 outranks 1: a stop with no ask, then an unreadable declaration, exits 2 and prints both lines"
+  "expect": "2 outranks 1 in EITHER order: a stop with no ask and an unreadable declaration exit 2, both lines printed"
  },
  {
   "name": "a declared rc may be 1 or 2, a failure's own code",
@@ -138,5 +138,159 @@
    ]
   ],
   "expect": "an exception no rule anticipated is exit 2 through the net, never Python's own 1"
+ },
+ {
+  "name": "the answered line names one cause, that the answer was never recorded",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "\"Or what it was given over has changed since: the owner has not answered THIS stop, so ask again in \"",
+    "\"Or ask again in \""
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 1, naming the LATEST answered ask and BOTH causes, claiming neither"
+ },
+ {
+  "name": "the answered line names the ask the store lists last, not the latest one",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "docs/asks/{max(was)}.md IS answered",
+    "docs/asks/{was[-1]}.md IS answered"
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 1, naming the LATEST answered ask and BOTH causes, claiming neither"
+ },
+ {
+  "name": "the free name printed for a second ask on one day is one ask_fits refuses",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "-{stop['ask']}-2.md, then -3, \"",
+    "-{stop['ask']}-b.md, then -3, \""
+   ]
+  ],
+  "expect": "a second ask on one day: the answered line names a free file name, and the guard accepts that name"
+ },
+ {
+  "name": "the output of a stop with no open ask is dropped",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "            for told in said:",
+    "            for told in []:"
+   ]
+  ],
+  "expect": "a stop with no open ask prints every line its script printed under the verdict; a satisfied one does not"
+ },
+ {
+  "name": "the output of a satisfied stop is printed too",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "        if code == 1:\n",
+    "        if code <= 1:\n"
+   ]
+  ],
+  "expect": "a stop with no open ask prints every line its script printed under the verdict; a satisfied one does not"
+ },
+ {
+  "name": "two registered stops may share one slug, and one open ask satisfies both",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "            if stop[\"ask\"] in slugs:",
+    "            if False:"
+   ]
+  ],
+  "expect": "two registered stops with one slug are NOT RUN, though its ask is open; with two slugs each is judged"
+ },
+ {
+  "name": "an empty table of stops exits 0 with nothing printed",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    if not stops:",
+    "    if False:"
+   ]
+  ],
+  "expect": "an empty table of stops is NOT RUN, never a silent 0"
+ },
+ {
+  "name": "the shipped table registers nothing",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "STOPS = ((\"scripts/check-inventory.py\", \"OWNER_STOP\"),)",
+    "STOPS = ()"
+   ]
+  ],
+  "expect": "the SHIPPED table registers check-inventory's owner stop, its declaration reads, and main defaults to it"
+ },
+ {
+  "name": "main defaults to an empty table, not to STOPS",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "stops: tuple = STOPS, timeout_s",
+    "stops: tuple = (), timeout_s"
+   ]
+  ],
+  "expect": "the SHIPPED table registers check-inventory's owner stop, its declaration reads, and main defaults to it"
+ },
+ {
+  "name": "a stop script is run with no time bound",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "stderr=subprocess.STDOUT, timeout=timeout_s)",
+    "stderr=subprocess.STDOUT)"
+   ]
+  ],
+  "expect": "a stop script that does not finish within the bound is NOT RUN, naming the script and the bound"
+ },
+ {
+  "name": "a stop script that runs out of time reaches the net as a defect in the guard",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    except subprocess.TimeoutExpired as e:",
+    "    except ZeroDivisionError as e:"
+   ]
+  ],
+  "expect": "a stop script that does not finish within the bound is NOT RUN, naming the script and the bound"
+ },
+ {
+  "name": "the exit is the last stop's code, not the highest",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    return max(codes)\n\n\ndef main(",
+    "    return codes[-1]\n\n\ndef main("
+   ]
+  ],
+  "expect": "2 outranks 1 in EITHER order: a stop with no ask and an unreadable declaration exit 2, both lines printed"
+ },
+ {
+  "name": "a failing stop's line starts `ok`",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "{'ok' if code == 0 else 'FAIL'}",
+    "{'ok'}"
+   ]
+  ],
+  "expect": "a fired stop with no open ask exits 1 naming the script, the step and the ask; the open ask makes it 0"
+ },
+ {
+  "name": "a stop script is run in the caller's directory, not in --root",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "\"--root\", str(root)], cwd=root,",
+    "\"--root\", str(root)],"
+   ]
+  ],
+  "expect": "a fired stop with no open ask exits 1 naming the script, the step and the ask; the open ask makes it 0"
  }
 ]

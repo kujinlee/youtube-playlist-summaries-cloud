@@ -883,8 +883,8 @@ def _main(argv=None):
             print(f"{head}. The H4 answer of {answer['date']} ({answer['bar']}) was given over a different "
                   f"checkpoint: {'; '.join(moved)}.", file=status)
         print(f"{head}. Stop: Human step H4.", file=status)
-        print(f"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md (write it with /needs-you).",
-              file=status)
+        print(f"Its ask: an OPEN docs/asks/<YYYY-MM-DD>-{OWNER_STOP['ask']}.md, or ...-2.md, then -3, when that day's name "
+              "is taken (write it with /needs-you).", file=status)
         return 3
     print(f"OK: {len(rows)} rows, 0 errors; the D1 checkpoint did not fire", file=status)
     return 0
@@ -1580,8 +1580,8 @@ def _self_test_body():
          (0, True))
     # ── backlog #998: the stop names the ask it needs, so check-owner-stop.py can find it ───────────────────────────
     # An independent literal, never built from OWNER_STOP: the case asserting the two agree is separate.
-    ask_line = ("Its ask: an OPEN docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md "
-                "(write it with /needs-you).")
+    ask_line = ("Its ask: an OPEN docs/asks/<YYYY-MM-DD>-marketplace-d1-checkpoint.md, or ...-2.md, then -3, when that "
+                "day's name is taken (write it with /needs-you).")
     case("the UNANSWERED stop exits 3 and its last line names its ask (backlog #998)",
          lambda: (lambda r: (r[0], r[1].splitlines()[-1]))(answered("ask-null", fired, None)), (3, ask_line))
     case("the RE-FIRED stop exits 3, says the answer was over a different checkpoint, and its last line names its ask",
