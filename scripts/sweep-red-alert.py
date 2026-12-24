@@ -70,7 +70,8 @@ STEP_NAME = ("- name: Read every shard's record; on master open or comment on th
 #   - a comment there whose `#` follows a no-break space: YAML (libyaml) reads it as part of the command;
 #   - WHERE the text is: in another job, or inside a string, while the live step or `needs:` differs;
 #   - a second step running this script, or a wrapper that runs it;
-#   - the job's other lines (its `if:`, `permissions:`), its other steps, the workflow's triggers;
+#   - anything else in ci.yml: the job's other lines (its `if:`, `permissions:`) and steps, another job (`mutation-sweep`
+#     itself with `continue-on-error:`, a second sweep job not in `needs:`), a workflow-wide `defaults:`, the triggers;
 #   - what GitHub puts in an expression, and an editor who updates the literal without the check the case asks for.
 ALERT_NEEDS = "    needs: mutation-sweep"
 ALERT_STEP = ["      " + STEP_NAME] + """\
@@ -495,7 +496,7 @@ def _self_test_body() -> int:
     wf = WORKFLOW.read_text(encoding="utf-8")
     # backlog #1037: before `step_run_block`, which stops the suite on a renamed step, so a rename prints these first.
     case("⭐ #1037: ci.yml holds the lines of ALERT_STEP — if this is red the alert step was edited: check that on a "
-         "scheduled run the step still runs, with no arguments, and gets SWEEP, EVENT, SHA and RUN_URL; then update "
+         "scheduled run the step still runs, with no arguments, and gets SWEEP, EVENT, SHA, RUN_URL and GH_TOKEN; then update "
          "ALERT_STEP (its first line is STEP_NAME) in scripts/sweep-red-alert.py",
          "\n" + "\n".join(ALERT_STEP) + "\n" in wf, True)
     case("⭐ #1037: ci.yml holds the line ALERT_NEEDS — if this is red the alert job's `needs:` was edited: check that on "
