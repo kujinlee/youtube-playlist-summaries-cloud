@@ -1399,7 +1399,8 @@ EXPECTED_MUTATIONS = {
     #   four entries: back on the FAIL list, suffix dropped, "NOT a pass" dropped, discarded. None retired.
     # ⟳ 2026-12-10, backlog #924: 129 -> 134. Counted in bug hunts: the corpus (1), the shared rule by default (1),
     #   the log's round numbers (1), triggers 4 and 9 (2). None retired; TWO RE-BOUND (both triggers read `hunted`).
-    "scripts/check-decision-scheme.py": 134,
+    # ⟳ 2026-12-24, backlog #934: 134 -> 135. rounds_total summed over every subject, not the pinned set.
+    "scripts/check-decision-scheme.py": 135,
     # ⟳ 2026-11-24, goal node tree Task 9: 7 -> 10. The armed set is DERIVED: the subtraction of
     # UNARMED, the stale-exemption report, and main deriving rather than naming the set (+3).
     # ⟳ 2026-11-24, PR #637 r1 fold: 10 -> 12. A misnamed anchor fails with naming advice, and

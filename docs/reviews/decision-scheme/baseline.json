@@ -9,6 +9,7 @@
     "subjects_with_any_round": 105,
     "subjects_with_ge2_rounds": 81,
     "rounds_total": 392,
+    "_rounds_total_counts": "The rounds of the subjects with >=2 rounds, the set the median and mean below count (the sum of their distribution), not of every subject. RE-DERIVED 2026-12-24 (backlog #934) at derived_from_head with _corpus_now: 392; the rounds of all 105 subjects there are 416.",
     "_layouts": "flat AND docs/reviews/{codex,claude,coordinator}"
   },
   "rounds_to_termination": {
