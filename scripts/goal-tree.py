@@ -5,7 +5,8 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 1034 cases
+    python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
+    python3 scripts/goal-tree.py --self-test                 # 1046 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -909,6 +910,7 @@ PROVENANCE: dict[str, str] = {
     "agenda focus": "hand",           # the focus line (text) and the Focus block (page): the agenda's own grouping
     "agenda recap": "hand",           # the page's recap sentence, read off the hand-recorded agenda
     "plan ticked count": "hand",      # a plan file's ticked checkboxes
+    "plan tasks named": "derived",    # which of a plan's tasks master's merged subjects name (landed_text)
     "goal node done": "hand",         # a node's `done:` word in features.md (done_open_line)
     "thread title": "label", "goal name": "label", "ask question": "label", "step text": "label",
     "priority": "label",              # the owner's order, said as written: an order, not a status claim
@@ -2123,6 +2125,8 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     out += [f"plan progress: {cp[k]['plan']} {pp[k]['ticked']}/{pp[k]['total']} → {cp[k]['ticked']}/{cp[k]['total']}"
             f" (ticked by hand · {NOT_VERIFIED})"
             for k in sorted(set(pp) & set(cp)) if pp[k]["ticked"] != cp[k]["ticked"]]
+    out += [f"plan tasks named: {cp[k]['plan']} {moved}"          # backlog #999: derived, so no mark
+            for k in sorted(set(pp) & set(cp)) if (moved := landed_change(pp[k], cp[k]))]
     pq, cq = set(prev.get("ledger_problems") or []), set(cur.get("ledger_problems") or [])
     out += [f"ledger problem, new: {q}" for q in sorted(cq - pq)]
     out += [f"ledger problem, cleared: {q}" for q in sorted(pq - cq)]
@@ -2996,6 +3000,80 @@ def read_merged_log(root: pathlib.Path, run) -> tuple:
     if rc != 0 or not out.strip():
         return None, f"git log origin/master exited {rc} with {len(out.strip())} chars"
     return out, None
+
+
+def _landed_state(p: dict) -> tuple[str, str]:
+    """PURE. `(count, of)` for a plan record: `("12", " of 18")`, or a state in words and "" when there is no count."""
+    if p.get("landed_why"):
+        return "NOT READ", ""
+    if not p.get("landed"):       # nothing declared, or a snapshot logged before the key existed
+        return "NOT DECLARED", ""
+    return str(len(p["landed"]["named"])), f' of {len(p["landed"]["tasks"])}'
+
+
+def landed_text(p: dict) -> str:
+    """PURE. What the merged subjects name of plan record `p`'s tasks — derived, so it carries no NOT VERIFIED mark,
+    and it says `named`, never `done`: a subject naming a task does not prove the task complete."""
+    count, of = _landed_state(p)
+    if not of:
+        return f"tasks landed {count}" + (f' ({p["landed_why"]})' if p.get("landed_why") else "")
+    named = {t for t, _pr in p["landed"]["named"]}
+    gap = [t for t in p["landed"]["tasks"] if t not in named]
+    stray = [t for t, _pr in p["landed"]["stray"]]
+    return (f"tasks named in merged subjects {count}{of}" + (f" (not named: {', '.join(gap)})" if gap else "")
+            + (f" · also named, not in the plan: {', '.join(stray)}" if stray else ""))
+
+
+def hand_count(p: dict) -> str:
+    """PURE. The plan file's own ticked checkboxes, labelled as what they are: written by hand, checked by nothing."""
+    return f'steps ticked {p["ticked"]}/{p["total"]} (hand-written, {NOT_VERIFIED})'
+
+
+def landed_task_lines(p: dict) -> list[str]:
+    """PURE. One line per task of the plan, in its heading order; [] when nothing was derived."""
+    if not p.get("landed"):
+        return []
+    named = {t: pr for t, pr in p["landed"]["named"]}
+    return [f"Task {t} — " + (f"named by PR #{named[t]}" if t in named else "not named") for t in p["landed"]["tasks"]]
+
+
+def landed_change(a: dict, b: dict) -> str | None:
+    """PURE. How what is named of one plan moved between two snapshots, or None: `10 → 12 of 18`."""
+    if landed_text(a) == landed_text(b):
+        return None
+    (n0, of0), (n1, of1) = _landed_state(a), _landed_state(b)
+    if (n0, of0) == (n1, of1):
+        return f"{n1}{of1}, but which tasks, or why, changed"
+    return f"{n0}{'' if of0 == of1 else of0} → {n1}{of1}"
+
+
+def landed_report(paths: list, root: pathlib.Path, run) -> tuple[int, list[str]]:
+    """`(exit code, lines)` for `--landed`: per plan file its path, `landed_text` (⛔ the SECOND line, which
+    `check-plan-progress.py` reads), a line per task, the hand count and any note. 2 when anything was NOT READ.
+
+    `tasks-from:` is followed under the checkout that holds a `.claude/plans/` file, else under `root`. ⚠ It never
+    fetches: the merged subjects are those of this clone's origin/master as last fetched."""
+    wl = _sibling("gen-work-lines")
+    log, merged_why = read_merged_log(root, run)
+    rows = parse_merged_log(log or "")[1]
+    rc, lines = 0, []
+    for given in paths:
+        path = pathlib.Path(given).absolute()
+        armed = path.parent.name == "plans" and path.parent.parent.name == ".claude"
+        note, rec = None, None
+        try:
+            rec = wl.parse_plan(path.stem, path.read_text(encoding="utf-8"), "")
+        except (OSError, ValueError) as exc:
+            got = {"landed_why": f"{path.name} NOT READ ({type(exc).__name__})"}
+        else:
+            got, note = landing_of(path, path.parents[2] if armed else root, rec, rows, merged_why, wl)
+        lines += [str(given), landed_text(got), *landed_task_lines(got)]
+        if "landed_why" in got:
+            rc = 2
+            lines.append("⚠ CANNOT RUN — treat this as NOT RUN")
+        lines.append(hand_count(rec) if rec else "steps ticked NOT READ")
+        lines += [f"⚠ {note}"] if note else []
+    return rc, lines
 
 
 def fate_text(status: str) -> str:
@@ -5030,7 +5108,7 @@ def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
     _unread_block(lines, f"PLANS NOT TICKED CLOSED — {f'NOT READ ({pw})' if (pw := unread_why(snap, 'plans')) else len(plans)}, "
                          f"from every checkout's .claude/plans/ "
                          f"(not ticked closed is not abandoned; the date is the file's last touch)",
-                  [f'{p["plan"]} · ({p["ticked"]}/{p["total"]} ticked by hand · {NOT_VERIFIED}) · {p["touched"]}'
+                  [f'{p["plan"]} · {landed_text(p)} · {hand_count(p)} · {p["touched"]}'
                    + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
                       if p.get("parent") else "")
                    + (f' · line {p["line"]}: "{p["serving"]}"' if p.get("serving")
@@ -5193,6 +5271,7 @@ def story(ch: list[str]) -> str:
                              (n("plan not ticked closed, new: "), "a plan newly owing", "{} plans newly owing"),
                              (n("plan no longer owing: "), "a plan no longer owing", "{} plans no longer owing"),
                              (n("plan progress: "), "plan progress", "plan progress"),
+                             (n("plan tasks named: "), "plan tasks named", "plan tasks named"),
                              # backlog #514 r2: parking, unparking and a parked handoff are in-flight work too
                              (n("in flight, ", "no longer in flight", "parked", "unparked, ", "ledger problem",
                                 "undeclared PR"),
@@ -6220,6 +6299,10 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                     help="answer 'what changed since T' from the log: the request is JSON on stdin, "
                          '{"t": text, "last": time or null}; the answer JSON on stdout (backlog #392; '
                          "explainer-serve's GET /goal-tree/since runs it)")
+    ap.add_argument("--landed", nargs="+", metavar="PLAN",
+                    help="for each plan file: which of its tasks master's merged subjects name, by the phrase it declares "
+                         "(`lands-as:` / `tasks-from:`), beside its hand-ticked count; exit 2 when a plan or the merged "
+                         "log is NOT READ (no fetch, no write; backlog #999)")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--suite-stop", metavar="JSON",
                     help="with --self-test only: the mutation harness's early stop (backlog #481, `suite_stop.py`)")
@@ -6227,6 +6310,10 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     a = ap.parse_args(raw)
     if a.self_test:
         return _self_test(suite_stop.stop_arg(raw))
+    if a.landed:         # reads the plan files and this clone's origin/master: no fetch, no derive, no write
+        rc, lines = landed_report(a.landed, root, run or _SS._run)
+        print("\n".join(lines))
+        return rc
     if a.since_query:    # reads the log only: no fetch, no derive, no write (backlog #392)
         rc, answer = since_request(sys.stdin.read(), root, run=run, clock=clock)
         print(json.dumps(answer, ensure_ascii=False))
@@ -11142,6 +11229,142 @@ def _plan_landed_cases(case) -> None:
              [[], "the plan belongs to no checkout, so its file was NOT READ"])
 
 
+def _plan_clause_cases(case) -> None:
+    """backlog #999: the derived clause and the labelled hand count, wherever a plan is printed."""
+    import contextlib
+    import html as _h
+    import io
+    import tempfile
+    wl = _sibling("gen-work-lines")
+    phrase, hand0 = "explain wave 2", "steps ticked 0/52 (hand-written, NOT VERIFIED)"
+    of12 = "tasks named in merged subjects 12 of 18 (not named: 1, 2, 13, 14, 15, 16)"
+
+    def plan(name: str, **kw) -> dict:
+        return dict({"id": ["/m", name], "plan": name, "ticked": 0, "total": 52, "touched": "2026-12-20", "line": name,
+                     "serving": None, "parent": None, "reconstructed": False}, **kw)
+    landed = lambda ids, extra=(): {"phrase": phrase, "tasks": WAVE2_IDS, "named": [[t, 700] for t in ids],
+                                    "stray": [list(x) for x in extra]}
+    full = plan_landed(phrase, WAVE2_IDS, _merged_rows(WAVE2_SUBJECTS))
+    three = landed(["3", "5b", "16"], [("21", 801)])
+    why = "docs/gone.md NOT READ (FileNotFoundError)"
+    plans = [plan("p-named", landed=full), plan("p-three", landed=three, ticked=7), plan("p-silent", ticked=2, total=9),
+             plan("p-unread", landed_why=why), plan("p-all", landed=landed(WAVE2_IDS))]
+    src = {"merged_by_pr": {}, "merged_rows": [], "open": {}, "all": {}, "all_merge_sha": {}, "ledger": [],
+           "ledger_problems": [], "head": "aaaa111", "repo": "o/r", "errors": {}, "fates_error": None, "fates": {},
+           "closed_rows": set(), "needs": []}
+    snap = lambda ps: derive([], dict(src, plans=ps), "2026-12-21 10:00")
+    row = lambda units, name: next((u for u in units if u[3:].startswith(name + " · ")), "NO LINE")
+    text = tree_lines(snap(plans))
+    want3 = ("tasks named in merged subjects 3 of 18 (not named: 1, 2, 4, 5, 5c, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) · "
+             "also named, not in the plan: 21")
+    case("⭐ backlog #999 acceptance: the plans block prints the derived clause, then the LABELLED hand count — two plans "
+         "with different results give two different clauses",
+         [row(text, n) for n in ("p-named", "p-three")],
+         [f"├─ p-named · {of12} · {hand0} · 2026-12-20 · line p-named, no objective recorded",
+          f"├─ p-three · {want3} · steps ticked 7/52 (hand-written, NOT VERIFIED) · 2026-12-20 · line p-three, no "
+          "objective recorded"])
+    case("⛔ backlog #999: a plan whose declaration was not read says NOT READ and why, never `0 of`; one that names every "
+         "task lists no gap",
+         [landed_text(p) for p in plans[3:]] + ["0 of" in landed_text(plans[3])],
+         [f"tasks landed NOT READ ({why})", "tasks named in merged subjects 18 of 18", False])
+    case("⛔ backlog #999: a plan with neither key — undeclared, or from a snapshot logged before this — reads NOT DECLARED "
+         "beside its labelled hand count, with no exception",
+         row(text, "p-silent"), "├─ p-silent · tasks landed NOT DECLARED · steps ticked 2/9 (hand-written, NOT VERIFIED) "
+                                "· 2026-12-20 · line p-silent, no objective recorded")
+    page = [_h.unescape(re.sub(r"<[^>]+>", "", ln)) for ln in render_page([snap(plans)], "2026-12-21 10:00").split("\n")]
+    names = [p["plan"] for p in plans]
+    on_page = [next((u[u.index(n + " · "):] for u in page if n + " · tasks " in u), "NO LINE") for n in names]
+    case("⭐ backlog #999: the page's plan row holds the same words as the text, for all five kinds of result",
+         on_page, [row(text, n)[3:] for n in names])
+    global NOT_VERIFIED
+    kept, said = NOT_VERIFIED, []
+    try:
+        for NOT_VERIFIED in ("MARK ONE", "MARK TWO"):
+            said.append(hand_count(plans[2]))
+    finally:
+        NOT_VERIFIED = kept
+    case("backlog #999: the hand count's label is built from the one NOT_VERIFIED constant", said,
+         ["steps ticked 2/9 (hand-written, MARK ONE)", "steps ticked 2/9 (hand-written, MARK TWO)"])
+
+    ten = landed([t for t, _ in full["named"][:10]])
+    diff = lambda a, b: [c for c in changes(snap([a]), snap([b])) if c.startswith("plan")]
+    case("⭐ backlog #999: the timeline says how many tasks a plan's merges name now; the hand count keeps its own line, "
+         "and each moves alone",
+         [diff(plan("p", landed=ten), plan("p", landed=full)),
+          diff(plan("p", landed=full), plan("p", landed=full, ticked=1)),
+          diff(plan("p", landed=ten), plan("p", landed=three, ticked=1))],
+         [["plan tasks named: p 10 → 12 of 18"],
+          [f"plan progress: p 0/52 → 1/52 (ticked by hand · {NOT_VERIFIED})"],
+          [f"plan progress: p 0/52 → 1/52 (ticked by hand · {NOT_VERIFIED})", "plan tasks named: p 10 → 3 of 18"]])
+    case("backlog #999: a move that is not a count — declared, unread, a task added to the plan, a stray — is said in "
+         "words; an old snapshot's undeclared plan is no change",
+         [diff(plan("p"), plan("p", landed=full)), diff(plan("p", landed=full), plan("p", landed_why=why)),
+          diff(plan("p", landed=ten), plan("p", landed=dict(full, tasks=WAVE2_IDS + ["17"]))),
+          diff(plan("p", landed=full), plan("p", landed=dict(full, stray=[["21", 801]]))), diff(plan("p"), plan("p"))],
+         [["plan tasks named: p NOT DECLARED → 12 of 18"], ["plan tasks named: p 12 of 18 → NOT READ"],
+          ["plan tasks named: p 10 of 18 → 12 of 19"],
+          ["plan tasks named: p 12 of 18, but which tasks, or why, changed"], []])
+    case("backlog #999: the one-line story counts a plan's newly named tasks",
+         [story(["plan tasks named: p 10 → 12 of 18"]), story(["plan tasks named: p 1 → 2 of 3"] * 2)],
+         ["Plan tasks named.", "Plan tasks named."])
+
+    lines = landed_task_lines(plans[0])
+    case("⭐ backlog #999: one line per task, in heading order, naming the PR or saying `not named` — two plans, two "
+         "answers; a plan with nothing derived has no such line",
+         (len(lines), lines[:4], lines[5:7], landed_task_lines(plans[1])[:4], landed_task_lines(plans[2]),
+          landed_task_lines(plans[3])),
+         (18, ["Task 1 — not named", "Task 2 — not named", "Task 3 — named by PR #731", "Task 4 — named by PR #731"],
+          ["Task 5b — named by PR #779", "Task 5c — named by PR #780"],
+          ["Task 1 — not named", "Task 2 — not named", "Task 3 — named by PR #700", "Task 4 — not named"], [], []))
+
+    with tempfile.TemporaryDirectory() as td:
+        co = pathlib.Path(td).resolve()
+        (co / ".claude" / "plans").mkdir(parents=True)
+        (co / "docs").mkdir()
+        (co / "docs" / "w2.md").write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: a\n- [x] s\n### Task 13: b\n"
+                                           "- [ ] s\n")
+        (co / "docs" / "silent.md").write_text("### Task 5: a\n- [ ] s\n")
+        armed = co / ".claude" / "plans" / "armed.md"
+        armed.write_text("<!-- tasks-from: docs/w2.md -->\n<!-- lands-as: a phrase of its own -->\n- [ ] s\n")
+        log = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(WAVE2_SUBJECTS))
+        asked = []
+
+        def ask(answer, *paths) -> tuple:
+            def run(cmd, cwd, timeout):
+                asked.append(cmd)
+                return answer if cmd == MERGED_LOG_ARGS else (1, "not asked here")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                try:
+                    rc = main(["--landed", *map(str, paths)], root=pathlib.Path("/nowhere"), run=run)
+                except Exception as exc:          # noqa: BLE001 - reported as the case's value
+                    rc = f"RAISED {type(exc).__name__}: {exc}"
+            return rc, out.getvalue().splitlines()
+        w2, silent, gone = co / "docs" / "w2.md", co / "docs" / "silent.md", co / "docs" / "gone.md"
+        derived = ["tasks named in merged subjects 1 of 2 (not named: 13)", "Task 5 — named by PR #776",
+                   "Task 13 — not named"]
+        others = "3, 4, 5b, 5c, 6, 7, 8, 9, 10, 11, 12"
+        derived[0] += f" · also named, not in the plan: {others}"
+        case("⭐ backlog #999: `--landed` prints the path, the clause as its SECOND line, one line per task and the labelled "
+             "hand count, rc 0 — for a committed plan, for an armed one through its own checkout, for an undeclared one",
+             [ask((0, log), w2), ask((0, log), armed), ask((0, log), silent)],
+             [(0, [str(w2), *derived, "steps ticked 1/2 (hand-written, NOT VERIFIED)"]),
+              (0, [str(armed), *derived, "steps ticked 0/1 (hand-written, NOT VERIFIED)",
+                   "⚠ armed.md: its own `lands-as:` is ignored, the phrase is the one docs/w2.md declares"]),
+              (0, [str(silent), "tasks landed NOT DECLARED", "steps ticked 0/1 (hand-written, NOT VERIFIED)"])])
+        not_run = "⚠ CANNOT RUN — treat this as NOT RUN"
+        case("⛔ backlog #999: `--landed` exits 2 and says `treat this as NOT RUN` when the merged log or the plan file is "
+             "unread — one unread plan of two is enough, and the readable one is still answered",
+             [ask((128, "fatal"), w2), ask((0, log), gone, silent)],
+             [(2, [str(w2), "tasks landed NOT READ (merged log NOT READ: git log origin/master exited 128 with 5 chars)",
+                   not_run, "steps ticked 1/2 (hand-written, NOT VERIFIED)"]),
+              (2, [str(gone), "tasks landed NOT READ (gone.md NOT READ (FileNotFoundError))", not_run,
+                   "steps ticked NOT READ", str(silent), "tasks landed NOT DECLARED",
+                   "steps ticked 0/1 (hand-written, NOT VERIFIED)"])])
+        case("backlog #999: `--landed` reads the merged log and nothing else — no fetch, no gh",
+             sorted({tuple(c) for c in asked}), [tuple(MERGED_LOG_ARGS)])
+
+
 def _self_test_body(st) -> None:
     """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep.
 
@@ -13320,7 +13543,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _pt = tree_lines(_ps)
     case("⭐ #389: the tree draws the plans section, one line per plan, objective included",
          ([ln for ln in _pt if ln.startswith("PLANS NOT TICKED CLOSED")][:1] != [],
-          any(ln.startswith("├─ kid · (1/2 ticked by hand · NOT VERIFIED) · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
+          any(ln.startswith("├─ kid · tasks landed NOT DECLARED · steps ticked 1/2 (hand-written, NOT VERIFIED) · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
               for ln in _pt),
           "⚠ plans: a checkout could not be read" in _pt), (True, True, True))
     _ps2 = dict(_ps, plans=[dict(_op[0], ticked=2), {**_op[1], "plan": "new-one", "id": "new-one"}])
@@ -13348,6 +13571,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
          f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a>' in render_page([_ps], "t"), True)
 
     _plan_landed_cases(case)
+    _plan_clause_cases(case)
 
     # ── rendering ────────────────────────────────────────────────────────────────────────────
     txt = "\n".join(tree_lines(snap))

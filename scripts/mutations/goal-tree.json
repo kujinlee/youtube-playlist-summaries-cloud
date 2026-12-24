@@ -11303,8 +11303,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "ticked by hand · {NOT_VERIFIED}) · ",
-        "ticked by hand) · "
+        "(hand-written, {NOT_VERIFIED})'",
+        "(hand-written)'"
       ]
     ],
     "expect": [
@@ -13005,6 +13005,162 @@
     ],
     "expect": [
       "backlog #999: parse_merged_log gives the three values `collect` built inline — by PR (the newest sha), rows newest first, every sha's minute"
+    ]
+  },
+  {
+    "name": "backlog #999: the plans block prints the bare hand count",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{landed_text(p)} · {hand_count(p)} · ",
+        "({p[\"ticked\"]}/{p[\"total\"]}) · "
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999 acceptance: the plans block prints the derived clause, then the LABELLED hand count — two plans with different results give two different clauses"
+    ]
+  },
+  {
+    "name": "backlog #999: an unread declaration prints a count of 0",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return f\"tasks landed {count}\" + (",
+        "return (\"tasks named in merged subjects 0 of 18\" if p.get(\"landed_why\") else f\"tasks landed {count}\") + ("
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a plan whose declaration was not read says NOT READ and why, never `0 of`; one that names every task lists no gap"
+    ]
+  },
+  {
+    "name": "backlog #999: an id that is not a task of the plan is dropped from the clause",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{', '.join(stray)}\" if stray else \"\"))",
+        "{', '.join(stray)}\" if False else \"\"))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999 acceptance: the plans block prints the derived clause, then the LABELLED hand count — two plans with different results give two different clauses"
+    ]
+  },
+  {
+    "name": "backlog #999: every task line says `not named`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(f\"named by PR #{named[t]}\" if t in named else",
+        "(f\"named by PR #{named[t]}\" if False else"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: one line per task, in heading order, naming the PR or saying `not named` — two plans, two answers; a plan with nothing derived has no such line"
+    ]
+  },
+  {
+    "name": "backlog #999: the page's plan row omits the clause",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "'<pre class=\"tree\">' + \"\\n\".join(_html_line(ln, repo",
+        "'<pre class=\"tree\">' + \"\\n\".join(_html_line(ln.split(\" · tasks \")[0], repo"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: the page's plan row holds the same words as the text, for all five kinds of result"
+    ]
+  },
+  {
+    "name": "backlog #999: the timeline says a plan's named tasks moved only when its hand count did",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if (moved := landed_change(pp[k], cp[k]))]",
+        "if (moved := landed_change(pp[k], cp[k])) and pp[k][\"ticked\"] != cp[k][\"ticked\"]]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: the timeline says how many tasks a plan's merges name now; the hand count keeps its own line, and each moves alone"
+    ]
+  },
+  {
+    "name": "backlog #999: a move that is not a count is not said in the timeline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return f\"{n1}{of1}, but which tasks, or why, changed\"",
+        "        return None"
+      ]
+    ],
+    "expect": [
+      "backlog #999: a move that is not a count — declared, unread, a task added to the plan, a stray — is said in words; an old snapshot's undeclared plan is no change"
+    ]
+  },
+  {
+    "name": "backlog #999: the one-line story does not know a plan's named tasks",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                             (n(\"plan tasks named: \"), \"plan tasks named\", \"plan tasks named\"),\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #999: the one-line story counts a plan's newly named tasks"
+    ]
+  },
+  {
+    "name": "backlog #999: --landed exits 0 on an unread merged log",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            rc = 2\n            lines.append(\"⚠ CANNOT RUN — treat",
+        "            rc = 0\n            lines.append(\"⚠ CANNOT RUN — treat"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: `--landed` exits 2 and says `treat this as NOT RUN` when the merged log or the plan file is unread — one unread plan of two is enough, and the readable one is still answered"
+    ]
+  },
+  {
+    "name": "backlog #999: --landed follows an armed plan's `tasks-from:` under the wrong checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "path.parents[2] if armed else root",
+        "root"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: `--landed` prints the path, the clause as its SECOND line, one line per task and the labelled hand count, rc 0 — for a committed plan, for an armed one through its own checkout, for an undeclared one"
+    ]
+  },
+  {
+    "name": "backlog #999: --landed prints the clause after the task lines, not second",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[str(given), landed_text(got), *landed_task_lines(got)]",
+        "[str(given), *landed_task_lines(got), landed_text(got)]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: `--landed` prints the path, the clause as its SECOND line, one line per task and the labelled hand count, rc 0 — for a committed plan, for an armed one through its own checkout, for an undeclared one"
+    ]
+  },
+  {
+    "name": "backlog #999: --landed drops the note on an ignored phrase",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        lines += [f\"⚠ {note}\"] if note else []\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: `--landed` prints the path, the clause as its SECOND line, one line per task and the labelled hand count, rc 0 — for a committed plan, for an armed one through its own checkout, for an undeclared one"
     ]
   }
 ]
