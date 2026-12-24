@@ -13,7 +13,7 @@ halves:
 findings:
   - {id: CX-1, severity: High, aim: deliverable, fix_induced: false, component: agenda-page, disposition: fixed, summary: "a page built before the end and opened after it shows the agenda as current"}
   - {id: CX-2, severity: Medium, aim: deliverable, fix_induced: false, component: timeline, disposition: fixed, summary: "changes() is silent when a recorded agenda's declared end moves"}
-  - {id: CL-1, severity: High, aim: deliverable, fix_induced: false, component: agenda-command, disposition: filed, summary: "the /agenda command rewrites the heading, so it never prints EXPIRED"}
+  - {id: CL-1, severity: High, aim: deliverable, fix_induced: false, component: agenda-command, disposition: fixed, summary: "the /agenda command rewrites the heading, so it never prints EXPIRED"}
   - {id: CL-2, severity: High, aim: instrument, fix_induced: false, component: agenda-clock, disposition: fixed, summary: "the clock can be dropped at three call sites with every case passing"}
   - {id: CL-3, severity: Low, aim: deliverable, fix_induced: false, component: agenda-page, disposition: fixed, summary: "same as CX-1"}
   - {id: CL-4, severity: Low, aim: deliverable, fix_induced: false, component: agenda-store, disposition: fixed, summary: "an agenda already past its end is recorded without a word"}
@@ -46,6 +46,10 @@ the coordinator, who gives them one or answers them.
 - **CL-6.** A case that the warning class is present when expired and absent when current; one mutation.
 
 ## Open, for the coordinator
+
+⟳ 2026-12-24, before landing: CL-1 is fixed. `~/.claude/scripts/agenda.sh` line 6 now reads
+`/^AGENDA/{on=1; print; next}`, the reviewer's own fix (read on this date; the file is outside this repository, so no
+commit here shows it). CL-5 is backlog #1030.
 
 - **CL-1.** Reproduced read-only by running the script's own awk program over `render_text` at 03:00, an hour past the
   end: it prints `AGENDA (set 2026-12-17 20:00)`, the same line as before the end. The script is the owner's file

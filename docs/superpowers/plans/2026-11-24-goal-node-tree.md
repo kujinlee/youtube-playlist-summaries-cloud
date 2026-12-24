@@ -3,6 +3,8 @@
 > **Anchor:** `status-visibility` — **ADR:** 0010, 0016
 > **Goal:** A person who was away can see the current state, what changed, and what needs them — without reading the chat transcript.
 
+<!-- lands-as: goal node tree -->
+
 **Status:** 🟠 current — DRAFT plan, written 2026-11-24 from the approved spec
 `docs/superpowers/specs/2026-11-23-goal-node-tree-design.md` at `2ea4a5e8` (owner approved 2026-11-23 21:20,
 spec §6.1). Phase 2: dual adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c)

@@ -3,6 +3,8 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
+<!-- lands-as: explain wave 1 -->
+
 **Status:** 🟠 current — DRAFT plan, written 2026-11-29 from the approved spec
 `docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md` (owner approved 2026-11-29, 21:05–21:10 PST,
 with §8's answers Q1-A1, Q2-A, Q3-A, Q4-A, Q7-A, Q8-A). Phase 2: dual adversarial review to convergence or the
