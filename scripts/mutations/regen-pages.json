@@ -674,5 +674,27 @@
   {"name": "explain-w2-t11 r3 (Claude L1): launch always sets EXPLAINER_SERVE_ROOT, inventing the absolute served root when the caller had none", "file": "scripts/regen-pages.py", "edits": [["    if env.get(\"EXPLAINER_SERVE_ROOT\", \"\").strip():\n        env[\"EXPLAINER_SERVE_ROOT\"] = os.path.abspath", "    if True:\n        env[\"EXPLAINER_SERVE_ROOT\"] = os.path.abspath"]], "expect": ["⛔ explain wave 2 Task 11 r1 (Codex CX-M1): a RELATIVE EXPLAINER_SERVE_ROOT reaches the generator ABSOLUTE in the caller's cwd, so the page lands there and never in the fresh tree; an unset one stays unset"]},
   {"name": "explain-w2-t11 r3 (Claude M1): make_own_root never makes the project's missing docs/explainers, so the generator in the fresh tree refuses it on every run", "file": "scripts/regen-pages.py", "edits": [["            own.mkdir(parents=True, exist_ok=True)", "            pass"]], "expect": ["⛔ explain wave 2 Task 11 r3 (Claude M1): behaviour 4b holds THROUGH THE RUNNER — the project's own missing docs/explainers is made in the CALLER's cwd and the page lands in it; a failed run still leaves the root (its failure markers live there); a typo is refused and nothing is made; a generator that does not write under the served root makes nothing"]},
   {"name": "explain-w2-t11 r3 (Claude M1): make_own_root makes the root for EVERY generator, not only one that writes under the served root", "file": "scripts/regen-pages.py", "edits": [["    if script not in {REGENERABLE.get(p) for p in srv.SERVED_ROOT_PAGES}:\n        return", "    if False:\n        return"]], "expect": ["⛔ explain wave 2 Task 11 r3 (Claude M1): behaviour 4b holds THROUGH THE RUNNER — the project's own missing docs/explainers is made in the CALLER's cwd and the page lands in it; a failed run still leaves the root (its failure markers live there); a typo is refused and nothing is made; a generator that does not write under the served root makes nothing"]},
-  {"name": "explain-w2-t11 r3 (Claude M1): make_own_root makes whatever root it is handed without asking served_root, so a typo is created", "file": "scripts/regen-pages.py", "edits": [["        own = bc.served_root({\"EXPLAINER_SERVE_ROOT\": root})", "        own = pathlib.Path(root)"]], "expect": ["⛔ explain wave 2 Task 11 r3 (Claude M1): behaviour 4b holds THROUGH THE RUNNER — the project's own missing docs/explainers is made in the CALLER's cwd and the page lands in it; a failed run still leaves the root (its failure markers live there); a typo is refused and nothing is made; a generator that does not write under the served root makes nothing"]}
+  {"name": "explain-w2-t11 r3 (Claude M1): make_own_root makes whatever root it is handed without asking served_root, so a typo is created", "file": "scripts/regen-pages.py", "edits": [["        own = bc.served_root({\"EXPLAINER_SERVE_ROOT\": root})", "        own = pathlib.Path(root)"]], "expect": ["⛔ explain wave 2 Task 11 r3 (Claude M1): behaviour 4b holds THROUGH THE RUNNER — the project's own missing docs/explainers is made in the CALLER's cwd and the page lands in it; a failed run still leaves the root (its failure markers live there); a typo is refused and nothing is made; a generator that does not write under the served root makes nothing"]},
+  {
+    "name": "backlog #946: the run's start is the system clock's again, ahead of the clock that dates files",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "    began_ns = file_clock_ns() ",
+        "    began_ns = time.time_ns() "
+      ]
+    ],
+    "expect": "backlog #946: a page rebuilt just after a CANNOT RUN began shows no FAILED banner, though files are dated by a clock that trails the system's"
+  },
+  {
+    "name": "backlog #946: a scratch file that cannot be made crashes the run",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "    except OSError:\n        return time.time_ns()\n",
+        "    except OSError:\n        raise\n"
+      ]
+    ],
+    "expect": "backlog #946: with no scratch file to read, the start is the system clock's, never a crash"
+  }
 ]
