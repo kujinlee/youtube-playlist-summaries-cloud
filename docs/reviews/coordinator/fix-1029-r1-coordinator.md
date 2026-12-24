@@ -11,7 +11,7 @@ findings:
   - {id: CX-1, severity: Major, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: fixed, summary: "a [FAIL] line after a colour code or a NUL is not recognised, and an earlier one hides the tail"}
   - {id: CX-2, severity: Major, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: fixed, summary: "stdout and stderr are joined mid-line, so a marker at the start of stderr is lost"}
   - {id: CX-3, severity: Major, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: fixed, summary: "no case reads the printed report"}
-  - {id: CX-4, severity: Minor, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: rejected, summary: "seven mutations turn more cases red than the one they name; the harness allows that"}
+  - {id: CX-4, severity: Minor, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: refuted, summary: "seven mutations turn more cases red than the one they name; the harness allows that"}
   - {id: CX-5, severity: Minor, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: fixed, summary: "a line is printed without a length limit, PATH included; the limit is added, a redactor is not"}
   - {id: CL-1, severity: Major, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: fixed, summary: "the got/want and traceback lines under a [FAIL] line are dropped"}
   - {id: CL-2, severity: Medium, aim: deliverable, fix_induced: false, component: selftest-counts, disposition: fixed, summary: "three mutants of the printed report and of stderr survive"}
@@ -24,7 +24,7 @@ findings:
 Reviewed head: 184d6c0da0c19be268c5a39a884eb304668a49bf (both halves). Folded at e7aa736f4, and at 4f322b72f (a flaw in the fold
 itself, found by running it on a real suite).
 
-Codex: NOT CONVERGED, 3 MAJOR, 2 MINOR. Claude: NOT CONVERGED, 1 MAJOR, 2 MEDIUM, 3 LOW. Ten fixed, one rejected, none filed.
+Codex: NOT CONVERGED, 3 MAJOR, 2 MINOR. Claude: NOT CONVERGED, 1 MAJOR, 2 MEDIUM, 3 LOW. Ten fixed, one refuted (CX-4), none filed.
 
 **One root cause for six of them** (CX-1, CX-2, CL-1, CL-3, CL-4, CL-5): `evidence()` took a recognised `[FAIL]` line as
 proof that nothing else mattered. Now the marked lines come first, and a labelled tail of EACH stream always follows.
@@ -34,7 +34,7 @@ proof that nothing else mattered. Now the marked lines come first, and a labelle
 | CX-1 MAJOR: marker after ANSI or NUL | FIX | e7aa736f4: `printed_lines` removes control sequences and control characters before markers are read, and a carriage return ends a line. | The reviewer's input now lists `[FAIL] fixture demonstration` and `[FAIL] actual failure`. 3 mutations. |
 | CX-2 MAJOR: streams joined mid-line | FIX | e7aa736f4: `run_self_test` returns the streams apart, and so does `captured` for the two timeout paths. The count parser had the same join (`1/1 passed` with no newline, then a warning, read as no count): fixed too. | The reviewer's input now shows `[FAIL] actual stderr failure`. 2 mutations. |
 | CX-3 MAJOR, CL-2 MEDIUM: the printed report is untested | FIX | e7aa736f4: two cases run real suites (red on both streams, crashed, killed, NOT RUN, green) through `run_self_test`, `check_one`, `audit` and `report`, at 1 and 4 jobs. One reads the ✗ loop, one the ? loop. | CL-2's three mutants are in the manifest, each killed by the case its `expect` names. |
-| CX-4 MINOR: seven mutations turn extra cases red | REJECT | None. | `check-plan-code.py` states the rule: "A mutation may legitimately break several behaviours, so `expect` accepts a LIST — every entry must resolve to exactly one red case". It matches each `expect` entry to one red case NAME, and does not count the other red cases. |
+| CX-4 MINOR: seven mutations turn extra cases red | REFUTED | None. | `check-plan-code.py` states the rule: "A mutation may legitimately break several behaviours, so `expect` accepts a LIST — every entry must resolve to exactly one red case". It matches each `expect` entry to one red case NAME, and does not count the other red cases. |
 | CX-5 MINOR, CL-6 LOW: no length limit, disclosure | FIX the limit, no redactor | e7aa736f4: each shown line is cut at 2,000 characters and says how many are not shown. The docstring states that nothing is redacted. | The lines come from `fixture_git.py`'s own whole-environment comparison cases. The CI step that runs this check sets no `env:` and no secret, so no secret path was found. A 5,000,000-character line gives a 2,263-character verdict. |
 | CL-1 MAJOR: detail lines dropped | FIX | e7aa736f4: the deeper-indented lines after a marked line are shown, at most 16 per case and 120 together. A longer detail keeps both ends, since a traceback names its exception last. 4f322b72f: a passing case's line ends the detail. | Real suites, below. 8 mutations. |
 | CL-3 MEDIUM: NOT RUN cases not shown | FIX | e7aa736f4: at exit 4, `NOT RUN:` lines are marked lines. The fixture prints more `ok` lines than the tail holds. | Real suite, below. 2 mutations. |
