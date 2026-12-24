@@ -137,23 +137,207 @@ not recorded.
 ## Wave 2 prerequisites
 
 Plan `docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`, Tasks 1–4 (logged apart from the wave, spec §8
-Q9-C and Q10-C). **Timed live:** one line per agent run, written when the run is dispatched; Start and End are
-typed from `date '+%m-%d %H:%M'` at dispatch and at return (with its year, `date '+%Y-%m-%d %H:%M'`, when the
-checker refuses a line as ambiguous or unplaceable — it never guesses the year). Cites names the run's agent id or its `--review-id`.
+Q9-C and Q10-C). **These lines were rebuilt from harness records on 2026-12-24, not typed live.** The plan asked for
+each line to be typed at dispatch, and that was not done. Start and End are the first and last timestamps of the
+record the line cites, in local time. Cites names the run's agent id or its `--review-id`.
 Row is the plan's pricing row (`prerequisite`). `scripts/check-spend-log.py` (Task 4) grades each line `measured`
 from the cited record, or `reconstructed` from the typed times; the typed times are used only for the latter.
 
-Coordinating sessions: none yet.
+The verdicts of the six Codex reviews of Tasks 1 and 2 carry no times, so those lines are `reconstructed`: their
+times come from the review's own Codex session file, `~/.codex/sessions/2026/12/<day>/rollout-*.jsonl`, matched by
+worktree and round. A run's minutes include any time its agent sat idle before it was resumed. The Task 3 build
+holds one idle gap of 671 of its 699 minutes, and the Task 1 r2 Claude review one of 159 of its 223. Work shared by several
+branches (landing batches, the sweep's shard count) is no task's run and is not listed.
+
+Coordinating sessions: `279bdd64-8948-4e49-bcff-836d5c407b21`.
 
 | Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
 |---|---|---|---|---|---|---|
+| Task 1 build | 1 | build | `aca29f8251ec9ac8b` | 2026-12-09 15:53 | 2026-12-09 16:31 | prerequisite |
+| Task 3 build | 3 | build | `a85da0fcfb48e76bc` | 2026-12-09 15:53 | 2026-12-10 03:32 | prerequisite |
+| Task 3 r1 review, Claude | 3 | review | `ac23072540f2acb4e` | 2026-12-09 16:22 | 2026-12-09 16:35 | prerequisite |
+| Task 3 r1 review, Codex | 3 | review | `explain-w2-pt-r1-codex` | 2026-12-09 16:26 | 2026-12-09 16:27 | prerequisite |
+| Task 1 r1 review, Codex | 1 | review | `fix-790-anchors-only-r1-codex` | 2026-12-09 16:33 | 2026-12-09 16:34 | prerequisite |
+| Task 1 r1 review, Claude | 1 | review | `a86fe8467775bcf7b` | 2026-12-09 16:33 | 2026-12-09 16:39 | prerequisite |
+| Task 3 r1 fold | 3 | fold | `a5543be855dae9741` | 2026-12-09 16:36 | 2026-12-09 16:47 | prerequisite |
+| Task 1 r1 fold | 1 | fold | `a40aed17c6c4653f3` | 2026-12-09 16:40 | 2026-12-09 17:05 | prerequisite |
+| Task 1 r2 review, Claude | 1 | review | `ab4c08dd826eeb8df` | 2026-12-09 17:06 | 2026-12-09 20:49 | prerequisite |
+| Task 3 r2 review, Codex | 3 | review | `explain-w2-pt-r2-codex` | 2026-12-09 17:07 | 2026-12-09 17:07 | prerequisite |
+| Task 4 build | 4 | build | `ad66b1a1c8eb39fd9` | 2026-12-09 17:36 | 2026-12-09 18:12 | prerequisite |
+| Task 4 r1 review, Codex | 4 | review | `explain-w2-spend-checker-r1-codex` | 2026-12-09 18:12 | 2026-12-09 18:14 | prerequisite |
+| Task 4 r1 review, Claude | 4 | review | `ad606bc5983354a44` | 2026-12-09 18:12 | 2026-12-09 18:25 | prerequisite |
+| Task 4 r1 fold | 4 | fold | `a87c4d87f53e5ead3` | 2026-12-09 18:26 | 2026-12-09 18:43 | prerequisite |
+| Task 4 r2 review, Codex | 4 | review | `explain-w2-spend-checker-r2-codex` | 2026-12-09 18:53 | 2026-12-09 18:56 | prerequisite |
+| Task 4 r2 fold | 4 | fold | `a8cf6c01f68bdab94` | 2026-12-09 18:56 | 2026-12-09 19:13 | prerequisite |
+| Task 4 r3 review, Claude | 4 | review | `ac88f2eb1ba36a9f7` | 2026-12-09 19:13 | 2026-12-09 19:18 | prerequisite |
+| Task 4 r3 fold (year rule redesign) | 4 | fold | `aac6fbd9207844130` | 2026-12-09 19:20 | 2026-12-09 19:54 | prerequisite |
+| Task 4 r4 review, Codex | 4 | review | `explain-w2-spend-checker-r4-codex` | 2026-12-09 19:55 | 2026-12-09 19:56 | prerequisite |
+| Task 4 r4 fold | 4 | fold | `abaf47d9941543a73` | 2026-12-09 19:57 | 2026-12-09 20:14 | prerequisite |
+| Task 4 r5 review, Claude | 4 | review | `acdbf562a05c6042c` | 2026-12-09 20:14 | 2026-12-09 20:19 | prerequisite |
+| Task 4 r5 fold | 4 | fold | `ae357b45a1a968eda` | 2026-12-09 20:20 | 2026-12-09 20:42 | prerequisite |
+| Task 4 r6 review, Codex | 4 | review | `explain-w2-spend-checker-r6-codex` | 2026-12-09 20:43 | 2026-12-09 20:44 | prerequisite |
+| Task 4 r7 review, Claude | 4 | review | `aa37a430fa03ceb18` | 2026-12-09 20:45 | 2026-12-09 20:51 | prerequisite |
+| Task 1 r2 fold (lows) | 1 | fold | `a4eb92dfe695a253c` | 2026-12-09 20:57 | 2026-12-09 21:13 | prerequisite |
+| Task 1 r3 review, Codex | 1 | review | `fix-790-anchors-only-r3-codex` | 2026-12-09 21:15 | 2026-12-09 21:20 | prerequisite |
+| Task 2 build | 2 | build | `a8ede2b3cf59594cf` | 2026-12-09 21:16 | 2026-12-09 21:44 | prerequisite |
+| Task 1 r3 fold, first brief | 1 | fold | `a0e59553d9a3ebe3c` | 2026-12-09 21:21 | 2026-12-09 21:23 | prerequisite |
+| Task 1 r3 fold, amended brief | 1 | fold | `ae28bb1f318811550` | 2026-12-09 21:24 | 2026-12-09 21:45 | prerequisite |
+| Task 2 r1 review, Claude | 2 | review | `a37c654e163abe794` | 2026-12-09 21:48 | 2026-12-09 22:02 | prerequisite |
+| Task 2 r1 review, Codex | 2 | review | `explain-w2-seam-r1-codex` | 2026-12-09 21:48 | 2026-12-09 21:50 | prerequisite |
+| Task 1 r4 review, Claude | 1 | review | `a17aa4476da99f5e1` | 2026-12-09 21:48 | 2026-12-09 22:00 | prerequisite |
+| Task 1 r4 fold | 1 | fold | `accd79913586486b7` | 2026-12-09 22:01 | 2026-12-09 22:21 | prerequisite |
+| Task 2 r1 fold | 2 | fold | `abe7995ee9279eb7f` | 2026-12-09 22:03 | 2026-12-09 22:53 | prerequisite |
+| Task 1 r5 review, Codex | 1 | review | `fix-790-anchors-only-r5-codex` | 2026-12-09 22:22 | 2026-12-09 22:25 | prerequisite |
+| Task 1 r6 review, Claude | 1 | review | `ab65258c3c9a46ce2` | 2026-12-09 22:26 | 2026-12-09 22:35 | prerequisite |
+| Task 2 r1 fold, ownership part | 2 | fold | `a0a56e05f386792b0` | 2026-12-09 22:54 | 2026-12-09 23:45 | prerequisite |
+| Task 2 r2 review, Claude | 2 | review | `a1d661f665fbef072` | 2026-12-09 23:45 | 2026-12-10 00:15 | prerequisite |
+| Task 2 r2 fold | 2 | fold | `a4d0cc6e727c6c7a5` | 2026-12-10 00:16 | 2026-12-10 01:50 | prerequisite |
+| Task 2 r3 review, Codex | 2 | review | `explain-w2-seam-r3-codex` | 2026-12-10 01:51 | 2026-12-10 01:53 | prerequisite |
+| Task 2 r3 fold | 2 | fold | `afcf1f15c93513099` | 2026-12-10 01:55 | 2026-12-10 02:20 | prerequisite |
+| Task 2 r3 fold, hook directory | 2 | fold | `a05f5bc0f797dca70` | 2026-12-10 02:21 | 2026-12-10 03:03 | prerequisite |
+| Task 2 r4 review, Claude | 2 | review | `aeee4d39730b8ce73` | 2026-12-10 03:29 | 2026-12-10 04:21 | prerequisite |
+| Task 2 r4 fold | 2 | fold | `ae867cbac092d316a` | 2026-12-10 04:51 | 2026-12-10 05:45 | prerequisite |
+| Task 2 r5 review, Codex | 2 | review | `explain-w2-seam-r5-codex` | 2026-12-10 05:49 | 2026-12-10 05:54 | prerequisite |
 
 ## Wave 2 (backlog page)
 
 Same plan, Tasks 5–16; same rules as the section above. Row is the plan's pricing row: `component work` (Tasks 5,
-6, 15, 16) or `cuts E–I` (Tasks 7–14).
+6, 15, 16) or `cuts E–I` (Tasks 5b, 5c and 7–14; the plan's choice 20 puts 5b and 5c there).
 
-Coordinating sessions: none yet.
+**These lines were rebuilt from harness records on 2026-12-24, not typed live.** They cover Tasks 5–15; Task 16 was
+still running. Two Codex calls ended without a verdict and were made again (Task 8 r2 and Task 11 r4): each first
+call's line cites its Codex session file, `~/.codex/sessions/2026/12/20/<name>.jsonl`, which gives its times, and is
+`reconstructed`. The lines named "residuals" are backlog #1016, Task 15's leftovers, merged in Task 15's own pull
+request. The longest idle gaps inside a run are 211 of the Task 12 build's 327 minutes and 139 of the Task 5c r1
+fold's 159. Reviews and fixes of the plan document and its amendment are not listed.
+
+Coordinating sessions: `ee35bdb4-9f4d-479b-848b-345c9effe36f`, `16dc5032-f2c7-4d06-ba4d-bff2c5ea6bee`.
 
 | Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
 |---|---|---|---|---|---|---|
+| Task 5 build | 5 | build | `a394f7605f534a3b7` | 2026-12-18 15:49 | 2026-12-18 16:40 | component work |
+| Task 5 r1 review, Codex | 5 | review | `explain-w2-s1-r1-codex` | 2026-12-18 16:41 | 2026-12-18 16:43 | component work |
+| Task 5 r1 review, Claude | 5 | review | `a8909d23f1846597a` | 2026-12-18 16:41 | 2026-12-18 17:09 | component work |
+| Task 5 r1 fold | 5 | fold | `a7679f1c989ad62fb` | 2026-12-18 17:09 | 2026-12-18 18:07 | component work |
+| Task 5 r2 review, Codex | 5 | review | `explain-w2-s1-r2-codex` | 2026-12-18 18:07 | 2026-12-18 18:08 | component work |
+| Task 5 r2 fold | 5 | fold | `ad146895e76135faa` | 2026-12-18 18:09 | 2026-12-18 18:29 | component work |
+| Task 5 r3 review, Claude | 5 | review | `a6ca72bc4764f42e9` | 2026-12-18 18:30 | 2026-12-18 18:39 | component work |
+| Task 5 Phase 6 review | 5 | review | `a4faf06757c9cf4e9` | 2026-12-18 18:40 | 2026-12-18 18:52 | component work |
+| Task 5 Phase 6 fold | 5 | fold | `ab5614c127f4fb94b` | 2026-12-18 18:52 | 2026-12-18 19:33 | component work |
+| Task 5 r4 review, Codex | 5 | review | `explain-w2-s1-r4-codex` | 2026-12-18 19:38 | 2026-12-18 19:43 | component work |
+| Task 6 build, blocked by the plan | 6 | build | `a550b63f7693e2b4e` | 2026-12-19 08:35 | 2026-12-19 08:42 | component work |
+| Task 5b build | 5b | build | `a0b3de32eaf2ebe0a` | 2026-12-19 11:20 | 2026-12-19 12:25 | cuts E–I |
+| Task 5b r1 review, Codex | 5b | review | `explain-w2-5b-r1-codex` | 2026-12-19 12:29 | 2026-12-19 12:31 | cuts E–I |
+| Task 5b r1 review, Claude | 5b | review | `ad558b157f4da3ef0` | 2026-12-19 12:29 | 2026-12-19 12:47 | cuts E–I |
+| Task 5b r1 fold | 5b | fold | `afaf98397ed42b9b3` | 2026-12-19 12:41 | 2026-12-19 12:55 | cuts E–I |
+| Task 5b r2 review, Codex | 5b | review | `explain-w2-5b-r2-codex` | 2026-12-19 12:55 | 2026-12-19 13:00 | cuts E–I |
+| Task 5c build | 5c | build | `af144c353311adcd2` | 2026-12-19 13:31 | 2026-12-19 15:36 | cuts E–I |
+| Task 5c r1 review, Claude | 5c | review | `adf10a39c05db92b7` | 2026-12-19 15:39 | 2026-12-19 15:53 | cuts E–I |
+| Task 5c r1 review, Codex | 5c | review | `explain-w2-5c-r1-codex` | 2026-12-19 15:39 | 2026-12-19 15:44 | cuts E–I |
+| Task 5b r3 review, Claude | 5b | review | `ae4d422dcca6265c5` | 2026-12-19 15:52 | 2026-12-19 15:57 | cuts E–I |
+| Task 5c r1 fold | 5c | fold | `a7f8b3842063c6b16` | 2026-12-19 15:54 | 2026-12-19 18:32 | cuts E–I |
+| Task 5c master merge | 5c | fold | `af8c0ee50eb552f11` | 2026-12-19 18:33 | 2026-12-19 18:48 | cuts E–I |
+| Task 5c r2 review, Codex | 5c | review | `explain-w2-5c-r2-codex` | 2026-12-19 18:54 | 2026-12-19 19:01 | cuts E–I |
+| Task 5c r3 review, Claude | 5c | review | `ae46aabc2e39d6815` | 2026-12-19 19:05 | 2026-12-19 19:12 | cuts E–I |
+| Task 6 build after the plan amendment, first try | 6 | build | `aa7c5c280cbd1e595` | 2026-12-19 21:09 | 2026-12-19 21:15 | component work |
+| Task 6 build, second try | 6 | build | `afed104a9e4dedfa2` | 2026-12-19 21:19 | 2026-12-19 21:23 | component work |
+| Task 6 build, third try | 6 | build | `a5eb09766defeecb9` | 2026-12-19 21:25 | 2026-12-19 22:01 | component work |
+| Task 6 r1 review, Codex | 6 | review | `explain-w2-t6-r1-codex` | 2026-12-19 22:02 | 2026-12-19 22:04 | component work |
+| Task 6 r1 review, Claude | 6 | review | `a477d45bd4ac8d5d7` | 2026-12-19 22:02 | 2026-12-19 22:13 | component work |
+| Task 6 r1 fold | 6 | fold | `a89a3114257e3ec70` | 2026-12-19 22:14 | 2026-12-19 22:33 | component work |
+| Task 6 r2 review, Codex | 6 | review | `explain-w2-t6-r2-codex` | 2026-12-19 22:33 | 2026-12-19 22:35 | component work |
+| Task 6 r2 fold | 6 | fold | `a0a1dc4ac7b2df620` | 2026-12-19 22:36 | 2026-12-19 22:53 | component work |
+| Task 6 r3 review, Claude | 6 | review | `a9aa48477c1bceb06` | 2026-12-19 22:54 | 2026-12-19 23:04 | component work |
+| Task 6 r3 fold | 6 | fold | `a04f613d0d34347b6` | 2026-12-19 23:05 | 2026-12-19 23:23 | component work |
+| Task 6 r4 review, Codex | 6 | review | `explain-w2-t6-r4-codex` | 2026-12-19 23:24 | 2026-12-19 23:25 | component work |
+| Task 6 r4 fold | 6 | fold | `ab366e8b28b4ddb48` | 2026-12-19 23:26 | 2026-12-19 23:51 | component work |
+| Task 6 r4 fold, second part | 6 | fold | `a21b37e4323e739b5` | 2026-12-19 23:51 | 2026-12-20 00:01 | component work |
+| Task 6 r5 review, Claude | 6 | review | `a383ff8d87d23339f` | 2026-12-20 00:02 | 2026-12-20 00:07 | component work |
+| Task 6 CI fix, fixture variation | 6 | fold | `abbd29febc9bf42b7` | 2026-12-20 00:25 | 2026-12-20 00:41 | component work |
+| Task 7 build | 7 | build | `aac4567fce56108db` | 2026-12-20 02:32 | 2026-12-20 03:37 | cuts E–I |
+| Task 7 r1 review, Claude | 7 | review | `a7ff32dcd5d106bdf` | 2026-12-20 03:38 | 2026-12-20 03:42 | cuts E–I |
+| Task 7 r1 review, Codex | 7 | review | `explain-w2-t7-r1-codex` | 2026-12-20 03:38 | 2026-12-20 03:40 | cuts E–I |
+| Task 7 r2 review, Codex | 7 | review | `explain-w2-t7-r2-codex` | 2026-12-20 03:46 | 2026-12-20 03:48 | cuts E–I |
+| Task 8 build | 8 | build | `a8b26b3de51973e05` | 2026-12-20 04:22 | 2026-12-20 05:05 | cuts E–I |
+| Task 8 r1 review, Claude | 8 | review | `a83c31f832f58d3bc` | 2026-12-20 05:08 | 2026-12-20 05:15 | cuts E–I |
+| Task 8 r1 review, Codex | 8 | review | `explain-w2-t8-r1-codex` | 2026-12-20 05:08 | 2026-12-20 05:12 | cuts E–I |
+| Task 8 r1 fold | 8 | fold | `addd4b8b303336cc7` | 2026-12-20 05:16 | 2026-12-20 05:39 | cuts E–I |
+| Task 8 r2 review, Codex, first call (no verdict) | 8 | review | `rollout-2026-12-20T05-40-19-01a293ae-85ee-7773-9a7c-8d5dc6166c4a` | 2026-12-20 05:40 | 2026-12-20 05:42 | cuts E–I |
+| Task 8 r2 review, Codex | 8 | review | `explain-w2-t8-r2-codex` | 2026-12-20 05:42 | 2026-12-20 05:45 | cuts E–I |
+| Task 8 r3 review, Claude | 8 | review | `ab9a745a87be2cfdf` | 2026-12-20 05:46 | 2026-12-20 05:51 | cuts E–I |
+| Task 8 r3 fold, false start | 8 | fold | `a045bd36230ac747a` | 2026-12-20 05:53 | 2026-12-20 05:53 | cuts E–I |
+| Task 8 r3 fold | 8 | fold | `a8340f1e5dab79837` | 2026-12-20 05:55 | 2026-12-20 06:24 | cuts E–I |
+| Task 8 r4 review, Codex | 8 | review | `explain-w2-t8-r4-codex` | 2026-12-20 06:24 | 2026-12-20 06:28 | cuts E–I |
+| Task 9 build | 9 | build | `abf054f1c686b850b` | 2026-12-20 07:41 | 2026-12-20 09:07 | cuts E–I |
+| Task 9 r1 review, Codex | 9 | review | `explain-w2-t9-r1-codex` | 2026-12-20 09:07 | 2026-12-20 09:10 | cuts E–I |
+| Task 9 r1 review, Claude | 9 | review | `a40d2d24e1bb9ddc4` | 2026-12-20 09:07 | 2026-12-20 09:18 | cuts E–I |
+| Task 9 r1 fold | 9 | fold | `a48410a9482b95bbb` | 2026-12-20 09:21 | 2026-12-20 09:45 | cuts E–I |
+| Task 9 r2 review, Claude | 9 | review | `a5178c866bcfab67c` | 2026-12-20 09:45 | 2026-12-20 09:55 | cuts E–I |
+| Task 9 r2 fold | 9 | fold | `a5c57267b4b2cd1eb` | 2026-12-20 09:56 | 2026-12-20 10:23 | cuts E–I |
+| Task 9 r3 review, Codex | 9 | review | `explain-w2-t9-r3-codex` | 2026-12-20 10:23 | 2026-12-20 10:28 | cuts E–I |
+| Task 9 r4 review, Claude | 9 | review | `a341d54e1b2b309ae` | 2026-12-20 10:30 | 2026-12-20 10:42 | cuts E–I |
+| Task 10 build | 10 | build | `add4e549bc67ccd00` | 2026-12-20 10:48 | 2026-12-20 12:02 | cuts E–I |
+| Task 10 r1 review, Claude | 10 | review | `a0b0131568618e16c` | 2026-12-20 12:03 | 2026-12-20 12:20 | cuts E–I |
+| Task 10 r1 review, Codex | 10 | review | `explain-w2-t10-r1-codex` | 2026-12-20 12:03 | 2026-12-20 12:06 | cuts E–I |
+| Task 10 r1 fold, false start | 10 | fold | `a44205179044385da` | 2026-12-20 12:21 | 2026-12-20 12:21 | cuts E–I |
+| Task 10 r1 fold | 10 | fold | `a28b184dbd6ed5a58` | 2026-12-20 12:23 | 2026-12-20 13:06 | cuts E–I |
+| Task 10 r2 review, Codex | 10 | review | `explain-w2-t10-r2-codex` | 2026-12-20 13:08 | 2026-12-20 13:11 | cuts E–I |
+| Task 10 r2 fold | 10 | fold | `a126d030ea31f8f81` | 2026-12-20 13:11 | 2026-12-20 13:53 | cuts E–I |
+| Task 10 r3 review, Claude | 10 | review | `ab8681ad6abed903f` | 2026-12-20 13:53 | 2026-12-20 14:11 | cuts E–I |
+| Task 10 r4 review, Codex | 10 | review | `explain-w2-t10-r4-codex` | 2026-12-20 14:16 | 2026-12-20 14:27 | cuts E–I |
+| Task 11 build | 11 | build | `ae6b34acd79f5cb1a` | 2026-12-20 14:29 | 2026-12-20 15:31 | cuts E–I |
+| Task 11 r1 review, Claude | 11 | review | `abf330f785a2ec6a3` | 2026-12-20 15:50 | 2026-12-20 16:04 | cuts E–I |
+| Task 11 r1 review, Codex | 11 | review | `explain-w2-t11-r1-codex` | 2026-12-20 15:50 | 2026-12-20 16:00 | cuts E–I |
+| Task 11 r1 fold | 11 | fold | `a0cead0b347e55929` | 2026-12-20 16:05 | 2026-12-20 17:17 | cuts E–I |
+| Task 11 r2 review, Codex | 11 | review | `explain-w2-t11-r2-codex` | 2026-12-20 17:17 | 2026-12-20 17:22 | cuts E–I |
+| Task 11 r3 review, Claude | 11 | review | `ae4be236c8db27dab` | 2026-12-20 17:27 | 2026-12-20 17:44 | cuts E–I |
+| Task 11 r3 fold | 11 | fold | `aa4dca919142fa475` | 2026-12-20 17:45 | 2026-12-20 18:52 | cuts E–I |
+| Task 11 r4 review, Codex, first call (no verdict) | 11 | review | `rollout-2026-12-20T18-52-43-01a29683-fe4e-7c52-a2b3-4221a2e53350` | 2026-12-20 18:52 | 2026-12-20 18:54 | cuts E–I |
+| Task 11 r4 review, Codex | 11 | review | `explain-w2-t11-r4-codex` | 2026-12-20 18:55 | 2026-12-20 19:37 | cuts E–I |
+| Task 10 r5 review, Claude (final tree) | 10 | review | `a39f6e765e4401962` | 2026-12-20 19:06 | 2026-12-20 19:13 | cuts E–I |
+| Task 12 build | 12 | build | `aw2-t12-build-3e00693c8059ab62` | 2026-12-21 11:02 | 2026-12-21 16:29 | cuts E–I |
+| Task 12 r1 review, Claude | 12 | review | `aw2-t12-r1-claude-3d69a7c066fe755e` | 2026-12-21 16:30 | 2026-12-21 16:42 | cuts E–I |
+| Task 12 r1 review, Codex | 12 | review | `explain-w2-t12-r1-codex` | 2026-12-21 16:30 | 2026-12-21 16:37 | cuts E–I |
+| Task 12 r1 fold | 12 | fold | `aw2-t12-fold1-a7dc74ea7892703a` | 2026-12-21 16:42 | 2026-12-21 18:06 | cuts E–I |
+| Task 12 r2 review, Codex | 12 | review | `explain-w2-t12-r2-codex` | 2026-12-21 18:06 | 2026-12-21 18:13 | cuts E–I |
+| Task 12 suite runtime cut | 12 | fold | `aw2-t12-speed-8c30a2fcae2a70e8` | 2026-12-21 21:58 | 2026-12-21 23:07 | cuts E–I |
+| Task 12 r3 review, Claude | 12 | review | `aw2-t12-r3-claude-c0793a07f47b28f6` | 2026-12-21 23:07 | 2026-12-21 23:22 | cuts E–I |
+| Task 12 r3 fold, false start | 12 | fold | `aw2-t12-fold3-3e577e42207f2535` | 2026-12-21 23:18 | 2026-12-21 23:18 | cuts E–I |
+| Task 12 r3 fold | 12 | fold | `aw2-t12-fold3b-8bca677c6c6d7624` | 2026-12-21 23:19 | 2026-12-21 23:38 | cuts E–I |
+| Task 12 r4 review, Codex | 12 | review | `explain-w2-t12-r4-codex` | 2026-12-21 23:38 | 2026-12-21 23:48 | cuts E–I |
+| Task 13 build | 13 | build | `aw2-t13-build-16c664c7cf9ed3b7` | 2026-12-22 02:33 | 2026-12-22 03:17 | cuts E–I |
+| Task 13 r1 review, Codex | 13 | review | `explain-w2-t13-r1-codex` | 2026-12-22 03:20 | 2026-12-22 03:22 | cuts E–I |
+| Task 13 r1 review, Claude | 13 | review | `aw2-t13-r1-claude-97ef4b92897e08f7` | 2026-12-22 03:20 | 2026-12-22 03:29 | cuts E–I |
+| Task 13 r1 fold | 13 | fold | `aw2-t13-fold1-3c65db08907f6a46` | 2026-12-22 03:29 | 2026-12-22 04:11 | cuts E–I |
+| Task 13 r2 review, Codex | 13 | review | `explain-w2-t13-r2-codex` | 2026-12-22 04:11 | 2026-12-22 04:13 | cuts E–I |
+| Task 14 build | 14 | build | `aw2-t14-build-5333f0f376765466` | 2026-12-22 04:33 | 2026-12-22 05:21 | cuts E–I |
+| Task 14 r1 review, Codex | 14 | review | `explain-w2-t14-r1-codex` | 2026-12-22 05:22 | 2026-12-22 05:25 | cuts E–I |
+| Task 14 r1 review, Claude | 14 | review | `aw2-t14-r1-claude-7a9e9541eee5e43a` | 2026-12-22 05:22 | 2026-12-22 05:31 | cuts E–I |
+| Task 14 r1 fold | 14 | fold | `aw2-t14-fold1-70c556eb9da009ad` | 2026-12-22 05:32 | 2026-12-22 05:50 | cuts E–I |
+| Task 14 r2 review, Claude | 14 | review | `aw2-t14-r2-claude-25f1af8ca62f8d54` | 2026-12-22 05:51 | 2026-12-22 05:54 | cuts E–I |
+| Task 15 build, step 1 | 15 | build | `aw2-t15-step1-674d960f7f8e1de4` | 2026-12-22 06:46 | 2026-12-22 06:50 | component work |
+| Task 15 build, step 4 | 15 | build | `aw2-t15-step4-1fe643f70f93cc12` | 2026-12-22 11:26 | 2026-12-22 12:44 | component work |
+| Task 15 r1 review, Claude | 15 | review | `aw2-t15-r1-claude-b6cf94baa1dab5fe` | 2026-12-22 12:45 | 2026-12-22 12:59 | component work |
+| Task 15 r1 review, Codex | 15 | review | `explain-w2-t15-r1-codex` | 2026-12-22 12:45 | 2026-12-22 12:58 | component work |
+| Task 15 r1 fold | 15 | fold | `aw2-t15-r1-fold-1262cccf8e6a101a` | 2026-12-22 12:59 | 2026-12-22 13:33 | component work |
+| Task 15 r2 review, Codex | 15 | review | `explain-w2-t15-r2-codex` | 2026-12-22 13:33 | 2026-12-22 13:38 | component work |
+| Task 15 r2 fold | 15 | fold | `aw2-t15-r2-fold-a8e9cb3598db626a` | 2026-12-22 13:39 | 2026-12-22 14:32 | component work |
+| Task 15 r3 review, Claude | 15 | review | `aw2-t15-r3-claude-8bca7bd7a17754a9` | 2026-12-22 14:33 | 2026-12-22 14:48 | component work |
+| Task 15 Phase 6 review | 15 | review | `aw2-t15-phase6-28a5f7e0b090cc6e` | 2026-12-22 14:49 | 2026-12-22 14:59 | component work |
+| Task 15 redesign build | 15 | build | `aw2-t15-redesign-build-cf65f5326ac3ac29` | 2026-12-22 15:00 | 2026-12-22 16:48 | component work |
+| Task 15 r4 review, Codex | 15 | review | `explain-w2-t15-r4-codex` | 2026-12-22 16:51 | 2026-12-22 16:57 | component work |
+| Task 15 residuals build | 15 | build | `afix-1016-build-a578c0db33dfeac5` | 2026-12-22 17:13 | 2026-12-22 18:10 | component work |
+| Task 15 residuals r1 review, Claude | 15 | review | `afix-1016-r1-claude-b1fe3676a5e8fed2` | 2026-12-22 18:18 | 2026-12-22 18:28 | component work |
+| Task 15 residuals r1 review, Codex | 15 | review | `fix-1016-t15-residuals-r1-codex` | 2026-12-22 18:18 | 2026-12-22 18:22 | component work |
+| Task 15 master merge | 15 | fold | `at15-merge-master-3a1be64df19fc9c4` | 2026-12-22 18:22 | 2026-12-22 18:44 | component work |
+| Task 15 residuals r1 fold | 15 | fold | `afix-1016-r1-fold-f9e5d71234abfab6` | 2026-12-22 18:29 | 2026-12-22 18:41 | component work |
+| Task 15 residuals r2 review, Codex | 15 | review | `fix-1016-t15-residuals-r2-codex` | 2026-12-22 18:44 | 2026-12-22 18:48 | component work |
+| Task 15 residuals r2 fold | 15 | fold | `afix-1016-r2-fold-abc74d399c97ac34` | 2026-12-22 18:48 | 2026-12-22 19:00 | component work |
+| Task 15 residuals r3 review, Claude | 15 | review | `afix-1016-r3-claude-4f65fc7e4dfc3310` | 2026-12-22 19:02 | 2026-12-22 19:08 | component work |
+| Task 15 residuals r3 fold | 15 | fold | `afix-1016-r3-fold-f89a89de2347312e` | 2026-12-22 19:15 | 2026-12-22 19:30 | component work |
+| Task 15 residuals r4 review, Codex | 15 | review | `fix-1016-t15-residuals-r4-codex` | 2026-12-22 19:32 | 2026-12-22 19:36 | component work |
+| Task 15 CI fix, fixture variation | 15 | fold | `at15-fixture-variation-9a6e888a99364bc9` | 2026-12-22 20:36 | 2026-12-22 20:47 | component work |
+| Task 15 local gate run before the push | 15 | fold | `at15-gates-1ea9ac645d929a94` | 2026-12-22 20:52 | 2026-12-22 21:32 | component work |
+| Task 15 residuals r5 review, Codex | 15 | review | `fix-1016-t15-residuals-r5-codex` | 2026-12-22 21:33 | 2026-12-22 21:35 | component work |
+| Task 15 CI fix, mutation sweep | 15 | fold | `afix-795-sweep-1a072d291a266338` | 2026-12-23 05:53 | 2026-12-23 07:02 | component work |
+| Task 15 r6 review, Claude (CI fix) | 15 | review | `areview-795-r6-54655ac0bd87ce71` | 2026-12-23 07:37 | 2026-12-23 07:42 | component work |
