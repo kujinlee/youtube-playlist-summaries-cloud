@@ -2072,8 +2072,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                self.seg.sep = _SEP.match(t, i).group(0)\n",
-        ""
+        "                self.seg.sep = op = self._op(i)\n",
+        "                op = self._op(i)\n"
       ]
     ],
     "expect": [
@@ -5836,8 +5836,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "if nx == \"[\" or t.startswith(_CONT, i + 1):",
-        "if nx == \"[\":"
+        " or t.startswith(_CONT, i + 1):",
+        ":"
       ]
     ],
     "expect": [
@@ -5862,8 +5862,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                self.seg.sep = op = self._op(i)\n",
-        "                self.seg.sep = op = _SEP.match(t, i).group(0)\n"
+        "op = self._op(i)\n                self._end_seg_at(i)",
+        "op = _SEP.match(t, i).group(0)\n                self._end_seg_at(i)"
       ]
     ],
     "expect": [
