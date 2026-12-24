@@ -13,10 +13,16 @@ halves:
   codex: ran
   claude: gap
 findings:
-  - {id: CX2-1, severity: Major, aim: deliverable, fix_induced: false, component: check-inventory, disposition: declined, summary: "with --render, an unreadable input or an internal error prints its CANNOT RUN line on stdout, not stderr"}
+  - {id: CX2-1, severity: Major, aim: deliverable, fix_induced: false, component: check-inventory, disposition: fixed, summary: "with --render, an unreadable input or an internal error prints its CANNOT RUN line on stdout, not stderr"}
 ```
 
-**CX2-1: declined for this slice.** Three reasons, each checked:
+**⟳ Correction, 2026-12-23 (round 3, CL3-2): CX2-1 is FIXED, in `42643c3f1`; the decline below is withdrawn.** Reasons 1
+and 3 are false for the exception path. Under `--render` with the ask-store script missing, the checkpoint WAS computed
+and the table WAS printed, with the INTERNAL ERROR line under it on stdout; and that path is this branch's, which added
+the first call after the table that loads another script. They hold for the unreadable input only. The header reads
+`fixed` for that reason; `fixes_nontrivial` stays false because round 2 itself folded nothing (round 3's fold did).
+
+As ruled in round 2: **CX2-1: declined for this slice.** Three reasons, each checked:
 
 - It is not this branch's. `origin/master`'s script, run with `--root /nonexistent-x --render`, prints the same sentence
   on stdout and exits 2.

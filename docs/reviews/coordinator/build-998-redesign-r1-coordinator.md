@@ -28,7 +28,7 @@ The three Nits read `Low`, the lowest word the round header takes.
 | CX1-1 | **Declined**, as CL2-3 was in round 2. It takes ten asks for one stop on one day. The exit code does not depend on it, only the name printed. A numeric sort is a rule with its own cases for a state nobody has seen. |
 | CL1-2 | **Accepted** for the four streams and `max(was)`: extend existing cases rather than add new ones where possible. The `-10` pattern edit is left, with CX1-1. |
 | CL1-3 | **Accepted.** One phrase in the note. |
-| CL1-4 | **Declined.** `check-ask-store.py` exits only under its `__main__` guard, and its own self-test imports it. Catching `SystemExit` would guard against an edit nobody proposed. |
+| CL1-4 | **Declined.** `check-ask-store.py` exits only under its `__main__` guard, and other scripts import it. (⟳ 2026-12-23, round 3: this read "its own self-test imports it", which is false.) Catching `SystemExit` would guard against an edit nobody proposed. |
 
 **Fixed in `162f3f985`** (CX1-2, CL1-1, CL1-2, CL1-3). The remedy is one text both lines print; the needs-you skill's
 sentence on an answered stop was corrected to match. CL1-2: the six stream edits (the four named, plus the stop line and
