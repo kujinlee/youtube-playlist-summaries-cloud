@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 350 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 351 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -1390,15 +1390,18 @@ def parse(lines: Sequence[str], unread: list[str] | None = None) -> list[dict]:
     return rows
 
 
-def _batch_blob(stream: BinaryIO) -> tuple[bytes | None, bool]:
-    """The next answer of `git cat-file --batch` -> (the blob, or None when it is not one whole blob; whether the next
-    answer can be read). Git states a size, writes that many bytes and one newline. Any other shape (a line that is no
-    header, a body cut short, a byte that is not that newline) leaves the reader at an unknown place in the output,
-    where a line of the file could pass for a header, so nothing after it may be read."""
-    line = stream.readline()
-    head = re.fullmatch(rb"[0-9a-f]+ ([a-z]+) (\d+)\n", line)
+def _batch_blob(stream: BinaryIO, name: bytes) -> tuple[bytes | None, bool]:
+    """The next answer of `committed_versions`' batch read, which must be the one for `name` -> (the blob, or None when
+    it is not one whole blob; whether the next answer can be read). Git writes `<name> <type> <size>`, that many bytes
+    and one newline, or `<name> missing`. Any other shape (another name, a line that is no header, a body cut short, a
+    byte that is not that newline) leaves the reader at an unknown place in the output, where a line of the file could
+    pass for a header, so nothing after it may be read."""
+    said, _, answer = stream.readline().partition(b" ")
+    if said != name:
+        return None, False
+    head = re.fullmatch(rb"([a-z]+) (\d+)\n", answer)
     if head is None:
-        return None, line.endswith(b" missing\n")
+        return None, answer == b"missing\n"
     size = int(head[2])
     body = stream.read(size + 1)                             # the content, then the one newline git adds
     whole = body[size:] == b"\n"
@@ -1410,18 +1413,23 @@ def committed_versions(entries: Sequence[tuple[str, int]]) -> Iterator[tuple[str
 
     ONE `git cat-file --batch` for all of them (backlog #1045): a `git show` per commit was 525 processes, and it grew
     with every commit. A version the batch does not answer is asked of `git show`, which decides as it always did: the
-    file's text, or no version there. One text is held at a time; all 525 together were 2.5 GB."""
+    file's text, or no version there. One text is held at a time; all 525 together were 2.5 GB.
+
+    Each object is sent as its name twice: git looks up the first and `%(rest)` prints the second back, so an answer
+    says which object it is for. A missing object is answered with the name either way."""
     if not entries:
         return
     with tempfile.TemporaryFile() as asked:                  # a file, not a pipe: both ends of a pipe could fill
-        asked.write("".join(f"{sha}:docs/backlog.md\n" for sha, _ in entries).encode())
+        asked.write("".join(f"{sha}:docs/backlog.md {sha}:docs/backlog.md\n" for sha, _ in entries).encode())
         asked.seek(0)
-        batch = subprocess.Popen(["git", "-C", str(REPO), "cat-file", "--batch"], stdin=asked,
+        batch = subprocess.Popen(["git", "-C", str(REPO), "cat-file",
+                                  "--batch=%(rest) %(objecttype) %(objectsize)"], stdin=asked,
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         in_step = True
         try:
             for sha, ts in entries:
-                blob, in_step = _batch_blob(batch.stdout) if in_step else (None, False)
+                name = f"{sha}:docs/backlog.md".encode()
+                blob, in_step = _batch_blob(batch.stdout, name) if in_step else (None, False)
                 if blob is None:
                     one = subprocess.run(["git", "-C", str(REPO), "show", f"{sha}:docs/backlog.md"],
                                          capture_output=True)
@@ -3855,12 +3863,17 @@ def _self_test_body() -> int:
          lambda: changes_from_versions([]) == {})
 
     # ── backlog #1045: every committed version comes from ONE git read, not one process per commit ──
+    _BATCH_STANDIN = ("import subprocess, sys\nsent = sys.stdin.read()\n"
+                      "asked = [line.split()[0] for line in sent.splitlines()]\n"
+                      "def real(): sys.stdout.flush(); subprocess.run(sys.argv[1:], input=sent, text=True)\n")
+
     def _history_world(texts: list, working: str, batch=None, show_fails: bool = False) -> tuple:
         """`attach_history` over a real repository holding one commit per text (None deletes the file,
         "/" puts a directory in its place)
         -> (each row's history with commits named c0, c1…, the git subcommands it ran, the commit row 1 last
         changed in when the working copy IS the last commit). `batch`, a python program, stands in for
-        `git cat-file`; `show_fails` makes every `git show` a git that exits 128."""
+        `git cat-file`: `asked` holds the object names sent to it, and `real()` prints what the real command answers.
+        `show_fails` makes every `git show` a git that exits 128."""
         import fixture_git
         keep, real_popen, ran = (REPO, BACKLOG), subprocess.Popen, []
         with tempfile.TemporaryDirectory() as td:
@@ -3891,7 +3904,7 @@ def _self_test_body() -> int:
                 def __init__(self, args, *a, **k):
                     ran.append(args[3])
                     if args[3] == "cat-file" and batch is not None:
-                        args = [sys.executable, "-c", batch]
+                        args = [sys.executable, "-c", _BATCH_STANDIN + batch, *args]
                     if args[3:4] == ["show"] and show_fails:
                         args = [sys.executable, "-c", "raise SystemExit(128)"]
                     super().__init__(args, *a, **k)
@@ -3912,7 +3925,7 @@ def _self_test_body() -> int:
             return r["num"], h and (h["first"], h["last"], names.get(h["sha"], h["sha"]), h["prev"])
         return [told(r) for r in rows], spawned, told(clean[0])[1]
 
-    # CRLF, a non-ASCII row, and a line spelled like a batch header: the bytes are counted, never searched.
+    # CRLF, a non-ASCII row, and a line spelled like plain `--batch`'s header: the bytes are counted, never searched.
     _HIST = ["| 1 | one |\n", "| 1 | one |\r\n| 2 | 🟡 two |\r\n" + "0" * 40 + " blob 3\n",
              "| 1 | one |\n| 2 | 🟢 two |\n", "| 1 | uno |\n| 2 | 🟢 two |\n"]
     _HIST_WANT = [(1, (1000, 1003, "c3", " one |")), (2, (1001, 5000, "working", " 🟢 two |"))]
@@ -3924,8 +3937,8 @@ def _self_test_body() -> int:
          == (([(1, (1000, 1000, "c0", None)), (2, (1001, 1001, "c1", None))], ["log", "cat-file"]),
              (_HIST_WANT, ["log", "cat-file"])))
     case("backlog #1045: a commit that deleted the file is skipped, so the version before it is the one compared",
-         lambda: _history_world([_HIST[0], None, _HIST[3]], _HIST[3])[0]
-         == [(1, (1000, 1002, "c2", " one |")), (2, (1002, 1002, "c2", None))])
+         lambda: _history_world([_HIST[0], None, _HIST[3]], _HIST[3])[:2]
+         == ([(1, (1000, 1002, "c2", " one |")), (2, (1002, 1002, "c2", None))], ["log", "cat-file", "show"]))
     case("backlog #1045: a commit with a directory at the path is not read as the file — that version alone is asked of `git show`",
          lambda: _history_world([_HIST[0], "/", _HIST[3]], _HIST[3])[:2]
          == ([(1, (1002, 1002, "c2", None)), (2, (1002, 1002, "c2", None))], ["log", "cat-file", "show"]))
@@ -3933,13 +3946,18 @@ def _self_test_body() -> int:
          lambda: _history_world(_HIST, _HIST_NOW, batch="pass")[:2]
          == (_HIST_WANT, ["log", "cat-file"] + ["show"] * 4))
     case("backlog #1045: a batch read cut off inside a version is not taken for that version",
-         lambda: _history_world(_HIST, _HIST_NOW, batch="print('0' * 40 + ' blob 12\\n| 1 | o', end='')")[:2]
+         lambda: _history_world(_HIST, _HIST_NOW, batch="print(asked[0] + ' blob 12\\n| 1 | o', end='')")[:2]
          == (_HIST_WANT, ["log", "cat-file"] + ["show"] * 4))
-    # Both outputs go wrong at the first version and then hold a well-formed answer: the size 10 is one too small for
-    # "| 1 | one |", and the second opens with a line that is no header.
+    # Both outputs go wrong at the first version and then hold a well-formed answer for the second: the size 10 is one
+    # too small for "| 1 | one |", and the other output opens with a line that is no header.
     case("backlog #1045: after an answer of the wrong shape nothing more is taken from the batch, for that version or a later one",
-         lambda: [_history_world(_HIST, _HIST_NOW, batch=f"print({bad + '0' * 40 + ' blob 11' + chr(10) + '| 1 | bad |'!r})")[:2]
-                  for bad in ("0" * 40 + " blob 10\n| 1 | one |", "no header\n")]
+         lambda: [_history_world(_HIST, _HIST_NOW, batch=f"print({bad} + asked[1] + ' blob 11\\n| 1 | bad |')")[:2]
+                  for bad in ("asked[0] + ' blob 10\\n| 1 | one |'", "'no header\\n'")]
+         == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 2)
+    # The real answers follow one that nobody asked for: a line naming no object, then a whole blob.
+    case("backlog #1045: an answer that names another object is no version's, and every version stays with its own commit",
+         lambda: [_history_world(_HIST, _HIST_NOW, batch=f"print({extra!r}); real()")[:2]
+                  for extra in ("extra missing", "0" * 40 + " blob 11\n| 1 | bad |")]
          == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 2)
     case("backlog #1045: a working copy equal to the last commit adds no version of its own",
          lambda: (list(with_working([("c3", 1003, "same")], "same")), _history_world(_HIST, _HIST_NOW)[2])

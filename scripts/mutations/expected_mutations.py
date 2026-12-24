@@ -697,7 +697,9 @@ EXPECTED_MUTATIONS = {
     # `git show`, and a batch answer cut short taken for the whole file, each killed by its own #1045 case.
     # Its r1 fold: 150 -> 154. The byte after a batch answer unchecked, the batch still read after an answer of the
     # wrong shape, any object type taken for the file, and the working copy added when it equals the last commit.
-    "scripts/gen-backlog-page.py": 154,
+    # Its r2 fold: 154 -> 156. An answer taken without checking which object it names, and the batch no longer read
+    # after a missing answer for the object asked for.
+    "scripts/gen-backlog-page.py": 156,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
