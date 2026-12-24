@@ -2354,5 +2354,31 @@
     "expect": [
       "#1021 r2 C2-3: a SKIPPED verify half under a failed aggregate -> NO VERDICT whose message names the half as skipped, never `cancelled or timed out: none`"
     ]
+  },
+  {
+    "name": "backlog #932: a failed git command's words cut at the first 300 characters again, so a plan-leak refusal loses the plan file's name",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "{_both_ends((r.stderr or r.stdout).strip())}",
+        "{(r.stderr or r.stdout).strip()[:300]}"
+      ]
+    ],
+    "expect": [
+      "backlog #932: a one-hit plan-leak refusal after a passing anchors line still names the plan file"
+    ]
+  },
+  {
+    "name": "backlog #932: words past the limit keep only their first part, and the cut is not said",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    return f\"{text[:half]} …[{len(text) - 2 * half} characters cut]… {text[-half:]}\"",
+        "    return text[:SAID_MAX]"
+      ]
+    ],
+    "expect": [
+      "backlog #932: words longer than the limit keep both ends and say how many characters were cut; at the limit they are whole"
+    ]
   }
 ]

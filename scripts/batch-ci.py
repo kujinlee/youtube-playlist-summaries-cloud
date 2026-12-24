@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 250 cases
+    python3 scripts/batch-ci.py --self-test              # 252 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -844,10 +844,23 @@ def _run(cmd: list[str], cwd: "str | Path | None" = None) -> subprocess.Complete
         return subprocess.CompletedProcess(cmd, 2, "", f"timed out after {timeout}s")
 
 
+SAID_MAX = 2000     # characters of a failed git command's own words shown whole
+
+
+def _both_ends(text: str) -> str:
+    """PURE. `text`, or past `SAID_MAX` its two ends and how much was cut between them. Backlog #932: a pre-push hook
+    writes its passing checks first and its advice last, so a refusal's own line is at neither end of a short cut: the
+    first 300 characters lost the plan file's name, and the last 300 hold only the advice."""
+    half = SAID_MAX // 2
+    if len(text) <= SAID_MAX:
+        return text
+    return f"{text[:half]} …[{len(text) - 2 * half} characters cut]… {text[-half:]}"
+
+
 def _git(run, cwd, *args) -> str:
     r = run(["git", *args], cwd)
     if r.returncode:
-        raise CannotRun(f"git {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        raise CannotRun(f"git {' '.join(args[:3])} failed: {_both_ends((r.stderr or r.stdout).strip())}")
     return r.stdout
 
 
@@ -1614,6 +1627,32 @@ def _self_test_body() -> int:
             return str(exc)
         except Exception as exc:
             return f"raised {type(exc).__name__}"
+
+    # ── a failed git command's own words (backlog #932) ──
+    def git_failure(err, out=""):
+        """What the reader of `_git` sees when git fails having written `err` and `out`. No git is run."""
+        said = guarded(lambda: _git(lambda cmd, cwd: subprocess.CompletedProcess(cmd, 1, out, err), ".", "push", "-q"))
+        return said if isinstance(said, str) else repr(said)
+
+    def leak_refusal(plan):                         # the hook's text for ONE hit: the anchors line, the hit, the advice
+        return ("anchors: every mutation anchor resolves exactly once — 122 manifests, 10064 entries read under "
+                "/Users/someone/code/some-projects/the-repository/.claude/worktrees/land-1210c\n"
+                "plan-leak: plan strings 4210 · 8-word windows 981234 · added runs 1822 · hits 1\n"
+                f"  HIT docs/reviews/coordinator/land-1210c-r4-coordinator.md:118 in 0123456789  "
+                f"(a run of plan text from {plan})\n"
+                "Blocked: the commits above add lines quoting a PRIVATE plan (the repo is public). Reword them "
+                "(`git commit --amend` / rebase), or for a judged coincidence push with ALLOW_PLAN_LEAK=1. "
+                "`python3 scripts/check-plan-leak.py --show` in a terminal prints the matched words.\n"
+                "error: failed to push some refs to 'https://github.com/someone/the-repository.git'\n")
+
+    case("backlog #932: a one-hit plan-leak refusal after a passing anchors line still names the plan file",
+         [("land-1210c-r4-coordinator.md:118" in s, plan in s) for plan in ("first-plan.md", "another-plan.md")
+          for s in (git_failure(leak_refusal(plan)), git_failure("", leak_refusal(plan)))], [(True, True)] * 4)
+    case("backlog #932: words longer than the limit keep both ends and say how many characters were cut; at the limit "
+         "they are whole",
+         guarded(lambda: [_both_ends(t) for t in ("a" * 1000 + "b" * 1000, "a" * 1000 + "x" + "b" * 1000,
+                                                  "a" * 1000 + "x" * 57 + "b" * 1000)]),
+         ["a" * 1000 + "b" * 1000] + ["a" * 1000 + f" …[{n} characters cut]… " + "b" * 1000 for n in (1, 57)])
 
     # ── names and readiness ──
     case("the batch branch is batch/<UTC yyyymmdd-hhmm>",
