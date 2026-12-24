@@ -180,7 +180,7 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "    if not isinstance(ev, dict) or ev.get(\"ev\") not in (\"start\", \"open\", \"exec\"):",
+    "    if not isinstance(ev, dict) or ev.get(\"ev\") not in (\"start\", \"open\", \"list\", \"exec\"):",
     "    if not isinstance(ev, dict):"
    ]
   ],
@@ -1027,5 +1027,49 @@
    ]
   ],
   "expect": "land-1210c r2 X2-M1: a distribution lying in the world's ROOT, which a program run there can import, is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
+ },
+ {
+  "name": "backlog #893: the hook does not record os.listdir",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "event in (\"os.listdir\", ",
+    "event in (\"os.no-such-event\", "
+   ]
+  ],
+  "expect": "backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path to the leak check, and nothing else is"
+ },
+ {
+  "name": "backlog #893: the hook does not record os.scandir",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "\"os.scandir\"):",
+    "\"os.no-such-event\"):"
+   ]
+  ],
+  "expect": "backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path to the leak check, and nothing else is"
+ },
+ {
+  "name": "backlog #893: a listing of the cwd (no path given) is not recorded",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "if not isinstance(args[0], int):",
+    "if args[0] is not None and not isinstance(args[0], int):"
+   ]
+  ],
+  "expect": "backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path to the leak check, and nothing else is"
+ },
+ {
+  "name": "backlog #893: read_audit reads a listing and keeps it out of `opened`, so the leak check never sees it",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        elif ev[\"ev\"] in (\"open\", \"list\"):\n",
+    "        elif ev[\"ev\"] == \"list\":\n            pass\n        elif ev[\"ev\"] == \"open\":\n"
+   ]
+  ],
+  "expect": "read_audit: a listed directory is in `opened`, in order and once, and is no execution (backlog #893)"
  }
 ]

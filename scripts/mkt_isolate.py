@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 103 cases
+    python3 scripts/mkt_isolate.py --self-test  # 106 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -11,7 +11,8 @@ returns every reason the author's environment would leak in (root or a HOME entr
 or PATH beyond the world's, a bindir entry off the allow-list or resolving into the repo, the explainer port already
 listening; what `measured` reads from the world's own Python and git); empty means clear. "Inside the repository"
 is the filesystem's answer (`_reaches`: object identity up the ancestors), never a compare of spellings. run_isolated(world, argv, cwd, timeout) runs one command and returns a RunRecord:
-rc, stdout, stderr, the files Python processes OPENED (audit hook), the programs EXECUTED, and what is UNOBSERVABLE —
+rc, stdout, stderr, the files Python processes OPENED and the directories they LISTED (both in `opened`: audit
+hook), the programs EXECUTED, and what is UNOBSERVABLE —
 every non-Python program, every Python process that never loaded the hook, and the ALWAYS entries. It refuses a
 world that fails `boundary` or `measured`, whoever called `preflight`.
 Anything this cannot do is CANNOT RUN (rc 2), never an empty record.
@@ -93,6 +94,10 @@ def _hook(event, args):
     if event == "open":
         if isinstance(args[0], (str, bytes, _os.PathLike)):
             _put({"ev": "open", "path": _os.path.abspath(_os.fsdecode(args[0]))})
+    elif event in ("os.listdir", "os.scandir"):
+        # None is the cwd. A listing through a DESCRIPTOR names no path here; the open that made it is its own event.
+        if not isinstance(args[0], int):
+            _put({"ev": "list", "path": _os.path.abspath("." if args[0] is None else _os.fsdecode(args[0]))})
     elif event == "subprocess.Popen":
         argv = _argv(args[1])
         _put({"ev": "exec", "via": event, "prog": _s(args[0]) if args[0] is not None else argv[0], "argv": argv})
@@ -473,6 +478,7 @@ def _strings(v) -> bool:
 PID_MAX = 2 ** 31 - 1               # the widest pid_t: a larger int is OverflowError in os.kill
 # Every field `read_audit` uses, by event, with its test. `run` is absent in a log no `run_isolated` token marked.
 EVENT_FIELDS = {"start": {}, "open": {"path": lambda v: isinstance(v, str)},
+                "list": {"path": lambda v: isinstance(v, str)},
                 "exec": {"via": lambda v: isinstance(v, str), "prog": lambda v: isinstance(v, str), "argv": _strings}}
 COMMON_FIELDS = {"pid": lambda v: type(v) is int and 0 < v <= PID_MAX, "run": lambda v: v is None or isinstance(v, str)}
 
@@ -485,7 +491,7 @@ def _event(n: int, raw: str) -> dict:
         ev = json.loads(raw)
     except (ValueError, RecursionError):    # backlog #789 r1 CL1-M4: a deep nesting is RecursionError, no ValueError
         raise WorldFault(f"audit log line {n} does not parse: {raw[:80]!r}") from None
-    if not isinstance(ev, dict) or ev.get("ev") not in ("start", "open", "exec"):
+    if not isinstance(ev, dict) or ev.get("ev") not in ("start", "open", "list", "exec"):
         raise WorldFault(f"audit log line {n} is not an event: {raw[:80]!r}")
     for field, fits in {**COMMON_FIELDS, **EVENT_FIELDS[ev["ev"]]}.items():
         v = ev.get(field)
@@ -497,6 +503,9 @@ def _event(n: int, raw: str) -> dict:
 
 def read_audit(text: str, top: str, run: str | None = None, alive=None) -> tuple[list[str], list[str], list[str]]:
     """PURE. (opened, executed, unobservable) from one run's audit log and the program the run started (`top`).
+
+    `opened` is every file opened and every directory LISTED, in first-seen order: a leak check reads the one list, so
+    a listing of a host directory cannot be recorded and then missed (backlog #893).
 
     `executed` is `top` then every launch the hook saw; a `posix_spawn` repeating the `Popen` just before it in the
     same pid is the same launch (subprocess may spawn through it). Every non-Python program executed is named as
@@ -516,7 +525,7 @@ def read_audit(text: str, top: str, run: str | None = None, alive=None) -> tuple
     for ev in events:
         if ev["ev"] == "start":
             starts += 1
-        elif ev["ev"] == "open":
+        elif ev["ev"] in ("open", "list"):
             if ev["path"] not in seen:
                 seen.add(ev["path"])
                 opened.append(ev["path"])
@@ -1025,6 +1034,33 @@ def _self_test_body() -> int:
         return f in rec.opened
     case("audit hook records an open of a fixture file", lambda: opens("a\n"), True)
 
+    # Backlog #893: a listing opens no file, so a component that only LISTS a host directory was invisible to the leak
+    # check, which reads `opened`. One directory per way to list, so each way is seen by its own path.
+    LISTS = ("os.listdir(d)", "os.listdir(os.fsencode(d))", "os.scandir(d)", "os.chdir(d); os.listdir()",
+             "os.chdir(d); os.scandir('.')", "os.scandir(os.open(d, os.O_RDONLY))")
+
+    def lists():
+        w = fresh()
+        dirs = [os.path.realpath(tempfile.mkdtemp(prefix="mkt-listed-")) for _ in LISTS]
+        # The stdlib is the WORLD's Python's, which need not be this suite's own interpreter.
+        code = "import os, sys\nprint(os.path.realpath(sys.base_prefix))\n" + "".join(f"d = sys.argv[{i}]; {how}\n" for i, how in enumerate(LISTS, 1))
+        rec = run(w, ["python3", "-c", code, *dirs])
+        found = foreign_paths(rec.opened, rec.stdout.strip(), w.root)
+        return rec.rc, [how for how, d in zip(LISTS, dirs) if d not in found], sorted(set(found) - set(dirs))
+    case("backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path "
+         "to the leak check, and nothing else is", lists, (0, [], []))
+
+    def plain_start():
+        """(what an ordinary start-up and imports leave for the leak check, that they did list directories)."""
+        w = fresh()
+        rec = run(w, ["python3", "-c", "import json, http.server, importlib.metadata, os, sys, tempfile\n"
+                      "print(os.path.realpath(sys.base_prefix))"])
+        events = [json.loads(x) for x in (w.hookdir / AUDIT_LOG).read_text().splitlines()]
+        return (foreign_paths(rec.opened, rec.stdout.strip(), w.root),
+                sum(e["ev"] == "list" for e in events) >= 3)
+    case("backlog #893: the listings an ordinary Python start-up and its imports make (the cwd, the hook directory, the "
+         "stdlib) are recorded and are no leak", plain_start, ([], True))
+
     def second_run():
         w, f1, f2 = fresh(), fixture("one\n"), fixture("two\n")
         code = "import sys; open(sys.argv[1]).read()"
@@ -1174,6 +1210,10 @@ def _self_test_body() -> int:
          lambda: read_audit("\n".join([line(ev="start", pid=1), line(ev="open", pid=1, path="/b"),
                                        line(ev="open", pid=1, path="/a"), line(ev="open", pid=1, path="/b")]),
                             PY)[0], ["/b", "/a"])
+    case("read_audit: a listed directory is in `opened`, in order and once, and is no execution (backlog #893)",
+         lambda: read_audit("\n".join([line(ev="start", pid=1), line(ev="open", pid=1, path="/b"),
+                                       line(ev="list", pid=1, path="/d"), line(ev="open", pid=1, path="/a"),
+                                       line(ev="list", pid=1, path="/b")]), PY)[:2], (["/b", "/d", "/a"], [PY]))
     case("read_audit: a non-Python top with no start event is unobservable by name, not missing a hook",
          lambda: [u.split(":")[0] for u in read_audit("", "/bin/cat")[2] if not u.startswith("ALWAYS:")],
          ["cat"])
@@ -1200,10 +1240,11 @@ def _self_test_body() -> int:
 
     def bad_events():
         ok_ev = {"start": {"ev": "start", "pid": 5, "run": "r"}, "open": {"ev": "open", "pid": 5, "run": "r", "path": "/x"},
+                 "list": {"ev": "list", "pid": 5, "run": "r", "path": "/x"},
                  "exec": {"ev": "exec", "pid": 5, "run": "r", "via": "os.exec", "prog": "/x", "argv": ["x"]}}
         bad = [(ev, "pid", v) for ev in ok_ev for v in (None, "5", True, 5.0, 0, 2 ** 70, [1])]
         bad += [(ev, "run", v) for ev in ok_ev for v in (5, ["r"])]
-        bad += [("open", "path", v) for v in (None, 5, [1])]
+        bad += [(ev, "path", v) for ev in ("open", "list") for v in (None, 5, [1])]
         bad += [("exec", k, v) for k in ("via", "prog") for v in (None, 5, [1])]
         bad += [("exec", "argv", v) for v in (None, "x", [1], {})]
         got = []
@@ -1218,7 +1259,7 @@ def _self_test_body() -> int:
         return got, [kind(lambda: read_audit(json.dumps(e), PY, run=t))[0] for e in ok_ev.values() for t in ("r", "s")]
     case("backlog #789 r2 CL2-M3: an audit event with a field missing or of the wrong type, or a pid no process has, is "
          "refused as a WorldFault naming the line and the field, under this run's token and another's — never a "
-         "KeyError, TypeError or OverflowError; each event whole is read", bad_events, ([], ["RETURNED"] * 6))
+         "KeyError, TypeError or OverflowError; each event whole is read", bad_events, ([], ["RETURNED"] * 8))
 
     def spoils(code):
         """A run that does `code` to its world (`H` the hook directory, `R` the root), then a plain run after it."""
