@@ -69,3 +69,5 @@ their main difference: with A a good page is replaced and its failure banner is 
 Round 2's findings were fix-caused in `cuts` and in `done-items`, and so are CL-2, CL-3, CL-5 and CL-7 here. That is two
 rounds running in the same two components, so the architecture review is owed before any fold. It is asked one question: why
 does each fold of this spec write new untrue sentences about the code, and what form of spec would stop that?
+
+REDESIGNED → spec-explain-wave-3-redesign
