@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 313 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 315 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -3744,7 +3744,11 @@ class Lifeline:
     before its claim, or a mutant without the teardown, left one alive — nothing named it). The start connects to
     `port` BEFORE it forks and its daemon inherits the connection, so no window exists in which the daemon is alive
     and this case cannot reach it; the daemon exits when the connection ends. No signal is sent and no pid is looked
-    up. A killed suite closes it too, and every stand-in server also holds the suite's own one (`suite_lifeline`).
+    up. A killed suite closes it too.
+
+    Two servers also hold the suite's own one (`suite_lifeline`): `STANDIN_SERVER` and the small world's, the two that
+    `standin` writes. The others do not. The `claimer`'s daemon holds its case's `Lifeline` alone; a `listener`, Python
+    or node, holds none and ends by its own limit, 60 s after it starts (backlog #1023 r3).
 
     BOUND: the SHIPPED server takes no lifeline, since only a production change could give it one. The cases that start it
     (`real_server`, `real_claim`) end it on every way out of the case; a suite KILLED while one of them runs leaves it
@@ -4074,7 +4078,8 @@ def _tray_accept_cases(case):
                    "start_new_session=True, pass_fds=[life.fileno()], "
                    "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
                    "pathlib.Path(sys.argv[2]).write_text(str(d.pid))\n"
-                   "while True:\n    try:\n        socket.create_connection(('127.0.0.1', port), 0.2).close()\n"
+                   "while d.poll() is None:\n    try:\n"
+                   "        socket.create_connection(('127.0.0.1', port), 0.2).close()\n"
                    "        break\n    except OSError:\n        time.sleep(0.02)\n"
                    "if sys.argv[4] == 'dies':\n    sys.exit(5)\n"
                    "stamp = subprocess.run(['ps', '-o', 'lstart=,args=', '-p', str(d.pid)], capture_output=True, "
@@ -4113,6 +4118,23 @@ def _tray_accept_cases(case):
         case("backlog #1023: a start that dies BEFORE its claim leaves a daemon the teardown can only report (no claim "
              "names it) — and that daemon is gone, its port silent, when the case that started it ends",
              lambda: interrupted("dies"), (True, True, True, True, True))
+
+        def claimer_alone():
+            """The claimer's rc when its daemon ends before it listens, as when the suite is killed then: here its port
+            is held, bound and silent, so the daemon cannot take it."""
+            line = Lifeline()
+            with socket.socket() as holder:
+                holder.bind(("127.0.0.1", 0))
+                try:
+                    return subprocess.run([sys.executable, "-c", claimer, str(holder.getsockname()[1]),
+                                           str(d / "alone.pid"), str(line.port), "dies"], cwd=d, timeout=30,
+                                          stdin=subprocess.DEVNULL, capture_output=True).returncode
+                except subprocess.TimeoutExpired:
+                    return "still up"
+                finally:
+                    line.end()
+        case("backlog #1023 r3: a start whose daemon ended before it listened stops waiting for it, so a suite killed at "
+             "that moment leaves no start waiting for good", claimer_alone, 5)
 
         def lifelines():
             """A lifeline held by a peer that does not leave, one nothing took, and one whose peer has left."""
@@ -5401,16 +5423,21 @@ def _self_test_body() -> int:
                         os.kill(p, signal.SIGKILL)
                     time.sleep(0.01)
 
+        def listener_argv(port, on_term=None, node=False, limit=60):
+            """What `listener` runs. It ends by itself after `limit` s, rc 0, for a suite killed before it ends it."""
+            if node:
+                return ["node", "-e", f'require("net").createServer().listen({port}, "127.0.0.1"); '
+                                      f'setTimeout(() => process.exit(0), {limit * 1000})']
+            return [sys.executable, "-I", "-S", "-c", "import os, signal, socket, time\n"
+                    + (f"signal.signal(signal.SIGTERM, lambda *a: {on_term})\n" if on_term else "") +
+                    f"s = socket.create_server(('127.0.0.1', {port}))\nend = time.monotonic() + {limit}\n"
+                    f"while time.monotonic() < end: time.sleep(0.05)"]
+
         def listener(port, cwd, on_term=None, start=detached, node=False):
             """A live process, no child of this one, LISTENING on `port` from `cwd`: a Python, which starts in a third of
             node's time; with `on_term` its SIGTERM handler runs that statement (`s` is its socket) and it lives on; with
             `node`, node, which no audit hook sees."""
-            argv = ["node", "-e", f'require("net").createServer().listen({port}, "127.0.0.1")'] if node else [
-                sys.executable, "-I", "-S", "-c", "import os, signal, socket, time\n"
-                + (f"signal.signal(signal.SIGTERM, lambda *a: {on_term})\n" if on_term else "") +
-                f"s = socket.create_server(('127.0.0.1', {port}))\nend = time.monotonic() + 60\n"
-                f"while time.monotonic() < end: time.sleep(0.05)"]
-            pid, deadline = start(argv, cwd), time.monotonic() + 20
+            pid, deadline = start(listener_argv(port, on_term, node), cwd), time.monotonic() + 20
             while not socket_answers(port):
                 if time.monotonic() > deadline:
                     reap(pid)
@@ -5691,6 +5718,19 @@ def _self_test_body() -> int:
             return {"status": {"pid": pids["SERVER"]}}
         case("backlog #789 r1 CL1-L4: a server in the world that writes no audit event (node) is stopped",
              lambda: teardown(functools.partial(silent, node=True)), (1, ["NOT MET"], [stopped], {"SERVER": False}))
+
+        def unended(node, limit=0.5):
+            """A listener nothing signals: (its rc, or that it was still up after 30 s; it lived `limit` s). Its end is
+            waited for and its port never asked, so a slow machine cannot miss the time it is up."""
+            began = time.monotonic()
+            try:
+                rc = subprocess.run(listener_argv(free_port(), node=node, limit=limit), cwd=work, timeout=30,
+                                    stdin=subprocess.DEVNULL, capture_output=True).returncode
+            except subprocess.TimeoutExpired:
+                rc = "still up"
+            return rc, time.monotonic() - began >= limit
+        case("backlog #1023 r3 CL-1: a listener that nothing ends, as when the suite is killed, ends by its own limit, the "
+             "Python one and the node one", lambda: [unended(False), unended(True)], [(0, True)] * 2)
 
         def unreported(world, port, pids):
             silent(world, port, pids)

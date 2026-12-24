@@ -2933,5 +2933,27 @@
       ]
     ],
     "expect": "backlog #1023 r2 CX-1: a kept lifeline whose accept fails keeps the holder it has, takes the next one, and does not spin"
+  },
+  {
+    "name": "backlog #1023 r3 CL-1: the node listener has no limit, so a killed suite leaves it up for good",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "f'setTimeout(() => process.exit(0), {limit * 1000})'",
+        "f''"
+      ]
+    ],
+    "expect": "backlog #1023 r3 CL-1: a listener that nothing ends, as when the suite is killed, ends by its own limit, the Python one and the node one"
+  },
+  {
+    "name": "backlog #1023 r3: the claimer waits for good for a daemon that has ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "while d.poll() is None:\\n    try:",
+        "while True:\\n    try:"
+      ]
+    ],
+    "expect": "backlog #1023 r3: a start whose daemon ended before it listened stops waiting for it, so a suite killed at that moment leaves no start waiting for good"
   }
 ]
