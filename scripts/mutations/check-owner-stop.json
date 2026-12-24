@@ -1,0 +1,142 @@
+[
+ {
+  "name": "a fired stop with no open ask exits 0",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    return 1, (f\"the owner stop {stop['step']} fired and no ask for it is open",
+    "    return 0, (f\"the owner stop {stop['step']} fired and no ask for it is open"
+   ]
+  ],
+  "expect": "a fired stop with no open ask exits 1 naming the script, the step and the ask; the open ask makes it 0"
+ },
+ {
+  "name": "an answered ask counts as open",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "for s in open_stems if",
+    "for s in open_stems + answered_stems if"
+   ]
+  ],
+  "expect": "an ANSWERED ask is not open: exit 1, saying it IS answered and the gate still stops"
+ },
+ {
+  "name": "ask_fits looks for the slug anywhere in the name",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    return re.fullmatch(rf\"[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}-{re.escape(slug)}(-[0-9]+)?\", stem) is not None",
+    "    return slug in stem"
+   ]
+  ],
+  "expect": "an open ask whose name is only ADJACENT to the slug does not satisfy the stop"
+ },
+ {
+  "name": "ask_fits takes any tail, not digits only",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "(-[0-9]+)?\", stem)",
+    "(-[a-z0-9-]+)?\", stem)"
+   ]
+  ],
+  "expect": "ask_fits is anchored at both ends of the slug and takes a digits-only tail"
+ },
+ {
+  "name": "a script rc that is neither 0 nor the declared stop is a pass",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "        return 2, (f\"CANNOT RUN: the script exited",
+    "        return 0, (f\"CANNOT RUN: the script exited"
+   ]
+  ],
+  "expect": "a stop script that exits 1, 2 or any code not its own is NOT RUN, quoting its last line, open ask or not"
+ },
+ {
+  "name": "the ask store's problems never reach judge",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "judge(child.returncode, stop, open_stems, answered_stems, problems)",
+    "judge(child.returncode, stop, open_stems, answered_stems, [])"
+   ]
+  ],
+  "expect": "an unreadable ask store while the stop fired is NOT RUN, never `no ask`"
+ },
+ {
+  "name": "the asks are read, and their problems judged, when no stop fired",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "            if fired and store is None:",
+    "            if store is None:"
+   ],
+   [
+    "= store if fired else ([], [], [])",
+    "= store"
+   ],
+   [
+    "    if rc == 0:\n",
+    "    if rc == 0 and not problems:\n"
+   ]
+  ],
+  "expect": "a stop that did not fire exits 0 with a fitting ask, with none, and with docs/asks/ missing"
+ },
+ {
+  "name": "a declared ask may end in -<digits>",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    if _NUMERIC_TAIL.fullmatch(ask):",
+    "    if False:"
+   ]
+  ],
+  "expect": "a declared ask that is not a slug, or that ends in -<digits>, is NOT RUN; the slug of row one is accepted"
+ },
+ {
+  "name": "the exit is the first stop's code, not the highest",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    return max(codes)",
+    "    return codes[1]"
+   ]
+  ],
+  "expect": "2 outranks 1: a stop with no ask, then an unreadable declaration, exits 2 and prints both lines"
+ },
+ {
+  "name": "a declared rc may be 1 or 2, a failure's own code",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "not 3 <= stop[\"rc\"] <= 255",
+    "not 1 <= stop[\"rc\"] <= 255"
+   ]
+  ],
+  "expect": "a declared rc is 3 to 255: 0, the failure codes 1 and 2, a bool and a string are refused; step is a name"
+ },
+ {
+  "name": "a script that exits while being imported ends the guard with its code",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    except (Exception, SystemExit) as e:",
+    "    except Exception as e:"
+   ]
+  ],
+  "expect": "a script that is absent, cannot be imported, or declares no such name is NOT RUN"
+ },
+ {
+  "name": "the net answers 1, this guard's code for no open ask",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "not a verdict on a stop — {NOT_RUN}.\")\n        return 2",
+    "not a verdict on a stop — {NOT_RUN}.\")\n        return 1"
+   ]
+  ],
+  "expect": "an exception no rule anticipated is exit 2 through the net, never Python's own 1"
+ }
+]

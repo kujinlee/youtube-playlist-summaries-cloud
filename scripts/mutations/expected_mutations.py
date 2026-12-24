@@ -2948,6 +2948,9 @@ EXPECTED_MUTATIONS = {
     # of any type). Three entries re-anchored on the new declarations. A mutation of the key list itself is NOT
     # attributable: every clean fixture case goes red with it, so it was measured caught and left out.
     "scripts/check-inventory.py": 178,  # 145 -> 157 (backlog #1001: the recorded H4 answer, its binding, its record and shape; 12 new); 157 -> 169 (fix-1001 r1 fold: the record line, the record path, fired_over consistency, the phase-1 filter; 12 new); 169 -> 171 (fix-1001 r2 fold: the six r1 substring-matcher mutations replaced by eight on the exact record-line grammar); 171 -> 175 (fix-1001 r3 fold: every record line for the step counts, lines split on "\n" only; 4 new, 6 re-anchored); 175 -> 178 (backlog #998: the stop names its ask; 3 new)
+    # 2026-12-23, backlog #998: the owner-stop guard — a fired stop with no open ask, the slug's two anchors and its
+    # digits-only tail, answered read as open, an unreadable store or declaration, a failed stop script, 2 over 1, the net.
+    "scripts/check-owner-stop.py": 12,
     # ⟳ 2026-11-15, marketplace-inventory plan Task 3: the staging tool, pinned in the commit that creates it. One
     # entry per refusal in `plan` and its helpers (declared-path shape, absent, outside, dangling, cycle, kind, the
     # .agents/skills and .claude-plugin rules, empty, collision), per `stage` refusal and write rule (names, out

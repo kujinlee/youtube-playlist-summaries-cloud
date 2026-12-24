@@ -448,6 +448,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "check-inventory.py": ("checkpoint_fires.rows", "inventory_errors.ctx", "inventory_errors.inventory",
                            "inventory_errors.latest_scan", "main.argv", "render.rows", "row_errors.ctx",
                            "row_errors.row", "row_errors.scan", "row_errors.sidecar", "row_errors.spec_text"),
+    # backlog #998 (2026-12-23): the owner-stop guard. DERIVED by running `analyse()` on the delivered source: 5 keys.
+    "check-owner-stop.py": ("ask_fits.slug", "ask_fits.stem", "declaration_problem.stop", "main.argv", "main.stops"),
     "build-shipped-corpus.py": ("build.out", "build.root", "check.out", "check.root", "fragments.quote",
                                 "groups.decision_text", "norm.text", "quotes.text", "render.docs", "render.inline",
                                 "visible.html", "windows.fragment"),
@@ -1751,6 +1753,9 @@ EXEMPT: dict[str, str] = {
     "check-compaction-boundary.py:main.now": "main() has ONE call site (one call site keeps check-main-drivable fast); the parameters it decides on are varied at `hook`, `evaluate` and `decide`, which main only forwards to",
     "check-compaction-boundary.py:main.snapshot": "main() has ONE call site (one call site keeps check-main-drivable fast); the parameters it decides on are varied at `hook`, `evaluate` and `decide`, which main only forwards to",
     "check-compaction-boundary.py:main.stdin_fd": "main() has ONE call site (one call site keeps check-main-drivable fast); the parameters it decides on are varied at `hook`, `evaluate` and `decide`, which main only forwards to",
+    # backlog #998 (2026-12-23): check-owner-stop.py's main() is driven through one helper.
+    "check-owner-stop.py:main.argv": "main() has ONE call site, the suite's `quiet` helper (one call site keeps check-main-drivable fast); the variation is at the helper's callers, which pass a --root per world, two bad argument lists and three different stop tables",
+    "check-owner-stop.py:main.stops": "main() has ONE call site, the suite's `quiet` helper (one call site keeps check-main-drivable fast); the variation is at the helper's callers, which pass a --root per world, two bad argument lists and three different stop tables",
     # backlog #410 (2026-10-30): check-stalled-work.py's main() is driven through one helper.
     "check-stalled-work.py:main.argv": "main() has ONE call site, the suite's `_drive_main` helper (one call site keeps check-main-drivable fast); the variation is at the helper's three callers, which pass three different argv/stdin/prs/now worlds (hook stalled, hook clear, plain report)",
     "check-stalled-work.py:main.now": "main() has ONE call site, the suite's `_drive_main` helper (one call site keeps check-main-drivable fast); the variation is at the helper's three callers, which pass three different argv/stdin/prs/now worlds (hook stalled, hook clear, plain report)",

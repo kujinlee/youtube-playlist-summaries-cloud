@@ -739,8 +739,8 @@ DATA_PATHS = {
                    "scripts/check-handoff-path.py", "scripts/check-hook-commands.py", "scripts/check-idle-stop.py",
                    "scripts/check-inventory.py", "scripts/check-live-schema.py", "scripts/check-main-drivable.py",
                    "scripts/check-memory-index-budget.py", "scripts/check-memory-link.py",
-                   "scripts/check-memory-shape.py", "scripts/check-merge-ready.py", "scripts/check-page-links.py",
-                   "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
+                   "scripts/check-memory-shape.py", "scripts/check-merge-ready.py", "scripts/check-owner-stop.py",
+                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
                    "scripts/check-plan-file-tags.py", "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
                    "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
                    "scripts/check-publishability.py", "scripts/check-python-pin.py",
@@ -7464,6 +7464,8 @@ def _self_test_body() -> int:
                                       "scripts/check-memory-link.py",
                                       "scripts/check-memory-shape.py",
                                       "scripts/check-merge-ready.py",
+                                      # backlog #998: the owner-stop guard, with its manifest.
+                                      "scripts/check-owner-stop.py",
                                       "scripts/check-page-links.py",
                                       # backlog #479: the page-type gate (comprehensibility suite, plan Task 11), with its manifest.
                                       "scripts/check-page-types.py",

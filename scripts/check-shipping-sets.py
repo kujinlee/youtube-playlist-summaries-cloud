@@ -3677,7 +3677,11 @@ def _self_test_body() -> int:
         # `fixture_git.py` (the hook's own suite runs isolated) and `check-selftest-counts.py` ->
         # `check-regen-backlog-hook.py` (its POPULATION runs the new suite). Lost: 0 — the generator never had an edge
         # to the hook (it read the awk line through a Path, which this reader does not resolve), so none moves.
-        pinned = (461, "91ab84674ac4d4af")
+        # ⟳ 2026-12-23 backlog #998 (build-998-owner-stop): 461 + 3 = 464. Gained: `check-owner-stop.py` ->
+        # `check-ask-store.py` (`read_asks` and `read_answered_asks`, the one reader of `docs/asks/`, by load) and ->
+        # `fixture_git.py` (its suite's isolation), and `check-selftest-counts.py` -> `check-owner-stop.py` (its
+        # POPULATION row). Lost: 0. The stop scripts it runs come from `STOPS`, no edge to this reader.
+        pinned = (464, "11ce20f739583f25")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
