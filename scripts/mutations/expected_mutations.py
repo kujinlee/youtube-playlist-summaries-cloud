@@ -1501,7 +1501,12 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-08, backlog #883, 121 -> 130: +9 for the paths master moved since a round (the
     #   candidate set, the overlay arm, both gatherer hand-offs, the three CANNOT RUN reads, the
     #   `diff_argv` end point, and the master-side diff's start).
-    "scripts/check-review-recorded.py": 145,
+    # ⟳ 2026-12-08, backlog #883 folds, 130 -> 145: NOTE WRITTEN LATE (2026-12-24, backlog #885). +15: an unknown
+    #   `onto`; the round's history (11: unread, its own diff, ABSENT, held, post-image, `-m`, two failed reads, the
+    #   overlay, `since`, never asked); master's moves marked and worded (2); the headline's count (1).
+    # ⟳ 2026-12-24, backlog #885, 145 -> 147: +2 (the gatherer forgetting what the history bound cleared; the pass
+    #   line not naming it). One entry re-anchored: the gatherer's `held` line replaced its filter.
+    "scripts/check-review-recorded.py": 147,
     # ⟳ 2026-09-14, r11: this file JOINS the manifest — R4 widened-debt 8 -> 7, removed from
     # `WIDENED_MANIFEST_DEBT` in this same commit, which that rule requires as an identity and not
     # a ceiling. It is the producer half of the mechanism the file above consumes, and it had gone
