@@ -3,7 +3,7 @@
 
     python3 scripts/check-owner-stop.py              # every registered stop, over this repository
     python3 scripts/check-owner-stop.py --root DIR   # another tree: its stop scripts and its docs/asks/
-    python3 scripts/check-owner-stop.py --self-test  # 22 cases
+    python3 scripts/check-owner-stop.py --self-test  # 26 cases
 
 WHY THIS EXISTS. `ci.yml` turns `check-inventory.py`'s rc 3 (the marketplace D1 checkpoint: a stop for the owner) into
 a warning, so the stop fired in CI for days while nothing asked the owner anything. A stop nobody is asked about is a
@@ -13,25 +13,31 @@ WHAT IT CHECKS, AND NO MORE: that an open ask with the stop's slug in its FILE N
 stop, and not that its date is a real day: a file so named asking about something else passes.
 
 HOW. Each entry of `STOPS` is a script and the name of its declaration, a dict: `rc` (the exit code that IS the stop),
-`step` (what the owner must do) and `ask` (a slug). The guard imports the declaration, runs the script with `--root`,
-and, when the script exits that `rc`, requires an OPEN ask named `docs/asks/<YYYY-MM-DD>-<ask>.md`, or
+`step` (what the owner must do) and `ask` (a slug). The guard reads the declaration from the script's source, a literal
+assigned once at the top level, so the script executes only when it is run, with `--root`, inside STOP_TIMEOUT_S.
+When the script exits that `rc`, the guard requires an OPEN ask named `docs/asks/<YYYY-MM-DD>-<ask>.md`, or
 `<YYYY-MM-DD>-<ask>-<n>.md` with `<n>` digits only (a second ask on the day of an answered one). The asks are read
 only through `check-ask-store.py`, and only when some stop fired. A stop with no open ask has its script's own output
 printed under the verdict (`  | ` lines), quoted and never parsed: the gate says why it stopped, this guard does not.
+Quoted output is cut to QUOTE_LINES lines of QUOTE_CHARS characters, says how much was cut, and is escaped where it
+would not print.
 
 Exit codes: 0 no stop fired, or every fired stop has an open ask by that name; 1 a stop fired with none; 2 CANNOT RUN,
 treat as NOT RUN (no stop registered, a declaration that cannot be read, a slug an earlier stop declares, a stop script
-that itself failed or did not finish within STOP_TIMEOUT_S, or any problem in the ask store while a stop fired: the
-unreadable file may be the ask). 2 outranks 1; every stop's line is printed.
+that itself failed, or was still running, or had left a process running on its output, after STOP_TIMEOUT_S, or any
+problem in the ask store while a stop fired: the unreadable file may be the ask). 2 outranks 1; every stop's line is
+printed, unless the guard itself breaks (INTERNAL ERROR, also 2).
 
 BOUNDS. It knows the stops in `STOPS` and no others: a new gate that stops for the owner and is not registered is
 invisible to it, and it does not scan `ci.yml`. It reads the working directory, so an untracked ask satisfies it locally
 and not in CI. An ask answered before the gate's own record holds the answer is red in between; that is intended. So is
 a stop that fires again after its answer; the guard cannot tell the two apart, and the line says so. A stop script that
-runs out of time is killed; a process it started itself is not.
+runs out of time is killed; a process it started itself is not. The declaration is judged as the source spells it: a
+script that changes it as it runs, by setting a key for example, is not noticed.
 """
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
 import subprocess
@@ -46,6 +52,11 @@ STOPS = (("scripts/check-inventory.py", "OWNER_STOP"),)
 # How long one stop script may run. Today's one takes under a second, so 60 s is slack for a loaded machine; and it is far
 # under the CI job's 30 minutes, whose own expiry would cancel the job and name no stop.
 STOP_TIMEOUT_S = 60
+
+# How much of a stop script's output is quoted: its last lines, where a gate gives its verdict. check-inventory's stop
+# prints three; one of them lists row ids.
+QUOTE_LINES = 40
+QUOTE_CHARS = 2000
 
 NOT_RUN = "treat this as NOT RUN"
 _SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
@@ -98,6 +109,7 @@ def judge(rc: int, stop: dict, open_stems: list[str], answered_stems: list[str],
     if fitting:
         return 0, (f"the owner stop {stop['step']} fired and an open ask carries its slug in its file name: "
                    f"docs/asks/{fitting[-1]}.md")
+    # `max` is by name, so from the tenth ask of one day on it names `-9`; the exit code does not depend on it.
     was = [s for s in answered_stems if ask_fits(s, stop["ask"])]
     if was:
         return 1, (f"the owner stop {stop['step']} fired and its ask docs/asks/{max(was)}.md IS answered, but the gate "
@@ -110,23 +122,32 @@ def judge(rc: int, stop: dict, open_stems: list[str], answered_stems: list[str],
                f"docs/asks/<YYYY-MM-DD>-{stop['ask']}.md with /needs-you")
 
 
-def _load(path: Path, name: str):
-    """The module at `path`. Anything it raises, an exit included, is CannotRun: a script that cannot be imported has
-    no declaration to read."""
-    try:
-        spec = importlib.util.spec_from_file_location(name, path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-    except (Exception, SystemExit) as e:
-        raise CannotRun(f"{path.name} could not be imported ({type(e).__name__}: {e})") from e
-    return module
+def quoted(said: list[str]) -> list[str]:
+    """The last QUOTE_LINES of `said`, each cut to QUOTE_CHARS and escaped where it would not print. PURE."""
+    cut = len(said) - QUOTE_LINES
+    out = [f"({cut} earlier lines not shown)"] if cut > 0 else []
+    for line in said[-QUOTE_LINES:]:
+        more = f" ({len(line) - QUOTE_CHARS} more characters not shown)" if len(line) > QUOTE_CHARS else ""
+        out.append("".join(c if c.isprintable() else c.encode("unicode_escape").decode()
+                           for c in line[:QUOTE_CHARS]) + more)
+    return out
 
 
 def read_declaration(script: Path, name: str) -> dict:
-    module = _load(script, "owner_stop_" + re.sub(r"\W", "_", script.stem))
-    if not hasattr(module, name):
-        raise CannotRun(f"it declares no {name}")
-    stop = getattr(module, name)
+    """The declaration `name` in `script`'s source, which is parsed and never executed."""
+    try:
+        tree = ast.parse(script.read_bytes())
+        bound = [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name and not isinstance(n.ctx, ast.Load)]
+        if not bound:
+            raise CannotRun(f"it declares no {name}")
+        values = [n.value for n in tree.body if isinstance(n, ast.Assign) and n.targets == bound]
+        if not values:
+            raise CannotRun(f"it does not assign {name} exactly once, at the top level, as `{name} = <a literal dict>`")
+        stop = ast.literal_eval(values[0])
+    except CannotRun:
+        raise
+    except Exception as e:      # noqa: BLE001 — unreadable, not Python, or not a literal: no declaration to judge by
+        raise CannotRun(f"its {name} could not be read from its source ({type(e).__name__}: {e})") from e
     why = declaration_problem(stop)
     if why is not None:
         raise CannotRun(f"its {name} {why}")
@@ -135,7 +156,9 @@ def read_declaration(script: Path, name: str) -> dict:
 
 def read_store(root: Path) -> tuple[list[str], list[str], list[str]]:
     """(open stems, answered stems, problems) of `root`'s ask store, through its one reader."""
-    store = _load(ROOT / "scripts" / "check-ask-store.py", "check_ask_store")
+    spec = importlib.util.spec_from_file_location("check_ask_store", ROOT / "scripts" / "check-ask-store.py")
+    store = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(store)
     opened, problems = store.read_asks(root / store.ASKS_REL)
     answered, more = store.read_answered_asks(root / store.ASKS_REL)
     return ([a["stem"] for a in opened], [a["stem"] for a in answered],
@@ -148,8 +171,8 @@ def run_stop(root: Path, script: str, timeout_s: float) -> tuple[int, list[str]]
         child = subprocess.run([sys.executable, str(root / script), "--root", str(root)], cwd=root,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout_s)
     except subprocess.TimeoutExpired as e:
-        raise CannotRun(f"it did not finish within {timeout_s} s and was killed, so whether its owner stop fired is "
-                        "not known") from e
+        raise CannotRun(f"{timeout_s} s after it was started, it or a process it started was still running, so whether "
+                        "its owner stop fired is not known") from e
     return child.returncode, child.stdout.decode("utf-8", "replace").strip().splitlines()
 
 
@@ -175,13 +198,13 @@ def _check(root: Path, stops: tuple, timeout_s: float) -> int:
             open_stems, answered_stems, problems = store if fired else ([], [], [])
             code, line = judge(rc, stop, open_stems, answered_stems, problems)
             if code == 2 and not fired:
-                line += f". Its last line: {said[-1]}" if said else ". It printed nothing"
+                line += f". Its last line: {quoted(said)[-1]}" if said else ". It printed nothing"
         except CannotRun as e:
             code, line = 2, f"CANNOT RUN: {e} — {NOT_RUN}"
         codes.append(code)
         print(f"{'ok' if code == 0 else 'FAIL'} — {script}: {line}")
         if code == 1:
-            for told in said:       # the prefix also keeps a `::command::` line from being one to CI
+            for told in quoted(said):       # the prefix also keeps a `::command::` line from being one to CI
                 print(f"  | {told}")
     return max(codes)
 
@@ -190,7 +213,7 @@ def main(argv: list[str], stops: tuple = STOPS, timeout_s: float = STOP_TIMEOUT_
     """`_check`, behind a net: an exception no rule anticipated is rc 2, never Python's own 1, which is this guard's
     code for "no open ask"."""
     if argv == ["--self-test"]:
-        return _self_test()
+        sys.exit(_self_test())      # here, so a `__main__` that drops its own `sys.exit` still reds this suite
     for stream in (sys.stdout, sys.stderr):     # a string no encoder accepts is printed escaped, never raised
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
@@ -245,17 +268,16 @@ def _self_test_body() -> int:
         made: list[Path] = []
 
         def world(rc: int, asks: "dict[str, str | bytes] | None", declared: str = f"OWNER_STOP = {GOOD}",
-                  sleeps: float = 0) -> Path:
-            """A tree with one stop script, `scripts/stop.py`, that sleeps `sleeps` seconds and exits `rc`, or 99
+                  prints: str = "the stop script spoke\nand gave its reason") -> Path:
+            """A tree with one stop script, `scripts/stop.py`, that runs `declared`, prints `prints` and exits `rc`, or 99
             unless it was run in this tree with `--root <this tree>`; and a `docs/asks/` holding `.gitkeep` and `asks`,
             or none at all for None."""
             root = (Path(tmp) / f"w{len(made)}").resolve()
             made.append(root)
             (root / "scripts").mkdir(parents=True)
             (root / "scripts" / "stop.py").write_text(
-                f"import os, sys, time\n{declared}\nif __name__ == '__main__':\n"
-                f"    print('the stop script spoke')\n    print('and gave its reason', flush=True)\n"
-                f"    time.sleep({sleeps})\n"
+                f"import os, subprocess, sys, time\n{declared}\nif __name__ == '__main__':\n"
+                f"    print({prints!r}, flush=True)\n"
                 f"    sys.exit({rc} if (sys.argv[1:], os.getcwd()) == (['--root', {str(root)!r}], {str(root)!r}) else 99)\n")
             if asks is not None:
                 (root / "docs" / "asks").mkdir(parents=True)
@@ -308,6 +330,15 @@ def _self_test_body() -> int:
              lambda: [[line for line in run(world(7, asks))[1].splitlines() if line.startswith("  | ")]
                       for asks in ({}, {f"2026-12-22-{SLUG}.md": ANSWERED}, {f"2026-12-22-{SLUG}.md": OPEN})],
              [["  | the stop script spoke", "  | and gave its reason"]] * 2 + [[]])
+        case("quoted output is bounded and escaped, the last line under a rc 2 too, and says how much was cut",
+             lambda: ([line for line in run(world(7, {}, prints="gone\ngone\na\x1b[2K\0b" + "\nz" * QUOTE_LINES))[1]
+                       .splitlines() if line.startswith("  | ")][:3],
+                      quoted(["gone", "a\x1b[2K\0b"] + ["z"] * (QUOTE_LINES - 1))[:3], quoted(["z"] * QUOTE_LINES)[0],
+                      quoted(["y" * QUOTE_CHARS]) == ["y" * QUOTE_CHARS],
+                      rc_and(world(8, {}, prints="y" * (QUOTE_CHARS + 7)),
+                             "Its last line: " + "y" * QUOTE_CHARS + " (7 more characters not shown)\n")),
+             (["  | (3 earlier lines not shown)", "  | z", "  | z"],
+              ["(1 earlier lines not shown)", "a\\x1b[2K\\x00b", "z"], "z", True, (2, True)))
         case("a stop that did not fire exits 0 with a fitting ask, with none, and with docs/asks/ missing",
              lambda: [rc_and(world(0, asks), "did not fire") for asks in ({f"2026-12-22-{SLUG}.md": OPEN}, {}, None)],
              [(0, True)] * 3)
@@ -318,11 +349,18 @@ def _self_test_body() -> int:
              lambda: [rc_and(world(7, asks), NOT_RUN, "slug in its file name") for asks in (
                  None, {f"2026-12-22-{SLUG}.md": b"# Which \xff bar?\n"}, {f"{SLUG}.md": OPEN},
                  {f"2026-12-22-{SLUG}.md": OPEN, "Not An Ask.md": OPEN})], [(2, True, False)] * 4)
-        case("a script that is absent, cannot be imported, or declares no such name is NOT RUN",
+        case("a script that is absent, is not Python, or declares no such name is NOT RUN",
              lambda: [rc_and(root, NOT_RUN) for root in (
                  (lambda r: ((r / "scripts" / "stop.py").unlink(), r)[1])(world(7, {})),
-                 world(7, {}, "raise SystemExit(0)"), world(7, {}, "this is not python"),
-                 world(7, {}, f"OTHER = {GOOD}"))], [(2, True)] * 4)
+                 world(7, {}, "this is not python"), world(7, {}, f"OTHER = {GOOD}"))], [(2, True)] * 3)
+        case("the declaration is read from the source: a script that would exit, or fail an import, is never run for it",
+             lambda: [read_declaration(world(7, {}, f"OWNER_STOP = {GOOD}\n{then}") / "scripts" / "stop.py", "OWNER_STOP")
+                      for then in ("raise SystemExit(9)", "import no_such_module_here")], [STOP] * 2)
+        case("a declaration that is no literal, or a name bound twice or not at the top level, is NOT RUN",
+             lambda: [rc_and(world(7, {}, d), NOT_RUN, "INTERNAL ERROR") for d in (
+                 "OWNER_STOP = dict(rc=7, step='H9', ask='pick-a-bar')", f"OWNER_STOP = {GOOD}\nOWNER_STOP = {GOOD}",
+                 f"OWNER_STOP = {GOOD}\nif True:\n    OWNER_STOP = {GOOD}", f"if True:\n    OWNER_STOP = {GOOD}")],
+             [(2, True, False)] * 4)
         case("a declaration missing rc, step or ask, or that is no dict, is NOT RUN",
              lambda: [rc_and(world(7, {}, f"OWNER_STOP = {d}"), NOT_RUN, "INTERNAL ERROR") for d in (
                  "{'step': 'H9', 'ask': 'a'}", "{'rc': 7, 'ask': 'a'}", "{'rc': 7, 'step': 'H9'}", "7")],
@@ -360,13 +398,23 @@ def _self_test_body() -> int:
                       main.__defaults__ == (STOPS, STOP_TIMEOUT_S), 0 < STOP_TIMEOUT_S <= 270),
              (True, {"rc": 3, "step": "H4", "ask": "marketplace-d1-checkpoint"}, STOP, True, True))
 
-        def slow() -> tuple:
-            """A stop script that outlives a small bound, its ask open: it would exit 7, and so pass, if waited for."""
-            root = world(7, {f"2026-12-22-{SLUG}.md": OPEN}, sleeps=6)
+        def slow(then: str) -> tuple:
+            """A stop script that runs `then` as it loads, past a small bound, its ask open: waited for, it would exit 7
+            and so pass."""
+            root = world(7, {f"2026-12-22-{SLUG}.md": OPEN}, f"OWNER_STOP = {GOOD}\n{then}")
             rc, out = quiet(["--root", str(root)], ONE, 0.5)
-            return rc, "scripts/stop.py: CANNOT RUN" in out, "did not finish within 0.5 s" in out, "INTERNAL ERROR" in out
-        case("a stop script that does not finish within the bound is NOT RUN, naming the script and the bound",
-             slow, (2, True, True, False))
+            return (rc, "scripts/stop.py: CANNOT RUN: 0.5 s after it was started, it or a process it started was still "
+                        "running" in out, "INTERNAL ERROR" in out)
+        case("a stop script not done within the bound, or a child holding its output, is NOT RUN, naming script and bound",
+             lambda: [slow("time.sleep(6)"), slow("subprocess.Popen(['sleep', '6'])")], [(2, True, False)] * 2)
+
+        def as_a_process() -> int:
+            """This file run as CI runs it, its SHIPPED table over a tree whose check-inventory.py stops with no ask."""
+            root = world(3, {}, "OWNER_STOP = {'rc': 3, 'step': 'H4', 'ask': 'marketplace-d1-checkpoint'}")
+            (root / "scripts" / "stop.py").rename(root / "scripts" / "check-inventory.py")
+            return subprocess.run([sys.executable, str(Path(__file__).resolve()), "--root", str(root)],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60).returncode
+        case("run as a process, the guard's exit code is its verdict", as_a_process, 1)
         case("ask_fits is anchored at both ends of the slug and takes a digits-only tail",
              lambda: ([ask_fits("2026-12-22-a", "a"), ask_fits("2026-12-22-a-b", "a-b"),
                        ask_fits("2026-12-22-a-b-2", "a-b"), ask_fits("2026-12-22-a-12", "a")],

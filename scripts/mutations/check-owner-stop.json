@@ -118,15 +118,15 @@
   "expect": "a declared rc is 3 to 255: 0, the failure codes 1 and 2, a bool and a string are refused; step is a name"
  },
  {
-  "name": "a script that exits while being imported ends the guard with its code",
+  "name": "reading a declaration runs the script, with no time bound",
   "file": "scripts/check-owner-stop.py",
   "edits": [
    [
-    "    except (Exception, SystemExit) as e:",
-    "    except Exception as e:"
+    "        tree = ast.parse(script.read_bytes())",
+    "        exec(script.read_bytes(), {})\n        tree = ast.parse(script.read_bytes())"
    ]
   ],
-  "expect": "a script that is absent, cannot be imported, or declares no such name is NOT RUN"
+  "expect": "the declaration is read from the source: a script that would exit, or fail an import, is never run for it"
  },
  {
   "name": "the net answers 1, this guard's code for no open ask",
@@ -177,7 +177,7 @@
   "file": "scripts/check-owner-stop.py",
   "edits": [
    [
-    "            for told in said:",
+    "            for told in quoted(said):",
     "            for told in []:"
    ]
   ],
@@ -247,7 +247,7 @@
     "stderr=subprocess.STDOUT)"
    ]
   ],
-  "expect": "a stop script that does not finish within the bound is NOT RUN, naming the script and the bound"
+  "expect": "a stop script not done within the bound, or a child holding its output, is NOT RUN, naming script and bound"
  },
  {
   "name": "a stop script that runs out of time reaches the net as a defect in the guard",
@@ -258,7 +258,7 @@
     "    except ZeroDivisionError as e:"
    ]
   ],
-  "expect": "a stop script that does not finish within the bound is NOT RUN, naming the script and the bound"
+  "expect": "a stop script not done within the bound, or a child holding its output, is NOT RUN, naming script and bound"
  },
  {
   "name": "the exit is the last stop's code, not the highest",
@@ -292,5 +292,93 @@
    ]
   ],
   "expect": "a fired stop with no open ask exits 1 naming the script, the step and the ask; the open ask makes it 0"
+ },
+ {
+  "name": "a name bound twice is read from its first binding",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "n.targets == bound]",
+    "n.targets == bound[:1]]"
+   ]
+  ],
+  "expect": "a declaration that is no literal, or a name bound twice or not at the top level, is NOT RUN"
+ },
+ {
+  "name": "a declaration that is no literal is evaluated",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "ast.literal_eval(values[0])",
+    "eval(ast.unparse(values[0]))"
+   ]
+  ],
+  "expect": "a declaration that is no literal, or a name bound twice or not at the top level, is NOT RUN"
+ },
+ {
+  "name": "every line of the output is quoted, however many",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    for line in said[-QUOTE_LINES:]:",
+    "    for line in said:"
+   ]
+  ],
+  "expect": "quoted output is bounded and escaped, the last line under a rc 2 too, and says how much was cut"
+ },
+ {
+  "name": "a quoted line is never cut",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "for c in line[:QUOTE_CHARS])",
+    "for c in line)"
+   ]
+  ],
+  "expect": "quoted output is bounded and escaped, the last line under a rc 2 too, and says how much was cut"
+ },
+ {
+  "name": "quoted output reaches the terminal unescaped",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "c if c.isprintable() else",
+    "c if True else"
+   ]
+  ],
+  "expect": "quoted output is bounded and escaped, the last line under a rc 2 too, and says how much was cut"
+ },
+ {
+  "name": "the last line under a rc 2 is quoted raw",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "Its last line: {quoted(said)[-1]}",
+    "Its last line: {said[-1]}"
+   ]
+  ],
+  "expect": "quoted output is bounded and escaped, the last line under a rc 2 too, and says how much was cut"
+ },
+ {
+  "name": "a script that ended while a child held its output is said to be running itself",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "it or a process it started was still running",
+    "it was still running"
+   ]
+  ],
+  "expect": "a stop script not done within the bound, or a child holding its output, is NOT RUN, naming script and bound"
+ },
+ {
+  "name": "a live run's verdict never reaches the exit code",
+  "file": "scripts/check-owner-stop.py",
+  "edits": [
+   [
+    "    sys.exit(main(sys.argv[1:]))",
+    "    main(sys.argv[1:])"
+   ]
+  ],
+  "expect": "run as a process, the guard's exit code is its verdict"
  }
 ]

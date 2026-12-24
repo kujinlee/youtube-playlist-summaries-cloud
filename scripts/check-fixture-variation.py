@@ -448,10 +448,10 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "check-inventory.py": ("checkpoint_fires.rows", "inventory_errors.ctx", "inventory_errors.inventory",
                            "inventory_errors.latest_scan", "main.argv", "render.rows", "row_errors.ctx",
                            "row_errors.row", "row_errors.scan", "row_errors.sidecar", "row_errors.spec_text"),
-    # backlog #998 (2026-12-23): the owner-stop guard. DERIVED by running `analyse()` on the delivered source: 8 keys
-    # (r1 fold: + main.timeout_s, read_declaration.name and .script).
+    # backlog #998 (2026-12-23): the owner-stop guard. DERIVED by running `analyse()` on the delivered source: 9 keys
+    # (r1 fold: + main.timeout_s, read_declaration.name and .script; r2 fold: + quoted.said).
     "check-owner-stop.py": ("ask_fits.slug", "ask_fits.stem", "declaration_problem.stop", "main.argv", "main.stops",
-                            "main.timeout_s", "read_declaration.name", "read_declaration.script"),
+                            "main.timeout_s", "quoted.said", "read_declaration.name", "read_declaration.script"),
     "build-shipped-corpus.py": ("build.out", "build.root", "check.out", "check.root", "fragments.quote",
                                 "groups.decision_text", "norm.text", "quotes.text", "render.docs", "render.inline",
                                 "visible.html", "windows.fragment"),

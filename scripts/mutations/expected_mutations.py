@@ -2952,7 +2952,10 @@ EXPECTED_MUTATIONS = {
     # digits-only tail, answered read as open, an unreadable store or declaration, a failed stop script, 2 over 1, the net.
     # 12 -> 26 (r1 fold, 14 new): both causes of a stop that fires after its answer, the free name for a second ask, the
     # quoted output, one slug on two stops, the empty table, the shipped registration and default, the time bound.
-    "scripts/check-owner-stop.py": 26,
+    # 26 -> 34 (r2 fold, 8 new and 1 replaced): the declaration read from the source and never by running it, bound once,
+    # a literal; the quoted output's line and character bounds, its escaping, the last line too; a cause not observed;
+    # the exit code of a live run.
+    "scripts/check-owner-stop.py": 34,
     # ⟳ 2026-11-15, marketplace-inventory plan Task 3: the staging tool, pinned in the commit that creates it. One
     # entry per refusal in `plan` and its helpers (declared-path shape, absent, outside, dangling, cycle, kind, the
     # .agents/skills and .claude-plugin rules, empty, collision), per `stage` refusal and write rule (names, out
