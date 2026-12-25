@@ -337,11 +337,15 @@ def _watch(starter: int) -> None:
 def _self_test() -> int:
     import fixture_git
     with fixture_git.isolated():
-        unfit = _cannot_run()
-        if unfit is not None:
-            print(f"CANNOT RUN — {unfit}. No case was run.")
-            return 2
-        return _self_test_body()
+        return _self_test_if_fit()
+
+
+def _self_test_if_fit() -> int:
+    unfit = _cannot_run()
+    if unfit is not None:
+        print(f"CANNOT RUN — {unfit}. No case was run.")
+        return 2
+    return _self_test_body()
 
 
 def _self_test_body() -> int:
