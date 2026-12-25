@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1028-open-body-r3-claude.md": "100644 064b729853a2f2ca41310d9306bda046485d1e3d"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a281863b7c5d290683ee2c0c9d9918bcfb29a054",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8513 chars, names a281863b7c5d",
+  "refused": false,
+  "review": "fix-1028-open-body-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1028-quoted-tilde",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

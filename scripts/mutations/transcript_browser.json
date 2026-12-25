@@ -161,8 +161,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    if not LOCK.acquire(blocking=False):\n        return 409",
-        "    if not LOCK.acquire(blocking=False) and False:\n        return 409"
+        "    if not LOCK.acquire(timeout=0 if report is None else BUILD_WAIT):\n        return 409",
+        "    if not LOCK.acquire(timeout=0 if report is None else BUILD_WAIT) and False:\n        return 409"
       ]
     ],
     "expect": [
@@ -1342,12 +1342,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    return began + limit - timeout - KILL_DRAIN - TITLE_END_MARGIN",
-        "    return began + limit - KILL_DRAIN - TITLE_END_MARGIN"
+        "    return limit - timeout - KILL_DRAIN - TITLE_END_MARGIN",
+        "    return limit - KILL_DRAIN - TITLE_END_MARGIN"
       ]
     ],
     "expect": [
-      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_span leaves the call timeout, the kill drain and the margin"
     ]
   },
   {
@@ -1647,7 +1647,7 @@
       ]
     ],
     "expect": [
-      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, says which, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
     ]
   },
   {
@@ -1660,7 +1660,7 @@
       ]
     ],
     "expect": [
-      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
+      "4.23 pass child (S2 r1 Codex H1): --title-pass run by hand as its own group's leader, titling on, with no token or a token its stdin does not match, is CANNOT RUN, rc 2, says which, starts no call, and uses the token up; a pass start_pass ran leaves no token behind"
     ]
   },
   {
@@ -1759,12 +1759,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    deadline = min(deadline, end - time.time())",
+        "    deadline = min(deadline, span)",
         "    deadline = deadline"
       ]
     ],
     "expect": [
-      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_end leaves the call timeout, the kill drain and the margin"
+      "P20 limit (S2 r1 Claude L2): a pass whose every call runs its full timeout REPORTS inside the parent's limit — no `limit` — having stopped at its deadline; child_span leaves the call timeout, the kill drain and the margin"
     ]
   },
   {
@@ -1798,12 +1798,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "repr(child_end(time.time(), limit, timeout))",
-        "repr(child_end(time.time(), TITLE_PASS_LIMIT, timeout))"
+        "repr(child_span(limit, timeout))",
+        "repr(child_span(TITLE_PASS_LIMIT, timeout))"
       ]
     ],
     "expect": [
-      "P25 limit (S2 r1 Claude L2): the end start_pass hands its child is child_end of the moment it starts and of its OWN limit — the default, and 60 s"
+      "P25 limit (S2 r1 Claude L2): the span start_pass hands its child is child_span of its OWN limit — the default, and 60 s"
     ]
   },
   {
@@ -1820,16 +1820,16 @@
     ]
   },
   {
-    "name": "pass_main accepts a non-finite --title-end (Codex M2) (backlog #967, S2 r2)",
+    "name": "pass_main accepts a non-finite --title-span (Codex M2) (backlog #967, S2 r2)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "if end is None or not math.isfinite(end):",
-        "if end is None:"
+        "if span is None or not math.isfinite(span):",
+        "if span is None:"
       ]
     ],
     "expect": [
-      "4.25 pass child (S2 r2 Codex M2): --title-end nan, inf or missing is CANNOT RUN, rc 2, names the flag, and starts no call"
+      "4.25 pass child (S2 r2 Codex M2): --title-span nan, inf or missing is CANNOT RUN, rc 2, names the flag, and starts no call"
     ]
   },
   {
@@ -1895,6 +1895,179 @@
     ],
     "expect": [
       "P27 token (S2 r2 Codex L1): a token whose write fails raises, and leaves no token file behind"
+    ]
+  },
+  {
+    "name": "a Refresh no longer tests the page's lock before its title pass (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        if LOCK.locked():\n            return 409, held\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.26 who calls (backlog #974): a Refresh while a build holds the page is refused 409 BEFORE its title pass — no call starts and no title is saved"
+    ]
+  },
+  {
+    "name": "a Refresh whose pass ran does not wait for the build that took the page (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "timeout=0 if report is None else BUILD_WAIT",
+        "timeout=0"
+      ]
+    ],
+    "expect": [
+      "4.27 who calls (backlog #974): a build that takes the page DURING a Refresh's pass is waited for — the Refresh then rebuilds, 200, with its pass's counts"
+    ]
+  },
+  {
+    "name": "the 409 after a pass says only that a build is running, not what the pass made (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "held if report is None else json.dumps({\"ok\": False, \"error\": (\n            f\"another build has held the page for over {BUILD_WAIT} s — {pass_account(report)}\")}).encode()",
+        "held"
+      ]
+    ],
+    "expect": [
+      "4.28 who calls (backlog #974): when that build outlasts the wait, the 409 SAYS the pass ran and what it made — its counts, or that they are unknown — never that they are shown, and the page is untouched"
+    ]
+  },
+  {
+    "name": "the 409 after a pass ended at its limit says its titles are shown (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "{pass_note(report).partition(' — ')[0]}",
+        "{pass_note(report)}"
+      ]
+    ],
+    "expect": [
+      "4.28 who calls (backlog #974): when that build outlasts the wait, the 409 SAYS the pass ran and what it made — its counts, or that they are unknown — never that they are shown, and the page is untouched"
+    ]
+  },
+  {
+    "name": "the child's cut-off is a wall-clock time again, so a clock step moves it (backlog #975)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "repr(child_span(limit, timeout))",
+        "repr(time.time() + child_span(limit, timeout))"
+      ],
+      [
+        "    deadline = min(deadline, span)\n",
+        "    deadline = min(deadline, span - time.time())\n"
+      ]
+    ],
+    "expect": [
+      "P28 limit (backlog #975): a wall-clock step between start_pass and its child does not move the child's cut-off — with no room for a call it starts none, and reports `deadline`, not `limit`"
+    ]
+  },
+  {
+    "name": "a rebuild that fails after a pass does not say what the pass made (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "_failed(exc, report)",
+        "_failed(exc)"
+      ]
+    ],
+    "expect": [
+      "4.30 who calls (backlog #974): a rebuild that FAILS after the pass answers 500 with its own error AND the same account, for every shape of report — and the page still served says both"
+    ]
+  },
+  {
+    "name": "the account of a pass that failed says the pass ran (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "f\"{pass_note(report).partition(' — ')[0]}; how",
+        "f\"the title pass ran; how"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
+    ]
+  },
+  {
+    "name": "the account of a pass drops its note (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " + (f\" · ⚠ {report['note']}\" if report[\"note\"] else \"\"))",
+        ")"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
+    ]
+  },
+  {
+    "name": "the button promises 140 s even while another build has the page (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        ", longer while another build has \"\n               \"the page)\")",
+        ")\")"
+      ]
+    ],
+    "expect": [
+      "5.11 page (titling on): the button's busy label says how long new titles can take, and that a build that has the page makes it longer"
+    ]
+  },
+  {
+    "name": "the account of a pass does not say that the page was not rebuilt (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return f\"{said}; the page was not rebuilt\"",
+        "    return said"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
+    ]
+  },
+  {
+    "name": "a pass calls the model before it knows that its cache can be written (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    save_titles(path, cache, secs, at)      # before the first call: a cache that cannot be written costs no call\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.31 who calls (backlog #974): a Refresh whose title cache cannot be written starts NO call, at every press, rebuilds the page and says the pass failed; with a writable cache it calls and saves"
+    ]
+  },
+  {
+    "name": "an exception while a started pass is read is raised again (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        return {\"broken\": p.returncode, \"raised\": type(exc).__name__}",
+        "        raise"
+      ]
+    ],
+    "expect": [
+      "4.32 who calls (backlog #974): an exception while a started pass is READ is that pass's failure — run_pass reports it by name, the child is gone and both locks are free, and the Refresh rebuilds, 200, and says the pass failed"
+    ]
+  },
+  {
+    "name": "the button shows a failed Refresh's answer as raw JSON (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "try{const e=JSON.parse(t).error;if(typeof e==='string')t=e}catch(_){}",
+        ""
+      ]
+    ],
+    "expect": [
+      "5.12 page under jsdom (backlog #974): after a Refresh that failed the button shows the answer's `error` as text — real dashes, markup inert — and a body with no `error` text as it came; it can be pressed again"
     ]
   }
 ]

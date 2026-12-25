@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 81 cases
+    python3 scripts/fixture_git.py --self-test  # 84 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -141,8 +141,15 @@ def _reports_a_raise():
 def ended_early(exc: BaseException) -> list[str]:
     """The lines naming a raise that ended a suite outside any case. PURE but for reading the traceback.
 
-    Where: the DEEPEST frame of a `_self_test*`/`self_test*` function the raise passed through — the statement
-    the body was running when it left (a helper it called may sit deeper).
+    Where: the statement the suite's BODY was running when the raise left it (a helper it called may sit deeper).
+    The body is the DEEPEST `_self_test*`/`self_test*` function below the function holding the `isolated()` block;
+    when none is so named (backlog #991: `_run_body`), the function that block called, if it is in the same file;
+    else the block's own function (its statement called a library, or raised itself). BOUND: a body not so named
+    that sits below a wrapper which IS (`_self_test_guarded` calling `_run_body`) is located at that wrapper's call.
+    BOUND (r1 CX-2, CL-5): the function the block called is taken as the body, and a traceback cannot say it is not:
+    a decorated body not so named is located in its decorator's wrapper (unless a frame below the block IS so
+    named: the deepest of those wins, as above), and cases written inline in the block, at
+    the line of the same-file helper that raised.
 
     ALWAYS ONE LINE, AND IT ALWAYS PRINTS (r1 Codex M2/M3 = Claude L2). An exception whose `__str__` raises is
     named by its type alone, never by a second raise that replaces the report — ANY `BaseException` (r2 Codex
@@ -151,12 +158,15 @@ def ended_early(exc: BaseException) -> list[str]:
     collapsed to one line (each break written `\\n`), so a message line starting `[FAIL] ` cannot forge a second
     case name for `check-plan-code.parse_fail_names` — the reader splits on `\\n`, and a text-mode reader turns a
     bare `\\r` into one, so every break `str.splitlines` knows is collapsed."""
-    tb, frame, line = exc.__traceback__, None, None
+    own = (isolated.__wrapped__.__code__, _reports_a_raise.__wrapped__.__code__)      # the block's two generators
+    tb, seen = exc.__traceback__, []                    # (code, line) from the function holding the block, inwards
     while tb is not None:
-        if tb.tb_frame.f_code.co_name.startswith(("_self_test", "self_test")):
-            frame, line = tb.tb_frame, tb.tb_lineno
+        if tb.tb_frame.f_code not in own:
+            seen.append((tb.tb_frame.f_code, tb.tb_lineno))
         tb = tb.tb_next
-    where = "" if frame is None else f" at {os.path.basename(frame.f_code.co_filename)}:{line} in {frame.f_code.co_name}"
+    below = [s for s in seen[1:] if s[0].co_name.startswith(("_self_test", "self_test"))][-1:]
+    below = below or [s for s in seen[1:2] if s[0].co_filename == seen[0][0].co_filename]
+    where = "".join(f" at {os.path.basename(code.co_filename)}:{line} in {code.co_name}" for code, line in below or seen[:1])
     try:
         what = raised(exc)
     except BaseException:  # noqa: BLE001 — formatting must never propagate ANYTHING (r2 Codex HIGH)
@@ -735,6 +745,46 @@ def _self_test_body() -> int:
          "and exits 0",
          (_rc0, [l for l in _out0 if "[FAIL]" in l], _out0[-2:]),
          (0, [], ["3/3 passed", ""]))
+
+    # backlog #991: a body NOT named `_self_test*` was located at the wrapper's `return _run_body()` line, and under a
+    # wrapper not so named either (`check-ask-store.py`'s form) nowhere at all. Each world raises between its cases.
+    def _located(src: str, setup: str, statement: str) -> tuple:
+        """(the location printed is `statement`'s own line, the function named) for the suite `src`. With no location
+        it says so in fixed words, never the child's line (r1 CL-1): that line's own `: got `, printed inside this
+        case's `got`, is where `check-plan-code.parse_fail_names` would cut this case's name."""
+        rc, out = _fxr(setup, src=src)
+        line = [l.strip() for l in src.replace("SETUP", setup).split("\n")].index(statement) + 1
+        said = [l.rsplit(" at ", 1)[-1] if " at " in l else "no location" for l in out if "[FAIL]" in l]
+        at = said[0].split(" in ") if len(said) == 1 else [f"{len(said)} fail lines, rc {rc}", ""]
+        return at[0] == f"fx.py:{line}", at[-1]
+    _miss = '{}["missing"]'
+    _run = _fx_src.replace("_self_test_body", "_run_body")
+    _impure = _fx_src.replace("_self_test", "_impure_self_test")
+    # The raise comes from a HELPER the body called: the location stays on the body's own statement.
+    _deep = _run.replace("def _run_body():\n", 'def _load():\n    return {}["missing"]\n\n\ndef _run_body():\n')
+    case("backlog #991: a raise in a body not named `_self_test*` is located at the body's own raising statement — "
+         "under `_self_test`, under a wrapper not so named, and when a helper the body called raised",
+         [attempt(lambda: _located(_run, _miss, f"table = {_miss}")),
+          attempt(lambda: _located(_impure, _miss, f"table = {_miss}")),
+          attempt(lambda: _located(_deep, "_load()", "table = _load()"))],
+         [(True, "_run_body"), (True, "_impure_self_test_body"), (True, "_run_body")])
+    # The forms that were right before #991, each kept: the block's own statement calls a library that raises
+    # (`check-publishability.py` makes its folder there) or raises itself; and a `_self_test*` body below a wrapper
+    # that is so named too (`check-review-recorded.py`).
+    _lib = _fx_src.replace("        return _self_test_body()\n",
+                           '        import json\n        d = json.loads("{")\n        return _self_test_body()\n')
+    _own = _fx_src.replace("        return _self_test_body()\n",
+                           "        d = 1 / 0\n        return _self_test_body()\n")
+    case("backlog #991: a raise in the isolated() block's own statement, or in a library it called, stays located at "
+         "that statement",
+         [attempt(lambda: _located(_lib, "{}", 'd = json.loads("{")')),
+          attempt(lambda: _located(_own, "{}", "d = 1 / 0"))],
+         [(True, "_self_test"), (True, "_self_test")])
+    _guard = _fx_src.replace("return _self_test_body()\n\n\n",
+                             "return _self_test_guarded()\n\n\ndef _self_test_guarded():\n"
+                             "    return _self_test_body()\n\n\n")
+    case("backlog #991: a `_self_test*` body below a wrapper also named `_self_test*` stays located in the body",
+         attempt(lambda: _located(_guard, _miss, f"table = {_miss}")), (True, "_self_test_body"))
 
     # r1 (Codex HIGH = Claude M1): a SystemExit from setup ended the suite as silently as any raise — and
     # `sys.exit(0)` exited 0. Each between-case statement below is an EXPRESSION (`table = <it>`), so a raise is

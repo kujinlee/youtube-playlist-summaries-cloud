@@ -890,5 +890,122 @@
     "expect": [
       "...and when git cannot answer, the .git FILE decides — a real worktree still refuses (r2 fallback)"
     ]
+  },
+  {
+    "name": "backlog #999: a re-arm drops `lands-as:`",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "        lands_as, tasks_from = kept_as[\"--lands-as\"], ",
+        "        lands_as, tasks_from = lands_as, "
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a re-arm keeps `lands-as:` and `tasks-from:` byte for byte, and a passed flag replaces only its own line"
+    ]
+  },
+  {
+    "name": "backlog #999: a re-arm drops `tasks-from:`",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "kept_as[\"--lands-as\"], kept_as[\"--tasks-from\"]",
+        "kept_as[\"--lands-as\"], tasks_from"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a re-arm keeps `lands-as:` and `tasks-from:` byte for byte, and a passed flag replaces only its own line"
+    ]
+  },
+  {
+    "name": "backlog #999: --tasks-from accepts a path that climbs out with `..`",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "or \"..\" in path or",
+        "or"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: --tasks-from 'docs/../../plan.md' is refused with rc 2, naming the flag, and no plan is written"
+    ]
+  },
+  {
+    "name": "backlog #999: --lands-as accepts a phrase of one word",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "phrase_error(value) if flag == \"--lands-as\" else None",
+        "phrase_error(value) if False else None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: --lands-as 'wave' is refused with rc 2, naming the flag, and no plan is written"
+    ]
+  },
+  {
+    "name": "backlog #999: the command line takes --lands-as and --tasks-from and drops both",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "serving=a.serving, lands_as=a.lands_as, tasks_from=a.tasks_from)",
+        "serving=a.serving)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: --lands-as and --tasks-from are written under `serving:`, each on its own line, and the plan reader reads them back — three plans, three results"
+    ]
+  },
+  {
+    "name": "backlog #999: --lands-as beside --plan is accepted and dropped",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "    if not arming and (a.lands_as is not None",
+        "    if False and (a.lands_as is not None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: --lands-as beside --plan is refused, never accepted and dropped"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a re-arm keeps the first of two `lands-as:` lines",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "            if len(was) > 1:\n                print(f\"refusing: {plan_abs.name} declares",
+        "            if len(was) > 9:\n                print(f\"refusing: {plan_abs.name} declares"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a re-arm of a plan that declares `lands-as:` twice is refused, naming the marker, with the file as it was; passing the flag settles which one it is"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a passed flag does not settle a repeated marker",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "was = [given] if given is not None else wl.declared(marker, old)",
+        "was = wl.declared(marker, old) if wl.declared(marker, old)[1:] else [given] if given is not None else wl.declared(marker, old)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a re-arm of a plan that declares `lands-as:` twice is refused, naming the marker, with the file as it was; passing the flag settles which one it is"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a re-arm takes a marker quoted in a code fence",
+    "file": "scripts/begin-plan.py",
+    "edits": [
+      [
+        "if given is not None else wl.declared(marker, old)\n",
+        "if given is not None else marker.findall(old)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-3: a re-arm does not take a marker quoted in a code fence for the plan's own"
+    ]
   }
 ]

@@ -1,0 +1,27 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-999-r1-claude.md": "100644 0fe7f2fc64e357dc5c37e57a2bbcb6885ad46215",
+    "docs/reviews/codex/build-999-r1-codex.md": "100644 ab911bf960cce1604df929e4f3bb9d1d8196d889",
+    "docs/reviews/verdicts/build-999-r1-codex.verdict.json": "100644 962d8ec9f651754c5fc8823a670500de685f5828"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ec3b7e8d6e91dde8edbf704d9ef2b90cd9145df1",
+  "intrusions": [],
+  "loosening_answers": {
+    "45cea1cdaaf2": "not a loosening",
+    "48bac9ada42e": "not a loosening",
+    "e7afe24ee241": "not a loosening"
+  },
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 11123 chars, names ec3b7e8d6e91",
+  "refused": false,
+  "review": "build-999-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-999-plan-progress",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

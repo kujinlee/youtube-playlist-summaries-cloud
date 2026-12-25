@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1028-open-body-r1-claude.md": "100644 8c81e50315bd006df656232eec21c1eb4e60b8cc",
+    "docs/reviews/codex/fix-1028-open-body-r1-codex.md": "100644 0613918ff9f2d7b843b1fe16fb3777b60a406cd5",
+    "docs/reviews/verdicts/fix-1028-open-body-r1-codex.verdict.json": "100644 1f3e3850d8f49880df0835a6918dae1691c63089"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "87e3f6c0f02fa3d85ff2e93948ffe1468ef6f4cf",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 10688 chars, names 87e3f6c0f02f",
+  "refused": false,
+  "review": "fix-1028-open-body-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1028-quoted-tilde",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

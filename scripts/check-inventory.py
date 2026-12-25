@@ -4,7 +4,7 @@
     python3 scripts/check-inventory.py              # the live inventory under this repository
     python3 scripts/check-inventory.py --render     # the same checks; once the checkpoint is computed, the Markdown view on stdout
     python3 scripts/check-inventory.py --root DIR   # another tree (the self-test's fixture worlds)
-    python3 scripts/check-inventory.py --self-test  # 386 cases
+    python3 scripts/check-inventory.py --self-test  # 391 cases
 
 It reads `docs/marketplace/inventory.json`, `components.json`, `shipping-sets.json`, the LATEST `scan-<date>.json`
 (by name), `experiment-tier-a.json`, the spec (which owns the `spec` ground kind, §5 rule 1) and
@@ -62,9 +62,15 @@ returns a value that is UTF-8, free of NaN/Infinity and repeated keys, and at mo
 declares, per input file, every field a rule reads, and `_violations` is the only code that checks one. A field a
 rule compares with a literal is declared `_one_of` its vocabulary (a typo is unreadable, never "the other value").
 A rule relating two places lives in `_reference_errors`. Any failure of these is rc 2. No message prints an input
-value except through `_show`; an ask-store problem names a file, and only the first is printed, whole, as its repr. `main` is a net: an exception nothing anticipated is rc 2 with `INTERNAL ERROR`,
-never Python's own exit 1, which is this guard's code for "row errors". Adding a rule that reads a new input field
-means adding that field to FILE_SHAPES in the same commit.
+value except through `_show`; an ask-store problem names a file, and only the first is printed, whole, as its repr. The stop
+names every set of ids as a JSON array (`_ids`), since an id may hold a comma (backlog #1035). `main` is a net: an
+exception nothing anticipated is rc 2 with `INTERNAL ERROR`, never Python's own exit 1, which is this guard's code for
+"row errors". ⚠ ACCEPTED BOUND (backlog #1035): the net has to be able to write that message. When the stream it goes
+to cannot be written (stdout is a pipe whose reader has closed) the exit is Python's own: 1 when the output is
+unbuffered, 120 when it is buffered. A buffered `--render` whose stdout's reader has closed exits 120 as well, though the
+net's stream is then stderr; and with stderr closed from the start (`2>&-`) Python has no stderr, so the lines `--render`
+sends there land in the table on stdout. Adding a rule that reads a new input field means adding that field to FILE_SHAPES
+in the same commit.
 
 Every error is printed as `<row id>: [<rule>] <why>`; the rule tag names which falsifier refused it.
 
@@ -216,6 +222,11 @@ def _checkpoint_sets(rows):
     return {"phase1": {r["id"] for r in pop}, "over_3x": {r["id"] for r in pop if _over_3x(r)}}
 
 
+def _ids(ids):
+    """A set of row ids as a message prints it: a sorted JSON array, since an id may hold a comma (backlog #1035)."""
+    return json.dumps(sorted(ids))
+
+
 def _answer_moved(answer, rows):
     """How the checkpoint's inputs have moved since the H4 answer was given (backlog #1001), as readable clauses;
     empty when they have not. The checkpoint's verdict is a function of exactly two id sets: the phase-1 population
@@ -228,7 +239,7 @@ def _answer_moved(answer, rows):
         then = set(answer["fired_over"][key])
         for verb, ids in (("now also", now[key] - then), ("no longer", then - now[key])):
             if ids:
-                moved.append(f"{label} {verb}: {', '.join(sorted(ids))}")
+                moved.append(f"{label} {verb}: {_ids(ids)}")
     return moved
 
 
@@ -843,15 +854,23 @@ def stop_asks(root: Path, slug: str) -> tuple[list[str], list[str]]:
 
 def main(argv=None):
     """`_main`, behind the soundness net: an exception no rule anticipated is rc 2 and NOT RUN, never Python's own
-    exit 1 (which is this guard's code for "row errors"). The message does not start `CANNOT RUN: `, so a case that
-    asserts a NAMED refusal cannot be satisfied by the net."""
+    exit 1 (which is this guard's code for "row errors") unless the message itself cannot be written: the module
+    docstring states that bound. The message does not start `CANNOT RUN: `, so a case that asserts a NAMED refusal
+    cannot be satisfied by the net."""
     for stream in (sys.stdout, sys.stderr):     # a string no encoder accepts is printed escaped, never raised
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
-    argv = sys.argv[1:] if argv is None else list(argv)
-    status = sys.stderr if "--render" in argv else sys.stdout       # chosen before anything can fail: stdout is the table's
+    status = sys.stdout
     try:
-        return _main(argv, status)
+        argv = sys.argv[1:] if argv is None else list(argv)
+        if argv == ["--self-test"]:
+            return _self_test()
+        root, render_md = _options(argv)
+        if root is None:
+            print("usage: check-inventory.py [--root DIR] [--render] | --self-test", file=sys.stderr)
+            return 2
+        status = sys.stderr if render_md else sys.stdout       # before any input is read: under --render stdout is the table's
+        return _main(root, render_md, status)
     except Exception as e:      # noqa: BLE001 — the net; rc 2, never success
         where = e.__traceback__
         while where.tb_next is not None:
@@ -865,9 +884,8 @@ def main(argv=None):
         return 2
 
 
-def _main(argv, status):
-    if argv == ["--self-test"]:
-        return _self_test()
+def _options(argv):
+    """(root, whether to render) from the arguments; the root is None when they are not the usage."""
     root, render_md = REPO, False
     rest = list(argv)
     while rest:
@@ -877,8 +895,11 @@ def _main(argv, status):
         elif a == "--root" and rest:
             root = Path(rest.pop(0))
         else:
-            print("usage: check-inventory.py [--root DIR] [--render] | --self-test", file=sys.stderr)
-            return 2
+            return None, render_md
+    return root, render_md
+
+
+def _main(root, render_md, status):
     try:
         inventory, ctx, scan, side, spec_text, latest = load(root)
     except CannotRun as e:
@@ -916,8 +937,8 @@ def _main(argv, status):
                   f"checkpoint: {'; '.join(moved)}.", file=status)
         print(f"{head}. Stop: Human step H4.", file=status)
         now = _checkpoint_sets(rows)
-        print(f"This checkpoint is {len(now['phase1'])} phase-1 rows: {', '.join(sorted(now['phase1']))}; "
-              f"{len(now['over_3x'])} at >= 3x: {', '.join(sorted(now['over_3x']))}. An ask for this stop lists both sets.",
+        print(f"This checkpoint is {len(now['phase1'])} phase-1 rows: {_ids(now['phase1'])}; "
+              f"{len(now['over_3x'])} at >= 3x: {_ids(now['over_3x'])}. An ask for this stop lists both sets.",
               file=status)
         try:
             asked, was = stop_asks(root, OWNER_ASK)
@@ -1590,6 +1611,24 @@ def _self_test_body():
          lambda: (lambda r: (r[0], r[2]))(run(tree("rendererr", costed((1.0, 1.0, 1.0))[:2]), "--render")), (1, ""))
     case("an unknown argument exits 2", lambda: run(tree("usage", []), "--live")[0], 2)
 
+    def told(argv):
+        """(rc, stdout's first 12 characters, stderr's) of main(argv)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = main(argv)
+        return rc, out.getvalue()[:12], err.getvalue()[:12]
+    case("backlog #1035: `--root --render` names a root and asks for no table, so its error is told on stdout",
+         lambda: told(["--root", "--render"]), (2, "CANNOT RUN: ", ""))
+    case("backlog #1035 r1: a usage error is told on stderr, and stdout stays empty",
+         lambda: told(["--live"]), (2, "", "usage: check"))
+
+    def raising():
+        """An argument list that raises while it is read."""
+        yield "--render"
+        raise LookupError("an argument that cannot be read")
+    case("backlog #1035: an argument list that raises while it is read is rc 2 with INTERNAL ERROR, and does not escape",
+         lambda: told(raising()), (2, "INTERNAL ERR", ""))
+
     # ── backlog #1001: a recorded H4 answer is READ, and bound to the population it answered ─────────────────────
     # The fired world: costed((9, 9, 1)) puts ep and ep2 at 9x and lib at 1x, so 2 of 3 phase-1 rows fire.
     rec_path = "docs/h4-record.md"
@@ -1628,18 +1667,18 @@ def _self_test_body():
     case("a row re-priced on the SAME side of the 3x line keeps the answer (12x for 9x)",
          lambda: answered("ans-repriced", costed((12.0, 9.0, 1.0)), answer())[0], 0)
     case("a row that CROSSED the 3x line after the answer re-fires: rc 3, naming the row",
-         lambda: (lambda r: (r[0], "Stop: Human step H4" in r[1], "rows at >= 3x now also: lib" in r[1]))(
+         lambda: (lambda r: (r[0], "Stop: Human step H4" in r[1], 'rows at >= 3x now also: ["lib"]' in r[1]))(
              answered("ans-crossed", costed((9.0, 9.0, 9.0)), answer())), (3, True, True))
     case("a row that fell BELOW the line after the answer re-fires too (still 2 of 3 at 3x, but a different two)",
          lambda: answered("ans-fell", costed((9.0, 1.0, 9.0)), answer())[0], 3)
     case("an answer over a different phase-1 POPULATION re-fires: rc 3",
          lambda: answered("ans-pop", fired, answer(phase1=("ep", "ep2")))[0], 3)
     case("an answer over a phase-1 row that has since LEFT phase 1 re-fires: rc 3, naming it",
-         lambda: (lambda r: (r[0], "phase-1 rows no longer: dat" in r[1]))(
+         lambda: (lambda r: (r[0], 'phase-1 rows no longer: ["dat"]' in r[1]))(
              answered("ans-left", fired, answer(phase1=("dat", "ep", "ep2", "lib"), over=("dat", "ep", "ep2")))),
          (3, True))
     case("an answer over 3 of 3 at 3x, now 2 of 3 (still fired), re-fires: rc 3, naming the row that fell",
-         lambda: (lambda r: (r[0], "rows at >= 3x no longer: lib" in r[1]))(
+         lambda: (lambda r: (r[0], 'rows at >= 3x no longer: ["lib"]' in r[1]))(
              answered("ans-shrunk", fired, answer(over=("ep", "ep2", "lib")))), (3, True))
     case("an answered inventory BELOW the threshold exits 0 and says the checkpoint did not fire",
          lambda: (lambda r: (r[0], "did not fire" in r[1]))(answered("ans-below", costed((1.0, 1.0, 9.0)), answer())),
@@ -1685,8 +1724,32 @@ def _self_test_body():
              answered(f"ask-now{i}", costed(pubs), ans, asks=asks) for i, (pubs, ans, asks) in enumerate((
                  ((9.0, 9.0, 1.0), None, ()), ((9.0, 9.0, 9.0), answer(), DONE_TWICE),
                  ((9.0, 9.0, 1.0), None, DONE_TWICE), ((9.0, 1.0, 9.0), None, DONE_TWICE))))],
-         [(4, [f"This checkpoint is 3 phase-1 rows: ep, ep2, lib; {over}. An ask for this stop lists both sets."])
-          for over in ("2 at >= 3x: ep, ep2", "3 at >= 3x: ep, ep2, lib", "2 at >= 3x: ep, ep2", "2 at >= 3x: ep, lib")])
+         [(4, [f'This checkpoint is 3 phase-1 rows: ["ep", "ep2", "lib"]; {over}. An ask for this stop lists both sets.'])
+          for over in ('2 at >= 3x: ["ep", "ep2"]', '3 at >= 3x: ["ep", "ep2", "lib"]', '2 at >= 3x: ["ep", "ep2"]',
+                       '2 at >= 3x: ["ep", "lib"]')])
+
+    def renamed(name, ids, ans=None, start="This checkpoint is "):
+        """(rc, its lines that start with `start`: by default the one that names both id sets) of a fired stop whose
+        rows have the ids `ids`, in every input file. `ans` is the recorded answer."""
+        root = tree(name, costed((9.0, 9.0, 9.0)), answer=ans)
+        (root / rec_path).write_text(good_record)
+        for f in (root / MKT).glob("*.json"):
+            text = f.read_text()
+            for old, new in zip(("ep", "ep2", "lib"), ids):
+                text = text.replace(f'"{old}"', f'"{new}"').replace(f'"{old}: ', f'"{new}: ')     # a scenario starts with an id
+            f.write_text(text)
+        rc, out, _ = run(root)
+        return rc, [ln for ln in out.splitlines() if ln.startswith(start)]
+    case("⭐ backlog #1035: an id may hold a comma — two checkpoints whose ids join to one text print different lines",
+         lambda: (lambda one, two: (one[0], two[0], len(one[1]), one[1] != two[1]))(
+             renamed("comma1", ("a", "b, c", "d")), renamed("comma2", ("a, b", "c", "d"))), (3, 3, 1, True))
+    # fix-1033 r1 CL-1: the line above it, which says how the checkpoint moved since the recorded answer.
+    case("⭐ backlog #1035 r1: ...and the line that says how the checkpoint moved keeps two such checkpoints apart too",
+         lambda: [(rc, [ln.partition(" was given over a different checkpoint: ")[2] for ln in lines]) for rc, lines in (
+             renamed(f"comma{3 + i}", ids, answer(phase1=("z",), over=("z",)), "CHECKPOINT: ")
+             for i, ids in enumerate((("a", "b, c", "z"), ("a, b", "c", "z"))))],
+         [(3, [f"phase-1 rows now also: {ids}; rows at >= 3x now also: {ids}.", ""])
+          for ids in ('["a", "b, c"]', '["a, b", "c"]')])
     case("an unreadable ask store while the stop fired is NOT RUN (rc 2), never `no open ask`",
          lambda: [(r[0], "CANNOT RUN: the D1 checkpoint fired and the ask store has 1 problem(s)" in r[1],
                    "NO open ask" in r[1])

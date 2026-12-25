@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3292 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T13:03:06Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "560c0d9b33b97de01d65a7f977c40c3166c1c612",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1028-r2-codex.txt",
+  "reason": "3292 chars",
+  "refused": false,
+  "review": "fix-1028-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T12:59:18Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1028-quoted-tilde"
+}

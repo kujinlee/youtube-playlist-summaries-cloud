@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shared chrome for the generated pages: theme control, generated-at stamp, refresh.
 
-    python3 scripts/page_chrome.py --self-test          # 242 cases
+    python3 scripts/page_chrome.py --self-test          # 243 cases
 
 Backlog #76 and #77. Before this module, five generated pages each styled
 `prefers-color-scheme` and **none had a control**, so every page followed the OS and
@@ -78,6 +78,7 @@ backlog #75 produced. The stamp is server-rendered text that always works; the b
 the convenience on top and degrades to a no-op that SAYS SO.
 """
 from __future__ import annotations
+import functools
 import html as _html
 from html.parser import HTMLParser as _HTMLParser
 import os
@@ -568,8 +569,13 @@ class _Scan(_HTMLParser):
     # nothing, which is the behaviour the suite has asserted since before this guard.
 
 
+@functools.lru_cache(maxsize=2)
 def _scan(page: str) -> _Scan:
-    """Parse a page for its LIVE element ids and classes. PURE."""
+    """Parse a page for its LIVE element ids and classes. PURE.
+
+    The last two pages' parses are kept, keyed on the page's whole TEXT, so any change to it is parsed again
+    (backlog #1045: one `assert_wired` parsed one page ten times). ⚠ The result is SHARED: read it, never change it.
+    """
     s = _Scan()
     try:
         s.feed(page)
@@ -2783,6 +2789,19 @@ console.log(JSON.stringify(REP));
              _raises_wired(_wired_doc(f'/*{LIGHT}{DARK}{_PIN}*/')), True)
         case("...while the same stylesheet with nothing commented out is written",
              _raises_wired(_wired_doc(f'{LIGHT}{DARK}{_PIN}')), False)
+        # backlog #1045: one check of a page asked for the same parse ten times (5.6 s each on the
+        # served backlog page). Two pages in one case, the second refused, so a parse kept from the
+        # FIRST page cannot answer for the second.
+        _feeds: list[str] = []
+        _real_feed = _Scan.feed
+        _Scan.feed = lambda self, data: (_feeds.append(data), _real_feed(self, data))[1]
+        try:
+            _one = (_raises_wired(_wired_doc(f'{LIGHT}{DARK}{_PIN}/* #1045 */')), len(_feeds))
+            _two = (_raises_wired(_wired_doc(f'{LIGHT}{_PIN}/* #1045 */')), len(_feeds))
+        finally:
+            _Scan.feed = _real_feed
+        case("backlog #1045: checking a page parses it once, and a changed page is parsed again",
+             (_one, _two), ((False, 1), (True, 2)))
         # ⚠ The SUBJECT sentence, not the argument for it — and this case is weak on purpose,
         # which is said rather than hidden: it can only notice the sentence being deleted, and
         # a case that names its own fix's tokens defends only its deletion. The five cases

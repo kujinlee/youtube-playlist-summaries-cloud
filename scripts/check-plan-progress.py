@@ -37,8 +37,8 @@ docstring, not the code, was the thing that needed fixing.
 
 Usage (the hook calls form 1; a human can call form 2 to see where things stand):
     python3 scripts/check-plan-progress.py --decide [--stop-hook-active]
-    python3 scripts/check-plan-progress.py --status
-    python3 scripts/check-plan-progress.py --self-test  # 63 cases
+    python3 scripts/check-plan-progress.py --status   # the hand count, then which tasks merged subjects name
+    python3 scripts/check-plan-progress.py --self-test  # 73 cases
 Exit codes for --decide:
     0 = allow the stop, silently (message, if any, on stdout)
     2 = block it (message on stderr)
@@ -98,6 +98,7 @@ LAST_PLAN = ROOT / ".claude/last-plan"
 PLAN_DIR = ROOT / ".claude/plans"
 
 ALLOW, BLOCK = 0, 2
+LANDED_BOUND_S = 30        # `--status` waits this long for `goal-tree.py --landed`
 
 # ⚠ WHY 3 AND NOT 1 (backlog #99, option C). WARN allows the stop but says so out loud, and the
 # Stop wrapper must be able to tell it apart from a CRASH. A Python traceback exits 1 and an
@@ -584,7 +585,30 @@ def run_decide(stop_hook_active: bool) -> int:
     return code
 
 
-def run_status() -> int:
+def run_landed(plan_rel: str) -> tuple[int, str]:
+    """`(exit code, stdout)` of `goal-tree.py --landed` on the plan; raises past `LANDED_BOUND_S`."""
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/goal-tree.py"), "--landed", str(ROOT / plan_rel)],
+                       capture_output=True, text=True, timeout=LANDED_BOUND_S)
+    return r.returncode, r.stdout
+
+
+def landed_line(plan_rel: str, landed) -> str:
+    """The `--status` line under the hand count: which tasks merged subjects name (backlog #999). The answer is
+    `--landed`'s SECOND line; anything else — a failing exit, a timeout, no answer — is NOT READ, never a count."""
+    try:
+        rc, out = landed(plan_rel)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        text = f"tasks landed NOT READ (goal-tree.py --landed: {type(exc).__name__})"
+    else:
+        text = "".join(out.splitlines()[1:2])
+        if rc == 0 and text.startswith("tasks "):
+            return f"tasks: {text} — the steps count above is hand-ticked, NOT VERIFIED"
+        if not text.startswith("tasks landed NOT READ"):
+            text = f"tasks landed NOT READ (goal-tree.py --landed gave no answer, exit {rc})"
+    return f"tasks: {text} — treat this line as NOT RUN"
+
+
+def run_status(landed=run_landed) -> int:
     sentinel_text = _read(SENTINEL)
     if sentinel_text is None:
         print("no plan is being executed (no .claude/executing-plan)")
@@ -596,7 +620,9 @@ def run_status() -> int:
         print(f"CANNOT RUN: sentinel names `{plan_rel}`, which does not exist.")
         return 2
     done, total = count_steps(plan_text)
-    print(f"{plan_rel}: {done}/{total} steps ticked, {total - done} remaining")
+    print(f"{plan_rel}: {done}/{total} steps ticked, {total - done} remaining", flush=True)
+    # ⛔ AFTER the first line, which `backfill-work-lines._PRIMARY["status"]` parses; never starting `PAUSED: `.
+    print(landed_line(plan_rel, landed))
     if total - done:
         print(f"next: {next_pending_task(plan_text)}")
     if "paused" in fields:
@@ -611,6 +637,131 @@ def _self_test() -> int:
     import fixture_git
     with fixture_git.isolated():
         return _self_test_body()
+
+
+def _status_cases(case) -> None:
+    """`--status` (backlog #999 Task 10), driven through `run_status` on a throwaway ROOT."""
+    import contextlib
+    import importlib.util
+    import io
+    import tempfile
+    global ROOT, SENTINEL, LANDED_BOUND_S
+    real_root = ROOT
+    spec = importlib.util.spec_from_file_location("_bwl", Path(__file__).resolve().parent / "backfill-work-lines.py")
+    bwl = importlib.util.module_from_spec(spec)
+    sys.modules["_bwl"] = bwl          # its dataclasses look their own module up by name
+    spec.loader.exec_module(bwl)
+    saved = (ROOT, SENTINEL, LANDED_BOUND_S)
+    twelve = "tasks named in merged subjects 12 of 18 (not named: 1, 2)"
+    three = "tasks named in merged subjects 3 of 9"
+    hand = " — the steps count above is hand-ticked, NOT VERIFIED"
+    not_run = " — treat this line as NOT RUN"
+    asked: list = []
+
+    def answers(rc, second):
+        def landed(rel):
+            asked.append(rel)
+            return rc, f"{rel}\n{second}\nTask 3 — named by PR #731\n"
+        return landed
+
+    def raises(exc):
+        def landed(_rel):
+            raise exc
+        return landed
+
+    def status(sentinel, landed=None):
+        """`(rc, output lines)` of the real `run_status`."""
+        SENTINEL.unlink(missing_ok=True)
+        if sentinel is not None:
+            SENTINEL.write_text(sentinel)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                rc = run_status(landed) if landed else run_status()
+            except Exception as exc:               # noqa: BLE001 - the case reports it
+                rc = f"RAISED {type(exc).__name__}"
+        return rc, out.getvalue().splitlines()
+
+    with tempfile.TemporaryDirectory() as td:
+        ROOT = Path(td)
+        SENTINEL = ROOT / ".claude/executing-plan"
+        SENTINEL.parent.mkdir()
+        (ROOT / "scripts").mkdir()
+        (ROOT / "a.md").write_text("### Task 1: A\n\n" + "- [ ] **s**\n" * 52)
+        (ROOT / "b.md").write_text("### Task 7: B\n\n- [x] **s**\n- [ ] **t**\n")
+        (ROOT / "full.md").write_text("### Task 1: A\n\n- [x] **s**\n")
+        sa, sb = "plan: a.md\n", "plan: b.md\n"
+        try:
+            got = [status(sa, answers(0, twelve)), status(sb, answers(0, three))]
+            case("⭐ backlog #999: --status keeps its first line and says next what merged subjects name, for the plan "
+                 "the sentinel names — two plans, two answers",
+                 got == [(0, ["a.md: 0/52 steps ticked, 52 remaining", f"tasks: {twelve}{hand}", "next: Task 1: A"]),
+                         (0, ["b.md: 1/2 steps ticked, 1 remaining", f"tasks: {three}{hand}", "next: Task 7: B"])]
+                 and asked == ["a.md", "b.md"])
+            paused = [status(s + "paused: x\n", answers(0, twelve)) for s in (sa, sb)]
+            read = [bwl.read_outcomes([("status", None)], "\n".join(lines), False) for _, lines in got + paused]
+            case("⭐ backlog #999: backfill-work-lines reads the same plan, counts and pause from --status as before the "
+                 "added line",
+                 read == [[("ok", {"rel": rel, "done": d, "n": n, "paused": p})]
+                          for p in (False, True) for rel, d, n in (("a.md", 0, 52), ("b.md", 1, 2))])
+            undeclared = "tasks landed NOT DECLARED — add `<!-- lands-as: PHRASE -->`"
+            case("backlog #999: --status passes on NOT DECLARED for a plan that declares nothing",
+                 status(sa, answers(0, undeclared))[1][1:2] == [f"tasks: {undeclared}{hand}"])
+            unread = [status(sa, answers(2, "tasks landed NOT READ (merged log unread)")),
+                      status(sb, answers(2, "tasks landed NOT READ (b.md NOT READ (OSError))"))]
+            case("⛔ backlog #999: a --landed that exits 2 gives NOT READ with its reason and `treat this line as NOT "
+                 "RUN`, and --status still exits 0",
+                 [(rc, lines[1:2]) for rc, lines in unread]
+                 == [(0, [f"tasks: tasks landed NOT READ (merged log unread){not_run}"]),
+                     (0, [f"tasks: tasks landed NOT READ (b.md NOT READ (OSError)){not_run}"])])
+            odd = [status(sa, answers(1, "Traceback")), status(sa, answers(0, "")), status(sa, answers(2, twelve)),
+                   status(sa, lambda _rel: (0, ""))]
+            case("⛔ backlog #999: a crash, an empty answer, or a count printed with a failing exit is NOT READ, never a "
+                 "count",
+                 [(rc, lines[1:2]) for rc, lines in odd]
+                 == [(0, [f"tasks: tasks landed NOT READ (goal-tree.py --landed gave no answer, exit {n}){not_run}"])
+                     for n in (1, 0, 2, 0)])
+            slow = [status(s, raises(exc)) for s, exc in (
+                (sa, subprocess.TimeoutExpired("x", 30)), (sb, OSError("no python")))]
+            case("⛔ backlog #999: a --landed past its bound, or one that cannot start, is NOT READ; the count above it "
+                 "and the exit code stay",
+                 [(rc, lines[:2]) for rc, lines in slow]
+                 == [(0, ["a.md: 0/52 steps ticked, 52 remaining",
+                          f"tasks: tasks landed NOT READ (goal-tree.py --landed: TimeoutExpired){not_run}"]),
+                     (0, ["b.md: 1/2 steps ticked, 1 remaining",
+                          f"tasks: tasks landed NOT READ (goal-tree.py --landed: OSError){not_run}"])])
+            asked.clear()
+            none = [status(None, answers(0, twelve)), status("plan: gone.md\n", answers(0, twelve))]
+            case("backlog #999: with no sentinel, or a plan file that is gone, --status says what it said before and asks "
+                 "nothing",
+                 none == [(0, ["no plan is being executed (no .claude/executing-plan)"]),
+                          (2, ["CANNOT RUN: sentinel names `gone.md`, which does not exist."])] and asked == [])
+            case("backlog #999: a plan with every step ticked still gets the derived line, and no `next:`",
+                 status("plan: full.md\n", answers(0, three))
+                 == (0, ["full.md: 1/1 steps ticked, 0 remaining", f"tasks: {three}{hand}"]))
+            # ⛔ THE REAL CALLER, no injection: a stand-in goal-tree.py that echoes what it was asked.
+            (ROOT / "scripts/goal-tree.py").write_text(
+                "import sys, time\nprint(sys.argv[2])\n"
+                "print('tasks named in', sys.argv[1], sys.argv[2].rsplit('/', 1)[1], flush=True)\n"
+                "time.sleep(20 if sys.argv[2].endswith('full.md') else 0)\n")
+            real = [status(sa)[1][1:2], status(sb)[1][1:2]]
+            LANDED_BOUND_S = 0.5
+            real.append(status("plan: full.md\n")[1][1:2])
+            LANDED_BOUND_S = saved[2]
+            case("⭐ backlog #999: without an injected reader --status runs `goal-tree.py --landed` on the sentinel's own "
+                 "plan, and stops it at the bound",
+                 real == [[f"tasks: tasks named in --landed a.md{hand}"], [f"tasks: tasks named in --landed b.md{hand}"],
+                          [f"tasks: tasks landed NOT READ (goal-tree.py --landed: TimeoutExpired){not_run}"]]
+                 and saved[2] == 30)
+            # …and the REAL goal-tree.py. An undeclared plan, so the answer does not depend on this clone's merged log.
+            undeclared_plan = str(ROOT / "a.md")
+            ROOT = real_root
+            line = status(f"plan: {undeclared_plan}\n")[1][1:2]
+            case("⭐ backlog #999: the real goal-tree.py's second line is the one --status reads",
+                 len(line) == 1 and line[0].startswith("tasks: tasks landed NOT DECLARED") and line[0].endswith(hand))
+        finally:
+            ROOT, SENTINEL, LANDED_BOUND_S = saved
+            sys.modules.pop("_bwl", None)
 
 
 def _self_test_body() -> int:
@@ -1028,6 +1179,8 @@ def _self_test_body() -> int:
         case("⛔ a branch name that is not UTF-8 is an UNKNOWN branch (None), not a crash",
              _undec is None)
         os.rmdir(_bare)
+
+    _status_cases(case)
 
     passed = sum(1 for _, ok in cases if ok)
     print(f"\n{passed}/{len(cases)} self-test cases passed")

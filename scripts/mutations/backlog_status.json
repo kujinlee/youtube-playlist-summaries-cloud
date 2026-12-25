@@ -807,8 +807,8 @@
     "file": "scripts/backlog_status.py",
     "edits": [
       [
-        "        elif row_pin(lines[num]) != listed[key]:",
-        "        elif False:"
+        "        elif row_pin(lines[num]) != listed[key] or s[\"reads\"] == NO_STATUS:",
+        "        elif s[\"reads\"] == NO_STATUS:"
       ]
     ],
     "expect": "an answer reaches only a pending row whose newest ask lists it and whose pin matches"
@@ -1190,5 +1190,130 @@
       ]
     ],
     "expect": "a rebinding of the owner reaches this module's classify and reasons"
+  },
+  {
+    "name": "backlog #995: the answer pattern takes a number of any length",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWER = re.compile(rf\"^- backlog #0*(\\d{{1,{MAX_DIGITS}}}): ",
+        "_ANSWER = re.compile(rf\"^- backlog #0*(\\d+): "
+      ]
+    ],
+    "expect": "an answer line naming a number of thousands of digits is reported unread, and the rest is applied"
+  },
+  {
+    "name": "backlog #995: the answered-row pattern takes a number of any length",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWERED = re.compile(rf\"^- backlog #0*(\\d{{1,{MAX_DIGITS}}}):\")",
+        "_ANSWERED = re.compile(r\"^- backlog #0*(\\d+):\")"
+      ]
+    ],
+    "expect": "an answer line naming a number of thousands of digits is reported unread, and the rest is applied"
+  },
+  {
+    "name": "backlog #995: a row number too long to be one is handed to int()",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    if len(digits) > MAX_DIGITS:",
+        "    if False:"
+      ]
+    ],
+    "expect": "a backlog row whose number has thousands of digits is refused by name, whichever reader meets it"
+  },
+  {
+    "name": "backlog #995: classify_rows leaves a too-long row number to the parser",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    _row_index(text.split(\"\\n\"))\n    unread: list[str] = []\n",
+        "    unread: list[str] = []\n"
+      ]
+    ],
+    "expect": "a backlog row whose number has thousands of digits is refused by name, whichever reader meets it"
+  },
+  {
+    "name": "backlog #990: a line with too few cells raises when its state is read",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        return NO_STATUS\n",
+        "        raise ValueError(f\"not a table row: {line[:70]!r}\")\n"
+      ]
+    ],
+    "expect": "a registered row whose line has too few cells still gets a state, and is never ready"
+  },
+  {
+    "name": "backlog #990: a pinned line with too few cells is ready",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        " or s[\"reads\"] == NO_STATUS:",
+        ":"
+      ]
+    ],
+    "expect": "a registered row whose line has too few cells still gets a state, and is never ready"
+  },
+  {
+    "name": "backlog #990: the parser's ShapeError escapes as a traceback",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    except GB.ShapeError as e:\n        raise ValueError(str(e)) from e",
+        "    except GB.ShapeError as e:\n        raise"
+      ],
+      [
+        "    except ValueError as e:\n        return refuse(f\"{path} does not parse: {e}\")",
+        "    except Exception as e:\n        return refuse(f\"{path} does not parse: {e}\")"
+      ]
+    ],
+    "expect": "--apply over a backlog whose row has too few cells says CANNOT RUN and shows the row, writing nothing"
+  },
+  {
+    "name": "backlog #965: a tree git cannot read is an absent record",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "        if g.returncode != 0:\n            raise ValueError(f\"cannot read `{rel}`",
+        "        if g.returncode != 0:\n            return b\"\"\n            raise ValueError(f\"cannot read `{rel}`"
+      ]
+    ],
+    "expect": "a commit whose tree or file object cannot be read raises, never reads as holding no record"
+  },
+  {
+    "name": "checker-lows r1: the answer pattern counts leading zeros as digits",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWER = re.compile(rf\"^- backlog #0*(",
+        "_ANSWER = re.compile(rf\"^- backlog #("
+      ]
+    ],
+    "expect": "an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name"
+  },
+  {
+    "name": "checker-lows r1: the answered-row pattern counts leading zeros as digits",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWERED = re.compile(rf\"^- backlog #0*(",
+        "_ANSWERED = re.compile(rf\"^- backlog #("
+      ]
+    ],
+    "expect": "an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name"
+  },
+  {
+    "name": "checker-lows r2: a row number's leading zeros are stripped before its digits are counted",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "    digits = m.group(1)\n",
+        "    digits = m.group(1).lstrip(\"0\")\n"
+      ]
+    ],
+    "expect": "an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name"
   }
 ]

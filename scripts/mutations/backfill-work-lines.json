@@ -1406,5 +1406,18 @@
     "expect": [
       "...and so is one holding TWO notices"
     ]
+  },
+  {
+    "name": "backlog #999: the replay does not know --lands-as and --tasks-from, so an arm carrying one is read-only",
+    "file": "scripts/backfill-work-lines.py",
+    "edits": [
+      [
+        "\"--serving\", \"--lands-as\", \"--tasks-from\"):",
+        "\"--serving\"):"
+      ]
+    ],
+    "expect": [
+      "backlog #999: an arm carrying --lands-as or --tasks-from is still an ARM, and the flag's value is not a step"
+    ]
   }
 ]

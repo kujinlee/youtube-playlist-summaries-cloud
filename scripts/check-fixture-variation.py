@@ -206,7 +206,7 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
     'check-plan-file-tags.py': (
         'main.argv',),
     'check-plan-progress.py': (
-        'next_pending_task.plan_text', 'strip_field.key',),
+        'strip_field.key',),
     'check-producer-enumeration.py': (
         'bare_alias.expr', 'branches_in.expr', 'defining_expression.line_no',
         'defining_expression.path', 'find_table.lines',),
@@ -553,6 +553,16 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                         "mutation_gates.targets", "mutation_targets.changed", "mutation_targets.manifests",
                         "run_gate.gate", "run_gate.log", "run_gate.root", "run_gate.timeout",
                         "status_of.rc", "status_of.timed_out"),
+    # backlog #1024 (2026-12-24): the before-a-push runner, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source.
+    "pre-ci-gates.py": (
+        "final_line.dirty", "final_line.missed", "final_line.moved", "final_line.not_run", "final_line.tally", "gh_reason.argv",
+        "gh_reason.rules", "gh_reason.source", "main.argv", "main.root", "main.rules", "plan.body_file",
+        "plan.root", "plan.rules", "plan.workflow", "run_all.jobs", "run_all.logs", "run_all.root",
+        "run_all.serial", "run_all.steps", "run_all.timeout", "run_step.index", "run_step.logs",
+        "run_step.root", "run_step.step", "run_step.timeout", "step_env.parent", "step_env.work",
+        "steps_of.block", "tail.log",
+    ),
     # backlog #440 (2026-11-01): the PreCompact boundary hook, pinned in the commit that creates it. DERIVED by
     # running `analyse()` on the delivered source; every parameter varied except main.*, EXEMPT with its reason.
     # ⟳ r1 fold: + `ceiling.w`, `log_path.*`, `read_tail.*`, `sentinel_armed.*` — the clamp, the log's fallback, the
@@ -1454,6 +1464,11 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     'check-plan-file-tags.py': (
         'audit.root', 'coverage_shortfall.docs_root', 'coverage_shortfall.seen',
         'main.argv',),
+    'check-plan-gate-marker.py': (
+        'git.args', 'git.root', 'git.stdin', 'lacks.disk', 'lacks.master',
+        'lacks.rel', 'lacks.rounds', 'main.argv', 'plan_rel.path',
+        'read_marker.text', 'read_round.name', 'read_round.text',
+        'report.marker', 'report.root',),
     'check-plan-progress.py': (
         'count_steps.plan_text', 'decide.plan_text', 'decide.prev_unticked',
         'decide.sentinel_text', 'decide.stop_hook_active',
@@ -1615,6 +1630,10 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-12-24, backlog #1024: the before-a-push runner.
+    "pre-ci-gates.py:main.argv": "main() has ONE call site in the suite, the `cli` helper; its callers vary argv in every case (--list, --only, --jobs, --timeout, --pr-body-file, none)",
+    "pre-ci-gates.py:main.root": "main() has ONE call site in the suite, the `cli` helper; its callers vary root: the fixture repository, and a directory with no workflow for that refusal",
+    "pre-ci-gates.py:main.rules": "main() has ONE call site in the suite, the `cli` helper; its callers vary argv and root under one rule table (FX_MAIN); the rules themselves are varied where they are read, in plan()'s cases",
     # 2026-12-17, backlog #471 S2a: the status-ask walkthrough generator.
     "gen-status-ask-page.py:compose.frag_path": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",
     "gen-status-ask-page.py:compose.page_path": "compose() is a pass-through to scripts/brief-compose.py (its own suite and manifest test the composer); it has ONE call site in the suite, which composes the fixture in a temporary project and reads the page back at page_path. A second compose would re-run the whole composer subprocess to vary a path it only forwards",
@@ -1719,9 +1738,8 @@ EXEMPT: dict[str, str] = {
     # backlog #534 (2026-11-06): batch-ci.py's main() runs against ONE fixture clone — every repository, PR and run
     # it acts on lives inside that clone and its fake gh, and those ARE varied (five batches, eight PRs, three runs).
     "batch-ci.py:main.root": "main() is driven against ONE fixture clone: building a second clone would vary the path and nothing main decides on; what it decides on (the batches, PRs, runs and trees inside that clone and the fake gh) is varied across the e2e's calls",
-    # batch-ci r1 fold: the direct calls added for R1-F7 run over that same one clone, and the union fixture's one repo.
-    "batch-ci.py:members_of.root": "members_of() is called against the ONE fixture clone, like main(); what it decides on is the TIP, varied (a batch with members, and master with none)",
-    "batch-ci.py:members_of.run": "the e2e's ONE runner, real git over the fixture clone; a second runner would vary nothing members_of decides on, which is the tip's history",
+    # batch-ci r1 fold: the direct calls over the union fixture's one repo. ⟳ 2026-12-24 build-review-lows r2 fold: the two
+    # `members_of` exemptions left; a direct call with a stand-in runner now varies `root` and `run`.
     "batch-ci.py:merge_into.run": "merge_into() is driven through ONE helper (`merged`) in the union fixture, whose runner is real git; what it decides on is the two sides' CONTENT, varied across five real merges (and through plan/land in the main e2e)",
     # backlog #933 (2026-12-11): the self-test now calls `_refresh` directly, so `land`'s two closures are reached through
     # `_refresh`'s parameters. One call site each: no added case could vary the EXPRESSION. backlog #940 varies the VALUES, and the member's POSITION, at run time.

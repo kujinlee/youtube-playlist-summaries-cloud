@@ -444,7 +444,7 @@
     ],
     "expect": [
       "behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
-      "behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made"
+      "behaviour 5: --world inside this repository is rc 2, CANNOT RUN"
     ]
   },
   {
@@ -2138,7 +2138,7 @@
         "        wd = Path(world_dir).resolve()\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))"
       ]
     ],
-    "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and nothing is made"
+    "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and the one not empty keeps just what it held"
   },
   {
     "name": "w2 Task 15 (behaviour 9): the world's HOME and page root need not be disjoint",
@@ -2823,5 +2823,137 @@
       ]
     ],
     "expect": "a red case whose got and want carry the got-delimiter (a captured suite's own [FAIL] line) still parses back to its case name — PR #795 CI, backlog #1016 r3 CL-1's mutation read as 'caught by something else'"
+  },
+  {
+    "name": "backlog #1023: a case leaves its interrupted start's daemon alive (the lifeline is never cut)",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                cut = line.end()\n            return *left",
+        "                cut = True\n            return *left"
+      ]
+    ],
+    "expect": "backlog #1023: a start that dies BEFORE its claim leaves a daemon the teardown can only report (no claim names it) — and that daemon is gone, its port silent, when the case that started it ends"
+  },
+  {
+    "name": "backlog #1023: a lifeline that a process still holds is reported as ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            except OSError:\n                return False\n\n\ndef _stays",
+        "            except OSError:\n                return True\n\n\ndef _stays"
+      ]
+    ],
+    "expect": "backlog #1023: a lifeline still held after the wait, or never taken, is never reported as ended; one whose holder left is"
+  },
+  {
+    "name": "backlog #1023: a lifeline nothing ever took is reported as ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                conn = self.listener.accept()[0]\n            except OSError:\n                return False",
+        "                conn = self.listener.accept()[0]\n            except OSError:\n                return True"
+      ]
+    ],
+    "expect": "backlog #1023: a lifeline still held after the wait, or never taken, is never reported as ended; one whose holder left is"
+  },
+  {
+    "name": "backlog #1023: a server left up by its case is not stopped",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if socket_answers(port):\n        with contextlib.suppress(OSError, subprocess.SubprocessError):\n            subprocess.run([sys.executable, SERVER, \"--stop\"]",
+        "    if False:\n        with contextlib.suppress(OSError, subprocess.SubprocessError):\n            subprocess.run([sys.executable, SERVER, \"--stop\"]"
+      ]
+    ],
+    "expect": "step 3: the stand-in server writes a claim, in the server's format and from the parent side, that the borrowed read_claim reads and whose stamp names the live stand-in; with no claim env it writes none"
+  },
+  {
+    "name": "backlog #1023: a killed suite's stand-in server dies only on a clean close, and a reset is not one",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "(life.select(), os._exit(0))",
+        "(end.recv(1), os._exit(0))"
+      ]
+    ],
+    "expect": "backlog #1023: a stand-in server whose suite was killed, so nothing cut its lifeline or stopped it, ends by itself"
+  },
+  {
+    "name": "backlog #1023 r1 CL-1: a stand-in server holds only its case's own lifeline, never the suite's",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    for end in (socket.create_connection((\"127.0.0.1\", SUITE_PORT)), *own):",
+        "    for end in own:"
+      ]
+    ],
+    "expect": "backlog #1023 r1 CL-1: a stand-in server started with no lifeline of its own is gone soon after its suite is SIGKILLed: every stand-in holds the suite's"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a kept lifeline waits with `select`, which cannot take a descriptor above 1,023",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        held = selectors.DefaultSelector()",
+        "        held = selectors.SelectSelector()"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: with more than 1,024 descriptors open a kept lifeline keeps its holder and takes a new one, and a stand-in still ends when its own is cut"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a stand-in server waits with `select`, which cannot take a descriptor above 1,023",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    life = selectors.DefaultSelector()",
+        "    life = selectors.SelectSelector()"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: with more than 1,024 descriptors open a kept lifeline keeps its holder and takes a new one, and a stand-in still ends when its own is cut"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a failed accept ends the thread that keeps a lifeline",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                    except OSError:         # the holder left",
+        "                    except ConnectionError: # the holder left"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: a kept lifeline whose accept fails keeps the holder it has, takes the next one, and does not spin"
+  },
+  {
+    "name": "backlog #1023 r2 CX-1: a failed accept is tried again at once, over and over",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                        time.sleep(0.1)     # connection can",
+        "                        pass                # connection can"
+      ]
+    ],
+    "expect": "backlog #1023 r2 CX-1: a kept lifeline whose accept fails keeps the holder it has, takes the next one, and does not spin"
+  },
+  {
+    "name": "backlog #1023 r3 CL-1: the node listener has no limit, so a killed suite leaves it up for good",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "f'setTimeout(() => process.exit(0), {limit * 1000})'",
+        "f''"
+      ]
+    ],
+    "expect": "backlog #1023 r3 CL-1: a listener that nothing ends, as when the suite is killed, ends by its own limit, the Python one and the node one"
+  },
+  {
+    "name": "backlog #1023 r3: the claimer waits for good for a daemon that has ended",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "while d.poll() is None:\\n    try:",
+        "while True:\\n    try:"
+      ]
+    ],
+    "expect": "backlog #1023 r3: a start whose daemon ended before it listened stops waiting for it, so a suite killed at that moment leaves no start waiting for good"
   }
 ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 100 cases
+    python3 scripts/backlog_status.py --self-test  # 106 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -260,6 +260,26 @@ def _suite_names() -> tuple[str, ...]:
 ITEM_REASON = "item-tick-without-severity"
 ASK_DECISION = "decision: backlog #471"
 _ROW = re.compile(r"^\|\s*(\d+)\s*\|")
+# A backlog number has at most this many digits (`gen-backlog-page.ROW_KEY`'s bound). An ANSWER LINE's leading zeros are
+# not counted (a person types it: `#0000001` answers row 1); a ROW NUMBER's are, it is counted as written. For these two
+# only, a longer one is never handed to this module's `int()`, which raises past 4,300 digits (backlog #995): an answer
+# line carrying one is unreadable (`_ANSWER`, `_ANSWERED`), and a backlog row carrying one is refused by name
+# (`_row_number`). Not bounded: the record's own keys, and a `part of: backlog #N` parent.
+MAX_DIGITS = 6
+
+
+def _row_number(line: str, i: int) -> int | None:
+    """PURE. The number of the table row on line `i` (counted from 1), None when the line is not one. A number of more
+    than `MAX_DIGITS` digits as written, leading zeros counted (an answer's are not), raises `Unread`, naming the line:
+    it is a row, and no reader may drop it in silence."""
+    m = _ROW.match(line)
+    if not m:
+        return None
+    digits = m.group(1)
+    if len(digits) > MAX_DIGITS:
+        raise Unread(f"line {i}: its row number has {len(digits)} digits, a backlog number has at most "
+                     f"{MAX_DIGITS}: {line[:70]!r}")
+    return int(digits)
 
 
 def _neutral(s: str) -> str:
@@ -308,10 +328,9 @@ def row_lines(text: str) -> dict[int, str]:
     out: dict[int, str] = {}
     where: dict[int, int] = {}
     for i, line in enumerate(text.split("\n"), 1):
-        m = _ROW.match(line)
-        if not m:
+        n = _row_number(line, i)
+        if n is None:
             continue
-        n = int(m.group(1))
         if n in out:
             raise ValueError(f"row {n} appears twice: line {where[n]} and line {i}")
         out[n] = line
@@ -412,11 +431,11 @@ NO_BASE = object()                    # `pending_errors`: no base compared (the 
 # One answer line, five shapes (S2a r1 + r2 folds): `<value>`, `<value>; item <glyph>`, `item <glyph>` (the Item's
 # half alone, in a later visit), `other <words>` (the status card's ✎ Other…) and `item other <words>` (the Item
 # card's); an Other is recorded and never applied.
-_ANSWER = re.compile(r"^- backlog #(\d+): (?:item other (?P<iother>\S.*?)|item (?P<only>\S+)|other (?P<other>\S.*?)"
-                     r"|(?P<value>\S+)(?:; item (?P<item>\S+))?)\s*$")
+_ANSWER = re.compile(rf"^- backlog #0*(\d{{1,{MAX_DIGITS}}}): (?:item other (?P<iother>\S.*?)|item (?P<only>\S+)"
+                     r"|other (?P<other>\S.*?)|(?P<value>\S+)(?:; item (?P<item>\S+))?)\s*$")
 # A line that LOOKS like an answer: inside a fence it is not read, and is reported (never dropped in silence).
 _ANSWER_LIKE = re.compile(r"^\s*- (?:backlog\b|word map\b)")
-_ANSWERED = re.compile(r"^- backlog #(\d+):")
+_ANSWERED = re.compile(rf"^- backlog #0*(\d{{1,{MAX_DIGITS}}}):")
 _WORD_MAP_ANSWER = re.compile(r"^- word map: (?P<v>\S.*?)\s*$")
 # The heading answers collect under over several visits. It is NOT the ask store's closing line, so an ask holding
 # it stays OPEN (S2a r1 fold, R1-CX-H1 / R1-CL-M2); the closing line is `check-ask-store.answer_line`, called.
@@ -427,13 +446,25 @@ class Unread(ValueError):
     """The parser left a line unread: the backlog was not read whole."""
 
 
+def _parsed(text: str, unread: list[str] | None = None) -> list[Row]:
+    """`gen-backlog-page.parse` over `text`. Its `ShapeError` (a row whose cells do not match its header) comes back as
+    a `ValueError` with the same words, which every command here, and the walkthrough page, already reports: it was a
+    traceback (backlog #990)."""
+    GB = _load("gen-backlog-page")
+    try:
+        return GB.parse(text.split("\n"), unread)
+    except GB.ShapeError as e:
+        raise ValueError(str(e)) from e
+
+
 def classify_rows(text: str) -> list[Row]:
     """The classifier's only reader: `gen-backlog-page.parse` with every row pending (today's rule). Raises if the
-    parser leaves a line unread."""
-    GB = _load("gen-backlog-page")
+    parser leaves a line unread, or a row's number is too long to be one (`_row_number`; the parser would hand it to
+    `int()`)."""
+    _row_index(text.split("\n"))
     unread: list[str] = []
     with bound_pending(EVERY_ROW):
-        rows = GB.parse(text.split("\n"), unread)
+        rows = _parsed(text, unread)
     if unread:
         raise Unread(f"the parser left {len(unread)} line(s) unread, first: {unread[0]!r}")
     return rows
@@ -647,18 +678,25 @@ def landed_state(show, base_ref) -> bool:
 
 def _git_show(ref: str, rel: str, root=None) -> str | None:
     """`rel`'s text at `ref` in `root`'s repository; None when the ref holds no such file; RAISES when the ref is
-    not a commit (never "no file" for a ref that cannot be read)."""
+    not a commit, or when git cannot read that commit's trees or the file (never "no file" for what cannot be read;
+    backlog #965). Absent is what `git ls-tree` SAYS: it exits 0 and lists nothing."""
     root = str(root or _V.ROOT)
     r = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
         raise ValueError(f"cannot read `{ref}`: no such commit")
     sha = r.stdout.strip()
-    if subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}:{rel}"], capture_output=True,
-                      timeout=60).returncode != 0:
+
+    def read(*args: str) -> bytes:
+        g = subprocess.run(["git", "-C", root, *args], capture_output=True, timeout=60)
+        if g.returncode != 0:
+            raise ValueError(f"cannot read `{rel}` at `{ref}`: git {args[0]} exited {g.returncode}: "
+                             f"{g.stderr.decode('utf-8', 'replace').strip()}")
+        return g.stdout
+
+    if not read("ls-tree", "--full-tree", sha, "--", rel):
         return None
-    return subprocess.run(["git", "-C", root, "show", f"{sha}:{rel}"], capture_output=True, check=True,
-                          timeout=60).stdout.decode("utf-8")
+    return read("show", f"{sha}:{rel}").decode("utf-8")
 
 
 def git_show_record(ref: str, root=None) -> str | None:
@@ -682,7 +720,7 @@ def _token_counts(text: str, pending) -> dict:
 
 
 def _row_index(lines: list[str]) -> dict[int, int]:
-    return {int(m.group(1)): i for i, m in ((i, _ROW.match(l)) for i, l in enumerate(lines)) if m}
+    return {n: i for i, n in ((i, _row_number(l, i + 1)) for i, l in enumerate(lines)) if n is not None}
 
 
 def migrate(text: str, record, landed: bool):
@@ -749,12 +787,16 @@ def register_ask(record: dict, path, pins: dict) -> dict:
     return rec
 
 
+NO_STATUS = ("no Status cell", "none")                # what `_now` reads from a line with too few cells
+
+
 def _now(line: str) -> tuple[str, str]:
-    """PURE. `(status token, item lead)` a row's line reads now: its Status cell's first token, and the severity
-    glyph its Item cell leads with (`none` when it leads with no glyph)."""
+    """PURE, and never raises. `(status token, item lead)` a row's line reads now: its Status cell's first token, and
+    the severity glyph its Item cell leads with (`none` when it leads with no glyph). A line with too few cells to
+    hold both reads `NO_STATUS` (backlog #990)."""
     cells = _cells(line)
     if len(cells) < 3:
-        raise ValueError(f"not a table row: {line[:70]!r}")
+        return NO_STATUS
     item = line[cells[1][0]:cells[1][1]].lstrip()
     return _status_token(line[cells[-1][0]:cells[-1][1]]), next((g for g in SEVERITY_GLYPHS if item.startswith(g)),
                                                                 "none")
@@ -811,15 +853,17 @@ def needs_item_fn(rows: dict, needs_owner):
 
 def row_states(text: str, record: dict, ask_path: str, ask_text: str, needs_item) -> tuple[dict, Answers]:
     """PURE given `needs_item(num) -> bool`, and TOTAL: `({num: state}, answers)` for every row the ask lists and
-    every row an answer line names. It raises on nothing the backlog, the record or the ask can hold (an ask the
-    record does not register is the caller's refusal). The ask's jurisdiction over a row ENDS when `--apply` writes
-    it (Phase 6, `docs/reviews/architecture-review-2026-12-17-backlog-status-answer-protocol.md`). First match wins:
+    every row an answer line names, a row whose line has too few cells included. Two refusals are `row_lines`' own, a
+    row number seen twice and one too long to be a number. The rest are the caller's, about `record`: an ask it does
+    not register, and a key of an ask that is not a row number or has too many digits for `int()`. The ask's
+    jurisdiction over a row ENDS when `--apply` writes it (Phase 6, `docs/reviews/architecture-review-2026-12-17-backlog-status-answer-protocol.md`). First match wins:
 
       unlisted    the ask does not list the row                                   never written
       gone        the row has no line in the file                                 never written
       decided     the row is not pending (this ask or another decided it)         never written
       superseded  pending, and a LATER ask lists it                               never written
-      moved       pending, and its line no longer has the pin this ask recorded   never written
+      moved       pending, and its line no longer has the pin this ask recorded,  never written
+                  or has too few cells to be a row (an ask lists only rows it read)
       ready       pending, pinned, a value, and an item where one is needed       WRITTEN by `apply`
       waiting     pending, pinned, anything else (nothing, a half, or an Other)   never written
 
@@ -847,7 +891,7 @@ def row_states(text: str, record: dict, ask_path: str, ask_text: str, needs_item
         elif any(key in record["asks"][p] for p in later):
             s["state"] = "superseded"
             s["by"] = next(p for p in reversed(later) if key in record["asks"][p])
-        elif row_pin(lines[num]) != listed[key]:
+        elif row_pin(lines[num]) != listed[key] or s["reads"] == NO_STATUS:
             s["state"] = "moved"
         else:
             s["needs_item"] = bool(needs_item(num))
@@ -1027,11 +1071,10 @@ def verify(base_text: str, head_text: str, record: dict) -> list[str]:
         why = ("pending, and the migration gives it no reason" if k in record["pending"]
                else "given a reason by the migration, and is not pending")
         out.append(f"backlog #{k} is {why}")
-    GB = _load("gen-backlog-page")
     # A pending row is read as pending by its NUMBER here, whatever its line: a pending line that changed is the
     # violation reported below, never a refusal from the strict parser (backlog #471 Task 5, found by the probe).
     with bound_pending({n: row_pin(head[n]) for n in map(int, record["pending"]) if n in head}):
-        state = {r["num"]: r["state"] for r in GB.parse(head_text.split("\n"))}
+        state = {r["num"]: r["state"] for r in _parsed(head_text)}
     for n in sorted(set(base) | set(head)):
         if n not in head or n not in base:
             out.append(f"backlog #{n} is {'added' if n in head else 'deleted'}: the creating PR adds and deletes "
@@ -1228,9 +1271,8 @@ def verify_main(base: str) -> int:
 
 def _reread_counts(text: str, pending) -> dict:
     """The per-value counts the page parser reads from `text` under `pending`'s pins, plus the pending count."""
-    GB = _load("gen-backlog-page")
     with bound_pending(pending):
-        rows = GB.parse(text.split("\n"))
+        rows = _parsed(text)
     got = {v: sum(1 for r in rows if r["state"] == v) for v in _V.STATUSES}
     got["pending"] = sum(1 for r in rows if r["state"] is None)
     return got
@@ -1356,7 +1398,6 @@ def owner_list_main(root: pathlib.Path) -> int:
     git-ignored or absent), or a backlog it cannot read WHOLE: bytes that are not UTF-8, a parse error, a line
     the parser left unread, no rows at all, or rows that do not reconcile with the file's numbered table lines
     (`row_lines`, read from the text itself, not from the parse)."""
-    GB = _load("gen-backlog-page")
     GT = _load("goal-tree")
 
     def refuse(why: str) -> int:
@@ -1387,7 +1428,7 @@ def owner_list_main(root: pathlib.Path) -> int:
         numbered = row_lines(text)
     except Unread as e:
         return refuse(str(e))
-    except (GB.ShapeError, ValueError) as e:
+    except ValueError as e:
         return refuse(f"{path} does not parse: {e}")
     if not rows or sorted(r_["num"] for r_ in rows) != sorted(numbered):
         return refuse(f"{path} has {len(numbered)} numbered table line(s) and the parser read {len(rows)} row(s): "
@@ -1514,6 +1555,53 @@ def _self_test_cases_s2(case) -> None:
          _refusals, [({7: "done"}, {("status", 7): [(3, "open"), (5, "done")]}, ()),
                      ({}, {}, 1, True, True), ({}, {}, 1, True, True), ({}, {}, 1, True, True),
                      ({}, {}, 1, True, True)])
+
+    # Backlog #995: a number longer than a backlog number has digits is never handed to `int()` (Python refuses to
+    # convert more than 4,300 digits). On an answer line it is one more unreadable line, and the rest is applied; on a
+    # backlog row it is refused by `Unread`, which names the line and its digits.
+    def _long_numbers():
+        huge = "9" * 5000
+        r14, r15 = ln(14, "🟡 **T**", "BUILT d"), ln(15, "🟢 **U**", "OPEN u")
+        p = {"14": pin(r14), "15": pin(r15)}
+        body = f"# q\n\n{PROGRESS}\n- backlog #{huge}: open\n- backlog #{huge}: closed\n- backlog #14: done\n"
+        got = read_answers(body)
+        t, r, rep = apply(tx(r14, r15), rec(p, {A: dict(p)}), A, body)
+        return (got.values, [x.split(" is not")[0] for x in got.problems], got.unread_last, answered_rows(body),
+                status_of(row_lines(t)[14]), sorted(r["pending"]), sum("NOT READ" in x for x in rep),
+                read_answers(ask("- backlog #999999: open")).values)
+
+    case("an answer line naming a number of thousands of digits is reported unread, and the rest is applied",
+         _long_numbers, ({14: "done"}, ["line 4", "line 5"], {}, {14}, "done BUILT d", ["15"], 2, {999999: "open"}))
+
+    def _long_row():
+        t = tx(ln(14, "🟡 **T**", "BUILT d"), ln("9" * 5000, "🟡 **T**", "BUILT d"))
+        want = "Unread: line 6: its row number has 5000 digits, a backlog number has at most 6"
+        return [err(fn).startswith(want) for fn in (lambda: row_lines(t), lambda: classify_rows(t),
+                                                    lambda: _row_index(t.split("\n")))], list(row_lines(tx(ln(999999, "🟡 **T**", "OPEN"))))
+
+    case("a backlog row whose number has thousands of digits is refused by name, whichever reader meets it",
+         _long_row, ([True, True, True], [999999]))
+
+    # checker-lows r1 (CX-1): an ANSWER's leading zeros are not digits of its number, so `#0000001` answers row 1 and the
+    # LATER answer still wins; seven digits without a leading zero can be no row and stay unreadable. r2 (CX-1): a ROW's
+    # are, so a row padded past six digits is refused by name and never reaches the parser's `int()`.
+    def _padded_numbers():
+        r1, r15 = ln(1, "🟡 **T**", "BUILT d"), ln(15, "🟢 **U**", "OPEN u")
+        p = {"1": pin(r1), "15": pin(r15)}
+        body = f"# q\n\n{PROGRESS}\n- backlog #1: open\n- backlog #0000001: done\n- backlog #0000015: opne\n"
+        t, r, _rep = apply(tx(r1, r15), rec(p, {A: dict(p)}), A, body)
+        long = read_answers(ask("- backlog #1000000: open"))
+        refused = []
+        for num in ("0000014", "0" * 4301 + "1"):
+            padded = tx(ln(num, "🟡 **T**", "BUILT d"))
+            want = f"Unread: line 5: its row number has {len(num)} digits, a backlog number has at most 6"
+            refused.append([err(fn).startswith(want) for fn in (lambda: row_lines(padded), lambda: classify_rows(padded),
+                                                                lambda: _row_index(padded.split("\n")))])
+        return (status_of(row_lines(t)[1]), sorted(r["pending"]), answered_rows(body), long.values, len(long.problems),
+                refused, list(row_lines(tx(ln("000014", "🟡 **T**", "BUILT d")))))
+
+    case("an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name",
+         _padded_numbers, ("done BUILT d", ["15"], {1, 15}, {}, 1, [[True] * 3] * 2, [14]))
 
     # 3.2a (backlog #994): `--apply` HOLDS BACK, per row, a pending row this ask lists whose LAST line for its status
     # or its Item is unreadable — that row is not written and stays pending, every other ready row IS written, and
@@ -1994,6 +2082,37 @@ def _self_test_cases_s2(case) -> None:
 
     case("the open set changes only for rows the owner decided", _open_set, ({2}, True))
 
+    # Backlog #990: a registered row whose line has too few cells still gets a state, whatever the record says of it: a
+    # decided row says it reads no Status cell; a pending one is `moved` (an ask lists only rows it could read), even
+    # with that very line pinned, so it is never written. The control: the same rows, whole.
+    def _malformed_row():
+        l5, l6, l7 = ln(5, "🟡 **T**", "done d"), ln(6, "🟡 **T**", "BUILT e"), ln(7, "🟡 **T**", "BUILT f")
+        p = {"5": pin(l5), "6": pin(l6), "7": pin("| 7 | x |")}
+        pend = {k: p[k] for k in ("6", "7")}
+        r = rec(pend, {A: dict(p)}, {"5": A})
+        body = f"# q\n\n{PROGRESS}\n- backlog #6: open\n- backlog #7: open\n"
+        no = lambda n: False  # noqa: E731
+        bad = row_states(tx("| 5 | done |", "| 6 | x |", "| 7 | x |"), r, A, body, no)[0]
+        whole = row_states(tx(l5, l6, l7), rec({"6": pin(l6), "7": pin(l7)}, {A: {**p, "7": pin(l7)}}, {"5": A}), A,
+                           body, no)[0]
+        return ([bad[n]["state"] for n in (5, 6, 7)], [bad[n]["reads"] for n in (5, 6, 7)],
+                [report_line(5, bad[5]), report_line(6, bad[6]), report_line(7, bad[7])], [whole[n]["state"] for n in (5, 6, 7)],
+                whole[5]["reads"])
+
+    case("a registered row whose line has too few cells still gets a state, and is never ready", _malformed_row,
+         (["decided", "moved", "moved"], [("no Status cell", "none")] * 3,
+          ["backlog #5: decided; reads no Status cell", "backlog #6: not written, its line changed since the ask",
+           "backlog #7: not written, its line changed since the ask"], ["decided", "ready", "ready"], ("done", "🟡")))
+
+    def _malformed_cli():
+        whole, cut = ln(14, "🟡 **T**", "BUILT d"), "| 14 | x |"
+        t, r = tx(cut), rec({"14": pin(whole)}, {A: {"14": pin(whole)}})
+        rc, after, r2, out = _apply_cli(t, r, f"# q\n\n{PROGRESS}\n- backlog #14: done\n")
+        return rc, after == t, r2 == r, out.count("CANNOT RUN — "), cut in out
+
+    case("--apply over a backlog whose row has too few cells says CANNOT RUN and shows the row, writing nothing",
+         _malformed_cli, (2, True, True, 1, True))
+
     # 3.11
     def _deleted():
         l2, l4 = ln(2, "🟡 **T**", "BUILT a"), ln(4, "🟡 **T**", "BUILT b")
@@ -2311,6 +2430,32 @@ def _self_test_cases_s2(case) -> None:
 
     case("the real landing adapter raises on a missing ref and reads an absent record as none", _real_adapter,
          (True, None, '{"pending": {}}\n', None, True))
+
+    # Backlog #965 (1): the commit reads and an object under it does not (a corrupt or partial clone). That is not
+    # "this commit holds no record", which every caller answers with "the migration has not landed". The control: the
+    # same commit, whole, holds the record and no other file of that name.
+    def _unreadable_object():
+        def read(part, rel=RECORD_REL):
+            with tempfile.TemporaryDirectory() as td:
+                g = ["git", "-C", td, "-c", "user.name=t", "-c", "user.email=t@t"]
+                run = lambda *a: subprocess.run(g + list(a), capture_output=True, check=True, text=True).stdout  # noqa: E731
+                run("init", "-q")
+                (pathlib.Path(td) / "scripts").mkdir()
+                (pathlib.Path(td) / RECORD_REL).write_text('{"pending": {}}\n')
+                run("add", RECORD_REL)
+                run("commit", "-qm", "r")
+                if part:
+                    sha = run("rev-parse", part).strip()
+                    (pathlib.Path(td) / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+                try:
+                    return _git_show("HEAD", rel, td)
+                except ValueError as e:
+                    return f"ValueError {'cannot read' in str(e) and rel in str(e)}"
+        return ([read(p) for p in ("HEAD^{tree}", "HEAD:scripts", f"HEAD:{RECORD_REL}")],
+                read(None), read(None, "scripts/other.json"))
+
+    case("a commit whose tree or file object cannot be read raises, never reads as holding no record",
+         _unreadable_object, (["ValueError True"] * 3, '{"pending": {}}\n', None))
 
     # 3.32 (status-s2 r1, Codex High): the first record's pending set is EXACTLY the rows the migration gives a
     # reason — a clean row smuggled into `pending`, or a reasoned row given a word, is named by `verify`.
@@ -3042,8 +3187,8 @@ def _self_test_body() -> int:
     _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 100:
-        print(f"  [DRIFT] the docstring declares 100 cases; the suite ran {ok + fail}")
+    if ok + fail != 106:
+        print(f"  [DRIFT] the docstring declares 106 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

@@ -660,22 +660,33 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
 # ⟳ backlog #471 S2a (2026-12-17): gen-status-ask-page.py joins the pin as a HOLDER, not a reader — it quotes the
 # path, and an "open" audit hook on its self-test saw 0 opens of any backlog.md (control: check-features, 35).
+# ⟳ backlog #999 slice C (2026-12-23), 61 -> 64: check-plan-progress.py now loads backfill-work-lines.py, whose import
+# closure reaches check-docs.py, which quotes the path, so it and the two targets that load it (begin-plan.py,
+# check-compaction-boundary.py) join as HOLDERS. The same audit, child processes included, saw 0 opens of any backlog.md
+# in the three suites (control: check-features, 37).
+# ⟳ 2026-12-25, 64 -> 65: pre-ci-gates.py, a new target, quotes the path, so it joins as a HOLDER. The same audit saw 0
+# opens of the live backlog.md in its suite (control: check-features, 37).
+# ⟳ 2026-12-25, 65 -> 66: check-plan-gate-marker.py, a new target, joins as a HOLDER here and under `docs/explainers/`
+# (121 -> 122). The same audit saw 0 opens of the live backlog.md and of the live pages in its suite.
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
                    "scripts/check-page-types.py", "scripts/gen-backlog-page.py",
                    "scripts/gen-features-page.py"}),
         frozenset({"scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
-                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/bounded_read.py",
+                   "scripts/backlog_status.py", "scripts/batch-ci.py", "scripts/begin-plan.py", "scripts/bounded_read.py",
                    "scripts/brief-compose.py", "scripts/check-anchors.py", "scripts/check-backlog-closure.py",
                    "scripts/check-banner-armed.py", "scripts/check-ci-watched.py", "scripts/check-closing-table.py",
+                   "scripts/check-compaction-boundary.py",
                    "scripts/check-decision-scheme.py", "scripts/check-doc-citations.py", "scripts/check-docs.py",
                    "scripts/check-explain-waves.py", "scripts/check-explainer-inventory.py",
                    "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
                    "scripts/check-fixture-variation.py", "scripts/check-goal-status.py",
                    "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
                    "scripts/check-inventory.py", "scripts/check-main-drivable.py", "scripts/check-merge-ready.py",
-                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
+                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-gate-marker.py",
+                   "scripts/check-plan-leak.py",
+                   "scripts/check-plan-progress.py",
                    "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
                    "scripts/check-retired-references.py", "scripts/check-review-decision.py",
                    "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",
@@ -687,7 +698,8 @@ DATA_PATHS = {
                    "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
                    "scripts/gen-status-ask-page.py", "scripts/goal-tree.py",
                    "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
-                   "scripts/page_markup.py", "scripts/prune-merged-worktrees.py", "scripts/record-review-verdict.py",
+                   "scripts/page_markup.py", "scripts/pre-ci-gates.py", "scripts/prune-merged-worktrees.py",
+                   "scripts/record-review-verdict.py",
                    "scripts/regen-pages.py", "scripts/session-state.py"}),
     ),
     # ── backlog #980: a DIRECTORY key (ending `/`) declares the DATED pages directly in it (`DATED_PAGE`) ──────
@@ -741,7 +753,8 @@ DATA_PATHS = {
                    "scripts/check-memory-index-budget.py", "scripts/check-memory-link.py",
                    "scripts/check-memory-shape.py", "scripts/check-merge-ready.py", "scripts/check-page-links.py",
                    "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
-                   "scripts/check-plan-file-tags.py", "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
+                   "scripts/check-plan-file-tags.py", "scripts/check-plan-gate-marker.py",
+                   "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
                    "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
                    "scripts/check-publishability.py", "scripts/check-python-pin.py",
                    "scripts/check-ratchet-contract.py", "scripts/check-rc-contract.py",
@@ -763,7 +776,8 @@ DATA_PATHS = {
                    "scripts/gen-backlog-page.py", "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
                    "scripts/gen-status-ask-page.py", "scripts/gen-work-lines.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
                    "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py", "scripts/observer_log.py", "scripts/page_chrome.py",
-                   "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
+                   "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/pre-ci-gates.py",
+                   "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
                    "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
                    "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py",
                    "scripts/transcript_browser.py",
@@ -7501,6 +7515,8 @@ def _self_test_body() -> int:
                                       # ⟳ 2026-09-08: the plan-mode retirement's replacement
                                       # fence. A LIVE inventory entry, added with the guard.
                                       "scripts/check-plan-file-tags.py",
+                                      # backlog #954: the plan-gate marker's reader, with its manifest.
+                                      "scripts/check-plan-gate-marker.py",
                                       "scripts/check-plan-leak.py",
                                       "scripts/check-plan-progress.py",
                                       "scripts/check-plan-task-order.py",
@@ -7582,6 +7598,8 @@ def _self_test_body() -> int:
                                       "scripts/page_chrome.py",
                                       "scripts/page_markup.py",
                                       "scripts/peer-sites.py",
+                                      # backlog #1024: the before-a-push runner of verify's fast steps.
+                                      "scripts/pre-ci-gates.py",
                                       # backlog #589: the merged-worktree archiver, with its manifest.
                                       "scripts/prune-merged-worktrees.py",
                                       # ⟳ 2026-11-08, backlog #428: the push gate's detection.
@@ -10861,8 +10879,9 @@ def _self_test_body() -> int:
                  f"({', '.join(_gp790.verify_halves(_ci790)[0])}), not one"]))
     case("#1021: the half NOT holding W-1 given `defaults:` -> a problem naming that half (every half is read, so a "
          "re-balance that moves W-1 lands it in a half already held to the allow-list)",
-         (_ci1021["otherkey"][0], any(f"`{_K}`" in _p and "defaults" in _p for _p in _ci1021["otherkey"][1])),
-         (True, True))
+         (_ci1021["otherkey"][0], sum(f"`{_K}`" in _p and "defaults" in _p for _p in _ci1021["otherkey"][1])),
+         # PR #802 CI: this reader's report and gates-for-pr's two (backlog #1026), counted so none answers for another
+         (True, 3))
 
     # ── r2 CL2-L3: the step is an ALLOW-list (name, run) and the job/workflow refuse their keys in ANY quoting. Each
     # fixture is one change to the real file, as above; `changed` keeps a stale replacement from going vacuous.
@@ -10941,9 +10960,11 @@ def _self_test_body() -> int:
          _names3("dupkey", "a second `timeout-minutes:` key"), (True, True))
     case("#790 r3: a SECOND `verify` job (plain -> named twice; quoted -> UNREADABLE) -> a problem either way",
          # PR #797 CI: the plain copy is reported by BOTH readers (this one, and gates-for-pr's split_problems), so
-         # the case counts them; "any" let either clause alone answer for the other.
+         # the case counts them; "any" let either clause alone answer for the other. PR #802 CI: the quoted copy too,
+         # since backlog #1026 gave gates-for-pr its own closed list of job names.
          ((_ci3["dupjob"][0], sum("names `verify` 2 times" in _p for _p in _ci3["dupjob"][1])),
-          _names3("qjob", "UNREADABLE: the workflow's `jobs:` carries `\"verify\":`")), ((True, 2), (True, True)))
+          (_ci3["qjob"][0], sum("UNREADABLE: the workflow's `jobs:` carries `\"verify\":`" in _p
+                                for _p in _ci3["qjob"][1]))), ((True, 2), (True, 2)))
     case("#1021: a SECOND copy of the HALF holding W-1 -> a problem: the reader cannot tell which one GitHub runs",
          _names3("duphalf", f"names `{_J}` 2 times"), (True, True))
 

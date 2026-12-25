@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1023-r3-claude.md": "100644 66e2ca60f23fe1682e46642869842d089ca8d748"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "fef99e7842020585442b271c8b8e1f39eaa87d4e",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6500 chars, names fef99e784202",
+  "refused": false,
+  "review": "fix-1023-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1023-daemon-leak",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

@@ -3,6 +3,8 @@
 > **Anchor:** `backlog-and-page-tooling` — **ADR:** none
 > **Goal:** Turns the backlog, goal tree, dashboard and explainers into pages a person can read, and serves them.
 
+<!-- lands-as: transcript titles -->
+
 **Status:** 🟠 current — DRAFT plan, written 2026-12-15 at `332fe3370` from backlog #967 (the row is the spec; the
 owner's request of 2026-12-14). DRAFT pending dual review: Phase 2, dual adversarial review to convergence or the
 round cap (`docs/review-method.md` §0 Q4c) before any task is dispatched. Nothing is built. Backlog #968 (the

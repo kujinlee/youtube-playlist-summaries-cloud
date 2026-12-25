@@ -121,7 +121,7 @@
     "file": "scripts/check-plan-task-order.py",
     "edits": [
       [
-        "_TASK_HEAD = re.compile(r\"^### Task (\\d+)([a-z]?):\", re.M)",
+        "_TASK_HEAD = _work_lines().TASK_HEAD",
         "_TASK_HEAD = re.compile(r\"^### Task (\\d+)():\", re.M)"
       ]
     ],

@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-1045-page-speed-r1-claude.md": "100644 ea903513d2c30075e06c636c6232f8020e484fa2",
+    "docs/reviews/codex/build-1045-page-speed-r1-codex.md": "100644 d0c124174ccb81d438046fea6a76bf4abdabdc47",
+    "docs/reviews/verdicts/build-1045-page-speed-r1-codex.verdict.json": "100644 8d1b07b9b41667e422c9e45d596aace5494b30c9"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0eafa59dd959fb1a3486674a624f8b3434b031de",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8013 chars, names 0eafa59dd959",
+  "refused": false,
+  "review": "build-1045-page-speed-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-1045-page-speed",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

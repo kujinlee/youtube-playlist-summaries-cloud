@@ -3,9 +3,12 @@
 
     python3 scripts/regen-pages.py --page goal-tree          # build the SERVED page (the Refresh button, /goal-tree)
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
+    python3 scripts/goal-tree.py --agenda                    # the current agenda alone, read now (it fetches, as
+                                                             # --snapshot does) and logged nowhere (backlog #1032)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 987 cases
+    python3 scripts/goal-tree.py --landed <plan.md>          # the tasks its merged subjects name (backlog #999)
+    python3 scripts/goal-tree.py --self-test                 # 1101 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -82,7 +85,8 @@ page and into a `… N older` / `… N later` count line in --print, from ONE bl
 computed when the tree is DRAWN and never stored, so a merge crossing the 48 h line logs no snapshot.
 
 THE PAGE IS A REPLAY (round 2 Y7): the tree and the timeline are the stored snapshots, and the page says
-which snapshot and how to refresh it; NEEDS YOU is read live whenever this run took a snapshot.
+which snapshot and how to refresh it; NEEDS YOU and the AGENDA are read live, together, whenever this run took a
+snapshot (backlog #1030).
 
 TRIGGERS: `/goal-tree` (`.claude/commands/goal-tree.md`) runs it before printing; the PostToolUse hook
 `.claude/hooks/regen-pages.sh` (`scripts/regen-pages.py`) runs it — with every other generated page —
@@ -120,6 +124,7 @@ import re
 import sys
 import threading
 import time
+import unicodedata
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -909,6 +914,7 @@ PROVENANCE: dict[str, str] = {
     "agenda focus": "hand",           # the focus line (text) and the Focus block (page): the agenda's own grouping
     "agenda recap": "hand",           # the page's recap sentence, read off the hand-recorded agenda
     "plan ticked count": "hand",      # a plan file's ticked checkboxes
+    "plan tasks named": "derived",    # which of a plan's tasks master's merged subjects name (landed_text)
     "goal node done": "hand",         # a node's `done:` word in features.md (done_open_line)
     "thread title": "label", "goal name": "label", "ask question": "label", "step text": "label",
     "priority": "label",              # the owner's order, said as written: an order, not a status claim
@@ -1031,9 +1037,9 @@ def behind_ff(root, run, n, deadline: float) -> "bool | None":
 
 
 def behind_line(src) -> "str | None":
-    """PURE (backlog #1000 Task 8). The --print line saying how far behind origin/master the checkout this run READ is
-    — `main` prints it immediately before the tree. None only when the count was read and is 0. `src` None (this run
-    collected nothing: a bare --print) and an unread count are each a NOT READ sentence, never silence and never a
+    """PURE (backlog #1000 Task 8). The line saying how far behind origin/master the checkout this run READ is —
+    `main` prints it immediately before the tree (--print) and before the agenda (--agenda, backlog #1032). None
+    only when the count was read and is 0. `src` None (this run collected nothing: a bare --print) and an unread count are each a NOT READ sentence, never silence and never a
     number. Built from `src`, never from a snapshot: the snapshot does not hold the count (P12), so neither the page
     nor the fingerprint carries it."""
     if src is None:
@@ -1438,7 +1444,8 @@ def until_state(u: dict, today: "_dt.date | None") -> tuple:
     """PURE (backlog #652). ONE declared `until` record judged on `today`, as (state, words): `live` (its day is not
     over: `until <mm-dd>`), `passed` (from the day after: `wait date passed <mm-dd>`) or `unread` (no date, or no
     `today`: `until <value> (date not read)` — a live reason, never dropped, never passed). The one reader of a
-    record: the Owed list (`owed_reason`) and the `--print` leaf (`derive_thread`) both say what this says."""
+    record: the Owed list (`owed_reason`) and the `--print` leaf (`derive_thread`) both say what this says.
+    ⚠ A DAY's grain. An agenda's end is a MINUTE, passed at that minute: that is `agenda_expiry`, not this."""
     day = until_date(u.get("date"))
     if day is None or today is None:
         return "unread", f"until {u.get('date')} (date not read)"
@@ -2122,6 +2129,8 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     out += [f"plan progress: {cp[k]['plan']} {pp[k]['ticked']}/{pp[k]['total']} → {cp[k]['ticked']}/{cp[k]['total']}"
             f" (ticked by hand · {NOT_VERIFIED})"
             for k in sorted(set(pp) & set(cp)) if pp[k]["ticked"] != cp[k]["ticked"]]
+    out += [f"plan tasks named: {cp[k]['plan']} {moved}"          # backlog #999: derived, so no mark
+            for k in sorted(set(pp) & set(cp)) if (moved := landed_change(pp[k], cp[k]))]
     pq, cq = set(prev.get("ledger_problems") or []), set(cur.get("ledger_problems") or [])
     out += [f"ledger problem, new: {q}" for q in sorted(cq - pq)]
     out += [f"ledger problem, cleared: {q}" for q in sorted(pq - cq)]
@@ -2153,6 +2162,11 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     if ck == "ok" and (pk != "ok" or (ca["id"], ca["at"]) != (pa["id"], pa["at"])):
         out.append(f"agenda recorded: set {ca['at']}, {len(ca.get('steps') or [])} step(s)")
     elif ck == "ok" and pk == "ok":
+        # backlog #997 r1 CX-2: the declared end is what makes it EXPIRED, so a move of it is never "only wording"
+        ends = pa.get("until"), ca.get("until")
+        if ends[0] != ends[1]:
+            out.append("agenda end " + (f"added: {ends[1]}" if ends[0] is None else f"removed: was {ends[0]}"
+                                        if ends[1] is None else f"changed: {ends[0]} → {ends[1]}"))
         was = {st["n"]: st["state"] for st in pa["steps"]}
         # backlog #1000 r3 CL-2: a hand tick is marked through free_step_hand, the ONE reader of the stored stamp
         out += [f"agenda step {st['n']}: {was[st['n']]} → {step_glyph(st['state'])} {st['state']} — {st['text']}"
@@ -2854,9 +2868,321 @@ def open_plans(plans: list[dict], wl) -> list[dict]:
                             # a parent build_forest could not find is NAMED, never dropped silently
                             "parent": parent or (f'{n["orphan_parent"]} (no longer exists)'
                                                  if n.get("orphan_parent") else None),
-                            "reconstructed": bool(n.get("source"))})
+                            "reconstructed": bool(n.get("source")),
+                            # backlog #999: only when declared, so an undeclared plan's record is what it always was
+                            **{k: n[k] for k in ("lands_as", "tasks_from", "landing_why") if n.get(k)}})
             stack.extend((c, wl.label(n)) for c in n["children"])
     return sorted(out, key=lambda r: (r["touched"], r["plan"]), reverse=True)
+
+
+# ── what a plan's merged subjects NAME (backlog #999) ─────────────────────────────────────────
+# A plan declares the phrase its merges carry (`<!-- lands-as: explain wave 2 -->`); the tasks those subjects name are
+# DERIVED from origin/master, where a plan's own checkboxes are ticked by hand. ⛔ Evidence, not a verdict: a subject
+# NAMING a task does not prove the task complete, so nothing here ever says "done".
+# ⚠ BOUNDS: the phrase is matched literally (`wave-2` is not `wave 2`), between word edges; a subject that carries the
+# phrase AND another plan's `Task N` credits that number to this plan, and so does one carrying a longer phrase NO plan
+# declares, or a phrase two plans both declare; a merge older than MERGED_DEPTH is not seen, and the clause names that
+# depth once the log reaches it. A singular `Task` names ONE id, so `Task 5 and 6` names 5 alone; `Tasks` opens a list
+# or a range, where `Tasks 3 to 5` names 3 alone and a count that ends the list (`Tasks 1, 2 and 3 fixes`) is read as a
+# task. A date written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read
+# as numbers, so `Tasks 12-23` is a range. The list also ends at a second dash (`Tasks 1-3-5` names 1 to 3), and at a
+# number that cannot be read: longer than four digits, glued to more letters (an accent counts as one), or the start of
+# a date. A range whose high end cannot be read names nothing (`Tasks 12-9B`), and the ids before it stay. A task whose
+# merge was reverted still counts as named: a revert names nothing and un-names nothing. A plan under a directory that
+# cannot be listed, or that a symlink stands for, is not asked for a longer phrase.
+# ⛔ The text after `Task` is read ONCE, left to right, and never rewritten: when a date, a range and an id were three
+# rewrites in a row, each read the last one's leftovers and named ids nobody wrote (backlog #1036).
+TASK_WORD = re.compile(r"\bTask(s?)\s+")
+# one id: a whole word (`3` is not in `3rd`), and not the year that opens a date. At most four digits: no plan has 10,000
+# tasks, and `int` raises on a number of thousands of digits
+TASK_ID = re.compile(r"(?![0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2})([0-9]{1,4})([a-z]?)(?!\w)")
+TASK_DASH = re.compile(r"\s*[-\u2013]\s*(?=\d)")      # a range's dash: a number follows it, readable or not
+TASK_JOIN = re.compile(r"\s*(?:,(?:\s*(?:and\b|&))?|/|and\b|&|\+)\s*")
+MAX_SPAN = 20
+
+
+def _id_at(text: str, pos: int) -> re.Match[str] | None:
+    """PURE. The id written at `pos`, or None. A combining mark after it is part of its word, which `\\w` does not know."""
+    m = TASK_ID.match(text, pos)
+    return None if m and unicodedata.category(text[m.end():m.end() + 1] or " ").startswith("M") else m
+
+
+def _ids_at(text: str, pos: int, many: bool) -> list[str]:
+    """PURE. The ids written at `pos`: one, or with `many` a list of ids and ranges, up to the first thing that is
+    neither. A range names NOTHING, not its endpoints, which would be a guess about what the writer meant, in two cases:
+    its high end cannot be read (too long, glued to more letters, a date), which also ends the list; or it is readable
+    but not ascending, or wider than MAX_SPAN, and the list goes on. A dash between two ids of which one is lettered
+    (`5b-5c`) names the two."""
+    ids: list[str] = []
+    while lo := _id_at(text, pos):
+        dash = TASK_DASH.match(text, lo.end()) if many else None
+        hi = _id_at(text, dash.end()) if dash else None
+        if dash and not hi:
+            break
+        ends = [lo, hi] if hi else [lo]
+        if hi and not lo.group(2) and not hi.group(2):
+            first, last = int(lo.group(1)), int(hi.group(1))
+            ids += [str(i) for i in range(first, last + 1)] if first < last <= first + MAX_SPAN else []
+        else:
+            ids += [e.group() for e in ends]
+        join = TASK_JOIN.match(text, ends[-1].end()) if many else None
+        if not join:
+            break
+        pos = join.end()
+    return ids
+
+
+def carries(text: str, phrase: str) -> bool:
+    """PURE. Is `phrase` in `text`, in any letter case, between word edges (so `wave 2` is not found in `wave 21`)?"""
+    return bool(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", text, re.I))
+
+
+def tasks_named(subject: str, phrase: str) -> list[str]:
+    """PURE. The task ids a merged subject names under `phrase`, in the order it names them, each once. [] when it
+    does not carry the phrase, or is git's own `Revert "…"` subject, which quotes the merge it takes back. `Task` is
+    followed by one id, `Tasks` by a list or a range of them; a year-first date is neither (r2 CX2-2). Every id is a
+    whole word of the subject or lies inside a range two whole words span, and nothing raises (backlog #1036)."""
+    if not carries(subject, phrase) or subject.startswith('Revert "'):
+        return []
+    ids: list[str] = []
+    for m in TASK_WORD.finditer(subject):
+        ids += _ids_at(subject, m.end(), many=bool(m.group(1)))
+    return list(dict.fromkeys(ids))
+
+
+def plan_landed(phrase: str, task_ids: list[str], merged_rows: list, depth: int | None = None) -> dict:
+    """PURE. What `merged_rows` — `(sha, pr, subject)`, NEWEST first, as `parse_merged_log` emits them — name under
+    `phrase`: `named` is `[id, pr]` per task of the plan some subject names, in the plan's order, with the OLDEST
+    naming pull request (the last row naming it); `stray` is the same for ids that are not tasks of the plan. Two keys
+    are there only when they say something: `unseen`, no row carries the phrase at all (a mistyped phrase looks like
+    this), and `depth`, the log stopped at that many commits, so an older merge was not read."""
+    oldest: dict[str, int] = {}
+    for _sha, pr, subject in merged_rows:
+        for t in tasks_named(subject or "", phrase):
+            oldest[t] = pr
+    stray = sorted(set(oldest) - set(task_ids), key=lambda t: (int(re.match(r"\d+", t).group()), t))
+    return {"phrase": phrase, "tasks": list(task_ids),
+            "named": [[t, oldest[t]] for t in task_ids if t in oldest],
+            "stray": [[t, oldest[t]] for t in stray],
+            **({} if any(carries(s or "", phrase) for _sha, _pr, s in merged_rows) else {"unseen": True}),
+            **({"depth": depth} if depth else {})}
+
+
+def wider_phrase(phrase: str, checkout: pathlib.Path, wl) -> str | None:
+    """Why `phrase` cannot be told from another plan's, or None: a plan of `checkout`, private or committed, declares
+    a LONGER phrase that carries this one, so every subject of that plan would be credited here (r1 CX-2). Both plan
+    directories are read with their subdirectories (r2 CX2-1). A plan file that cannot be read is a why too: what it
+    declares is unknown."""
+    for where in (checkout / ".claude" / "plans", checkout / "docs" / "superpowers" / "plans"):
+        for f in sorted(where.rglob("*.md")):
+            shown = f.relative_to(where)
+            try:
+                text = f.read_text(encoding="utf-8")
+            except (OSError, ValueError) as exc:
+                return f"{shown} NOT READ ({type(exc).__name__}), so a longer phrase it may declare is unknown"
+            if wl.declared(wl.TASKS_FROM, text):        # its own phrase is then ignored, so it is nobody's
+                continue
+            for other in wl.declared(wl.LANDS_AS, text):
+                if other.lower() != phrase.lower() and carries(other, phrase):
+                    return (f'"{phrase}" is part of "{other}", which {shown} declares, so their merges cannot be '
+                            "told apart")
+    return None
+
+
+def declared_landing(path: pathlib.Path, checkout: pathlib.Path, rec: dict, wl) -> tuple:
+    """`((phrase, task ids) or None, why or None, note or None)` for the plan file at `path`, held in `checkout`,
+    whose record is `rec`.
+
+    `tasks-from:` names the committed plan that owns BOTH the task headings and the phrase, read under the same
+    checkout; a phrase on `path` itself is then ignored, with a note. All three None: nothing is declared. A `why` is
+    a declaration that could not be followed — never an empty list of tasks, and never a choice between two."""
+    lands_as, tasks_from, note = rec.get("lands_as"), rec.get("tasks_from"), None
+    if rec.get("landing_why"):
+        return None, f'{path.name} {rec["landing_why"]}', None
+    if tasks_from and lands_as:
+        note = f"{path.name}: its own `lands-as:` is ignored, the phrase is read from {tasks_from}"
+    if not (tasks_from or lands_as):
+        return None, None, None
+    shown = tasks_from or path.name
+    try:
+        where = path
+        if tasks_from:
+            base = checkout.resolve()
+            where = (base / tasks_from).resolve()
+            if not where.is_relative_to(base):
+                return None, f"{shown} is outside the plan's checkout", note
+        text = where.read_text(encoding="utf-8")
+    except (OSError, ValueError, RuntimeError) as exc:     # RuntimeError: a symlink loop, before Python 3.13
+        return None, f"{shown} NOT READ ({type(exc).__name__})", note
+    if tasks_from:
+        owner = wl.parse_plan(where.stem, text, "")
+        if owner.get("landing_why"):
+            return None, f'{shown} {owner["landing_why"]}', note
+        lands_as = owner["lands_as"]
+    if not lands_as:
+        return None, f"{shown} declares no `lands-as:` phrase", note
+    weak = wl.phrase_error(lands_as)
+    if weak:
+        return None, f'the phrase "{lands_as}" in {shown} {weak}', note
+    heads = wl.TASK_HEAD.findall(wl.unfenced(text))
+    ids = list(dict.fromkeys(n + letter for n, letter in heads))
+    if not ids:
+        return None, f"no task headings (`### Task N:`) in {shown}", note
+    wider = wider_phrase(lands_as, checkout, wl)
+    return (None, wider, note) if wider else ((lands_as, ids), None, note)
+
+
+def landing_of(path: pathlib.Path, checkout: pathlib.Path, rec: dict, merged_rows: list, merged_why, wl,
+               depth: int | None = None) -> tuple:
+    """`({"landed": …} or {"landed_why": …} or {}, note)` for one plan record: what its merges name, why that could
+    not be read, or nothing declared. ⛔ An unread merged log is a WHY, never `named: []`."""
+    decl, why, note = declared_landing(path, checkout, rec, wl)
+    if decl and merged_why:
+        why = f"merged log NOT READ: {merged_why}"
+    if why:
+        return {"landed_why": why}, note
+    return ({"landed": plan_landed(*decl, merged_rows, depth)} if decl else {}), note
+
+
+def land_plans(plans: list[dict], merged_rows: list, merged_why, wl, depth: int | None = None) -> list[str]:
+    """Give each open plan its `landed` or `landed_why` (neither when it declares nothing), IN PLACE; the notes."""
+    notes = []
+    for p in plans:
+        if not (p.get("lands_as") or p.get("tasks_from") or p.get("landing_why")):
+            continue
+        if isinstance(p["id"], str):
+            p["landed_why"] = "the plan belongs to no checkout, so its file was NOT READ"
+            continue
+        checkout, slug = pathlib.Path(p["id"][0]), p["id"][1]
+        got, note = landing_of(checkout / ".claude" / "plans" / f"{slug}.md", checkout, p, merged_rows, merged_why, wl,
+                               depth)
+        p.update(got)
+        notes += [note] if note else []
+    return notes
+
+
+# The ONE read of master's merged subjects: `collect` (after its fetch) and `--landed` (which never fetches) both run
+# it. backlog #497: the committer date, in the owner's LOCAL zone — a squash merge's committer date is its merge.
+MERGED_LOG_ARGS = ["git", "log", "origin/master", f"-n{MERGED_DEPTH}", f"--date=format-local:{MINUTE_FMT}",
+                   "--format=%h%x09%cd%x09%s"]
+
+
+def parse_merged_log(out: str) -> tuple[dict, list, dict]:
+    """PURE. `(merged_by_pr, merged_rows, merged_at)` from MERGED_LOG_ARGS' output, newest first: the newest sha per
+    PR, `(sha, pr, subject)` per subject that ends in a PR number, and every sha's local minute."""
+    by_pr, rows, when = {}, [], {}
+    for ln in out.splitlines():
+        sha, _, rest = ln.partition("\t")
+        date, _, subj = rest.partition("\t")
+        when[sha] = date
+        m = SUBJECT_PR_RE.search(subj)
+        if m:
+            by_pr.setdefault(int(m.group(1)), sha)
+            rows.append((sha, int(m.group(1)), subj))
+    return by_pr, rows, when
+
+
+def read_merged_log(root: pathlib.Path, run) -> tuple:
+    """`(text, None)` or `(None, why)` — a failed or EMPTY log is a why: master is never without commits."""
+    rc, out = run(MERGED_LOG_ARGS, root, 30)
+    if rc != 0 or not out.strip():
+        return None, f"git log origin/master exited {rc} with {len(out.strip())} chars"
+    return out, None
+
+
+def merged_log_reach(merged_at: dict, root: pathlib.Path, run) -> tuple:
+    """`(depth, why)`: how far back the merged log just read goes. `merged_at` holds one entry per commit read, with or
+    without a PR number. `(MERGED_DEPTH, None)`: it stopped there, so older merges were not read. `(None, None)`: it is
+    the whole history. `(None, why)`: the clone is SHALLOW and holds fewer, so the log ends where the clone was cut and
+    a count over it would call the merges below the cut `not named` (r1 CX-1); a probe that does not answer `true` or
+    `false` is a why too. ⚠ Asked for the PLANS only: a merge the short log does show is still a merge."""
+    if len(merged_at) >= MERGED_DEPTH:
+        return MERGED_DEPTH, None
+    rc, said = run(BEHIND_SHALLOW, root, 30)
+    if rc != 0 or said.strip() not in ("true", "false"):
+        return None, f"git rev-parse --is-shallow-repository exited {rc}: {_SS.clean(said, 120)}"
+    if said.strip() == "false":
+        return None, None
+    return None, (f"shallow history: this clone holds only {len(merged_at)} of origin/master's commits (`git fetch "
+                  "--unshallow` reads the rest)")
+
+
+def _landed_state(p: dict) -> tuple[str, str]:
+    """PURE. `(count, of)` for a plan record: `("12", " of 18")`, or a state in words and "" when there is no count."""
+    if p.get("landed_why"):
+        return "NOT READ", ""
+    if not p.get("landed"):       # nothing declared, or a snapshot logged before the key existed
+        return "NOT DECLARED", ""
+    return str(len(p["landed"]["named"])), f' of {len(p["landed"]["tasks"])}'
+
+
+def landed_text(p: dict) -> str:
+    """PURE. What the merged subjects name of plan record `p`'s tasks — derived, so it carries no NOT VERIFIED mark,
+    and it says `named`, never `done`: a subject naming a task does not prove the task complete."""
+    count, of = _landed_state(p)
+    if not of:
+        return f"tasks landed {count}" + (f' ({p["landed_why"]})' if p.get("landed_why") else "")
+    named = {t for t, _pr in p["landed"]["named"]}
+    gap = [t for t in p["landed"]["tasks"] if t not in named]
+    stray = [t for t, _pr in p["landed"]["stray"]]
+    depth, unseen = p["landed"].get("depth"), p["landed"].get("unseen")
+    return (f"tasks named in {f'the newest {depth} ' if depth else ''}merged subjects {count}{of}"
+            + (f" (not named: {', '.join(gap)})" if gap else "")
+            + (f' — no merged subject read carries "{p["landed"]["phrase"]}"' if unseen else "")
+            + (f" · also named, not in the plan: {', '.join(stray)}" if stray else ""))
+
+
+def hand_count(p: dict) -> str:
+    """PURE. The plan file's own ticked checkboxes, labelled as what they are: written by hand, checked by nothing."""
+    return f'steps ticked {p["ticked"]}/{p["total"]} (hand-written, {NOT_VERIFIED})'
+
+
+def landed_task_lines(p: dict) -> list[str]:
+    """PURE. One line per task of the plan, in its heading order; [] when nothing was derived."""
+    if not p.get("landed"):
+        return []
+    named = {t: pr for t, pr in p["landed"]["named"]}
+    return [f"Task {t} — " + (f"named by PR #{named[t]}" if t in named else "not named") for t in p["landed"]["tasks"]]
+
+
+def landed_change(a: dict, b: dict) -> str | None:
+    """PURE. How what is named of one plan moved between two snapshots, or None: `10 → 12 of 18`."""
+    if landed_text(a) == landed_text(b):
+        return None
+    (n0, of0), (n1, of1) = _landed_state(a), _landed_state(b)
+    if (n0, of0) == (n1, of1):
+        return f"{n1}{of1}, but which tasks, or why, changed"
+    return f"{n0}{'' if of0 == of1 else of0} → {n1}{of1}"
+
+
+def landed_report(paths: list, root: pathlib.Path, run) -> tuple[int, list[str]]:
+    """`(exit code, lines)` for `--landed`: per plan file its path, `landed_text` (⛔ the SECOND line, which
+    `check-plan-progress.py` reads), a line per task, the hand count and any note. 2 when anything was NOT READ.
+
+    `tasks-from:` is followed under the checkout that holds a `.claude/plans/` file, else under `root`. ⚠ It never
+    fetches: the merged subjects are those of this clone's origin/master as last fetched."""
+    wl = _sibling("gen-work-lines")
+    log, merged_why = read_merged_log(root, run)
+    _by_pr, rows, when = parse_merged_log(log or "")
+    depth, cut = (None, None) if merged_why else merged_log_reach(when, root, run)
+    rc, lines = 0, []
+    for given in paths:
+        path = pathlib.Path(given).absolute()
+        armed = path.parent.name == "plans" and path.parent.parent.name == ".claude"
+        note, rec = None, None
+        try:
+            rec = wl.parse_plan(path.stem, path.read_text(encoding="utf-8"), "")
+        except (OSError, ValueError) as exc:
+            got = {"landed_why": f"{path.name} NOT READ ({type(exc).__name__})"}
+        else:
+            got, note = landing_of(path, path.parents[2] if armed else root, rec, rows, merged_why or cut, wl, depth)
+        lines += [str(given), landed_text(got), *landed_task_lines(got)]
+        if "landed_why" in got:
+            rc = 2
+            lines.append("⚠ CANNOT RUN — treat this as NOT RUN")
+        lines.append(hand_count(rec) if rec else "steps ticked NOT READ")
+        lines += [f"⚠ {note}"] if note else []
+    return rc, lines
 
 
 def fate_text(status: str) -> str:
@@ -3001,22 +3327,11 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     if rc != 0:
         errors["merged"] = fetch_why
     else:
-        # backlog #497: the committer date, in the owner's LOCAL zone — a squash merge's committer date is its merge.
-        rc, out = run(["git", "log", "origin/master", f"-n{MERGED_DEPTH}", f"--date=format-local:{MINUTE_FMT}",
-                       "--format=%h%x09%cd%x09%s"], root, 30)
-        if rc != 0 or not out.strip():
-            errors["merged"] = f"git log origin/master exited {rc} with {len(out.strip())} chars"
+        out, why = read_merged_log(root, run)
+        if why:
+            errors["merged"] = why
         else:
-            by_pr, rows, when = {}, [], {}
-            for ln in out.splitlines():
-                sha, _, rest = ln.partition("\t")
-                date, _, subj = rest.partition("\t")
-                when[sha] = date
-                m = SUBJECT_PR_RE.search(subj)
-                if m:
-                    by_pr.setdefault(int(m.group(1)), sha)
-                    rows.append((sha, int(m.group(1)), subj))
-            src["merged_by_pr"], src["merged_rows"], src["merged_at"] = by_pr, rows, when
+            src["merged_by_pr"], src["merged_rows"], src["merged_at"] = parse_merged_log(out)
             src["head"] = out.split("\t", 1)[0]
     rc, out = run(["gh", "pr", "list", "--state", "open", "--limit", str(OPEN_LIMIT), "--json",
                    "number,title,isDraft,mergeStateStatus,statusCheckRollup,headRefOid,isCrossRepository"],
@@ -3228,6 +3543,8 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             else:
                 plans, notes = (read_plans or wl.read_plans_noted)(read_from)
                 src["plans"], src["plan_notes"] = open_plans(plans, wl), notes0 + list(notes)
+                depth, cut = (None, None) if errors.get("merged") else merged_log_reach(src["merged_at"], root, run)
+                src["plan_notes"] += land_plans(src["plans"], src["merged_rows"], errors.get("merged") or cut, wl, depth)
         except Exception as exc:                  # noqa: BLE001 - NOT READ, named, never "none"
             errors["plans"] = f"{plan_dir} NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
     _seal_marks(src)   # backlog #1000 Task 7 Phase 6: an unlisted mark is said, never silent
@@ -3717,10 +4034,23 @@ def step_refs(text: str) -> tuple[list, "str | None"]:
     return [[k, int(n)] for k, n in REF_RE.findall(src)], None
 
 
+def _is_minute(v) -> bool:
+    """PURE (backlog #997). True when `v` is a MINUTE_FMT string written EXACTLY as MINUTE_FMT writes it: strptime alone
+    takes unpadded digits, and a stamp is compared and shown as it is spelled."""
+    try:
+        return isinstance(v, str) and _dt.datetime.strptime(v, MINUTE_FMT).strftime(MINUTE_FMT) == v
+    except ValueError:
+        return False
+
+
+UNTIL_SHAPE = "`until: YYYY-MM-DD HH:MM`"
+
+
 def parse_agenda(text: str) -> dict:
     """PURE. The coordinator's stated plan -> an agenda. Raises Malformed naming EVERY bad line.
 
-        window: until the weekly reset (Fri 11-06 02:00)
+        window: the weekly budget, then the reset
+        until: 2026-11-06 02:00
         change-if: the owner reprioritises; usage reaches today's stop
         ## today
         - backlog #499 · slice 1: the agenda store and derived step states
@@ -3735,8 +4065,12 @@ def parse_agenda(text: str) -> dict:
     goal tag, the digest's `named`); its status source — which also keys the waits lookup (r2 Codex High) — is re-read
     from its TEXT by `derive_agenda`, so an agenda recorded before backlog #970 follows the same rule (r1 Codex High,
     Claude M1).
+
+    `until:` (backlog #997) is the local minute the agenda ends, REQUIRED and stated once, on any line. `window:` is
+    prose for the reader and is never parsed for a time.
     """
     window, change_if, when, steps, problems = None, None, None, [], []
+    until = None
     for i, raw in enumerate(text.split("\n"), 1):
         line = raw.rstrip()
         if not line.strip():
@@ -3749,6 +4083,13 @@ def parse_agenda(text: str) -> dict:
                 window = val.strip() or None
             else:
                 change_if = val.strip() or None
+        elif line.startswith("until:"):
+            if until is not None:
+                problems.append(f"line {i}: a second `until:` line — an agenda states each once")
+                continue
+            until = line.split(":", 1)[1].strip()
+            if not _is_minute(until):
+                problems.append(f"line {i}: `until:` takes one local minute, {UNTIL_SHAPE}: {line!r}")
         elif (m := WHEN_RE.match(line)):
             when = m.group(1).strip()
         elif (m := STEP_RE.match(line)):
@@ -3764,15 +4105,17 @@ def parse_agenda(text: str) -> dict:
             steps.append({"when": when, "text": m.group(1).strip(),
                           "refs": [[k, int(n)] for k, n in REF_RE.findall(m.group(1))]})
         else:
-            problems.append(f"line {i}: an agenda line is `window:`, `change-if:`, `## <when>` or "
-                            f"`- <step>`: {line!r}")
+            problems.append(f"line {i}: an agenda line is `window:`, `until:`, `change-if:`, "
+                            f"`## <when>` or `- <step>`: {line!r}")
     if not window:
         problems.append("no `window:` line — an agenda says what period it covers")
+    if until is None:
+        problems.append(f"no `until:` line — an agenda says the minute it ends, {UNTIL_SHAPE}")
     if not steps:
         problems.append("no steps — an agenda with nothing in it is not a plan")
     if problems:
         raise Malformed("; ".join(problems))
-    return {"window": window, "change_if": change_if, "steps": steps}
+    return {"window": window, "until": until, "change_if": change_if, "steps": steps}
 
 
 # ⛔ ONE line model for the reader and both writers, so a log that reads is never refused on write, nor the reverse:
@@ -3801,6 +4144,9 @@ def _agenda_records(text: str, name: str) -> list[dict]:
             for key, typ in AGENDA_FIELDS[rec["kind"]]:
                 if not isinstance(rec.get(key), typ) or isinstance(rec.get(key), bool):
                     raise ValueError(f"a {rec['kind']} record needs `{key}` ({typ.__name__})")
+            # backlog #997: OPTIONAL — a record written before `until:` existed has none; one that is there is a minute
+            if rec["kind"] == "agenda" and "until" in rec and not _is_minute(rec["until"]):
+                raise ValueError(f"an agenda's `until` is a local minute, {UNTIL_SHAPE}")
             if rec["kind"] == "agenda" and not all(
                     isinstance(st, dict) and isinstance(st.get("when"), str) and isinstance(st.get("text"), str)
                     and isinstance(st.get("refs"), list) for st in rec["steps"]):
@@ -3905,8 +4251,10 @@ def derive_agenda(ag: dict | None, src: dict, threads: list[dict] = (), now: "st
         else:
             steps.append(dict(st, n=n, state=FREE, detail=f"{why} — ticked by hand",
                               hand={"ticked": False, "at": ag["at"]}))
-    return {"at": ag["at"], "id": ag.get("id"), "window": ag["window"], "change_if": ag.get("change_if"),
-            "steps": steps}
+    return ({"at": ag["at"], "id": ag.get("id"), "window": ag["window"], "change_if": ag.get("change_if"),
+             "steps": steps}
+            # backlog #997: the declared end, only when declared; whether it has PASSED is judged at render, never stored
+            | ({"until": ag["until"]} if "until" in ag else {}))
 
 
 def _locked(path: pathlib.Path, write):
@@ -3954,7 +4302,8 @@ def _open_or_refuse(cur: list[dict]) -> None:
 
 def record_agenda(path: pathlib.Path, ag: dict, now: str, src: dict | None, threads: list[dict] = ()) -> str:
     """Append `ag` as the current agenda. The one it replaces is closed FIRST with each step's state
-    at this moment (from `src`), so the history records what was done by the time it changed."""
+    at this moment (from `src`), so the history records what was done by the time it changed.
+    An end already past at `now` is recorded AND said (backlog #997 r1 CL-4): a typo in the year is the likely cause."""
     def write(cur):
         _open_or_refuse(cur)
         lines = []
@@ -3969,7 +4318,10 @@ def record_agenda(path: pathlib.Path, ag: dict, now: str, src: dict | None, thre
                           for s in derive_agenda(prev, src, threads, now)["steps"]]
             lines.append({"kind": "replaced", "at": now, "of": prev["id"], "states": states})
         lines.append(dict(ag, kind="agenda", at=now, id=len(cur) + 1))
-        return lines, f"agenda recorded at {now} ({len(ag['steps'])} step(s)) -> {AGENDA_REL}"
+        gone = agenda_expiry(ag, now)[0] == "expired"
+        return lines, (f"agenda recorded at {now} ({len(ag['steps'])} step(s)) -> {AGENDA_REL}"
+                       + (f"\n⚠ it is already past its end {ag['until']}, so it reads EXPIRED: check its `until:` line"
+                          if gone else ""))
     return _locked(path, write)
 
 
@@ -4028,15 +4380,25 @@ def snap_agenda(snap: dict) -> tuple[str, object]:
         return "malformed", str(ag["malformed"])
     if not (isinstance(ag, dict) and _is(ag.get("id"), int) and _is(ag.get("at"), str) and _is(ag.get("window"), str)
             and (ag.get("change_if") is None or _is(ag.get("change_if"), str))
+            and ("until" not in ag or _is_minute(ag["until"]))   # backlog #997
             and _steps_ok(ag.get("steps"), (("state", str), ("text", str), ("when", str), ("detail", str),
                                             ("refs", list)))):
-        return "malformed", "the snapshot's agenda is not an agenda (an id, a time, a window and checked steps)"
+        return "malformed", ("the snapshot's agenda is not an agenda (an id, a time, a window, a minute it ends if it "
+                             "declares one, and checked steps)")
     return "ok", ag
 
 
+# What a snapshot that holds no agenda says, by `snap_agenda`'s kind: ONE wording for the text and the page (backlog #1030 r1)
+AGENDA_UNHELD = {"absent": "AGENDA — not captured in this snapshot", "none": "AGENDA — none recorded"}
+
+
 def snap_history(snap: dict) -> tuple[list, str | None]:
-    """PURE. The ONE reader of a snapshot's `agenda_history`: (the earlier agendas, None), or ([], why not)."""
+    """PURE. The ONE reader of a snapshot's `agenda_history`: (the earlier agendas, None), or ([], why not). The why is
+    the snapshot's own when it says one (`{"malformed": why}`, as `snap_agenda` reads the current agenda); a blank why
+    says none, so the shape is the why (r3 CL-1). ⛔ A why is never blank: both callers test it for truth."""
     hist = snap.get("agenda_history", [])
+    if isinstance(hist, dict) and _is(hist.get("malformed"), str) and hist["malformed"].strip():
+        return [], hist["malformed"]
     # ⛔ no `or []`: a FALSY malformed value (false, "", 0) is still malformed, and is said (r3 Codex L2)
     ok = _is(hist, list) and all(
         isinstance(h, dict) and _is(h.get("id"), int) and all(_is(h.get(k), str) for k in ("at", "replaced_at", "window"))
@@ -4053,8 +4415,7 @@ def step_goals(snap: dict, ag: dict) -> dict[int, list[str]]:
     goal and a goal's `agenda step` tag are one rule read both ways and cannot disagree. A step no goal declares maps
     to nothing; its line says `no goal` rather than guessing (owner 2026-11-05 08:19)."""
     out: dict[int, list[str]] = {}
-    goals = snap.get("goals") or []
-    for i, g in sorted(zip(goal_numbers(goals), goals), key=lambda ig: ig[0]):  # the TREE's numbers, in order (r1 Codex M1)
+    for i, g in numbered_goals(snap):
         for n in goal_agenda_steps(g, ag):
             out.setdefault(n, []).append(goal_head(i, g["slug"]))
     return out
@@ -4083,11 +4444,10 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     `now` is the READER's clock, which judges every declared worktree (PR #606 r1 Codex MAJOR 1, Claude F1); left out,
     the snapshot's own time."""
     judge = snap.get("at") if now is None else now
-    goals = snap.get("goals") or []
     now, named = [], frozenset().union(*(_refset(st["refs"]) for st in ag["steps"]))
     late, seen = [], set()
     listed: set = set()   # backlog #815 r1 R1-CL-B1: the worktrees the LISTED items carry — the join, never the ledger
-    for i, g in sorted(zip(goal_numbers(goals), goals), key=lambda ig: ig[0]):  # the TREE's numbers (r1 Codex M1)
+    for i, g in numbered_goals(snap):
         # backlog #514 (d): an entry placed by its goal field is in flight under that goal, with the wait the entry
         # declares (`--add --waits`, r1) or none recorded. `running` stays False: the ledger cannot see whether a
         # background job or agent is running — it is listed as OWED (with its wait), never claimed as running.
@@ -4453,30 +4813,93 @@ def agenda_head_lines(snap: dict) -> list[str]:
         done_open_line(d) for d in snap.get("done_open") or []]
 
 
-def agenda_lines(snap: dict, now=None) -> list[str]:
-    """PURE. The current agenda as text, grouped by when, led by `agenda_head_lines`. Empty when none is recorded,
-    or none was captured, and nothing leads it. `now`: the render clock (agenda_context)."""
-    return agenda_head_lines(snap) + _agenda_body_lines(snap, now)
+def agenda_expiry(ag: dict, now) -> tuple:
+    """PURE (backlog #997). Whether the agenda's declared end has passed at `now`, the READER's clock, as (state, detail):
+    `("undeclared", None)`, `("current", until)`, `("expired", until)` from the minute `until` itself on, or
+    `("unread", why)` when `now` is no time. `now` may carry seconds (`_instant`): the page is judged at such a clock.
+    ⚠ A MINUTE's grain. A ledger wait's `--until` is a DAY, passed only from the next one: that is `until_state`."""
+    until = ag.get("until")
+    if until is None:
+        return "undeclared", None
+    if now is None:
+        return "unread", "no clock to judge it by"
+    try:
+        return ("expired" if _instant(now) >= _instant(until) else "current"), until
+    except ValueError:
+        return "unread", f"the clock reads {now!r}, which is no time"
+
+
+def agenda_note(snap: dict, now) -> str | None:
+    """PURE (backlog #997). What NEEDS YOU says of an agenda past its end, or (backlog #1030) of one whose expiry this
+    reading cannot tell: the agenda was not read, the snapshot is older than agendas, or the clock is no time. None for
+    any other: current, no end declared, or none recorded. SAID, never counted: the remedy,
+    recording the next agenda, is the assistant's, so it is not a decision that waits on the owner."""
+    kind, ag = snap_agenda(snap)
+    if kind == "malformed":
+        return "the agenda was NOT READ, so whether it is past its end is not known"
+    if kind == "absent":
+        return "the agenda was not captured in this snapshot, so whether it is past its end is not known"
+    state, detail = agenda_expiry(ag, now) if kind == "ok" else (None, None)
+    return {"expired": f"the agenda EXPIRED {detail} — no current agenda",
+            "unread": f"the agenda's expiry was NOT READ ({detail})"}.get(state)
+
+
+def agenda_heading(snap: dict, ag: dict, now) -> tuple:
+    """PURE (backlog #997). The agenda's heading as (form, text), the form being `agenda_expiry`'s state — the ONE place
+    the four headings are built, for the text and the page. `now` None means the snapshot's own `at`."""
+    state, detail = agenda_expiry(ag, snap.get("at") if now is None else now)
+    at, window = ag["at"], ag["window"]
+    return state, "AGENDA — " + {
+        "current": f"the current plan, set {at} · until {detail} · {window}",
+        "expired": f"EXPIRED {detail} — no current agenda (set {at} · {window})",
+        "undeclared": f"the current plan, set {at} · {window} · end NOT DECLARED",
+        "unread": f"set {at} · {window} · expiry NOT READ ({detail})"}[state]
+
+
+def agenda_lines(snap: dict, now=None, listed: bool = True) -> list[str]:
+    """PURE. The current agenda as text, grouped by when, led by `agenda_head_lines` and followed by the earlier ones
+    (`earlier_agenda_lines`, which `listed` is for). Never empty: a snapshot that holds none says which way, in the
+    page's words (AGENDA_UNHELD). `now`: the render clock (agenda_context, agenda_expiry); absent, the snapshot's own
+    `at`."""
+    now = snap.get("at") if now is None else now
+    return agenda_head_lines(snap) + _agenda_body_lines(snap, now) + earlier_agenda_lines(snap, listed)
+
+
+def earlier_agenda_lines(snap: dict, listed: bool = True) -> list[str]:
+    """PURE. What is said of the EARLIER agendas, for the text and the page: that they were NOT READ and why; or the
+    list, or with `listed` false its count; nothing when there are none. ⛔ It takes no part of the current agenda, and
+    each caller adds it whatever that one's state is: missing or malformed, it hid this for two rounds (backlog #1030
+    r2 CX-1)."""
+    hist, bad = snap_history(snap)
+    if bad:
+        return [f"  ⚠ earlier agendas NOT READ — {bad}"]
+    if not hist:
+        return []
+    if not listed:
+        return [f"  earlier agendas: {len(hist)}, not listed here (--print lists them)"]
+    return [f"  earlier agendas ({len(hist)}), newest first — collapsed on the page"] + [
+        "    " + history_line(h) for h in hist]
 
 
 def _agenda_body_lines(snap: dict, now=None) -> list[str]:
+    """PURE. The CURRENT agenda's own lines; the earlier ones are `earlier_agenda_lines`."""
+    now = snap.get("at") if now is None else now
     kind, ag = snap_agenda(snap)
-    if kind in ("absent", "none"):
-        return []
+    if kind in AGENDA_UNHELD:
+        return [AGENDA_UNHELD[kind]]
     if kind == "malformed":
         return [f"AGENDA — NOT READ: MALFORMED — {ag}"]
-    out = [f"AGENDA — the current plan, set {ag['at']} · {ag['window']}"]
+    out = [agenda_heading(snap, ag, now)[1]]
     if ag.get("change_if"):
         out.append(f"  changes if: {ag['change_if']}")
     out += [f"  {text}" for _, text in agenda_context(snap, ag, now)]
-    out += [f"  {ln}" for ln in agenda_step_lines(snap, ag, now)]
-    hist, bad = snap_history(snap)
-    if bad:
-        out.append(f"  ⚠ earlier agendas NOT READ — {bad}")
-    if hist:
-        out.append(f"  earlier agendas ({len(hist)}), newest first — collapsed on the page")
-        out += ["    " + history_line(h) for h in hist]
-    return out
+    return out + [f"  {ln}" for ln in agenda_step_lines(snap, ag, now)]
+
+
+def agenda_view_lines(snap: dict, now) -> list[str]:
+    """PURE (backlog #1032). What `--agenda` prints: `agenda_lines`, the text `--print` prints, its heading whole. One
+    thing differs, because this is read at a glance: the earlier agendas are counted, not listed."""
+    return agenda_lines(snap, now, listed=False)
 
 
 def agenda_step_items(snap: dict, ag: dict, now=None) -> list[tuple[str, str]]:
@@ -4556,8 +4979,9 @@ def _leaf(t: dict, b: str, rel: bool = False, now=None) -> str:
 
 def goal_head(n, slug: str) -> str:
     """PURE. A goal's numbered title, `GOAL 3 · slug` — ONE spelling for --print, the page heading and its anchor.
-    A node with no declared goal that only `also` threads reach (spec §3.3) has no number: `NODE · slug`."""
-    return f"NODE · {slug}" if n is None else f"GOAL {n} · {slug}"
+    A node with no declared goal that only `also` threads reach (spec §3.3) has no number: `NODE · slug`.
+    0 is a declared goal the tree on this page does not hold, so it has no number there: `GOAL · slug` (#1030 r1)."""
+    return f"NODE · {slug}" if n is None else f"GOAL {n} · {slug}" if n else f"GOAL · {slug}"
 
 
 def then_text(then) -> str:
@@ -4604,6 +5028,16 @@ def _subtree(nodes) -> dict[str, list[str]]:
             out.setdefault(p, []).append(n.slug)
             p = parent.get(p)
     return out
+
+
+def numbered_goals(snap: dict) -> list[tuple]:
+    """PURE (backlog #509 r1 Codex M1). The agenda's goals as (number, goal), in the TREE's numbers and their order.
+    backlog #1030 r1: under a page's tree drawn from ANOTHER reading the numbers are that tree's (`tree_numbers`, slug ->
+    number, set by `render_page` alone and never logged), and a goal it does not hold is 0, not numbered, and last."""
+    goals = snap.get("goals") or []
+    drawn = snap.get("tree_numbers")
+    nums = goal_numbers(goals) if drawn is None else [drawn.get(g["slug"], 0) for g in goals]
+    return sorted(zip(nums, goals), key=lambda ig: (ig[0] == 0, ig[0]))
 
 
 def goal_numbers(goals: list[dict]) -> list[int]:
@@ -4825,7 +5259,7 @@ def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
     _unread_block(lines, f"PLANS NOT TICKED CLOSED — {f'NOT READ ({pw})' if (pw := unread_why(snap, 'plans')) else len(plans)}, "
                          f"from every checkout's .claude/plans/ "
                          f"(not ticked closed is not abandoned; the date is the file's last touch)",
-                  [f'{p["plan"]} · ({p["ticked"]}/{p["total"]} ticked by hand · {NOT_VERIFIED}) · {p["touched"]}'
+                  [f'{p["plan"]} · {landed_text(p)} · {hand_count(p)} · {p["touched"]}'
                    + (f' · branched from {p["parent"]}' + (" (reconstructed)" if p.get("reconstructed") else "")
                       if p.get("parent") else "")
                    + (f' · line {p["line"]}: "{p["serving"]}"' if p.get("serving")
@@ -4988,6 +5422,7 @@ def story(ch: list[str]) -> str:
                              (n("plan not ticked closed, new: "), "a plan newly owing", "{} plans newly owing"),
                              (n("plan no longer owing: "), "a plan no longer owing", "{} plans no longer owing"),
                              (n("plan progress: "), "plan progress", "plan progress"),
+                             (n("plan tasks named: "), "plan tasks named", "plan tasks named"),
                              # backlog #514 r2: parking, unparking and a parked handoff are in-flight work too
                              (n("in flight, ", "no longer in flight", "parked", "unparked, ", "ledger problem",
                                 "undeclared PR"),
@@ -5054,8 +5489,12 @@ def needs_groups(snap: dict) -> list[tuple[str, str, list[dict], bool]]:
 def needs_lines(snap: dict, now=None) -> list[str]:
     """PURE. The NEEDS YOU block as text, for --print; the page draws the same items as links. Two groups
     (comprehensibility-suite Task 5): *blocking now* and *waiting until picked*; each item names its kind
-    (`decision` / `action`) as a word."""
-    st = needs_state(snap)
+    (`decision` / `action`) as a word. An agenda past its end at `now` is SAID here (backlog #997, `agenda_note`), and
+    so is one whose expiry is not known: not read, not captured, or no clock to judge it by (backlog #1030)."""
+    now = snap.get("at") if now is None else now
+    st, note = needs_state(snap), agenda_note(snap, now)
+    if st == "none" and note:
+        return [f"NEEDS YOU — no decision waits on you, and {note}"] + mark_lines(snap)
     if st == "none":
         return ["NEEDS YOU — nothing waits on you (ask files, the in-flight ledger, the backlog and the specs' and "
                 "plans' Status lines were all read)"] + mark_lines(snap)
@@ -5068,9 +5507,10 @@ def needs_lines(snap: dict, now=None) -> list[str]:
         for i, n in enumerate(group):
             last = i == len(group) - 1
             out.append(("└─ " if last else "├─ ") + n.get("kind", "decision") + " · "
-                       + _item_line(n, snap.get("at") if now is None else now))
+                       + _item_line(n, now))
             out += [("     " if last else "│    ") + d for d in _item_details(n)]
     out += [f"⚠ NOT READ — {w}" for w in snap.get("needs_not_read") or []]
+    out += [note] if note else []
     return out + mark_lines(snap)
 
 
@@ -5102,12 +5542,13 @@ def _details_html(n: dict) -> str:
 
 def needs_html(snap: dict, now=None) -> str:
     st = needs_state(snap)
-    lines = needs_lines(snap)
     now = snap.get("at") if now is None else now
+    lines, note = needs_lines(snap, now), agenda_note(snap, now)
     parts = [f'<section class="needs {st}">']
     heads = [ln for ln in lines if ln.startswith("NEEDS YOU")]
     if st == "none":   # owner 2026-11-05 17:28: nothing waiting is said quietly, never as a bright heading
-        parts.append(f'<p class="quiet" title="{html.escape(heads[0])}">Needs you — nothing</p>')
+        said = f"no decision waits on you, and {note}" if note else "nothing"   # backlog #997: shown, not only a title
+        parts.append(f'<p class="quiet" title="{html.escape(heads[0])}">Needs you — {html.escape(said)}</p>')
     elif st != "items":
         parts.append(f"<h2>{html.escape(heads[0])}</h2>")
     for _g, head, group, quiet in (needs_groups(snap) if st != "none" else []):
@@ -5145,6 +5586,8 @@ def needs_html(snap: dict, now=None) -> str:
         parts.append("</ul>")
     parts += [f'<p class="warn">⚠ NOT READ — {html.escape(w)}</p>'
               for w in snap.get("needs_not_read") or []]
+    if note and st != "none":   # backlog #997: the none state's quiet line above says it already
+        parts.append(f'<p class="warn agenda-expired">{html.escape(note)}</p>')
     parts += [f'<p class="warn">{html.escape(ln)}</p>' for ln in mark_lines(snap)]
     parts.append("</section>")
     return "".join(parts)
@@ -5255,26 +5698,60 @@ def owed_idle_report(log_path: pathlib.Path, now: str, judge=None) -> list:
 def agenda_html(snap: dict, now=None) -> str:
     """The AGENDA section, under NEEDS YOU: the current plan grouped by when, then every earlier agenda as ONE
     collapsed line (its `history_line`), newest first, expanding to its steps in their frozen states. `now` is the
-    clock the page is BUILT at, which judges every declared worktree (PR #606 r1 Codex MAJOR 1)."""
+    clock the page is BUILT at, which judges every declared worktree (PR #606 r1 Codex MAJOR 1) and whether the agenda
+    is past its end (backlog #997); absent, the snapshot's own `at`. ⚠ Judged ONCE, at the build: nothing on the page
+    re-judges it, so a current agenda says as of which minute it was (r1 CX-1, CL-3)."""
+    return _agenda_current_html(snap, now) + _earlier_agendas_html(snap) + "</section>"
+
+
+def _earlier_agendas_html(snap: dict) -> str:
+    """The page form of `earlier_agenda_lines`: its NOT READ line, or every earlier agenda, folded."""
+    (hist, bad), repo = snap_history(snap), snap.get("repo")
+    if bad:
+        return f'<p class="warn">{html.escape(earlier_agenda_lines(snap)[0].strip())}</p>'
+    if not hist:
+        return ""
+    # owner 11-30: the list grew past 35 lines, so the whole history folds under ONE collapsed title
+    parts = [f'<details class="fold agenda-hist-all"><summary>Earlier agendas ({len(hist)}), newest first</summary>']
+    for h in hist:
+        steps = [f"{st['n']}. {step_glyph(st['state'])} {st['text']}"
+                 + (f" — ticked by hand · {NOT_VERIFIED}" if st.get("ticked") is True else "")   # r1 CL-1
+                 for st in h["steps"]]
+        parts.append(f'<details class="fold agenda-hist"><summary>{_html_line(history_line(h), repo)}</summary>'
+                     '<pre class="tree">' + "\n".join(_html_line(x, repo) for x in steps) + "</pre></details>")
+    parts.append("</details>")
+    return "".join(parts)
+
+
+def _agenda_current_html(snap: dict, now=None) -> str:
+    """The AGENDA section up to the earlier agendas, its `</section>` left to `agenda_html`: so no return here can
+    leave them out (backlog #1030 r2 CX-1)."""
+    now = snap.get("at") if now is None else now
     (kind, ag), repo = snap_agenda(snap), snap.get("repo")
     lead = agenda_head_html(snap)
     if kind == "absent":
         # ⛔ a snapshot taken before agendas were recorded CANNOT say there was none (slice 2, r1 Codex M3), nor
         # promise the next one will carry one (r2 Codex L3)
-        return (f'<section class="agenda none">{lead}<h2>AGENDA — not captured in this snapshot</h2><p class="lede">It '
-                'was taken before agendas were recorded.</p></section>')
+        return (f'<section class="agenda none">{lead}<h2>{AGENDA_UNHELD[kind]}</h2><p class="lede">It '
+                'was taken before agendas were recorded.</p>')
     if kind == "none":
-        return (f'<section class="agenda none">{lead}<h2>AGENDA — none recorded</h2><p class="lede">Recorded with '
-                '<code>python3 scripts/goal-tree.py --record-agenda FILE</code> each time a plan is stated.</p>'
-                '</section>')
+        return (f'<section class="agenda none">{lead}<h2>{AGENDA_UNHELD[kind]}</h2><p class="lede">Recorded with '
+                '<code>python3 scripts/goal-tree.py --record-agenda FILE</code> each time a plan is stated.</p>')
     lines = _agenda_body_lines({"agenda": snap["agenda"]})
     if kind == "malformed":
-        return f'<section class="agenda">{lead}<h2 class="warn">{html.escape(lines[0])}</h2></section>'
+        return f'<section class="agenda">{lead}<h2 class="warn">{html.escape(lines[0])}</h2>'
     # owner 11-05 14:37: the heading in the goals' accent style; the plan's when and window on a meta line beneath
     d = agenda_digest(snap, ag, now)
     age = f" ({d['mins'] // 60} h {d['mins'] % 60:02d} m before this snapshot)" if d["mins"] is not None else ""
-    parts = ['<section class="agenda">', lead, '<h2 class="agenda-h">Agenda</h2>',
-             f'<p class="meta">the current plan · set {html.escape(ag["at"])}{age} · {html.escape(ag["window"])}</p>']
+    # backlog #997: the meta line is `agenda_heading`'s text, its age put in after the first `set <at>` (in every form
+    # that stands before the window, the only free prose)
+    form, said = agenda_heading(snap, ag, now)
+    said = re.sub("^AGENDA — (the current plan, )?", lambda m: "the current plan · " if m[1] else "", said).replace(
+        f"set {ag['at']}", f"set {ag['at']}{age}", 1)
+    said += f" · current as of {_instant(now).strftime(MINUTE_FMT)}, not judged since" if form == "current" else ""
+    gone = form == "expired"
+    parts = [f'<section class="agenda{" expired" if gone else ""}">', lead, '<h2 class="agenda-h">Agenda</h2>',
+             f'<p class="meta{" warn" if gone else ""}">{html.escape(said)}</p>']
     if ag.get("change_if"):
         parts.append(f'<p class="meta">changes if: {html.escape(ag.get("change_if") or "")}</p>')
     # …then a recap sentence, what is in flight one per line with its purpose, and the focus by goal (backlog #509)
@@ -5334,21 +5811,6 @@ def agenda_html(snap: dict, now=None) -> str:
     parts.append('<pre class="tree">' + "\n".join(
         f'<span class="ag-when">{_html_line(ln, repo)}</span>' if k == "when" else _html_line(ln, repo)
         for k, ln in agenda_step_items(snap, ag, now)) + "</pre>")
-    hist, bad = snap_history(snap)
-    if bad:
-        parts.append(f'<p class="warn">⚠ earlier agendas NOT READ — {html.escape(bad)}</p>')
-    # owner 11-30: the list grew past 35 lines, so the whole history folds under ONE collapsed title
-    if hist:
-        parts.append(f'<details class="fold agenda-hist-all"><summary>Earlier agendas ({len(hist)}), newest first'
-                     '</summary>')
-        for h in hist:
-            steps = [f"{st['n']}. {step_glyph(st['state'])} {st['text']}"
-                     + (f" — ticked by hand · {NOT_VERIFIED}" if st.get("ticked") is True else "")   # r1 CL-1
-                     for st in h["steps"]]
-            parts.append(f'<details class="fold agenda-hist"><summary>{_html_line(history_line(h), repo)}</summary>'
-                         '<pre class="tree">' + "\n".join(_html_line(x, repo) for x in steps) + "</pre></details>")
-        parts.append("</details>")
-    parts.append("</section>")
     return "".join(parts)
 
 
@@ -5376,7 +5838,7 @@ def agenda_head_html(snap: dict) -> str:
 
 def render_text(snap: dict, at=None, nodes=None, open_rows=None) -> str:
     ag = agenda_lines(snap, at)   # r1 CX-4: the agenda's hand marks are aged at the render clock, as the tree's are
-    return "\n".join(needs_lines(snap, at) + [""] + (ag + [""] if ag else [])
+    return "\n".join(needs_lines(snap, at) + [""] + ag + [""]
                      + tree_lines(snap, at, nodes=nodes, open_rows=open_rows) + [""] + list(DW_LEGEND))
 
 
@@ -5615,9 +6077,17 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                 answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None) -> str:
     """PURE. The page body: the newest snapshot as the current tree, then the timeline newest first.
 
-    `live` is this run's derivation when it could not be logged (its `cannot` is non-empty), so the
-    reader is told the tree below is older than the attempt, and why."""
+    `live` is this run's derivation, None when it derived nothing (a bare --page). When it could not be logged (its
+    `cannot` is non-empty) the reader is told the tree below is older than the attempt, and why.
+
+    ⛔ backlog #1030: `head` is the ONE choice of what the page's head speaks from. NEEDS YOU judges the agenda, so it
+    and the agenda section read the same snapshot: this run's, complete or not, else the newest logged. Chosen apart,
+    one said "nothing" over the other's EXPIRED, in both directions (a log unread, an agenda recorded since)."""
     newest = log[-1]
+    head = live if live is not None else newest
+    # r1 CL-1: the tree is drawn from `newest`, so the agenda numbers its goals as that tree does, never by its own reading
+    goals = newest.get("goals") or []
+    head = head | {"tree_numbers": {g["slug"]: n for n, g in zip(goal_numbers(goals), goals)}}
     parts = ['<main>', '<p class="meta">DECLARED IN docs/goal-threads.md · STATES DERIVED FROM GIT, '
              'GH AND THE IN-FLIGHT LEDGER</p>', '<h1>Goal tree</h1>',
              page_chrome.chrome_bar("goal-tree", built),
@@ -5630,7 +6100,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
              f'<time class="replayed">{html.escape(newest["at"])}</time>.</b> NEEDS YOU is '
              + (f'read live at <time>{html.escape(live["at"])}</time>' if live is not None
                 else 'from that snapshot too')
-             + '. To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the '
+             + ', and the AGENDA with it. To refresh: <code>python3 scripts/regen-pages.py --page goal-tree</code>, or the '
              'Refresh button.</p>',
              '<p class="lede">Each thread hangs under the owner request it serves. The relation '
              '(fix, blocker, bookkeeping, side) is declared by hand; the state is read from git and gh '
@@ -5643,13 +6113,16 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                      '. The tree below is the newest COMPLETE snapshot.</p>')
     # ⭐ NEEDS YOU FIRST, above the tree (owner decision D1): read from THIS run when there was one,
     # complete or not, because a decision that appeared since the newest snapshot is the one to see.
-    parts.insert(6, needs_html(live if live is not None else newest, built))
-    # backlog #499: the AGENDA under NEEDS YOU — from the snapshot the tree below is, so step and leaf agree
-    parts.insert(7, agenda_html(newest, built if judge is None else judge))   # PR #606 r1 Codex MAJOR 1: the BUILD's clock
+    parts.insert(6, needs_html(head, built))
+    # backlog #499: the AGENDA under NEEDS YOU. On an incomplete run a step here may read CANNOT RUN over a leaf that
+    # keeps its last complete state; the warning above the tree says why.
+    parts.insert(7, agenda_html(head, built if judge is None else judge))   # PR #606 r1 Codex MAJOR 1: the BUILD's clock
     # backlog #497: the current tree is bucketed at the BUILD time, as --print is at its run, so the two agree.
     qa, seen = answers_by_key(list(answers)), set()
     parts.append(since_html())    # backlog #392: "what changed since T", asked of the server, above the tree
-    parts += ['<h2>Now</h2>', render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,
+    # backlog #1030: a goal's `agenda step N` tag numbers the steps of the agenda drawn above, so it reads that one
+    tree = {k: v for k, v in newest.items() if k != "agenda"} | ({"agenda": head["agenda"]} if "agenda" in head else {})
+    parts += ['<h2>Now</h2>', render_tree_html(tree, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,
                                                      open_rows=open_rows)]
     if answers_error:
         parts.append(f'<p class="warn">⚠ Answers to questions asked here are NOT shown: {html.escape(answers_error)}</p>')
@@ -5987,9 +6460,18 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
     ap.add_argument("--print", dest="print_", action="store_true", help="print the tree as text")
     ap.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
     ap.add_argument("--record-agenda", type=pathlib.Path, metavar="FILE",
-                    help="record FILE as the current agenda, replacing the current one (backlog #499)")
+                    help="record FILE as the current agenda, replacing the current one (backlog #499); FILE states "
+                         "`window: <prose>` and `until: YYYY-MM-DD HH:MM`, the local minute it ends (backlog #997)")
     ap.add_argument("--tick-agenda", type=int, metavar="N",
                     help="tick step N of the current agenda by hand (only a step naming no row or PR)")
+    ap.add_argument("--agenda", action="store_true",
+                    help="print the current agenda alone, read now as --snapshot reads it, fetch included, and logged nowhere, its heading "
+                         "whole (EXPIRED, end NOT DECLARED); used without any other option (backlog #1032). "
+                         "exit 0: the agenda and the sources its states come from were read (one past its end, or none "
+                         "recorded, is still 0); 1: the agenda log cannot be read, and its line says NOT READ, or "
+                         "docs/goal-threads.md is MALFORMED and no agenda line is printed; 2: a source was NOT READ, named "
+                         "first, with the agenda below it (this wins over 1), or CANNOT RUN and no agenda line: another "
+                         "option beside it, no docs/goal-threads.md, a goal tree that cannot be read, no main checkout")
     ap.add_argument("--owed-idle", action="store_true",
                     help="print the Owed items with no reason or a finished blocker, from the newest LOGGED snapshot "
                          "(no network; the SessionStart hook's mode, backlog #650)")
@@ -5997,13 +6479,29 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                     help="answer 'what changed since T' from the log: the request is JSON on stdin, "
                          '{"t": text, "last": time or null}; the answer JSON on stdout (backlog #392; '
                          "explainer-serve's GET /goal-tree/since runs it)")
+    ap.add_argument("--landed", nargs="+", metavar="PLAN",
+                    help="for each plan file: which of its tasks master's merged subjects name, by the phrase it declares "
+                         "(`lands-as:` / `tasks-from:`), beside its hand-ticked count; exit 2 when a plan or the merged "
+                         "log is NOT READ (no fetch, no write; backlog #999)")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--suite-stop", metavar="JSON",
                     help="with --self-test only: the mutation harness's early stop (backlog #481, `suite_stop.py`)")
     raw = sys.argv[1:] if argv is None else argv
     a = ap.parse_args(raw)
+    # backlog #1032: beside a mode that writes, "read only" would not be true. Before ANY mode is dispatched (r1 CX-1).
+    # ⛔ Judged from the arguments GIVEN, never a list of names or the parsed values (r2 CX-2): a new option is refused
+    # with no edit here, and so is one given its own default. argparse took each prefix of `--agenda` for it, so those
+    # (and a bare `--`) are not another option.
+    others = [t for t in raw if not "--agenda".startswith(t)]
+    if a.agenda and others:
+        print(f"CANNOT RUN — --agenda is used alone, not with {' '.join(others)}. Nothing was read or written.")
+        return 2
     if a.self_test:
         return _self_test(suite_stop.stop_arg(raw))
+    if a.landed:         # reads the plan files and this clone's origin/master: no fetch, no derive, no write
+        rc, lines = landed_report(a.landed, root, run or _SS._run)
+        print("\n".join(lines))
+        return rc
     if a.since_query:    # reads the log only: no fetch, no derive, no write (backlog #392)
         rc, answer = since_request(sys.stdin.read(), root, run=run, clock=clock)
         print(json.dumps(answer, ensure_ascii=False))
@@ -6032,7 +6530,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         print("\n".join(lines))
         return OWED_IDLE_RC if lines[0].startswith(OWED_IDLE_CANNOT) else 0
     now, judge = read_clock()
-    if not (a.snapshot or a.page or a.print_ or a.record_agenda or a.tick_agenda is not None):
+    if not (a.snapshot or a.page or a.print_ or a.agenda or a.record_agenda or a.tick_agenda is not None):
         a.snapshot = a.page = True
     main_root, why = _SS.main_checkout(root, run or _SS._run)
     if why:
@@ -6062,7 +6560,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         threads = root / THREADS_REL
         # the declared threads lend a step their `waits`; read only by the modes that derive (not --page)
         declared = ([t for g in parse_threads(threads.read_text(), tree()) for t in g["threads"]]
-                    if (a.record_agenda or a.snapshot) and threads.is_file() else [])
+                    if (a.record_agenda or a.snapshot or a.agenda) and threads.is_file() else [])
         if a.record_agenda:
             try:
                 text = a.record_agenda.read_text(encoding="utf-8")
@@ -6079,7 +6577,7 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                                 None if src["errors"] and any(src["errors"].values()) else src, declared))
         if a.tick_agenda is not None:
             print(tick_agenda(agenda_path, a.tick_agenda, now))
-        if a.snapshot:
+        if a.snapshot or a.agenda:   # ONE derivation: --agenda is this reading, printed and not logged (backlog #1032)
             if not threads.is_file():
                 print(f"CANNOT RUN — {THREADS_REL} does not exist, so there is no tree to draw.")
                 return 2
@@ -6098,9 +6596,15 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 live["agenda_history"] = agenda_history(cur)
             except Malformed as exc:
                 live["agenda"] = {"malformed": str(exc)}
-                live["agenda_history"] = []
-                print(f"MALFORMED — {exc}")
+                live["agenda_history"] = {"malformed": "they are in that same agenda log"}   # never [], "there are none"
+                if not a.agenda:   # r1 CL-3: its own agenda line says this, under the hole that is named first
+                    print(f"MALFORMED — {exc}")
                 rc = 1
+            if a.agenda:
+                hole = live["cannot"] and ["CANNOT RUN — this reading is INCOMPLETE; what needed these was NOT READ: "
+                                           + "; ".join(live["cannot"])]
+                print("\n".join([*hole, *filter(None, [behind_line(src)]), *agenda_view_lines(live, now)]))
+                return 2 if hole else rc
             if live["cannot"]:
                 print("CANNOT RUN — the snapshot was NOT logged: " + "; ".join(live["cannot"]))
                 rc = 2
@@ -7382,7 +7886,7 @@ def _cases_996_t3_main(case) -> None:
             (r / ASKS_REL).mkdir()
             (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
             _write_world(r, '## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #8 · split it\n')
-            (r / "agenda.txt").write_text("window: w\n## g\n- watch it · status: backlog #8\n")
+            (r / "agenda.txt").write_text("window: w\nuntil: 2026-12-25 02:00\n## g\n- watch it · status: backlog #8\n")
             ok = [(["git", "fetch"], (0, "")), (["git", "refs"], (0, "")), (["git", "for-each-ref"], (0, "")),
                   (["git", "rev-parse", "--verify"], (0, "0" * 40 + "\n")), (["git", "--no-optional-locks"], (0, "")),
                   (["git", "worktree"], (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
@@ -7939,7 +8443,7 @@ def _cases_1000_t7(case) -> None:
               {"id": "replay-3", "what": "build the split", "thread": "fix · backlog #12 · split it", "at": AT,
                "done_when": ["backlog #12"]},
               {"id": "replay-4", "what": "WAITS-ON-OWNER: pick a name", "at": AT, "done_when": []}]
-    AGT = "window: w\n## today\n- PR #443 · try it\n- tidy\n"
+    AGT = "window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #443 · try it\n- tidy\n"
 
     def world(marks=(), closed=None, gs=None, extra=()):
         """`marks`: (kind, key, why) — each set as `collect` sets it, with what `collect` leaves beside it. `closed`:
@@ -8732,14 +9236,14 @@ def _cases_1000_t6(case) -> None:
                "done_when": ["backlog #12"]},
               {"id": "ou-1", "what": "chase the invoice", "goal": "g", "at": AT, "until": "2026-11-20",
                "done_when": ["backlog #12"]}]
-    AGT = "window: w\n## today\n- backlog #12 · fix it\n- restart the server\n- tidy the notes\n"
+    AGT = "window: w\nuntil: 2026-12-25 02:00\n## today\n- backlog #12 · fix it\n- restart the server\n- tidy the notes\n"
 
     def agenda_log(at, tick_at, agt=AGT):
         rec = dict(parse_agenda(agt), kind="agenda", id=1, at=at)
         return [rec] + ([{"kind": "tick", "at": tick_at, "of": 1, "step": 2}] if tick_at is not None else [])
 
     # r1 CL-1: an EARLIER agenda, replaced with its step 2 ticked by hand (`ticked` in the frozen state) — the history
-    OLD_AGT = "window: w0\n## earlier\n- PR #442 · ship it\n- water the plants\n"
+    OLD_AGT = "window: w0\nuntil: 2026-12-25 02:00\n## earlier\n- PR #442 · ship it\n- water the plants\n"
     HIST = [dict(parse_agenda(OLD_AGT), kind="agenda", id=1, at="2026-10-20 09:00"),
             {"kind": "replaced", "at": "2026-10-25 09:00", "of": 1,
              "states": [{"n": 1, "state": "merged"}, {"n": 2, "state": "merged", "ticked": True}]},
@@ -8932,8 +9436,8 @@ def _cases_1000_t6(case) -> None:
     done_line = lambda sn: [u for u in agenda_lines(sn) if "every step is done" in u]
     case("⭐ backlog #1000 T6 r1 CL-1: `every step is done` says how many were ticked by hand, marked; when every step "
          "is done by its PR, it carries no mark",
-         ([NOT_VERIFIED in u for u in done_line(world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n"))],
-          [NOT_VERIFIED in u for u in done_line(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n",
+         ([NOT_VERIFIED in u for u in done_line(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- restart it\n"))],
+          [NOT_VERIFIED in u for u in done_line(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- PR #442 · again\n",
                                                        tick_at=None))]),
          ([True], [False]))
 
@@ -8942,8 +9446,8 @@ def _cases_1000_t6(case) -> None:
         for st in sn["agenda"]["steps"]:
             st.pop("hand", None)
         return sn
-    old_hand = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n"))
-    old_pr = pre_t6(world(agt="window: w\n## today\n- PR #442 · ship\n- PR #442 · again\n", tick_at=None))
+    old_hand = pre_t6(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- restart it\n"))
+    old_pr = pre_t6(world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- PR #442 · again\n", tick_at=None))
     case("⭐ backlog #1000 T6 r2 CX-1: an OLD snapshot (no stored hand stamp) whose done steps are one hand tick and one "
          "merged PR counts the hand tick, marked, in text and HTML; one whose done steps are all merged PRs carries no "
          "mark",
@@ -8955,7 +9459,7 @@ def _cases_1000_t6(case) -> None:
     # r3 CL-2: the Timeline and --since (changes()) mark a hand tick through free_step_hand, and the plan's ticked count
     # with the tree's words. Two snapshots of ONE agenda: step 1 (PR #442) moves open → merged, step 2 (free) is ticked
     # by hand; the plan's count moves 2/5 → 3/5. The same pair with the after-snapshot logged before Task 6 (no stamp)
-    tl_b = world(agt="window: w\n## today\n- PR #442 · ship\n- restart it\n")
+    tl_b = world(agt="window: w\nuntil: 2026-12-25 02:00\n## today\n- PR #442 · ship\n- restart it\n")
     tl_a = copy.deepcopy(tl_b)
     tl_a["agenda"]["steps"][0].update(state="open")
     tl_a["agenda"]["steps"][1].update(state=FREE, hand={"ticked": False, "at": tl_a["agenda"]["at"]})
@@ -10748,6 +11252,559 @@ def _self_test(stop=None) -> int:
         return suite_stop.run(lambda st: _self_test_body(st), SELF_TEST_SUMMARY, stop=stop)
 
 
+# backlog #999: the merged subjects that carry `explain wave 2`, COPIED from `git log origin/master` on 2026-12-23,
+# newest first — a literal, never computed by the code under test. Eleven name tasks; the last two name none.
+WAVE2_SUBJECTS = [
+    "Explain wave 2 Task 12: the backlog page reads through one strict reader and builds without the tray when "
+    "brief-compose will not load (#789)",
+    "Explain wave 2 Task 11: gen-backlog-page writes under served_root; the regen hook asks the generator for the path "
+    "(#787)",
+    "Explain wave 2 Task 10: the data literals leave gen-backlog-page; the regen hooks treat docs/backlog-page.json as "
+    "a source (#786)",
+    "Explain wave 2 Task 9: check-anchors, gen-goals-page and check-group-claims read docs/backlog-page.json, not the "
+    "generator's literals (#785)",
+    "Explain wave 2 Task 8: docs/backlog-page.json and its one strict loader (no reader switched yet) (#784)",
+    "Explain wave 2 Task 7 (Cut E): the backlog page generator stops loading the features checker; W-7 closes the "
+    "wave-2 subset (#783)",
+    "Explain wave 2 Task 6: the thirteen wave-2 targets (5 guards met, 8 build targets red); reader guards plant by a "
+    "declared stage (#782)",
+    "Explain wave 2 Task 5c: backlog page generator stops loading check-page-links; case 3.7's link-rules half moves "
+    "there (#780)",
+    "Explain wave 2 Task 5b: backlog status vocabulary moves to its own module (backlog_vocab.py); D1 re-affirmed over "
+    "34 rows (#779)",
+    "Explain wave 2 S1 (Task 5): check-explain-wave1 → check-explain-waves --wave N; CI pins documented as fail-open "
+    "(retreat C, backlog #1005) (#776)",
+    "Land 12-10: explainer page types (comprehensibility suite S3), Codex verdict times and the spend-log checker "
+    "(explain wave 2 Tasks 3 and 4) (#731)",
+    "Plans: explain wave 2 (converged r3) and comprehensibility suite (r4 cap, backlog #891/#892 filed) (#727)",
+    "Explain wave 2 spec (backlog page): draft design with open questions for the owner, review r1 folded (backlog "
+    "#762) (#677)",
+]
+WAVE2_IDS = ["1", "2", "3", "4", "5", "5b", "5c", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"]
+
+
+def _merged_rows(subjects: list) -> list:
+    """The self-test's `(sha, pr, subject)` rows, the PR read off each subject's end by hand-written slicing."""
+    return [(f"sha{i}", int(s.rsplit("(#", 1)[1].rstrip(")")), s) for i, s in enumerate(subjects)]
+
+
+# backlog #1036: one subject of each shape `Task N` is really written in, copied from `git log origin/master --format=%s`
+# at 122b38170, each with a phrase it carries and the ids it names.
+TASK_SHAPES = [
+    ("explain wave 2", "Explain wave 2 Task 14: the regen-backlog-page hook's five cases ship with the hook, in its own suite "
+     "(cut I) (#793)", ["14"]),
+    ("explain wave 2", "Explain wave 2 Task 5b: backlog status vocabulary moves to its own module (backlog_vocab.py); D1 "
+     "re-affirmed over 34 rows (#779)", ["5b"]),
+    ("explain wave-2", "Explain wave-2 plan amendment: Tasks 5b/5c unblock Task 6 (status vocab split, cut E); checker reads "
+     "lettered tasks (#778)", ["5b", "5c", "6"]),
+    ("explain wave 2", "Land 12-10: explainer page types (comprehensibility suite S3), Codex verdict times and the spend-log "
+     "checker (explain wave 2 Tasks 3 and 4) (#731)", ["3", "4"]),
+    ("ci capacity", "CI capacity gate S1b-1 (backlog #811): the probe's verdict as a lookup (Task 10 Step 0), then push "
+     "first, cancel after (#709)", ["10"]),
+    ("mutation early stop", "Mutation early stop, plan Tasks 1\u20132: suite_stop + allow-list routing (backlog #481) (#692)",
+     ["1", "2"]),
+    ("explain wave 1", "Explain wave 1 S7 (plan Tasks 7, 11, 12): spend-log rows, the acceptance run and its record "
+     "(backlog #762) (#676)", ["7", "11", "12"]),
+    ("explain wave 1", "Explain wave 1 S1 (Task 1, backlog #762): --component-closure and check-explain-wave1.py name the "
+     "prototype's targets (#664)", ["1"]),
+    ("goal node tree", "Goal node tree S4 (Tasks 17\u201321): the views share one node id, one link kind and two-way links "
+     "(#659)", ["17", "18", "19", "20", "21"]),
+    ("ask store", "Ask store S2: the dashboard-entry rule retired, the old asks file frozen, the gate renamed "
+     "check-ask-store (backlog #736, Tasks 7\u201312) (#640)", ["7", "8", "9", "10", "11", "12"]),
+    ("goal-threads.md line 229", "goal-threads.md line 229: Task 16 is PR #613, not PR #376 (the duplicate broke the "
+     "/goal-tree page build) (#623)", ["16"]),
+    ("marketplace slice e", "Marketplace slice E (Tasks 13-15): seeded stranger repo + tier A/B install experiments \u2014 the "
+     "package installs but a stranger never gets an askable page (#604)", ["13", "14", "15"]),
+    ("dev-login implemented", "docs(backlog): mark #13 dev-login IMPLEMENTED (pending Task 7 + merge)", ["7"]),
+    ("token_hash", "docs(1f-b): fix stale plan comment (token_hash 32->64 hex) [Task 5 review]", ["5"]),
+    ("task 2", "test(1f-b): strengthen share_tokens RLS/definer isolation tests (Task 2 review fixes)", ["2"]),
+    ("review trail", "docs(1f-a): Task 5 review trail (shared render, \u00a78 converged; Task 7 CSP-wiring carry-forwards)",
+     ["5", "7"]),
+    ("task 0 spike", "docs(dig): Task 0 spike PASSED \u2014 clipping honored, absolute ts, $0.046/section", ["0"]),
+    ("quality fixes", "fix(components): quality fixes from code review for Tasks 6+7", ["6", "7"]),
+    ("shared types", "feat: Task 2 \u2014 shared types with Zod schemas", ["2"]),
+    ("claude review", "fix: address Claude review findings for Task 1 scaffold", ["1"]),
+    ("feat(dig)", "feat(dig): POST /api/videos/[id]/dig/[sectionId] route + 25-test suite (Task 9)", ["9"]),
+    ("dual review", "docs(reviews): Task 2 persist RPCs dual review + fix re-review CONVERGED", ["2"]),
+]
+
+
+def _generated_task_tails():
+    """Every one to three of five numbers with a separator between them, under each word, and numbers too long for
+    `int`. A separator that starts with a letter glues itself to the number before it. One and two numbers also meet a
+    full-width digit, an underscore, a precomposed accent and a combining one (three would triple the run)."""
+    import itertools
+    for head in ("Task ", "Tasks "):
+        for n in (1, 2, 3):
+            nums, seps = ("1", "3", "5b", "12", "12026"), (", ", " and ", "-", "\u2013", "/", " to ", "x ", "B", "rd ")
+            if n < 3:
+                nums, seps = nums + ("\uff15",), seps + ("_", "\u00e9 ", "\u0301 ")
+            for ns in itertools.product(nums, repeat=n):
+                for ss in itertools.product(seps, repeat=n - 1):
+                    yield head + "".join(a + b for a, b in zip(ns, ss)) + ns[-1]
+        for long in ("9" * 5000, "1-" + "9" * 5000, "1, " + "9" * 5000, "9" * 5000 + "-3", "9" * 5000 + "b"):
+            yield head + long
+
+
+def _unearned_ids(tail: str, ids: list) -> list:
+    """The self-test's own oracle, sharing nothing with the reader: the `ids` that are neither a whole word of `tail`
+    nor inside a range two NEIGHBOURING whole numbers span upward, or are not ASCII. An accent belongs to its word,
+    written either way. It knows no date, no list and no MAX_SPAN."""
+    words, gaps, inside = [], [""], False           # gaps[i] is the text between words[i - 1] and words[i]
+    for ch in tail:
+        letter = ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
+        if letter:
+            if not inside:
+                words.append("")
+                gaps.append("")
+            words[-1] += ch
+        else:
+            gaps[-1] += ch
+        inside = letter
+    spans = [(int(a), int(b)) for a, b, gap in zip(words, words[1:], gaps[1:])
+             if gap.strip() in ("-", "\u2013") and a.isdecimal() and b.isdecimal() and len(a) < 9 > len(b)]
+    return [i for i in ids if not i.isascii()
+            or i not in words and not (i.isdecimal() and any(lo <= int(i) <= hi for lo, hi in spans))]
+
+
+def _plan_landed_cases(case) -> None:
+    """backlog #999: which of a plan's tasks its merged subjects name."""
+    import tempfile
+    wl = _sibling("gen-work-lines")
+    phrase = "explain wave 2"
+    rows = _merged_rows(WAVE2_SUBJECTS)
+    full = plan_landed(phrase, WAVE2_IDS, rows)
+    less = plan_landed(phrase, WAVE2_IDS, [r for r in rows if r[1] != 731])
+    twelve = [["3", 731], ["4", 731], ["5", 776], ["5b", 779], ["5c", 780], ["6", 782], ["7", 783], ["8", 784],
+              ["9", 785], ["10", 786], ["11", 787], ["12", 789]]
+    case("⭐ backlog #999 acceptance: over master's own subjects the wave-2 plan's merges name exactly tasks 3 to 12, "
+         "tasks 3 and 4 both by PR #731 — and without that one subject, exactly those two are gone",
+         (full, less["named"], less["stray"]),
+         ({"phrase": phrase, "tasks": WAVE2_IDS, "named": twelve, "stray": []}, twelve[2:], []))
+    case("⛔ backlog #999: another plan's phrase names nothing — `wave 1` Task 6, and `wave 21`, which only STARTS with "
+         "the phrase; the same subjects under `wave 2` do",
+         [tasks_named(s, phrase) for s in
+          ("Explain wave 1 S5 (plan Task 6): the wave-1 subset closure gate (--closure --subset) in CI (backlog #762) "
+           "(#673)", "Explain wave 21 Task 6: x (#9)", "Unexplain wave 2 Task 6: x (#9)",
+           "Explain wave 2 S5 (plan Task 6): x (#673)", "explain WAVE 2 Task 6: x (#9)")]
+         + [tasks_named("Explain wave 1 S5 (plan Task 6): x (#673)", "explain wave 1")],
+         [[], [], [], ["6"], ["6"], ["6"]])
+    case("backlog #999: the phrase is matched LITERALLY, so the hyphenated `wave-2` subject names nothing — this pins "
+         "a stated bound, not a design goal",
+         tasks_named("Explain wave-2 plan amendment: Tasks 5b/5c unblock Task 6 (status vocab split, cut E); checker "
+                     "reads lettered tasks (#778)", phrase), [])
+    case("⛔ backlog #999: a subject WITHOUT the phrase names nothing, whatever `Task N` it carries",
+         [plan_landed(phrase, WAVE2_IDS, others := _merged_rows([
+             "CI capacity gate S1 Task 9 (backlog #811): register the hook, price it in the sweep, the checklists row "
+             "names deciding symbols; S1 done (#708)",
+             "Backlog #811 Task 13: steps 1, 2 and 4 observed on GitHub; the OVER-CAPACITY line names the wrong run "
+             "(backlog #1010) (#781)"])), (deep_811 := plan_landed("backlog #811", ["9", "13"], others, 500))["named"], deep_811["depth"]],
+         [{"phrase": phrase, "tasks": WAVE2_IDS, "named": [], "stray": [], "unseen": True}, [["9", 708], ["13", 781]], 500])
+    case("⛔ backlog #999: a task id is read WHOLE — `13` is not `1`, and `5b` is not `5`",
+         [plan_landed(phrase, ids, _merged_rows([f"Explain wave 2 Task {t}: x (#9)"]))["named"]
+          for t, ids in (("13", ["1", "13"]), ("5b", ["5", "5b"]))], [[["13", 9]], [["5b", 9]]])
+    stray = plan_landed(phrase, WAVE2_IDS, _merged_rows(["Explain wave 2 Task 21: x (#801)"] + WAVE2_SUBJECTS))
+    case("⛔ backlog #999: an id that is not a task of the plan is STRAY, and what is named does not move",
+         (stray["stray"], stray["named"]), ([["21", 801]], twelve))
+    case("⭐ backlog #999: lists and ranges are read; a range that descends or is wider than MAX_SPAN names nothing, "
+         "never its two endpoints",
+         [tasks_named(f"Explain wave 2 ({s}): x (#9)", phrase) for s in
+          ("Tasks 3 and 4", "Tasks 5b/5c", "Tasks 1, 2 and 3", "Task 7 (Cut E)", "Tasks 13-15", "Tasks 1\u20132",
+           "Tasks 5b-5c", "Tasks 1-30", "Tasks 9-3", "Tasks 2, 9-3", "Tasks 1-15b", "Tasks 5b-7")],
+         [["3", "4"], ["5b", "5c"], ["1", "2", "3"], ["7"], ["13", "14", "15"], ["1", "2"], ["5b", "5c"], [], [],
+          ["2"], ["1", "15b"], ["5b", "7"]])
+    case("backlog #999 r1 CL-2: `, and`, `, &` and `+` join a `Tasks` list too; `to` does not, and a count that ends the "
+         "list is read as a task — the last two pin stated BOUNDS, not goals",
+         [tasks_named(f"Explain wave 2 ({s}): x (#9)", phrase) for s in
+          ("Tasks 3, 4, and 5", "Tasks 3, & 4", "Tasks 6+7", "Tasks 6 + 7", "Tasks 3 to 5", "Tasks 1, 2 and 3 fixes")],
+         [["3", "4", "5"], ["3", "4"], ["6", "7"], ["6", "7"], ["3"], ["1", "2", "3"]])
+    case("⛔ backlog #999 r2 CX2-2: a singular `Task` names ONE id, so a count after it is no task, nor is a list or a "
+         "range begun with it; each `Task N` of a subject is still read, and `Tasks` still opens a list",
+         [tasks_named(f"Explain wave 2 {s} (#10)", phrase) for s in
+          ("Task 1 and 2 tests", "Task 5, 3 fixes", "Task 7 + 2 tests", "Task 5b/5c: x", "Task 13-15: x",
+           "Task 5 and Task 7: x", "Tasks 1 and 2: tests")],
+         [["1"], ["5"], ["7"], ["5b"], ["13"], ["5", "7"], ["1", "2"]])
+    case("⛔ backlog #999 r2 CX2-2: a date names no task under either word, nor does its year, month or day; the same "
+         "numbers in a `Tasks` list do",
+         [tasks_named(f"Explain wave 2 {s} (#10)", phrase) for s in
+          ("Task 1 and 2026-12-23", "Task 2026-12-23: x", "Tasks 1 and 2026-12-23", "Tasks 2026-12-23: x",
+           "Tasks 1, 2 and 2026/1/9", "Tasks 2026-12-23 5 fixes", "Tasks 12 and 23: x")],
+         [["1"], [], ["1"], [], ["1", "2"], [], ["12", "23"]])
+    def read_tail(tail: str):
+        try:
+            return tasks_named(f"alpha one {tail}", "alpha one")
+        except Exception as exc:
+            return type(exc).__name__
+    read = [(t, read_tail(t)) for t in _generated_task_tails()]
+    case("⛔ backlog #1036: over every generated subject, an id returned is a whole word of the subject or lies inside an "
+         "ascending range of two whole numbers, and nothing raises",
+         (len(read), [(t[:30], got) for t, got in read if isinstance(got, str) or _unearned_ids(t, got)][:5]), (21136, []))
+    case("⭐ backlog #1036: a subject of every shape master really carries names what it always named",
+         [tasks_named(s, p) for p, s, _ids in TASK_SHAPES], [ids for _p, _s, ids in TASK_SHAPES])
+    case("⛔ backlog #1036: an id ends where its word ends, so none is cut out of `3rd`, `5bx`, `5B` or `and4`; the same "
+         "ids standing alone are read",
+         [read_tail(t) for t in ("Task 3rd pass", "Tasks 5bx", "Task 5B", "Tasks 3 and4", "Tasks 3, and4", "Tasks 2, 3rd",
+                                 "Task 3 pass", "Tasks 5b x", "Tasks 3 and 4")],
+         [[], [], [], ["3"], ["3"], ["2"], ["3"], ["5b"], ["3", "4"]])
+    case("⛔ backlog #1036 r1 CL-3/CX-1: an accent is part of the word, so `5é` is no id whether the accent is one character "
+         "with its letter or a combining mark after it, at either end of a range; `5e` is",
+         [read_tail(t) for t in ("Task 5\u00e9 x", "Task 5e\u0301 x", "Tasks 2, 5\u0301", "Tasks 1-5e\u0301", "Task 5e x")],
+         [[], [], ["2"], [], ["5e"]])
+    case("⛔ backlog #1036 r1 CL-1: a range whose high end cannot be read names nothing and ends the list, and the ids "
+         "before it stay; a dash with no number after it opens no range",
+         [read_tail(t) for t in ("Tasks 12-9B", "Tasks 1-3rd", "Tasks 3-2026-12-23", "Tasks 1-12026", "Tasks 5b-12026",
+                                 "Tasks 3-\uff15", "Tasks 2, 1-12026", "Tasks 2, 12-9B, 4", "Tasks 3 and 4 - the rest")],
+         [[], [], [], [], [], [], ["2"], ["2"], ["3", "4"]])
+    case("⛔ backlog #1036 r1 CX-2: what is not a separator ends the list — an em dash, a minus sign, `;`, `.`, `or` or a "
+         "space alone",
+         [read_tail(f"Tasks 1{sep}3") for sep in ("\u2014", " \u2014 ", "\u2212", "; ", ". ", " or ", " ")], [["1"]] * 7)
+    case("backlog #1036 r1 CL-4: a range may reach 20 past its low end, and no further",
+         [read_tail("Tasks 1-21"), read_tail("Tasks 1-22")], [[str(i) for i in range(1, 22)], []])
+    case("⛔ backlog #1036 CX4-1/CX4-2: a number longer than four digits is no id and ends the list, and a range that ends "
+         "in one names nothing, thousands of digits included; one of four is read",
+         [read_tail(t) for t in ("Tasks 12026-12-23", "Tasks 1-" + "9" * 5000, "Tasks 1-12026", "Tasks 2, 1-12026",
+                                 "Task 12026", "Tasks 2, 12026, 3", "Task 1202", "Tasks 1201-1202")],
+         [[], [], [], ["2"], [], ["2"], ["1202"], ["1201", "1202"]])
+    case("⛔ backlog #1036: a second dash ends the list, so a refused range leaves no endpoint and no number is the end of "
+         "two ranges; a comma after a range goes on",
+         [read_tail(t) for t in ("Tasks 1-1-1", "Tasks 2, 1-1-5", "Tasks 1-3-5", "Tasks 5b-5c-7", "Tasks 1-3, 5",
+                                 "Tasks 9-3, 5", "Tasks 1-30, 5")],
+         [[], ["2"], ["1", "2", "3"], ["5b", "5c"], ["1", "2", "3", "5"], ["5"], ["5"]])
+    revert = 'Revert "Explain wave 2 Task 5: x (#776)" (#801)'
+    case("⛔ backlog #999 r1 CL-6: git's `Revert \"…\"` subject names no task, though it carries the phrase; the merge it "
+         "takes back still names its own (a stated BOUND), and a subject that only says Revert is read as any other",
+         [plan_landed(phrase, ["5"], _merged_rows(s)) for s in
+          ([revert], [revert, "Explain wave 2 Task 5: x (#776)"], ["Revert the page: explain wave 2 Task 5 (#802)"])],
+         [{"phrase": phrase, "tasks": ["5"], "named": n, "stray": []} for n in ([], [["5", 776]], [["5", 802]])])
+    case("backlog #999: the OLDEST merge naming a task is kept, once — the last row, since the rows are newest first",
+         plan_landed(phrase, ["5"], _merged_rows(["Explain wave 2 Task 5: again (#790)",
+                                                  "Explain wave 2 Task 5: first (#776)"]))["named"], [["5", 776]])
+    case("backlog #999: a merged row with no subject is skipped, not an exception",
+         plan_landed(phrase, ["5"], [("a", 1, ""), ("b", 2, None), ("c", 3, "Explain wave 2 Task 5: x (#3)")])["named"],
+         [["5", 3]])
+    case("backlog #999: a subject carrying the phrase AND another plan's `Task N` over-claims it — this pins a stated "
+         "BOUND, not a goal",
+         plan_landed(phrase, ["5", "9"], _merged_rows(["Explain wave 2 Task 5 and backlog #811 Task 9 (#9)"]))["named"],
+         [["5", 9], ["9", 9]])
+    case("backlog #999: parse_merged_log gives the three values `collect` built inline — by PR (the newest sha), rows "
+         "newest first, every sha's minute",
+         [parse_merged_log("ddd4\t2026-12-03 11:00\tother (#8)\n"), parse_merged_log(
+             "aaa1\t2026-12-02 10:00\ttwo (#7)\nbbb2\t2026-12-01 09:00\tno pr\nccc3\t2026-11-30 08:00"
+             "\tone (backlog #4) (#7)\n")],
+         [({8: "ddd4"}, [("ddd4", 8, "other (#8)")], {"ddd4": "2026-12-03 11:00"}), ({7: "aaa1"}, [("aaa1", 7, "two (#7)"), ("ccc3", 7, "one (backlog #4) (#7)")],
+          {"aaa1": "2026-12-02 10:00", "bbb2": "2026-12-01 09:00", "ccc3": "2026-11-30 08:00"})])
+
+    # ── through `collect`: real plan files under a checkout, git answered by a stub ──
+    with tempfile.TemporaryDirectory() as td:
+        co = pathlib.Path(td).resolve() / "main"
+        (co / ".git").mkdir(parents=True)
+        (co / ".claude" / "plans").mkdir(parents=True)
+        (co / "docs").mkdir()
+        (pathlib.Path(td) / "outside.md").write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: x\n")
+        (co / "docs" / "link.md").symlink_to(pathlib.Path(td) / "outside.md")
+        (co / "docs" / "w2.md").write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: a\n### Task 5b: b\n"
+                                           "### Task 6: c\n")
+        (co / "docs" / "w3.md").write_text("<!-- lands-as: explain wave 3 -->\n### Task 1: a\n")
+        (co / "docs" / "none.md").write_text("### Task 1: a\n")
+        texts = {
+            "from2": "<!-- tasks-from: docs/w2.md -->\n<!-- lands-as: some other phrase -->\n### Task 9: mine\n",
+            "from3": "<!-- tasks-from: docs/w3.md -->\n",
+            "gone": "<!-- tasks-from: docs/gone.md -->\n",
+            "escape": "<!-- tasks-from: docs/link.md -->\n",
+            "undeclared-from": "<!-- tasks-from: docs/none.md -->\n",
+            "twice": "<!-- lands-as: explain wave 2 -->\n<!-- lands-as: explain wave 3 -->\n### Task 12: a\n",
+            "headless": "<!-- lands-as: explain wave 2 -->\n## Task 5: not a task heading\n",
+            "own": "<!-- lands-as: explain wave 2 -->\n### Task 12: a\n### Task 13: b\n",
+            "silent": "### Task 5: a\n",
+        }
+        for slug, text in texts.items():
+            (co / ".claude" / "plans" / f"{slug}.md").write_text(text + "- [ ] step\n")
+        log = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(
+            ["Explain wave 3 Task 1: x (#900)"] + WAVE2_SUBJECTS))
+
+        def plans_of(log_answer, shallow="false\n") -> tuple:
+            def run(cmd, cwd, timeout):
+                if cmd[:2] == ["git", "fetch"]:
+                    return 0, ""
+                if cmd == MERGED_LOG_ARGS:
+                    return log_answer
+                if cmd == BEHIND_SHALLOW:
+                    return 0, shallow
+                return (0, f"{co / '.git'}\n") if cmd[:2] == ["git", "rev-parse"] else (1, "not asked here")
+
+            def read(_plan_dir):
+                return [dict(wl.parse_plan(s, (co / ".claude" / "plans" / f"{s}.md").read_text(), "2026-12-20"),
+                             key=(str(co), s)) for s in texts], []
+            s = collect(co, run, read_plans=read)
+            return {p["plan"]: {k: p[k] for k in ("landed", "landed_why") if k in p} for p in s["plans"]}, s
+        got, src_ok = plans_of((0, log))
+        case("⭐ backlog #999: `tasks-from:` reads the ids AND the phrase from the file it names, under the plan's own "
+             "checkout — two plans, two files, two results; the plan's own phrase is ignored, with a note",
+             (got["from2"], got["from3"], [n for n in src_ok["plan_notes"] if "lands-as" in n]),
+             ({"landed": {"phrase": "explain wave 2", "tasks": ["5", "5b", "6"],
+                          "named": [["5", 776], ["5b", 779], ["6", 782]], "stray": [
+                              ["3", 731], ["4", 731], ["5c", 780], ["7", 783], ["8", 784], ["9", 785], ["10", 786],
+                              ["11", 787], ["12", 789]]}},
+              {"landed": {"phrase": "explain wave 3", "tasks": ["1"], "named": [["1", 900]], "stray": []}},
+              ["from2.md: its own `lands-as:` is ignored, the phrase is read from docs/w2.md"]))
+        case("⛔ backlog #999: a `tasks-from:` file that is gone, or that a symlink puts OUTSIDE the checkout, is a "
+             "`landed_why` naming the path — never a `landed`",
+             (got["gone"], got["escape"]),
+             ({"landed_why": "docs/gone.md NOT READ (FileNotFoundError)"},
+              {"landed_why": "docs/link.md is outside the plan's checkout"}))
+        case("⛔ backlog #999: a phrase on a plan with no `### Task N:` heading is a `landed_why`; its own headings are "
+             "read when it has them",
+             (got["headless"], got["own"].get("landed", {}).get("named")),
+             ({"landed_why": "no task headings (`### Task N:`) in headless.md"}, [["12", 789]]))
+        case("backlog #999: a plan that declares nothing has neither key",
+             got["silent"], {})
+        case("⛔ backlog #999 r1 CL-3: a `tasks-from:` file that declares no phrase is a `landed_why` naming the file, never "
+             "`NOT DECLARED`: the plan did declare something",
+             got["undeclared-from"], {"landed_why": "docs/none.md declares no `lands-as:` phrase"})
+        case("⛔ backlog #999 r1 CX-4: through `collect`, a plan with two `lands-as:` lines is a `landed_why`, not a choice",
+             got["twice"], {"landed_why": "twice.md declares `lands-as:` 2 times, so none was chosen"})
+        cut, src_cut = plans_of((0, log), "true\n")
+        long_log = log + "".join(f"t{i}\t2026-12-01 10:00\tother\n" for i in range(500 - 14))
+        deep, _ = plans_of((0, long_log), "true\n")
+        case("⛔ backlog #999 r1 CX-1: through `collect`, a shallow clone's short log leaves a declaring plan NOT READ, and "
+             "the merges it does show are still read; a log that reaches the depth is counted, and says that depth",
+             (cut["own"], src_cut["errors"].get("merged"), src_cut["merged_by_pr"].get(789),
+              deep["own"].get("landed", {}).get("named"), deep["own"].get("landed", {}).get("depth")),
+             ({"landed_why": "merged log NOT READ: shallow history: this clone holds only 14 of origin/master's commits "
+                             "(`git fetch --unshallow` reads the rest)"}, None, "s1", [["12", 789]], 500))
+        unread, src_bad = plans_of((128, "fatal: no such ref"))
+        case("⛔ backlog #999: with the merged log unread a declaring plan says so — never an empty `named`; a plan that "
+             "declares nothing still says nothing",
+             (unread["own"], unread["from3"], unread["silent"], src_bad["errors"].get("merged")),
+             ({"landed_why": "merged log NOT READ: git log origin/master exited 128 with 18 chars"},
+              {"landed_why": "merged log NOT READ: git log origin/master exited 128 with 18 chars"}, {},
+              "git log origin/master exited 128 with 18 chars"))
+        case("backlog #999: a declaring plan that belongs to no checkout says its file was not read",
+             [land_plans(ps := [{"id": "x", "plan": "x", "lands_as": "a b"}], [], None, wl), ps[0].get("landed_why")],
+             [[], "the plan belongs to no checkout, so its file was NOT READ"])
+        own = lambda: [{"id": (str(co), "own"), "plan": "own", "lands_as": phrase}]
+        land_plans(read_ok := own(), _merged_rows(["Explain wave 2 Task 12: x (#789)"]), None, _sibling("gen-work-lines"), 500)
+        land_plans(read_no := own(), _merged_rows(["Explain wave 2 Task 13: x (#793)"]), "log gone", wl)
+        case("backlog #999: land_plans judges each plan by the rows and the log failure it is handed",
+             (read_ok[0].get("landed"), read_no[0].get("landed"), read_no[0].get("landed_why")),
+             ({"phrase": phrase, "tasks": ["12", "13"], "named": [["12", 789]], "stray": [], "depth": 500}, None,
+              "merged log NOT READ: log gone"))
+
+
+def _plan_clause_cases(case) -> None:
+    """backlog #999: the derived clause and the labelled hand count, wherever a plan is printed."""
+    import contextlib
+    import html as _h
+    import io
+    import tempfile
+    wl = _sibling("gen-work-lines")
+    phrase, hand0 = "explain wave 2", "steps ticked 0/52 (hand-written, NOT VERIFIED)"
+    of12 = "tasks named in merged subjects 12 of 18 (not named: 1, 2, 13, 14, 15, 16)"
+
+    def plan(name: str, **kw) -> dict:
+        return dict({"id": ["/m", name], "plan": name, "ticked": 0, "total": 52, "touched": "2026-12-20", "line": name,
+                     "serving": None, "parent": None, "reconstructed": False}, **kw)
+    landed = lambda ids, extra=(): {"phrase": phrase, "tasks": WAVE2_IDS, "named": [[t, 700] for t in ids],
+                                    "stray": [list(x) for x in extra]}
+    full = plan_landed(phrase, WAVE2_IDS, _merged_rows(WAVE2_SUBJECTS))
+    three = landed(["3", "5b", "16"], [("21", 801)])
+    why = "docs/gone.md NOT READ (FileNotFoundError)"
+    plans = [plan("p-named", landed=full), plan("p-three", landed=three, ticked=7), plan("p-silent", ticked=2, total=9),
+             plan("p-unread", landed_why=why), plan("p-all", landed=landed(WAVE2_IDS))]
+    src = {"merged_by_pr": {}, "merged_rows": [], "open": {}, "all": {}, "all_merge_sha": {}, "ledger": [],
+           "ledger_problems": [], "head": "aaaa111", "repo": "o/r", "errors": {}, "fates_error": None, "fates": {},
+           "closed_rows": set(), "needs": []}
+    snap = lambda ps: derive([], dict(src, plans=ps), "2026-12-21 10:00")
+    row = lambda units, name: next((u for u in units if u[3:].startswith(name + " · ")), "NO LINE")
+    text = tree_lines(snap(plans))
+    want3 = ("tasks named in merged subjects 3 of 18 (not named: 1, 2, 4, 5, 5c, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) · "
+             "also named, not in the plan: 21")
+    case("⭐ backlog #999 acceptance: the plans block prints the derived clause, then the LABELLED hand count — two plans "
+         "with different results give two different clauses",
+         [row(text, n) for n in ("p-named", "p-three")],
+         [f"├─ p-named · {of12} · {hand0} · 2026-12-20 · line p-named, no objective recorded",
+          f"├─ p-three · {want3} · steps ticked 7/52 (hand-written, NOT VERIFIED) · 2026-12-20 · line p-three, no "
+          "objective recorded"])
+    case("⛔ backlog #999: a plan whose declaration was not read says NOT READ and why, never `0 of`; one that names every "
+         "task lists no gap",
+         [landed_text(p) for p in plans[3:]] + ["0 of" in landed_text(plans[3])],
+         [f"tasks landed NOT READ ({why})", "tasks named in merged subjects 18 of 18", False])
+    case("⛔ backlog #999: a plan with neither key — undeclared, or from a snapshot logged before this — reads NOT DECLARED "
+         "beside its labelled hand count, with no exception",
+         row(text, "p-silent"), "├─ p-silent · tasks landed NOT DECLARED · steps ticked 2/9 (hand-written, NOT VERIFIED) "
+                                "· 2026-12-20 · line p-silent, no objective recorded")
+    page = [_h.unescape(re.sub(r"<[^>]+>", "", ln)) for ln in render_page([snap(plans)], "2026-12-21 10:00").split("\n")]
+    names = [p["plan"] for p in plans]
+    on_page = [next((u[u.index(n + " · "):] for u in page if n + " · tasks " in u), "NO LINE") for n in names]
+    case("⭐ backlog #999: the page's plan row holds the same words as the text, for all five kinds of result",
+         on_page, [row(text, n)[3:] for n in names])
+    global NOT_VERIFIED
+    kept, said = NOT_VERIFIED, []
+    try:
+        for NOT_VERIFIED in ("MARK ONE", "MARK TWO"):
+            said += [hand_count(plans[2]), hand_count({"ticked": 5, "total": 6})]
+    finally:
+        NOT_VERIFIED = kept
+    case("backlog #999: the hand count's label is built from the one NOT_VERIFIED constant", said,
+         [f"steps ticked {n} (hand-written, {m})" for m in ("MARK ONE", "MARK TWO") for n in ("2/9", "5/6")])
+
+    ten = landed([t for t, _ in full["named"][:10]])
+    diff = lambda a, b: [c for c in changes(snap([a]), snap([b])) if c.startswith("plan")]
+    case("⭐ backlog #999: the timeline says how many tasks a plan's merges name now; the hand count keeps its own line, "
+         "and each moves alone",
+         [diff(plan("p", landed=ten), plan("p", landed=full)),
+          diff(plan("p", landed=full), plan("p", landed=full, ticked=1)),
+          diff(plan("p", landed=ten), plan("p", landed=three, ticked=1))],
+         [["plan tasks named: p 10 → 12 of 18"],
+          [f"plan progress: p 0/52 → 1/52 (ticked by hand · {NOT_VERIFIED})"],
+          [f"plan progress: p 0/52 → 1/52 (ticked by hand · {NOT_VERIFIED})", "plan tasks named: p 10 → 3 of 18"]])
+    case("backlog #999: a move that is not a count — declared, unread, a task added to the plan, a stray — is said in "
+         "words; an old snapshot's undeclared plan is no change",
+         [diff(plan("p"), plan("p", landed=full)), diff(plan("p", landed=full), plan("p", landed_why=why)),
+          diff(plan("p", landed=ten), plan("p", landed=dict(full, tasks=WAVE2_IDS + ["17"]))),
+          diff(plan("p", landed=full), plan("p", landed=dict(full, stray=[["21", 801]]))), diff(plan("p"), plan("p"))],
+         [["plan tasks named: p NOT DECLARED → 12 of 18"], ["plan tasks named: p 12 of 18 → NOT READ"],
+          ["plan tasks named: p 10 of 18 → 12 of 19"],
+          ["plan tasks named: p 12 of 18, but which tasks, or why, changed"], []])
+    case("backlog #999: the one-line story counts a plan's newly named tasks",
+         [story(["plan tasks named: p 10 → 12 of 18"]), story(["plan tasks named: p 1 → 2 of 3"] * 2)],
+         ["Plan tasks named.", "Plan tasks named."])
+
+    lines = landed_task_lines(plans[0])
+    case("⭐ backlog #999: one line per task, in heading order, naming the PR or saying `not named` — two plans, two "
+         "answers; a plan with nothing derived has no such line",
+         (len(lines), lines[:4], lines[5:7], landed_task_lines(plans[1])[:4], landed_task_lines(plans[2]),
+          landed_task_lines(plans[3])),
+         (18, ["Task 1 — not named", "Task 2 — not named", "Task 3 — named by PR #731", "Task 4 — named by PR #731"],
+          ["Task 5b — named by PR #779", "Task 5c — named by PR #780"],
+          ["Task 1 — not named", "Task 2 — not named", "Task 3 — named by PR #700", "Task 4 — not named"], [], []))
+
+    with tempfile.TemporaryDirectory() as td:
+        co = pathlib.Path(td).resolve()
+        (co / ".claude" / "plans").mkdir(parents=True)
+        (co / "docs").mkdir()
+        (co / "docs" / "w2.md").write_text("<!-- lands-as: explain wave 2 -->\n### Task 5: a\n- [x] s\n### Task 13: b\n"
+                                           "- [ ] s\n")
+        (co / "docs" / "silent.md").write_text("### Task 5: a\n- [ ] s\n")
+        armed = co / ".claude" / "plans" / "armed.md"
+        armed.write_text("<!-- tasks-from: docs/w2.md -->\n<!-- lands-as: a phrase of its own -->\n- [ ] s\n")
+        log = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(WAVE2_SUBJECTS))
+        asked = []
+
+        def ask(answer, *paths, shallow=(0, "false\n"), root="/nowhere") -> tuple:
+            def run(cmd, cwd, timeout):
+                asked.append(cmd)
+                return answer if cmd == MERGED_LOG_ARGS else shallow if cmd == BEHIND_SHALLOW else (1, "not asked here")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                try:
+                    rc = main(["--landed", *map(str, paths)], root=pathlib.Path(root), run=run)
+                except Exception as exc:          # noqa: BLE001 - reported as the case's value
+                    rc = f"RAISED {type(exc).__name__}: {exc}"
+            return rc, out.getvalue().splitlines()
+        w2, silent, gone = co / "docs" / "w2.md", co / "docs" / "silent.md", co / "docs" / "gone.md"
+        derived = ["tasks named in merged subjects 1 of 2 (not named: 13)", "Task 5 — named by PR #776",
+                   "Task 13 — not named"]
+        others = "3, 4, 5b, 5c, 6, 7, 8, 9, 10, 11, 12"
+        derived[0] += f" · also named, not in the plan: {others}"
+        case("⭐ backlog #999: `--landed` prints the path, the clause as its SECOND line, one line per task and the labelled "
+             "hand count, rc 0 — for a committed plan, for an armed one through its own checkout, for an undeclared one",
+             [ask((0, log), w2), ask((0, log), armed), ask((0, log), silent)],
+             [(0, [str(w2), *derived, "steps ticked 1/2 (hand-written, NOT VERIFIED)"]),
+              (0, [str(armed), *derived, "steps ticked 0/1 (hand-written, NOT VERIFIED)",
+                   "⚠ armed.md: its own `lands-as:` is ignored, the phrase is read from docs/w2.md"]),
+              (0, [str(silent), "tasks landed NOT DECLARED", "steps ticked 0/1 (hand-written, NOT VERIFIED)"])])
+        not_run = "⚠ CANNOT RUN — treat this as NOT RUN"
+        case("⛔ backlog #999: `--landed` exits 2 and says `treat this as NOT RUN` when the merged log or the plan file is "
+             "unread — one unread plan of two is enough, and the readable one is still answered",
+             [ask((128, "fatal"), w2), ask((0, log), gone, silent)],
+             [(2, [str(w2), "tasks landed NOT READ (merged log NOT READ: git log origin/master exited 128 with 5 chars)",
+                   not_run, "steps ticked 1/2 (hand-written, NOT VERIFIED)"]),
+              (2, [str(gone), "tasks landed NOT READ (gone.md NOT READ (FileNotFoundError))", not_run,
+                   "steps ticked NOT READ", str(silent), "tasks landed NOT DECLARED",
+                   "steps ticked 0/1 (hand-written, NOT VERIFIED)"])])
+        case("backlog #999: `--landed` reads the merged log and asks whether the clone is shallow — no fetch, no gh",
+             sorted({tuple(c) for c in asked}), sorted([tuple(MERGED_LOG_ARGS), tuple(BEHIND_SHALLOW)]))
+
+        # ── r1: what one `--landed` run says of a plan it may not count ──
+        def said(text, *subjects, files=(), **kw) -> tuple:
+            """`(rc, second line)` for a committed plan holding `text`, in a checkout of its own beside `files`."""
+            with tempfile.TemporaryDirectory(dir=co) as one:
+                for rel, body in ((f"{COMMITTED}/p.md", text), *files):
+                    f = pathlib.Path(one) / rel
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_bytes(body if isinstance(body, bytes) else body.encode())
+                rows = "".join(f"s{i}\t2026-12-20 10:00\t{s}\n" for i, s in enumerate(subjects))
+                rc, out = ask((0, rows), pathlib.Path(one) / COMMITTED / "p.md", root=one, **kw)
+            return rc, (out + ["", ""])[1]
+        COMMITTED = "docs/superpowers/plans"
+        mark = lambda p: f"<!-- lands-as: {p} -->\n"
+        heads, first = "### Task 1: a\n### Task 2: b\n", "Alpha one Task 1: x (#1)"
+        alpha = mark("alpha one") + heads
+        counted = (0, "tasks named in merged subjects 1 of 2 (not named: 2)")
+        unread = lambda why: (2, f"tasks landed NOT READ ({why})")
+        case("⛔ backlog #999 r1 CX-1: a shallow clone whose log is short is NOT READ, and so is a probe that does not "
+             "answer; an unshallow clone with the same short log is counted",
+             [said(alpha, first, shallow=s) for s in ((0, "true\n"), (128, "fatal: x"), (0, "maybe\n"), (0, "false\n"))],
+             [unread("merged log NOT READ: shallow history: this clone holds only 1 of origin/master's commits "
+                     "(`git fetch --unshallow` reads the rest)"),
+              unread("merged log NOT READ: git rev-parse --is-shallow-repository exited 128: fatal: x"),
+              unread("merged log NOT READ: git rev-parse --is-shallow-repository exited 0: maybe"), counted])
+        case("⭐ backlog #999 r1 CX-1: a log that reaches MERGED_DEPTH is counted even in a shallow clone, and the clause "
+             "names that depth; one commit fewer names no depth",
+             [said(alpha, first, *["other"] * n, shallow=s) for n, s in ((499, (0, "true\n")), (498, (0, "false\n")))],
+             [(0, "tasks named in the newest 500 merged subjects 1 of 2 (not named: 2)"), counted])
+        case("⛔ backlog #999 r1 CL-1: a phrase no subject carries says so beside the zero; one that is carried by a "
+             "subject naming no task does not",
+             [said(alpha, s) for s in ("Alhpa one Task 1: x (#1)", "Alpha one: the plan (#1)")],
+             [(0, "tasks named in merged subjects 0 of 2 (not named: 1, 2)" + end)
+              for end in (' — no merged subject read carries "alpha one"', "")])
+        q = f"{COMMITTED}/q.md"
+        inside = '"alpha one" is part of "Alpha One beta", which q.md declares, so their merges cannot be told apart'
+        case("⛔ backlog #999 r1 CX-2: a phrase inside a longer one that another plan declares, committed or private, is "
+             "NOT READ, naming both; the longer one is still counted",
+             [said(alpha, "Alpha one beta Task 1: x (#1)", files=[(at, mark("Alpha One beta") + heads)])
+              for at in (q, ".claude/plans/q.md")]
+             + [said(mark("alpha one beta") + heads, "Alpha one beta Task 1: x (#1)", files=[(q, alpha)])],
+             [unread(inside), unread(inside), counted])
+        nested = [f"{COMMITTED}/archive/q.md", ".claude/plans/old/deep/q.md"]
+        case("⛔ backlog #999 r2 CX2-1: a plan in a SUBDIRECTORY that declares the longer phrase makes the shorter one NOT "
+             "READ, named by its path there; one that declares an unrelated phrase leaves the count",
+             [said(alpha, "Alpha one beta Task 2: x (#10)", first, files=[(at, mark(p) + heads)])
+              for p in ("Alpha One beta", "gamma two") for at in nested],
+             [unread(inside.replace("q.md", at)) for at in ("archive/q.md", "old/deep/q.md")]
+             + [(0, "tasks named in merged subjects 2 of 2")] * 2)
+        case("backlog #999 r1 CX-2: what does not carry the phrase is no overlap — the same phrase in another case, one "
+             "that only starts with it, one a `tasks-from:` line sets aside",
+             [said(alpha, first, files=[(q, body)]) for body in
+              (mark("ALPHA one"), mark("alpha ones"), "<!-- tasks-from: docs/x.md -->\n" + mark("alpha one beta"))],
+             [counted] * 3)
+        case("⛔ backlog #999 r1 CX-2: another plan file that cannot be read leaves the overlap unknown, so NOT READ",
+             said(alpha, first, files=[(q, b"\xff")]),
+             unread("q.md NOT READ (UnicodeDecodeError), so a longer phrase it may declare is unknown"))
+        case("⛔ backlog #999 r1 CX-3: a marker or a task heading inside a code fence declares nothing; the same lines "
+             "outside it do",
+             [said(t, first) for t in ("```\n" + mark("alpha one") + "```\n" + heads,
+                                       alpha + "~~~\n### Task 3: quoted\n~~~\n", alpha + "### Task 3: c\n")],
+             [(0, "tasks landed NOT DECLARED"), counted, (0, "tasks named in merged subjects 1 of 3 (not named: 2, 3)")])
+        owner = "<!-- tasks-from: docs/x.md -->\n"
+        case("⛔ backlog #999 r1 CX-4: a repeated marker is a reason naming the file that repeats it, here or in the file "
+             "`tasks-from:` names",
+             [said(owner + owner, first, files=[("docs/x.md", alpha)]),
+              said(owner, first, files=[("docs/x.md", mark("alpha two") + alpha)])],
+             [unread("p.md declares `tasks-from:` 2 times, so none was chosen"),
+              unread("docs/x.md declares `lands-as:` 2 times, so none was chosen")])
+        case("⛔ backlog #999 r1 CL-4: a phrase of one word is NOT READ, typed in the plan or in the file it names",
+             [said(mark("alpha") + heads, first), said(owner, first, files=[("docs/x.md", mark("one") + heads)])],
+             [unread(f'the phrase "{w}" in {f} needs at least two words: one word matches other plans\' merged subjects')
+              for w, f in (("alpha", "p.md"), ("one", "docs/x.md"))])
+        case("⛔ backlog #999 r1 CL-5: a `tasks-from:` file that is not UTF-8 is NOT READ, not an exception",
+             said(owner, first, files=[("docs/x.md", b"\xff" + alpha.encode())]),
+             unread("docs/x.md NOT READ (UnicodeDecodeError)"))
+        case("⛔ backlog #999 r1 CL-5: a merged log that exits 0 with nothing in it is NOT READ, never a zero",
+             said(alpha), unread("merged log NOT READ: git log origin/master exited 0 with 0 chars"))
+
+
 def _self_test_body(st) -> None:
     """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep.
 
@@ -11311,16 +12368,17 @@ def _self_test_cases(st, *, outside: dict) -> None:
           ["/goal-tree#goal-dev-speed", "/goal-tree#goal-token-usage"], [(True, False, True), (True, False, True)]))
     _nop = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'), src(), "2026-11-28 10:00")
     case("agenda: no PRIORITY, no line",
-         _t20(lambda: ("priority" in _nop, agenda_lines(_nop), agenda_lines(dict(_nop, agenda=None)), "PRIORITY" in render_text(_nop),
+         _t20(lambda: ("priority" in _nop, agenda_lines(_nop)[1:], agenda_lines(dict(_nop, agenda=None))[1:], "PRIORITY" in render_text(_nop),
           '<p class="priority">' in agenda_html(dict(_nop, agenda=None)),
-          render_text(_nop) == "\n".join(needs_lines(_nop) + [""] + tree_lines(_nop) + [""] + list(DW_LEGEND)))),
+          render_text(_nop) == "\n".join(needs_lines(_nop) + [""] + ["AGENDA — not captured in this snapshot", ""]
+                                         + tree_lines(_nop) + [""] + list(DW_LEGEND)))),
          (False, [], [], False, False, True))
     _dn = _CHECK_FEATURES.parse_features('# F\n## PRODUCT\n### g\nfor: G.\ndone: 2026-11-20 12:00 "finished"\n'
                                          '### h\nfor: H.\ndone: 2026-11-21 08:00 "also finished"\n')[0]
     _dd = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'
                                '## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00")
     case("agenda: a done node with an open thread is flagged",
-         _t20(lambda: (_dd.get("done_open"), agenda_lines(_dd), [g["slug"] for g in _dd["goals"]],
+         _t20(lambda: (_dd.get("done_open"), agenda_lines(_dd)[:-1], [g["slug"] for g in _dd["goals"]],
           "⚠ g was marked done 2026-11-20 12:00 (declared · NOT VERIFIED), and a thread under it is open" in agenda_html(dict(_dd, agenda=None)),
           "done_open" in derive(parse_threads('## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00"))),
          ([{"slug": "g", "done": "2026-11-20 12:00"}],
@@ -12604,7 +13662,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
           "stands for 0 open answers</b>" in needs_html(
               {"needs": [dict(_z0[0], multi=0, also=[])], "needs_not_read": []})), (True, True))
     case("consolidating never changes the caller's items", [n["also"] for n in _b], [[], [], []])
-    _ns = derive(goals, src(needs=[]), "t")
+    _ns = dict(derive(goals, src(needs=[]), "t"), agenda=None)   # as `main` stores one: an agenda, or None recorded
     case("⭐ an empty list read from ALL three sources says nothing waits on you",
          (needs_state(_ns), needs_lines(_ns)[0].startswith("NEEDS YOU — nothing waits on you")),
          ("none", True))
@@ -12926,7 +13984,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
     _pt = tree_lines(_ps)
     case("⭐ #389: the tree draws the plans section, one line per plan, objective included",
          ([ln for ln in _pt if ln.startswith("PLANS NOT TICKED CLOSED")][:1] != [],
-          any(ln.startswith("├─ kid · (1/2 ticked by hand · NOT VERIFIED) · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
+          any(ln.startswith("├─ kid · tasks landed NOT DECLARED · steps ticked 1/2 (hand-written, NOT VERIFIED) · 2026-10-22 · branched from ship · line ship: \"ship the page\"")
               for ln in _pt),
           "⚠ plans: a checkout could not be read" in _pt), (True, True, True))
     _ps2 = dict(_ps, plans=[dict(_op[0], ticked=2), {**_op[1], "plan": "new-one", "id": "new-one"}])
@@ -12953,11 +14011,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("⭐ #389: the page links the FROZEN work-lines archive",
          f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a>' in render_page([_ps], "t"), True)
 
+    _plan_landed_cases(case)
+    _plan_clause_cases(case)
+
     # ── rendering ────────────────────────────────────────────────────────────────────────────
     txt = "\n".join(tree_lines(snap))
-    case("--print leads with the NEEDS YOU block, then the tree",
-         [ln.split(" — ")[0] for ln in render_text(snap).splitlines()[:3]],
-         ["NEEDS YOU", "", 'GOAL 1 · alpha-one (2026-10-26 09:51) "do the first thing"'])
+    case("--print leads with the NEEDS YOU block, then the agenda, then the tree",
+         [ln.split(" — ")[0] for ln in render_text(snap).splitlines()[:5]],
+         ["NEEDS YOU", "", "AGENDA", "", 'GOAL 1 · alpha-one (2026-10-26 09:51) "do the first thing"'])
     case("the tree's root is the goal's own words, quoted, with its time",
          txt.splitlines()[0], 'GOAL 1 · alpha-one (2026-10-26 09:51) "do the first thing"')
     case("each relation is a branch, and the last one closes with └─",
@@ -13549,7 +14610,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ([("documents", "decision", "2026-10-19-x-design.md", "/src/docs/superpowers/specs/2026-10-19-x-design.md",
                 None)], "items", [], "none", None))
         case("comp-suite 4.7: ...and that all-clear lists the documents among the sources read",
-             "specs' and plans' Status lines" in needs_lines(_d2n)[0], True)
+             "specs' and plans' Status lines" in needs_lines(dict(_d2n, agenda=None))[0], True)
         _dsnap("🟠 needs-you — x")
         (r / ASKS_REL / "2026-12-09-x.md").write_text(
             "# Approve 2026-10-19-x-design.md?\n\n" + ASK_BODY, encoding="utf-8")
@@ -13584,7 +14645,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                     if _link:
                         _dp.symlink_to("nowhere")
                     _dgs = collect(r, run_ok)
-                    _dgn = derive(goals, dict(_dgs, needs=[]), "t")
+                    _dgn = dict(derive(goals, dict(_dgs, needs=[]), "t"), agenda=None)
                     _dang.append((sorted(k for k in _dgs["errors"] if k in NEEDS_SOURCES), needs_state(_dgn),
                                   "nothing waits on you" in render_text(_dgn)))
                     _dp.unlink(missing_ok=True)
@@ -13712,13 +14773,15 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 _gate6.read_answered_asks = _real_ra
         _why6 = "ValueError: fixture: the answered asks <b>could not</b> be read"
         _u65a, _u900 = _unread6(_s65an), _unread6(_s900)
+        _plain900 = dict(_s65an, agenda=None)    # none recorded: the plain "nothing waits on you" line, no agenda note
         case("⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print "
-             "and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control "
-             "first: no error, no line)",
+             "and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), "
+             "and three rows waiting (the control first: no error, no line)",
              (_s65c["errors"], _unread6(derive(goals, _s65c, "t")),
               [(needs_state(s_), s_["needs_not_read"], u[0], [_why6 in ln for ln in u[1]], u[2])
-               for s_, u in ((_s65an, _u65a), (_s900, _u900))]),
-             ({}, ([], [], []), [("none", [], [], [True], [True]), ("items", [], [], [True], [True])]))
+               for s_, u in ((_s65an, _u65a), (_plain900, _unread6(_plain900)), (_s900, _u900))],
+              ["nothing waits on you" in needs_lines(s_)[0] for s_ in (_s65an, _plain900)]),
+             ({}, ([], [], []), [("none", [], [], [True], [True])] * 2 + [("items", [], [], [True], [True])], [False, True]))
         case("⛔ backlog #900: ...and the snapshot still records it, so one whose marks were not read is never logged",
              [_why6 in c for c in _s65an["cannot"]], [True])
         _u900s = _unread6(_s900s)
@@ -13761,7 +14824,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # reach the case that names it, not crash here first (the CI sweep caught exactly that)
         _log_p = r / "main" / LOG_REL
         _log_before = _log_p.read_text() if _log_p.is_file() else None
-        AG = ("window: until the reset\nchange-if: the owner reprioritises\n## today\n"
+        AG = ("window: until the reset\nuntil: 2026-12-25 02:00\nchange-if: the owner reprioritises\n## today\n"
               "- PR #20 · land the merged one\n- backlog #11 · the row an open PR works on\n- restart the server\n"
               "## after\n- backlog #12 · not started\n")
         ag = parse_agenda(AG)
@@ -13781,12 +14844,307 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ("line 1: a step before any" in _bad, "line 3: an agenda line is" in _bad, "no `window:` line" in _bad),
              (True, True, True))
         case("⛔ a second `window:` line is refused, not silently overwritten",
-             "a second `window:` line" in (ag_bad("window: a\nwindow: b\n## g\n- x\n") or ""), True)
+             "a second `window:` line" in (ag_bad("window: a\nwindow: b\nuntil: 2026-12-25 02:00\n## g\n- x\n") or ""), True)
         case("⛔ an agenda with no steps is refused, not recorded as an empty plan",
-             "no steps" in (ag_bad("window: w\n## g\n") or ""), True)
+             "no steps" in (ag_bad("window: w\nuntil: 2026-12-25 02:00\n## g\n") or ""), True)
+
+        # ── backlog #997: an agenda DECLARES the minute it ends (`until:`), and the store carries it ────────────
+        _u997 = lambda v, body="## g\n- x\n": f"window: w\nuntil: {v}\n{body}"
+        _got997 = lambda text: _t20(lambda: parse_agenda(text)["until"])
+        case("⭐ backlog #997: `until: YYYY-MM-DD HH:MM` is read as the minute the agenda ends",
+             _got997(_u997("2026-12-25 02:00")), "2026-12-25 02:00")
+        case("backlog #997: two agendas with distinct ends keep each its own",
+             [_got997(_u997(v)) for v in ("2026-12-25 02:00", "2027-01-01 02:00")],
+             ["2026-12-25 02:00", "2027-01-01 02:00"])
+        case("⛔ backlog #997: an agenda that declares no `until:` is refused, and told the shape it takes",
+             "until: YYYY-MM-DD HH:MM" in (ag_bad("window: until Fri 12-25 02:00\n## g\n- x\n") or ""), True)
+        case("⛔ backlog #997: an `until:` that is not one exact minute is refused by its line — a weekday, no time, "
+             "seconds, a month 13, unpadded digits",
+             ["line 2: `until:`" in (ag_bad(_u997(v)) or "") for v in
+              ("Fri 12-25 02:00", "2026-12-25", "2026-12-25 02:00:00", "2026-13-01 02:00", "2026-1-5 2:00")], [True] * 5)
+        case("⛔ backlog #997: a second `until:` line is refused, not silently overwritten",
+             "line 3: a second `until:` line" in (ag_bad(_u997("2026-12-25 02:00", "until: 2027-01-01 02:00\n## g\n- x\n"))
+                                                  or ""), True)
+        _rec997 = {"kind": "agenda", "at": "2026-12-17 20:00", "id": 1, "window": "w", "change_if": None,
+                   "steps": [{"when": "g", "text": "x", "refs": []}]}
+
+        def _snap997(rec):
+            """A stored record, derived as a snapshot's agenda, read back by the ONE reader."""
+            return snap_agenda({"agenda": derive_agenda(dict(rec, ticked=[]), src())})
+        case("backlog #997: an agenda recorded before `until:` existed still reads, and carries no `until`",
+             [(k, "until" in v) for k, v in [_snap997(_agenda_records(json.dumps(_rec997), "x")[0])]], [("ok", False)])
+
+        def _stored997(v):
+            try:
+                return _agenda_records(json.dumps(dict(_rec997, until=v)), "x")[0]["until"]
+            except Malformed as exc:
+                return "malformed" if "until" in str(exc) else str(exc)
+        case("⛔ backlog #997: a STORED `until` that is no minute is MALFORMED where the log is read, and in a snapshot; "
+             "a good one is read",
+             [(_stored997(v), snap_agenda({"agenda": dict(derive_agenda(dict(_rec997, ticked=[]), src()), until=v)})[0])
+              for v in (12, "soon", "2026-12-25 02:00")],
+             [("malformed", "malformed"), ("malformed", "malformed"), ("2026-12-25 02:00", "ok")])
+        _p997 = r / "main" / ".claude" / "agenda-997.jsonl"
+
+        def _round997(v):
+            record_agenda(_p997, dict(_rec997, until=v), "2026-12-17 20:00", src())
+            try:
+                return snap_agenda({"agenda": derive_agenda(agendas(read_agenda_log(_p997))[-1], src())})[1].get("until")
+            except Malformed as exc:    # a red value here, never the end of the suite: later cases are what mutations name
+                return str(exc)
+        case("⭐ backlog #997: the declared end survives the log and the snapshot — two agendas, each its own",
+             [_round997(v) for v in ("2026-12-25 02:00", "2027-01-01 02:00")], ["2026-12-25 02:00", "2027-01-01 02:00"])
+        _p997.unlink()
+        _steps997 = [("today", "PR #20 · land the merged one", [["PR", 20]]),
+                     ("today", "backlog #11 · the row an open PR works on", [["backlog", 11]]),
+                     ("today", "restart the server", []), ("after", "backlog #12 · not started", [["backlog", 12]])]
+        _shape997 = lambda a: (a["window"], a["change_if"], [(x["when"], x["text"], x["refs"]) for x in a["steps"]])
+        case("backlog #997: `until:` moves nothing else — window, change-if and every step read as they did without it",
+             _shape997(ag), ("until the reset", "the owner reprioritises", _steps997))
+        _tail997 = AG.replace("until: 2026-12-25 02:00\n", "") + "until: 2026-12-26 03:00\n"
+        case("backlog #997: `until:` is read on ANY line — after the last step, with the same steps",
+             (_got997(_tail997), _t20(lambda: _shape997(parse_agenda(_tail997)))),
+             ("2026-12-26 03:00", _shape997(ag)))
+
+        # ── backlog #997 Task 2: EXPIRED, judged by the READER's clock, in the agenda and in NEEDS YOU ───────────
+        _end997 = "2026-12-18 02:00"
+        _said997 = f"EXPIRED {_end997} — no current agenda"          # the clause, in this suite's own words
+        _note997 = f"the agenda {_said997}"
+        _dag997 = derive_agenda(dict(_rec997, until=_end997, ticked=[]), src())
+        # taken BEFORE the end: a judge that reads the snapshot's own time calls it current at any clock
+        _sn997 = dict(_ns, at="2026-12-17 20:00", agenda=_dag997)
+        _old997 = dict(_sn997, agenda=derive_agenda(dict(_rec997, ticked=[]), src()))
+        _hd997 = lambda sn, now: _t20(lambda: agenda_lines(sn, now)[0])
+
+        def _pg997(sn, now):
+            """(the section's opening tag, its h2 and first meta line with every tag removed)."""
+            pg = _t20(lambda: agenda_html(sn, now))
+            top = re.search(r'(?s)<h2.*?</h2>\s*(<p class="meta.*?</p>)?', pg) if isinstance(pg, str) else None
+            return (pg.split(">", 1)[0] + ">", html.unescape(re.sub(r"<[^>]*>", " ", top.group(0)))) if top else (str(pg), "")
+        _cur997 = f"AGENDA — the current plan, set 2026-12-17 20:00 · until {_end997} · w"
+        _exp997 = f"AGENDA — EXPIRED {_end997} — no current agenda (set 2026-12-17 20:00 · w)"
+        _late997, _early997 = "2026-12-18 03:00", "2026-12-18 01:59"
+        _two997 = [(_hd997(_sn997, t), _pg997(_sn997, t)) for t in (_late997, _early997)]
+        case("⭐ backlog #997: one agenda read an hour past its end is EXPIRED and a minute before it is the current plan — "
+             "text and page",
+             [(h, pg[0], _said997 in pg[1], "the current plan" in pg[1], f"until {_end997}" in pg[1]) for h, pg in _two997],
+             [(_exp997, '<section class="agenda expired">', True, False, False),
+              (_cur997, '<section class="agenda">', False, True, True)])
+        case("⛔ backlog #997: an agenda is expired AT the minute it ends, and a reader's clock may carry seconds",
+             [_t20(lambda: agenda_expiry(_dag997, t)) for t in (_end997, "2026-12-18 02:00:01", "2026-12-18 01:59:59")]
+             + [_t20(lambda: agenda_expiry(_old997["agenda"], _late997))],
+             [("expired", _end997), ("expired", _end997), ("current", _end997), ("undeclared", None)])
+        case("⛔ backlog #997: an agenda that declares no end says so at any clock — never EXPIRED, and NEEDS YOU says nothing "
+             "of it",
+             [(_hd997(_old997, t), "end NOT DECLARED" in _pg997(_old997, t)[1], "EXPIRED" in _pg997(_old997, t)[1],
+               _t20(lambda: agenda_note(_old997, t))) for t in (_early997, "2030-01-01 00:00", "yesterday")],
+             [("AGENDA — the current plan, set 2026-12-17 20:00 · w · end NOT DECLARED", True, False, None)] * 3)
+        case("⭐ backlog #997: the READER's clock decides, not the snapshot's — taken before the end and read after it is "
+             "expired; with no clock given it is read at its own time",
+             [(_hd997(_sn997, t), _pg997(_sn997, t)[0]) for t in ("2026-12-19 09:00", None)],
+             [(_exp997, '<section class="agenda expired">'), (_cur997, '<section class="agenda">')])
+        _noat997 = {k: v for k, v in _sn997.items() if k != "at"}
+        case("⛔ backlog #997: with no clock, or one that is no time, the expiry is NOT READ — never current, never expired",
+             [(h.startswith("AGENDA — set 2026-12-17 20:00 · w · expiry NOT READ ("), "expiry NOT READ (" in pg[1],
+               any(w in h + pg[1] for w in ("EXPIRED", "the current plan")))
+              for h, pg in [(str(_hd997(sn, t)), _pg997(sn, t)) for sn, t in ((_noat997, None), (_sn997, "yesterday"))]],
+             [(True, True, False)] * 2)
+        _st997 = [[ln for ln in agenda_lines(_sn997, t) if re.match(r"\s+\d+\. ", ln)] for t in (_late997, _early997)]
+        case("backlog #997: an expired agenda still lists every step the current one did",
+             ([ln.split(" · ")[0] for ln in _st997[0]], len(_st997[0])), ([ln.split(" · ")[0] for ln in _st997[1]], 1))
+        _nl997 = lambda sn, t: _t20(lambda: needs_lines(sn, t))
+        case("⛔ backlog #997: with nothing else waiting, NEEDS YOU says the agenda expired — never 'nothing waits on you' over it",
+             _nl997(_sn997, _late997), [f"NEEDS YOU — no decision waits on you, and {_note997}"])
+        _ask997 = {"source": "asks", "ref": "2026-12-17-pick", "text": "Pick one.", "kind": "decision", "href": None}
+        _items997 = dict(_sn997, needs=[_ask997], needs_mark_not_read="gh down")
+        _unread997 = dict(_items997, needs=[], needs_not_read=["the backlog: unreadable"])
+        _bare997 = lambda sn: {k: v for k, v in sn.items() if k != "agenda"}   # a snapshot that holds no agenda
+        _none997 = lambda sn: dict(sn, agenda=None)   # none recorded: what NEEDS YOU says when no agenda bears on it
+
+        def _plus997(sn):
+            """The same NEEDS YOU without an agenda, the clause put in by hand just before its answered-ask mark line."""
+            was = needs_lines(_none997(sn), _late997)
+            return was[:-1] + [_note997] + was[-1:]
+        case("⛔ backlog #997: with an ask waiting, and with a source not read, NEEDS YOU gains exactly ONE line, the clause, "
+             "after every item and NOT READ line and before the answered-ask mark",
+             [(needs_state(sn), _nl997(sn, _late997) == _plus997(sn), _plus997(sn)[-1].startswith("⚠ the answered-ask mark"))
+              for sn in (_items997, _unread997)], [("items", True, True), ("not-read", True, True)])
+        case("backlog #997: while the agenda is current NEEDS YOU says nothing of it, in every state",
+             [_nl997(sn, _early997) == needs_lines(_none997(sn), _early997) for sn in (_sn997, _items997, _unread997)],
+             [True] * 3)
+        _seen997 = lambda sn, t: _note997 in html.unescape(re.sub(r"<[^>]*>", "", needs_html(sn, t)))
+        _title997 = re.search(r'<p class="quiet" title="([^"]*)"', needs_html(_sn997, _late997))
+        case("⛔ backlog #997: the page's NEEDS YOU SHOWS the clause as text in all three states, by the build clock, and the "
+             "quiet line's title says it too",
+             ([(_seen997(sn, _late997), _seen997(sn, _early997)) for sn in (_sn997, _items997, _unread997)],
+              _note997 in html.unescape(_title997.group(1) if _title997 else "")), ([(True, False)] * 3, True))
+        _kinds997 = [{}, {"agenda": None}, {"agenda": {"malformed": "m"}}]
+        case("backlog #997: an agenda not captured, not recorded or malformed is never called expired; its headings are as before",
+             [("EXPIRED" in str(_t20(lambda: agenda_note(sn, _late997))), agenda_lines(sn, _late997),
+               re.search(r"<h2[^>]*>(.*?)</h2>", agenda_html(sn, _late997)).group(1)) for sn in _kinds997],
+             [(False, ["AGENDA — not captured in this snapshot"], "AGENDA — not captured in this snapshot"),
+              (False, ["AGENDA — none recorded"], "AGENDA — none recorded"),
+              (False, ["AGENDA — NOT READ: MALFORMED — m"], "AGENDA — NOT READ: MALFORMED — m")])
+        # backlog #1030: what cannot be judged is NOT READ, in NEEDS YOU too — never "nothing"
+        _quiet1030 = lambda sn, t: re.sub(r"<[^>]*>", "", _t20(lambda: needs_html(sn, t))).strip()
+        _bad1030 = dict(_sn997, agenda={"malformed": "m"})
+        _nr1030 = "the agenda was NOT READ, so whether it is past its end is not known"
+        case("⛔ backlog #1030: over an agenda that could not be read NEEDS YOU says so, in text and on the page, whatever "
+             "else waits; with none recorded it says nothing of it",
+             ([(_nl997(sn, _late997)[0], html.unescape(_quiet1030(sn, _late997)))
+               for sn in (_bad1030, dict(_sn997, agenda=None))],
+              _nr1030 in _nl997(dict(_items997, agenda={"malformed": "m"}), _late997)),
+             ([(f"NEEDS YOU — no decision waits on you, and {_nr1030}", f"Needs you — no decision waits on you, and {_nr1030}"),
+               (needs_lines(_none997(_sn997))[0], "Needs you — nothing")], True))
+        case("⛔ backlog #1030: over a declared end the clock could not judge, NEEDS YOU says the expiry was NOT READ and why",
+             [_nl997(sn, t)[0] for sn, t in ((_sn997, "yesterday"), (_noat997, None))],
+             ["NEEDS YOU — no decision waits on you, and the agenda's expiry was NOT READ (the clock reads 'yesterday', which "
+              "is no time)", "NEEDS YOU — no decision waits on you, and the agenda's expiry was NOT READ (no clock to judge "
+              "it by)"])
+        # r1 CX-3: a snapshot that holds no agenda is SAID by every text reader, as the page says it
+        _words1030 = lambda sn: [agenda_lines(sn, _late997), agenda_view_lines(sn, _late997),
+                                 [ln for ln in render_text(sn, _late997).splitlines() if ln.startswith("AGENDA")],
+                                 re.findall(r"<h2>(AGENDA.*?)</h2>", agenda_html(sn, _late997))]
+        case("⛔ backlog #1030 r1: a snapshot taken before agendas were recorded says so in every text form, in the page's "
+             "words, never silence", _t20(lambda: _words1030(_bare997(_sn997))),
+             [["AGENDA — not captured in this snapshot"]] * 4)
+        case("⛔ backlog #1030 r1: with no agenda recorded every text form says that, in the page's words, once",
+             _t20(lambda: _words1030(_none997(_sn997))), [["AGENDA — none recorded"]] * 4)
+        _nc1030 = "the agenda was not captured in this snapshot, so whether it is past its end is not known"
+        case("⛔ backlog #1030 r1: over a snapshot that holds no agenda NEEDS YOU says it cannot tell, in text and on the "
+             "page, whatever else waits",
+             (_nl997(_bare997(_sn997), _late997)[0], html.unescape(_quiet1030(_bare997(_sn997), _late997)),
+              _nc1030 in _nl997(_bare997(_items997), _late997)),
+             (f"NEEDS YOU — no decision waits on you, and {_nc1030}", f"Needs you — no decision waits on you, and {_nc1030}",
+              True))
+        _torn1032 = dict(_sn997, agenda_history="")
+        case("⛔ backlog #1032 r1: --agenda over earlier agendas that cannot be read still says they were NOT READ",
+             [("EXPIRED" in ls[0], [ln for ln in ls if "earlier" in ln]) for ls in
+              (agenda_view_lines(_torn1032, _late997), agenda_view_lines(_torn1032, _early997))],
+             [(past, ["  ⚠ earlier agendas NOT READ — the snapshot's earlier agendas are not in an agenda's shape"])
+              for past in (True, False)])
+        # r2 CX-1: every state of the current agenda x every state of the earlier ones, in all three outputs. The table is
+        # written out by hand, never built from the renderers' own words: each cell is (the current agenda's line, what
+        # is said of the earlier ones), and a row's second half is the same whatever the current agenda's state is.
+        _rows1030 = [dict(id=i, at=f"s{i}", replaced_at=f"r{i}", window=f"w{i}",
+                          steps=[dict(n=1, state="merged", text="done one"), dict(n=2, state="open", text="left one")])
+                     for i in (2, 1)]
+        _shape1030 = "earlier agendas NOT READ — the snapshot's earlier agendas are not in an agenda's shape"
+        _two1030r2 = ["agenda #2 · set s2 · replaced r2 · 1/2 done by then · w2",
+                      "agenda #1 · set s1 · replaced r1 · 1/2 done by then · w1"]
+        _now1030 = [("absent", {}, "AGENDA — not captured in this snapshot"), ("null", {"agenda": None}, "AGENDA — none recorded"),
+                    ("malformed", {"agenda": {"malformed": "torn"}}, "AGENDA — NOT READ: MALFORMED — torn"),
+                    ("present", {"agenda": _sn997["agenda"]}, "AGENDA — EXPIRED")]
+        _was1030 = [   # (the earlier agendas' state, the snapshot's key, --print, --agenda, the page)
+            ("missing", {}, [], [], []),
+            ("empty", {"agenda_history": []}, [], [], []),
+            ("a string", {"agenda_history": ""}, [f"  ⚠ {_shape1030}"], [f"  ⚠ {_shape1030}"], [f"⚠ {_shape1030}"]),
+            ("null", {"agenda_history": None}, [f"  ⚠ {_shape1030}"], [f"  ⚠ {_shape1030}"], [f"⚠ {_shape1030}"]),
+            ("said unread", {"agenda_history": {"malformed": "why <b>"}}, ["  ⚠ earlier agendas NOT READ — why <b>"],
+             ["  ⚠ earlier agendas NOT READ — why <b>"], ["⚠ earlier agendas NOT READ — why <b>"]),
+            ("said unread, no reason", {"agenda_history": {"malformed": ""}},
+             [f"  ⚠ {_shape1030}"], [f"  ⚠ {_shape1030}"], [f"⚠ {_shape1030}"]),
+            ("said unread, a blank reason", {"agenda_history": {"malformed": " \n\t"}},
+             [f"  ⚠ {_shape1030}"], [f"  ⚠ {_shape1030}"], [f"⚠ {_shape1030}"]),
+            ("two", {"agenda_history": _rows1030},
+             ["  earlier agendas (2), newest first — collapsed on the page", *("    " + x for x in _two1030r2)],
+             ["  earlier agendas: 2, not listed here (--print lists them)"], ["Earlier agendas (2), newest first", *_two1030r2])]
+
+        def _cell1030(ag_, was_) -> list:
+            """[(the current agenda's line cut at its state, the lines on the earlier ones)] for --print, the lines
+            --agenda asks for, --agenda, the page."""
+            sn = dict(_bare997(_sn997), **ag_, **was_)
+            old = lambda ls: [ln for ln in ls if re.search(r"(?i)earlier agendas|agenda #\d", ln)]
+            cur = lambda ls: re.sub(r"(EXPIRED) .*", r"\1", next((ln for ln in ls if ln.startswith("AGENDA")), ""))
+            page = agenda_html(sn, _late997)
+            drawn = [html.unescape(re.sub(r"<[^>]+>", "", x)) for x in
+                     re.findall(r'<p class="warn">.*?</p>|<summary>.*?</summary>|<h2.*?</h2>|<p class="meta warn">.*?</p>', page)]
+            whole = page.startswith('<section class="agenda') and page.endswith("</section>") and page.count("section>") == 1
+            return [(cur(ls), old(ls)) for ls in (agenda_lines(sn, _late997), agenda_lines(sn, _late997, listed=False),
+                                                  agenda_view_lines(sn, _late997))] + [
+                (next((x for x in drawn if x.startswith(("AGENDA", "EXPIRED"))), "")[:len("EXPIRED") if "EXPIRED" in
+                      " ".join(drawn) else None], old(drawn)) if whole else "not one whole section"]
+        case("⛔ backlog #1030 r2: what is said of the earlier agendas does not depend on the current one — every state of each, "
+             "in --print, --agenda and the page",
+             {f"{a_} x {w_}": _t20(lambda: _cell1030(ag_, was_)) for a_, ag_, _ in _now1030 for w_, was_, *_ in _was1030},
+             {f"{a_} x {w_}": [(head_, text_), (head_, view_), (head_, view_), (head_.replace("AGENDA — EXPIRED", "EXPIRED"), page_)]
+              for a_, _, head_ in _now1030 for w_, _, text_, view_, page_ in _was1030})
+        # r1 CL-1: this run read a goal, asked for EARLIER, that the logged tree drawn below does not hold
+        _in1030 = '## GOAL held\n> 2026-01-02 00:00 "q"\n- fix · PR #21 · a\n'
+        _new1030 = '## GOAL new\n> 2026-01-01 00:00 "q"\n- fix · PR #20 · b\n'
+        _ag1030 = derive_agenda(dict(_rec997, until=_end997, ticked=[], steps=parse_agenda(
+            "window: w\nuntil: 2026-12-18 02:00\n## g\n- PR #20 and PR #21 · both\n")["steps"]), src())
+        _log1030, _live1030 = [dict(derive(parse_threads(t), src(), _early997), agenda=_ag1030)
+                               for t in (_in1030, _new1030 + _in1030)]
+
+        def _named1030(live_):
+            """(the step line's goals in order, every goal the agenda section names, the tree's goal headings)."""
+            pg = render_page([_log1030], _early997, live_)
+            sec = html.unescape(re.sub(r"<[^>]*>", "", re.search(r'(?s)<section class="agenda.*?</section>', pg).group(0)))
+            goal_ = r"GOAL(?: \d+)? · (?:held|new)"
+            return (re.findall(goal_, sec.split("All steps")[1]), sorted(set(re.findall(goal_, sec))),
+                    re.findall(r'<span class="goal-n">(.*?)</span>', pg.split("<h2>Now</h2>")[1].split("<h2>Timeline")[0]))
+        case("⛔ backlog #1030 r1: one page numbers a goal once, as the tree drawn below does; a goal that tree does not hold "
+             "is named without a number, after the numbered ones",
+             _t20(lambda: _named1030(dict(_live1030, cannot=["gh"]))),
+             (["GOAL 1 · held", "GOAL · new"], ["GOAL 1 · held", "GOAL · new"], ["GOAL 1 ·"]))
+        # the goal's `agenda step N` tag names a step of the agenda DRAWN: logged step 1 names PR #20, the live one #21
+        _tags1030 = lambda pg: sorted(set(re.findall(r"agenda step [\d, ]+",
+                                                  pg.split("<h2>Now</h2>")[1].split("<h2>Timeline</h2>")[0])))
+        _two1030 = [dict(_sn997, agenda=derive_agenda(dict(_rec997, until=_end997, ticked=[], steps=st), src()))
+                    for st in (ag["steps"][:1], ag["steps"][2:3] + ag["steps"][:1])]
+        case("⛔ backlog #1030: the current tree's agenda tags number the steps of the agenda drawn above it, the live one when "
+             "this run read one",
+             [_t20(lambda: _tags1030(render_page([_two1030[0]], _early997, lv))) for lv in
+              (None, dict(_two1030[1], cannot=["gh"]), dict(_bare997(_sn997), cannot=["gh"]))],
+             [["agenda step 1"], ["agenda step 2"], []])
+        case("backlog #1030: the page says which reading its agenda is, beside NEEDS YOU's — this run's, or the snapshot's",
+             [_t20(lambda: html.unescape(re.sub(r"<[^>]*>", "", re.search(r"NEEDS YOU is .*?\. To refresh",
+                   render_page([_sn997], _early997, lv)).group(0)))) for lv in (dict(_sn997, at="t2"), None)],
+             ["NEEDS YOU is read live at t2, and the AGENDA with it. To refresh",
+              "NEEDS YOU is from that snapshot too, and the AGENDA with it. To refresh"])
+        case("backlog #997: whatever the agenda's state, its section still opens with the mark check-page-types reads",
+             [agenda_html(sn, t).startswith('<section class="agenda') for sn, t in
+              [(k, _late997) for k in _kinds997] + [(_sn997, _late997), (_sn997, _early997), (_old997, _late997),
+                                                    (_sn997, "yesterday")]], [True] * 7)
+        case("⭐ backlog #997: --print judges the agenda at the clock it is rendered at",
+             [next((ln for ln in render_text(_sn997, t).splitlines() if ln.startswith("AGENDA")), "")
+              for t in (_late997, _early997)], [_exp997, _cur997])
+        # r1 CL-2: each CALL SITE hands its clock on. The callee's own words are pinned above, so each case compares the
+        # caller's output with the callee's at the same clock; the snapshot is taken before the end, so a dropped clock
+        # answers the late read with the early words.
+        case("⭐ backlog #997 r1 CL-2: --print's NEEDS YOU is judged at the clock it is rendered at",
+             [_t20(lambda: render_text(_sn997, t).startswith("\n".join(needs_lines(_sn997, t)) + "\n"))
+              for t in (_late997, _early997)], [True, True])
+        case("⭐ backlog #997 r1 CL-2: the page's NEEDS YOU is judged at the page's build clock",
+             [_t20(lambda: needs_html(_sn997, t) in render_page([_sn997], t)) for t in (_late997, _early997)], [True, True])
+        case("backlog #997 r1 CL-6: the page's expired agenda line is drawn in the warning style, a current one is not",
+             ['<p class="meta warn">' in _t20(lambda: agenda_html(_sn997, t)) for t in (_late997, _early997)], [True, False])
+        _asof997 = lambda t: re.findall(r"current as of (.*?), not judged since", _pg997(_sn997, t)[1])
+        case("⛔ backlog #997 r1 CX-1/CL-3: a page's current agenda says the minute it was judged at, and that nothing judges "
+             "it later; an expired one needs no such words",
+             [_asof997(t) for t in (_early997, "2026-12-18 00:30:59", _late997)],
+             [["2026-12-18 01:59"], ["2026-12-18 00:30"], []])
+        _un997 = lambda v: dict(_sn997, agenda={k: x for k, x in dict(_dag997, until=v).items() if x is not None},
+                                undeclared=[], inflight_loose=[])
+        _ch997 = lambda a, b: _t20(lambda: [c for c in changes(_un997(a), _un997(b)) if c.startswith("agenda")])
+        case("⛔ backlog #997 r1 CX-2: the timeline says when a recorded agenda's declared end was added, removed or changed, "
+             "and nothing when it stands",
+             [_ch997(a, b) for a, b in ((None, _end997), (_end997, None), (_end997, "2026-12-17 21:00"), (_end997, _end997))],
+             [[f"agenda end added: {_end997}"], [f"agenda end removed: was {_end997}"],
+              [f"agenda end changed: {_end997} → 2026-12-17 21:00"], []])
+
+        def _rec_said997(v):
+            """What recording an agenda that ends at `v`, at 2026-12-17 20:00, says; and the end the log then holds."""
+            said = record_agenda(_p997, dict(_rec997, until=v), "2026-12-17 20:00", src())
+            return f"already past its end {v}" in said, read_agenda_log(_p997)[-1].get("until")
+        case("⛔ backlog #997 r1 CL-4: recording an agenda whose end is already past WARNS, and still records it",
+             [_t20(lambda: _rec_said997(v)) for v in ("2025-12-25 02:00", "2026-12-17 20:00", "2026-12-17 20:01")],
+             [(True, "2025-12-25 02:00"), (True, "2026-12-17 20:00"), (False, "2026-12-17 20:01")])
+        _p997.unlink()
 
         # ── backlog #970: a step's status source is DECLARED; a row filed on an open branch is pending; no `#<path>` ──
-        _mag = parse_agenda("window: w\n## g\n- watch the sweep on PR #20's re-price · status: backlog #12\n"
+        _mag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- watch the sweep on PR #20's re-price · status: backlog #12\n"
                             "- watch the sweep on PR #20's re-price\n- PR #20 · land it, then backlog #12\n"
                             "- backlog #12, PR #21 · the lead declares both\n- PR #20's sweep, then watch it · a lead of prose\n")
         _m970 = [[(st["state"], st["detail"]) for st in derive_agenda(dict(_mag, at="t", id=1, ticked=[]), _w)["steps"]]
@@ -13818,7 +15176,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # the row) lists it, so the case can fail
         _g970 = {"slug": "alpha", "requests": [], "threads": [
             {"key": "fix · backlog #47", "state": "merged", "refs": [["backlog", 47]], "merged_at": "2026-11-04 11:00"}]}
-        _ga970 = [derive_agenda(dict(parse_agenda(f"window: w\n## g\n- {t}\n"), at="2026-11-04 09:00", id=1,
+        _ga970 = [derive_agenda(dict(parse_agenda(f"window: w\nuntil: 2026-12-25 02:00\n## g\n- {t}\n"), at="2026-11-04 09:00", id=1,
                                      ticked=[]), src())
                   for t in ("alpha · backlog #47 slice S1 · build, review, merge", "alpha · something else")]
         _gs970 = {"goals": [_g970], "at": "2026-11-05 08:15"}
@@ -13831,7 +15189,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # r2 Codex High: the waits lookup keys on the DECLARED source (`step_refs` reads backlog #12 alone from this
         # text; PR #20 is context). A thread waiting on the source lends the step its ❌; one naming only the context
         # key, or the source AND the context key, does not; with none it is ⬜ next
-        _wt970 = parse_agenda("window: w\n## g\n- backlog #12 · watch PR #20\n")
+        _wt970 = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · watch PR #20\n")
         case("⭐ backlog #970 r2 (Codex High): a step takes the waits of its DECLARED source, never of a key it only "
              "mentions",
              (step_refs(_wt970["steps"][0]["text"])[0],
@@ -13844,11 +15202,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
              derive_agenda(dict(_mag, at="t", id=1, ticked=[2]), src())["steps"][1]["detail"],
              "ticked by hand (mentions PR #20 but declares no status source)")
         case("⛔ backlog #970 (1): a `status:` of prose, or a second `status:`, is refused by line",
-             ((ag_bad("window: w\n## g\n- a · status: the sweep\n") or "").split("; ")[0],
-              (ag_bad("window: w\n## g\n- a · status: PR #1 · status: PR #2\n") or "").split("; ")[0]),
+             ((ag_bad("window: w\n## g\n- a · status: the sweep\nuntil: 2026-12-25 02:00\n") or "").split("; ")[0],
+              (ag_bad("window: w\n## g\n- a · status: PR #1 · status: PR #2\nuntil: 2026-12-25 02:00\n") or "").split("; ")[0]),
              ("line 3: `status:` takes keys alone (`status: backlog #N, PR #N`): '- a · status: the sweep'",
               "line 3: a step declares `status:` once: '- a · status: PR #1 · status: PR #2'"))
-        _bag = parse_agenda("window: w\n## g\n- backlog #500 · filed in an open PR\n- backlog #500, backlog #777 · one "
+        _bag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #500 · filed in an open PR\n- backlog #500, backlog #777 · one "
                             "filed, one nowhere\n- backlog #776, backlog #777 · nowhere\n")
         _b970 = [[(st["state"], st["detail"]) for st in derive_agenda(dict(_bag, at="t", id=1, ticked=[]), _w)["steps"]]
                  for _w in (src(branch_rows={500: 31}), src(branch_rows={500: 32}, branch_rows_error="the backlog of "
@@ -13865,7 +15223,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                           "of open PR #33 was not read from its branch) · backlog #500 filed in PR #32, not merged"),
                ("cannot", "CANNOT RUN — backlog #776, backlog #777 are not rows of the Items table in docs/backlog.md "
                           "(the backlog of open PR #33 was not read from its branch)")]])
-        _fag = parse_agenda("window: w\n## g\n- backlog #500, backlog #73 · one filed, one superseded\n"
+        _fag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #500, backlog #73 · one filed, one superseded\n"
                             "- backlog #500, backlog #11 · one filed, one in an open PR\n")
         _ff = src(branch_rows={500: 31}, fates={**{n: None for n in range(1, 100)},
                                                  73: ("superseded", "superseded → backlog #41")})
@@ -13874,7 +15232,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              [(st["state"], st["detail"]) for st in derive_agenda(dict(_fag, at="t", id=1, ticked=[]), _ff)["steps"]],
              [("open", "backlog #500 filed in PR #31, not merged · superseded → backlog #41"),
               ("open", "backlog #500 filed in PR #31, not merged · PR #30 open · NO CHECKS")])
-        _gag = parse_agenda("window: w\n## g\n- backlog #73, backlog #500, backlog #777 · fated, filed, nowhere\n")
+        _gag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #73, backlog #500, backlog #777 · fated, filed, nowhere\n")
         case("backlog #970 r2 (Codex Low): a row missing everywhere keeps CANNOT RUN, and still names the step's filed "
              "rows and fates after its reason",
              [(st["state"], st["detail"]) for st in derive_agenda(dict(_gag, at="t", id=1, ticked=[]), _ff)["steps"]],
@@ -13959,7 +15317,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                "branch", [("show", 3.5), ("cat-file", 3.5)]),
               (f"the backlog of open PR #31 (git show of its head {_h31} exited 128: fatal: z) was not read from its "
                "branch", [("show", 3.5)])])
-        _pag = parse_agenda("window: w\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
+        _pag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #967, backlog #968, backlog #966 · three rows\n"
                             "- PR #756 · file backlog #966, #967, #968\n- watch PR #20 · status: backlog #966\n")
         _pw = src(branch_rows={966: 756})
         _psnap = {"agenda": derive_agenda(dict(_pag, at="t", id=1, ticked=[]), _pw), "repo": "o/r"}
@@ -13991,7 +15349,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ("merged", True))
         # r1 Codex H1 — a declared `waits on` lends the step its ❌, in two distinct worlds
         _leaf = {"key": "k", "refs": [["backlog", 12]], "waits": "PR #20"}
-        _wag = parse_agenda("window: w\n## g\n- backlog #12 · the waiting row\n- backlog #13 · undeclared\n")
+        _wag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · the waiting row\n- backlog #13 · undeclared\n")
         _par = []
         for _w in (src(), src(merged_by_pr={}, merged_rows=[], all={})):
             _st = derive_agenda(dict(_wag, at="t", id=1, ticked=[]), _w, [_leaf])["steps"]
@@ -14001,7 +15359,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # r2 Codex H1/H2 — the ref SET, and ANY declared wait, in either declaration order
         _t_go = {"key": "a", "refs": [["backlog", 1], ["backlog", 2]], "waits": None}
         _t_wait = {"key": "b", "refs": [["backlog", 2], ["backlog", 1]], "waits": "the owner"}
-        _oag = parse_agenda("window: w\n## g\n- backlog #2, backlog #1 · reversed\n- backlog #1, backlog #2 · same order\n")
+        _oag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #2, backlog #1 · reversed\n- backlog #1, backlog #2 · same order\n")
         _ord = [[st["state"] for st in derive_agenda(dict(_oag, at="t", id=1, ticked=[]), src(), ths)["steps"]]
                 for ths in ([_t_go, _t_wait], [_t_wait, _t_go])]
         case("⭐ a step waits if ANY declared thread naming the same ref SET waits, in any ref or declaration order "
@@ -14012,7 +15370,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("the joined waits read the same in either declaration order (r3 Codex L4)", _rev == _both, True)
         # backlog #515 / #611 — a step naming a backlog row is done by the ROW's Status cell (✅), never by a merged
         # PR that merely names it (a filing PR names the row it files; a PR can land part of a row)
-        _rag = parse_agenda("window: w\n## g\n- backlog #10 · a row a merged PR named\n- backlog #12 · a row no PR names\n"
+        _rag = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #10 · a row a merged PR named\n- backlog #12 · a row no PR names\n"
                             "- backlog #10, PR #20 · the row and its PR\n- backlog #11 · a row an open PR works on\n")
 
         def _rs515(**kw):
@@ -14246,11 +15604,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
              ("blocked", True))
         case("...and EVERY distinct declared wait is said, not only the first (r2 Codex H1)",
              ("waits on PR #20; the owner (declared · NOT VERIFIED)" in _both, _both.count("the owner")), (True, 1))
-        _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]), _s1)})
+        _txt = agenda_lines({"agenda": derive_agenda(dict(ag, at="2026-11-04 09:00", id=1, ticked=[3]), _s1)},
+                            now="2026-11-04 10:00")
         # ⟳ backlog #509: a NOW line and a focus line now sit between `changes if` and the steps (+2 lines)
         case("agenda_lines groups by when, numbers the steps, and marks a free step ◇ until ticked",
              (_txt[0], _txt[1], _txt[4], _txt[7].strip()[:4], _txt[-1].strip()[:4], len(_txt)),
-             ("AGENDA — the current plan, set 2026-11-04 09:00 · until the reset",
+             ("AGENDA — the current plan, set 2026-11-04 09:00 · until 2026-12-25 02:00 · until the reset",
               "  changes if: the owner reprioritises", "  today", "3. ✅", "4. ⬜", 10))
 
         # ── backlog #509: each step's goal, a NOW line, the focus by goal, a stale flag (owner 2026-11-05) ──────
@@ -14363,7 +15722,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⭐ owner 11-05 14:37: the agenda heading is a short title in the goals' accent style; the plan's time, its AGE "
              "and its window sit on a meta line beneath (r4 X1: the page's age line)",
              ('<h2 class="agenda-h">Agenda</h2>' in _h509,
-              '<p class="meta">the current plan · set 2026-11-04 09:00 (23 h 15 m before this snapshot) · w</p>' in _h509,
+              '<p class="meta">the current plan · set 2026-11-04 09:00 (23 h 15 m before this snapshot) · w · end NOT '
+              'DECLARED</p>' in _h509,
               "AGENDA —" in _h509), (True, True, False))
         _d509 = agenda_digest(_sn509, _a509)
         case("⭐ owner 11-05 14:37: the recap counts each piece of work ONCE, its goals, and where the next steps lean — a "
@@ -14600,14 +15960,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
             _kept.append([re.sub(r"<[^>]+>", "", ln).strip()[:2] for ln in _pre.split("\n")] == ["to", "1.", "2.", "3.", "af", "4.", "5."])
         case("⭐ #509 r1 Codex L2: the page keeps every when heading and every step, whatever lines sit above them",
              _kept, [True, True])
-        case("no agenda derives to None, and the text output then shows no block",
-             (derive_agenda(None, _s1), agenda_lines({"agenda": None}), "AGENDA" in render_text(derive([], _s1, "t"))),
-             (None, [], False))
+        case("no agenda derives to None, and the text output then says none is recorded",
+             (derive_agenda(None, _s1), agenda_lines({"agenda": None}),
+              render_text(dict(derive([], _s1, "t"), agenda=None)).count("AGENDA")), (None, ["AGENDA — none recorded"], 1))
 
         # ── slice 2: the history, the goal tag, the page section, the timeline ──────────────────────────────
         _h_cur = [dict(ag, at="t1", id=1, ticked=[],
                        replaced={"at": "t2", "states": [{"n": 1, "state": "merged"}, {"n": 3, "state": FREE}]}),
-                  dict(parse_agenda("window: w2\n## g\n- backlog #12 · x\n"), at="t2", id=2, ticked=[],
+                  dict(parse_agenda("window: w2\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · x\n"), at="t2", id=2, ticked=[],
                        replaced={"at": "t3", "states": [{"n": 1, "state": "next"}]}),
                   dict(ag, at="t3", id=3, ticked=[], replaced=None)]
         _hist = agenda_history(_h_cur)
@@ -14673,7 +16033,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
               "1. ✅ backlog #12" in _ah or "1. ⬜ backlog #12" in _ah, _hist_nested(_ah)),
              (2, True, 1, True, False, True, True, True, True))
         try:  # a forced change-if line must FAIL this case by name, not take the suite down
-            _ah0 = agenda_html({"agenda": derive_agenda(dict(parse_agenda("window: w\n## g\n- x\n"), at="t", id=1,
+            _ah0 = agenda_html({"agenda": derive_agenda(dict(parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- x\n"), at="t", id=1,
                                                              ticked=[]), _s1)})
         except Exception as _e:  # noqa: BLE001
             _ah0 = f"CRASH {type(_e).__name__}"
@@ -14823,7 +16183,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 return agendas(read_agenda_log(path))
             except Malformed as exc:
                 return [str(exc)]
-        _ag2 = parse_agenda("window: tomorrow\n## g\n- backlog #12 · next one\n")
+        _ag2 = parse_agenda("window: tomorrow\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · next one\n")
         record_agenda(_ap, ag, "2026-11-04 10:00", _s1)
         record_agenda(_ap, _ag2, "2026-11-04 11:00", _s1)
         _all = replayed(_ap)
@@ -14836,7 +16196,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         record_agenda(_ap, ag, "2026-11-04 10:00", _s1)
         record_agenda(_ap, _ag2, "2026-11-04 11:00", None)
         _ap2 = r / "main" / ".claude" / "agenda-other.jsonl"
-        _wa = parse_agenda("window: w\n## g\n- backlog #12 · waits\n")
+        _wa = parse_agenda("window: w\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · waits\n")
         record_agenda(_ap2, _wa, "t1", _s1, [{"key": "k", "refs": [["backlog", 12]], "waits": "the owner"}])
         record_agenda(_ap2, _wa, "t2", _s1, [{"key": "k", "refs": [["backlog", 12]], "waits": "the owner"}])
         _other = replayed(_ap2)
@@ -15037,7 +16397,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _said = buf.getvalue()
         case("⭐ main records an agenda, ticks it, and --print shows it under NEEDS YOU, before the tree",
              ((_rc_rec, _rc_tick, _rc_pr), "agenda recorded at 2026-11-04 12:00 (4 step(s))" in _said,
-              "AGENDA — the current plan, set 2026-11-04 12:00 · until the reset" in _said,
+              "AGENDA — the current plan, set 2026-11-04 12:00 · until 2026-12-25 02:00 · until the reset" in _said,
               "3. ✅ restart the server — ticked by hand" in _said,
               _said.find("AGENDA —") != -1 and _said.find("AGENDA —") < _said.find("GOAL 1 ·"),
               (r / "main" / AGENDA_REL).is_file(), (r / AGENDA_REL).exists()),
@@ -15045,10 +16405,13 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _step2 = next((ln for ln in _said.splitlines() if ln.strip().startswith("2. ")), "")
         case("⭐ main lends a step the `waits on` its row's declared thread carries (r1 Codex H1, the call site)",
              "waits on the owner (declared · NOT VERIFIED)" in _step2, True)
+        # asked before any case that READS this log: with the log elsewhere those end the suite
+        case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
+             ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         case("the logged snapshot carries the agenda, so --page replays it",
              ((read_log(r / "main" / LOG_REL)[-1:] or [{}])[0].get("agenda") or {}).get("at"), "2026-11-04 12:00")
         _af2 = r / "agenda2.txt"
-        _af2.write_text("window: later\n## g\n- backlog #12 · next one\n")
+        _af2.write_text("window: later\nuntil: 2026-12-25 02:00\n## g\n- backlog #12 · next one\n")
         with contextlib.redirect_stdout(io.StringIO()):
             _rc_h = main(["--record-agenda", str(_af2), "--snapshot", "--page", "--out", str(out)], root=r,
                          run=fake(ok)[0], now="2026-11-04 12:05")
@@ -15060,6 +16423,17 @@ def _self_test_cases(st, *, outside: dict) -> None:
               _pg.count('class="fold agenda-hist"'),
               0 < _pg.find('<section class="needs') < _pg.find('<section class="agenda"') < _pg.find("<h2>Now</h2>")),
              (0, [1], "later", 1, True))
+        _heads997 = lambda text: [ln for ln in text.splitlines() if ln.startswith(("NEEDS YOU", "AGENDA"))]
+
+        def _print997(t):
+            """The head lines `main --print` prints at clock `t`, over the snapshot logged above (its agenda ends 12-25 02:00)."""
+            b = io.StringIO()
+            with contextlib.redirect_stdout(b):
+                main(["--print"], root=r, run=fake(ok)[0], now=t)
+            return _heads997(b.getvalue())
+        case("⭐ backlog #997 r1 CL-2: main hands --print the reader's clock, not the logged snapshot's",
+             [(len(got) >= 2, got == _heads997(render_text(_last, t))) for t in ("2026-12-25 03:00", "2026-12-25 01:59")
+              for got in [_t20(lambda: _print997(t))]], [(True, True)] * 2)
         with contextlib.redirect_stdout(io.StringIO()):
             _rc_badtick = main(["--tick-agenda", "1"], root=r, run=fake(ok)[0], now="2026-11-04 12:03")
         case("⛔ main exits 1 on a refused tick (a derived step)", _rc_badtick, 1)
@@ -15088,7 +16462,177 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "(r2 Codex M4) — a record MISSING a field included (r3 Codex M3)",
              (_rc_old, "AGENDA — NOT READ: MALFORMED" in _b3.getvalue(), len(read_log(r / "main" / LOG_REL)) - _n_before,
               "GOAL 1 ·" in _b3.getvalue()), (1, True, 1, True))
+        # backlog #1030, through main: an agenda that ends 12-18 02:00 is logged, then a run at 03:00 is INCOMPLETE. What
+        # each head section then says of the agenda: (NEEDS YOU says EXPIRED, how the agenda section opens).
         (r / "main" / AGENDA_REL).unlink()
+
+        def _pg1030(now, *argv, down=True):
+            with contextlib.redirect_stdout(io.StringIO()):
+                main([*argv, "--snapshot", "--page", "--out", str(out)], root=r, now=now,
+                     run=fake(([(["git", "fetch"], (128, "offline"))] if down else []) + ok)[0])
+            nd, ag_ = [re.search(rf'(?s)<section class="{c}.*?</section>', out.read_text()).group(0)
+                       for c in ("needs", "agenda")]
+            return "EXPIRED" in nd, re.search(r"AGENDA — NOT READ|EXPIRED|the current plan", ag_).group(0)
+        for _n1030, _u1030 in ((1, "2026-12-18 02:00"), (2, "2026-12-25 02:00")):
+            (r / f"a1030-{_n1030}.txt").write_text(f"window: w{_n1030}\nuntil: {_u1030}\n## g\n- backlog #12 · go\n"
+                                                 + "- backlog #11 · its thread declares a wait\n" * (_n1030 - 1))
+        _w1030 = [_t20(lambda: _pg1030("2026-12-17 20:00", "--record-agenda", str(r / "a1030-1.txt"), down=False)),
+                  _t20(lambda: _pg1030("2026-12-18 03:00")),
+                  _t20(lambda: _pg1030("2026-12-18 03:00", "--record-agenda", str(r / "a1030-2.txt")))]
+        (r / "main" / AGENDA_REL).write_text("not json\n")
+        _w1030.append(_t20(lambda: _pg1030("2026-12-18 03:00")))
+        case("⭐ backlog #1030: on an incomplete run NEEDS YOU and the agenda are ONE reading, this run's — the logged agenda "
+             "expired, one recorded since, and an agenda log that cannot be read",
+             (_w1030, (read_log(r / "main" / LOG_REL)[-1].get("agenda") or {}).get("until")),
+             ([(False, "the current plan"), (True, "EXPIRED"), (False, "the current plan"), (False, "AGENDA — NOT READ")],
+              "2026-12-18 02:00"))
+        # backlog #1032: `--agenda`, the agenda alone, through main. The two agendas above are recorded again, then the
+        # log is cut to the shapes: one ending 12-18 02:00, the later one, and one from before `until:` was asked for.
+        (r / "main" / AGENDA_REL).unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            for _n1032, _t1032 in ((1, "2026-12-17 20:00"), (2, "2026-12-18 02:30")):
+                main(["--record-agenda", str(r / f"a1030-{_n1032}.txt")], root=r, now=_t1032, run=fake(ok)[0])
+        _two1032 = (r / "main" / AGENDA_REL).read_text()
+        _one1032 = _two1032.splitlines()[0] + "\n"
+        _old1032 = json.dumps({k: v for k, v in json.loads(_one1032).items() if k != "until"}) + "\n"
+
+        def _run1032(*argv, log=_one1032, now="2026-12-18 03:00", down=False, clock=None, extra=()):
+            """(rc, the lines printed, the files changed) of one `main` over an agenda log of `log` (None: no log)."""
+            p, seen = r / "main" / AGENDA_REL, lambda: {f: f.read_bytes() for f in r.rglob("*") if f.is_file()}
+            p.write_text(log) if log is not None else p.unlink(missing_ok=True)
+            was, buf_, stdin_ = seen(), io.StringIO(), sys.stdin
+            sys.stdin = io.StringIO()       # were --since-query let through, it reads this, never a terminal
+            try:
+                with contextlib.redirect_stdout(buf_), contextlib.redirect_stderr(buf_):
+                    rc_ = main(list(argv), root=r, now=now, clock=clock,
+                               run=fake(([(["git", "fetch"], (128, "offline"))] if down else []) + list(extra) + ok)[0])
+            except (Exception, SystemExit) as exc:      # noqa: BLE001 - a red value, never the end of the suite
+                rc_ = f"raised {type(exc).__name__}"
+            finally:
+                sys.stdin = stdin_
+            now_ = seen()
+            return rc_, buf_.getvalue().splitlines(), sorted(f.name for f in was.keys() | now_.keys()
+                                                             if was.get(f) != now_.get(f))
+        _from1032 = lambda lines, pre: next((lines[i:] for i, ln in enumerate(lines) if ln.startswith(pre)), [])
+        _gl1032 = (r / "main" / LOG_REL).read_text()
+        _view1032 = [_run1032("--agenda", log=lg, now=t) for lg, t in
+                     ((_one1032, "2026-12-18 03:00"), (_one1032, "2026-12-18 01:00"), (_old1032, "2026-12-18 03:00"))]
+        case("⭐ backlog #1032: --agenda prints the agenda's heading line whole — EXPIRED, current and `end NOT DECLARED`",
+             [(rc_, _from1032(ls, "AGENDA")[:1]) for rc_, ls, _ in _view1032],
+             [(0, ["AGENDA — EXPIRED 2026-12-18 02:00 — no current agenda (set 2026-12-17 20:00 · w1)"]),
+              (0, ["AGENDA — the current plan, set 2026-12-17 20:00 · until 2026-12-18 02:00 · w1"]),
+              (0, ["AGENDA — the current plan, set 2026-12-17 20:00 · w1 · end NOT DECLARED"])])
+        _runs1032 = [_run1032(*x, log=_two1032) for x in (["--agenda"], ["--snapshot", "--print"])]
+        _both1032 = [_from1032(ls, "AGENDA") for _, ls, _ in _runs1032]
+        (r / "main" / LOG_REL).write_text(_gl1032)
+        case("⛔ backlog #1032: --agenda prints the lines --print prints, one renderer, and counts the earlier agendas in one "
+             "line instead of listing them; with none it says nothing of them",
+             (len(_both1032[0]) > 2 and _both1032[0][:-1] == _both1032[1][:len(_both1032[0]) - 1], _both1032[0][-1:],
+              [sum("earlier agendas" in ln for ln in ls) for ls in (*_both1032, _view1032[0][1])]),
+             (True, ["  earlier agendas: 1, not listed here (--print lists them)"], [1, 1, 0]))
+        (r / "main" / LOG_REL).write_text("not json\n")
+        _nolog1032 = _run1032("--agenda")
+        (r / "main" / LOG_REL).write_text(_gl1032)
+        case("⛔ backlog #1032: --agenda writes nothing, not one file differs, where --snapshot over the same world logs; nor "
+             "does it read the snapshot log, so one that cannot be read changes nothing it prints",
+             ([c for _, _, c in _view1032 + _runs1032], _nolog1032[0], _nolog1032 == _view1032[0]),
+             ([[], [], [], [], [pathlib.Path(LOG_REL).name]], 0, True))
+        _down1032 = _run1032("--agenda", down=True)
+        case("⛔ backlog #1032: --agenda over a reading with a hole exits 2, names the hole first in its own words, and "
+             "still prints the agenda",
+             (_down1032[0], [ln.split(";")[0] for ln in _down1032[1][:1]], "offline" in str(_down1032[1][:1]),
+              "logged" in " ".join(_down1032[1]), len(_from1032(_down1032[1], "AGENDA — EXPIRED")) > 1),
+             (2, ["CANNOT RUN — this reading is INCOMPLETE"], True, False, True))
+        case("⛔ backlog #1032: --agenda is never silent — an agenda log it cannot read exits 1 and says NOT READ, and with "
+             "none recorded it says so",
+             [(rc_, [ln.split(" line")[0] for ln in _from1032(ls, "AGENDA")]) for rc_, ls, _ in (_run1032("--agenda", log="not json\n"),
+                                                                 _run1032("--agenda", log=None))],
+             [(1, ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl",
+                   "  ⚠ earlier agendas NOT READ — they are in that same agenda log"]), (0, ["AGENDA — none recorded"])])
+        _torn1032 = _run1032("--agenda", log="not json\n", down=True)
+        case("⛔ backlog #1032 r1: with a source not read AND an agenda log that cannot be read, the hole is the first line and "
+             "exit 2 wins over 1, and the agenda is still said to be NOT READ, once",
+             (_torn1032[0], [ln.split(";")[0] for ln in _torn1032[1][:1]], [ln.split(" line")[0] for ln in _torn1032[1]
+                                                                           if "MALFORMED" in ln]),
+             (2, ["CANNOT RUN — this reading is INCOMPLETE"], ["AGENDA — NOT READ: MALFORMED — agenda-log.jsonl"]))
+        _thr1032 = (r / THREADS_REL).read_text()
+        (r / THREADS_REL).write_text('PRIORITY 2026-12-18 "f" · beta > alpha\n\n' + _thr1032)
+        _pri1032 = _run1032("--agenda")
+        case("backlog #1032 r1: --agenda leads with the owner's PRIORITY line, read from the threads file",
+             (_pri1032[0], _from1032(_pri1032[1], "PRIORITY")[:2]),
+             (0, ['PRIORITY 2026-12-18 "f" · beta > alpha', _from1032(_view1032[0][1], "AGENDA")[0]]))
+        (r / THREADS_REL).write_text(_thr1032 + "## GOAL\n")
+        _bad1032 = _run1032("--agenda")
+        (r / THREADS_REL).unlink()
+        _gone1032 = _run1032("--agenda")
+        (r / THREADS_REL).write_text(_thr1032)
+        case("⛔ backlog #1032 r1: --agenda over a MALFORMED threads file exits 1 with that and no agenda line; over a missing one "
+             "it exits 2 and says so; neither writes",
+             [(rc_, [ln.split(" — ")[0] for ln in ls], "does not exist" in " ".join(ls), c)
+              for rc_, ls, c in (_bad1032, _gone1032)],
+             [(1, ["MALFORMED"], False, []), (2, ["CANNOT RUN"], True, [])])
+        # argparse wraps by the terminal's width, so the words are compared with every space taken out
+        _help1032 = "".join("".join(_run1032("--help")[1]).split()).split("--agendaprint")[-1].split("--owed-idle")[0]
+        case("backlog #1032 r1: --agenda's help states its three exit codes, each with its causes",
+             ["".join(w.split()) in _help1032 for w in
+              ("exit 0:", "or none recorded", "1: the agenda log cannot be read", "is MALFORMED and no agenda line is printed",
+               "2: a source was NOT READ, named first", "wins over 1", "another option beside it")], [True] * 7)
+        _suite1032 = globals()["_self_test"]
+        globals()["_self_test"] = lambda *_: 0    # were --self-test let through, this answers, never a second suite
+        _with1032 = [_run1032("--agenda", *x) for x in
+                     (["--snapshot"], ["--page", "--out", str(r / "p1032.html")], ["--print"], ["--tick-agenda", "1"],
+                      ["--record-agenda", str(r / "a1030-2.txt")], ["--owed-idle"], ["--since-query"], ["--landed", "x"], ["--self-test"])]
+        globals()["_self_test"] = _suite1032
+        case("⛔ backlog #1032: --agenda is used alone — beside any other mode it is refused, and nothing is read or written",
+             [(rc_, [re.split(r"(?<= with )", ln)[0] for ln in ls], c) for rc_, ls, c in _with1032],
+             [(2, ["CANNOT RUN — --agenda is used alone, not with "], [])] * 9)
+        # r2 CX-2: every option the PARSER holds, and two it gains here, which no line of `main` has heard of
+        _held1032, _reads1032, _checkout1032, _parser1032 = {}, [], _SS.main_checkout, argparse.ArgumentParser.parse_args
+
+        def _gains1032(ap, args=None, namespace=None):
+            ap.add_argument("--new-1032", action="store_true")
+            ap.add_argument("-z", metavar="V")
+            _held1032.update({o: act for act in ap._actions for o in act.option_strings})
+            return _parser1032(ap, args, namespace)
+
+        def _beside1032(*argv):
+            """(rc, the lines, the files changed, how many times the main checkout was looked for) of one `main`."""
+            _reads1032.clear()
+            _SS.main_checkout = lambda *x, **k: _reads1032.append(1) or _checkout1032(*x, **k)
+            argparse.ArgumentParser.parse_args, globals()["_self_test"] = _gains1032, lambda *_: 0
+            try:
+                return (*_run1032(*argv), len(_reads1032))
+            finally:
+                _SS.main_checkout = _checkout1032
+                argparse.ArgumentParser.parse_args, globals()["_self_test"] = _parser1032, _suite1032
+        _alone1032 = _beside1032("--agenda")
+        _value1032 = lambda act: [] if act.nargs == 0 else [str(act.default if act.default is not None else 1)]
+        _all1032 = {o: [o, *_value1032(act)] for o, act in list(_held1032.items()) if o not in ("--agenda", "-h", "--help")}
+        _no1032 = lambda given: (2, [f"CANNOT RUN — --agenda is used alone, not with {' '.join(given)}. Nothing was read or "
+                                     "written."], [], 0)
+        case("⛔ backlog #1032 r2: --agenda is refused beside EVERY option the parser holds, one added tomorrow too, each named, "
+             "before the main checkout is looked for",
+             (_alone1032[0], _alone1032[3] > 0, sorted({"--out", "--suite-stop", "--new-1032", "-z"} - set(_all1032)), len(_all1032) > 12,
+              {o: got for o, x in _all1032.items() if (got := _beside1032("--agenda", *x)) != _no1032(x)}),
+             (0, True, [], True, {}))
+        _forms1032 = [["--out", str(DEFAULT_OUT)], [f"--out={DEFAULT_OUT}"], ["--ou", "x"], ["--suite-s=1"], ["--snap"], ["-z1"]]
+        case("⛔ backlog #1032 r2: an option beside --agenda is refused however it is given — its own default, `--opt=value`, "
+             "abbreviated, before --agenda, or beside an abbreviated --agenda",
+             [_beside1032(*x) == _no1032(f_) for f_ in _forms1032 for x in (["--agenda", *f_], [*f_, "--agenda"], ["--age", *f_])],
+             [True] * 18)
+        case("backlog #1032 r2: --agenda abbreviated, or given twice, is still --agenda alone",
+             [_beside1032(*x) == _alone1032 for x in (["--age"], ["--agenda", "--agenda"])], [True, True])
+        _ticks1032 = iter([_dt.datetime(2026, 12, 18, 1, 59), _dt.datetime(2026, 12, 18, 2, 1)])
+        case("⛔ backlog #1032: --agenda judges the end by the clock read AFTER the fetch, not the one the run began at",
+             _from1032(_run1032("--agenda", now=None, clock=lambda: next(_ticks1032))[1], "AGENDA")[:1],
+             ["AGENDA — EXPIRED 2026-12-18 02:00 — no current agenda (set 2026-12-17 20:00 · w1)"])
+        case("⛔ backlog #1032: --agenda says how far behind origin/master the checkout it read is, or that it could not tell",
+             [[re.search(r"NOT READ|\d+ merges? behind|$", ln).group(0) for ln in ls if "origin/master" in ln] for ls in
+              (_view1032[0][1], *(_run1032("--agenda", extra=[(["git", "rev-list", "--count"], (0, n)),
+                                                         (["git", "rev-parse", "--is-shallow-repository"], (0, "false\n"))])[1]
+                                  for n in ("3\n", "0\n")))],
+             [["NOT READ"], ["3 merges behind"], []])
+        (r / "main" / AGENDA_REL).unlink(missing_ok=True)
         if _log_before is not None:
             _log_p.write_text(_log_before)
         run, _ = fake([(["git", "fetch"], (128, "offline"))] + ok[1:])
@@ -15098,8 +16642,6 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⛔ main exits 2 when a source cannot run, logs nothing, and the page says why",
              (rc_down, len(read_log(r / "main" / LOG_REL)),
               out.is_file() and "could NOT run" in out.read_text()), (2, 1, True))
-        case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
-             ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         _write_world(r, good + "stray\n")
         with contextlib.redirect_stdout(io.StringIO()):
             rc_bad = main(["--snapshot"], root=r, run=fake(ok)[0])

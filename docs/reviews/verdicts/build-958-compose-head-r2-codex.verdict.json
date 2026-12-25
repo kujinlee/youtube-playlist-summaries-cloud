@@ -1,0 +1,27 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3728 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T21:48:18Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e3eb7e05d9985f931e4f580cbf03c0b881d41454",
+  "intrusions": [],
+  "loosening_answers": {
+    "088930bd4072": "finding",
+    "10fef712aff3": "finding",
+    "881a5906e547": "finding",
+    "8e85ccf4fc2d": "finding",
+    "ea477cbbb7f2": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-958-compose-head-r2-codex.txt",
+  "reason": "3728 chars",
+  "refused": false,
+  "review": "build-958-compose-head-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T21:45:51Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-958-compose-head"
+}

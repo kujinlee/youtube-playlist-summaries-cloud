@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4757 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T20:47:35Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "9809e80ec39ae3dcfd6ff7f25cb523d598a6e261",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-spec-explain-wave-3-checkers-r3-codex.txt",
+  "reason": "4757 chars",
+  "refused": false,
+  "review": "spec-explain-wave-3-checkers-r3-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T20:43:28Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/spec-explain-wave-3"
+}

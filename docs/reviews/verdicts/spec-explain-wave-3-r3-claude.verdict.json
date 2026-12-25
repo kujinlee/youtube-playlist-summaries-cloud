@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/spec-explain-wave-3-r3-claude.md": "100644 31b8348dcafacab6ac0341aeb0263cfcaaeb3ad8"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "82b44c32cbaefa17fcad3369641cc7a2e6bf9e5e",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 11074 chars, names 82b44c32cbae",
+  "refused": false,
+  "review": "spec-explain-wave-3-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/spec-explain-wave-3",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

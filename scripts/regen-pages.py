@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 168 cases
+    python3 scripts/regen-pages.py --self-test             # 170 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -670,6 +670,20 @@ def cannot_run_line(exc: Exception) -> str:
 CANNOT_CHECK = 75
 
 
+def file_clock_ns(scratch=tempfile.TemporaryFile) -> int:
+    """Now, by the clock that dates FILES: the mtime of a scratch file made here (backlog #946). Linux stamps a file
+    from a coarse clock that trails `time.time_ns()` by a few ms, so a page rebuilt just after a run began could read
+    as older than that start and keep a FAILED banner. With no scratch file to be had (a full disk) it is
+    `time.time_ns()`, which can only raise that banner wrongly, never hide it.
+    ⚠ BOUND: the scratch file is in the temporary folder; pages on a file system with a clock of its own (a network
+    mount) are not covered. A page written in the start's own clock tick still reads as failed (`rebuild_failed`)."""
+    try:
+        with scratch() as f:
+            return os.fstat(f.fileno()).st_mtime_ns
+    except OSError:
+        return time.time_ns()
+
+
 def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, tree_for=fresh,
          serve_line=serve_copy_line, pages_dir: pathlib.Path | None = None) -> int:
     ap = argparse.ArgumentParser(description="Rebuild every generated page (owner decision D3).")
@@ -688,7 +702,7 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
     # which Claude Code shows the model and which never fails the (already finished) tool call.
     loud = a.all or a.hook or a.page is not None
     cannot = CANNOT_CHECK if (a.page is not None and a.after_edit) else (2 if loud else 0)
-    began_ns = time.time_ns()                         # fix-493 r1: an unlocked failure marker is dated to here
+    began_ns = file_clock_ns()                        # fix-493 r1: an unlocked failure marker is dated to here
     names: list[str] = []
     bound = False
     try:
@@ -1090,6 +1104,45 @@ def _self_test_cases() -> int:
          "meanwhile is not covered by a late FAILED banner, and the pages nobody rebuilt are",
          {n: _server().rebuild_failed(_mk5 / f"{n}.html") for n in sorted(table)},
          {"backlog-table": True, "goal-tree": True, "goals": False})
+
+    # Backlog #946: the run's start is read from the clock that dates the PAGES. Linux stamps a file from a coarse clock
+    # that trails `time.time_ns()`; here that lag is made 5 s, so the case is red on any machine. The page is a bare
+    # write, with no `os.utime`; the sleep is more than one tick of that coarse clock and far below the lag.
+    _mk6 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+    for _n in table:
+        (_mk6 / f"{_n}.html").write_text("<p>old</p>")
+        os.utime(_mk6 / f"{_n}.html", (1, 1))
+    _real_ns = time.time_ns
+
+    @contextlib.contextmanager
+    def rebuilt_by_a_bare_write():
+        time.sleep(0.02)
+        (_mk6 / "goals.html").write_text("<p>rebuilt by another run just after this one began</p>")
+        raise CannotRun("the tree lock stayed busy (fixture)")
+        yield
+    try:
+        time.time_ns = lambda: _real_ns() + 5_000_000_000
+        drive(["--hook"], json.dumps(bash("gh pr merge 9")), tree_for=rebuilt_by_a_bare_write, served=_mk6)
+    finally:
+        time.time_ns = _real_ns
+    case("backlog #946: a page rebuilt just after a CANNOT RUN began shows no FAILED banner, though files are dated by "
+         "a clock that trails the system's",
+         {n: _server().rebuild_failed(_mk6 / f"{n}.html") for n in sorted(table)},
+         {"backlog-table": True, "goal-tree": True, "goals": False})
+
+    def _no_scratch():
+        raise OSError(28, "No space left on device")
+    try:
+        time.time_ns = lambda: 946
+        try:
+            _fell_back: object = file_clock_ns(_no_scratch)
+        except OSError as exc:
+            _fell_back = f"raised {exc}"
+        _by_file = file_clock_ns()
+    finally:
+        time.time_ns = _real_ns
+    case("backlog #946: with no scratch file to read, the start is the system clock's, never a crash",
+         (_fell_back, _by_file > 946), (946, True))
 
     # ⛔ fix-493 r1 (Codex M1, Claude L6): with no `pages_dir`, a marker goes beside the file the GENERATOR writes
     # (`generated_page`, GENERATED_DIR), never into the served ROOT. Both are redirected to two scratch dirs here, so

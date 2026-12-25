@@ -1,0 +1,27 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1897 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T17:08:45Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "f2e23f230a779f7f6a7287607c5c18307b2853bc",
+  "intrusions": [],
+  "loosening_answers": {
+    "0ab476c60434": "not a loosening",
+    "1b44b224eed6": "not a loosening",
+    "45cea1cdaaf2": "not a loosening",
+    "48bac9ada42e": "not a loosening",
+    "e7afe24ee241": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1030-r4-codex.txt",
+  "reason": "1897 chars",
+  "refused": false,
+  "review": "fix-1030-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T17:06:52Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1030-agenda-one-snapshot"
+}

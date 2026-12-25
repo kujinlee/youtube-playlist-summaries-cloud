@@ -191,8 +191,8 @@
   "file": "scripts/check-explainer-inventory.py",
   "edits": [
    [
-    "        text = text[:at] + meta + text[at:]",
-    "        pass"
+    "        text = text[:at] + meta + text[at:]\n        if page_markup.historical(text) is None:",
+    "        if False:"
    ]
   ],
   "expect": "S.1: a stamped page reads its reason back, shows ONE banner as body's first element, and parses"
@@ -416,5 +416,27 @@
    ]
   ],
   "expect": "M.12: a member with no </title> stops --stamp BEFORE any page is written, and the error names that page"
+ },
+ {
+  "name": "backlog #959: a declaration written outside the head is not asked for",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "declared, unread = page_markup.historical(text), page_markup.unread_declaration(text, text)",
+    "declared, unread = page_markup.historical(text), None"
+   ]
+  ],
+  "expect": "I.18 (backlog #959): a page declaring the mark outside its head, owned by a node or composed, is refused, once"
+ },
+ {
+  "name": "backlog #959: the stamp does not read its mark back",
+  "file": "scripts/check-explainer-inventory.py",
+  "edits": [
+   [
+    "text = text[:at] + meta + text[at:]\n        if page_markup.historical(text) is None:",
+    "text = text[:at] + meta + text[at:]\n        if False:"
+   ]
+  ],
+  "expect": "S.8 (backlog #959): a mark no reader would find, after something that ends the head, is refused, saying why; after a plain <style> it is written"
  }
 ]

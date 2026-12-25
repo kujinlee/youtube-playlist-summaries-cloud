@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1036-r1-claude.md": "100644 e64982b962305e2c63fde56be7d2f253cc16c456",
+    "docs/reviews/codex/fix-1036-r1-codex.md": "100644 b195177ca4578c138d848939252f5f58a4c84408",
+    "docs/reviews/verdicts/fix-1036-r1-codex.verdict.json": "100644 7f1ce33890c195764d57087368b12a119da91dbb"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3ab4daf3f06f366d04a46956e9e43e635ea17aeb",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6791 chars, names 3ab4daf3f06f",
+  "refused": false,
+  "review": "fix-1036-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1036-one-pass-reader",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

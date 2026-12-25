@@ -50,6 +50,7 @@ findings:
 | `aim` | `deliverable` `instrument` | does the finding sit in code the branch **ships**, or in a test, guard or harness that **measures** it? |
 | `fix_induced` | `true` `false` | was the defect introduced by a fix written **after** a previous round? ⚠ **UNDECIDED:** whether a fix written inside the SAME round — by its first half's fold, reviewed by its second half — counts; see backlog #347 |
 | `component` | string | the unit the finding is in — thrashing is judged per component, not per round |
+| `converged_plan` | `docs/superpowers/plans/<file>.md <id>` | OPTIONAL, in the round that converges a PLAN, at most once, at column 0, nothing else on the line, and the round is merged together with the plan: `converged_plan: docs/superpowers/plans/<file>.md <id>`. The id is what `git hash-object docs/superpowers/plans/<file>.md` prints for the plan's final text; any later edit needs a new record. It is the only thing the Post-Plan Gate reads (`scripts/check-plan-gate-marker.py`, backlog #954); a title that says CONVERGED does not open that gate |
 | `disposition` | `fixed` `filed` `declined` `refuted` | what Q3 decided; the reason goes in prose below the header. **`declined`** = real, and not being fixed; **`refuted`** = checked and NOT a defect (backlog #318) — keep them apart. `fixed`, `declined` and `refuted` answer a finding; `filed` leaves it OPEN before the 4th bug hunt, because a backlog deferral is not an answer about this branch; from there see [`review-method.md`](review-method.md) §0 Q4c |
 
 ## The two fields that carry the weight
@@ -78,6 +79,7 @@ machine that refuses unvalidated records:
 | `severity` `aim` `fix_induced` `disposition` | ✅ required per finding, each against its allowed set |
 | `component` | ✅ required per finding, must be non-empty |
 | `subject` | ⚠ NOT required, but **reconciled with the file name when present** (`check-review-decision.py:round_owner`): a subject the name cannot mean is CANNOT RUN naming the file, and so is `round:` differing from an unsuffixed name's `-rN`. With no `subject:`, the name must have exactly one reading |
+| `converged_plan` | ⚠ NOT by `check-review-decision.py`. `check-plan-gate-marker.py` reads it: a malformed or second line, or a header that does not read whole (one key twice, findings on one line), counts for nothing and the refusal names the file |
 | `halves` `id` | ❌ **NOT required and NOT validated** — a header carrying only `round`, `fixes_nontrivial` and `findings` parses |
 
 And none of it checks whether a value is **true**. Marking everything `deliverable` forces rounds

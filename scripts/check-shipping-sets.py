@@ -3686,7 +3686,20 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-23 backlog #998 (build-998-owner-stop): 463 + 1 = 464 on top of explain wave 2 Task 15's. Gained: `check-inventory.py` ->
         # `check-ask-store.py` (`stop_asks` reads `docs/asks/` through its one reader, by load, when the D1 checkpoint
         # fires). Lost: 0.
-        pinned = (464, "afec8a0bcfaf4dbd")
+        # ⟳ 2026-12-23 backlog #999 slice C (build-999-plan-progress): 464 + 4 = 468 on top of #998's. Gained: `check-plan-progress.py` ->
+        # `goal-tree.py` (--status asks `--landed`) and -> `backfill-work-lines.py` (its self-test asserts that reader
+        # still parses --status); `check-plan-task-order.py` -> `gen-work-lines.py` (the one task-heading pattern, held
+        # by the file that ships with goal-tree); `gen-work-lines.py` -> `check-ask-store.py` (the one fence reader, so
+        # a landing marker inside a code fence declares nothing). Lost: 0.
+        # ⟳ 2026-12-24 backlog #1024 (build-1024-pre-ci-gates): 468 + 9 = 477 on top of #999's. Gained: `check-selftest-counts.py` ->
+        # `pre-ci-gates.py` (its POPULATION row), and `pre-ci-gates.py` -> `fixture_git.py`, `gates-for-pr.py`,
+        # `check-selftest-counts.py` (its loads), `check-ask-store.py`, `check-fixture-variation.py`,
+        # `check-inventory.py`, `check-review-recorded.py` and `.claude/hooks/block-default-branch-push.sh` (commands
+        # it runs or names by path). Lost: 0.
+        # ⟳ 2026-12-24 backlog #954 (build-954-plan-gate-marker): 477 + 3 = 480 on top of #1024's. Gained:
+        # `check-plan-gate-marker.py` -> `check-review-decision.py` and `fixture_git.py` (its loads), and
+        # `check-selftest-counts.py` -> `check-plan-gate-marker.py` (its POPULATION row). Lost: 0.
+        pinned = (480, "e34c58822a2c91e5")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

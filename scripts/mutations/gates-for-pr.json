@@ -149,12 +149,12 @@
     ]
   },
   {
-    "name": "#1021: a `verify-*` job the aggregate does not need stops being a problem",
+    "name": "#1021: a lower-case `verify-*` job the aggregate does not need stops being a problem",
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "for j in blocks if j.startswith(f\"{CI_JOB}-\") and j not in halves]",
-        "for j in blocks if False]"
+        "and j not in halves]",
+        "and j not in halves and not j.islower()]"
       ]
     ],
     "expect": [
@@ -162,12 +162,12 @@
     ]
   },
   {
-    "name": "#1021: a half's `if:`/`needs:`/`continue-on-error:` stops being refused",
+    "name": "#1021: a half's plain `if:`/`needs:`/`continue-on-error:` stops being refused",
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "non-fatal\" for k in HALF_REFUSED_KEYS",
-        "non-fatal\" for k in ()"
+        "HALF_JOB_KEYS = frozenset({\"runs-on\", \"timeout-minutes\", \"steps\"})",
+        "HALF_JOB_KEYS = frozenset({\"runs-on\", \"timeout-minutes\", \"steps\", \"if\", \"needs\", \"continue-on-error\"})"
       ]
     ],
     "expect": [
@@ -179,8 +179,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "int(tm) > HALF_MAX_MINUTES",
-        "int(tm) > HALF_MAX_MINUTES + 1000"
+        "if int(value) > HALF_MAX_MINUTES:",
+        "if job == CI_JOB and int(value) > HALF_MAX_MINUTES:"
       ]
     ],
     "expect": [
@@ -387,8 +387,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "        open_quote = v[:1] in (\"'\", '\"') and",
-        "        open_quote = False and"
+        "    out = open_value_problems(workflow) + out\n",
+        ""
       ]
     ],
     "expect": [
@@ -478,8 +478,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "    out, _ = allow_level(workflow.split(\"\\n\"), 0,",
-        "    out, _ = allow_level([ln for ln in workflow.split(\"\\n\") if ln[:1] in (\"\", \" \", \"#\") or _PLAIN_KEY.match(ln)], 0,"
+        "    out, top = allow_level(workflow.split(\"\\n\"), 0,",
+        "    out, top = allow_level([ln for ln in workflow.split(\"\\n\") if ln[:1] in (\"\", \" \", \"#\", \"\\t\") or _PLAIN_KEY.match(ln)], 0,"
       ]
     ],
     "expect": [
@@ -536,6 +536,305 @@
     ],
     "expect": [
       "#1021 r4 C4-1: the rule is `splitlines()` against `split('\\n')` — a text ending in `\\n`, one not ending in it and the empty text read clean; a CRLF line (the pure reader is never handed `read_text()`'s output) and a lone `\\r` do not"
+    ]
+  },
+  {
+    "name": "#1026 C4-2: a half is refused only the four plain keys the old deny-list named",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    return allow_level(block.split(\"\\n\"), 4, HALF_JOB_KEYS, f\"`{half}`\", parents=frozenset({\"steps\"}))[0]",
+        "    return [p for p in allow_level(block.split(\"\\n\"), 4, HALF_JOB_KEYS, f\"`{half}`\", parents=frozenset({\"steps\"}))[0] if re.search(r\"`(if|needs|continue-on-error|strategy):\", p)]"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 C4-2: a half given `continue-on-error: true` under a QUOTED key -> UNREADABLE, and `defaults:` (its `shell: true {0}` runs no gate), `env:` or `container:` -> outside the half's allow-list"
+    ]
+  },
+  {
+    "name": "#1026 C4-3: a job may carry `name:`, so a second one can report as `verify`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "HALF_JOB_KEYS | {\"permissions\", \"strategy\"}",
+        "HALF_JOB_KEYS | {\"permissions\", \"strategy\", \"name\"}"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 C4-3: a second job whose `name:` is `verify` (plain, quoted value, quoted key, a space before the colon, an expression, a body at another indent) -> a problem naming that job; the same job with no `name:` reads clean (the adjacent negative)"
+    ]
+  },
+  {
+    "name": "#1026 C4-3: an entry of `jobs:` the reader cannot place is skipped silently",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out += probs\n    for j, body",
+        "    for j, body"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-3: an entry of `jobs:` that is not a plain job id opening its own block (flow-style, an alias, a quoted id, an id at another indent) -> UNREADABLE, so no job is invisible to the reader"
+    ]
+  },
+  {
+    "name": "#1026 C4-4: a `needs:` with no brackets is split on its commas",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "if m else [needs]",
+        "if m else [n.strip() for n in needs.split(\",\")]"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-4: the aggregate's `needs: verify-1, verify-2` with no brackets (YAML reads ONE job id) -> refused, while a bare single id is read as that one half"
+    ]
+  },
+  {
+    "name": "#1026 C4-5: the aggregate's `timeout-minutes:` is not read",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    out += minutes_problems(CI_JOB, agg.get(\"timeout-minutes\"))\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#1026 C4-5: the aggregate's `timeout-minutes:` absent, 0, over the cap or not a number -> a problem each"
+    ]
+  },
+  {
+    "name": "#1026 C4-5: `timeout-minutes: 0` passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "re.fullmatch(r\"[1-9][0-9]*\", value)",
+        "re.fullmatch(r\"[0-9]+\", value)"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-5: the aggregate's `timeout-minutes:` absent, 0, over the cap or not a number -> a problem each"
+    ]
+  },
+  {
+    "name": "#1026 C4-6: the `verify-` prefix is read in lower case only",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "for j in blocks if j.lower().startswith(f\"{CI_JOB}-\") and j not in halves]",
+        "for j in blocks if j.startswith(f\"{CI_JOB}-\") and j not in halves]"
+      ]
+    ],
+    "expect": [
+      "#1026 C4-6: a job `Verify-3` the aggregate does not need -> a problem: the prefix is read in any letter case"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-1: a `\\\"` closes a double-quoted value",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if q == '\"' and v[j] == \"\\\\\":",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 r1 CL-1: the rule is one, at every depth: a value (or key) opening with a quote or a flow bracket closes on its line under YAML's escapes, with only a comment after it"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-1: a `''` closes a single-quoted value",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        elif q == \"'\" and v[j + 1:j + 2] == q:",
+        "        elif False:"
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CL-1: ...while a closed value, a quote INSIDE a plain value and a comment read clean (the adjacent negatives)"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-1: a key or a list item left open on its line reads",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "                if end is None or not re.fullmatch(",
+        "                if (end is None and keyed) or end is not None and not re.fullmatch("
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 r1 CL-1: the rule is one, at every depth: a value (or key) opening with a quote or a flow bracket closes on its line under YAML's escapes, with only a comment after it"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-1: a bracket is closed by any bracket",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            if stack.pop() != c:",
+        "            if stack.pop() is None:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 r1 CL-1: the rule is one, at every depth: a value (or key) opening with a quote or a flow bracket closes on its line under YAML's escapes, with only a comment after it"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-1: a block scalar's body is read as YAML",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "                    scalar = (parent, parent",
+        "                    scalar = None and (parent, parent"
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CL-1: ...a block scalar's body is text and is not read, and the first line outside it is: at its key's indent, at its dash's key, or under its first line"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-1: a block scalar's body never ends",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            if ind >= (parent + 1 if body is None else body):",
+        "            if True:"
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CL-1: ...a block scalar's body is text and is not read, and the first line outside it is: at its key's indent, at its dash's key, or under its first line"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-1: a quote inside a plain flow entry opens a scalar",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        elif c in \"'\\\"\" and fresh:",
+        "        elif c in \"'\\\"\":"
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CL-1: ...while a closed value, a quote INSIDE a plain value and a comment read clean (the adjacent negatives)"
+    ]
+  },
+  {
+    "name": "#1026 r1 CX-1: a value on `verify`'s own line is not refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if CI_JOB in values:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 r1 CX-1: a comment after a half's job id, or after `verify:`, reads clean; a VALUE there is refused in a sentence, on both"
+    ]
+  },
+  {
+    "name": "#1026 r1 CX-1: a value on a half's own line is not refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        if n in values:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 r1 CX-1: a comment after a half's job id, or after `verify:`, reads clean; a VALUE there is refused in a sentence, on both"
+    ]
+  },
+  {
+    "name": "#1026 r1 CX-1: a comment after a job id counts as a value",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "out.append((m.group(1), drop_comment(m.group(2) or \"\")))",
+        "out.append((m.group(1), (m.group(2) or \"\").strip()))"
+      ]
+    ],
+    "expect": [
+      "⭐ #1026 r1 CX-1: a comment after a half's job id, or after `verify:`, reads clean; a VALUE there is refused in a sentence, on both"
+    ]
+  },
+  {
+    "name": "#1026 r1 CX-3: a job key's trailing comment is read as part of its value",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        m = re.match(r\"^    ([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = drop_comment(m.group(2))\n",
+        "        m = re.match(r\"^    ([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = m.group(2)\n"
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CX-3: a comment after `timeout-minutes: 5` is no part of the number, on the aggregate and on a half; over the cap it is still refused"
+    ]
+  },
+  {
+    "name": "#1026 r1 CX-4: `name:` is refused with no reason",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        ", why=JOB_KEY_WHY)[0]",
+        ")[0]"
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CX-4: the refusal of a job's `name:` says why: a check run is named by it"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-3: a half may carry a one-line `strategy:` or `permissions:`",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "4, HALF_JOB_KEYS, f\"`{half}`\"",
+        "4, HALF_JOB_KEYS | {\"strategy\", \"permissions\"}, f\"`{half}`\""
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CL-3: a half given a one-line `strategy:` or `permissions:`, which another job may carry -> outside the half's allow-list"
+    ]
+  },
+  {
+    "name": "#1026 r1 CL-3: a half's `timeout-minutes:` that is not a number passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if not re.fullmatch(r\"[1-9][0-9]*\", value):",
+        "    if job != CI_JOB and not value.isdigit():\n        return []\n    if not re.fullmatch(r\"[1-9][0-9]*\", value):"
+      ]
+    ],
+    "expect": [
+      "#1026 r1 CL-3: a HALF's `timeout-minutes:` that is not a plain number (`300.0`, an expression) -> a problem"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a step key's trailing comment is read as part of its value",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "        m = re.match(r\"^\\s*([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = drop_comment(m.group(2))\n",
+        "        m = re.match(r\"^\\s*([A-Za-z_][\\w-]*):\\s*(.*?)\\s*$\", ln)\n        if m and m.group(1) not in keys:\n            keys[m.group(1)] = m.group(2)\n"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after the results step's `run:` is no part of the command; `|| true` before one is refused"
+    ]
+  },
+  {
+    "name": "#1026 r3 CL-5: a comment after the results step's `NEEDS:` line is read as part of it",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "            env = [drop_comment(ln) for ln in kids.get(\"env\", []) if",
+        "            env = [ln.strip() for ln in kids.get(\"env\", []) if"
+      ]
+    ],
+    "expect": [
+      "#1026 r3 CL-5: a comment after the results step's `NEEDS:` line is no part of it; the line named only in a comment is refused"
     ]
   }
 ]

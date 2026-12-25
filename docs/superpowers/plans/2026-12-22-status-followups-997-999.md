@@ -55,7 +55,7 @@ S2 of the 12-18 plan (not on master at `da86da277`) touches `scripts/goal-tree.p
 - **One rule, one place.** The agenda is read only through `snap_agenda`; a plan file only through
   `gen-work-lines.parse_plan` (and its `LANDS_AS` / `TASKS_FROM` patterns, imported where `parse_plan` does not fit,
   as in `begin-plan`'s re-arm); the ask store only through `check-ask-store.read_asks`; a plan's task headings only
-  through `check-plan-task-order`'s `_TASK_HEAD`; the merged subjects only through ONE function,
+  through `gen-work-lines.TASK_HEAD` (⟳ r1 fold: moved from `check-plan-task-order`, which loads it); the merged subjects only through ONE function,
   `goal-tree.parse_merged_log` over the one command `MERGED_LOG_ARGS` (Task 8), which `collect` and `--landed`
   both use. No task adds a second reader
   of any of them.
@@ -570,7 +570,9 @@ three.
 
 **Interfaces:**
 - Consumes: `lands_as`, `tasks_from` (Task 7); `collect`'s `src["merged_rows"]` and `errors["merged"]`;
-  `_sibling("check-plan-task-order")._TASK_HEAD` for a plan's task ids (read as it is; that script is not edited).
+  `gen-work-lines.TASK_HEAD` for a plan's task ids (⟳ 2026-12-23, r1 fold: the pattern moved there from
+  `check-plan-task-order.py`, which now loads it. Loading that script from `goal-tree.py` put it in the shipped
+  package's closure, and `check-shipping-sets --map` went red with a gap).
 - Produces: `tasks_named`, `plan_landed`, and `landed` / `landed_why` on each snapshot plan.
 
 **FAILS IF:** over the corpus below, `plan_landed("explain wave 2", <the 18 ids>, <the subjects>)` names fewer
@@ -617,6 +619,18 @@ assert tasks_named("Explain wave 2 Tasks 9-3: x", "explain wave 2") == []
 assert tasks_named("Explain wave 2 Tasks 2, 9-3: x", "explain wave 2") == ["2"]
 assert tasks_named("Explain wave 2 Task 5 and backlog #811 Task 9", "explain wave 2") == ["5", "9"]  # the BOUND
 ```
+
+⟳ 2026-12-24, r2 fold (CX2-2): the shipped grammar is narrower than this block. A singular `Task` names ONE id; only
+`Tasks` opens a list or a range; a date such as `2026-12-23` names nothing under either word. Every assertion above
+still holds. Over the 1,992 subjects of `origin/master` the ids named are the same under both.
+
+⟳ 2026-12-24, backlog #1036: the shipped reader no longer rewrites the subject. `TASK_WORD` finds `Task` or `Tasks`, and
+`_ids_at` reads what follows once, left to right (`docs/reviews/architecture-review-2026-12-24-plan-landed.md`). An id is
+a whole word of at most four digits, an accent being part of the word, so `Task 3rd` names nothing. A range names nothing
+in two cases. Its high end cannot be read (too many digits, glued to more letters, or the start of a date): the list
+ends there and the ids before it stay, so `Tasks 12-9B` names nothing and `Tasks 2, 1-12026` names 2. Or it is readable
+but not ascending, or too wide: the list goes on, so `Tasks 9-3, 5` names 5, as before. Every assertion above still holds,
+and so does the count over those 1,992 subjects.
 
 **The corpus** is an INDEPENDENT literal in the self-test, copied from `git log origin/master` and not computed by
 the code under test: the 13 subjects that carry the phrase, of which 11 name tasks (PR #731, PR #776, PR #779,
@@ -808,7 +822,13 @@ the merge.
 
 - **Slice A.** An agenda recorded before slice A reads `end NOT DECLARED` until Task 3 re-records it. `until` is
   the owner's local wall time with no zone; a snapshot read in another zone is judged against the wrong clock.
-  A wrong `until` (a typo a week out) is believed. Nothing records a new agenda when one expires.
+  A wrong `until` (a typo a week out) is believed; one already past when it is recorded is recorded with a warning.
+  Nothing records a new agenda when one expires. The PAGE judges expiry once, when it is built: opened after the
+  end, a page built before it still shows the agenda as current and NEEDS YOU as "nothing" until it is rebuilt
+  (Refresh or `/goal-tree`), so its agenda line says "current as of <minute>, not judged since". The page's NEEDS YOU
+  reads the live snapshot and its agenda section the newest logged one, so after an incomplete live run the two can
+  disagree (older than this slice). The `/agenda` command's script lives outside the repository and rewrites the
+  heading, so it prints no EXPIRED until the owner changes it.
 - **Slice B.** The guard knows the stops in `STOPS` and no others: a new gate that stops for the owner and is not
   registered is invisible to it, and nothing scans `ci.yml` for an rc rewritten to a warning. `check-merge-ready`'s
   HOLD is not registered (P6). The guard checks that an open ask with the right NAME exists, not that its text is
@@ -818,13 +838,24 @@ the merge.
 - **Slice C.** A subject NAMING a task is not proof the task is complete: an amendment or a partial landing that
   spells the phrase exactly would be counted (PR #778 escapes only by its hyphen). A merge whose subject omits the
   phrase or the word `Task` is not seen: Tasks 1 and 2 of the wave-2 plan read as not named today, and whether
-  they landed is not established by this plan. A subject that carries the phrase and ANOTHER plan's `Task N`
-  credits that number to this plan (Task 8 row 16). A range that is descending or wider than 20 (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only the newest 500 subjects of `origin/master` are read
-  (`MERGED_DEPTH`), and only those ending in a pull-request number; the read is not `--first-parent`, so a future
+  they landed is not established by this plan. A task named by a merge that was later reverted still counts, through
+  the original merge; only git's own `Revert "` form is recognised, and it names nothing. A subject that carries the phrase and ANOTHER plan's `Task N`
+  credits that number to this plan (Task 8 row 16). A range that is not ascending, or wider than 20, (`Tasks 9-3`, `Tasks 1-30`) names nothing and is not reported; none of the 15 ranges in the whole of `git log origin/master --format=%s` is either (`grep -oE '\bTasks? [0-9]+[a-z]? ?[-–] ?[0-9]+[a-z]?'`). Only `Tasks` opens a list, joined by
+  commas, `and`, `/`, `&`, `+` or a dash; a singular `Task` names one id, so `Task 5 and 6` names 5 alone. `Tasks 3 to 5`
+  names 3 alone, and a count that ends a `Tasks` list is read as a task (`Tasks 1, 2 and 3 fixes` names 3 too). A date
+  written year first (`2026-12-23`, `2026/12/23`) names nothing and ends the list; any other date is read as numbers, so `Tasks 12-23` is a range. The list also ends at a
+  second dash (`Tasks 1-3-5` names 1 to 3) and at a number that cannot be read: glued to more letters, longer than four digits, or a date. A range whose high end cannot be read names nothing (⟳ backlog #1036). Only the newest 500 subjects of `origin/master` are read
+  (`MERGED_DEPTH`; the clause says so once the log is that long, and an older merge is not seen), and only those ending in a pull-request number; the read is not `--first-parent`, so a future
   non-squash merge would bring its branch's commits in (none in the newest 500 today; the newest merge commit is
   from 2026-07-30). `--landed` reads the local `origin/master` without fetching, so it is as old as the last
   fetch. The goal tree's plans block lists `.claude/plans/` files only, so a committed plan reaches it only
-  through a private plan's `tasks-from:`; no task arms one. Plans Task 11 could not give one phrase read NOT
+  through a private plan's `tasks-from:`; no task arms one. Two plans' merges are refused as indistinguishable only when one
+  declared phrase contains the other: a longer phrase that no plan file declares, two phrases that overlap in part,
+  and two plans declaring the same phrase are not caught. Both plan directories are searched with their subdirectories,
+  except one that cannot be listed or that a symlink stands for: a plan there is not asked. A marker inside a multi-line HTML comment is still read, and
+  an unclosed code fence hides the markers after it. The shallow-clone refusal covers the plans only; the other merged
+  facts on the goal tree are read from a short log as before. The timeline prints one "which tasks, or why, changed"
+  line per declaring plan when the log first reaches 500 commits. Plans Task 11 could not give one phrase read NOT
   DECLARED, by name in its table. `check-plan-progress.py --decide` (the Stop hook) is unchanged.
 
 ## Later slices — named, not planned

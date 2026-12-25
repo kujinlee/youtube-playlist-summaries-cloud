@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2012 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T22:35:40Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "79210c5e1a104cd78f8c1df0a1d64d2462e8312f",
+  "intrusions": [],
+  "loosening_answers": {
+    "87d62672d29a": "finding",
+    "c648ae32c940": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-954-plan-converged-record-r2-codex.txt",
+  "reason": "2012 chars",
+  "refused": false,
+  "review": "build-954-plan-converged-record-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T22:34:21Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-954-plan-gate-marker"
+}

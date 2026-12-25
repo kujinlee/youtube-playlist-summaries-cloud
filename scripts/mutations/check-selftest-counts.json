@@ -228,8 +228,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    problems.extend(population_errors(found, pinned))",
-        "    problems.extend(population_errors(found if only is None else found & only, pinned if only is None else pinned & only))"
+        "    problems.extend(map(neutral, population_errors(found, pinned)))\n",
+        "    problems.extend(map(neutral, population_errors(found if only is None else found & only, pinned if only is None else pinned & only)))\n"
       ]
     ],
     "expect": [
@@ -308,8 +308,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "                outcomes[name] = (\"cannot\", f\"{name}: the check itself crashed \"",
-        "                outcomes[name] = None and (\"cannot\", f\"{name}: the check itself crashed \""
+        "outcomes[name] = (\"cannot\", neutral(f\"{name}: the check itself crashed \"\n",
+        "outcomes[name] = None and (\"cannot\", neutral(f\"{name}: the check itself crashed \"\n"
       ]
     ],
     "expect": [
@@ -490,7 +490,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    cannot.extend(not_run)\n",
+        "    cannot.extend(map(neutral, not_run))\n",
         "    pass\n"
       ]
     ],
@@ -700,8 +700,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "key=lambda kv: kv[1]))\n",
-        "key=lambda kv: -kv[1]))\n"
+        "key=lambda kv: kv[1])))\n",
+        "key=lambda kv: -kv[1])))\n"
       ]
     ],
     "expect": [
@@ -1024,8 +1024,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "                            errors=\"replace\",       # what it prints may stop inside a character\n",
-        ""
+        ".decode(\"utf-8\", \"replace\")",
+        ".decode(\"utf-8\")"
       ]
     ],
     "expect": [
@@ -1037,8 +1037,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "bad[1] + evidence(out, err))",
-        "bad[1])"
+        "neutral(bad[1]) + evidence(out, err))",
+        "neutral(bad[1]))"
       ]
     ],
     "expect": [
@@ -1076,8 +1076,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "for part in (exc.output, exc.stderr))",
-        "for part in (exc.output, None))"
+        "    return decoded(exc.output), decoded(exc.stderr)\n",
+        "    return decoded(exc.output), \"\"\n"
       ]
     ],
     "expect": [
@@ -1128,8 +1128,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    return proc.returncode, out, err\n",
-        "    return proc.returncode, out, \"\"\n"
+        "    return proc.returncode, decoded(out), decoded(err)\n",
+        "    return proc.returncode, decoded(out), \"\"\n"
       ]
     ],
     "expect": [
@@ -1141,8 +1141,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        return rc, out + err\n",
-        "        return rc, f\"{out}\\n{err}\"\n"
+        "        return rc, line_ends(out) + line_ends(err)\n",
+        "        return rc, f\"{line_ends(out)}\\n{line_ends(err)}\"\n"
       ]
     ],
     "expect": [
@@ -1154,8 +1154,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "body.append(text[cut:])",
-        "body.append(text[:SHOWN_CHARS])"
+        "neutral(text[cut:])",
+        "neutral(text[:SHOWN_CHARS])"
       ]
     ],
     "expect": [
@@ -1211,7 +1211,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty"
+      "⭐ backlog #1029 r4: each stream is shown apart and whole, line by line, and an empty one is said to be empty"
     ]
   },
   {
@@ -1224,7 +1224,297 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #1029 r4: each stream is shown apart, whole and as printed, and an empty one is said to be empty"
+      "⭐ backlog #1029 r4: each stream is shown apart and whole, line by line, and an empty one is said to be empty"
+    ]
+  },
+  {
+    "name": "backlog #1033: a quoted line has blanks in front of it, no visible character",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "EVIDENCE_QUOTE = \"| \"",
+        "EVIDENCE_QUOTE = \"  \""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033: every quoted line starts with a visible bar, a line that follows a carriage return included, so CI's runner obeys no `::` command in it"
+    ]
+  },
+  {
+    "name": "backlog #1033: a line after a carriage return has no bar",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "text.replace(\"\\r\\n\", \"\\n\").replace(\"\\r\", \"\\n\")",
+        "text"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033: every quoted line starts with a visible bar, a line that follows a carriage return included, so CI's runner obeys no `::` command in it"
+    ]
+  },
+  {
+    "name": "backlog #1033: a `##[` command is shown whole",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        ".replace(\"##[\", \"##[\\\\\")",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033: a workflow command in the older `##[` form, which the runner obeys anywhere in a line, is shown broken by a backslash"
+    ]
+  },
+  {
+    "name": "backlog #1033: a stream of only whitespace is called empty",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        if not text:\n            body",
+        "        if not text.strip():\n            body"
+      ]
+    ],
+    "expect": [
+      "backlog #1033: whitespace at the end of a stream is shown and counted, and a stream of only whitespace is not called empty"
+    ]
+  },
+  {
+    "name": "backlog #1033: whitespace at the end of a stream is not shown",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "neutral(text[cut:]).removesuffix(neutral(\"\\n\"))",
+        "neutral(text[cut:].rstrip())"
+      ]
+    ],
+    "expect": [
+      "backlog #1033: whitespace at the end of a stream is shown and counted, and a stream of only whitespace is not called empty"
+    ]
+  },
+  {
+    "name": "backlog #1033: the report cuts a red suite's verdict at 1,000 characters",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "\"  ✗ {p}\"",
+        "\"  ✗ {p[:1000]}\""
+      ]
+    ],
+    "expect": [
+      "backlog #1033: the PRINTED report shows a cause past character 1,000, of a red suite and of a CANNOT RUN one"
+    ]
+  },
+  {
+    "name": "backlog #1033: the report cuts a CANNOT RUN verdict at 1,000 characters",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "print(f\"  ? {c}\", file",
+        "print(f\"  ? {c[:1000]}\", file"
+      ]
+    ],
+    "expect": [
+      "backlog #1033: the PRINTED report shows a cause past character 1,000, of a red suite and of a CANNOT RUN one"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: a stream is counted after its line ends are changed",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "its {name}, {len(text)} character(s)",
+        "its {name}, {len(line_ends(text))} character(s)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: each count is of what the suite printed, a carriage return and the last line end included, and one sentence says what the display changes"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: the report does not say that its text was changed",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    body = [EVIDENCE_NOTE]\n",
+        "    body = []\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: each count is of what the suite printed, a carriage return and the last line end included, and one sentence says what the display changes"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: the report does not say what became of the line ends",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "EVIDENCE_NOTE = \"counted as printed; shown with every line end as a line break and a `\\\\` after each `##[`:\"",
+        "EVIDENCE_NOTE = \"counted as printed; shown with a `\\\\` after each `##[`:\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: each count is of what the suite printed, a carriage return and the last line end included, and one sentence says what the display changes"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: the report does not say what became of `##[`",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        " and a `\\\\` after each `##[`:\"\nEVIDENCE_QUOTE",
+        ":\"\nEVIDENCE_QUOTE"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: each count is of what the suite printed, a carriage return and the last line end included, and one sentence says what the display changes"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: a suite's output is read through a text pipe, which drops its carriage returns",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "stderr=subprocess.PIPE,     # BYTES: a text pipe rewrites `\\r`\n",
+        "stderr=subprocess.PIPE, text=True, errors=\"replace\",\n"
+      ],
+      [
+        "    return (part or b\"\").decode(\"utf-8\", \"replace\")\n",
+        "    return part.decode(\"utf-8\", \"replace\") if isinstance(part, bytes) else part or \"\"\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: a suite that ENDED hands over its carriage returns too, not Python's translation of them"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: a tally after a lone carriage return is not read",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "rc, line_ends(out) + line_ends(err)",
+        "rc, out + err"
+      ]
+    ],
+    "expect": [
+      "backlog #1033 r1: ...and its tally is read as before, whichever line end follows it"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: a suite's own name keeps its workflow command in the verdict line",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "(bad[0], neutral(bad[1]) +",
+        "(bad[0], bad[1] +"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: the verdict line shows the suite's own NAME with its workflow commands broken"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: the line for a crashed check shows the name and the exception raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "neutral(f\"{name}: the check itself crashed \"",
+        "(f\"{name}: the check itself crashed \""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: ...and so does the line for a check that crashed, its exception's text included"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: a population line shows the name raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "extend(map(neutral, population_errors(found, pinned)))",
+        "extend(population_errors(found, pinned))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: ...and so does a line about a suite that was not run: one missing from the population, one missing on disk, one that needs `node_modules`"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: the line for a suite that needs `node_modules` shows the name raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "cannot.extend(map(neutral, not_run))",
+        "cannot.extend(not_run)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: ...and so does a line about a suite that was not run: one missing from the population, one missing on disk, one that needs `node_modules`"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: the heartbeat shows a name raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    return neutral(\"still running: \"",
+        "    return (\"still running: \""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: ...and so does the heartbeat line"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: the closing line of a scoped run shows a name raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        print(neutral(f\"self-test counts: {len(only)} of",
+        "        print((f\"self-test counts: {len(only)} of"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: the line that names the suites a green scoped run verified breaks a workflow command in a name"
+    ]
+  },
+  {
+    "name": "backlog #1033 r1: `main`'s CANNOT RUN line shows the error raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    print(neutral(f\"CANNOT RUN — {exc}. Treat this as NOT RUN.\"), file",
+        "    print(f\"CANNOT RUN — {exc}. Treat this as NOT RUN.\", file"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r1: ...and so does each CANNOT RUN line of `main`, over the error it quotes"
+    ]
+  },
+  {
+    "name": "backlog #1033 r2: the line that says there is nothing to check shows the base raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        print(neutral(f\"self-test counts: nothing to check",
+        "        print((f\"self-test counts: nothing to check"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r2: the line that says there is nothing to check breaks a workflow command in the `--base` it quotes"
+    ]
+  },
+  {
+    "name": "backlog #1033 r3: a full run prints a new line, and its `--base` goes out raw",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "              f\"every one verified by running it ({jobs} at a time)\")",
+        "              f\"every one verified by running it ({jobs} at a time)\")\n        print(f\"base: {args.base}\")"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #1033 r3: the places outside the self-test that print, by function, are these and no others"
     ]
   }
 ]

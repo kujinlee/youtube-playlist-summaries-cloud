@@ -79,6 +79,7 @@
       "scripts/mutations/check-paid-caller-arrival.json",
       "scripts/mutations/check-plan-code.json",
       "scripts/mutations/check-plan-file-tags.json",
+      "scripts/mutations/check-plan-gate-marker.json",
       "scripts/mutations/check-plan-leak.json",
       "scripts/mutations/check-plan-progress.json",
       "scripts/mutations/check-plan-task-order.json",
@@ -136,6 +137,7 @@
       "scripts/mutations/page_chrome.json",
       "scripts/mutations/page_markup.json",
       "scripts/mutations/peer-sites.json",
+      "scripts/mutations/pre-ci-gates.json",
       "scripts/mutations/prune-merged-worktrees.json",
       "scripts/mutations/push-command.json",
       "scripts/mutations/recall-llm.json",
@@ -149,7 +151,7 @@
       "scripts/mutations/transcript_browser.json",
       "scripts/mutations/with-db.json"
      ],
-     "expected_count": 123
+     "expected_count": 125
     },
     "mutation-sweep-job": {
      "files": [

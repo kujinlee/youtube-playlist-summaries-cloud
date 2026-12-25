@@ -6,7 +6,7 @@
     python3 scripts/backfill-work-lines.py --write --backup DIR   # ...after copying the plans to DIR
     python3 scripts/backfill-work-lines.py --plans DIR      # read (and with --write, change) DIR
     python3 scripts/backfill-work-lines.py --ground-truth   # the replay must reproduce a live link
-    python3 scripts/backfill-work-lines.py --self-test  # 268 cases
+    python3 scripts/backfill-work-lines.py --self-test  # 269 cases
 
 WHY THIS EXISTS
 ---------------
@@ -738,7 +738,7 @@ def classify(args: list[str]) -> tuple[str, str | None]:
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("slug", nargs="?")
     ap.add_argument("steps", nargs="*")
-    for f in ("--plan", "--pause", "--serving"):
+    for f in ("--plan", "--pause", "--serving", "--lands-as", "--tasks-from"):
         ap.add_argument(f)
     for f in ("--tick", "--banner", "--status", "--resume", "--finish", "--self-test",
               "--help"):
@@ -2438,6 +2438,9 @@ def _self_test_body() -> int:
          [classify(a)[0] for a in (["--tick"], ["s", "x"], ["--self-test"], ["--plan", "p.md"],
                                    ["--pause", "why"], ["--bogus"])],
          ["tick", "arm", "ro", "plan", "pause", "ro"])
+    case("backlog #999: an arm carrying --lands-as or --tasks-from is still an ARM, and the flag's value is not a step",
+         [classify(a) for a in (["s", "x", "--lands-as", "explain wave 2"], ["t", "x", "--tasks-from", "docs/x.md"])],
+         [("arm", "s"), ("arm", "t")])
 
     # ── the replay: the brief's cases ────────────────────────────────────────────────────────
     got, _ = world(lambda f: (f.bash(f"{BP} root a b", _arm_out("root", 2)),

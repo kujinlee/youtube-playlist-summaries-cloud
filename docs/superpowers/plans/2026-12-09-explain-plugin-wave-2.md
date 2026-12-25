@@ -3,6 +3,8 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
+<!-- lands-as: explain wave 2 -->
+
 **Status:** 🟠 current — DRAFT plan, written 2026-12-09 from the approved spec
 `docs/superpowers/specs/2026-12-02-explain-plugin-wave-2-design.md` (owner approved 2026-12-03 20:41 PST;
 re-confirmed 2026-12-09 10:43 PST with §8's answers Q1-A, Q2-A, Q3-A, Q4-A, Q5 carry, Q6-B, Q7-A, Q8-A, Q9-C,

@@ -1,0 +1,29 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5241 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T11:57:17Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "33524c5bd7114e150459555e7eed25e0546a9077",
+  "intrusions": [],
+  "loosening_answers": {
+    "1ddb13f4e4ed": "not a loosening",
+    "31bce943df48": "not a loosening",
+    "63da75cab92d": "not a loosening",
+    "b2da10704274": "not a loosening",
+    "d0abc6df6056": "not a loosening",
+    "e8b12fd1a06a": "not a loosening",
+    "f0f3cb5ac552": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-1024-r1-codex.txt",
+  "reason": "5241 chars",
+  "refused": false,
+  "review": "build-1024-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T11:55:27Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-1024-pre-ci-gates"
+}

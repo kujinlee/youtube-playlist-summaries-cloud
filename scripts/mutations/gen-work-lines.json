@@ -434,5 +434,135 @@
       "982 r3 CX-H1: archived_at names each counted move's ARCHIVE path with the HEAD its line recorded (the identity a reader matches git's registration against); a move archived_moves does not count is absent"
     ],
     "why_retargeted": "PR #766 CI option B: the archive log's reader moved from prune-merged-worktrees.py to gen-work-lines.py with its cases; same intent"
+  },
+  {
+    "name": "backlog #999: parse_plan reads `lands_as` from the `serving:` line",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "    lands, tasks = declared(LANDS_AS, text), declared(TASKS_FROM, text)",
+        "    lands, tasks = declared(SERVING, text), declared(TASKS_FROM, text)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #999: `lands-as:` and `serving:` are read apart — changing either line never moves the other"
+    ]
+  },
+  {
+    "name": "backlog #999: `lands-as:` loses its line anchors, so a comment quoted in a step declares a phrase",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "LANDS_AS = re.compile(r\"^<!--[ \\t]*lands-as:[ \\t]*(\\S.*?)[ \\t]*-->[ \\t]*$\", re.M)",
+        "LANDS_AS = re.compile(r\"<!--[ \\t]*lands-as:[ \\t]*(\\S.*?)[ \\t]*-->\", re.M)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a WHOLE `lands-as:` or `tasks-from:` comment inside a line of text is not a declaration"
+    ]
+  },
+  {
+    "name": "backlog #999: `tasks-from:` loses its line anchors, so a comment quoted in a step names a plan",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "TASKS_FROM = re.compile(r\"^<!--[ \\t]*tasks-from:[ \\t]*(\\S.*?)[ \\t]*-->[ \\t]*$\", re.M)",
+        "TASKS_FROM = re.compile(r\"<!--[ \\t]*tasks-from:[ \\t]*(\\S.*?)[ \\t]*-->\", re.M)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: a WHOLE `lands-as:` or `tasks-from:` comment inside a line of text is not a declaration"
+    ]
+  },
+  {
+    "name": "backlog #999: an empty `lands-as:` declares a blank phrase, which every merged subject contains",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "lands-as:[ \\t]*(\\S.*?)[ \\t]*-->",
+        "lands-as:[ \\t]*(.+?)[ \\t]*-->"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999: an EMPTY declaration is None, never a blank phrase — and never the next line's text"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a marker inside a code fence is a declaration",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "marker.findall(unfenced(text))",
+        "marker.findall(text)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-3: a marker inside a code fence is an example, not a declaration; the one outside it is read, and a fence quoting a second marker is no repeat"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: a repeated marker gives no reason",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "if len(v) > 1]",
+        "if len(v) > 9]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a marker declared more than once has no value and says so, for either marker and for both; the marker beside it keeps its own"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the first of two `lands-as:` lines is taken",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "lands[0] if len(lands) == 1 else None",
+        "lands[0] if lands else None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a marker declared more than once has no value and says so, for either marker and for both; the marker beside it keeps its own"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: the first of two `tasks-from:` lines is taken",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "tasks[0] if len(tasks) == 1 else None",
+        "tasks[0] if tasks else None"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #999 r1 CX-4: a marker declared more than once has no value and says so, for either marker and for both; the marker beside it keeps its own"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: phrase_error accepts one word",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "if len(phrase.split()) < 2 else None",
+        "if len(phrase.split()) < 1 else None"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1 CL-4: a phrase of one word has a reason, one of two has none"
+    ]
+  },
+  {
+    "name": "backlog #999 r1: TASK_HEAD reads digits only, so a lettered task is no task",
+    "file": "scripts/gen-work-lines.py",
+    "edits": [
+      [
+        "TASK_HEAD = re.compile(r\"^### Task (\\d+)([a-z]?):\", re.M)",
+        "TASK_HEAD = re.compile(r\"^### Task (\\d+)():\", re.M)"
+      ]
+    ],
+    "expect": [
+      "backlog #999 r1: TASK_HEAD reads a lettered task as its own, and only a whole heading at the line's start"
+    ]
   }
 ]

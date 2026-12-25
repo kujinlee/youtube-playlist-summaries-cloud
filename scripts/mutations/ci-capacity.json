@@ -823,7 +823,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        except CannotRun as exc:\n            out(f\"ci-capacity --status: CANNOT RUN — {exc}. Treat the heavy-run count as NOT RUN.\")\n            return 2\n        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
+        "        except CannotRun as exc:\n            out(f\"ci-capacity --status: CANNOT RUN \u2014 {exc}. Treat the heavy-run count as NOT RUN.\")\n            return 2\n        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
         "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)"
       ]
     ],
@@ -836,8 +836,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with",
-        "        except BaseException as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with"
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN \u2014 crashed with",
+        "        except BaseException as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN \u2014 crashed with"
       ]
     ],
     "expect": [
@@ -1077,7 +1077,7 @@
       ]
     ],
     "expect": [
-      "row 30: git commit -m with push in its message is unread"
+      "row 30: git commit -m with push in its message is data (backlog #1022)"
     ]
   },
   {
@@ -1397,7 +1397,7 @@
       ]
     ],
     "expect": [
-      "row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read"
+      "backlog #1028 open body r1: a push that does not count does not hide its own unquoted body"
     ]
   },
   {
@@ -1483,12 +1483,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if _proof_a(ws[i:]) or _proof_d(ws[i:]):\n        return True\n",
-        "    if _proof_d(ws[i:]):\n        return True\n"
+        "    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n        return True\n",
+        "    elif _proof_d(ws[i:]):\n        return True\n"
       ],
       [
-        "    return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]))\n",
-        "    return i < len(s.words) and (_proof_d(s.words[i:]))\n"
+        "    return i < len(s.words) and (_proof_a(ws) or _proof_d(ws) or _git_data(ws))\n",
+        "    return i < len(s.words) and (_proof_d(ws) or _git_data(ws))\n"
       ]
     ],
     "expect": [
@@ -1500,12 +1500,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "if _proof_a(ws[i:]) or _proof_d(ws[i:]):",
-        "if _proof_a(ws[i:]):"
+        "elif _proof_a(ws[i:]) or _proof_d(ws[i:]):",
+        "elif _proof_a(ws[i:]):"
       ],
       [
-        "(_proof_a(s.words[i:]) or _proof_d(s.words[i:]))",
-        "(_proof_a(s.words[i:]))"
+        "(_proof_a(ws) or _proof_d(ws) or",
+        "(_proof_a(ws) or"
       ]
     ],
     "expect": [
@@ -1557,7 +1557,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    rule = not ahead and all(_rule_holds(s) for s in every)",
+        "    rule = not ahead and all(_rule_holds(s, writes_ok) for s in every)",
         "    rule = True"
       ]
     ],
@@ -1570,8 +1570,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    rule = not ahead and all(_rule_holds(s) for s in every)",
-        "    rule = {d: not ahead and all(_rule_holds(s) for s in every if s.depth == d) for d in range(PARSE_DEPTH + 2)}"
+        "    rule = not ahead and all(_rule_holds(s, writes_ok) for s in every)",
+        "    rule = {d: not ahead and all(_rule_holds(s, writes_ok) for s in every if s.depth == d) for d in range(PARSE_DEPTH + 2)}"
       ],
       [
         "        if got is None and trig and not (rule and _proven(s)):\n",
@@ -1600,8 +1600,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if s.paren or s.writes:\n        return False",
-        "    if s.paren:\n        return False"
+        "    if s.writes:                                                  # backlog #1022: only a data writer, reaching nothing\n        if not (writes_ok and (_inert(ws[i:]) or _git_data(ws[i:]))):\n            return False\n    elif _proof_a(ws[i:]) or _proof_d(ws[i:]):\n",
+        "    if _proof_a(ws[i:]) or _proof_d(ws[i:]):\n"
       ]
     ],
     "expect": [
@@ -1613,8 +1613,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "if s.paren or s.writes:",
-        "if s.paren:\n        return True\n    if s.writes:"
+        "    if s.paren:\n        return False\n    ws = s.words\n",
+        "    if s.paren:\n        return True\n    ws = s.words\n"
       ]
     ],
     "expect": [
@@ -2072,8 +2072,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                self.seg.sep = _SEP.match(t, i).group(0)\n",
-        ""
+        "                self.seg.sep = op = self._op(i)\n",
+        "                op = self._op(i)\n"
       ]
     ],
     "expect": [
@@ -3145,7 +3145,7 @@
       ]
     ],
     "expect": [
-      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+      "T5 row 1: at the limit each refused start of \u00a75.1 is a deny, and nothing is written"
     ]
   },
   {
@@ -3166,8 +3166,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return _deny(f\"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix",
-        "    return None if True else _deny(f\"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix"
+        "    return _deny(f\"CI capacity: NOT RUN \u2014 {reason}. Treat the count as unknown. Refused; prefix",
+        "    return None if True else _deny(f\"CI capacity: NOT RUN \u2014 {reason}. Treat the count as unknown. Refused; prefix"
       ]
     ],
     "expect": [
@@ -3197,7 +3197,7 @@
       ]
     ],
     "expect": [
-      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+      "T5 row 1: at the limit each refused start of \u00a75.1 is a deny, and nothing is written"
     ]
   },
   {
@@ -3210,7 +3210,7 @@
       ]
     ],
     "expect": [
-      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+      "T5 row 1: at the limit each refused start of \u00a75.1 is a deny, and nothing is written"
     ]
   },
   {
@@ -5246,25 +5246,12 @@
     ]
   },
   {
-    "name": "b845 an expanding heredoc body is data",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    return not any(_EXPANDS.search(b) for b in s.bodies)\n",
-        "    return True\n"
-      ]
-    ],
-    "expect": [
-      "backlog #845 negative (twenty-first command): still counts"
-    ]
-  },
-  {
     "name": "b845 any command's words are data",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if i >= len(s.words) or not _inert(s.words[i:]):\n        return False\n    return not any(",
-        "    if i >= len(s.words):\n        return False\n    return not any("
+        "    return i < len(s.words) and _inert(s.words[i:])\n",
+        "    return i < len(s.words)\n"
       ]
     ],
     "expect": [
@@ -5461,6 +5448,859 @@
     ],
     "expect": [
       "backlog #845 r1 (second command): a git read beside a proof starts nothing"
+    ]
+  },
+  {
+    "name": "b1022 -- an unlisted long option is not refused",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            elif name not in flags or \"=\" in a:\n                return False\n",
+        "            elif False:\n                return False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S3 option (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 sec -- the safe set admits a brace",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        first, last = bare.find(\"{\"), bare.rfind(\"}\")",
+        "        first, last = -1, -1"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S5 expansion (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a cd operand that expands is taken as its literal",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(args) != 1 or args[0].lit is None or not args[0].safe or cwd is None:",
+        "    if len(args) != 1 or args[0].lit is None or cwd is None:"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1: a relative write after a cd whose operand expands counts (the directory is unknown)"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a gh -R value need not be safe",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if i + 1 >= len(ws) or not ws[i + 1].safe:",
+        "            if i + 1 >= len(ws):"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S6 proof word (sixth command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a git read takes an expanding word as an operand",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if a is None or not w.safe:",
+        "        if a is None:"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S6 proof word (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a write target's symlinks are not resolved (clause 1)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            real = os.path.realpath(p)\n",
+        "            real = os.path.normpath(p)\n"
+      ],
+      [
+        "            real = os.path.realpath(r)\n",
+        "            real = os.path.normpath(r)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 CX-1 symlink (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a write target needs no plain-text suffix (clause 2, SEC-2)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not below[-1].casefold().endswith(_SCRATCH_SUFFIX):\n            return False\n",
+        "        if False:\n            return False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 SEC-2 (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a non-inert segment may stand beside a data write (clause 3)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not s.writes and k < len(s.words) and not _inert(s.words[k:]):\n            return False\n",
+        "        if False:\n            return False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 rule 3 (first command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a loop may run a data write (clause 4)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if s.words[k].lit in _LOOPS:\n                return False\n",
+        "            if False:\n                return False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 C1-2 loop (third command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a checkout, package or plugin under a scratch root is no bar (SEC-2)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if any(os.path.lexists(os.path.join(d, m)) for m in _PROJECT_MARK):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 SEC-2 (third command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r1 -- a cd that may fail drops the directory it left (SEC-1)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        dirs |= {_next_cwd(s, d) for d in dirs}",
+        "        dirs = {_next_cwd(s, d) for d in dirs}"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r1 SEC-1: a relative write after a cd that may fail, then a `../` cd, counts"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a safe word may have no literal",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                  not (self.unsafe or self.nonlit or expands), self.tilde)",
+        "                  not (self.unsafe or expands), self.tilde)"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security pass 5: a safe word always has a literal (and the corpus holds both kinds)"
+    ]
+  },
+  {
+    "name": "b1022 sec -- a gh read takes an expanding word as an operand",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if w.lit is None or not w.safe:\n            return False                                          # backlog #1022: `{--method=POST,x}`",
+        "        if w.lit is None:\n            return False                                          # backlog #1022: `{--method=POST,x}`"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 security S6 proof word (second command): still counts"
+    ]
+  },
+  {
+    "name": "b1022 r2 -- an existing executable scratch target is read as data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if st.st_mode & 0o111:                                    # r2 (R2-1)",
+        "        if False:                                                 # r2 (R2-1)"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r2: a write onto an existing executable scratch file counts"
+    ]
+  },
+  {
+    "name": "b1022 r3 -- any unquoted brace is unsafe (C3-1 reverted)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        expands = \",\" in span or \"..\" in span",
+        "        expands = bool(span)"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r3: a gh api read with {owner}/{repo} placeholders stays data"
+    ]
+  },
+  {
+    "name": "b1022 r3 sec -- an fd-variable redirection word is taken as an argument",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                elif self.inword and not self.nonlit and not self.quoted and _FD_VAR.fullmatch(\"\".join(self.chars)):",
+        "                elif False and _FD_VAR.fullmatch(\"\".join(self.chars)):"
+      ]
+    ],
+    "expect": [
+      "backlog #1022 r3 security: an fd-variable redirection counts (first command)"
+    ]
+  },
+  {
+    "name": "b1028 -- a quoted ~ in a write target is read as the home directory",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if w.tilde:                                                   # backlog #1028",
+        "    if t == \"~\" or t.startswith(\"~/\"):                          # backlog #1028"
+      ]
+    ],
+    "expect": [
+      "backlog #1028: a write to ~/ is under the home directory, one to a quoted ~ is under the cwd"
+    ]
+  },
+  {
+    "name": "b1025 -- the brace span ends at the first unquoted }",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "bare.rfind(\"}\")",
+        "bare.find(\"}\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1025: a comma after an inner `}` counts, since bash pairs the first `{` with a later `}`"
+    ]
+  },
+  {
+    "name": "b1025 -- a comma anywhere in the word is read as inside the braces",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "expands = \",\" in span",
+        "expands = \",\" in bare"
+      ]
+    ],
+    "expect": [
+      "backlog #1025: a comma or `..` before the first `{` or after the last `}` is literal, one between is not"
+    ]
+  },
+  {
+    "name": "b1025 -- a brace range is not an expansion",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or \"..\" in span",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #1025: a comma or `..` before the first `{` or after the last `}` is literal, one between is not"
+    ]
+  },
+  {
+    "name": "b1028 r1 an unsafe >& target makes only its own segment unknown",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.bad = True\n\n    def _end_seg(self):",
+        "                self.seg.targets[-1] = None\n\n    def _end_seg(self):"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: an unsafe `>&` target counts when only another segment holds the trigger"
+    ]
+  },
+  {
+    "name": "b1028 r1 a quoted character of a >& target taken for a literal",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if not (w.safe and all(c in _SAFE for c in (w.lit[1:] if w.tilde else w.lit))):",
+        "if not w.safe:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: the target of `>&` is expanded again after its quotes are removed"
+    ]
+  },
+  {
+    "name": "b1028 r1 a quoted &1 after > taken for a descriptor",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "w.lit != \"/dev/null\":          # backlog #1028 r1",
+        "w.lit not in (\"/dev/null\", \"&1\"):          # backlog #1028 r1"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a quoted `&1` after `>` is a file name, no descriptor"
+    ]
+  },
+  {
+    "name": "b1028 r1 a quoted number taken for a descriptor",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "not self.nonlit and not self.quoted and _FD_NUM.fullmatch",
+        "not self.nonlit and _FD_NUM.fullmatch"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a quoted number before `>` is an argument"
+    ]
+  },
+  {
+    "name": "b1028 r1 any digits taken for a descriptor",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_FD_NUM.fullmatch(\"\".join(self.chars)):",
+        "\"\".join(self.chars).isdigit():"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a number in other than ASCII digits before `>` is an argument"
+    ]
+  },
+  {
+    "name": "b1028 r1 a ${...} body not searched",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if j < 0 or not _PARAM.fullmatch(t, i + 2, j):",
+        "if j < 0 or re.search(r\"[\\\\`'\\\"({]\", t[i + 2:j]):"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 r1 $[...] read as text",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if nx == \"[\" or t.startswith(_CONT, i + 1):",
+        "if t.startswith(_CONT, i + 1):"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: `$[...]` runs a quoted substitution in a subscript"
+    ]
+  },
+  {
+    "name": "b1028 r1 a backslash-newline after $ not seen",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or t.startswith(_CONT, i + 1):",
+        ":"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a backslash-newline after `$` is dropped before bash reads what the `$` opens"
+    ]
+  },
+  {
+    "name": "b1028 r1 a continued redirection read as typed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.redir = self._op(i)\n",
+        "                self.redir = _REDIR.match(t, i).group(0)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a backslash-newline inside a redirection is dropped before bash reads it"
+    ]
+  },
+  {
+    "name": "b1028 r1 a continued separator read as typed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "op = self._op(i)\n                self._end_seg_at(i)",
+        "op = _SEP.match(t, i).group(0)\n                self._end_seg_at(i)"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a backslash-newline inside a separator is dropped before bash reads it"
+    ]
+  },
+  {
+    "name": "b1028 r1 a continued heredoc line compared as typed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if not quoted and (len(line) - len(line.rstrip(\"\\\\\"))) % 2:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a continued line in an unquoted heredoc is joined before bash looks for its end"
+    ]
+  },
+  {
+    "name": "b1028 r1 a long descriptor number taken for an argument",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_FD_NUM = re.compile(r\"[0-9]+\")",
+        "_FD_NUM = re.compile(r\"[0-9]{1,9}\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a descriptor number of any length before `>` belongs to the operator"
+    ]
+  },
+  {
+    "name": "b1028 r1 a segment of redirections alone dropped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or self.seg.paren or self.seg.redirs:",
+        " or self.seg.paren:"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a heredoc with no command before it is still expanded"
+    ]
+  },
+  {
+    "name": "b1028 r1 a heredoc body that runs a program taken for data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return _open_body(segs) + out\n",
+        "    return out\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a body that runs a program counts under an unquoted delimiter only"
+    ]
+  },
+  {
+    "name": "b1028 open body -- an interpreter's unquoted body is not recorded as expanded",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if not quoted:\n                seg.open_bodies.append(body) ",
+        "            if not quoted and not (seg.words and seg.words[0].lit in _INTERPRETERS):\n                seg.open_bodies.append(body) "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: an unquoted body fed to a proven `batch-ci.py plan` is expanded too"
+    ]
+  },
+  {
+    "name": "b1028 open body -- ${!X} read as a length",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_PARAM = re.compile(r\"#?(?:[A-Za-z_]",
+        "_PARAM = re.compile(r\"[#!]?(?:[A-Za-z_]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a subscript of any text read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?:\\[(?:[0-9]+|[@*])\\])?",
+        "(?:\\[[^\\]]*\\])?"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a substring offset read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?::[-=?+]|[-=?+#%/]",
+        "(?::|[-=?+#%/]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a [ after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[^\\\\`'\\\"({\\[]*)?\"",
+        "[^\\\\`'\\\"({]*)?\""
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: a `${...}` bash evaluates again runs a start held as data, a plain one does not"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a quote, backslash, ( or { after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?![^:]*:))[^\\\\`'\\\"({\\[]*)?\"",
+        "(?![^:]*:))[^\\[]*)?\""
+      ]
+    ],
+    "expect": [
+      "backlog #1028 r1: a `${...}` whose text may hide a command or its own end"
+    ]
+  },
+  {
+    "name": "b1028 open body -- a special parameter in braces refused",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                    r\"|[@*#?$!-]\")",
+        "                    r\"\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a body beside a start the reader resolved is not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return _open_body(segs) + out\n",
+        "return (_open_body(segs) if not out else []) + out\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a push that does not count does not hide its own unquoted body"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- only a segment's first body asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(_EXPANDS.search(b) for x in _walk([s]) for b in x.open_bodies)",
+        "any(_EXPANDS.search(b) for x in _walk([s]) for b in x.open_bodies[:1])"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a body inside a substitution not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(_EXPANDS.search(b) for x in _walk([s])",
+        "any(_EXPANDS.search(b) for x in [s]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- the body's start decided after the command's others",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_open_body(segs) + out\n",
+        "out + _open_body(segs)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a pr-create with an expanding body is admitted with nothing in flight, and refused beside another run"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- the body's start never carries the override",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "override=all(_seg_override(s) for s in held)",
+        "override=False"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- the body's start carries any command's override",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(_seg_override(s) for s in held)",
+        "any(_seg_override(s) for s in segs)"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a `$` behind exactly three backslashes read as text",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_EXPANDS = re.compile(r\"[$`]\")",
+        "_EXPANDS = re.compile(r\"(?<!(?<!\\\\)\\\\\\\\\\\\)[$`]\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body bound: a body bash would only print counts when it holds `$` or a backtick"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a single quote after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[^\\\\`'\\\"({",
+        "[^\\\\`\\\"({"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: either quote alone after a `${...}` operator may hide its end"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a double quote after a ${...} operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "`'\\\"({\\[]*)?\"",
+        "`'({\\[]*)?\""
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: either quote alone after a `${...}` operator may hide its end"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a positional parameter with an operator refused",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\\])?|[0-9]+)\"",
+        "\\])?)\""
+      ],
+      [
+        "r\"|[@*#?$!-]\")",
+        "r\"|[0-9@*#?$!-]\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: every form of `${...}` the list reads, for every kind of parameter"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a `for` over any name is inert",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return len(ws) > 1 and ws[1].lit is not None and _name_safe(ws[1].lit, True) ",
+        "        return True "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- a `for` refused over a list of two names only",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_name_safe(ws[1].lit, True)",
+        "_name_safe(ws[1].lit, False)"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: a `for` is inert only when its name has no upper-case letter"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- an assignment's name not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\n                and all(_name_safe(w.head.split(\"=\", 1)[0], False) for w in ws[k:]))",
+        "\n                )"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- only a segment's first assigned name asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "for w in ws[k:]))",
+        "for w in ws[k:k + 1]))"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- an assignment refused for any upper-case name",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_name_safe(w.head.split(\"=\", 1)[0], False)",
+        "_name_safe(w.head.split(\"=\", 1)[0], True)"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- HISTCMD taken for a name bash does not evaluate",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"OPTIND\", \"HISTCMD\", ",
+        "\"OPTIND\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- MAILCHECK taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"HISTCMD\", \"MAILCHECK\", ",
+        "\"HISTCMD\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- RANDOM taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"MAILCHECK\", \"RANDOM\", ",
+        "\"MAILCHECK\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- SRANDOM taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"RANDOM\", \"SRANDOM\", ",
+        "\"RANDOM\", "
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r1 -- SECONDS taken for a name no bash evaluates",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"SRANDOM\", \"SECONDS\")",
+        "\"SRANDOM\")"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: an assignment to a name bash evaluates counts, to any other name it does not"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- a `:` after the ^ or , operator read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[\\^,](?![^:]*:)",
+        "[\\^,]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body: every form of `${...}` beside those is refused, for every kind of parameter"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- a body two substitutions deep not asked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "for x in _walk([s]) for b",
+        "for x in [s, *(y for z in s.subs for y in z)] for b"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: every heredoc body of a segment is asked, at every depth"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- the override honoured when any held body carries it",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "=all(_seg_override(s) for s in held))]",
+        "=any(_seg_override(s) for s in held))]"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
+    ]
+  },
+  {
+    "name": "b1028 open body r3 -- the override read from the first held body only",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_replace(override=all(_seg_override(s) for s in held))",
+        "_replace(override=_seg_override(held[0]))"
+      ]
+    ],
+    "expect": [
+      "backlog #1028 open body r1: the override prefixing a command admits its expanding body too, and no other's"
     ]
   },
   {

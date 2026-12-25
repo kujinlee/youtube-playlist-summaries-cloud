@@ -757,5 +757,49 @@
       ]
     ],
     "expect": "comp-suite A2: an answer is written into a LEGACY page (the composer is told the page it replaces), and the page holds no page-type meta"
+  },
+  {
+    "name": "backlog #958: a page's title reaches the composer undecoded, so it is escaped again at every answer",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "html.unescape(m.group(1)) if m else",
+        "m.group(1) if m else"
+      ]
+    ],
+    "expect": "backlog #958: a page's title is decoded before it is handed to the composer, which escapes it, so two answers in turn leave the title as it was"
+  },
+  {
+    "name": "backlog #958: a page's title is decoded twice",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "asked = html.unescape(m.group(1))",
+        "asked = html.unescape(html.unescape(m.group(1)))"
+      ]
+    ],
+    "expect": "backlog #958: a page's title is decoded before it is handed to the composer, which escapes it, so two answers in turn leave the title as it was"
+  },
+  {
+    "name": "backlog #958: a title is split at any Unicode white space",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "re.findall(r\"[^ \\t\\n\\f\\r]+\", asked)",
+        "asked.split()"
+      ]
+    ],
+    "expect": "backlog #958: a title is joined on ASCII white space only, so a no-break space stays; one that decodes to nothing but white space is `Brief`"
+  },
+  {
+    "name": "backlog #958: a title is tested for emptiness before it is decoded",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "if asked.strip() else",
+        "if m and m.group(1).strip() else"
+      ]
+    ],
+    "expect": "backlog #958: a title is joined on ASCII white space only, so a no-break space stays; one that decodes to nothing but white space is `Brief`"
   }
 ]
