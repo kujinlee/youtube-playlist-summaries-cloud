@@ -14,8 +14,8 @@ this script's own cases, so a table that drifts from `ci.yml` goes red.
 
 BOUND (spec §5.4), stated: the gate is a best-effort choke point on the commands typed as the outer command.
 NOT covered, each by name: a `git push` or `gh` call inside any other script, behind a shell alias or
-function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; a
-scheduled run. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
+function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; the
+nightly full sweep. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
 OUTSIDE HOME every spelled start is `unread` (plan P18/P19; Phase 6 of repo-trust, 2026-12-05): a start is read
 precisely only when its place is POSITIVELY home (a directory one of home's worktrees holds, or a `gh -R` /
 `GH_REPO` value naming home's repository); anything else, including "cannot tell", counts, is refused at the limit
@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1125 cases
+    python3 scripts/ci-capacity.py --self-test  # 1126 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1042,7 +1042,8 @@ def group_of(ci_text: str, event: str, branch: str, fork: bool = False) -> str:
 # The runs the agreement is asked about: every event ci.yml starts a run for, on the branch shapes `is_heavy` tells
 # apart, with boundary prefixes (`batch/y` beside `batch/x`, a bare `batch`, `batchx/y`: round 1 F5), and a
 # pull request from this repository AND from a fork (round 1 F1). The nightly's dispatch is sent for
-# master only (`scripts/start-full-sweep.py`, backlog #1070).
+# master only (`scripts/start-full-sweep.py`, backlog #1070). ⛔ ONE SENT BY HAND ON A `batch/` BRANCH IS NOT ASKED
+# ABOUT: GitHub puts it in `ci-heavy` (the branch arm names no event) and `is_heavy` does not count it.
 _GROUP_BRANCHES = ("feat", "master", "batch/x", "batch/y", "batch", "batchx/y", "feat/batch/x")
 _GROUP_GRID = (tuple(("pull_request", br, fork) for fork in (False, True) for br in _GROUP_BRANCHES)
                + tuple(("push", br, False) for br in _GROUP_BRANCHES) + (("workflow_dispatch", "master", False),))
@@ -2850,7 +2851,7 @@ def _pr_creates(held: list) -> set:
 # A light run's row of the table's `not_limited`, by what the run is. Anything else light is printed as not in the
 # table. The `what` names are the table's own; `table_drift` already reads two of them by these names.
 def _light_kind(r: WorkflowRun) -> Optional[str]:
-    if r.workflow == HEAVY_WORKFLOW and r.event == "workflow_dispatch":
+    if r.workflow == HEAVY_WORKFLOW and r.event == "workflow_dispatch" and r.branch == "master":
         return "the nightly sweep"
     if r.event == "push" and r.branch == "master":
         return "a push to master"
@@ -8535,6 +8536,13 @@ def _task6_cases(case, part: str = "all") -> None:
                                                                ("Schema gates", P, "4 jobs"),
                                                                ("strace-measure", "pull_request", "6 jobs")))]
          + [len(got)], [True, True, True, 3])
+
+    # backlog #1070 r1: the full sweep is master's dispatch; one of another branch runs no sweep
+    world(light=[row(35, "feat", status="in_progress", event="workflow_dispatch"),
+                 row(36, "master", status="in_progress", event="workflow_dispatch")])
+    got = light(lines_of())
+    case("backlog #1070: a CI run dispatched on another branch is not called the nightly sweep; master's is",
+         [("the nightly sweep" in x, "not in the table" in x) for x in got], [(False, True), (True, False)])
 
     # row 2: nothing light in flight, no light-run line (a completed light run is not in flight)
     world(light=[row(34, "master", event="workflow_dispatch")])

@@ -63,7 +63,8 @@ on:
 # ⟳ backlog #651: `github.event_name` IS IN THE ELSE-BRANCH'S KEY, as in `schema-gates.yml` — the nightly dispatch and a master
 # push share `github.ref`, and in one group the multi-hour nightly sweep would hold every master push PENDING
 # behind it, where a second push replaces (cancels) the first's pending run. Its own group, its own queue — and the
-# dispatch is never in the heavy group, so it never holds a pull request's run either.
+# master dispatch is never in the heavy group, so it never holds a pull request's run either. (One sent by hand on a
+# `batch/**` branch WOULD join it: the branch arm names no event. Nothing here sends one, and it sweeps nothing.)
 concurrency:
   group: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
   cancel-in-progress: false
@@ -1780,7 +1781,7 @@ jobs:
           SWEEP_TIMEOUT_MINUTES: *sweep-limit
         # ⟳ 2026-11-06, backlog #506 — THE CLASS CHECK. A mutant can be "killed" only when a hash order falls
         # the right way (measured: dropping `sorted()` in check-review-decision survived under 4 seeds of
-        # 0-599), and then it reds an unrelated PR's sweep about once in N runs. On the SCHEDULE only, every
+        # 0-599), and then it reds an unrelated PR's sweep about once in N runs. On the full sweep only, every
         # suite runs under two PYTHONHASHSEEDs: 0, and one that changes every run (1 + run_id mod 2**32-1,
         # never 0), so the daily sweep samples a new seed each day. A mutant killed under one and not the
         # other is NONDETERMINISTIC, the shard is red, and `sweep-red-alert` files it like any red sweep —

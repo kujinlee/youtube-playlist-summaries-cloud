@@ -15,8 +15,8 @@
     "file": "scripts/start-full-sweep.py",
     "edits": [
       [
-        "                continue\n",
-        "                break\n"
+        "past += 1\n                continue\n",
+        "past += 1\n                break\n"
       ]
     ],
     "expect": "a green run listed BELOW a red and an old one is still found"
@@ -26,8 +26,8 @@
     "file": "scripts/start-full-sweep.py",
     "edits": [
       [
-        "            if hours > WINDOW_HOURS:",
-        "            if False:"
+        "            if hours > WINDOW_HOURS:\n",
+        "            if False:\n"
       ]
     ],
     "expect": "a run still going past the window does not count (a stuck run never stops tonight's sweep)"
@@ -37,8 +37,8 @@
     "file": "scripts/start-full-sweep.py",
     "edits": [
       [
-        "            if r[\"status\"] != \"completed\":",
-        "            if False:"
+        "            if status in UNFINISHED and not conclusion:\n                return False, ",
+        "            if status in UNFINISHED and not conclusion:\n                continue\n                return False, "
       ]
     ],
     "expect": "a running and a queued run count as well as a green one"
@@ -48,8 +48,8 @@
     "file": "scripts/start-full-sweep.py",
     "edits": [
       [
-        "if r[\"status\"] != \"completed\":\n",
-        "if r[\"status\"] == \"in_progress\":\n"
+        "UNFINISHED = (\"queued\", ",
+        "UNFINISHED = ("
       ]
     ],
     "expect": "a running and a queued run count as well as a green one"
@@ -59,8 +59,8 @@
     "file": "scripts/start-full-sweep.py",
     "edits": [
       [
-        "            if r[\"conclusion\"] == \"success\":",
-        "            if True:"
+        "            if status == \"completed\" and conclusion == \"success\":",
+        "            if status == \"completed\" and conclusion:"
       ]
     ],
     "expect": "a red and a cancelled run do not count: one is due"
@@ -70,8 +70,8 @@
     "file": "scripts/start-full-sweep.py",
     "edits": [
       [
-        "if r[\"conclusion\"] == \"success\":\n",
-        "if False:\n"
+        "and conclusion == \"success\":\n",
+        "and conclusion == \"success\" and False:\n"
       ]
     ],
     "expect": "a green run 8 h old: none is due; the same run 12 h and a minute old: one is"
@@ -187,5 +187,115 @@
     "expect": [
       "the clock is read: the green run that stops a start now is 13 h old five hours later, and one is due"
     ]
+  },
+  {
+    "name": "backlog #1070 r1: a status word it does not know is read as red",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "            if status != \"completed\" or conclusion",
+        "            if conclusion and conclusion"
+      ]
+    ],
+    "expect": "a status or a conclusion GitHub does not use, a finished run with no conclusion, and an unfinished one with a conclusion are each CannotRun, never 'none is due' or 'red'"
+  },
+  {
+    "name": "backlog #1070 r1: a conclusion it does not know is read as red",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "conclusion not in NOT_GREEN:",
+        "False:"
+      ]
+    ],
+    "expect": "a status or a conclusion GitHub does not use, a finished run with no conclusion, and an unfinished one with a conclusion are each CannotRun, never 'none is due' or 'red'"
+  },
+  {
+    "name": "backlog #1070 r1: an unfinished run's conclusion is not looked at",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "in UNFINISHED and not conclusion:\n",
+        "in UNFINISHED:\n"
+      ]
+    ],
+    "expect": "a status or a conclusion GitHub does not use, a finished run with no conclusion, and an unfinished one with a conclusion are each CannotRun, never 'none is due' or 'red'"
+  },
+  {
+    "name": "backlog #1070 r1: a start time in the future is an answer",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "            if hours < -AHEAD_HOURS:",
+        "            if False:"
+      ]
+    ],
+    "expect": "a start time 5 minutes ahead is clock skew; 20 minutes ahead is CannotRun, for a green and a running run"
+  },
+  {
+    "name": "backlog #1070 r1: a second of clock skew stops the sweep",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "AHEAD_HOURS = 0.25",
+        "AHEAD_HOURS = 0.0"
+      ]
+    ],
+    "expect": "a start time 5 minutes ahead is clock skew; 20 minutes ahead is CannotRun, for a green and a running run"
+  },
+  {
+    "name": "backlog #1070 r1: a list that may be cut off is an answer",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "        if len(runs) >= LIMIT and not past:",
+        "        if False:"
+      ]
+    ],
+    "expect": "a full page of runs with none past the window is CannotRun; one run fewer, or one run past it, is an answer"
+  },
+  {
+    "name": "backlog #1070 r1: a full page that reaches past the window is refused",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        ">= LIMIT and not past:\n",
+        ">= LIMIT:\n"
+      ]
+    ],
+    "expect": "a full page of runs with none past the window is CannotRun; one run fewer, or one run past it, is an answer"
+  },
+  {
+    "name": "backlog #1070 r1: the listing asks for fewer runs than a full page is judged by",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "str(LIMIT),",
+        "\"20\","
+      ]
+    ],
+    "expect": "the listing asks for as many runs as a full page is judged by"
+  },
+  {
+    "name": "backlog #1070 r1: a run waiting for a runner is unreadable",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "UNFINISHED = (\"queued\", \"in_progress\", \"waiting\", \"requested\", \"pending\")\n",
+        "UNFINISHED = (\"queued\", \"in_progress\", \"requested\", \"pending\")\n"
+      ]
+    ],
+    "expect": "every unfinished word GitHub uses stops a start; every other finished one leaves a sweep due"
+  },
+  {
+    "name": "backlog #1070 r1: a timed-out run is unreadable",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "NOT_GREEN = (\"failure\", \"cancelled\", \"timed_out\", ",
+        "NOT_GREEN = (\"failure\", \"cancelled\", "
+      ]
+    ],
+    "expect": "every unfinished word GitHub uses stops a start; every other finished one leaves a sweep due"
   }
 ]

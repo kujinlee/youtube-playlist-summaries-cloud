@@ -3,7 +3,7 @@
 
   python3 scripts/start-full-sweep.py              # start it if one is due
   python3 scripts/start-full-sweep.py --dry-run    # say what it would do; starts nothing
-  python3 scripts/start-full-sweep.py --self-test  # 17 cases
+  python3 scripts/start-full-sweep.py --self-test  # 22 cases
 
 A full sweep is a run of ci.yml with the event `workflow_dispatch` on master, and this script is what sends one. TWO
 CALLERS, in this order on an ordinary day:
@@ -22,6 +22,8 @@ NOT STARTED. `scripts/session-state.py` flags master when no green sweep is reco
 
 BOUNDS. Two callers inside the same few seconds can both start one: the workflow's concurrency group then runs them one
 after the other. A run's conclusion covers `verify` too, so a green sweep beside a red `verify` counts as red here.
+A red sweep RE-RUN to green counts as green here, while `session-state.py` reads the `full-sweep-green` marker, which
+only a first attempt writes: it can call the sweep stale until the next night's run.
 """
 from __future__ import annotations
 
@@ -36,7 +38,12 @@ WORKFLOW, BRANCH, EVENT = "ci.yml", "master", "workflow_dispatch"
 # wakes, so last night's sweep never stands in for tonight's.
 WINDOW_HOURS = 12
 GH_TIMEOUT = 60
-LIST = ["gh", "run", "list", "--workflow", WORKFLOW, "--branch", BRANCH, "--event", EVENT, "--limit", "20",
+LIMIT = 100       # far above what one window holds; a full page with no run past the window may be cut off
+AHEAD_HOURS = 0.25    # how far ahead of this clock a start time may be before one of the two is wrong
+# GitHub's own words. A word outside them is CannotRun: guessing would read it as "none is due" or as "red".
+UNFINISHED = ("queued", "in_progress", "waiting", "requested", "pending")
+NOT_GREEN = ("failure", "cancelled", "timed_out", "startup_failure", "action_required", "neutral", "skipped", "stale")
+LIST = ["gh", "run", "list", "--workflow", WORKFLOW, "--branch", BRANCH, "--event", EVENT, "--limit", str(LIMIT),
         "--json", "databaseId,status,conclusion,createdAt"]
 START = ["gh", "workflow", "run", WORKFLOW, "--ref", BRANCH]
 
@@ -51,15 +58,24 @@ def due(listing: str, now: dt.datetime) -> tuple[bool, str]:
         runs = json.loads(listing)
         if not isinstance(runs, list):
             raise ValueError("not a list of runs")
+        past = 0
         for r in runs:
             made = dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00"))
             hours = (now - made).total_seconds() / 3600
+            if hours < -AHEAD_HOURS:
+                raise ValueError(f"run {r['databaseId']} starts {-hours:.1f} h in the future")
             if hours > WINDOW_HOURS:
+                past += 1
                 continue
-            if r["status"] != "completed":
-                return False, f"run {r['databaseId']} started {hours:.1f} h ago and is {r['status']}"
-            if r["conclusion"] == "success":
+            status, conclusion = r["status"], r["conclusion"]
+            if status in UNFINISHED and not conclusion:
+                return False, f"run {r['databaseId']} started {hours:.1f} h ago and is {status}"
+            if status == "completed" and conclusion == "success":
                 return False, f"run {r['databaseId']} started {hours:.1f} h ago and is green"
+            if status != "completed" or conclusion not in NOT_GREEN:
+                raise ValueError(f"run {r['databaseId']} is {status!r} with conclusion {conclusion!r}")
+        if len(runs) >= LIMIT and not past:
+            raise ValueError(f"{len(runs)} runs, none past the window: the list may be cut off")
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise CannotRun(f"gh's run list is unreadable ({type(exc).__name__}: {exc})") from exc
     return True, f"no full sweep of {BRANCH} from the last {WINDOW_HOURS} h is running or green"
@@ -146,6 +162,23 @@ def _self_test_body() -> int:
                                   json.dumps([{**row(recent), "createdAt": None}]))], [True] * 5)
     case("a time without a zone is CannotRun, never compared as if it were UTC", raises(json.dumps([row("2026-12-26T10:00:00")])),
          True)
+    case("a status or a conclusion GitHub does not use, a finished run with no conclusion, and an unfinished one with "
+         "a conclusion are each CannotRun, never 'none is due' or 'red'",
+         [raises(json.dumps([row(recent, s, c)])) for s, c in
+          ((None, ""), ("", ""), ("paused", ""), ("completed", None), ("completed", ""), ("completed", "odd"),
+           ("in_progress", "success"))], [True] * 7)
+    case("every unfinished word GitHub uses stops a start; every other finished one leaves a sweep due",
+         ([due_of(row(recent, s, "")) for s in ("queued", "in_progress", "waiting", "requested", "pending")],
+          [due_of(row(recent, "completed", c)) for c in ("failure", "cancelled", "timed_out", "startup_failure",
+                                                         "action_required", "neutral", "skipped", "stale")]),
+         ([False] * 5, [True] * 8))
+    case("a start time 5 minutes ahead is clock skew; 20 minutes ahead is CannotRun, for a green and a running run",
+         [raises(json.dumps([row(f"2026-12-26T18:{m}:00Z", s, c)])) for m in ("05", "20")
+          for s, c in (("completed", "success"), ("in_progress", ""))], [False, False, True, True])
+    red = row(recent, "completed", "failure")
+    case("a full page of runs with none past the window is CannotRun; one run fewer, or one run past it, is an answer",
+         [raises(json.dumps(rows)) for rows in ([red] * 100, [red] * 99, [red] * 99 + [row(old)])], [True, False, False])
+    case("the listing asks for as many runs as a full page is judged by", LIST[LIST.index("--limit") + 1], "100")
     case("one is due: the listing is read, then the start is sent, in that order", world(), (0, "STARTED", [LIST, START]))
     case("none is due: nothing is sent after the listing", world(json.dumps([row(recent)])), (0, "NOT", [LIST]))
     later = now + dt.timedelta(hours=5)

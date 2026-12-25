@@ -613,8 +613,8 @@ HARNESS_TREE = (
 # only executing that manifest sees. So the full sweep still runs on a schedule — ⟳ backlog #651:
 # NIGHTLY ONLY, a master push no longer sweeps (owner 11-15) — and a red one opens an issue (`ci.yml`,
 # `mutation-sweep-complete`). The owner accepted that such a defect is found after merge — ⟳ #651 r1: up
-# to ~38 h later, not "a day" (24 h to the next cron + the 7-10 h GitHub was measured to delay a scheduled run
-# + up to 3.75 h of sweep), and the issue then names the NIGHT's merges, not one: the culprit is bisected by
+# to ~38 h later, not "a day" (24 h to the next night's start; if the owner's machine slept, the fallback cron and the
+# 7-10 h GitHub was measured to delay one; + up to 3.75 h of sweep: backlog #1070), and the issue then names the NIGHT's merges, not one: the culprit is bisected by
 # hand (`--only <script>` at each merge); a harness change's sample (rule 3) leaves ~80% of the manifest to that same nightly. What a scoped run does NOT give up: every whole-
 # manifest check (`pin_drift`, `anchor_problems`, the home-escape scan) still runs in every shard
 # over EVERY manifest, because they are file reads, not suites.
@@ -656,7 +656,7 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # In each the pin holds, so the declaration reads CURRENT while a reader is missing from it. What still holds:
 # that reader's mutants run in the nightly FULL sweep, so a mutant escaping its case is caught within a night.
 # What is lost: PR-time selection of that reader for a backlog-only PR, until someone re-measures. The real fix
-# is a committed re-measure (the file-open audit run on the nightly schedule, failing when the readers it
+# is a committed re-measure (the file-open audit run with the nightly sweep, failing when the readers it
 # measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
 # ⟳ backlog #471 S2a (2026-12-17): gen-status-ask-page.py joins the pin as a HOLDER, not a reader — it quotes the
 # path, and an "open" audit hook on its self-test saw 0 opens of any backlog.md (control: check-features, 35).
@@ -1118,7 +1118,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     """
     data = DATA_PATHS if data is None else data
     if event != "pull_request":
-        return None, [f"full: the event is {event!r}, not a pull request — the schedule and a "
+        return None, [f"full: the event is {event!r}, not a pull request — the nightly dispatch and a "
                       f"`batch/**` push run the WHOLE manifest (a master push runs no sweep: backlog #651)"]
     if changed is None:
         return None, [f"full: {why}"]
