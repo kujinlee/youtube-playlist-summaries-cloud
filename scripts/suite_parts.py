@@ -45,10 +45,11 @@ sees that within about half a second and kills its own group, inside a case too.
 ⚠ STATED BOUNDS. A descendant that leaves the group (`setsid`, `setpgid`) is not killed. A part whose starter dies before
 the part has called `child()` ends itself only when it gets there. A part held inside C code that keeps the GIL cannot see
 that its starter is gone. An interrupt after a part's process has started and before `run_parts` holds it leaves that part
-until its starter ends. One call of `record` that never returns is not ended by the deadline. Something else in the calling
-process can reap a part, or ignore SIGCHLD after the start: that status is lost, the part is a problem, and what it left
-running is not killed. If a SIGCHLD handler reaps a part after the cleanup asked, the cleanup still signals its number, for
-0.1 s or so, and by then it may be another group's. A record that a descendant writes after its part has exited can be lost.
+until its starter ends; one that lands inside the cleanup leaves each part not yet dealt with until then. One call of `record`
+that never returns is not ended by the deadline. Something else in the calling process can reap a part, or ignore SIGCHLD
+after the start: what the part left running is not killed, and the part is a problem, unless its status had been read by then.
+If that happens after the cleanup asked, the cleanup still signals the part's number, for 0.1 s or so, and by then it may be
+another group's. A record that a descendant writes after its part has exited can be lost.
 The wait for the groups' end asks with signal 0, which delivers nothing, after the leaders were reaped: if a number was
 given out again by then, it waits for another group, 5 s at most.
 """
@@ -615,7 +616,7 @@ def _self_test_body() -> int:
         def once(pid, sig):
             sent.append((pid, int(sig)))
             raise ProcessLookupError
-        _end([taken, held], once)
+        _end([held, taken], once)     # `taken` last: asking about the first part only is not enough
         case("54 a leader that something else reaped is not signalled either, and the other parts still are",
              (sent, held.returncode), ([(held.pid, int(signal.SIGKILL)), (held.pid, 0)], 0))
 
