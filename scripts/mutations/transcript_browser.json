@@ -1989,7 +1989,7 @@
       ]
     ],
     "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
     ]
   },
   {
@@ -2002,7 +2002,7 @@
       ]
     ],
     "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
     ]
   },
   {
@@ -2015,11 +2015,11 @@
       ]
     ],
     "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
     ]
   },
   {
-    "name": "the account of a pass does not say that another press calls the failed ones again (backlog #974)",
+    "name": "the account of a pass does not say that the failed ones are still due (backlog #974)",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
@@ -2028,7 +2028,7 @@
       ]
     ],
     "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that another press calls the failed ones again"
+      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
     ]
   },
   {

@@ -1075,14 +1075,14 @@ def pass_note(report: dict | None) -> str:
     """What the header says about a pass that did not end with a report: FIXED sentences."""
     r = report or {}
     if r.get("limit"):
-        return (f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit and was ended — the titles it saved "
+        return (f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit and was ended — any titles it saved "
                 f"are shown")
     if "broken" in r:
         why = ("its exit could not be read" if r.get("unread")
                else "it did not exit when killed" if r["broken"] is None
                else f"its report was over {REPORT_MAX} bytes" if r.get("big")
                else "its report was not the shape a pass prints" if r.get("shape") else f"exit {r['broken']}")
-        return f"the title pass FAILED ({why}) — the titles it saved are shown"
+        return f"the title pass FAILED ({why}) — any titles it saved are shown"
     return r.get("note") or ""
 
 
@@ -1334,8 +1334,9 @@ def page_response() -> tuple[int, bytes, dict]:
 def pass_account(report: dict) -> str:
     """PURE. The ONE account of a title pass whose page was not rebuilt after it (backlog #974); the 409 and the 500
     of a Refresh both give it, because nothing else would. It claims only what `report` supports: counts and "ran"
-    from a pass that printed them; kept titles when it made some; and for a pass that gave no counts, that they are
-    unknown. {"broken": 2} is a child that refused to start OR one whose save was refused, so it says neither."""
+    from a pass that printed them; kept titles when it made some; failed ones as still due, never as asked for at the
+    next press (newer sections can take that pass's whole call budget); and for a pass that gave no counts, that they
+    are unknown. {"broken": 2} is a child that refused to start OR one whose save was refused, so it says neither."""
     if "new" not in report:
         return (f"{pass_note(report).partition(' — ')[0]}; how many titles it made is unknown (perhaps none), and any "
                 "it saved are kept — press Refresh again to show them")
@@ -1343,7 +1344,8 @@ def pass_account(report: dict) -> str:
     return (f"the title pass ran ({new} new, {failed} failed, {report['pending']} still due)"
             + ("; the titles it saved are kept — press Refresh again to show them" if new
                else " — press Refresh again to rebuild the page")
-            + (f" (that calls the model again for the {failed} that failed)" if failed else "")
+            + (" (the failed ones are still due too, and a later pass may call the model again for them)"
+               if failed else "")
             + (f" · ⚠ {report['note']}" if report["note"] else ""))
 
 
@@ -2651,8 +2653,9 @@ def _self_test_body() -> int:
             r7 = read_pass(a7, limit=1.0)
             case("P7 read_pass: a pass that never ends is ended at its limit, reports `limit`, leaves nothing, "
                  "and the page names the 140 s limit",
-                 (r7, until(lambda: not members(a7.pid)), "past its 140 s limit" in pass_note(r7)),
-                 ({"limit": True}, True, True))
+                 (r7, until(lambda: not members(a7.pid)), pass_note(r7)),
+                 ({"limit": True}, True, "the title pass ran past its 140 s limit and was ended — any titles it saved "
+                                         "are shown"))
             o8 = switched(td / "t4p8" / OUT_REL)
             a8 = start_pass(o8, 3, proj12, binary=kid_bin, timeout=2)
             raw8 = eof(a8)                     # the pass printed its report and exited; NOT yet reaped
@@ -2705,7 +2708,7 @@ def _self_test_body() -> int:
                  "pass report_ok",
                  (got_odd, pass_note(got_odd[0]), report_ok(ok13), report_ok({"busy": True})),
                  ([{"broken": 0, "shape": True}] * len(odd),
-                  "the title pass FAILED (its report was not the shape a pass prints) — the titles it saved are shown",
+                  "the title pass FAILED (its report was not the shape a pass prints) — any titles it saved are shown",
                   True, True))
             # S2 r2 (Codex M1): a report of the right shape whose counts no pass can produce is BROKEN too. Each bad
             # report breaks ONE relation; the good ones are an empty pass, a deadline pass and a failures pass
@@ -2733,7 +2736,7 @@ def _self_test_body() -> int:
             case("P15 read_pass (r4 M2): a pass that cannot be reaped after its kill is broken with no exit code, "
                  "and the page says it did not exit",
                  (r15, pass_note(r15)),
-                 ({"broken": None}, "the title pass FAILED (it did not exit when killed) — the titles it saved are "
+                 ({"broken": None}, "the title pass FAILED (it did not exit when killed) — any titles it saved are "
                                     "shown"))
             # r5 (H1): on Linux `killpg` on a group of zombies SUCCEEDS, so end_pass also asks /proc. SYNTHETIC stat
             # lines: the rule and the parser are pure. BOUND: the real /proc read (`_proc_stats`) runs only on Linux;
@@ -2925,17 +2928,19 @@ def _self_test_body() -> int:
                 (full29, "the title pass ran (2 new, 0 failed, 0 still due); the titles it saved are kept — press "
                          "Refresh again to show them"),
                 (rep27, "the title pass ran (2 new, 1 failed, 0 still due); the titles it saved are kept — press "
-                        "Refresh again to show them (that calls the model again for the 1 that failed)"),
+                        "Refresh again to show them (the failed ones are still due too, and a later pass may call "
+                        "the model again for them)"),
                 ({**full29, "pending": 3, "stop": "calls"},
                  "the title pass ran (2 new, 0 failed, 3 still due); the titles it saved are kept — press Refresh "
                  "again to show them"),
                 ({**full29, "new": 1, "failed": 5, "calls": 6, "pending": 4, "stop": "failures",
                   "why": {k: "fixture" for k in "abcde"}},
                  "the title pass ran (1 new, 5 failed, 4 still due); the titles it saved are kept — press Refresh "
-                 "again to show them (that calls the model again for the 5 that failed)"),
+                 "again to show them (the failed ones are still due too, and a later pass may call the model again for "
+                 "them)"),
                 ({**full29, "new": 0, "failed": 3, "calls": 3, "why": {k: "fixture" for k in "abc"}},
-                 "the title pass ran (0 new, 3 failed, 0 still due) — press Refresh again to rebuild the page (that "
-                 "calls the model again for the 3 that failed)"),
+                 "the title pass ran (0 new, 3 failed, 0 still due) — press Refresh again to rebuild the page (the "
+                 "failed ones are still due too, and a later pass may call the model again for them)"),
                 ({**full29, "new": 0, "calls": 0},
                  "the title pass ran (0 new, 0 failed, 0 still due) — press Refresh again to rebuild the page"),
                 ({**full29, "new": 0, "calls": 0, "pending": 3, "stop": "deadline"},
@@ -2953,7 +2958,7 @@ def _self_test_body() -> int:
                  "the title pass FAILED (its report was not the shape a pass prints); " + some_kept)]
             case("4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — "
                  "kept titles only when it made some or that is unknown, a failed pass never said to have run, its "
-                 "note, and that another press calls the failed ones again",
+                 "note, and that the failed ones are still due, with no promise about the next press",
                  [(c, b.get("error")) for c, b in (refresh_with(r, 0.02, None) for r, _ in accounts29)],
                  [(409, "another build has held the page for over 0.02 s, so the page was NOT rebuilt — " + words)
                   for _, words in accounts29])
@@ -3056,7 +3061,7 @@ def _self_test_body() -> int:
                  ("ignores SIGCHLD" in str(refused_i), refused_n, reset, got_i, started(liar_marks) > 0,
                   len(load_titles(titles_path(oi))[0]), pass_note(got_i if isinstance(got_i, dict) else {})),
                  (True, 0, True, {"broken": None, "unread": True}, True, 0,
-                  "the title pass FAILED (its exit could not be read) — the titles it saved are shown"))
+                  "the title pass FAILED (its exit could not be read) — any titles it saved are shown"))
             # S2 r1 (Claude L3): a pass that ended with no report cannot say how many titles it made — never "0 new"
             on_ = switched(td / "t4nn" / OUT_REL)
             nn = [build(3, out=on_, projects=proj3, report=r) for r in ({"limit": True}, {"broken": 1}, None)]
