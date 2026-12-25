@@ -1,0 +1,25 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2035 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-25T17:07:03Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c210a6cb2c5501278bf8e5afc2662257edededea",
+  "intrusions": [],
+  "loosening_answers": {
+    "87d62672d29a": "finding",
+    "c648ae32c940": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-suite-parts-823-r4-codex.txt",
+  "reason": "2035 chars",
+  "refused": false,
+  "review": "suite-parts-823-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-25T17:01:05Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/suite-parts-823"
+}
