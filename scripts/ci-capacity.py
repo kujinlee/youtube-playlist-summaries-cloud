@@ -5897,8 +5897,10 @@ def _task3_cases(case, part: str = "all") -> None:
                "cd ../w3 && true; " + push + " origin HEAD", "cd ../w3 || " + push + " origin HEAD",
                "python3 - <<X\n`gh pr create --fill`\nX"]
         for i, c in enumerate(dup):
+            # PR #802 CI: an interpreter's body bash expands is reported twice, by the lexer and by `_open_body` (backlog
+            # #1028), so the count is asked: with "any", either one alone answered for the other
             case(f"fold r1 (independent build, {_ORD[i]}): counts and replaces nothing",
-                 [bool(cl(c)), all(s.counts and not s.replaces for s in cl(c))], [True, True])
+                 [len(cl(c)) >= (2 if c.startswith("python3") else 1), all(s.counts and not s.replaces for s in cl(c))], [True, True])
     if own("t3c"):
         # r3 fold: a cd is trusted only on an `&&` chain from the start of the line (R3-CL-B2), to a path bash resolves
         # without CDPATH (R3-CL-M1), in this shell (the directory class: `!` and program wrappers run it elsewhere). Each
