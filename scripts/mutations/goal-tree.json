@@ -9037,7 +9037,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), and three rows waiting (the control first: no error, no line)"
     ]
   },
   {
@@ -9050,7 +9050,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)",
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), and three rows waiting (the control first: no error, no line)",
       "⛔ comp-suite 6.5(b), backlog #900: with an OPEN-read problem too, both groups are NOT READ, the asks line holds the open read's message alone, and the mark keeps its own line"
     ]
   },
@@ -9129,7 +9129,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), and three rows waiting (the control first: no error, no line)"
     ]
   },
   {
@@ -9142,7 +9142,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), and three rows waiting (the control first: no error, no line)"
     ]
   },
   {
@@ -9155,7 +9155,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), and three rows waiting (the control first: no error, no line)"
     ]
   },
   {
@@ -9267,7 +9267,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), and three rows waiting (the control first: no error, no line)"
     ]
   },
   {
