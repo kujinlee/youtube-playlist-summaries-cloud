@@ -3305,7 +3305,20 @@ EXPECTED_MUTATIONS = {
     # the gist never through md(), the message shown under a title, the failed and pending marks, the blank-message
     # title, the titling-off header, the busy label) — each seen red on a scratch copy via its named case; "the
     # section title is no longer escaped" re-bound to `section_head`'s `return html.escape(head), ...`.
-    "scripts/transcript_browser.py": 145,
+    # 2026-12-24, backlog #974: +4 — a held page refused before the pass, a build taken during the pass waited for,
+    # the 409 after a pass saying what it made and never that it is shown (4.26-4.28) — each seen red by hand on a
+    # scratch copy via its named case; "the busy check is dropped" re-bound to the acquire with a timeout.
+    # 2026-12-24, backlog #975: +1 — the child's cut-off sent as a wall-clock time again (P28), seen red by hand on a
+    # scratch copy; the entries on the cut-off (P20, P25, 4.25) re-bound to `child_span` and `--title-span`.
+    # 2026-12-24, round-1 fold: +6 — the one account of a pass whose page was not rebuilt (given by the 500 too, true for
+    # a pass that made none or failed, its note, the failed ones called again: 4.29, 4.30) and the button's longer
+    # wait (5.11) — each seen red by hand on a scratch copy via its named case; the 409's two entries re-bound.
+    # 2026-12-24, the redesign of what a Refresh says: 156 - 2 + 4 — retired with the sentences they bound: kept titles
+    # for a pass that made none, and the failed ones still due. New: the account says the page was not rebuilt (4.29), a
+    # cache that cannot be written costs no call (4.31), a read that raises is a failed pass (4.32), the button shows
+    # the error's text (5.12) — each seen red by hand on a scratch copy via its named case; the 409's, the failed
+    # pass's and the note's entries re-bound.
+    "scripts/transcript_browser.py": 158,
     # 2026-12-15, backlog #471 S1 Task 1: the four values, the word map, the first-word skip, the four owner
     # reasons and the one-statement walker — each killed by its named case.
     # Task 2 adds 7 (15): the owner list's item proposal and sort, the ask's table and its entries, the row index's
