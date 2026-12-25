@@ -93,7 +93,7 @@ earlier commands ran (a `source` is not followed).
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 161 cases
+    python3 scripts/check-rm-backup.py --self-test  # 163 cases
 """
 from __future__ import annotations
 
