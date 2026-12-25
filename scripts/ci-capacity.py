@@ -4070,30 +4070,35 @@ SELF_TEST_PART_TIMEOUT_S = 900
 SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
 
 
-def _self_test(stop=None, part=None) -> int:
-    """The suite, through `suite_stop.run` (backlog #481), inside `fixture_git.isolated()` (backlog #382): every
-    part at once (`part` None), or one part, which reports to the `suite_parts.run_parts` that started it, if one did."""
-    import fixture_git
+def _part_child(part):
+    """What a part reports through to the `suite_parts.run_parts` that started it, or None. Taken by the CALLER of
+    `_self_test`: `isolated()` replaces the environment that names it."""
     import suite_parts
-    child = None if part is None else suite_parts.child()        # before isolated(): it replaces the environment
-    states = []
+    return None if part is None else suite_parts.child()
 
-    def body(st):
-        st.child = child
-        states.append(st)
-        try:
-            _self_test_body(st, part)
-        except (suite_stop.Stopped, suite_stop.Fatal):      # the suite ends itself, at a case it has already recorded
-            raise
-        except BaseException as exc:    # `suite_stop` counts it as a failed case HERE; the whole run is told it too
-            if child is not None:
-                child.record(f"part {part}: its suite ended early", False, f"got {fixture_git.raised(exc)}")
-            raise
+
+def _self_test(stop=None, part=None, child=None) -> int:
+    """The suite, through `suite_stop.run` (backlog #481), inside `fixture_git.isolated()` (backlog #382): every
+    part at once (`part` None), or one part, which reports to `child` (`_part_child`) if a whole run started it."""
+    import fixture_git
     with fixture_git.isolated():
+        states = []
+
+        def body(st):
+            st.child = child
+            states.append(st)
+            try:
+                _self_test_body(st, part)
+            except (suite_stop.Stopped, suite_stop.Fatal):  # the suite ends itself, at a case it has already recorded
+                raise
+            except BaseException as exc:    # `suite_stop` counts it as a failed case HERE; the whole run is told it too
+                if child is not None:
+                    child.record(f"part {part}: its suite ended early", False, f"got {fixture_git.raised(exc)}")
+                raise
         rc = suite_stop.run(body, SELF_TEST_SUMMARY, tail=_count_tail, stop=stop)
         if child is not None:
             child.finish(states[0].ran, states[0].passed, len(fixture_git.not_run_names()))
-    return rc
+        return rc
 
 
 def _count_tail(st):
@@ -8327,10 +8332,10 @@ def _task5_cases(case, part: str = "all") -> None:
                 "m = importlib.util.module_from_spec(spec)\nsys.modules['cc'] = m\nspec.loader.exec_module(m)\n")
         stub = f"import os, sys, time\nsys.path.insert(0, {str(here.parent)!r})\nimport suite_parts\nc = suite_parts.child()\n"
         real = load + ("def two(case, part):\n    case('fine case', 1, 1)\n    case('red case', 1, 2)\n"
-                       "m._task6_cases = two\nsys.exit(m._self_test(None, 't6'))\n")
+                       "m._task6_cases = two\nsys.exit(m._self_test(None, 't6', m._part_child('t6')))\n")
         crash = stub + "c.record('fine case', True)\nos._exit(0)\n"
         raises = load + ("def boom(case, part):\n    case('fine case', 1, 1)\n    raise ValueError('no such row')\n"
-                         "m._task6_cases = boom\nsys.exit(m._self_test(None, 't6'))\n")
+                         "m._task6_cases = boom\nsys.exit(m._self_test(None, 't6', m._part_child('t6')))\n")
         some_not_run = stub + "c.record('fine case', True)\nc.finish(1, 1, 3)\nsys.exit(4)\n"
         gpid = T / "hang.pid"
         hang = stub + (f"open({str(gpid) + '.tmp'!r}, 'w').write(str(os.getpid()))\n"
@@ -8375,10 +8380,10 @@ def _task5_cases(case, part: str = "all") -> None:
         # What the parent of a part gets when the part's suite ends itself, by its stop or at a fatal case.
         ends = {"t6": load + ("def two(case, part):\n    case('s fine', 1, 1)\n    case('s red', 1, 2)\n"
                               "    case('s late', 1, 1)\nm._task6_cases = two\n"
-                              "sys.exit(m._self_test('{\"at\": [\"s red\"], \"nonce\": \"n823\"}', 't6'))\n"),
+                              "sys.exit(m._self_test('{\"at\": [\"s red\"], \"nonce\": \"n823\"}', 't6', m._part_child('t6')))\n"),
                 "t11": load + ("def body(st, part):\n    st.child.record('f red', False, 'why')\n"
                                "    st.record('f red', False, 'why', fatal=1)\n"
-                               "m._self_test_body = body\nsys.exit(m._self_test(None, 't11'))\n")}
+                               "m._self_test_body = body\nsys.exit(m._self_test(None, 't11', m._part_child('t11')))\n")}
         relayed: list = []
 
         def of_fatal(name):
@@ -9930,7 +9935,7 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
         return 0                                                 # a hook always exits 0 (plan Task 5 contract)
     if "--self-test" in argv:
         part = argv[argv.index("--part") + 1] if "--part" in argv[:-1] else None
-        return _self_test(suite_stop.stop_arg(argv), part)
+        return _self_test(suite_stop.stop_arg(argv), part, _part_child(part))
     if "--status" in argv:
         try:
             lines = status_lines(run if run is not None else deadline_run())

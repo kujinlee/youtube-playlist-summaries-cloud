@@ -336,11 +336,11 @@ def _watch(starter: int) -> None:
 # ── the suite: stub children only, no git, no server, no network ─────────────────────────────────────────────
 def _self_test() -> int:
     import fixture_git
-    unfit = _cannot_run()
-    if unfit is not None:
-        print(f"CANNOT RUN — {unfit}. No case was run.")
-        return 2
     with fixture_git.isolated():
+        unfit = _cannot_run()
+        if unfit is not None:
+            print(f"CANNOT RUN — {unfit}. No case was run.")
+            return 2
         return _self_test_body()
 
 

@@ -628,7 +628,7 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "No case was run.\")\n        return 2\n",
+        "No case was run.\")\n            return 2\n",
         "No case was run.\")\n"
       ]
     ],

@@ -6386,8 +6386,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if child is not None:\n                child.record(f\"part",
-        "            if False:\n                child.record(f\"part"
+        "                if child is not None:\n                    child.record(f\"part",
+        "                if False:\n                    child.record(f\"part"
       ]
     ],
     "expect": [
@@ -6425,8 +6425,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        except (suite_stop.Stopped, suite_stop.Fatal):      #",
-        "        except suite_stop.Fatal:      #"
+        "            except (suite_stop.Stopped, suite_stop.Fatal):  #",
+        "            except suite_stop.Fatal:  #"
       ]
     ],
     "expect": [
@@ -6438,8 +6438,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        except (suite_stop.Stopped, suite_stop.Fatal):      # the suite ends itself",
-        "        except suite_stop.Stopped:      # the suite ends itself"
+        "            except (suite_stop.Stopped, suite_stop.Fatal):  # the suite ends itself",
+        "            except suite_stop.Stopped:  # the suite ends itself"
       ]
     ],
     "expect": [
