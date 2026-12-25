@@ -3962,8 +3962,10 @@ def _self_test_body() -> int:
                               "print(asked[1] + ' blob 11\\n| 1 | bad |')")]
          == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 3)
     case("backlog #1045: a working copy equal to the last commit adds no version of its own",
-         lambda: (list(with_working([("c3", 1003, "same")], "same")), _history_world(_HIST, _HIST_NOW)[2])
-         == ([("c3", 1003, "same")], (1000, 1003, "c3", " one |")))
+         lambda: (list(with_working([("c3", 1003, "same")], "same")), _history_world(_HIST, _HIST_NOW)[2],
+                  [v[::2] for v in with_working([("c1", 1001, "old"), ("c2", 1002, "new")], "old")])
+         == ([("c3", 1003, "same")], (1000, 1003, "c3", " one |"),
+             [("c1", "old"), ("c2", "new"), ("working", "old")]))
     case("backlog #1045: when git can read no version at all, no row claims a history (as before the batch read)",
          lambda: _history_world(_HIST, _HIST_NOW, batch="pass", show_fails=True)[0] == [(1, None), (2, None)])
     # An item can only be reported NEW or UPDATED if `first` and `last` differ where they should;
