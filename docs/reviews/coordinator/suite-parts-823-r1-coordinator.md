@@ -13,35 +13,35 @@ findings:
     aim: deliverable
     fix_induced: false
     component: suite-parts-protocol
-    disposition: folded
+    disposition: fixed
     summary: "bytes with no newline after the summary are never looked at, so the run can be green (also CL-4 input 1)"
   - id: CX-2
     severity: BLOCKER
     aim: deliverable
     fix_induced: false
     component: suite-parts-protocol
-    disposition: folded
+    disposition: fixed
     summary: "a negative NOT RUN count in a summary is accepted"
   - id: CX-3
     severity: MAJOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-protocol
-    disposition: folded
+    disposition: fixed
     summary: "a red record after the summary is not relayed, so the run exits 2 without naming the case"
   - id: CX-4
     severity: MAJOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-cleanup
-    disposition: folded
+    disposition: fixed
     summary: "with SIGCHLD ignored a grandchild outlives the call (also CL-5 input 1): refused before anything starts"
   - id: CX-5
     severity: MAJOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-cleanup
-    disposition: folded
+    disposition: fixed
     summary: "an error between the start of a process and its record leaves it alive (also CL-5 input 2)"
   - id: CX-6
     severity: MAJOR
@@ -55,14 +55,14 @@ findings:
     aim: deliverable
     fix_induced: false
     component: suite-parts-deadline
-    disposition: folded
+    disposition: fixed
     summary: "the deadline is not looked at between records (also CL-6); one call of record is a stated bound"
   - id: CX-8
     severity: MAJOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-platform
-    disposition: folded
+    disposition: fixed
     summary: "without os.waitid the caller shows a red case and not CANNOT RUN (also CL-7)"
   - id: CX-9
     severity: MAJOR
@@ -76,56 +76,56 @@ findings:
     aim: deliverable
     fix_induced: false
     component: suite-parts-cases
-    disposition: folded
+    disposition: fixed
     summary: "two mutants cannot end inside the sweep's own limit, and the costs of the slow ones are priced too low"
   - id: CL-2
     severity: MINOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-protocol
-    disposition: folded
+    disposition: fixed
     summary: "an exception in a part's suite body is CANNOT RUN and not the red case it is"
   - id: CL-3
     severity: MINOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-callers
-    disposition: folded
+    disposition: fixed
     summary: "cases a part reports as NOT RUN are dropped by ci-capacity"
   - id: CL-4
     severity: MINOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-protocol
-    disposition: folded
+    disposition: fixed
     summary: "input 1 is CX-1; input 2, a grandchild that writes after its leader exited, becomes a stated bound"
   - id: CL-5
     severity: MINOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-cleanup
-    disposition: folded
+    disposition: fixed
     summary: "the two inputs of CX-4 and CX-5"
   - id: CL-6
     severity: MINOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-deadline
-    disposition: folded
+    disposition: fixed
     summary: "the cause of CX-7, with 20 rounds of 64 KiB between two looks at the clock"
   - id: CL-7
     severity: MINOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-platform
-    disposition: folded
+    disposition: fixed
     summary: "the same as CX-8"
   - id: CL-8
     severity: MINOR
     aim: deliverable
     fix_induced: false
     component: suite-parts-cases
-    disposition: folded
+    disposition: fixed
     summary: "four edits keep the suite green and six cases have no mutation aimed at them"
 ```
 
@@ -158,7 +158,7 @@ Neither half converged. Both blockers are false greens, so they are fixed whoeve
    the child's side in ci-capacity, or `suite_stop` if it already has the hook; not a rule in the runner that guesses.
 10. **CL-3.** ci-capacity prints how many cases were NOT RUN and exits as `fixture_git.suite_rc` says for them. Correct the
     comment in `_count_tail`.
-11. **CL-8.** A case for the total with a `not_run`, one for `\\r` and `\\x85` in a part's output, one that sees the groups
+11. **CL-8.** A case for the total with a `not_run`, one for `\r` and `\x85` in a part's output, one that sees the groups
     are gone when the call returns, and one mutation entry for each of cases 6, 8, 13, 14, 24 and 31. The 20 sends of
     SIGKILL: only if an honest case exists; else say in the docstring that no case binds it.
 12. **CL-4.2** and **CX-6** are stated bounds in the module's own list: a record written by a descendant after its part has
