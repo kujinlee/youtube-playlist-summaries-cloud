@@ -13,21 +13,21 @@ findings:
     aim: deliverable
     fix_induced: false
     component: git-words
-    disposition: filed
+    disposition: declined
     summary: "a features line is cut to 40 characters by its parser before the user part of an address is removed, so batch-ci plan can show part of a secret; filed as backlog #1062"
   - id: CL-2
     severity: Low
     aim: deliverable
     fix_induced: false
     component: git-words
-    disposition: filed
+    disposition: declined
     summary: "on a terminal a child git asks for a password and names the token in its prompt, outside the captured words; filed as backlog #1062"
   - id: CL-3
     severity: Low
     aim: deliverable
     fix_induced: false
     component: codex-wrapper
-    disposition: filed
+    disposition: declined
     summary: "a codex on the PATH that is not executable ends the wrapper in a traceback with no verdict file; filed as backlog #1062"
 ```
 
@@ -35,7 +35,7 @@ REVIEW GAP: codex — alternation
 
 The Claude half ran seven suites green, and 32 changed mutations and 32 breaks of its own each went red.
 
-**All three are filed, and nothing is folded.** The reviewer found the same behaviour on the base for each, so the branch
+**All three are declined on this branch and filed as backlog #1062; nothing is folded.** The reviewer found the same behaviour on the base for each, so the branch
 makes none of them worse and closes the other places it names. Each needs an unusual input: an address with a password in
 `docs/features.md`, a git that asks for a password on a terminal, or a `codex` file without its execute bit. Fixing them
 here would open a further round on a component that has already had two folds.
