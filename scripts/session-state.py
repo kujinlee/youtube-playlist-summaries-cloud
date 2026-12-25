@@ -115,9 +115,9 @@ MARKER_FIELDS = frozenset({"created_at", "head_branch", "head_sha", "run_id", "s
 MARKER_JQ = ("{t: .total_count, a: [.artifacts[] | {created_at, head_branch: .workflow_run.head_branch, "
              "head_sha: .workflow_run.head_sha, run_id: .workflow_run.id, same_repo: (.workflow_run.repository_id "
              "!= null and .workflow_run.head_repository_id == .workflow_run.repository_id)}]}")
-# A GREEN marker older than this is STALE. 36 h = the 24 h between crons, plus the spread MEASURED on the runs of
-# 11-08 to 11-14: created 7-10 h after their cron time and 85-225 min long, about 30 h between two healthy
-# completions at worst, plus margin.
+# A GREEN marker older than this is STALE. 36 h = the longest ordinary gap plus margin: one night's sweep starts at the
+# local wake (about 10:00 UTC), the next only by the fallback cron (08:30 UTC, delivered up to 10 h late): 32.5 h between
+# two starts, and between two ends if both take as long (backlog #1070). Moving either starter moves this.
 FULL_SWEEP_STALE_HOURS = 36
 SWEEP_RED_SHOWN = 3  # open sweep-red issues named in the block; the rest is a count
 LIMIT = 100

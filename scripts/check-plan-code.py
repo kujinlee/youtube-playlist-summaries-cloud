@@ -613,8 +613,8 @@ HARNESS_TREE = (
 # only executing that manifest sees. So the full sweep still runs on a schedule — ⟳ backlog #651:
 # NIGHTLY ONLY, a master push no longer sweeps (owner 11-15) — and a red one opens an issue (`ci.yml`,
 # `mutation-sweep-complete`). The owner accepted that such a defect is found after merge — ⟳ #651 r1: up
-# to ~38 h later, not "a day" (24 h to the next night's start; if the owner's machine slept, the fallback cron and the
-# 7-10 h GitHub was measured to delay one; + up to 3.75 h of sweep: backlog #1070), and the issue then names the NIGHT's merges, not one: the culprit is bisected by
+# to ~42 h later, not "a day" (24 h to the next night's start; if the owner's machine slept, the fallback cron and the
+# 7-10 h GitHub was measured to delay one; + 6 to 8 h of sweep: backlog #1070), and the issue then names the NIGHT's merges, not one: the culprit is bisected by
 # hand (`--only <script>` at each merge); a harness change's sample (rule 3) leaves ~80% of the manifest to that same nightly. What a scoped run does NOT give up: every whole-
 # manifest check (`pin_drift`, `anchor_problems`, the home-escape scan) still runs in every shard
 # over EVERY manifest, because they are file reads, not suites.
