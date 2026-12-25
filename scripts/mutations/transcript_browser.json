@@ -1928,7 +1928,7 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "held if report is None else json.dumps({\"ok\": False, \"error\": (\n            f\"another build has held the page for over {BUILD_WAIT} s, so the page was NOT rebuilt — \"\n            f\"{pass_account(report)}\")}).encode()",
+        "held if report is None else json.dumps({\"ok\": False, \"error\": (\n            f\"another build has held the page for over {BUILD_WAIT} s — {pass_account(report)}\")}).encode()",
         "held"
       ]
     ],
@@ -1980,19 +1980,6 @@
     ]
   },
   {
-    "name": "the account of a pass that made no title says the titles it saved are kept (backlog #974)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        "press Refresh again to show them\" if new\n",
-        "press Refresh again to show them\" if True\n"
-      ]
-    ],
-    "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
-    ]
-  },
-  {
     "name": "the account of a pass that failed says the pass ran (backlog #974)",
     "file": "scripts/transcript_browser.py",
     "edits": [
@@ -2002,7 +1989,7 @@
       ]
     ],
     "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
+      "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
     ]
   },
   {
@@ -2010,25 +1997,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "            + (f\" · ⚠ {report['note']}\" if report[\"note\"] else \"\"))",
-        "            )"
+        " + (f\" · ⚠ {report['note']}\" if report[\"note\"] else \"\"))",
+        ")"
       ]
     ],
     "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
-    ]
-  },
-  {
-    "name": "the account of a pass does not say that the failed ones are still due (backlog #974)",
-    "file": "scripts/transcript_browser.py",
-    "edits": [
-      [
-        " if failed else \"\")",
-        " if False else \"\")"
-      ]
-    ],
-    "expect": [
-      "4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — kept titles only when it made some or that is unknown, a failed pass never said to have run, its note, and that the failed ones are still due, with no promise about the next press"
+      "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
     ]
   },
   {
@@ -2042,6 +2016,58 @@
     ],
     "expect": [
       "5.11 page (titling on): the button's busy label says how long new titles can take, and that a build that has the page makes it longer"
+    ]
+  },
+  {
+    "name": "the account of a pass does not say that the page was not rebuilt (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    return f\"{said}; the page was not rebuilt\"",
+        "    return said"
+      ]
+    ],
+    "expect": [
+      "4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that the count is unknown, and that the page was not rebuilt"
+    ]
+  },
+  {
+    "name": "a pass calls the model before it knows that its cache can be written (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    save_titles(path, cache, secs, at)      # before the first call: a cache that cannot be written costs no call\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "4.31 who calls (backlog #974): a Refresh whose title cache cannot be written starts NO call, at every press, rebuilds the page and says the pass failed; with a writable cache it calls and saves"
+    ]
+  },
+  {
+    "name": "an exception while a started pass is read is raised again (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        return {\"broken\": p.returncode, \"raised\": type(exc).__name__}",
+        "        raise"
+      ]
+    ],
+    "expect": [
+      "4.32 who calls (backlog #974): an exception while a started pass is READ is that pass's failure — run_pass reports it by name, the child is gone and both locks are free, and the Refresh rebuilds, 200, and says the pass failed"
+    ]
+  },
+  {
+    "name": "the button shows a failed Refresh's answer as raw JSON (backlog #974)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "try{const e=JSON.parse(t).error;if(typeof e==='string')t=e}catch(_){}",
+        ""
+      ]
+    ],
+    "expect": [
+      "5.12 page under jsdom (backlog #974): after a Refresh that failed the button shows the answer's `error` as text — real dashes, markup inert — and a body with no `error` text as it came; it can be pressed again"
     ]
   }
 ]
