@@ -60,7 +60,7 @@ hooks are not shown to be excluded from a call.
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
     python3 scripts/transcript_browser.py --title-rounds N [--days 3]   # up to N passes (0..50); needs titles.on
-    python3 scripts/transcript_browser.py --self-test  # 149 cases
+    python3 scripts/transcript_browser.py --self-test  # 152 cases
 """
 from __future__ import annotations
 
@@ -1113,7 +1113,8 @@ def section_head(s: dict) -> tuple[str, str, str, bool]:
 
 def titles_line(t: dict | None) -> str:
     """The header's account of the titles, ESCAPED: how many sections carry one, how many this build made, how
-    many calls failed, how many are still due — and the cache's note, when it has one."""
+    many calls failed, how many sections carry none and are not marked failed (`pending`: never tried, as far as the
+    pass's report says) — and the cache's note, when it has one."""
     if not t:
         return ""
     if not t.get("on"):
@@ -1346,7 +1347,9 @@ def pass_account(report: dict) -> str:
     """PURE. The ONE account of a title pass whose page was not rebuilt after it (backlog #974); the 409 and the 500
     of a Refresh both give it, because nothing else would. It states facts `report` holds and advises nothing: the
     counts of a pass that printed them, or that they are unknown, and that the page was not rebuilt. `pending` counts
-    TITLES never tried — sections of one text share one title, and a failed one is not in it."""
+    TITLES never tried — sections of one text share one title, and a failed one is not in it. RULE: no sentence here
+    says what a later press does or what the reader should do; that depends on the disk, the cache's lock and newer
+    sections, and none of them is in `report`."""
     if "new" not in report:
         said = f"{pass_note(report).partition(' — ')[0]}; how many titles it saved is unknown"
     else:
@@ -1362,7 +1365,9 @@ def refresh_response(payload: dict) -> tuple[int, bytes]:
     ⟳ backlog #974: a build that already holds the page is refused BEFORE the pass, so a refusal has spent no call.
     The lock is only TESTED there, never held through the calls: a build may still take it during the pass, and that
     one is WAITED for, up to BUILD_WAIT, because the calls are spent. A 409 past the wait, and a 500 from the rebuild,
-    both give the pass's account (`pass_account`)."""
+    both give the pass's account (`pass_account`). A pass that FAILED — it could not save, or its report could not be
+    read — does not stop the Refresh: the page is rebuilt, 200, and its header names the failure. Only a 500 is kept
+    for the page's red bar (`STATE["error"]`); a 409 is seen once, by the button."""
     try:
         days = parse_days(payload.get("days"))
     except ValueError as exc:
