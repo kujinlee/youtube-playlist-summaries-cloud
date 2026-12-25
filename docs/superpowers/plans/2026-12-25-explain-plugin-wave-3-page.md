@@ -11,7 +11,8 @@
 **Status:** 🟠 current — DRAFT plan, written 2026-12-25 from the approved spec
 `docs/superpowers/specs/2026-12-24-explain-plugin-wave-3-design.md` (owner approved 2026-12-25 with every
 recommended answer: Q3 A″, Q4 A, Q5a A). Phase 2: dual adversarial review to convergence or the round cap
-(`docs/review-method.md` §0 Q4c) before any task is dispatched. Nothing is built.
+(`docs/review-method.md` §0 Q4c) before any task is dispatched. Round 1 (22 findings, all fixed here) is ruled in
+`docs/reviews/coordinator/`. Nothing is built.
 
 **Goal of the build:** in a project that holds only the `explain-wave-3` subset, `python3
 scripts/gen-features-page.py` builds a features page with its Ask tray under the project's own page root, links
@@ -51,8 +52,9 @@ line is 1199, and F48's suite prints `351/351 passed`. A builder reads line numb
   --run` locally; CI runs both. Locally: `--mutate --only <script>` under the 10-minute refusal, and each
   target's fetch through the suite. No single command over about 270 s.
 - **Mutations.** A new entry in `scripts/mutations/<script>.json` moves that script's exact count in
-  `scripts/mutations/expected_mutations.py`. Each task appends one line to `scripts/sweep-growth.jsonl`, priced
-  at 72 s per new mutation, with its branch as `subject`. After editing a manifested script run
+  `scripts/mutations/expected_mutations.py`. Each task appends one line to `scripts/sweep-growth.jsonl` with its
+  branch as `subject` and the seconds `python3 scripts/check-sweep-growth.py` names; that check prices each script
+  by its own row of `scripts/sweep-costs.json`. After editing a manifested script run
   `python3 scripts/check-plan-code.py --anchors .`.
 - **Shipping sets.** A file the subset ships is named in `docs/marketplace/components.json` and in
   `docs/marketplace/shipping-sets.json` (`installed_files`, and the component's `files` with its
@@ -61,6 +63,8 @@ line is 1199, and F48's suite prints `351/351 passed`. A builder reads line numb
 - **References.** Write `backlog #N` and `PR #N`, never a bare number.
 - **Spend log.** Every agent run of this wave gets a row in `docs/marketplace/spend-log.md`, section *Wave 3*,
   with its task, kind, run id, start and end.
+- **Case names.** A case a cut adds begins `explain wave 3 cut J:` (or `K:`, `M:`); a mutation of the instrument
+  begins `explain wave 3 P<n>:`. `w3-mutations-grew` counts by these prefixes.
 - **Ports and pages.** No task touches port 7391 or the real `explainers` folder under the home folder. A world
   is a temporary folder with `HOME` inside it.
 
@@ -72,13 +76,22 @@ fails when the command string is absent (`pin_red`).
 | Pin | Step | Added by |
 |---|---|---|
 | W3-1 | `python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-3` | Task 1 |
-| W3-2 | `python3 scripts/check-explain-waves.py --wave 3 --run --require …`, the list grown by Tasks 1–5 | Task 1 |
+| W3-2 | `python3 scripts/check-explain-waves.py --wave 3 --run --require …`, the list grown by Tasks 1–4 | Task 1 |
+
+`pin_red` compares the whole command. So the instrument holds the list once, as `WAVE3_REQUIRED`, and builds W3-2's
+expected command from it: **a task that grows the list in `ci.yml` grows `WAVE3_REQUIRED` in the same PR.**
+
+W3-2 carries a `timeout-minutes`. Each child has the instrument's 240 s bound; the six suites of P7 (a) take about
+165 s together by `scripts/sweep-costs.json`. Task 1 measures the step on its own PR and sets the cap to 240 s plus
+that time, rounded up to a minute; Tasks 2–4 re-measure it. If the longest `verify` run of the last 20 plus this
+step passes 25 of that job's 30 minutes, the step moves to a job of its own; the pin reads any job.
 
 ### The per-task footer
 
 Wave 2's footer holds unchanged (its plan, *The standard per-task footer*): track; behaviours review where the
 table says; red first; both review halves in round 1, alternating after, capped; address or file every finding;
-record the run. Review ids: `explain-w3-task<N>-r<k>-claude`, `-codex`, `-coordinator`. Behaviours review
+record the run. Two pins move with new functions and cases, and each is part of the footer: the list
+`scripts/check-fixture-variation.py` holds per file, and the counts in `expected_mutations.py`. Review ids: `explain-w3-task<N>-r<k>-claude`, `-codex`, `-coordinator`. Behaviours review
 (`explain-w3-task<N>-behaviours-r1-codex`): Tasks 3 and 5. Tasks 1, 2, 4 and 6 have 8 or fewer behaviours.
 
 ## Review Focus
@@ -92,9 +105,11 @@ Conditions the spec implies and a builder is likely to miss. Each has a case in 
    must stay byte for byte. Task 3, cases K8–K10.
 3. **A page root that is set but wrong** (relative, a file, missing, unwritable). The generator must refuse as
    the backlog generator does, never fall back to the home folder. Task 2, case J2.
-4. **A page present at build time and removed later.** The link is right when written and dead afterwards.
+4. **The heading words when their pages are absent.** `xview_html` drops a word whose link is missing, so
+   `goals` and `goal-tree` would vanish with their links. Task 4, case M3.
+5. **A page present at build time and removed later.** The link is right when written and dead afterwards.
    The spec accepts this; the build prints which pages it did not link. Task 4, case M4, pins the printed line.
-5. **This repository, root unset.** Every link the page has today must still be drawn. Task 4, case M6.
+6. **This repository, root unset.** Every link the page has today must still be drawn. Task 4, case M6.
 
 ## Slice map
 
@@ -103,21 +118,19 @@ One PR per task. Branches `explain-w3-t<N>`.
 | Order | Task | Spec | Edits (scripts) | Waits for |
 |---|---|---|---|---|
 | 1 | Task 1 — subset and red targets | §2 Set, P1 | `check-explain-waves.py`, the map, `ci.yml` | — |
-| 2 | Task 2 — cut J | P2 | `gen-features-page.py`, `explainer-serve.py`, `regen-pages.py` | 1 |
-| 3 | Task 3 — cut K | P3, P4, P6, P8 | `gen-features-page.py`, `brief-compose.py`, `gen-backlog-page.py`, new `features-template.md` | 2 |
-| 4 | Task 4 — cut M | P5 | `page_markup.py`, `gen-features-page.py` | 3 |
-| 5 | Task 5 — the acceptance command | §2 Run | `check-explain-waves.py` | 1 to build, 4 to run |
+| 2 | Task 2 — cut J | P2 | `gen-features-page.py`, `explainer-serve.py`, `regen-pages.py`, `check-explain-waves.py` (its list) | 1 |
+| 3 | Task 3 — cut K | P2, P3, P4, P6 (a)–(f), P8 | `gen-features-page.py`, `brief-compose.py`, `gen-backlog-page.py`, new `features-template.md`, `check-explain-waves.py` (its list) | 2 |
+| 4 | Task 4 — cut M | P5, P6 (g), P7 (d) | `page_markup.py`, `gen-features-page.py`, `check-explain-waves.py` (its list, the held words) | 3 |
+| 5 | Task 5 — the acceptance command | §2 Run | `check-explain-waves.py` | 4 |
 | 6 | Task 6 — the record | §2 Run, P7 | documents only | 5 |
 
-**What can run in parallel.** Tasks 2, 3 and 4 all edit `scripts/gen-features-page.py` and its manifest: they
-are one serial chain, in that order (spec §2: J and K serial, M after J). Task 5's code touches only
-`scripts/check-explain-waves.py` and its manifest, which Tasks 2–4 do not edit, so **Task 5 may be built beside
-Tasks 2–4** once Task 1 has merged. Its green CI waits for Task 4.
+**Nothing here runs in parallel.** Tasks 2, 3 and 4 all edit `scripts/gen-features-page.py` and its manifest
+(spec §2: J and K serial, M after J), and all of Tasks 1–5 edit `scripts/check-explain-waves.py`. The six tasks are
+one serial chain.
 
-**Files every task appends to** (a one-line conflict each, resolved by keeping both lines):
-`scripts/mutations/expected_mutations.py`, `scripts/sweep-growth.jsonl`, `docs/marketplace/spend-log.md`, and
-the `--require` list of pin W3-2 in `.github/workflows/ci.yml`. Two open PRs of this wave land together through
-`scripts/batch-ci.py`, not one after the other.
+**Files most tasks append to**, where work outside this wave can conflict (keep both lines):
+`scripts/mutations/expected_mutations.py`, `scripts/sweep-growth.jsonl`, `docs/marketplace/spend-log.md`,
+`scripts/check-fixture-variation.py`, `.github/workflows/ci.yml`.
 
 ## File map
 
@@ -125,13 +138,14 @@ the `--require` list of pin W3-2 in `.github/workflows/ci.yml`. Two open PRs of 
 |---|---|---|
 | `docs/marketplace/components.json` | 1, 3 | subset `explain-wave-3`; Task 3 adds the template to `gen-features-page` |
 | `docs/marketplace/shipping-sets.json` | 1, 3 | the three components' files installed; Task 3 names the template twice |
-| `scripts/check-explain-waves.py`, `scripts/mutations/check-explain-waves.json` | 1, 5 | wave 3 targets; the acceptance function |
-| `.github/workflows/ci.yml` | 1–5 | pins W3-1, W3-2 |
+| `scripts/check-explain-waves.py`, `scripts/mutations/check-explain-waves.json` | 1–5 | wave 3 targets; `WAVE3_REQUIRED` grows; Task 4 the held words; Task 5 the acceptance function |
+| `.github/workflows/ci.yml` | 1–4 | pins W3-1, W3-2 |
+| `scripts/check-fixture-variation.py` | 1–5 | its per-file lists, where a new function moves them |
 | `scripts/gen-features-page.py` and its manifest | 2, 3, 4 | page root; first build; links |
 | `scripts/explainer-serve.py`, `scripts/regen-pages.py` and manifests | 2 | `features` joins `SERVED_ROOT_PAGES`; one suite case changes |
 | `scripts/brief-compose.py`, `scripts/gen-backlog-page.py` and manifests | 3 | the shared seed-retry rule |
 | `scripts/features-template.md` | 3 | new; the tree the refusal tells the reader to copy |
-| `scripts/page_markup.py` and its manifest | 4 | `use_pages`, `page_absent`; `key_link` returns `None` for an absent page |
+| `scripts/page_markup.py` and its manifest | 4 | `only_pages`, `page_absent`; `key_link` returns `None` for an absent page |
 | `docs/marketplace/wave-3-acceptance.md`, `spend-log.md`, `docs/roadmap-to-launch.md`, `docs/backlog.md` | 6 | the record |
 
 ## Prices, stated before any work
@@ -155,9 +169,10 @@ The pool joins wave 1 without its cuts to wave 2 with them, so it can understate
 this one is; wave 2's cuts alone ran at 2.13. No owner decision rests on the number. The same ratio makes the
 checkers' 9.0 h into 19.0 h, and the two specs' 23.5 h into 49.6 h.
 
-**Mutation floor and growth.** P7 (d) asks at least one new mutation per cut per edited script, and P7 (e) one
-per done item in the instrument's list. That is 3 (J) + 3 (K) + 2 (M) + 8 (instrument) = 16 at the least, or
-1,152 s of sweep at 72 s each. Each task writes the seconds its own count gives.
+**Mutation floor and growth.** P7 (d) asks at least one new mutation per cut per edited script, and one per done
+item in the instrument's list: 3 (J) + 3 (K) + 2 (M) + 8 (instrument) = 16 at the least. At today's per-mutation
+prices in `scripts/sweep-costs.json` the floor is 97 s (J) + 69 s (K) + 3 s (M) + 240 s (instrument) = 409 s. Each
+task writes the seconds its own count gives.
 
 ---
 
@@ -172,7 +187,10 @@ per done item in the instrument's list. That is 3 (J) + 3 (K) + 2 (M) + 8 (instr
 **Interfaces:**
 - Consumes: `Wave`, `Target`, `wave_tree`, `wave2_world`, `world_child`, `closure_target`, `pin_red` (all exist).
 - Produces: `WAVE3 = "explain-wave-3"`; `WAVE3_BASE`, the full hash of the master commit Task 1's branch starts
-  from, not older than `c25ec618e`; `WAVE3_TARGETS`; `WAVES[3]`;
+  from, not older than `c25ec618e`; `WAVE3_BASE_COUNTS`, the case count each of the six suites printed at that
+  commit, held because the commit never moves; `WAVE3_CUTS`, which scripts each cut edits; `WAVE3_REQUIRED`;
+  `WAVE3_TARGETS`; `WAVES[3]`, its `accept` a function that reports CANNOT RUN until Task 5 (`Wave.accept` has no
+  default);
   `wave3_world(ctx, name, files=None, allow=WAVE3_ALLOW) -> (world, tree)`, where `tree` holds the subset's
   files and the world's `HOME` is inside the world.
 
@@ -190,22 +208,32 @@ P-item names; the fetch runs the subset's own files in a `wave3_world`.
 |---|---|---|---|
 | `w3-closure`, `w3-closure-generator` | P1 (a)–(c) | `0 gaps`; the generator's closure against an explicit `--expect` list | required |
 | `w3-template-shipped` | P1 (d) | the template named in the map, and in the shipping sets twice | red until Task 3 |
-| `w3-page-under-project-root`, `w3-root-settings`, `w3-print-out`, `w3-out-flags` | P2 (a)–(e) | the page at `<world>/docs/explainers/features.html`; the nine settings agree with the backlog generator's | red until Task 2 |
-| `w3-no-tree-refusal` | P3 | exit 2, the `CANNOT RUN` line, exactly one copy command, which the fetch runs unchanged and then builds | red until Task 3 |
-| `w3-tray-on-first-page`, `w3-no-runner-refresh` | P4 | the tray round trip; `/regenerate` answers 400 `no page runner is registered`, the page byte-identical, no `.regen-failed` | red until Task 3 |
-| `w3-links-present-only` | P5 | five builds, every link followed, no `None` or empty href | red until Task 4 |
-| `w3-own-words` | P6 (a)–(f) | the `built` paragraph, the legend line, no self-test sentence, in two worlds | red until Task 3 |
-| `w3-suites-fresh`, `w3-checkers-here`, `w3-home-page-unchanged` | P7 (a)–(c) | six suites' case counts against `WAVE3_BASE`; both checkers exit 0 here; the page equal to the base's apart from the named exclusions | required |
-| `w3-keeps-tray-page` | P8 (a)–(d) | the four situations of Q3 A″ | red until Task 3 |
+| `w3-print-out` | P2 (d), its `--print-out` half | at each of the nine settings, both generators: the printed path (file name exchanged), the exit code, the refusal text, and the folders present before and after (equal) | red until Task 2 |
+| `w3-root-settings` | P2 (d), its build half | at each of the nine settings, both generators: where the page landed, the exit code, the refusal text, the folders created | red until Task 3 |
+| `w3-page-under-project-root` | P2 (a)–(c) | exit 0 and the `wrote` line; the page at `<world>/docs/explainers/features.html`; one node heading per node of the template tree and no other; nothing under `<HOME>/explainers` | red until Task 3 |
+| `w3-out-flags` | P2 (e) | both files written where asked; the page root empty | red until Task 3 |
+| `w3-no-tree-refusal` | P3 | in the world with `docs/backlog.md` in place and `docs/features.md` removed: exit 2, no file in the page root, the `CANNOT RUN` line, exactly one copy command, which the fetch runs unchanged and then builds to P2 (a)–(c) | red until Task 3 |
+| `w3-tray-on-first-page`, `w3-no-runner-refresh` | P4 | the tray round trip, the marker once in `questions.md` under the page's heading; `/regenerate` answers 400 `no page runner is registered`, the page byte-identical, no `.regen-failed` | red until Task 3 |
+| `w3-links-present-only` | P5 | five builds. First: no link to the three pages, the words `goals` and `goal-tree` in every node heading, every backlog row's text, no row marked "no such backlog row", the one printed line. Second to fifth as P5 (c) and (e) say. Every link of the first three followed as (d) says; no `None` or empty href | red until Task 4 |
+| `w3-own-words` | P6 (a)–(f) | two worlds, the second with other counts and no name, title or area of the first. On each page: every node name and open-row title of its own input; none of the other world's names; no slug of this repository's `docs/features.md` as a whole word, `goals` and `goal-tree` left out; the `built` paragraph without a hook; no self-test sentence; the legend line | red until Task 3 |
+| `w3-held-words` | P6 (g) | the page's own words from both first pages, less what P6 (g) subtracts, equal to the instrument's `WAVE3_HELD_WORDS`, both ways: a word not held, and a held word not shown | red until Task 4 |
+| `w3-suites-fresh`, `w3-checkers-here`, `w3-home-page-unchanged` | P7 (a)–(c) | six suites' case counts against `WAVE3_BASE_COUNTS`, the two of P7 (a) added together; both checkers exit 0 here; in a scratch `HOME` whose `explainers/` holds stand-ins for the three other pages and a page with a tray, the page equal to the base's apart from the named exclusions | required |
+| `w3-mutations-grew` | P7 (d) | the manifests at `WAVE3_BASE` (`git show`) and in the tree: for each cut in `WAVE3_CUTS`, each script it edits has a new entry whose case begins with that cut's prefix and is not in the base's script (K's two tray scripts counted together); one instrument entry per P1–P8; `expected_mutations.py` equal to every list | red until Task 4 |
+| `w3-keeps-tray-page` | P8 (a)–(d) | the situations of Q3 A″ with P8's preconditions: for (a)–(c) the seed page and every other page with a tray removed; for (d) both in place and the stand-in's marker there | red until Task 3 |
 
-- [ ] **Step 1.** Write the suite cases: each target rule at two distinct inputs (met and not met) in one case;
-  `WAVES[3]` is registered; `--wave 3 --run --require <an unknown id>` is rc 2; the two `pin_red` cases for
-  W3-1 and W3-2. See them fail (no `WAVES[3]`, no step).
+Three of the four P2 targets wait for Task 3 because a build in a fresh world has no tray to lift until the seed
+retry exists.
+
+- [ ] **Step 1.** Write the suite cases: each target rule met at one input and, for **each** observation its row
+  lists, not met at an input that breaks that observation alone; `WAVES[3]` is registered; `--wave 3 --acceptance`
+  reports CANNOT RUN; `--wave 3 --run --require <an unknown id>` is rc 2; the two `pin_red` cases for W3-1 and
+  W3-2. See them fail (no `WAVES[3]`, no step). The existing case *wave 2 Task 5: WAVES holds wave 1 …* expects
+  `[1, 2]` and `the waves are 1, 2`; it must now expect wave 3 too.
 - [ ] **Step 2.** Add the subset to the map and the three components' files to the shipping sets; add the
   targets, `wave3_world`, `WAVES[3]`; add both CI steps. W3-2's first `--require` list is the five ids marked
-  required above.
+  required above. Run each of the six suites once at `WAVE3_BASE`, in a detached worktree, and hold the counts.
 - [ ] **Step 3.** Run both suites; run pin W3-1's command, expect `0 gaps`. Add one mutation per done item's
-  target rule (P7 (e): at least eight), move the pin, write the growth line.
+  target rule (P7 (d): at least eight), move the pin, write the growth line.
 - [ ] **Step 4.** Commit: `Explain wave 3 Task 1: the subset is declared and closed; wave 3's targets, red where
   the spec says red`.
 
@@ -216,7 +244,8 @@ item names), or a required one NOT RUN (rc 2), or pin W3-1 prints `gap:` or `REF
 
 **Files:**
 - Modify: `scripts/gen-features-page.py`, `scripts/explainer-serve.py`, `scripts/regen-pages.py`, their three
-  manifests, `expected_mutations.py`, `sweep-growth.jsonl`, `ci.yml` (W3-2's list)
+  manifests, `expected_mutations.py`, `sweep-growth.jsonl`, `ci.yml` (W3-2's list),
+  `scripts/check-explain-waves.py` (`WAVE3_REQUIRED`)
 - Test: the three scripts' `--self-test`
 
 **Interfaces:**
@@ -236,53 +265,89 @@ went to `169/170`**: the case *every generator writes its page into the director
 
 | Case | Input | Expected |
 |---|---|---|
-| J1 | root set to a folder; build | page at `<root>/features.html`; nothing under the home folder |
-| J2 | each of the nine settings of spec P2 (d) | same exit code and same refusal text as `gen-backlog-page.py` for that setting |
+| J1 | root set to a folder that holds a page with a tray; build | page at `<root>/features.html`; nothing under the home folder |
+| J2 | `--print-out` at each of the nine settings of spec P2 (d), both generators | the same path with the file name exchanged, the same exit code, the same refusal text; no file or folder created. Red inputs, each its own: a path from another root, a folder made |
 | J3 | `--print-out`, root set, then unset | the two paths above; no file or folder created |
 | J4 | `--out <file>` and `--fragment-only` | written where asked, root ignored (P2 (e)) |
 | J5 | `generated_page("features")` under a set root | equals `--print-out`'s answer |
 | J6 | a failed `features` result through `mark_pages` | `.regen-failed` beside the page in the root |
-| J7 | root unset, this repository | page equal to the build before the task |
+| J7 | root unset, this repository, a scratch `HOME` whose `explainers/` holds a page with a tray | page equal to the build before the task |
+
+The build half of P2 (d) is Task 3's case K13: without the seed retry a build in a missing root cannot succeed.
 
 - [ ] **Step 1.** Write J1–J6 and change the one `regen-pages.py` case; see them fail. J7 is a regression case,
   proven by the mutation of Step 3.
-- [ ] **Step 2.** Implement. The generator resolves the root at run time, through `served_root`, in one place.
+- [ ] **Step 2.** Implement. The generator resolves the root at run time, through `served_root`, in one place, and
+  makes a missing root only after the page has rendered, as `gen-backlog-page.py` does. Correct the comment above
+  `SERVED_ROOT_PAGES` in `explainer-serve.py`, which names the features page among those written to the home folder.
 - [ ] **Step 3.** Three suites green; `--mutate --only` for each of the three scripts with at least one new
   mutation each (one severs the `served_root` call, substituting the home-folder path it returns today with the
-  root unset: J1 goes red, J7 stays green); pins and growth line; add the four P2 ids to W3-2.
+  root unset: J1 goes red, J7 stays green); pins and growth line; add `w3-print-out` to W3-2 and `WAVE3_REQUIRED`.
 - [ ] **Step 4.** Commit: `Explain wave 3 Task 2 (cut J): the features page is written under the project's page
   root, and Refresh marks it there`.
 
 **FAILS IF** a build with a root set leaves a file under the home folder, or `--print-out` and
-`generated_page("features")` name different files, or any of the nine settings answers differently from the
-backlog generator.
+`generated_page("features")` name different files, or `--print-out` at any of the nine settings answers differently
+from the backlog generator or creates anything.
 
 ### Task 3: Cut K — a first build that works, and a page that keeps its tray
 
 **Files:**
 - Create: `scripts/features-template.md`
 - Modify: `scripts/gen-features-page.py`, `scripts/brief-compose.py`, `scripts/gen-backlog-page.py`, their three
-  manifests, `components.json`, `shipping-sets.json`, `expected_mutations.py`, `sweep-growth.jsonl`, `ci.yml`
+  manifests, `components.json`, `shipping-sets.json`, `expected_mutations.py`, `sweep-growth.jsonl`, `ci.yml`,
+  `scripts/check-explain-waves.py` (`WAVE3_REQUIRED`)
 - Test: the three scripts' `--self-test`; `python3 scripts/check-shipping-sets.py --self-test`
 
 **Interfaces:**
 - Consumes: `default_out()` (Task 2); `brief-compose.has_tray(doc)`, `SEED_REMEDY`, `SEED_PAGE` (exist).
-- Produces: `brief-compose.seed_retry_args(rc: int, output: str, repo: pathlib.Path) -> list[str] | None` — the
-  arguments for one retry (`["--source", <the seed page in repo>]`) when a composer run failed naming
-  `SEED_REMEDY` and that seed file exists; otherwise `None`. Both generators call it; neither keeps a copy of
-  the rule. `gen-features-page.TEMPLATE = "scripts/features-template.md"`.
+- Produces: `brief-compose.seed_retry(rc: int, output: str, repo: pathlib.Path) -> tuple[list[str], str]`, the one
+  copy of the rule. It returns the arguments of one retry and a note:
+  `(["--source", <the seed page in repo>], "")` when a run failed naming `SEED_REMEDY` and that file exists;
+  `([], <the seed page is not in this tree, …>)` when it failed naming the remedy and the file is absent;
+  `([], "")` otherwise. `gen-features-page.TEMPLATE = "scripts/features-template.md"`;
+  `gen-features-page.refresh_hook_installed(root: pathlib.Path) -> bool`.
 
-**The build, in order** (the prototype ran exactly this):
-1. No `docs/features.md`: print `CANNOT RUN — <path> is missing. Treat this as NOT RUN.` and one line,
-   `cp scripts/features-template.md docs/features.md`; exit 2.
-2. Compose into a private file the reader never sees: the composer gets `--out <private>` and
-   `--exclude <the page>`. It finds its tray source in the served root, so `--replaces` is not needed.
-3. If that failed and `seed_retry_args` answers, run the composer once more with those arguments.
+**Who loads the composer, and who guards the load.** The rule lives in the composer, so a caller loads it first, and
+a composer that raises while loading must not take the page with it. The guard cannot live in the file it guards:
+each generator keeps its own, `_seed_retry(rc, output) -> tuple[list[str], str]`, which returns `([], "")` when the
+tree has no composer, `([], <would not load, with the exception>)` when it raises or lacks the function, and
+otherwise the composer's answer. In `gen-backlog-page.py` it replaces `_seed_names`. The three notes that file prints
+today stay word for word, except that the load note names `seed_retry` in place of the two constants; the third,
+*that failed too*, stays in the caller, which alone knows the second run's result. **What moves with it there:** the
+three places its suite replaces `globals()["_seed_names"]`; the stand-in composer that defines only `SEED_PAGE` and
+`SEED_REMEDY` (it must define `seed_retry`); the two manifest entries of `scripts/mutations/gen-backlog-page.json`
+that name *Task 12 r1 CL-M1* and *Task 12 r3 LOW-1*. No case is deleted.
+
+**The build, in order** (the prototype ran steps 1 to 7 with a private file in the system's temporary folder; the
+private folder's place and the order of step 6 are new here and have not been run):
+1. `docs/features.md` or `docs/backlog.md` missing: print `CANNOT RUN — <path> is missing. Treat this as NOT RUN.`
+   and one line, the copy command for that file (`cp scripts/features-template.md docs/features.md`, or
+   `cp scripts/backlog-template.md docs/backlog.md`); exit 2. The features file is looked at first, and one run
+   names one file.
+2. Make a private folder **inside the output's own folder**, its name beginning with a dot, and compose into it:
+   the composer gets `--out <private>/features.html` and `--exclude <the page>`. Same folder, so same filesystem,
+   and `os.replace` cannot fail across devices; not a `*.html` at the root's top level, so
+   `brief-compose.find_source` cannot take it as a tray source after a crash. A `finally` removes the folder on
+   every path. The composer finds its tray source in the served root, so `--replaces` is not needed.
+3. If that failed and `_seed_retry` gives arguments, run the composer once more with them.
 4. *Good* means: exit 0, the private file exists, and `has_tray` is true of it. *Had* means: the page exists and
    `has_tray` is true of it.
 5. Not good and had: print `FAILED — … kept as it was`, exit 1, the page untouched.
-6. Good: move the private fragment and the private page into place (`os.replace`), exit 0.
-7. Not good and not had: write the page without a tray, print the `⚠  WITHOUT the Ask tray` line, exit 0.
+6. Good: `os.replace` the fragment, then the page, exit 0. If the first replace fails, nothing has changed; if the
+   second fails, the fragment is new and the page is the old one with its tray. Either way: `FAILED`, exit 1, and
+   the next build repairs it.
+7. Not good and not had: write the page without a tray through the same private folder, print the
+   `⚠  WITHOUT the Ask tray` line, exit 0.
+
+**The page's own words (P6 (c)–(e)), three edits in `gen-features-page.render`:**
+- The paragraph of class `built` keeps today's text when `refresh_hook_installed(ROOT)` is true. Otherwise it gives
+  the build time and the command `python3 scripts/gen-features-page.py`, and says nothing of a hook or of a section
+  that can lag. *Installed* is the spec's meaning: `.claude/settings.json` names `regen-features-page.sh`, **and**
+  `.claude/hooks/regen-features-page.sh` exists. A settings file that is absent or cannot be read is *not installed*.
+- The sentences from "⚠ The capitalisation here is load-bearing" to the end of that `legend` paragraph go, in every
+  repository; the warning becomes a comment beside the markup.
+- The last `legend` line drops `Enforced by scripts/check-features.py`, in every repository (spec §4, risk 5).
 
 **Template.** A small tree that passes `check-features.py` beside the unedited backlog template: every backlog
 area claimed once. Probed with a four-node tree and stand-ins for the two goal files
@@ -295,25 +360,30 @@ cannot be checked.` — fact row F19, which the checkers plan owns. The template
 
 | Case | Input | Expected |
 |---|---|---|
-| K1 | no tree | exit 2, the two lines above, exactly one `cp` line; running it and building again gives a page |
+| K1 | no `docs/features.md`, backlog in place; then no `docs/backlog.md`, tree in place | each: exit 2, the two lines above for that file, exactly one `cp` line; running it and building again gives a page |
 | K2 | first build, empty root, seed present | page with tray, exit 0, `features.fragment.html` beside it |
-| K3 | `seed_retry_args` at four inputs in one case | a list for (failed, names the remedy, seed present); `None` for each of: rc 0, remedy not named, seed absent |
+| K3 | `seed_retry` at four inputs in one case | the arguments for (failed, names the remedy, seed present); no arguments and the note for seed absent; no arguments and no note for rc 0 and for remedy not named |
 | K4 | `gen-backlog-page.py`, composer stand-in that fails without naming the remedy | the trayless page, exit 0, as today |
-| K5 (P8 a) | no page, seed removed | page without tray, the `⚠` line, exit 0 |
-| K6 (P8 b) | page without tray, composer fails | replaced, exit 0 |
-| K7 (P8 c) | page with tray, nothing to lift | `FAILED`, exit 1, page bytes identical |
-| K8–K10 (P8 d) | page with tray; a composer stand-in that writes then exits 3, one that exits 0 and writes nothing, one that writes a page with no tray | each: `FAILED`, exit 1, page bytes identical, no private file left |
-| K11 (P6) | the built page, in two worlds | the `built` paragraph and legend line as P6 words them; no `Enforced by`, no `check-features.py`, no self-test sentence |
+| K5 (P8 a) | no page at the output; the seed page and every other page with a tray removed | page without tray, the `⚠` line, exit 0 |
+| K6 (P8 b) | a page without a tray at the output; the seed page and every other page with a tray removed | replaced, the same `⚠` line, exit 0 |
+| K7 (P8 c) | a page with its tray at the output; the seed page and every other page with a tray removed | `FAILED` with the reason, exit 1, page bytes identical |
+| K8–K10 (P8 d) | a page with its tray at the output; the seed page and a backlog page with its tray **in place**; `scripts/brief-compose.py` a stand-in that loads, answers `served_root`, `has_tray` and `seed_retry` as the real one does, and leaves a marker when run. K8 writes a page without a tray and exits 3; K9 exits 0 and writes nothing; K10 exits 0 and writes a page without a tray | each: the marker is there, `FAILED` with the reason, exit 1, page bytes identical, no private folder left |
+| K11a (P6 a, b, f) | the built pages of two worlds: the template's, and one with other counts and no node name, row title or area of the first | each page shows every name and open-row title of its own input and none of the other's; no slug of this repository's tree but `goals` and `goal-tree` |
+| K11b (P6 c–e) | hook installed; no hook; settings naming a hook script that is absent, in one case | today's `built` text for the first; the text without a hook for the other two; in all three no `Enforced by`, no `check-features.py`, no self-test sentence |
 | K12 | the template, with the backlog template and the two stand-in goal files | `check-features.py` exit 0 |
+| K13 (P2 d) | a build at each of the nine settings, both generators | the same folder written to, the same exit code, the same refusal text, the same folders created. Red inputs, each its own: a page in another folder, one folder more |
+| K14 | `os.replace` raising on the first call, then on the second, with a page that has its tray | both: exit 1, `FAILED`, page bytes identical, no private folder left. The private folder's parent is the output's folder |
+| K15 | `_seed_retry` in each generator: no composer, a composer that raises on import, one without `seed_retry` | no arguments; no note, then a note naming the exception, twice; the page is still written trayless where none had a tray |
 
-- [ ] **Step 1.** Write K1–K12; see K1–K3 and K5–K12 fail. K4 is a regression case: prove it by the mutation
-  that makes `seed_retry_args` always answer.
-- [ ] **Step 2.** Write the template; implement `seed_retry_args` and move `gen-backlog-page.py` onto it; then
-  the generator's build order. Tray-on-first-page cases may move from `gen-backlog-page.py` to
+- [ ] **Step 1.** Write K1–K15; see each fail but K4, and the `gen-backlog-page.py` halves of K13 and K15. Those are
+  regression cases: K4 is proven by the mutation that makes `seed_retry` always answer.
+- [ ] **Step 2.** Write the template; implement `seed_retry` and move `gen-backlog-page.py` onto it, with what the
+  Interfaces list as moving; then the generator's build order; then the three edits to the page's words.
+  Tray-on-first-page cases may move from `gen-backlog-page.py` to
   `brief-compose.py`; P7 (a) counts the two together.
 - [ ] **Step 3.** Three suites green (`gen-backlog-page.py` takes about 85 s). At least one new mutation in each
-  of the three scripts; pins; growth line; the template in the map and the shipping sets; add the P1 (d), P3,
-  P4, P6 and P8 ids to W3-2.
+  of the three scripts; pins; growth line; the template in the map and the shipping sets; add to W3-2 and
+  `WAVE3_REQUIRED` every id the target table marks *red until Task 3*.
 - [ ] **Step 4.** Commit: `Explain wave 3 Task 3 (cut K): the first features page is built with its tray from a
   shipped template, and a page that has its tray is never replaced by one that has not`.
 
@@ -324,65 +394,77 @@ exits non-zero; or the refusal prints no copy command, or more than one; or K12 
 
 **Files:**
 - Modify: `scripts/page_markup.py`, `scripts/gen-features-page.py`, their two manifests,
-  `expected_mutations.py`, `sweep-growth.jsonl`, `ci.yml`
-- Test: `python3 scripts/page_markup.py --self-test`, `python3 scripts/gen-features-page.py --self-test`
+  `expected_mutations.py`, `sweep-growth.jsonl`, `ci.yml`, `scripts/check-explain-waves.py` (`WAVE3_REQUIRED`,
+  `WAVE3_HELD_WORDS`)
+- Test: `python3 scripts/page_markup.py --self-test`, `python3 scripts/gen-features-page.py --self-test`,
+  `python3 scripts/check-explain-waves.py --self-test`
 
 **Interfaces:**
 - Consumes: `default_out()` (Task 2); the build order of Task 3.
-- Produces: `page_markup.PAGES: frozenset[str] | None` (`None` = link everything, today's behaviour);
-  `page_markup.use_pages(names) -> None`; `page_markup.page_absent(name: str) -> bool`;
-  `page_markup.key_link(...)` returns `None` when its target page is absent.
+- Produces: `page_markup.only_pages(names: Iterable[str] | None)`, a context manager: inside its `with` block
+  links are drawn only to those pages (`None` = to every page, today's behaviour), and on leaving it, by return or
+  by exception, the value before it is back. There is no other way to set it. `page_markup.page_absent(name: str)
+  -> bool`; `page_markup.key_link(...)` returns `None` when its target page is absent.
 
 **Callers of `key_link`** outside `page_markup.py`, all read for this plan: `gen-features-page.py`,
 `gen-goals-page.py`, `goal-tree.py`, `brief-compose.py`, `check-page-types.py`. Only the features generator
-calls `use_pages`, so the other four see `PAGES = None` and are unchanged. It passes the generated pages
-present in the page root plus `features` itself, and only when the page is written to the page root; `--out`
-and `--fragment-only` builds link everything.
+enters `only_pages`, around the render and the link pass of one build, so the other four link everything, even in
+the same process after a features build. It passes the generated pages present in the page root plus `features`
+itself when the page is written to the page root, and `None` for `--out` and `--fragment-only`.
 
 **Probed.** First build, empty root: no link to another page, the line `not linked, no such page in <root>:
 backlog-table, goals, goal-tree`, and **five `<a href="None">`**, because `fragment_parts` returns
 `str(entry.get("href", ""))`. With all three pages present: every link drawn and the line not printed. With
-`goals.html` removed: no `/goals` link, and the line names `goals` alone. Both suites stayed green on the
+`goals.html` removed: no `/goals` link, and the line names `goals` alone. The prototype set a module value and never
+restored it, and it did not look at the heading words: M3's words and M8 are new since round 1. Both suites stayed green on the
 prototype (`336/336`, `80/80`), so no existing case sees this cut: every case below is new.
 
 | Case | Input | Expected |
 |---|---|---|
-| M1 | `key_link` for a backlog row, at `PAGES = None` and at `PAGES = {"features"}`, in one case | the `/backlog-table#…` href; then `None` |
+| M1 | `key_link` for a backlog row, outside `only_pages` and inside `only_pages({"features"})`, in one case | the `/backlog-table#…` href; then `None` |
 | M2 | the same for a node link (by view) and a thread link | href; then `None` |
-| M3 | first build, empty root | no href to `/backlog-table`, `/goals` or `/goal-tree`; the row text still shown |
+| M3 | first build, empty root | no href to `/backlog-table`, `/goals` or `/goal-tree`; in **every** node heading the words `goals` and `goal-tree` as plain text; every row's text still shown; no row marked "no such backlog row" |
 | M4 | builds with one page present, then two, then three | exactly the present pages linked; the printed line names the rest, and is absent when none is missing |
 | M5 | any build | no `href="None"` and no empty `href` in the page |
-| M6 | this repository, root unset | the page's set of hrefs equals the set before the task |
-| M7 | `--out` and `--fragment-only` | links to all three pages |
+| M6 | this repository, root unset, a scratch `HOME` whose `explainers/` holds stand-ins for the three pages | the page's set of hrefs equals the set before the task |
+| M7 | `--out` and `--fragment-only`, right after a build that left a page out | links to all three pages |
+| M8 | one process: a build at a root with no other page, a build at a root with all three, a build that raises inside the block, then `key_link` called as `check-page-types.py` and `goal-tree.py` call it | each build links by its own root; every later call gives an href |
+| M9 | the two worlds' first pages against `WAVE3_HELD_WORDS`; the same with one sentence added to the page; with one held word more | equal; the added sentence named; the unshown word named |
 
-- [ ] **Step 1.** Write M1–M7; see M1–M4 fail. M5 fails once `key_link` can answer `None` and before
+- [ ] **Step 1.** Write M1–M9; see M1–M4, M8 and M9 fail. M5 fails once `key_link` can answer `None` and before
   `fragment_parts` is fixed: do the edits in that order and watch it. M6 and M7 are regression cases, proven by
-  the mutation that makes `use_pages` run on every build.
-- [ ] **Step 2.** Implement in `page_markup.py`; make `fragment_parts` keep a missing href empty; call
-  `use_pages` in the generator.
-- [ ] **Step 3.** Both suites green; at least one new mutation in each script (dropping the `use_pages` call is
-  one, M3 its case); pins; growth line; add `w3-links-present-only` to W3-2.
+  the mutation that passes the root's pages on every build.
+- [ ] **Step 2.** Implement in `page_markup.py`. In the generator, three edits: enter `only_pages` around the build;
+  make `fragment_parts` keep a missing href empty; make `xview_html`, which today drops a word whose href is
+  missing, show the escaped word without a link. Then write `WAVE3_HELD_WORDS` from the two worlds' pages: Tasks 3
+  and 4 have both changed the page's words by now, so this is the first moment the list can be right. Read it
+  before holding it; a sentence about this repository is a defect to fix, not a word to hold.
+- [ ] **Step 3.** Three suites green; at least one new mutation in each of the two scripts (dropping the
+  `only_pages` block is one, M3 its case; dropping its restore another, M8 its case); pins; growth line; add
+  `w3-links-present-only`, `w3-held-words` and `w3-mutations-grew` to W3-2 and `WAVE3_REQUIRED`, which now hold
+  every `w3-` id: a case says so.
 - [ ] **Step 4.** Commit: `Explain wave 3 Task 4 (cut M): the features page links only to pages that exist in
   the page root`.
 
 **FAILS IF** a built page holds a link whose target file is not in the page root, or an `href` that is `None`
-or empty; or M6's two sets differ.
+or empty; or a node heading lacks either word; or M6's two sets differ; or a later caller in the process inherits a
+build's page set.
 
 ### Task 5: `--wave 3 --acceptance`
 
 **Files:**
-- Modify: `scripts/check-explain-waves.py`, its manifest, `expected_mutations.py`, `sweep-growth.jsonl`, `ci.yml`
+- Modify: `scripts/check-explain-waves.py`, its manifest, `expected_mutations.py`, `sweep-growth.jsonl`
 - Test: `python3 scripts/check-explain-waves.py --self-test`
 
 **Interfaces:**
 - Consumes: `WAVES[3]`, `wave3_world` (Task 1); `accept_main`, `tray_drive`, `Accepted` (exist).
 - Produces: `accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None,
-  gen=None, judged=None) -> Accepted`, registered as `WAVES[3].accept`.
+  gen=None, judged=None) -> Accepted`, registered as `WAVES[3].accept` in place of Task 1's CANNOT RUN function.
 
-**What the command does**, in an empty folder the caller names: stage the subset; build with no tree and read
-the refusal; run the copy command it printed; build; read the page for P5 and P6 (a)–(f); start the subset's
-server on a free port, never 7391; drive the tray round trip; ask `/regenerate` and read the 400; print the
-held words of P6 (g) for a person to read. It adds no check the targets do not already make one by one; it
+**What the command does**, in an empty folder the caller names: stage the subset; copy the backlog template to
+`docs/backlog.md`; build with no tree and read the refusal; run the copy command it printed; build; read the page for P5 and P6 (a)–(f); start the subset's
+server on a free port, never 7391; drive the tray round trip; ask `/regenerate` and read the 400; print
+`WAVE3_HELD_WORDS` (P6 (g), which `w3-held-words` holds equal to the page) for a person to read. It adds no check the targets do not already make one by one; it
 makes them in one world, in the order a new reader would.
 
 | Case | Input | Expected |
@@ -393,10 +475,10 @@ makes them in one world, in the order a new reader would.
 | A4 | the first port taken | another free port is used; 7391 is never asked for |
 | A5 | the tray driver cannot run (`node` or jsdom absent) | `CANNOT RUN`, never accepted |
 
-- [ ] **Step 1.** Write A1–A5; see them fail (`WAVES[3].accept` is not set).
+- [ ] **Step 1.** Write A1–A5; see them fail (`WAVES[3].accept` still reports CANNOT RUN). Task 1's case for that
+  answer becomes A5's.
 - [ ] **Step 2.** Implement, reusing wave 2's seams; no second copy of the tray driving.
-- [ ] **Step 3.** Suite green; new mutations (one per step's check at the least); pin; growth line. W3-2's
-  `--require` list is now every `w3-` id.
+- [ ] **Step 3.** Suite green; new mutations (one per step's check at the least); pin; growth line.
 - [ ] **Step 4.** Commit: `Explain wave 3 Task 5: one command accepts the features page in an empty folder`.
 
 **FAILS IF** the command accepts with any one step's stand-in failing, or reports acceptance when the driver
@@ -434,7 +516,7 @@ or either calibration row is missing when the checkers plan is dispatched.
 
 | Point | Probe | What it showed | Owned by |
 |---|---|---|---|
-| 1. Every caller of the link function, and every reader of the seed name | a prototype of `use_pages` on a copy; a read of each reader | five callers, four unchanged at `PAGES = None`; the `href="None"` defect. Seed-name readers: `brief-compose.py`, `gen-backlog-page.py`, `gen-status-ask-page.py` (a suite literal), `check-reference-namespace.py`, the `explain-topic` skill, `shipping-sets.json`, two manifests. This plan renames none | Task 4; Task 3 |
+| 1. Every caller of the link function, and every reader of the seed name | a prototype of the page set on a copy; a read of each reader | five callers, four unchanged while no page set is given; the `href="None"` defect. Seed-name readers: `brief-compose.py`, `gen-backlog-page.py`, `gen-status-ask-page.py` (a suite literal), `check-reference-namespace.py`, the `explain-topic` skill, `shipping-sets.json`, two manifests. This plan renames none | Task 4; Task 3 |
 | 2. The tray retry, and how the generator reaches the composer | a prototype build in an empty root, and the four P8 situations | composing into a private file with `--exclude` works; one seed retry gives a tray on the first page; in every situation of P8 (c) and (d) the page's checksum was unchanged and the exit code 1 | Task 3 |
 | 3. Refresh reaching the failure mark | `mark_pages` on a copy with `features` in `SERVED_ROOT_PAGES` | the mark lands beside the page in the root. Read from the code, not run: with no runner the server answers 400 and marks nothing | Task 2 |
 
@@ -467,14 +549,16 @@ Every `python3 scripts/check-*` step of `ci.yml`, taken from the file; `check-re
 ## Post-Plan Gate
 
 The checklist's steps (`docs/process-checklists.md` → *Post-Plan Gate Checklist*), review ids
-`explain-wave3-page-plan-r<N>-claude`, `-codex`, `-coordinator`. Reviewers are asked to REFUTE:
+`explain-w3-page-plan-r<N>-claude`, `-codex`, `-coordinator`. Reviewers are asked to REFUTE:
 
-1. Every done item P1–P8, letter by letter, has a case in a named task.
+1. Every done item P1–P8, letter by letter, has a target that fails when that letter is not met, required by the
+   end of Task 4, and a case in a named task.
 2. No task consumes a name a later task produces (`python3 scripts/check-plan-task-order.py <this file>`).
 3. With the root unset, no task changes this repository's features page beyond P7's exclusions.
 4. In no ordering of composer failures can a page that has its tray be replaced by one that has not.
-5. `seed_retry_args` leaves every `gen-backlog-page.py` case's result as it is today.
-6. Task 5 can be built beside Tasks 2–4 without editing a file they edit, the four append-only files apart.
+5. `seed_retry` leaves every `gen-backlog-page.py` outcome as it is today; the cases Task 3 lists change how they
+   stand in for the rule, not what they expect of the page.
+6. Every target is required by the task whose code first makes it pass, and by no earlier one.
 7. The prices sum to 14.5 h and no task is unpriced.
 
 ## Choices the spec left open, and what this plan chose
@@ -482,7 +566,9 @@ The checklist's steps (`docs/process-checklists.md` → *Post-Plan Gate Checklis
 | Choice | Chosen | Why | Kind |
 |---|---|---|---|
 | Where the seed-retry rule lives | one pure function in `brief-compose.py` | P7 (d) expects cut K to edit that script; two generators need one rule | structural |
-| How `page_markup` learns which pages exist | module state set by `use_pages`, as `use_repo` and `use_rows` already are | the shape the module already has; four callers stay untouched | structural |
+| How `page_markup` learns which pages exist | a `with` block, `only_pages`, that puts the old value back | four callers stay untouched, and no build leaves its page set to the next caller in the process | structural |
+| A missing `docs/backlog.md` | the refusal names its copy command too | the subset ships that template; without it a new reader meets a second refusal with nothing to do | structural |
+| How the six suites' base counts are obtained | measured once at `WAVE3_BASE`, held in the instrument | the commit never moves, and running both sides would double the CI step | structural |
 | P7's base commit | Task 1's own branch point, held as `WAVE3_BASE` | wave 2's base predates wave 2's cuts and would count their cases as new | structural |
 | Where the template enters the map | Task 3, with the file | a map entry for a file not yet in the tree turns the shipping-sets check red | transitional |
 
@@ -497,14 +583,17 @@ by the command named beside it.
 
 **Not run:** `check-plan-code.py --mutate`; `check-explain-waves.py --wave N --run`; the tray round trip in
 jsdom; a live server's `/regenerate` for the features page; the nine settings of P2 (d); P6's own-words edits;
-the edge pin's own check after the prototype (the generator's edge list was compared instead). That a map
+the edge pin's own check after the prototype (the generator's edge list was compared instead); anything round 1's
+fold added — the private folder inside the page root, `only_pages`, `seed_retry`'s note, the held words, the CI
+step's time. That a map
 entry for an absent file turns the shipping-sets check red is read from wave 2's plan, not run.
 
 ## Self-review notes
 
-- **Spec coverage.** P1 → Tasks 1 and 3. P2 → Task 2. P3, P4, P6, P8 → Task 3. P5 → Task 4. P7 → Task 1's three
-  targets and every task's mutation step. §2 Run → Tasks 5 and 6. §5's three points → the table above.
-- **Names.** `default_out`, `seed_retry_args`, `use_pages`, `page_absent`, `wave3_world`, `accept_wave3`,
-  `WAVE3_BASE` are each produced once and consumed only by later tasks.
-- **Proportion.** This plan is about the length of its spec, a third of wave 2's plan, and holds no function
-  body.
+- **Spec coverage**, by the task that makes the last observation true. P1 (a)–(c), (e) → Task 1; (d) → Task 3.
+  P2 → Task 2 (`--print-out`) and Task 3 (the builds). P3, P4, P6 (a)–(f), P8 → Task 3. P5, P6 (g), P7 (d) →
+  Task 4. P7 (a)–(c) → held from Task 1 on. §2 Run → Tasks 5 and 6. §5's three points → the table above.
+- **Names.** `default_out`, `seed_retry`, `only_pages`, `page_absent`, `refresh_hook_installed`, `wave3_world`,
+  `accept_wave3`, `WAVE3_BASE`, `WAVE3_BASE_COUNTS`, `WAVE3_CUTS`, `WAVE3_REQUIRED` are each produced once and
+  consumed only by the same or later tasks. `WAVE3_HELD_WORDS` is empty from Task 1 and filled by Task 4.
+- **Proportion.** This plan holds no function body.
