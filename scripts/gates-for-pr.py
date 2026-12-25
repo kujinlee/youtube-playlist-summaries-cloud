@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 103 cases
+    python3 scripts/gates-for-pr.py --self-test  # 107 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -44,6 +44,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import NamedTuple
+from unittest import mock
 
 import fixture_git
 
@@ -557,6 +558,18 @@ def results_problems(needs_json: str | None, halves: list[str]) -> list[str]:
     return out
 
 
+def dispatch_problems(event: str | None, ref: str | None) -> list[str]:
+    """PURE. A `workflow_dispatch` run off master is a problem (backlog #1070): the pull-request-only steps do not run in
+    it, yet its `verify` would report on the head commit of a pull request, where branch protection reads it. An event or
+    a ref that is not set cannot be read, and that is a problem, never a pass."""
+    if not event or not ref:
+        return ["GITHUB_EVENT_NAME or GITHUB_REF is unset or empty: the run's event cannot be read. Treat this as NOT RUN"]
+    if event == "workflow_dispatch" and ref != "refs/heads/master":
+        return [f"a manual run of {ref}: it skips the pull-request-only steps, so it cannot stand for `{CI_JOB}`. "
+                "Push the branch instead"]
+    return []
+
+
 def results_main(root: Path) -> int:
     """`--results`: the aggregate `verify`'s one step. 0 only when the split is sound AND every half succeeded."""
     wf = root / WORKFLOW
@@ -566,6 +579,7 @@ def results_main(root: Path) -> int:
     text = wf.read_text()
     halves, err = verify_halves(text)
     problems = split_problems(text) + ([] if err else results_problems(os.environ.get("NEEDS"), halves))
+    problems += dispatch_problems(os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("GITHUB_REF"))
     for pr in problems:
         print(f"FAILED — {pr}")
     if problems:
@@ -1188,6 +1202,27 @@ def _self_test_body(nested: bool) -> int:
           ["`verify-1` ended None, not 'success'"]])
     case("#1021 --results: NEEDS unset, empty, not JSON, or not an object -> a problem (cannot read is never a pass)",
          [len(results_problems(v, ["verify-1"])) for v in (None, "", "{not json", "[1]", "{}")], [1, 1, 1, 1, 1])
+    case("backlog #1070 --results: a dispatch off master is a problem, on two branches; a dispatch on master, a pull "
+         "request and a push are none",
+         [["refs/heads/x" in "".join(dispatch_problems("workflow_dispatch", "refs/heads/x")),
+           "refs/heads/batch/y" in "".join(dispatch_problems("workflow_dispatch", "refs/heads/batch/y"))],
+          [dispatch_problems(e, r) for e, r in (("workflow_dispatch", "refs/heads/master"),
+                                                ("pull_request", "refs/pull/7/merge"), ("push", "refs/heads/batch/y"))]],
+         [[True, True], [[], [], []]])
+    case("backlog #1070 --results: an event or a ref that is unset or empty -> a problem each",
+         [len(dispatch_problems(e, r)) for e, r in ((None, "refs/heads/x"), ("", "refs/heads/x"), ("push", None),
+                                                    ("push", ""))], [1, 1, 1, 1])
+
+    def results_rc(event: str, ref: str) -> int:
+        """The exit code of the real `--results` over the real ci.yml, both halves green, for this event and ref."""
+        env = {"NEEDS": ok, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref}
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()):
+            return results_main(ROOT)
+    with tempfile.TemporaryDirectory() as empty, contextlib.redirect_stdout(io.StringIO()):
+        case("`--results` in a tree with no ci.yml is CANNOT RUN, never a pass", results_main(Path(empty)), 2)
+    case("backlog #1070: `--results` itself is red for a dispatch off master, and green for one on master and for a pull "
+         "request", [results_rc("workflow_dispatch", "refs/heads/x"), results_rc("workflow_dispatch", "refs/heads/master"),
+                     results_rc("pull_request", "refs/pull/7/merge")], [1, 0, 0])
     # ── which mutation slices run ──
     mf = {"scripts/mutations/a.json": {"scripts/a.py"}, "scripts/mutations/b.json": {"scripts/b.py", "scripts/c.py"}}
     case("a moved script with a manifest gets its slice", mutation_targets({"scripts/a.py"}, mf), ["scripts/a.py"])

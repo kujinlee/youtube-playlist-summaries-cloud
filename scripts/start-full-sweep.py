@@ -3,7 +3,7 @@
 
   python3 scripts/start-full-sweep.py              # start it if one is due
   python3 scripts/start-full-sweep.py --dry-run    # say what it would do; starts nothing
-  python3 scripts/start-full-sweep.py --self-test  # 16 cases
+  python3 scripts/start-full-sweep.py --self-test  # 17 cases
 
 A full sweep is a run of ci.yml with the event `workflow_dispatch` on master, and this script is what sends one. TWO
 CALLERS, in this order on an ordinary day:
@@ -89,6 +89,12 @@ def start(dry_run: bool, now: dt.datetime, run=gh) -> tuple[int, str]:
 
 
 def self_test() -> int:
+    import fixture_git
+    with fixture_git.isolated():
+        return _self_test_body()
+
+
+def _self_test_body() -> int:
     cases: list[tuple] = []
 
     def case(name: str, got, want) -> None:
@@ -142,21 +148,25 @@ def self_test() -> int:
          True)
     case("one is due: the listing is read, then the start is sent, in that order", world(), (0, "STARTED", [LIST, START]))
     case("none is due: nothing is sent after the listing", world(json.dumps([row(recent)])), (0, "NOT", [LIST]))
+    later = now + dt.timedelta(hours=5)
+    case("the clock is read: the green run that stops a start now is 13 h old five hours later, and one is due",
+         [due(json.dumps([row(recent)]), later)[0], start(False, later, run=lambda cmd: json.dumps([row(recent)]))],
+         [True, (0, "STARTED a full sweep of master: no full sweep of master from the last 12 h is running or green.")])
     case("--dry-run sends no start", world(dry=True), (0, "WOULD", [LIST]))
     case("the listing fails: CANNOT RUN, and no start is sent", world(fail="run"), (2, "CANNOT", [LIST]))
     case("the start fails: CANNOT RUN, never STARTED", world(fail="workflow"), (2, "CANNOT", [LIST, START]))
     case("both commands name master, and the listing asks for the event the start creates",
          ("--branch master --event workflow_dispatch" in " ".join(LIST), START[-2:]), (True, ["--ref", "master"]))
 
-    def cannot(cmd: list[str]) -> str:
+    def cannot(ask) -> str:
         try:
-            gh(cmd)
+            ask()
         except CannotRun as exc:
             return str(exc)
         return "answered"
     case("gh(): a command that exits non-zero, and one that is not installed, are each CannotRun naming the cause",
-         ["exited 3: no" in cannot([sys.executable, "-c", "import sys; sys.stderr.write('no'); sys.exit(3)"]),
-          "FileNotFoundError" in cannot(["/nonexistent/gh"])], [True, True])
+         ["exited 3: no" in cannot(lambda: gh([sys.executable, "-c", "import sys; sys.stderr.write('no'); sys.exit(3)"])),
+          "FileNotFoundError" in cannot(lambda: gh(["/nonexistent/gh"]))], [True, True])
 
     failed = 0
     for name, got, want in cases:

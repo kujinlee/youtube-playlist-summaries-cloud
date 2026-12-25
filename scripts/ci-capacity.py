@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1124 cases
+    python3 scripts/ci-capacity.py --self-test  # 1125 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -4435,6 +4435,10 @@ def _self_test_body(state, part=None) -> None:
           re.findall(r"^    if: (.*)$", _job_block(ci_text, "mutation-sweep"), re.M)),
          (["workflow_dispatch:"],
           ["(github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"]))
+    # GitHub counts a SKIPPED required check as passing, so off master the aggregate must run (and read `skipped`: red).
+    case("backlog #1070: the real ci.yml's sweep aggregate is skipped on a master push only, never for a dispatch off master",
+         re.findall(r"^    if: (.*)$", _job_block(ci_text, "mutation-sweep-complete"), re.M),
+         ["always() && (github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/master')"])
     case("row 12: the real ci.yml with its dispatch trigger removed reports none",
          dispatch_triggers(ci_text.replace("\n  workflow_dispatch:\n", "\n", 1)), [])
 

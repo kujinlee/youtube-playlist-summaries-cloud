@@ -174,5 +174,18 @@
       ]
     ],
     "expect": "gh(): a command that exits non-zero, and one that is not installed, are each CannotRun naming the cause"
+  },
+  {
+    "name": "start(): the rule is asked about a fixed moment, not the caller's clock",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "due(run(LIST), now)",
+        "due(run(LIST), dt.datetime(2026, 12, 26, 18, 0, tzinfo=dt.timezone.utc))"
+      ]
+    ],
+    "expect": [
+      "the clock is read: the green run that stops a start now is 13 h old five hours later, and one is due"
+    ]
   }
 ]

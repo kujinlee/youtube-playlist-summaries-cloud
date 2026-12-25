@@ -366,8 +366,8 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     ("ci.yml", "if: (github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"):
         (1, "the sweep matrix skips a MASTER push and a dispatch off master — true on every pull request, so "
             "it is not pull-request-only and this script has no step to invoke for it"),
-    ("ci.yml", "if: always() && ((github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master'))"):
-        (1, "the sweep's aggregate job, skipped with the matrix — not pull-request-only"),
+    ("ci.yml", "if: always() && (github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/master')"):
+        (1, "the sweep's aggregate job, skipped on a master push — true on every pull request, so not pull-request-only"),
     ("ci.yml", "max-parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || 256 }}"):
         (1, "the nightly dispatch's sweep runs 12 shards at a time to leave runners for PR CI — every other event is "
             "uncapped (256 is the matrix maximum); it gates nothing"),

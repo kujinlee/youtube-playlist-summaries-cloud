@@ -1847,9 +1847,11 @@ jobs:
     # ⚠ `always()`, so a failed or cancelled matrix still REPORTS. Without it this job is
     # SKIPPED when a shard fails, and a skipped required check is the pending-forever shape
     # this job exists to avoid.
-    # ⟳ backlog #651, #1070: ...except on a push to master or a dispatch off it, where `mutation-sweep` is skipped BY DESIGN (no sweep ran, so
+    # ⛔ backlog #1070: a DISPATCH OFF MASTER runs no sweep, and there this job must run and go red: it reports on the
+    # branch's head commit, GitHub counts a SKIPPED required check as passing, and a pull request would merge unswept.
+    # ⟳ backlog #651: ...except on a push to master, where `mutation-sweep` is skipped BY DESIGN (no sweep ran, so
     # there is nothing to aggregate or alert on). Without this clause it would read SWEEP=skipped and go red.
-    if: always() && ((github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master'))
+    if: always() && (github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/master')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

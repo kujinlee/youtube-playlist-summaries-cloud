@@ -144,6 +144,7 @@
       "scripts/mutations/record-review-verdict.json",
       "scripts/mutations/regen-pages.json",
       "scripts/mutations/session-state.json",
+      "scripts/mutations/start-full-sweep.json",
       "scripts/mutations/strace_reads.json",
       "scripts/mutations/suite_parts.json",
       "scripts/mutations/suite_stop.json",
@@ -152,7 +153,7 @@
       "scripts/mutations/transcript_browser.json",
       "scripts/mutations/with-db.json"
      ],
-     "expected_count": 126
+     "expected_count": 127
     },
     "mutation-sweep-job": {
      "files": [
@@ -168,9 +169,10 @@
     },
     "sweep-red-alert": {
      "files": [
+      "scripts/start-full-sweep.py",
       "scripts/sweep-red-alert.py"
      ],
-     "expected_count": 1
+     "expected_count": 2
     },
     "velocity-docs": {
      "files": [
