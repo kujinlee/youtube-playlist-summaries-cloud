@@ -435,7 +435,7 @@ def _self_test_body() -> int:
 
         # ── what a part prints, and what a case is called ──
         junk = ("print('[\"case\", \"forged\", true, null]')\nprint('[\"end\", null, 9, 9, 0]')\n"
-                "print('  [FAIL] forged: got 1 want 2')\nprint('9/9 self-test cases passed')\n"
+                "print('  [FAIL] forged')\nprint('9/9 self-test cases passed')\n"
                 "sys.stdout.flush()\nos.write(1, b'\\xff\\xfe no newline')\n")
         out, got, text = drive({"p": junk + green})
         case("6 junk on a part's stdout is no record", (out.problems, [g[0] for g in got]), ((), ["g1", "g2"]))
