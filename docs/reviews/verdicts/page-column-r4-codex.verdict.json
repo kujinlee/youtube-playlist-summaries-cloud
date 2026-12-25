@@ -1,0 +1,40 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4191 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-25T20:27:32Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "223eb6467bfc35a5655696971fdf2e2947e1b4f1",
+  "intrusions": [],
+  "loosening_answers": {
+    "09a6cebca519": "not a loosening",
+    "10fef712aff3": "not a loosening",
+    "1dcdc07e6019": "not a loosening",
+    "256f9f5ca8b4": "finding",
+    "33984596f11b": "finding",
+    "38dda95f0cb0": "not a loosening",
+    "681d4e161f9e": "not a loosening",
+    "69e4f96712d6": "finding",
+    "7c0577324d4c": "not a loosening",
+    "83a6c7fce9dd": "not a loosening",
+    "875c8f8ad69f": "not a loosening",
+    "87d62672d29a": "finding",
+    "b88869bc1472": "not a loosening",
+    "bdb0215b2271": "not a loosening",
+    "c648ae32c940": "finding",
+    "c8445c174cc5": "not a loosening",
+    "ccf4f7ea2a50": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-page-column-r4-codex.txt",
+  "reason": "4191 chars",
+  "refused": false,
+  "review": "page-column-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-25T20:25:00Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1069"
+}
