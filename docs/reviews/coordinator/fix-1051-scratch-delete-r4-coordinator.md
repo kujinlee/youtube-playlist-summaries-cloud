@@ -2,7 +2,7 @@
 
 ```yaml
 round: 4
-fixes_nontrivial: true
+fixes_nontrivial: false
 subject: fix-1051-scratch-delete
 halves:
   codex: ran
