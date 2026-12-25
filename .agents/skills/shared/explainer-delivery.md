@@ -124,6 +124,10 @@ use a session-scoped temp directory: an explainer nobody can find later is the s
   the text-style switcher and wraps the fragment's body in `.ex-body`, unless the fragment already
   carries the class (then it is not nested) or brings its own `#schemer` (then no second one is
   added). Hand-placing it is still how a page scopes the roles to part of itself.
+  ⛔ **The composer supplies the text column too** (backlog #1069), so a fragment needs no width rule of its own.
+  A fragment that does bring its own column puts the class `ex-column` on the ONE element that holds all its text;
+  unmarked, it gets the composer's column round its own and the text comes out narrower. Do not put it on a figure
+  or an aside: the composer believes the mark, and text outside it then runs to the window's edge.
   Inside `.ex-body` three roles are spent:
 
   | Role | Colours | Token it reads |

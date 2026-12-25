@@ -30,8 +30,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    styled = (head + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + TRAY_END",
-        "    styled = (head + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + \"\""
+        "    styled = (head + COLUMN_FLOOR + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + TRAY_END",
+        "    styled = (head + COLUMN_FLOOR + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + \"\""
       ]
     ],
     "expect": [
@@ -2630,7 +2630,7 @@
         "else \"\""
       ]
     ],
-    "expect": "backlog #1069: a fragment that sets no column gets the composer's, once, class and rule"
+    "expect": "backlog #1069: a fragment that marks no column gets the composer's, once; its marked twin gets none"
   },
   {
     "name": "backlog #1069: the column is added over the fragment's own",
@@ -2641,7 +2641,7 @@
         "False else"
       ]
     ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
+    "expect": "backlog #1069: a fragment that marks no column gets the composer's, once; its marked twin gets none"
   },
   {
     "name": "backlog #1069: the column class is left off the container",
@@ -2652,7 +2652,7 @@
         "[]"
       ]
     ],
-    "expect": "backlog #1069: a fragment that sets no column gets the composer's, once, class and rule"
+    "expect": "backlog #1069: a fragment that marks no column gets the composer's, once; its marked twin gets none"
   },
   {
     "name": "backlog #1069: a page with no switcher gets no container",
@@ -2666,421 +2666,47 @@
     "expect": "backlog #1069: a fragment with its own switcher scope, or with no palettes, gets the column too"
   },
   {
-    "name": "backlog #1069: a share of the window counts as a width",
+    "name": "backlog #1069: the marker is read as text anywhere",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "re.compile(r\"\\d(?:px|ch|r?em|ex|pt|cm|in)\\b|var\\(\")",
-        "re.compile(r\"\\d\")"
+        "return COLUMN_CLASS in page_chrome._scan(content).classes",
+        "return COLUMN_CLASS in content"
       ]
     ],
-    "expect": "backlog #1069: half a column is none: no centring, centring up and down only, no width, or a share of the window"
+    "expect": "backlog #1069: a marker in a comment, a script, a template or the prose marks nothing"
   },
   {
-    "name": "backlog #1069: `width` is not read",
+    "name": "backlog #1069: a class that only starts like the marker counts",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "if name in (\"max-width\", \"width\"):",
-        "if name in (\"max-width\",):"
+        "return COLUMN_CLASS in page_chrome._scan(content).classes\n",
+        "return any(c.startswith(COLUMN_CLASS) for c in page_chrome._scan(content).classes)\n"
       ]
     ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
+    "expect": "backlog #1069: a column of its own that is not marked gets the composer's round it, whatever its rule says"
   },
   {
-    "name": "backlog #1069: a declaration is read case-sensitively",
+    "name": "backlog #1069: the floor rule is left out",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "name.lower(), raw.lower().replace(\"!important\", \" \")",
-        "name, raw.replace(\"!important\", \" \")"
+        "(head + COLUMN_FLOOR + column_css",
+        "(head + column_css"
       ]
     ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
+    "expect": "backlog #1069: every page carries the floor for a marked element, once, after the fragment's own rules"
   },
   {
-    "name": "backlog #1069: an auto margin above and below counts as centring",
+    "name": "backlog #1069: the floor comes before the fragment's rules",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "right = (sides[1:2] or sides[:1])[0]",
-        "right = sides[0]"
+        "    styled = (head + COLUMN_FLOOR + column_css",
+        "    styled = (COLUMN_FLOOR.join(head.split('<style>', 1)) + column_css"
       ]
     ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: the longhand side margins are not read",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "elif name in (\"margin-left\", \"margin-right\"):",
-        "elif name in ():"
-      ]
-    ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: a column on the page itself is not read",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "[(page, False)] * 3",
-        "[(False, False)] * 3"
-      ]
-    ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: half a column counts as one",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "and {\"margin-left\", \"margin-right\"} <= on",
-        "or bool(on)"
-      ]
-    ],
-    "expect": "backlog #1069: half a column is none: no centring, centring up and down only, no width, or a share of the window"
-  },
-  {
-    "name": "backlog #1069: a rule's element name is not checked",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "want not in (\"*\", path[-1][0])",
-        "False"
-      ]
-    ],
-    "expect": "backlog #1069: a rule for another element, tag and class apart, or in `@media` only, is no column"
-  },
-  {
-    "name": "backlog #1069: a rule's classes are not checked",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "not needs <= path[-1][1]",
-        "False"
-      ]
-    ],
-    "expect": "backlog #1069: a rule for another element, tag and class apart, or in `@media` only, is no column"
-  },
-  {
-    "name": "backlog #1069: an element's own style is not read",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "self._is_column(got.get(\"style\", \"\"))",
-        "self._is_column(\"\")"
-      ]
-    ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: an id is not read",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "{\"#\" + got.get(\"id\", \"\")}",
-        "set()"
-      ]
-    ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: an element inside a column is not in it",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "inside or self._is_column(got",
-        "self._is_column(got"
-      ]
-    ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: an element with no end tag stays open",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "if tag in _VOID_TAGS:",
-        "if tag in ():"
-      ]
-    ],
-    "expect": "backlog #1069: a column that only an aside, a comment or a script is in is not the page's: the most text decides"
-  },
-  {
-    "name": "backlog #1069: script text counts as prose",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "tag in (\"script\", \"style\", \"title\", \"template\")",
-        "tag in (\"template\",)"
-      ]
-    ],
-    "expect": "backlog #1069: a column that only an aside, a comment or a script is in is not the page's: the most text decides"
-  },
-  {
-    "name": "backlog #1069: any text in a column is enough",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        ">= scan.total",
-        "> 0"
-      ]
-    ],
-    "expect": "backlog #1069: a column that only an aside, a comment or a script is in is not the page's: the most text decides"
-  },
-  {
-    "name": "backlog #1069: all the text must be in the column",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "scan.inside * 2",
-        "scan.inside"
-      ]
-    ],
-    "expect": "backlog #1069: a column that only an aside, a comment or a script is in is not the page's: the most text decides"
-  },
-  {
-    "name": "backlog #1069: a rule inside `@media` counts",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "sure = whole and not ctx",
-        "sure = whole"
-      ]
-    ],
-    "expect": "backlog #1069: a rule for another element, tag and class apart, or in `@media` only, is no column"
-  },
-  {
-    "name": "backlog #1069: only a rule's first name is read",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "for one in selector.split(\",\"):",
-        "for one in selector.split(\",\")[:1]:"
-      ]
-    ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: an element name is matched case-sensitively",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "(m.group(1) or \"*\").lower()",
-        "(m.group(1) or \"*\")"
-      ]
-    ],
-    "expect": "backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it"
-  },
-  {
-    "name": "backlog #1069: only the left auto margin is asked for",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "{\"margin-left\", \"margin-right\"} <= on",
-        "{\"margin-left\"} <= on"
-      ]
-    ],
-    "expect": "backlog #1069: half a column is none: no centring, centring up and down only, no width, or a share of the window"
-  },
-  {
-    "name": "backlog #1069: only the right auto margin is asked for",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "\"width\"}) and {\"margin-left\", \"margin-right\"} <= on",
-        "\"width\"}) and {\"margin-right\"} <= on"
-      ]
-    ],
-    "expect": "backlog #1069: half a column is none: no centring, centring up and down only, no width, or a share of the window"
-  },
-  {
-    "name": "backlog #1069: a width worked out from the window counts",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        " and not _WINDOW_CALC.search(value)",
-        ""
-      ]
-    ],
-    "expect": "backlog #1069: half a column is none: no centring, centring up and down only, no width, or a share of the window"
-  },
-  {
-    "name": "backlog #1069: a rule's ancestors are not checked",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "    return any(_selects(steps[:-1], path[:n]) for n in",
-        "    return True or any(_selects(steps[:-1], path[:n]) for n in"
-      ]
-    ],
-    "expect": "backlog #1069: a rule counts only where its whole selector does, and one that cannot be read whole gives no column"
-  },
-  {
-    "name": "backlog #1069: a direct child is any descendant",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "max(len(path) - 2, 0) if direct else -1",
-        "-1"
-      ]
-    ],
-    "expect": "backlog #1069: a rule counts only where its whole selector does, and one that cannot be read whole gives no column"
-  },
-  {
-    "name": "backlog #1069: a descendant must be a direct child",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "range(len(path) - 1, max(len(path) - 2, 0) if direct else -1, -1)",
-        "range(len(path) - 1, max(len(path) - 2, 0) if len(path) > 1 else -1, -1)"
-      ]
-    ],
-    "expect": "backlog #1069: a rule counts only where its whole selector does, and one that cannot be read whole gives no column"
-  },
-  {
-    "name": "backlog #1069: a selector not read whole counts as read",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "bare == text and not re.search(r\"[+~]\", bare)",
-        "True"
-      ]
-    ],
-    "expect": "backlog #1069: a rule counts only where its whole selector does, and one that cannot be read whole gives no column"
-  },
-  {
-    "name": "backlog #1069: a sibling joint counts as read",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        " and not re.search(r\"[+~]\", bare)",
-        ""
-      ]
-    ],
-    "expect": "backlog #1069: a rule counts only where its whole selector does, and one that cannot be read whole gives no column"
-  },
-  {
-    "name": "backlog #1069: the last rule wins whatever its rank",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "(important, rank) > won[name][0]",
-        "True"
-      ]
-    ],
-    "expect": "backlog #1069: the rule that wins in the browser decides: importance, then the element's own style, ids, classes, tags, order"
-  },
-  {
-    "name": "backlog #1069: a later value beats an important one in the same rule",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "if important or not parts.get(name, (False,))[0]:",
-        "if True:"
-      ]
-    ],
-    "expect": "backlog #1069: the rule that wins in the browser decides: importance, then the element's own style, ids, classes, tags, order"
-  },
-  {
-    "name": "backlog #1069: ids are not weighed",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "one.count(\"#\"), ",
-        "0, "
-      ]
-    ],
-    "expect": "backlog #1069: the rule that wins in the browser decides: importance, then the element's own style, ids, classes, tags, order"
-  },
-  {
-    "name": "backlog #1069: element names are not weighed",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "sum(t != \"*\" for _, t, _n in steps)",
-        "0"
-      ]
-    ],
-    "expect": "backlog #1069: the rule that wins in the browser decides: importance, then the element's own style, ids, classes, tags, order"
-  },
-  {
-    "name": "backlog #1069: a rule that takes the width away is dropped",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "if sure or not got[1]}",
-        "if sure and got[1]}"
-      ]
-    ],
-    "expect": "backlog #1069: the rule that wins in the browser decides: importance, then the element's own style, ids, classes, tags, order"
-  },
-  {
-    "name": "backlog #1069: a rule that may apply takes nothing away",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "for name, got in parts.items() if sure or not got[1]}",
-        "for name, got in parts.items() if sure}"
-      ]
-    ],
-    "expect": "backlog #1069: a rule that may apply on a wide screen can take the column away; one for paper or a small screen cannot"
-  },
-  {
-    "name": "backlog #1069: a small screen's rule takes the column away",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "return any(small) or any(",
-        "return any("
-      ]
-    ],
-    "expect": "backlog #1069: a rule that may apply on a wide screen can take the column away; one for paper or a small screen cannot"
-  },
-  {
-    "name": "backlog #1069: any `max-width` is a small screen",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        " <= SMALL_SCREEN_PX",
-        " > 0"
-      ]
-    ],
-    "expect": "backlog #1069: a rule that may apply on a wide screen can take the column away; one for paper or a small screen cannot"
-  },
-  {
-    "name": "backlog #1069: a print rule takes the column away",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        " or any(\"print\" in at for at in ctx)",
-        ""
-      ]
-    ],
-    "expect": "backlog #1069: a rule that may apply on a wide screen can take the column away; one for paper or a small screen cannot"
-  },
-  {
-    "name": "backlog #1069: a pseudo-element's rule is the element's",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "if re.search(r\"::|:(?:before|after)\\b\", text):",
-        "if False:"
-      ]
-    ],
-    "expect": "backlog #1069: a rule that may apply on a wide screen can take the column away; one for paper or a small screen cannot"
-  },
-  {
-    "name": "backlog #1069: text deeper inside a template counts",
-    "file": "scripts/brief-compose.py",
-    "edits": [
-      [
-        "hidden or tag in (",
-        "tag in ("
-      ]
-    ],
-    "expect": "backlog #1069: text anywhere inside a template is not on the page"
+    "expect": "backlog #1069: every page carries the floor for a marked element, once, after the fragment's own rules"
   }
 ]

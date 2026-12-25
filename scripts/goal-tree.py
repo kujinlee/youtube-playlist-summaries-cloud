@@ -6088,7 +6088,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
     # r1 CL-1: the tree is drawn from `newest`, so the agenda numbers its goals as that tree does, never by its own reading
     goals = newest.get("goals") or []
     head = head | {"tree_numbers": {g["slug"]: n for n, g in zip(goal_numbers(goals), goals)}}
-    parts = ['<main>', '<p class="meta">DECLARED IN docs/goal-threads.md · STATES DERIVED FROM GIT, '
+    parts = ['<main class="ex-column">', '<p class="meta">DECLARED IN docs/goal-threads.md · STATES DERIVED FROM GIT, '
              'GH AND THE IN-FLIGHT LEDGER</p>', '<h1>Goal tree</h1>',
              page_chrome.chrome_bar("goal-tree", built),
              f'<p class="lede">Built <time>{html.escape(built)}</time> · newest snapshot '

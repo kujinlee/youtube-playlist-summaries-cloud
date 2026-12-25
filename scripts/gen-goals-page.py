@@ -1021,7 +1021,7 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     return f"""{ask_answerer.regenerated_head("Goals — what this project is pursuing, and where each stands", "gen-goals-page.py")}
 <style>{CSS}{explained_rule}
 {page_chrome.chrome_css()}</style>
-<div class="wrap">
+<div class="ex-column wrap">
 <header class="mast">
   <div class="eyebrow">Generated from the node tree · {esc(stamp)} · {esc(sha)}</div>
   <h1>Goals</h1>

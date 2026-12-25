@@ -2394,7 +2394,7 @@ table.warn td.why{{font-family:var(--serif);font-size:.9rem;line-height:1.5;colo
 {explained_css}{page_chrome.chrome_css()}
 </style>
 
-<div class="wrap">
+<div class="ex-column wrap">
 <h1>The backlog, item by item</h1>
 {page_chrome.chrome_bar("backlog-table", generated_at)}
 <p class="dek">Every row of <code>docs/backlog.md</code>, parsed in this run — not summarised. The

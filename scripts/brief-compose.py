@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 347 cases
+    python3 scripts/brief-compose.py --self-test  # 352 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -1933,146 +1933,19 @@ def render_decisions(markup: str) -> tuple[str, int, int]:
 
 COLUMN_CLASS = "ex-column"
 COLUMN_CSS = f".{COLUMN_CLASS}{{max-width:860px;margin:0 auto;padding:40px 22px 120px}}\n"
-_COLUMN_SELECTOR = re.compile(r"([a-z][\w-]*|\*)?((?:[.#][\w-]+)*)", re.I)
-_COLUMN_WIDTH = re.compile(r"\d(?:px|ch|r?em|ex|pt|cm|in)\b|var\(")
-_WINDOW_CALC = re.compile(r"^\s*calc\([^()]*(?:%|v(?:w|i))")
-SMALL_SCREEN_PX = 900   # a rule for windows no wider than this says nothing about the text at a desktop's width
-_VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
-
-
-def _column_parts(body: str) -> dict[str, tuple[bool, bool]]:
-    """{property: (marked `!important`, helps a column)} for the two widths and the two side margins these
-    declarations set. A width helps when it is a length, not a share of the window; a margin when it is `auto`. PURE."""
-    parts: dict[str, tuple[bool, bool]] = {}
-
-    def put(name: str, important: bool, helps: bool) -> None:
-        if important or not parts.get(name, (False,))[0]:
-            parts[name] = (important, helps)
-
-    for name, raw in _declarations(body)[0]:
-        name, value = name.lower(), raw.lower().replace("!important", " ")
-        important, sides = "!important" in raw.lower(), value.split() or [""]
-        if name in ("max-width", "width"):
-            put(name, important, bool(_COLUMN_WIDTH.search(value)) and not _WINDOW_CALC.search(value))
-        elif name == "margin":
-            right = (sides[1:2] or sides[:1])[0]
-            put("margin-right", important, right == "auto")
-            put("margin-left", important, (sides[3:4] or [right])[0] == "auto")
-        elif name == "margin-inline":
-            put("margin-left", important, sides[0] == "auto")
-            put("margin-right", important, sides[-1] == "auto")
-        elif name in ("margin-left", "margin-right"):
-            put(name, important, sides == ["auto"])
-    return parts
-
-
-def _selector_steps(text: str) -> tuple[list[tuple[bool, str, frozenset[str]]], bool]:
-    """(the selector's elements, outermost first, as (a direct child, tag, classes and ids); was all of it read). No
-    elements when it names a pseudo-element or cannot be read. PURE."""
-    if re.search(r"::|:(?:before|after)\b", text):
-        return [], False
-    bare = re.sub(r"\[[^\]]*\]|:[\w-]+(?:\([^()]*\))?", "", text)
-    steps = []
-    for joint, part in re.findall(r"([\s>+~]*)([^\s>+~]+)", bare):
-        m = _COLUMN_SELECTOR.fullmatch(part)
-        if not m:
-            return [], False
-        steps.append((">" in joint, (m.group(1) or "*").lower(), frozenset(re.findall(r"[.#][\w-]+", m.group(2)))))
-    return steps, bare == text and not re.search(r"[+~]", bare)
-
-
-def _selects(steps: list[tuple[bool, str, frozenset[str]]], path: list[tuple[str, set[str]]]) -> bool:
-    """Do these steps end at the last element of `path`, which lists it after its ancestors? PURE."""
-    if not steps or not path:
-        return not steps
-    direct, want, needs = steps[-1]
-    if want not in ("*", path[-1][0]) or not needs <= path[-1][1]:
-        return False
-    return any(_selects(steps[:-1], path[:n]) for n in range(len(path) - 1, max(len(path) - 2, 0) if direct else -1, -1))
-
-
-def _small_or_print(ctx: tuple[str, ...]) -> bool:
-    """Is a rule in these @-contexts for paper or a small screen only? PURE."""
-    small = [float(n) * (1 if unit == "px" else 16) <= SMALL_SCREEN_PX
-             for at in ctx for n, unit in re.findall(r"\(max-width:([\d.]+)(px|r?em)\)", at)]
-    return any(small) or any("print" in at for at in ctx)
-
-
-class _ColumnScan(HTMLParser):
-    """How much of a fragment's text is inside an element its own rules make a column."""
-
-    def __init__(self, rules: list) -> None:
-        super().__init__(convert_charrefs=True)
-        self.rules = rules
-        self.total = self.inside = 0
-        # The page's own two elements, then the container the composer may put round the fragment.
-        self.path: list[tuple[str, set[str]]] = [("html", set())]
-        page = self._is_column("")
-        self.path.append(("body", set()))
-        page = page or self._is_column("")
-        self.path.append(("div", set()))
-        self.open: list[tuple[bool, bool]] = [(page, False)] * 3
-
-    def _is_column(self, style: str) -> bool:
-        """What the browser would use for the last element of the path: the winning rule for each property."""
-        won: dict[str, tuple[tuple, bool]] = {}
-        found = [(rank, parts) for rank, steps, parts in self.rules if _selects(steps, self.path)]
-        for rank, parts in found + [((1,), _column_parts(style))]:
-            for name, (important, helps) in parts.items():
-                if name not in won or (important, rank) > won[name][0]:
-                    won[name] = ((important, rank), helps)
-        on = {name for name, (_, helps) in won.items() if helps}
-        return bool(on & {"max-width", "width"}) and {"margin-left", "margin-right"} <= on
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _VOID_TAGS:
-            return
-        got = {k: v or "" for k, v in attrs}
-        self.path.append((tag, {"." + c for c in got.get("class", "").split()} | {"#" + got.get("id", "")}))
-        inside, hidden = self.open[-1]
-        self.open.append((inside or self._is_column(got.get("style", "")),
-                          hidden or tag in ("script", "style", "title", "template")))
-
-    def handle_endtag(self, tag: str) -> None:
-        for i in range(len(self.path) - 1, 2, -1):
-            if self.path[i][0] == tag:
-                del self.path[i:], self.open[i:]
-                return
-
-    def handle_data(self, data: str) -> None:
-        inside, hidden = self.open[-1]
-        size = 0 if hidden else len("".join(data.split()))
-        self.total += size
-        self.inside += size if inside else 0
+# What a marked element gets when nothing else sizes it. `:where` weighs nothing, so any rule of the author's wins.
+COLUMN_FLOOR = f":where(.{COLUMN_CLASS}){{max-width:860px;margin-left:auto;margin-right:auto}}\n"
 
 
 def has_column(content: str) -> bool:
-    """Does the fragment put its text in a column of its own: at least half of it, by length? PURE.
+    """Does the fragment bring its own text column: is an element of it marked `ex-column`? PURE.
 
-    A column is an element that ends up, on a wide screen, with a width in a fixed unit and `auto` side margins, once its
-    rules and its `style` are weighed as the browser weighs them (`!important`, then ids, classes, tags, then order).
-    ⚠ WHAT IT CANNOT TELL, IT COUNTS AGAINST A COLUMN. A rule in an @-context, or with a pseudo-class, an attribute, `+`
-    or `~`, may apply or not: it can take a column away and never give one. The page then gets the composer's column
-    round its own: the text is a little narrower, never at the window's edge.
-    ⚠ BOUND: a selector list inside `:is()`/`:not()`, a pseudo-element and a nested rule are not read.
+    The author says so; no CSS is read. Three rounds of backlog #1069 read the fragment's rules as a browser would, and
+    each round found another spelling that read as a column and was none, which left the text at the window's edge.
+    ⚠ BOUND: an unmarked column gets the composer's round it (narrower, never at the edge). A marker on an element that
+    does not hold the text, or beside a rule that takes its width away, is believed, and the text can run to the edge.
     """
-    rules = []
-    for ctx, squeezed, where, body in _rules(css_of(content)):
-        parts = _column_parts(body)
-        if not parts or _small_or_print(ctx):
-            continue
-        selector = next(where[i:] for i in range(len(where)) if "".join(where[i:].split()) == squeezed)
-        for one in selector.split(","):
-            steps, whole = _selector_steps(one.strip())
-            sure = whole and not ctx
-            takes = {name: got for name, got in parts.items() if sure or not got[1]}
-            if steps and takes:
-                rank = (0, one.count("#"), len(re.findall(r"[.\[:]", one)), sum(t != "*" for _, t, _n in steps), len(rules))
-                rules.append((rank, steps, takes))
-    scan = _ColumnScan(rules)
-    scan.feed(content)
-    scan.close()
-    return scan.inside * 2 >= scan.total
+    return COLUMN_CLASS in page_chrome._scan(content).classes
 
 
 def compose(content: str, title: str, css: str, markup: str, script: str,
@@ -2187,7 +2060,7 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
     # exactly what is written between these two comments, so a recompose cannot re-lift the
     # fragment's own `#tray …` overrides — which is what `head` legitimately contains, and
     # what a selector scan could never tell apart from the tray's own rules.
-    styled = (head + column_css + SHIM + "\n" + TRAY_BEGIN + "\n" + css + "\n" + TRAY_END
+    styled = (head + COLUMN_FLOOR + column_css + SHIM + "\n" + TRAY_BEGIN + "\n" + css + "\n" + TRAY_END
               + "\n" + chrome_css + "\n" + decision_css + "</style>")
     doc = (
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
@@ -3346,68 +3219,30 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
     case("a fragment that ALREADY opts in gets the switcher but no second scope around its own",
          _opted.count('id="schemer"') == 1
          and len(re.findall(rf'class="[^"]*{page_chrome.TEXT_SCOPE_CLASS}"', _opted)) == 1)
-    # BACKLOG #1069. `_sw` styles its body with no width, so it is the fragment that sets no column.
-    _COL = "{max-width:860px;margin:0 auto}"
-    _IN_WRAP = '<div class="wrap"><h1>T</h1><p>prose</p></div>'
+    # BACKLOG #1069. `_sw` styles its body with no width and marks nothing, so it is the fragment that brings no column.
+    _MARKED = f'<div class="wrap {COLUMN_CLASS}"><h1>T</h1><p>prose</p></div>'
 
-    def _columns(css: str, body: str = _IN_WRAP) -> int:
-        """How many of the composer's columns the page gets: its class and its rule, counted together."""
+    def _columns(body: str, css: str = "") -> int:
+        """How many of the composer's columns the page gets: its container and its rule, counted together."""
         doc = _doc_or_empty(_sw(_all_blocks + css, body))
         n = len(re.findall(rf'<div class="{COLUMN_CLASS}[ "]', doc))
         return n if n == doc.count(COLUMN_CSS) else -1
-    case("backlog #1069: a fragment that sets no column gets the composer's, once, class and rule", _columns("") == 1)
+    _twin = _MARKED.replace(f" {COLUMN_CLASS}", "")
+    case("backlog #1069: a fragment that marks no column gets the composer's, once; its marked twin gets none",
+         [_columns(_twin), _columns(_MARKED), _columns(f"<main class='{COLUMN_CLASS}'>p</main>")] == [1, 0, 0])
+    case("backlog #1069: a column of its own that is not marked gets the composer's round it, whatever its rule says",
+         [_columns("<main>p</main>", "main{max-width:920px;margin:0 auto}"),
+          _columns(f'<div class="{COLUMN_CLASS}s">p</div>')] == [1, 1])
     case("backlog #1069: a fragment with its own switcher scope, or with no palettes, gets the column too",
          [f'<div class="{COLUMN_CLASS}">' in d and COLUMN_CSS in d for d in
           (_opted, _doc_or_empty("<title>x</title><style>body{color:#000}</style><p>x</p>"))] == [True, True])
-    case("backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it",
-         [_columns(c, b) for c, b in [
-             (".wrap" + _COL, _IN_WRAP), ("div.wrap" + _COL, _IN_WRAP), (".x, .page > .wrap" + _COL, f'<div class="page">{_IN_WRAP}</div>'),
-             ("#page" + _COL, '<div id="page"><h1>T</h1></div>'), ("main" + _COL, "<main><h1>T</h1></main>"),
-             ("ARTICLE" + _COL, "<article><h1>T</h1></article>"), ("body" + _COL, _IN_WRAP), ("html" + _COL, _IN_WRAP),
-             (".wrap{MAX-WIDTH:53rem!important;margin-inline:auto}", _IN_WRAP),
-             (".wrap{max-width:70ch}.wrap{margin:2em auto 0}", _IN_WRAP),
-             (".wrap{width:min(92vw,860px);margin-left:auto;margin-right:auto}", _IN_WRAP),
-             ("/**/", '<div style="max-width:60ch;margin:auto"><h1>T</h1></div>')]] == [0] * 12)
-    case("backlog #1069: a column that only an aside, a comment or a script is in is not the page's: the most text decides",
-         [_columns(".fig" + _COL, '<h1>T</h1><p>long prose here</p><div class="fig">f</div>'),
-          _columns(".fig" + _COL, '<p>f</p><div class="fig">long prose here</div>'),
-          _columns(".wrap" + _COL, '<!-- <div class="wrap"> --><script>"<div class=wrap>long long</div>"</script><p>p</p>'),
-          _columns(".fig" + _COL, '<br class="fig"><div class="fig">f</div><p>long prose</p>')] == [1, 0, 1, 1])
-    case("backlog #1069: a rule for another element, tag and class apart, or in `@media` only, is no column",
-         [_columns("main" + _COL), _columns("main.wrap" + _COL, "<main>m</main>" + _IN_WRAP), _columns(".wrap.x" + _COL),
-          _columns("@media(max-width:600px){.wrap" + _COL + "}"),
-          _columns("@media(min-width:1000px){.wrap" + _COL + "}")] == [1] * 5)
-    _NOT = "{max-width:none}"
-    _paged = [f'<div class="page">{mid}</div>' for mid in (_IN_WRAP, f"<section>{_IN_WRAP}</section>")]
-    case("backlog #1069: a rule counts only where its whole selector does, and one that cannot be read whole gives no column",
-         [_columns(c + _COL, b) for c, b in [
-             (".missing .wrap", _IN_WRAP), (".page .wrap", _paged[1]), (".page > .wrap", _paged[1]),
-             ("section > .wrap", _paged[1]), (".wrap .page", _paged[0]), (".page + .wrap", _paged[0]),
-             (".wrap:hover", _IN_WRAP), (".wrap[title]", _IN_WRAP), ("body > .wrap", _IN_WRAP)]] == [1, 0, 1, 0, 1, 1, 1, 1, 1])
-    case("backlog #1069: the rule that wins in the browser decides: importance, then the element's own style, ids, classes, tags, order",
-         [_columns(c, b) for c, b in [
-             (".wrap" + _COL + ".wrap" + _NOT, _IN_WRAP), (".wrap" + _NOT + ".wrap" + _COL, _IN_WRAP),
-             ("div.wrap" + _NOT + ".wrap" + _COL, _IN_WRAP), (".wrap" + _COL + "div" + _NOT + "*{margin:0}", _IN_WRAP),
-             (".wrap.a" + _COL + "#w" + _NOT, '<div class="wrap a" id="w">p</div>'),
-             (".wrap{max-width:60ch!important;margin:0 auto}.wrap" + _NOT, _IN_WRAP),
-             (".wrap{max-width:60ch!important;max-width:none;margin:0 auto}", _IN_WRAP),
-             (".wrap" + _COL, '<div class="wrap" style="max-width:none">p</div>'),
-             (".wrap" + _COL + ".wrap{width:100%}", _IN_WRAP), (".wrap" + _COL + ".wrap{margin-left:0}", _IN_WRAP)]]
-         == [1, 0, 1, 0, 1, 0, 0, 1, 0, 1])
-    case("backlog #1069: a rule that may apply on a wide screen can take the column away; one for paper or a small screen cannot",
-         [_columns(".wrap" + _COL + c) for c in [
-             "@media (min-width:1000px){.wrap" + _NOT + "}", "@media (max-width:1600px){.wrap" + _NOT + "}",
-             "@media screen and (max-width: 900px){.wrap" + _NOT + "}", "@media (max-width:50em){.wrap" + _NOT + "}",
-             "@media print{.wrap" + _NOT + "}", ".wrap:not(.x)" + _NOT, ".wrap::before" + _NOT, ".wrap:after" + _NOT]]
-         == [1, 1, 0, 0, 0, 1, 0, 0])
-    case("backlog #1069: text anywhere inside a template is not on the page",
-         _columns(".wrap" + _COL, f"<template><div>{'long ' * 9}</div></template>{_IN_WRAP}") == 0)
-    case("backlog #1069: half a column is none: no centring, centring up and down only, no width, or a share of the window",
-         [_columns(".wrap{" + d + "}") for d in
-          ("max-width:60ch", "max-width:60ch;margin:auto 0", "max-width:60ch;margin-top:auto", "margin:0 auto",
-           "max-width:none;margin:0 auto", "max-width:92%;margin:0 auto", "width:90vw;margin:0 auto", "max-width:60ch;margin-left:auto",
-           "max-width:60ch;margin:0 0 0 auto", "max-width:60ch;margin-inline:0 auto", "max-width:calc(100vw - 40px);margin:0 auto")]
-         == [1] * 11)
+    case("backlog #1069: a marker in a comment, a script, a template or the prose marks nothing",
+         [_columns(b) for b in (f"<!-- {_MARKED} --><p>p</p>", f"<script>const a = '{_MARKED}';</script><p>p</p>",
+                                f"<template>{_MARKED}</template><p>p</p>", f"<p>class=&quot;{COLUMN_CLASS}&quot;</p>")]
+         == [1] * 4)
+    case("backlog #1069: every page carries the floor for a marked element, once, after the fragment's own rules",
+         [(d.count(COLUMN_FLOOR), d.find("*{margin:0}") < d.find(COLUMN_FLOOR)) for d in
+          (_doc_or_empty(_sw(_all_blocks + "*{margin:0}", b)) for b in (_twin, _MARKED))] == [(1, True)] * 2)
     _own = _doc_or_empty(_schemer_frag(f'<div class="{page_chrome.TEXT_SCOPE_CLASS}">p</div>'))
     case("a fragment that brings its OWN switcher gets no second #schemer and no added scope",
          _own.count('id="schemer"') == 1

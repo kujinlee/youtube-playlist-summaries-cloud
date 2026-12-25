@@ -283,7 +283,7 @@ def fragment(ask_rel: str, entries: list[dict], rows: dict, answers) -> str:
         f'<meta name="walks" content="{_attr(ask_rel)}">',
         "<title>Backlog status: the rows waiting on your answer</title>",
         f"<style>{STYLE}</style>",
-        '<main class="ex-body">',
+        '<main class="ex-column ex-body">',
         "<h1>Backlog status: the rows waiting on your answer</h1>",
         *alarm,
         f'<p>Built from <code>{_attr(ask_rel)}</code> and the migration record. {len(entries)} rows are listed '
