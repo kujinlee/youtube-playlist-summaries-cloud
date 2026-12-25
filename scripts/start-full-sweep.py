@@ -121,8 +121,11 @@ def _self_test_body() -> int:
     def row(created: str, status: str = "completed", conclusion: str = "success", rid: int = 7) -> dict:
         return {"databaseId": rid, "status": status, "conclusion": conclusion, "createdAt": created}
 
-    def due_of(*rows) -> bool:
-        return due(json.dumps(list(rows)), now)[0]
+    def due_of(*rows):
+        try:
+            return due(json.dumps(list(rows)), now)[0]
+        except CannotRun as exc:                    # a value, so the case that asked is the one that fails
+            return f"CannotRun: {exc}"
 
     def raises(listing: str) -> bool:
         try:
