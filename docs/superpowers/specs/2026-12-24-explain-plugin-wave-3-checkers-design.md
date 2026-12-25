@@ -3,7 +3,7 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** 🟡 DRAFT, for the owner to approve. Nothing is implemented. Review id `spec-explain-wave-3-checkers`.
+**Status:** 🟢 APPROVED by the owner 2026-12-25, with every recommended answer. Nothing is implemented. Review id `spec-explain-wave-3-checkers`.
 Wave 3 is two specs. The other, [the page spec](2026-12-24-explain-plugin-wave-3-design.md), ships the features
 page and declares the `explain-wave-3` subset. **This spec waits for the page spec's build** where §2 says.
 Open decisions are the questions of §5.
