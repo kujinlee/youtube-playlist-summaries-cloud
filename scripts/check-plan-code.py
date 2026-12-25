@@ -10953,9 +10953,11 @@ def _self_test_body() -> int:
          _names3("dupkey", "a second `timeout-minutes:` key"), (True, True))
     case("#790 r3: a SECOND `verify` job (plain -> named twice; quoted -> UNREADABLE) -> a problem either way",
          # PR #797 CI: the plain copy is reported by BOTH readers (this one, and gates-for-pr's split_problems), so
-         # the case counts them; "any" let either clause alone answer for the other.
+         # the case counts them; "any" let either clause alone answer for the other. PR #802 CI: the quoted copy too,
+         # since backlog #1026 gave gates-for-pr its own closed list of job names.
          ((_ci3["dupjob"][0], sum("names `verify` 2 times" in _p for _p in _ci3["dupjob"][1])),
-          _names3("qjob", "UNREADABLE: the workflow's `jobs:` carries `\"verify\":`")), ((True, 2), (True, True)))
+          (_ci3["qjob"][0], sum("UNREADABLE: the workflow's `jobs:` carries `\"verify\":`" in _p
+                                for _p in _ci3["qjob"][1]))), ((True, 2), (True, 2)))
     case("#1021: a SECOND copy of the HALF holding W-1 -> a problem: the reader cannot tell which one GitHub runs",
          _names3("duphalf", f"names `{_J}` 2 times"), (True, True))
 
