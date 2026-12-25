@@ -70,7 +70,8 @@ line is 1199, and F48's suite prints `351/351 passed`. A builder reads line numb
 
 ### Wiring pins
 
-Each is a step of job `verify` in `.github/workflows/ci.yml`. The task that adds one adds a suite case that
+Each is a step of job `verify-2` in `.github/workflows/ci.yml`, after wave 2's (`verify` itself only joins
+`verify-1` and `verify-2`). The task that adds one adds a suite case that
 fails when the command string is absent (`pin_red`).
 
 | Pin | Step | Added by |
@@ -81,10 +82,19 @@ fails when the command string is absent (`pin_red`).
 `pin_red` compares the whole command. So the instrument holds the list once, as `WAVE3_REQUIRED`, and builds W3-2's
 expected command from it: **a task that grows the list in `ci.yml` grows `WAVE3_REQUIRED` in the same PR.**
 
-W3-2 carries a `timeout-minutes`. Each child has the instrument's 240 s bound; the six suites of P7 (a) take about
-165 s together by `scripts/sweep-costs.json`. Task 1 measures the step on its own PR and sets the cap to 240 s plus
-that time, rounded up to a minute; Tasks 2–4 re-measure it. If the longest `verify` run of the last 20 plus this
-step passes 25 of that job's 30 minutes, the step moves to a job of its own; the pin reads any job.
+W3-2 carries a `timeout-minutes`, and it is a cap on the **whole step**, not on a child: the targets run one after
+another, and 240 s bounds each child only. So the cap comes from measured runs of the complete step, never from
+adding up estimates:
+- Every one of Tasks 1–4 reads the step's duration from its own pull request's CI run (a target not yet required
+  runs too, so the whole step is in the number). `T` is the longest seen so far.
+- The cap is 1.25 × `T` + 240 s, rounded up to a minute: a quarter of headroom, and room for one child that hangs
+  early to be named. A second hang, or a late one, is cut off by the cap and only the step is named, as in waves 1
+  and 2. The step's comment says this, with `T` and the run it was read from. Task 1 has no measured run when it
+  opens its pull request, so it starts at 15 minutes and sets the cap from that run before it merges.
+- **When it does not fit.** If the longest `verify-2` run of the last 20 plus the cap passes 25 of that job's 30
+  minutes, the step moves to a job of its own (its cap plus 5 minutes for setup), and that job joins `needs` of
+  `verify` and its check of the halves, or its failure would not block a merge. If the cap alone passes 25 minutes,
+  the task stops and the coordinator decides which target gets cheaper; the cap is not raised further.
 
 ### The per-task footer
 
@@ -188,7 +198,8 @@ task writes the seconds its own count gives.
 - Consumes: `Wave`, `Target`, `wave_tree`, `wave2_world`, `world_child`, `closure_target`, `pin_red` (all exist).
 - Produces: `WAVE3 = "explain-wave-3"`; `WAVE3_BASE`, the full hash of the master commit Task 1's branch starts
   from, not older than `c25ec618e`; `WAVE3_BASE_COUNTS`, the case count each of the six suites printed at that
-  commit, held because the commit never moves; `WAVE3_CUTS`, which scripts each cut edits; `WAVE3_REQUIRED`;
+  commit, held because the commit never moves; `WAVE3_COMPONENTS`, the 14 component ids written out;
+  `WAVE3_CUTS`, which scripts each cut edits; `WAVE3_REQUIRED`;
   `WAVE3_TARGETS`; `WAVES[3]`, its `accept` a function that reports CANNOT RUN until Task 5 (`Wave.accept` has no
   default);
   `wave3_world(ctx, name, files=None, allow=WAVE3_ALLOW) -> (world, tree)`, where `tree` holds the subset's
@@ -206,7 +217,7 @@ P-item names; the fetch runs the subset's own files in a `wave3_world`.
 
 | Id | Done item | Reads | State after Task 1 |
 |---|---|---|---|
-| `w3-closure`, `w3-closure-generator` | P1 (a)–(c) | `0 gaps`; the generator's closure against an explicit `--expect` list | required |
+| `w3-closure`, `w3-closure-generator` | P1 (a)–(c) | `0 gaps`, and the subset's component list in the map equal to `WAVE3_COMPONENTS`, each id once (red cases: one extra component that closes, one wave 2 component missing); the generator's closure against an explicit `--expect` list | required |
 | `w3-template-shipped` | P1 (d) | the template named in the map, and in the shipping sets twice | red until Task 3 |
 | `w3-print-out` | P2 (d), its `--print-out` half | at each of the nine settings, both generators: the printed path (file name exchanged), the exit code, the refusal text, and the folders present before and after (equal) | red until Task 2 |
 | `w3-root-settings` | P2 (d), its build half | at each of the nine settings, both generators: where the page landed, the exit code, the refusal text, the folders created | red until Task 3 |
@@ -217,8 +228,8 @@ P-item names; the fetch runs the subset's own files in a `wave3_world`.
 | `w3-links-present-only` | P5 | five builds. First: no link to the three pages, the words `goals` and `goal-tree` in every node heading, every backlog row's text, no row marked "no such backlog row", the one printed line. Second to fifth as P5 (c) and (e) say. Every link of the first three followed as (d) says; no `None` or empty href | red until Task 4 |
 | `w3-own-words` | P6 (a)–(f) | two worlds, the second with other counts and no name, title or area of the first. On each page: every node name and open-row title of its own input; none of the other world's names; no slug of this repository's `docs/features.md` as a whole word, `goals` and `goal-tree` left out; the `built` paragraph without a hook; no self-test sentence; the legend line | red until Task 3 |
 | `w3-held-words` | P6 (g) | the page's own words from both first pages, less what P6 (g) subtracts, equal to the instrument's `WAVE3_HELD_WORDS`, both ways: a word not held, and a held word not shown | red until Task 4 |
-| `w3-suites-fresh`, `w3-checkers-here`, `w3-home-page-unchanged` | P7 (a)–(c) | six suites' case counts against `WAVE3_BASE_COUNTS`, the two of P7 (a) added together; both checkers exit 0 here; in a scratch `HOME` whose `explainers/` holds stand-ins for the three other pages and a page with a tray, the page equal to the base's apart from the named exclusions | required |
-| `w3-mutations-grew` | P7 (d) | the manifests at `WAVE3_BASE` (`git show`) and in the tree: for each cut in `WAVE3_CUTS`, each script it edits has a new entry whose case begins with that cut's prefix and is not in the base's script (K's two tray scripts counted together); one instrument entry per P1–P8; `expected_mutations.py` equal to every list | red until Task 4 |
+| `w3-suites-fresh`, `w3-checkers-here`, `w3-home-page-unchanged` | P7 (a)–(c) | the six suites, run once and shared with `w3-mutations-grew`: each one's exit status is 0, and the case counts against `WAVE3_BASE_COUNTS`, the two of P7 (a) added together (red cases: a count one lower; the full count with exit 1); both checkers exit 0 here; in a scratch `HOME` whose `explainers/` holds stand-ins for the three other pages and a page with a tray, the page equal to the base's apart from the named exclusions | required |
+| `w3-mutations-grew` | P7 (d) | the manifests at `WAVE3_BASE` (`git show`) and in the tree: for each cut in `WAVE3_CUTS`, each script it edits has a new entry whose case begins with that cut's prefix; that case is one the tree's suite printed as passed in the shared run; and the base's script nowhere holds the prefix, so no case with it is older than the cut (K's two tray scripts counted together). Red cases: a new entry naming a case the suite does not print; a base script that already holds the case. Then one instrument entry per P1–P8; `expected_mutations.py` equal to every list | red until Task 4 |
 | `w3-keeps-tray-page` | P8 (a)–(d) | the situations of Q3 A″ with P8's preconditions: for (a)–(c) the seed page and every other page with a tray removed; for (d) both in place and the stand-in's marker there | red until Task 3 |
 
 Three of the four P2 targets wait for Task 3 because a build in a fresh world has no tray to lift until the seed
@@ -325,11 +336,14 @@ private folder's place and the order of step 6 are new here and have not been ru
    and one line, the copy command for that file (`cp scripts/features-template.md docs/features.md`, or
    `cp scripts/backlog-template.md docs/backlog.md`); exit 2. The features file is looked at first, and one run
    names one file.
-2. Make a private folder **inside the output's own folder**, its name beginning with a dot, and compose into it:
+2. The page has rendered and nothing is written yet. Make the output's folder if it is missing, with its parents:
+   the one place it is made, whether it came from `EXPLAINER_SERVE_ROOT`, from the home folder's `explainers`, or
+   from `--out`. A folder that cannot be made (a file stands there, no permission) ends as `gen-backlog-page.py`
+   ends at the same input. Then make a private folder **inside the output's own folder**, its name beginning with a dot, and compose into it:
    the composer gets `--out <private>/features.html` and `--exclude <the page>`. Same folder, so same filesystem,
    and `os.replace` cannot fail across devices; not a `*.html` at the root's top level, so
-   `brief-compose.find_source` cannot take it as a tray source after a crash. A `finally` removes the folder on
-   every path. The composer finds its tray source in the served root, so `--replaces` is not needed.
+   `brief-compose.find_source` cannot take it as a tray source after a crash. A `finally` removes the private
+   folder on every path; the output's folder stays, empty, if the build failed after making it. The composer finds its tray source in the served root, so `--replaces` is not needed.
 3. If that failed and `_seed_retry` gives arguments, run the composer once more with them.
 4. *Good* means: exit 0, the private file exists, and `has_tray` is true of it. *Had* means: the page exists and
    `has_tray` is true of it.
@@ -373,9 +387,10 @@ cannot be checked.` — fact row F19, which the checkers plan owns. The template
 | K12 | the template, with the backlog template and the two stand-in goal files | `check-features.py` exit 0 |
 | K13 (P2 d) | a build at each of the nine settings, both generators | the same folder written to, the same exit code, the same refusal text, the same folders created. Red inputs, each its own: a page in another folder, one folder more |
 | K14 | `os.replace` raising on the first call, then on the second, with a page that has its tray | both: exit 1, `FAILED`, page bytes identical, no private folder left. The private folder's parent is the output's folder |
+| K16 | the output's folder missing, two levels deep: from the root setting, from the home folder with the root unset, and from `--out`; then the same with a composer that raises, and with `os.replace` raising | the first three: page written, exit 0. The last two: no private folder left, the output's folder there and holding no part of a page but what step 6 or 7 wrote |
 | K15 | `_seed_retry` in each generator: no composer, a composer that raises on import, one without `seed_retry` | no arguments; no note, then a note naming the exception, twice; the page is still written trayless where none had a tray |
 
-- [ ] **Step 1.** Write K1–K15; see each fail but K4, and the `gen-backlog-page.py` halves of K13 and K15. Those are
+- [ ] **Step 1.** Write K1–K16; see each fail but K4, and the `gen-backlog-page.py` halves of K13 and K15. Those are
   regression cases: K4 is proven by the mutation that makes `seed_retry` always answer.
 - [ ] **Step 2.** Write the template; implement `seed_retry` and move `gen-backlog-page.py` onto it, with what the
   Interfaces list as moving; then the generator's build order; then the three edits to the page's words.
