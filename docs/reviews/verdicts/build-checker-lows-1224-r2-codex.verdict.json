@@ -1,0 +1,39 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3196 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-25T07:23:57Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2f8ffe743a98fb749202e6c445bd1a4d623bea0f",
+  "intrusions": [],
+  "loosening_answers": {
+    "256f9f5ca8b4": "not a loosening",
+    "2ca733467fd4": "not a loosening",
+    "33984596f11b": "finding",
+    "53618a5e2a1b": "not a loosening",
+    "681d4e161f9e": "not a loosening",
+    "69e4f96712d6": "not a loosening",
+    "7c0577324d4c": "not a loosening",
+    "83a6c7fce9dd": "not a loosening",
+    "875c8f8ad69f": "not a loosening",
+    "9808e98762bd": "not a loosening",
+    "b13729c63b96": "not a loosening",
+    "b88869bc1472": "finding",
+    "bdb0215b2271": "not a loosening",
+    "c8445c174cc5": "finding",
+    "cc8522f1e3b5": "not a loosening",
+    "ccf4f7ea2a50": "finding",
+    "e0efa39c4b5a": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-checker-lows-1224-r2-codex.txt",
+  "reason": "3196 chars",
+  "refused": false,
+  "review": "build-checker-lows-1224-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-25T07:20:11Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-checker-lows-1224"
+}

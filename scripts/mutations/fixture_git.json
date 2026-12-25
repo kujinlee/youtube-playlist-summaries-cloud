@@ -442,12 +442,12 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "            frame, line = tb.tb_frame, tb.tb_lineno\n",
-        "            frame, line = (tb.tb_frame, tb.tb_lineno) if frame is None else (frame, line)\n"
+        "(\"_self_test\", \"self_test\"))][-1:]\n",
+        "(\"_self_test\", \"self_test\"))][:1]\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #977: a raise OUTSIDE any case is ONE named `[FAIL]` on stdout, carrying the raise and the line it came from, and the suite exits non-zero; the cases after it never ran"
+      "backlog #991: a `_self_test*` body below a wrapper also named `_self_test*` stays located in the body"
     ]
   },
   {
@@ -648,6 +648,58 @@
     ],
     "expect": [
       "backlog #977 r2: a comparison with setup()'s stand-in inside a case FAILS that case by name — `bad != 1` want True, `bad == 1` want False and hash(bad) are each SetupFailed, never a pass"
+    ]
+  },
+  {
+    "name": "backlog #991: a body not named `_self_test*` is not looked for, so the raise is placed at the wrapper's call",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    below = below or [s for s in seen[1:2] if s[0].co_filename == seen[0][0].co_filename]\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #991: a raise in a body not named `_self_test*` is located at the body's own raising statement — under `_self_test`, under a wrapper not so named, and when a helper the body called raised"
+    ]
+  },
+  {
+    "name": "backlog #991: the block's own two generators are not skipped, so one of them is read as the function holding the block",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "        if tb.tb_frame.f_code not in own:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #991: a raise in a body not named `_self_test*` is located at the body's own raising statement — under `_self_test`, under a wrapper not so named, and when a helper the body called raised"
+    ]
+  },
+  {
+    "name": "backlog #991: the function the block called is taken from any file, so a library's line is printed",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "[s for s in seen[1:2] if s[0].co_filename == seen[0][0].co_filename]",
+        "seen[1:2]"
+      ]
+    ],
+    "expect": [
+      "backlog #991: a raise in the isolated() block's own statement, or in a library it called, stays located at that statement"
+    ]
+  },
+  {
+    "name": "backlog #991: a raise in the block's own statement has no location",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "in below or seen[:1])",
+        "in below)"
+      ]
+    ],
+    "expect": [
+      "backlog #991: a raise in the isolated() block's own statement, or in a library it called, stays located at that statement"
     ]
   }
 ]

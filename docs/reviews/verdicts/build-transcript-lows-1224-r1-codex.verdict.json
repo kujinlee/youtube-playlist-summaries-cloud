@@ -1,0 +1,34 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4167 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T22:51:05Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8d7cc391e901559089475e3b9fe5ed14e755f4fa",
+  "intrusions": [],
+  "loosening_answers": {
+    "12050da42a8d": "not a loosening",
+    "241823418755": "not a loosening",
+    "25e28ada3d22": "finding",
+    "3ae914a82c80": "not a loosening",
+    "5088c969183f": "finding",
+    "74f8dcfe2769": "not a loosening",
+    "7520cc5216ca": "not a loosening",
+    "9f119d3b0ff1": "not a loosening",
+    "a085d7a44b1a": "not a loosening",
+    "af7ee4d018ad": "finding",
+    "c2e986b34e54": "not a loosening",
+    "e8e007fd1d9d": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-transcript-lows-1224-r1-codex.txt",
+  "reason": "4167 chars",
+  "refused": false,
+  "review": "build-transcript-lows-1224-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T22:46:48Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-transcript-lows-1224"
+}

@@ -433,7 +433,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        if r.returncode:\n            out(f\"STOP — gh refused to merge PR #{n}: {(r.stderr or r.stdout).strip()[:300]}\")\n            return 1\n",
+        "        if r.returncode:\n            out(f\"STOP — gh refused to merge PR #{n}: {_no_users(r.stderr or r.stdout).strip()[:300]}\")\n            return 1\n",
         ""
       ]
     ],
@@ -1546,8 +1546,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "re.sub(r\"^CI capacity:\\s*\", \"\", \" \".join(said))",
-        "\" \".join(said)"
+        "re.sub(r\"^CI capacity:\\s*\", \"\", _no_users(\" \".join(said)))",
+        "_no_users(\" \".join(said))"
       ]
     ],
     "expect": [
@@ -1793,7 +1793,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    if r.returncode and not (r.returncode == 1 and GATE_GONE in said):",
+        "    if r.returncode and not (r.returncode == 1 and GATE_GONE in said[:300]):",
         "    if r.returncode:"
       ]
     ],
@@ -1806,7 +1806,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "(r.returncode == 1 and GATE_GONE in said)",
+        "(r.returncode == 1 and GATE_GONE in said[:300])",
         "True"
       ]
     ],
@@ -2353,6 +2353,123 @@
     ],
     "expect": [
       "#1021 r2 C2-3: a SKIPPED verify half under a failed aggregate -> NO VERDICT whose message names the half as skipped, never `cancelled or timed out: none`"
+    ]
+  },
+  {
+    "name": "backlog #932: a failed git command's words cut at the first 300 characters again, so a plan-leak refusal loses the plan file's name",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "{_both_ends(_no_users(r.stderr or r.stdout).strip())}",
+        "{_no_users(r.stderr or r.stdout).strip()[:300]}"
+      ]
+    ],
+    "expect": [
+      "backlog #932: a one-hit plan-leak refusal after a passing anchors line still names the plan file"
+    ]
+  },
+  {
+    "name": "backlog #932: words past the limit keep only their first part, and the cut is not said",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    return f\"{text[:half]} …[{len(text) - 2 * half} characters cut]… {text[-half:]}\"",
+        "    return text[:SAID_MAX]"
+      ]
+    ],
+    "expect": [
+      "backlog #932: words longer than the limit keep both ends and say how many characters were cut; at the limit they are whole"
+    ]
+  },
+  {
+    "name": "build-review-lows r1 CX-1: only `user:secret@` is removed from an address, so a token alone is shown",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "r\"(?<=://)[^\\s/?#]*@\"",
+        "r\"(?<=://)[^\\s/?#:]*:[^\\s/?#]*@\""
+      ]
+    ],
+    "expect": [
+      "r1 CX-1: an address in a child's words loses its user part, and nothing else in the text changes"
+    ]
+  },
+  {
+    "name": "build-review-lows r1 CX-1: `_git` cuts the words first, so an address across the cut leaves its secret",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "_both_ends(_no_users(r.stderr or r.stdout).strip())",
+        "_no_users(_both_ends((r.stderr or r.stdout).strip()))"
+      ]
+    ],
+    "expect": [
+      "r1 CX-1: an address that sits across the cut has lost its user part before the cut"
+    ]
+  },
+  {
+    "name": "build-review-lows r1 CX-1: a failed gh command's words are shown as they came",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "{' '.join(args[:2])} failed: {_no_users(r.stderr or r.stdout)",
+        "{' '.join(args[:2])} failed: {(r.stderr or r.stdout)"
+      ]
+    ],
+    "expect": [
+      "r1 CX-1: every place outside `status` and `land` that shows a child's words drops the user part, before its cut"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-1: a failed release is judged on the words that are shown, not on the words as they came",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "GATE_GONE in said[:300]",
+        "GATE_GONE in _cut(said, 300)"
+      ]
+    ],
+    "expect": [
+      "r2 CX-1: a failed release is judged on the gate's words as they came: a phrase past character 300 is not `gone`, though the shown words lose the address before it"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-2: a commit subject is cut before its user part is removed",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "{_cut(subject, 60)!r}",
+        "{_no_users(subject[:60])!r}"
+      ]
+    ],
+    "expect": [
+      "r2 CX-2: a commit subject, an exception's text and a file's line lose the user part before their cut"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-2: a line for stderr is shown as it came",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "print(_no_users(line), file=sys.stderr)",
+        "print(line, file=sys.stderr)"
+      ]
+    ],
+    "expect": [
+      "r2 CX-2: a line written to stderr drops the user part of an address"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-2: `main` shows every line as it came, a job's name included",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        out(_no_users(line))\n",
+        "        out(line)\n"
+      ]
+    ],
+    "expect": [
+      "r2 CX-2: `status` and `land` show a job's name without the user part of an address in it, red or cancelled"
     ]
   }
 ]

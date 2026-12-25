@@ -1769,5 +1769,18 @@
     "expect": [
       "⭐ #924 five subjects ending at r4 with one re-check each ended after 3 bug hunts: trigger 4 quiet, 9 speaks"
     ]
+  },
+  {
+    "name": "backlog #934: rounds_total sums the rounds of EVERY subject again, so trigger 6 compares it with a pinned number that counts only the subjects with two or more rounds",
+    "file": "scripts/check-decision-scheme.py",
+    "edits": [
+      [
+        "        extra = {\"rounds_total\": sum(counts),",
+        "        extra = {\"rounds_total\": sum(len(r) for r in by_subject.values()),"
+      ]
+    ],
+    "expect": [
+      "#934 rounds_total leaves out a subject with one round, as the pinned number does"
+    ]
   }
 ]

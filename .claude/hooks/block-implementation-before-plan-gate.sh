@@ -13,7 +13,10 @@
 #   it was supposed to live as a mechanism. A checklist line describing a hook is not a hook.
 #
 # WHAT IT BLOCKS: dispatching an implementation subagent, or invoking an execution skill, while
-# .claude/plan-gate-pending exists.
+# .claude/plan-gate-pending exists — unless scripts/check-plan-gate-marker.py finds that a coordinator round on
+# origin/master records every plan it names as converged in its present bytes (backlog #954). That script owns the rule.
+# Only its exit 0 together with FINISHED on its last line lets a dispatch through; anything else, a crash included,
+# refuses. This hook never clears the marker: the record is read again on every dispatch, so an edited plan refuses.
 #
 # WHAT IT DELIBERATELY ALLOWS: review agents. The gate is cleared BY dispatching reviewers, so a
 # blanket block would deadlock. The discriminator is the word "review" in the tool input.
@@ -55,6 +58,11 @@ print("ALLOW")
 
 case "$VERDICT" in
   BLOCK:*)
+    FOUND=$(python3 "$REPO_ROOT/scripts/check-plan-gate-marker.py" --marker "$SENTINEL" --root "$REPO_ROOT" 2>&1)
+    RC=$?
+    if [[ $RC -eq 0 && "${FOUND##*$'\n'}" == "FINISHED: "* ]]; then
+      exit 0
+    fi
     cat >&2 <<EOF
 
 ╔══════════════════════════════════════════════════════════════════════════╗
@@ -63,16 +71,33 @@ case "$VERDICT" in
 
 $(cat "$SENTINEL")
 
+What was found (scripts/check-plan-gate-marker.py):
+${FOUND:-nothing: the check printed no answer}
+
 dev-process.md Phase 2: the gate is DUAL adversarial review to CONVERGENCE —
 a full re-review round with no new Blocking/High. Not one reviewer, and not a
 decaying severity curve from one reviewer.
 
 Do this instead:
   1. Dispatch the plan review, Codex AND Claude, independently.
-  2. Save to docs/reviews/plan-<feature>-r<N>-{codex,claude}.md
-  3. Fix every Blocking/High; write a DISPOSITION for each Medium/Low.
-  4. Re-review until a round adds no new Blocking/High.
-  5. rm .claude/plan-gate-pending
+  2. Fix every Blocking/High; write a DISPOSITION for each Medium/Low; re-review until a round adds no new
+     Blocking/High.
+  3. In the header of the coordinator round that converges it, record the plan's final text on one line, at column 0:
+       converged_plan: docs/superpowers/plans/<file>.md <the id that git hash-object <file> prints>
+  4. Merge that round together with the plan, and git fetch. The gate then opens by itself.
+
+A plan that converged before this rule has no record, and a plan edited since its record has another id: both refuse
+until a coordinator round records the present text. Two more cases refuse for good:
+  - the plan proceeded at round 3 with filed findings, so no round converged it;
+  - the plan was deleted or renamed, or its worktree was removed, so the file its line names cannot be read.
+The way out of all four: check the plan by hand, then delete ITS "plan: " line from
+$SENTINEL
+
+An "unreadable plan path" line stands for every plan written under a name with a control character or a line separator,
+and a line that this check does not know may stand for any plan. Find those files, check them by hand, then
+delete that line.
+
+Delete the file itself only when no line is left in it but empty, "armed: " and "clears when: " ones.
 
 Review agents are NOT blocked — dispatch them now.
 EOF

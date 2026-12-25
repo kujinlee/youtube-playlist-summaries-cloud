@@ -1595,8 +1595,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "            if not (p in same and round_held_master(p, hist))]",
-        "            if True]"
+        "        held = [p for p in same if round_held_master(p, hist)]\n",
+        "        held = []\n"
       ]
     ],
     "expect": "#883 R1-CL-H1 through the gatherer: the stacked shape clears"
@@ -1633,5 +1633,27 @@
       ]
     ],
     "expect": "#883 R2-CX-M1 FAILS IF: a master-only round is counted as committed after"
+  },
+  {
+    "name": "backlog #885: the gatherer forgets which paths the history bound cleared",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "for p in tail if p not in held), held)",
+        "for p in tail if p not in held))"
+      ]
+    ],
+    "expect": "backlog #885 FAILS IF: a pass by the history bound names the round, the bound and the path; any other pass does not"
+  },
+  {
+    "name": "backlog #885: a pass by the history bound prints the generic pass line",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "            if held := getattr(tails[n], \"held\", None):",
+        "            if held := None:"
+      ]
+    ],
+    "expect": "backlog #885 FAILS IF: a pass by the history bound names the round, the bound and the path; any other pass does not"
   }
 ]

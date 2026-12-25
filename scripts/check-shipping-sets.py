@@ -3696,7 +3696,10 @@ def _self_test_body() -> int:
         # `check-selftest-counts.py` (its loads), `check-ask-store.py`, `check-fixture-variation.py`,
         # `check-inventory.py`, `check-review-recorded.py` and `.claude/hooks/block-default-branch-push.sh` (commands
         # it runs or names by path). Lost: 0.
-        pinned = (477, "7bfc705080b99870")
+        # ⟳ 2026-12-24 backlog #954 (build-954-plan-gate-marker): 477 + 3 = 480 on top of #1024's. Gained:
+        # `check-plan-gate-marker.py` -> `check-review-decision.py` and `fixture_git.py` (its loads), and
+        # `check-selftest-counts.py` -> `check-plan-gate-marker.py` (its POPULATION row). Lost: 0.
+        pinned = (480, "e34c58822a2c91e5")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

@@ -666,6 +666,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # in the three suites (control: check-features, 37).
 # ⟳ 2026-12-25, 64 -> 65: pre-ci-gates.py, a new target, quotes the path, so it joins as a HOLDER. The same audit saw 0
 # opens of the live backlog.md in its suite (control: check-features, 37).
+# ⟳ 2026-12-25, 65 -> 66: check-plan-gate-marker.py, a new target, joins as a HOLDER here and under `docs/explainers/`
+# (121 -> 122). The same audit saw 0 opens of the live backlog.md and of the live pages in its suite.
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
@@ -682,7 +684,8 @@ DATA_PATHS = {
                    "scripts/check-fixture-variation.py", "scripts/check-goal-status.py",
                    "scripts/check-group-claims.py", "scripts/check-handoff-path.py", "scripts/check-idle-stop.py",
                    "scripts/check-inventory.py", "scripts/check-main-drivable.py", "scripts/check-merge-ready.py",
-                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-leak.py",
+                   "scripts/check-page-links.py", "scripts/check-page-types.py", "scripts/check-plan-gate-marker.py",
+                   "scripts/check-plan-leak.py",
                    "scripts/check-plan-progress.py",
                    "scripts/check-publishability.py", "scripts/check-reference-namespace.py",
                    "scripts/check-retired-references.py", "scripts/check-review-decision.py",
@@ -750,7 +753,8 @@ DATA_PATHS = {
                    "scripts/check-memory-index-budget.py", "scripts/check-memory-link.py",
                    "scripts/check-memory-shape.py", "scripts/check-merge-ready.py", "scripts/check-page-links.py",
                    "scripts/check-page-types.py", "scripts/check-paid-caller-arrival.py",
-                   "scripts/check-plan-file-tags.py", "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
+                   "scripts/check-plan-file-tags.py", "scripts/check-plan-gate-marker.py",
+                   "scripts/check-plan-leak.py", "scripts/check-plan-progress.py",
                    "scripts/check-plan-task-order.py", "scripts/check-producer-enumeration.py",
                    "scripts/check-publishability.py", "scripts/check-python-pin.py",
                    "scripts/check-ratchet-contract.py", "scripts/check-rc-contract.py",
@@ -7511,6 +7515,8 @@ def _self_test_body() -> int:
                                       # ⟳ 2026-09-08: the plan-mode retirement's replacement
                                       # fence. A LIVE inventory entry, added with the guard.
                                       "scripts/check-plan-file-tags.py",
+                                      # backlog #954: the plan-gate marker's reader, with its manifest.
+                                      "scripts/check-plan-gate-marker.py",
                                       "scripts/check-plan-leak.py",
                                       "scripts/check-plan-progress.py",
                                       "scripts/check-plan-task-order.py",

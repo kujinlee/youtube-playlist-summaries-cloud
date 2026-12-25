@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-954-plan-converged-record-r3-claude.md": "100644 750389f1ce627c2b0faa365ec3568579bf0cfde5"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "9c0a0383c231688e6c44cc453f136f7e262d1293",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 12864 chars, names 9c0a0383c231",
+  "refused": false,
+  "review": "build-954-plan-converged-record-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-954-plan-gate-marker",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

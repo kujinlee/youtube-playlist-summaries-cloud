@@ -2,7 +2,7 @@
 """Did the turn just completed show the reader a bare `#N`?
 
     python3 scripts/check-transcript-references.py --decide   # reads a Stop-hook payload on stdin
-    python3 scripts/check-transcript-references.py --self-test # 28 cases
+    python3 scripts/check-transcript-references.py --self-test # 29 cases
 
 WHY THIS EXISTS (owner's decision, 2026-10-20)
 ----------------------------------------------
@@ -256,6 +256,10 @@ def _self_test_body() -> int:
           [t for t, _ in bare_references("see #1000/#1001")], bare_references("see backlog #1000/#1001"),
           bare_references("x#1234/#5 v1#1234/#5 ##1234/#5")),
          ([], ["#1000", "#1001"], [], []))
+    case("backlog #945: a URL fragment after `=`, `?` or `&` reads nothing and heads no list; `x = #12` is still a key",
+         (bare_references("see https://example.com/?q=#12/#13, https://example.com/?#14 and https://example.com/?a&#15"),
+          [t for t, _ in bare_references("x = #12 and y=#16/#17")]),
+         ([], ["#12", "#16", "#17"]))
     case("the finding carries the LINE, so the reader can see the context",
          bare_references("answers #321 now")[0][1], "answers #321 now")
 

@@ -276,6 +276,8 @@ POPULATION: frozenset[str] = frozenset({
     "pre-ci-gates.py",
     # ⟳ 2026-10-29 (backlog #393): the plan-leak push gate, pinned in the commit that creates it.
     "check-plan-leak.py",
+    # 2026-12-24 (backlog #954): the Post-Plan Gate marker's rule, pinned in the branch that creates it.
+    "check-plan-gate-marker.py",
     # ⟳ 2026-11-08 (backlog #428): the push gate's detection, pinned in the commit that creates it.
     "push-command.py",
     # ⟳ 2026-09-29, backlog #191: pinned in the commit that creates `recall-llm.py`. Its own

@@ -3,7 +3,7 @@
 
     python3 scripts/check-decision-scheme.py              # fire the triggers
     python3 scripts/check-decision-scheme.py --rederive   # recompute the pinned baseline
-    python3 scripts/check-decision-scheme.py --self-test  # 282 cases
+    python3 scripts/check-decision-scheme.py --self-test  # 284 cases
 
 WHAT THE MECHANISM IS
 ---------------------
@@ -682,6 +682,8 @@ def t6_denominator_moved(now: dict, pinned: dict, tol: float = 0.5,
     went **392 -> 420 rounds, 105 -> 106 subjects, 81 -> 83 with >=2 rounds** while this returned
     `None`, because the median held at 4 and the mean moved 4.84 -> 4.78, well inside `tol`. The
     trigger whose entire job is noticing a moved denominator was blind to the denominator.
+    ⚠ THE 420 COUNTED ANOTHER SET (backlog #934): 392 is the rounds of the subjects with >=2 rounds,
+    420 the rounds of every subject. Over the pinned set that day was about 397 (83 x 4.78), +1%.
 
     ⭐ The counts it needs were ALREADY PINNED, in the same `baseline.json` the caller already
     reads — under `corpus`, beside the `rounds_to_termination` block this function was handed.
@@ -692,8 +694,7 @@ def t6_denominator_moved(now: dict, pinned: dict, tol: float = 0.5,
     COUNT drifting means the pinned rate was computed over a materially different population, so
     the comparison itself is aging rather than the value. `count_tol = 0.05` is where "the median
     over 81 subjects" stops being a safe proxy for today's. ⚠ It was NOT chosen to make today's
-    figures fire: at +7.1% `rounds_total` does fire and at +2.5% `subjects_with_ge2_rounds` does
-    not, and both are reported together so the reader sees which moved.
+    figures fire. Every count that moved past it is reported, so the reader sees which moved.
     """
     out = []
     for key in ("median", "mean"):
@@ -1573,7 +1574,9 @@ def _corpus_now(reviews: Path | None = None, rechecks=None) -> dict:
         # measured 2026-10-20, the first wiring of that comparison was inert for exactly this
         # reason and the cases did not catch it, because a fixture built with the right key names
         # proves what the function does to the FIXTURE, not what the caller hands it.
-        extra = {"rounds_total": sum(len(r) for r in by_subject.values()),
+        # ⛔ backlog #934: `rounds_total` sums `counts`, the subjects with >=2 rounds, because that is the set the
+        # pinned 392 (and the pinned median and mean) counts. Summed over every subject it was 416 AT THE PINNED COMMIT.
+        extra = {"rounds_total": sum(counts),
                  "subjects_with_any_round": len(by_subject),
                  "subjects_with_ge2_rounds": len(counts), "rechecks": skipped}
     except (OSError, AttributeError, ImportError) as exc:
@@ -2797,6 +2800,21 @@ def _self_test_body() -> int:
         case("the corpus it is GIVEN is the one it reads",
              (_corpus_now(Path(_cd2) / "real2").get("median"),
               _corpus_now(Path(_cd2) / "two").get("median")), (3, 2))
+        # ── backlog #934: `rounds_total` counts the set the pin counts, the subjects with two or more rounds. Each
+        # corpus gains ONE subject with a single round: it is a subject with any round, and its round is not added.
+        for _d934 in ("one-a", "one-b"):
+            (Path(_cd2) / _d934 / "coordinator").mkdir(parents=True)
+        for _d934, _names in (("one-a", ("z-r1", "z-r2", "z-r3", "solo-r1")), ("one-b", ("y-r1", "y-r2", "solo-r1"))):
+            for _n in _names:
+                (Path(_cd2) / _d934 / "coordinator" / f"{_n}-coordinator.md").write_text("x")
+        case("#934 rounds_total leaves out a subject with one round, as the pinned number does",
+             _try(lambda: [[_corpus_now(Path(_cd2) / d, rechecks=lambda _d, _s: {}).get(k) for k in
+                            ("rounds_total", "subjects_with_any_round", "subjects_with_ge2_rounds")]
+                           for d in ("one-a", "one-b")]), [[3, 2, 1], [2, 2, 1]])
+        _b934 = json.loads(BASELINE.read_text())
+        case("#934 the pinned rounds_total is the sum of the pinned distribution, which holds only those subjects",
+             (_b934["corpus"]["rounds_total"], min(map(int, _b934["rounds_to_termination"]["distribution"]))),
+             (sum(int(k) * v for k, v in _b934["rounds_to_termination"]["distribution"].items()), 2))
         # ── backlog #924: the corpus is counted in BUG HUNTS. The rule is check-review-decision's; this asserts
         # that its answer reaches every figure, at two answers, and that the real one is what runs by default.
         _c924 = lambda m: (lambda d: [d.get(k) for k in ("median", "subjects", "rounds_total",

@@ -3826,6 +3826,17 @@ def _gone_soon(pid, wait=10.0) -> bool:
     return not _pid_alive(pid)
 
 
+def _still_answers(port) -> bool:
+    """Whether `port` still answers once a server judged gone by `ps` has had 5 s to let go of it. On Linux a dying
+    process can lose its argv, which reads as "gone", before its sockets close (backlog #1064)."""
+    deadline = time.monotonic() + 5.0
+    while socket_answers(port):
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def _stop_if_up(tree, port, wait=10.0) -> bool:
     """`--stop` the server `tree` started if `port` still answers, for a case whose own end of it did not happen
     (backlog #1023). True when the port is silent."""
@@ -6563,7 +6574,7 @@ def _claim_cases(case):
                     return rc, "no claim"
                 srv = _serve().Server(*got, str(t / "explainers"), port)
                 alive = _serve().process_stamp(srv.pid) == srv.stamp
-                return rc, alive, _serve().end_server(srv, None), socket_answers(port)
+                return rc, alive, _serve().end_server(srv, None), _still_answers(port)
             finally:
                 _stop_if_up(t, port)
         case("step 2: a real start's claim round-trips through the borrowed reader — it names the live server by its "
@@ -6584,7 +6595,7 @@ def _claim_cases(case):
                 got = _serve().read_claim(claim)
                 claimed = got is not None and _serve().process_stamp(got[0]) == got[2]
                 # backlog #1023: each of the two ends the other cases rely on, driven alone; `finally` runs both
-                return rc, claimed, line.end() if env_claim else _stop_if_up(t, port), socket_answers(port)
+                return rc, claimed, line.end() if env_claim else _stop_if_up(t, port), _still_answers(port)
             finally:
                 _stop_if_up(t, port)
                 line.end()

@@ -125,5 +125,16 @@
       ]
     ],
     "expect": "backlog #943 r1: a URL fragment list reads nothing; a four-digit head is a key and its qualifier covers the list"
+  },
+  {
+    "name": "backlog #945: the reader hides the `=` before a `#` from the shared rule",
+    "file": "scripts/check-transcript-references.py",
+    "edits": [
+      [
+        "crn.keys(line):",
+        "crn.keys(line.replace(\"=\", \" \")):"
+      ]
+    ],
+    "expect": "backlog #945: a URL fragment after `=`, `?` or `&` reads nothing and heads no list; `x = #12` is still a key"
   }
 ]
