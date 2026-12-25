@@ -1075,8 +1075,7 @@ def pass_note(report: dict | None) -> str:
     """What the header says about a pass that did not end with a report: FIXED sentences."""
     r = report or {}
     if r.get("limit"):
-        return (f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit and was ended — any titles it saved "
-                f"are shown")
+        return f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit — any titles it saved are shown"
     if "broken" in r:
         why = ("its exit could not be read" if r.get("unread")
                else "it did not exit when killed" if r["broken"] is None
@@ -1333,20 +1332,15 @@ def page_response() -> tuple[int, bytes, dict]:
 
 def pass_account(report: dict) -> str:
     """PURE. The ONE account of a title pass whose page was not rebuilt after it (backlog #974); the 409 and the 500
-    of a Refresh both give it, because nothing else would. It claims only what `report` supports: counts and "ran"
-    from a pass that printed them; kept titles when it made some; failed ones as still due, never as asked for at the
-    next press (newer sections can take that pass's whole call budget); and for a pass that gave no counts, that they
-    are unknown. {"broken": 2} is a child that refused to start OR one whose save was refused, so it says neither."""
+    of a Refresh both give it, because nothing else would. It states facts `report` holds and advises nothing: the
+    counts of a pass that printed them, or that they are unknown, and that the page was not rebuilt. `pending` counts
+    TITLES never tried — sections of one text share one title, and a failed one is not in it."""
     if "new" not in report:
-        return (f"{pass_note(report).partition(' — ')[0]}; how many titles it made is unknown (perhaps none), and any "
-                "it saved are kept — press Refresh again to show them")
-    new, failed = report["new"], report["failed"]
-    return (f"the title pass ran ({new} new, {failed} failed, {report['pending']} still due)"
-            + ("; the titles it saved are kept — press Refresh again to show them" if new
-               else " — press Refresh again to rebuild the page")
-            + (" (the failed ones are still due too, and a later pass may call the model again for them)"
-               if failed else "")
-            + (f" · ⚠ {report['note']}" if report["note"] else ""))
+        said = f"{pass_note(report).partition(' — ')[0]}; how many titles it saved is unknown"
+    else:
+        said = (f"the title pass ran ({report['new']} new titles saved, {report['failed']} calls failed, "
+                f"{report['pending']} titles not tried)" + (f" · ⚠ {report['note']}" if report["note"] else ""))
+    return f"{said}; the page was not rebuilt"
 
 
 def refresh_response(payload: dict) -> tuple[int, bytes]:
@@ -1374,8 +1368,7 @@ def refresh_response(payload: dict) -> tuple[int, bytes]:
             return 409, json.dumps({"ok": False, "error": "a title pass is already running — one at a time"}).encode()
     if not LOCK.acquire(timeout=0 if report is None else BUILD_WAIT):
         return 409, (held if report is None else json.dumps({"ok": False, "error": (
-            f"another build has held the page for over {BUILD_WAIT} s, so the page was NOT rebuilt — "
-            f"{pass_account(report)}")}).encode())
+            f"another build has held the page for over {BUILD_WAIT} s — {pass_account(report)}")}).encode())
     try:
         info = build(days, report=report)
         STATE["error"] = None
@@ -2654,8 +2647,7 @@ def _self_test_body() -> int:
             case("P7 read_pass: a pass that never ends is ended at its limit, reports `limit`, leaves nothing, "
                  "and the page names the 140 s limit",
                  (r7, until(lambda: not members(a7.pid)), pass_note(r7)),
-                 ({"limit": True}, True, "the title pass ran past its 140 s limit and was ended — any titles it saved "
-                                         "are shown"))
+                 ({"limit": True}, True, "the title pass ran past its 140 s limit — any titles it saved are shown"))
             o8 = switched(td / "t4p8" / OUT_REL)
             a8 = start_pass(o8, 3, proj12, binary=kid_bin, timeout=2)
             raw8 = eof(a8)                     # the pass printed its report and exited; NOT yet reaped
@@ -2899,7 +2891,8 @@ def _self_test_body() -> int:
             got28 = [refresh_with(r, 0.2, None) for r in (rep27, {"limit": True})]
             case("4.28 who calls (backlog #974): when that build outlasts the wait, the 409 SAYS the pass ran and what it "
                  "made — its counts, or that they are unknown — never that they are shown, and the page is untouched",
-                 ([(c, "the title pass ran" in str(b.get("error")), "2 new, 1 failed" in str(b.get("error")),
+                 ([(c, "the title pass ran" in str(b.get("error")),
+                    "2 new titles saved, 1 calls failed" in str(b.get("error")),
                     "unknown" in str(b.get("error")), "are shown" in str(b.get("error"))) for c, b in got28],
                   out4.read_bytes() == page28),
                  ([(409, True, True, False, False), (409, True, False, True, False)], True))
@@ -2922,46 +2915,52 @@ def _self_test_body() -> int:
             # EVERY shape a pass report can have (`report_ok`, `read_pass`; `busy` is 4.18's), and the account of each,
             # written out by hand. {"broken": 2} is a child that refused to start OR one whose save was refused
             full29 = {"new": 2, "failed": 0, "calls": 2, "pending": 0, "stop": "", "why": {}, "note": ""}
-            some_kept = ("how many titles it made is unknown (perhaps none), and any it saved are kept — press Refresh "
-                         "again to show them")
+            unknown29 = "how many titles it saved is unknown; the page was not rebuilt"
+            # a REAL report whose `pending` is not a count of sections: three sections, the two oldest of one text, so
+            # of one title. One call titles the newest; ONE title is not tried, and TWO sections carry none
+            proj29, o29 = td / "p29", switched(td / "t4same" / OUT_REL)
+            proj29.mkdir()
+            _jsonl(proj29 / "cccccccc-0029.jsonl", [r for i, word in enumerate(("wsame", "wsame", "wlast")) for r in (
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(minutes=90 - i)),
+                 "message": {"content": f"fixture ask {word}"}},
+                {"type": "assistant", "timestamp": _iso(t0 - dt.timedelta(minutes=90 - i) + dt.timedelta(seconds=5)),
+                 "message": {"content": [{"type": "text", "text": f"fixture reply {word}"}]}})])
+            same29 = run_pass(o29, 3, proj29, calls=1)
+            untitled29 = build(3, out=o29, projects=proj29, report=same29)["titles"]["pending"]
             accounts29 = [
-                (full29, "the title pass ran (2 new, 0 failed, 0 still due); the titles it saved are kept — press "
-                         "Refresh again to show them"),
-                (rep27, "the title pass ran (2 new, 1 failed, 0 still due); the titles it saved are kept — press "
-                        "Refresh again to show them (the failed ones are still due too, and a later pass may call "
-                        "the model again for them)"),
+                (full29, "the title pass ran (2 new titles saved, 0 calls failed, 0 titles not tried); the page was "
+                         "not rebuilt"),
+                (rep27, "the title pass ran (2 new titles saved, 1 calls failed, 0 titles not tried); the page was "
+                        "not rebuilt"),
+                (same29, "the title pass ran (1 new titles saved, 0 calls failed, 1 titles not tried); the page was "
+                         "not rebuilt"),
                 ({**full29, "pending": 3, "stop": "calls"},
-                 "the title pass ran (2 new, 0 failed, 3 still due); the titles it saved are kept — press Refresh "
-                 "again to show them"),
+                 "the title pass ran (2 new titles saved, 0 calls failed, 3 titles not tried); the page was not rebuilt"),
                 ({**full29, "new": 1, "failed": 5, "calls": 6, "pending": 4, "stop": "failures",
                   "why": {k: "fixture" for k in "abcde"}},
-                 "the title pass ran (1 new, 5 failed, 4 still due); the titles it saved are kept — press Refresh "
-                 "again to show them (the failed ones are still due too, and a later pass may call the model again for "
-                 "them)"),
+                 "the title pass ran (1 new titles saved, 5 calls failed, 4 titles not tried); the page was not rebuilt"),
                 ({**full29, "new": 0, "failed": 3, "calls": 3, "why": {k: "fixture" for k in "abc"}},
-                 "the title pass ran (0 new, 3 failed, 0 still due) — press Refresh again to rebuild the page (the "
-                 "failed ones are still due too, and a later pass may call the model again for them)"),
+                 "the title pass ran (0 new titles saved, 3 calls failed, 0 titles not tried); the page was not rebuilt"),
                 ({**full29, "new": 0, "calls": 0},
-                 "the title pass ran (0 new, 0 failed, 0 still due) — press Refresh again to rebuild the page"),
+                 "the title pass ran (0 new titles saved, 0 calls failed, 0 titles not tried); the page was not rebuilt"),
                 ({**full29, "new": 0, "calls": 0, "pending": 3, "stop": "deadline"},
-                 "the title pass ran (0 new, 0 failed, 3 still due) — press Refresh again to rebuild the page"),
+                 "the title pass ran (0 new titles saved, 0 calls failed, 3 titles not tried); the page was not rebuilt"),
                 ({**full29, "note": "fixture note"},
-                 "the title pass ran (2 new, 0 failed, 0 still due); the titles it saved are kept — press Refresh "
-                 "again to show them · ⚠ fixture note"),
-                ({"limit": True}, "the title pass ran past its 140 s limit and was ended; " + some_kept),
-                ({"broken": 2}, "the title pass FAILED (exit 2); " + some_kept),
-                ({"broken": -9}, "the title pass FAILED (exit -9); " + some_kept),
-                ({"broken": None}, "the title pass FAILED (it did not exit when killed); " + some_kept),
-                ({"broken": None, "unread": True}, "the title pass FAILED (its exit could not be read); " + some_kept),
-                ({"broken": -9, "big": True}, "the title pass FAILED (its report was over 1048576 bytes); " + some_kept),
+                 "the title pass ran (2 new titles saved, 0 calls failed, 0 titles not tried) · ⚠ fixture note; the page "
+                 "was not rebuilt"),
+                ({"limit": True}, "the title pass ran past its 140 s limit; " + unknown29),
+                ({"broken": 2}, "the title pass FAILED (exit 2); " + unknown29),
+                ({"broken": -9}, "the title pass FAILED (exit -9); " + unknown29),
+                ({"broken": None}, "the title pass FAILED (it did not exit when killed); " + unknown29),
+                ({"broken": None, "unread": True}, "the title pass FAILED (its exit could not be read); " + unknown29),
+                ({"broken": -9, "big": True}, "the title pass FAILED (its report was over 1048576 bytes); " + unknown29),
                 ({"broken": 0, "shape": True},
-                 "the title pass FAILED (its report was not the shape a pass prints); " + some_kept)]
-            case("4.29 who calls (backlog #974): the 409 after a pass gives a TRUE account of every shape of report — "
-                 "kept titles only when it made some or that is unknown, a failed pass never said to have run, its "
-                 "note, and that the failed ones are still due, with no promise about the next press",
-                 [(c, b.get("error")) for c, b in (refresh_with(r, 0.02, None) for r, _ in accounts29)],
-                 [(409, "another build has held the page for over 0.02 s, so the page was NOT rebuilt — " + words)
-                  for _, words in accounts29])
+                 "the title pass FAILED (its report was not the shape a pass prints); " + unknown29)]
+            case("4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and "
+                 "nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that "
+                 "the count is unknown, and that the page was not rebuilt",
+                 (untitled29, [(c, b.get("error")) for c, b in (refresh_with(r, 0.02, None) for r, _ in accounts29)]),
+                 (2, [(409, "another build has held the page for over 0.02 s — " + words) for _, words in accounts29]))
             case("4.30 who calls (backlog #974): a rebuild that FAILS after the pass answers 500 with its own error AND "
                  "the same account, for every shape of report — and the page still served says both",
                  [refresh_failing(r) for r, _ in accounts29],
