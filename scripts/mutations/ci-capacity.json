@@ -6445,5 +6445,16 @@
     "expect": [
       "#823: a part that a fatal case ends relays that case and no other, and is no problem"
     ]
+  },
+  {
+    "name": "backlog #1070 r1: a dispatch on any branch is called the nightly sweep",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r.event == \"workflow_dispatch\" and r.branch == \"master\":",
+        "r.event == \"workflow_dispatch\":"
+      ]
+    ],
+    "expect": "backlog #1070: a CI run dispatched on another branch is not called the nightly sweep; master's is"
   }
 ]

@@ -734,7 +734,8 @@
       "phase": "later",
       "package": "ci-layer",
       "files": [
-        "scripts/sweep-red-alert.py"
+        "scripts/sweep-red-alert.py",
+        "scripts/start-full-sweep.py"
       ]
     },
     {

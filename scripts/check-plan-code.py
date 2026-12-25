@@ -613,8 +613,8 @@ HARNESS_TREE = (
 # only executing that manifest sees. So the full sweep still runs on a schedule — ⟳ backlog #651:
 # NIGHTLY ONLY, a master push no longer sweeps (owner 11-15) — and a red one opens an issue (`ci.yml`,
 # `mutation-sweep-complete`). The owner accepted that such a defect is found after merge — ⟳ #651 r1: up
-# to ~38 h later, not "a day" (24 h to the next cron + the 7-10 h GitHub was measured to delay a scheduled run
-# + up to 3.75 h of sweep), and the issue then names the NIGHT's merges, not one: the culprit is bisected by
+# to ~38 h later, not "a day" (24 h to the next night's start; if the owner's machine slept, the fallback cron and the
+# 7-10 h GitHub was measured to delay one; + up to 3.75 h of sweep: backlog #1070), and the issue then names the NIGHT's merges, not one: the culprit is bisected by
 # hand (`--only <script>` at each merge); a harness change's sample (rule 3) leaves ~80% of the manifest to that same nightly. What a scoped run does NOT give up: every whole-
 # manifest check (`pin_drift`, `anchor_problems`, the home-escape scan) still runs in every shard
 # over EVERY manifest, because they are file reads, not suites.
@@ -656,7 +656,7 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # In each the pin holds, so the declaration reads CURRENT while a reader is missing from it. What still holds:
 # that reader's mutants run in the nightly FULL sweep, so a mutant escaping its case is caught within a night.
 # What is lost: PR-time selection of that reader for a backlog-only PR, until someone re-measures. The real fix
-# is a committed re-measure (the file-open audit run on the nightly schedule, failing when the readers it
+# is a committed re-measure (the file-open audit run with the nightly sweep, failing when the readers it
 # measures differ from this declaration) — filed as backlog #979. Re-measure by hand when you add a walker.
 # ⟳ backlog #471 S2a (2026-12-17): gen-status-ask-page.py joins the pin as a HOLDER, not a reader — it quotes the
 # path, and an "open" audit hook on its self-test saw 0 opens of any backlog.md (control: check-features, 35).
@@ -781,7 +781,7 @@ DATA_PATHS = {
                    "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/pre-ci-gates.py",
                    "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
                    "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
-                   "scripts/strace_reads.py", "scripts/suite_parts.py", "scripts/suite_stop.py", "scripts/sweep-costs.py",
+                   "scripts/start-full-sweep.py", "scripts/strace_reads.py", "scripts/suite_parts.py", "scripts/suite_stop.py", "scripts/sweep-costs.py",
                    "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
                    "scripts/with-db.py"}),
     ),
@@ -1118,7 +1118,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     """
     data = DATA_PATHS if data is None else data
     if event != "pull_request":
-        return None, [f"full: the event is {event!r}, not a pull request — the schedule and a "
+        return None, [f"full: the event is {event!r}, not a pull request — the nightly dispatch and a "
                       f"`batch/**` push run the WHOLE manifest (a master push runs no sweep: backlog #651)"]
     if changed is None:
         return None, [f"full: {why}"]
@@ -1241,7 +1241,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         more = f" (and {len(whys) - 1} more path(s) sampled)" if len(whys) > 1 else ""
         head = (f"sampled: {whys[0]}{more} — {len(sample)} of {len(sources)} manifest(s) "
                 f"sampled ({SAMPLE_FRACTION:.0%}) by the key {sample_key[:12]}, {len(picked)} selected with the "
-                f"ones the diff names; the FULL sweep runs nightly on the schedule")
+                f"ones the diff names; the FULL sweep runs nightly")
     else:
         head = (f"diff-scoped: {len(picked)} of {len(sources)} manifest(s) selected from the changed "
                 f"path(s), {outside} outside the staged tree")
@@ -7615,6 +7615,8 @@ def _self_test_body() -> int:
                                       "scripts/regen-pages.py",
                                       "scripts/session-state.py",
                                       # ⟳ 2026-11-12, backlog #586 slice 2: the strace-log path resolver.
+                                      # backlog #1070: the full sweep's starter, with its manifest.
+                                      "scripts/start-full-sweep.py",
                                       "scripts/strace_reads.py",
                                       # backlog #823: the runner of a self-test's parallel parts, with its manifest.
                                       "scripts/suite_parts.py",

@@ -31,11 +31,11 @@ WHAT IT PRINTS, as one block of DATA, every PR keyed by its NUMBER and read from
   - a list as long as LIMIT says MAY BE TRUNCATED;
   - the calls collect() makes are COLLECT_BOUNDS, each worst case its timeout + DRAIN; a self-test case sums them
     against the SessionStart hook's limit READ from .claude/settings.json, leaving HOOK_MARGIN s; they get no stdin;
-  - ⟳ backlog #651: "no sweep-red issue" is not "the full sweep ran". The nightly scheduled run is the only regular
+  - ⟳ backlog #651: "no sweep-red issue" is not "the full sweep ran". The nightly run is the only regular
     FULL mutation sweep, and a run that is dropped or cancelled files nothing — so the block also prints the AGE of
     the last GREEN full sweep (`green_sweep_status`), STALE past FULL_SWEEP_STALE_HOURS, NO GREEN SWEEP when there
     is none, and CANNOT VERIFY when gh does not answer. ⟳ Phase 6 redesign: the age is read from ONE fact, the
-    `full-sweep-green` artifact the summary job uploads on a green scheduled sweep of master (`fetch_green_markers`,
+    `full-sweep-green` artifact the summary job uploads on a green dispatched sweep of master (`fetch_green_markers`,
     one GET) — never from a run, a job or a shard;
   - the ledger is read by ONE rule for the block and for every update — one `open(O_NOFOLLOW)`, one `fstat`, one
     read: a symlink, a non-regular file (a FIFO would block the read) or a file over MAX_LEDGER is NOT READ, and an
@@ -106,7 +106,7 @@ ISSUE_TIMEOUT = 15   # the `gh issue list` call for open `sweep-red` issues (PR 
 SWEEP_MARKER_TIMEOUT = 5   # the ONE `gh api` GET for the `full-sweep-green` markers (backlog #651 redesign)
 HOOK_MARGIN = 5
 # ⟳ backlog #651 (Phase 6 redesign, docs/reviews/coordinator/architecture-review-2026-11-15-sweep-liveness.md): the
-# summary job `mutation-sweep-complete` uploads an artifact of THIS name only on a GREEN scheduled sweep on master,
+# summary job `mutation-sweep-complete` uploads an artifact of THIS name only on a GREEN dispatched sweep on master,
 # first attempt (.github/workflows/ci.yml). The block reads that one fact; it never reads a run, a job or a shard.
 MARKER_NAME = "full-sweep-green"
 MARKER_KEPT_DAYS = 7     # the upload's retention-days: no marker at all after 7 days without a green sweep
@@ -1101,14 +1101,14 @@ def green_sweep_status(markers, why: str | None, now: float) -> tuple[str, str]:
     if best is None:
         return "never", (f"⚠ NO GREEN SWEEP — no `{MARKER_NAME}` marker from master (markers are kept "
                          f"{MARKER_KEPT_DAYS} days). Master has NOT been swept in full and green: "
-                         "`gh run list --workflow ci.yml --event schedule`.")
+                         "`gh run list --workflow ci.yml --event workflow_dispatch`.")
     age_h = (now - best_t) / 3600
     what = (f"last GREEN full sweep {age_h:.0f} h ago (run {clean(best['run_id'], 20)}, "
             f"commit {clean(best['head_sha'], 40)[:8]})")
     if age_h > FULL_SWEEP_STALE_HOURS:
         return "stale", (f"⚠ STALE — {what}, over {FULL_SWEEP_STALE_HOURS} h. The nightly run is the only regular full "
                          "sweep (backlog #651), and a red one is its sweep-red issue: "
-                         "`gh run list --workflow ci.yml --event schedule`.")
+                         "`gh run list --workflow ci.yml --event workflow_dispatch`.")
     return "fresh", f"{what}."
 
 
