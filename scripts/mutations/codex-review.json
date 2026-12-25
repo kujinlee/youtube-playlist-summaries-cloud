@@ -606,7 +606,7 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "args.effort,\n                                                     cwd=tree_at_dispatch)",
+        "args.effort,\n                                                              cwd=tree_at_dispatch)",
         "args.effort)"
       ]
     ],
@@ -1164,8 +1164,8 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "    span = {\"started_at\": None, \"ended_at\": None}",
-        "    span = {\"started_at\": utc_stamp(), \"ended_at\": None}"
+        "    span = {\"started_at\": None, \"ended_at\": None, \"effort\": None}",
+        "    span = {\"started_at\": utc_stamp(), \"ended_at\": None, \"effort\": None}"
       ]
     ],
     "expect": "P-T (regression) a refusal before any Codex run carries neither field"
@@ -1186,8 +1186,8 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, args.effort,\n                                                     cwd=tree_at_dispatch)\n        span[\"ended_at\"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves\n",
-        "        span[\"ended_at\"] = utc_stamp()\n        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, args.effort,\n                                                     cwd=tree_at_dispatch)\n"
+        "        code, stdout, message, timed_out, started = run_codex(slug, prompt, args.timeout, args.effort,\n                                                              cwd=tree_at_dispatch)\n        span[\"ended_at\"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves\n",
+        "        span[\"ended_at\"] = utc_stamp()\n        code, stdout, message, timed_out, started = run_codex(slug, prompt, args.timeout, args.effort,\n                                                              cwd=tree_at_dispatch)\n"
       ]
     ],
     "expect": "⭐ P-T the span covers every candidate model: started before the first run_codex call, ended after the second"
@@ -1252,8 +1252,8 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "effort=args.effort if span[\"started_at\"] else None",
-        "effort=REASONING_EFFORT if span[\"started_at\"] else None"
+        "span[\"effort\"] = args.effort",
+        "span[\"effort\"] = REASONING_EFFORT"
       ]
     ],
     "expect": "backlog #1052: the filed review's first line and the verdict name the effort of that run"
@@ -1274,8 +1274,8 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        " if span[\"started_at\"] else None,",
-        ","
+        "effort=span[\"effort\"],",
+        "effort=args.effort,"
       ]
     ],
     "expect": "backlog #1052: a refusal before any Codex run, and a Claude half's record, carry no effort"
@@ -1290,5 +1290,18 @@
       ]
     ],
     "expect": "backlog #1052: an effort that is not one of the known words is refused before codex is started"
+  },
+  {
+    "name": "build-review-lows r2 CX-3: a codex that is not on the PATH counts as started",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "not found on PATH\", None, False, False\n",
+        "not found on PATH\", None, False, True\n"
+      ]
+    ],
+    "expect": [
+      "r2 CX-3: the verdict names an effort only when the codex program was started: one that fails or hangs was"
+    ]
   }
 ]

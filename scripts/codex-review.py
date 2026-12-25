@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900] [--effort high]
-  scripts/codex-review.py --self-test  # 252 cases
+  scripts/codex-review.py --self-test  # 253 cases
 
 Exit codes — what each MEANS. What to DO on each (fall back or not) is stated ONCE, in
 `docs/plugins.md`'s rc line; this block does not restate it (#793 r1 M1: a copy here said the
@@ -914,7 +914,8 @@ def verdict_record(*, gate_ran: bool, exit_code: int, review_id: str, reason: st
         rec["started_at"] = started_at
     if ended_at is not None:
         rec["ended_at"] = ended_at
-    # backlog #1052: the reasoning effort Codex was ASKED for, under the same rule: only when a run was started.
+    # backlog #1052: the reasoning effort Codex was ASKED for, only when the codex program was
+    # started (r2 CX-3): one that failed or timed out was started, one that is not on the PATH was not.
     if effort is not None:
         rec["effort"] = effort
     return rec
@@ -1377,8 +1378,10 @@ def classify(exit_code: int, stdout: str, message: "str | None",
 
 
 def run_codex(model: str, prompt: str, timeout: int, effort: str,
-              cwd: "str | None" = None) -> "tuple[int, str, str | None, bool]":
-    """One `codex exec`. Returns (exit_code, stdout, final_message_or_None, timed_out).
+              cwd: "str | None" = None) -> "tuple[int, str, str | None, bool, bool]":
+    """One `codex exec`. Returns (exit_code, stdout, final_message_or_None, timed_out, started).
+    `started` is False only when the program could not be started at all; an exit code cannot say that, since a
+    codex that ran can itself exit 127.
 
     stdin is closed: `codex exec` otherwise blocks on "Reading additional input from stdin..." and
     hangs forever under automation (observed 2026-07-19 — indistinguishable from a slow model).
@@ -1434,13 +1437,13 @@ def run_codex(model: str, prompt: str, timeout: int, effort: str,
                 partial = partial.decode("utf-8", "replace")
             code, out, timed_out = 124, partial + f"\n[wrapper] timed out after {timeout}s", True
         except FileNotFoundError:
-            return 127, "[wrapper] `codex` not found on PATH", None, False
+            return 127, "[wrapper] `codex` not found on PATH", None, False, False
 
         message = None
         if os.path.exists(msg_path):
             with open(msg_path, encoding="utf-8", errors="replace") as f:
                 message = f.read()
-        return code, out, message, timed_out
+        return code, out, message, timed_out, True
     finally:
         if os.path.exists(msg_path):
             os.unlink(msg_path)
@@ -1614,15 +1617,15 @@ def main() -> int:
     # evidence for. The choice is made by `testimony_path`, not by an `if` here, so a case can
     # drive both directions and a mutation can invert it.
     # wave 2 P-T: the span of the Codex runs. Both stay `None` until the loop over models starts, so
-    # every `emit` reached before it (a refusal) records neither.
-    span = {"started_at": None, "ended_at": None}
+    # every `emit` reached before it (a refusal) records neither. `effort` stays `None` until a codex program started.
+    span = {"started_at": None, "ended_at": None, "effort": None}
 
     def emit(rc: int, *, gate_ran: bool, reason: str, model=None, attempts=None, hits=None,
              refused: bool = False, answers=None) -> int:
         rec = verdict_record(gate_ran=gate_ran, exit_code=rc, review_id=args.review_id,
                              reason=reason, refused=refused, loosening_answers=answers,
                              started_at=span["started_at"], ended_at=span["ended_at"],
-                             effort=args.effort if span["started_at"] else None,
+                             effort=span["effort"],
                              model=model, attempts=attempts,
                              head=head_at_dispatch, dirty=dirty_at_dispatch,
                              tree=tree_at_dispatch,
@@ -1665,9 +1668,11 @@ def main() -> int:
     span["started_at"] = utc_stamp()   # before the FIRST run_codex call
     for slug in models:
         print(f"[codex-review] trying {slug} ...", file=sys.stderr)
-        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, args.effort,
-                                                     cwd=tree_at_dispatch)
+        code, stdout, message, timed_out, started = run_codex(slug, prompt, args.timeout, args.effort,
+                                                              cwd=tree_at_dispatch)
         span["ended_at"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves
+        if started:
+            span["effort"] = args.effort
         # ⚠ THE SELF-REFERENCE CHECK IS GIVEN THE *PROMOTION* PATH, NOT `--out`. The tell it looks
         # for is a final message naming the file it is about to become — and the name an agent can
         # infer, and was measured inferring, is the durable `<subject>-r<N>-<writer>.md`, never the
@@ -3427,6 +3432,24 @@ def _self_test_body() -> int:
             (_ef3["rc"], _ef3["argv"], _ef3["verdict"]), (2, [], {}))
         chk("backlog #1052: a refusal before any Codex run, and a Claude half's record, carry no effort",
             [(bool(rec), "effort" in rec) for rec in (_vpt6, _crec)], [(True, False)] * 2)
+        # r2 CX-3: asked for is not started. The PATH holds `git` and at most a stub `codex`, never a real one.
+        def _started(how: str) -> tuple:
+            _d = os.path.join(td3, "bin-" + how)
+            os.makedirs(_d)
+            for _n, _do in (("git", f'exec {shlex.quote(shutil.which("git") or "git")} "$@"'),
+                            ("codex", {"fails": "exit 127", "hangs": "exec /bin/sleep 30"}.get(how))):
+                if _do:
+                    with open(os.path.join(_d, _n), "w", encoding="utf-8") as f:
+                        f.write(f"#!/bin/sh\n{_do}\n")
+                    os.chmod(os.path.join(_d, _n), 0o755)
+            _id = f"ef-{how}-r1-codex"
+            _r = _drive4(_id, os.path.join(_scr, _id + ".md"), _wb, "--effort", "low", "--timeout",
+                         "1" if how == "hangs" else "20", PATH=_d)
+            _v = _verdict_at(_id + ".verdict.json")
+            return _r.returncode, _v.get("gate_ran"), _v.get("effort")
+        chk("r2 CX-3: the verdict names an effort only when the codex program was started: one that fails or hangs was",
+            {how: _started(how) for how in ("missing", "fails", "hangs")},
+            {"missing": (1, False, None), "fails": (1, False, "low"), "hangs": (1, False, "low")})
         # ── r6 X1 (Codex), the reviewer's input: docs/reviews is ALREADY a symlink out of B ──────
         # `B/docs/reviews -> <tmp>/external/reviews`. The resolved --out is outside both checkouts,
         # so the identity rule alone passed it: rc 0, the filed review overwritten, no intrusion.

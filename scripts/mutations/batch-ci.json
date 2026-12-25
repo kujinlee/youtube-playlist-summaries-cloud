@@ -1546,8 +1546,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "re.sub(r\"^CI capacity:\\s*\", \"\", \" \".join(said))",
-        "\" \".join(said)"
+        "re.sub(r\"^CI capacity:\\s*\", \"\", _no_users(\" \".join(said)))",
+        "_no_users(\" \".join(said))"
       ]
     ],
     "expect": [
@@ -1793,7 +1793,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    if r.returncode and not (r.returncode == 1 and GATE_GONE in said):",
+        "    if r.returncode and not (r.returncode == 1 and GATE_GONE in said[:300]):",
         "    if r.returncode:"
       ]
     ],
@@ -1806,7 +1806,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "(r.returncode == 1 and GATE_GONE in said)",
+        "(r.returncode == 1 and GATE_GONE in said[:300])",
         "True"
       ]
     ],
@@ -2418,6 +2418,58 @@
     ],
     "expect": [
       "r1 CX-1: every place outside `status` and `land` that shows a child's words drops the user part, before its cut"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-1: a failed release is judged on the words that are shown, not on the words as they came",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "GATE_GONE in said[:300]",
+        "GATE_GONE in _cut(said, 300)"
+      ]
+    ],
+    "expect": [
+      "r2 CX-1: a failed release is judged on the gate's words as they came: a phrase past character 300 is not `gone`, though the shown words lose the address before it"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-2: a commit subject is cut before its user part is removed",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "{_cut(subject, 60)!r}",
+        "{_no_users(subject[:60])!r}"
+      ]
+    ],
+    "expect": [
+      "r2 CX-2: a commit subject, an exception's text and a file's line lose the user part before their cut"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-2: a line for stderr is shown as it came",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "print(_no_users(line), file=sys.stderr)",
+        "print(line, file=sys.stderr)"
+      ]
+    ],
+    "expect": [
+      "r2 CX-2: a line written to stderr drops the user part of an address"
+    ]
+  },
+  {
+    "name": "build-review-lows r2 CX-2: `main` shows every line as it came, a job's name included",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        out(_no_users(line))\n",
+        "        out(line)\n"
+      ]
+    ],
+    "expect": [
+      "r2 CX-2: `status` and `land` show a job's name without the user part of an address in it, red or cancelled"
     ]
   }
 ]
