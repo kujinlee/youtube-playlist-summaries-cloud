@@ -14773,13 +14773,15 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 _gate6.read_answered_asks = _real_ra
         _why6 = "ValueError: fixture: the answered asks <b>could not</b> be read"
         _u65a, _u900 = _unread6(_s65an), _unread6(_s900)
+        _plain900 = dict(_s65an, agenda=None)    # none recorded: the plain "nothing waits on you" line, no agenda note
         case("⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print "
-             "and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control "
-             "first: no error, no line)",
+             "and on the page, and leaves neither group NOT READ — nothing waiting (no agenda captured, then none recorded), "
+             "and three rows waiting (the control first: no error, no line)",
              (_s65c["errors"], _unread6(derive(goals, _s65c, "t")),
               [(needs_state(s_), s_["needs_not_read"], u[0], [_why6 in ln for ln in u[1]], u[2])
-               for s_, u in ((_s65an, _u65a), (_s900, _u900))]),
-             ({}, ([], [], []), [("none", [], [], [True], [True]), ("items", [], [], [True], [True])]))
+               for s_, u in ((_s65an, _u65a), (_plain900, _unread6(_plain900)), (_s900, _u900))],
+              ["nothing waits on you" in needs_lines(s_)[0] for s_ in (_s65an, _plain900)]),
+             ({}, ([], [], []), [("none", [], [], [True], [True])] * 2 + [("items", [], [], [True], [True])], [False, True]))
         case("⛔ backlog #900: ...and the snapshot still records it, so one whose marks were not read is never logged",
              [_why6 in c for c in _s65an["cannot"]], [True])
         _u900s = _unread6(_s900s)
@@ -14886,7 +14888,10 @@ def _self_test_cases(st, *, outside: dict) -> None:
 
         def _round997(v):
             record_agenda(_p997, dict(_rec997, until=v), "2026-12-17 20:00", src())
-            return snap_agenda({"agenda": derive_agenda(agendas(read_agenda_log(_p997))[-1], src())})[1].get("until")
+            try:
+                return snap_agenda({"agenda": derive_agenda(agendas(read_agenda_log(_p997))[-1], src())})[1].get("until")
+            except Malformed as exc:    # a red value here, never the end of the suite: later cases are what mutations name
+                return str(exc)
         case("⭐ backlog #997: the declared end survives the log and the snapshot — two agendas, each its own",
              [_round997(v) for v in ("2026-12-25 02:00", "2027-01-01 02:00")], ["2026-12-25 02:00", "2027-01-01 02:00"])
         _p997.unlink()
@@ -16400,6 +16405,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _step2 = next((ln for ln in _said.splitlines() if ln.strip().startswith("2. ")), "")
         case("⭐ main lends a step the `waits on` its row's declared thread carries (r1 Codex H1, the call site)",
              "waits on the owner (declared · NOT VERIFIED)" in _step2, True)
+        # asked before any case that READS this log: with the log elsewhere those end the suite
+        case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
+             ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         case("the logged snapshot carries the agenda, so --page replays it",
              ((read_log(r / "main" / LOG_REL)[-1:] or [{}])[0].get("agenda") or {}).get("at"), "2026-11-04 12:00")
         _af2 = r / "agenda2.txt"
@@ -16634,8 +16642,6 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⛔ main exits 2 when a source cannot run, logs nothing, and the page says why",
              (rc_down, len(read_log(r / "main" / LOG_REL)),
               out.is_file() and "could NOT run" in out.read_text()), (2, 1, True))
-        case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
-             ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         _write_world(r, good + "stray\n")
         with contextlib.redirect_stdout(io.StringIO()):
             rc_bad = main(["--snapshot"], root=r, run=fake(ok)[0])
