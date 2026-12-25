@@ -47,6 +47,10 @@ changes either. If one is missing or malformed, or Claude Code changes the numbe
 A REFUSAL IS THE ANSWER TO A SHAPE THE HOOK CANNOT READ (Phase 6, 2026-11-20): it is the safe side, and it is how a
 thrash on re-deriving bash's behaviour ends — `xargs rm`, brace lists, opaque variables and bracket targets alike.
 
+A `find` in that folder is exempt only when it can delete nothing but what it finds there (`_plain_find`): its start
+paths are written, with no glob; it follows no links; and it deletes with `-delete` or `-exec rm [options] {}` and runs
+nothing else. Any other `find` that names an `rm` there is refused, a quoted one (`-exec sh -c 'rm x'`) included.
+
 WHAT IS READ. Heredoc bodies are removed first (their text is data, not commands). The rest is split into words by
 `shlex` with the shell operators as punctuation; a word is in a COMMAND POSITION at the start and after `;`, `&`,
 `&&`, `|`, `||`, `(`, a newline, or `then`/`do`/`else`/`{`. Leading `NAME=value` words are skipped (and remembered:
@@ -83,7 +87,7 @@ earlier commands ran (a `source` is not followed).
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 141 cases
+    python3 scripts/check-rm-backup.py --self-test  # 152 cases
 """
 from __future__ import annotations
 
@@ -151,6 +155,10 @@ COMPOUND_OPEN, COMPOUND_CLOSE = {"if", "while", "until", "{"}, {"fi", "done", "e
 HEREDOC_RM = ("an unquoted heredoc body runs a command substitution with an `rm` the hook does not read; quote the "
               "delimiter (`<<'EOF'`)")
 FIND = "\0find"     # marks a `find … -delete` / `-exec rm` call: its start paths follow
+FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: the scratch exemption does not cover it (backlog #1051)
+FIND_TEXT = "\0find-text"    # a `find` whose `rm` is only in quoted text (`-exec sh -c 'rm x'`)
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+PLAIN_RM = re.compile(r"rm\0(?:--?[A-Za-z][A-Za-z-]*\0)*(?:--\0)?\{\}\0[;+]\0")   # `rm [options] {}`, each word ended by NUL
 
 
 class Unreadable(Exception):
@@ -584,6 +592,25 @@ def _opaque(toks: list[str], command: str, environ: dict[str, str]) -> tuple[boo
     return False, poisoned
 
 
+def _plain_find(tests: list[str], starts: list[str]) -> bool:
+    """THE one rule for a `find` the scratch exemption covers (backlog #1051): it deletes only what it finds under the
+    start paths written. `tests` is every word after them. Links are not followed: `-L`/`-follow` are refused before."""
+    if not starts or any(t.startswith("-") or re.search(r"[*?\[]", t) for t in starts):
+        return False         # `--`, `-O3` or `-files0-from` hides the real start; a glob may match a link leading out
+    if any(re.search(r"[$`]", w) or BRACE.search(w) for w in tests):
+        return False         # the shell may turn it into more words
+    for a in (a for a, w in enumerate(tests) if w in FIND_EXEC):
+        if not PLAIN_RM.match("".join(w.translate(UNPROTECT) + "\0" for w in tests[a + 1:])):
+            return False     # only `rm [options] {}`: no other command, path or `{}/..`
+    return True
+
+
+def _quoted_rm(args: list[str]) -> bool:
+    """A `find` that runs a command (not one of NOT_RUNNERS) with `rm` in its text: `-exec sh -c 'rm x' \\;`."""
+    return any(w in FIND_EXEC and os.path.basename(args[a + 1]) not in NOT_RUNNERS and any(map(mentions_rm, args[a + 1:]))
+               for a, w in enumerate(args[:-1]))
+
+
 def rm_calls(command: str, cwd: str, environ: dict[str, str],
              scratch: tuple[str, str] | None = None) -> list[tuple[list[str], str | None]]:
     """Each `rm` in a command position: (its expanded target words, the cwd it runs in or None if unknown)."""
@@ -700,7 +727,7 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
         elif base == "xargs" and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]):
             raise Refuse("`xargs rm` deletes targets the hook cannot see")
         elif base == "find" and ("-delete" in args or (
-                {"-exec", "-execdir", "-ok", "-okdir"} & set(args)       # `-exec sudo rm {}` is an `-exec rm`
+                FIND_EXEC & set(args)       # `-exec sudo rm {}` is an `-exec rm`
                 and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]))):
             starts = []
             lead, follow = 1, False
@@ -716,7 +743,15 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                     break
                 starts.append(w)
             found = [t for raw in (starts or ["."]) for t in expand_words(raw, env)]
-            calls.append(([FIND] + found, here))
+            plain = _plain_find(args[lead + len(starts):], found if starts else [])
+            calls.append(([FIND if plain else FIND_ODD] + found, here))
+        elif base == "find" and _quoted_rm(args):
+            rest = itertools.dropwhile(lambda w: w.startswith("-"), args[1:])
+            for w in list(itertools.takewhile(lambda w: not w.startswith("-"), rest)) or ["."]:
+                try:
+                    calls.append(([FIND_TEXT] + expand_words(w, env), here))
+                except Refuse:
+                    pass         # a start the hook cannot see: the docstring's BOUND on quoted text
         elif name == "cd":
             old = here
             simple = (depth == 0 and not guarded and prev_sep in (None, ";", "&&", "\n")
@@ -858,14 +893,21 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
             return []     # read only for a pattern command name (`/bin/r? v`); anything else names no `rm`
         raise
     for targets, here in calls:
-        if targets and targets[0] == FIND:
+        if targets and targets[0] in (FIND, FIND_ODD, FIND_TEXT):
             # a `find` that deletes: allowed only when every start path is exempt (it needs no backup)
+            exempt = scratch if targets[0] == FIND else None
             for t in targets[1:]:
                 base = t if os.path.isabs(t) else (os.path.join(here, t) if here is not None else None)
-                if base is None or not all(_inside(p, root) or in_scratch(p, scratch)
+                if targets[0] == FIND_TEXT:
+                    if base is not None and in_scratch(base, scratch):
+                        raise Refuse("a `find` in the session scratchpad runs an `rm` inside quoted text, which the "
+                                     "hook cannot see: use `-delete` or `-exec rm {} +`")
+                    continue
+                if base is None or not all(_inside(p, root) or in_scratch(p, exempt)
                                            for p in (base, os.path.realpath(base))):    # -H, `link/`: where it LEADS
                     raise Refuse("`find -delete` / `-exec rm` outside the session scratchpad deletes targets the "
-                                 "hook cannot see")
+                                 "hook cannot see (inside it: a literal start path, then only `-delete` or "
+                                 "`-exec rm [options] {}`)")
             continue
         for t in targets:
             # r7: ANY `[` in a target is refused, quoted, escaped or bare. The lexer drops quotes, so `"[a]"[bc]` (one
@@ -1088,6 +1130,42 @@ def _self_test_body() -> int:
         case("`find -delete` in another session's scratch, or from the parent of this one's, is refused (backlog #1051)",
              [targets(f"find {d} -delete") for d in (scratch, scratch2, os.path.dirname(scratch), base)],
              [[]] + ["refused"] * 3)
+        # what a `find` in the scratch folder may run (backlog #1051): each refusal beside the plain form, allowed
+        def finds(*tails, cwd=work):
+            return [targets("find " + t.replace("S/", scratch + "/").replace("W/", work + "/"), cwd=cwd) for t in tails]
+        case("a `find` in the scratch folder may delete with `-delete` or `-exec rm [options] {}` (backlog #1051)",
+             finds("S/ -delete", "S/ -type f -exec rm -rf {} \\;", "S/ -exec rm {} ';'", "S/ -execdir rm -f -- {} +",
+                   "S/ -exec rm {} \\; -o -exec rm -r {} +", "-H S/ -delete"), [[]] * 6)
+        case("a scratch `find` whose `-exec rm` names an outside path is refused, each exec form (backlog #1051)",
+             finds(*(f"S/ {x} rm -rf W/dir \\;" for x in ("-exec", "-execdir", "-ok", "-okdir"))), ["refused"] * 4)
+        case("every exec clause of a scratch `find` must be plain, beside `-delete` too (backlog #1051)",
+             finds("S/ -exec rm {} \\; -exec rm -rf W/dir \\;", "S/ -delete -exec rm -rf W/dir \\;",
+                   "S/ -exec rm {} \\; -exec sh -c 'rm -rf W/dir' \\;"), ["refused"] * 3)
+        case("`{}` with a prefix, a suffix or a second operand is refused in a scratch `find` (backlog #1051)",
+             finds("S/ -exec rm -rf {}/../../x \\;", "S/ -exec rm -rf W/{} \\;", "S/ -exec rm -rf {} W/dir \\;",
+                   "S/ -exec rm -rf W/dir {} +", "S/ -exec rm -- -x {} \\;", "S/ -exec rm - {} \\;"), ["refused"] * 6)
+        case("a wrapped `rm` in a scratch `find` is refused (backlog #1051)",
+             finds("S/ -exec sudo rm {} \\;", "S/ -exec sh -c 'rm -rf W/dir' \\;", "-L S/ -exec bash -c 'cd W/ && rm x' \\;")
+             + finds(". -exec sh -c 'rm x' \\;", "-exec sh -c 'rm x' \\;", cwd=scratch), ["refused"] * 5)
+        case("quoted `rm` text is data to a scratch `find -exec grep`; outside it a wrapped `rm` stays a bound (backlog #1051)",
+             finds("S/ -exec grep -l 'rm x' {} \\;", "W/ -exec sh -c 'rm x' \\;", "$(pwd) -exec sh -c 'rm x' \\;"), [[]] * 3)
+        case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
+             finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
+        os.symlink(os.path.join(work, "dir"), os.path.join(scratch, "out"))
+        case("a glob in a scratch `find` start is refused: a match may be a link leading outside (backlog #1051)",
+             finds("S/*/ -delete", "S/o?t/ -delete", "S/[o]ut/ -delete") + [targets(f"G='*/'; find {scratch}/$G -delete")],
+             ["refused"] * 4)
+        os.remove(os.path.join(scratch, "out"))
+        case("a scratch `find` that follows links is refused (backlog #1051)",
+             finds("-L S/ -delete", "S/ -follow -delete", "-HL S/ -exec rm {} \\;")
+             + [targets("X=-L; find $X . -delete", cwd=scratch)], ["refused"] * 4)
+        case("a `find` run in the scratch folder must write its start path: `-files0-from`, `--`, `-O3` hide it (backlog #1051)",
+             finds("-files0-from list -delete", "-- W/ -delete", "-O3 W/ -delete", ". -delete", cwd=scratch),
+             ["refused"] * 3 + [[]])
+        os.makedirs(os.path.join(root, "x"))
+        case("a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)",
+             [targets(f"find {root}/{t}") for t in ("x -exec rm -rf {}/y \\;", "* -delete")], [[], []])
+        shutil.rmtree(root)
         case("the scratch folder's parents are backed up, its content is not (backlog #1051)",
              [targets(f"rm -rf {d}") for d in (f"{scratch}/big", f"{scratch}/..", os.path.dirname(scratch), f"{base}/s")],
              [[], [os.path.dirname(rel)], [os.path.dirname(rel)], [os.path.dirname(os.path.dirname(rel))]])
