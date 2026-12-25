@@ -3962,9 +3962,10 @@ def _self_test_body() -> int:
                               "print(asked[1] + ' blob 11\\n| 1 | bad |')")]
          == [(_HIST_WANT, ["log", "cat-file"] + ["show"] * 4)] * 3)
     case("backlog #1045: a working copy equal to the last commit adds no version of its own",
-         lambda: (list(with_working([("c3", 1003, "same")], "same")), _history_world(_HIST, _HIST_NOW)[2],
+         lambda: (list(with_working([("c3", 1003, "same")], "same")), list(with_working([], "new")),
+                  _history_world(_HIST, _HIST_NOW)[2],
                   _history_world(["| 1 | one |\n", "| 1 | uno |\n"], "| 1 | one |\n")[0])
-         == ([("c3", 1003, "same")], (1000, 1003, "c3", " one |"),
+         == ([("c3", 1003, "same")], [], (1000, 1003, "c3", " one |"),
              [(1, (1000, 5000, "working", " uno |")), (2, None)]))
     case("backlog #1045: when git can read no version at all, no row claims a history (as before the batch read)",
          lambda: _history_world(_HIST, _HIST_NOW, batch="pass", show_fails=True)[0] == [(1, None), (2, None)])
