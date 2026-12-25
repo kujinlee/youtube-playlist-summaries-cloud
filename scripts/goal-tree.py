@@ -16405,6 +16405,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _step2 = next((ln for ln in _said.splitlines() if ln.strip().startswith("2. ")), "")
         case("⭐ main lends a step the `waits on` its row's declared thread carries (r1 Codex H1, the call site)",
              "waits on the owner (declared · NOT VERIFIED)" in _step2, True)
+        # asked before any case that READS this log: with the log elsewhere those end the suite
+        case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
+             ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         case("the logged snapshot carries the agenda, so --page replays it",
              ((read_log(r / "main" / LOG_REL)[-1:] or [{}])[0].get("agenda") or {}).get("at"), "2026-11-04 12:00")
         _af2 = r / "agenda2.txt"
@@ -16429,7 +16432,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 main(["--print"], root=r, run=fake(ok)[0], now=t)
             return _heads997(b.getvalue())
         case("⭐ backlog #997 r1 CL-2: main hands --print the reader's clock, not the logged snapshot's",
-             [(len(got) >= 2, got == _heads997(render_text(_last, t) if _last else "")) for t in ("2026-12-25 03:00", "2026-12-25 01:59")
+             [(len(got) >= 2, got == _heads997(render_text(_last, t))) for t in ("2026-12-25 03:00", "2026-12-25 01:59")
               for got in [_t20(lambda: _print997(t))]], [(True, True)] * 2)
         with contextlib.redirect_stdout(io.StringIO()):
             _rc_badtick = main(["--tick-agenda", "1"], root=r, run=fake(ok)[0], now="2026-11-04 12:03")
@@ -16639,8 +16642,6 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⛔ main exits 2 when a source cannot run, logs nothing, and the page says why",
              (rc_down, len(read_log(r / "main" / LOG_REL)),
               out.is_file() and "could NOT run" in out.read_text()), (2, 1, True))
-        case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
-             ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         _write_world(r, good + "stray\n")
         with contextlib.redirect_stdout(io.StringIO()):
             rc_bad = main(["--snapshot"], root=r, run=fake(ok)[0])
