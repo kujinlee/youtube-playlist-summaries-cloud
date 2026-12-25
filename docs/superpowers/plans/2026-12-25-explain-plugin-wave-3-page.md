@@ -377,7 +377,7 @@ cannot be checked.` — fact row F19, which the checkers plan owns. The template
 | K1 | no `docs/features.md`, backlog in place; then no `docs/backlog.md`, tree in place | each: exit 2, the two lines above for that file, exactly one `cp` line; running it and building again gives a page |
 | K2 | first build, empty root, seed present | page with tray, exit 0, `features.fragment.html` beside it |
 | K3 | `seed_retry` at four inputs in one case | the arguments for (failed, names the remedy, seed present); no arguments and the note for seed absent; no arguments and no note for rc 0 and for remedy not named |
-| K4 | `gen-backlog-page.py`, composer stand-in that fails without naming the remedy | the trayless page, exit 0, as today |
+| K4 | `gen-backlog-page.py`, composer stand-in that writes a line to a file at each call and fails every time without naming the remedy | exactly one call, the trayless page, exit 0, as today |
 | K5 (P8 a) | no page at the output; the seed page and every other page with a tray removed | page without tray, the `⚠` line, exit 0 |
 | K6 (P8 b) | a page without a tray at the output; the seed page and every other page with a tray removed | replaced, the same `⚠` line, exit 0 |
 | K7 (P8 c) | a page with its tray at the output; the seed page and every other page with a tray removed | `FAILED` with the reason, exit 1, page bytes identical |
@@ -391,7 +391,7 @@ cannot be checked.` — fact row F19, which the checkers plan owns. The template
 | K15 | `_seed_retry` in each generator: no composer, a composer that raises on import, one without `seed_retry` | no arguments; no note, then a note naming the exception, twice; the page is still written trayless where none had a tray |
 
 - [ ] **Step 1.** Write K1–K16; see each fail but K4, and the `gen-backlog-page.py` halves of K13 and K15. Those are
-  regression cases: K4 is proven by the mutation that makes `seed_retry` always answer.
+  regression cases: K4 is proven by the mutation that makes `seed_retry` always answer, which adds a second call.
 - [ ] **Step 2.** Write the template; implement `seed_retry` and move `gen-backlog-page.py` onto it, with what the
   Interfaces list as moving; then the generator's build order; then the three edits to the page's words.
   Tray-on-first-page cases may move from `gen-backlog-page.py` to
