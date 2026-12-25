@@ -4,7 +4,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "if _inside(m, root) or (session and f\"/{session}/scratchpad/\" in _entry(m) + \"/\"):",
+        "if _inside(m, root) or in_scratch(m, scratch):",
         "if _inside(m, root):"
       ]
     ],
@@ -788,8 +788,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "(`mktemp -d \\\"$SCRATCH/x.XXXX\\\"` with a \"",
-        "\""
+        "(`mktemp -d {scratch}/x.XXXX`); ",
+        "; "
       ]
     ],
     "expect": [
@@ -814,7 +814,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "if not m or scratch not in os.path.realpath(m[1]) + \"/\":",
+        "if not m or not in_scratch(os.path.realpath(m[1]), scratch):",
         "if not m:"
       ]
     ],
@@ -1236,6 +1236,188 @@
     ],
     "expect": [
       "r7: a quoted set beside an active one, and an escaped `]` hiding a range, are refused (R7-1 `\"[a]\"[bc]`, R7-2 `[a\\]-z]`)"
+    ]
+  },
+  {
+    "name": "backlog #1051: the folder number loses its leading zeros",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "% 10**12:012d}",
+        "% 10**12}"
+      ]
+    ],
+    "expect": [
+      "the scratch folder's number is computed from the session id, as measured on two sessions (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: any session's scratch folder is exempt",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "parts == [\"s\", _number(session), \"scratchpad\"]",
+        "parts[::2] == [\"s\", \"scratchpad\"]"
+      ]
+    ],
+    "expect": [
+      "`find -delete` in another session's scratch, or from the parent of this one's, is refused (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: the scratch folder's parent is exempt",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "return parts == [\"s\", _number(session), \"scratchpad\"] or",
+        "return parts[:2] == [\"s\", _number(session)] or"
+      ]
+    ],
+    "expect": [
+      "the scratch folder's parents are backed up, its content is not (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a scratch folder beside the user's temp folder is exempt",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "parts[0] != \"..\" and ",
+        ""
+      ]
+    ],
+    "expect": [
+      "a path that only looks like the scratch folder is backed up (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: the older form is exempt for any session",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "parts[1:] == [session, \"scratchpad\"]",
+        "parts[2:] == [\"scratchpad\"]"
+      ]
+    ],
+    "expect": [
+      "the older folder form, named by the full session id, is exempt for its own session only (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: the older form is not exempt",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        " or parts[0] != \"..\" and parts[1:] == [session, \"scratchpad\"]",
+        ""
+      ]
+    ],
+    "expect": [
+      "the older folder form, named by the full session id, is exempt for its own session only (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: the scratch rule reads the path as written, links not resolved",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "_entry(path), base)",
+        "path, base)"
+      ]
+    ],
+    "expect": [
+      "a link in the scratch folder is removed freely; what it leads to outside is backed up (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: the temp folder of any user is this one's",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "parts = os.path.relpath(_entry(path), base)",
+        "parts = os.path.relpath(re.sub(r\"/claude-\\d+/\", f\"/{os.path.basename(base)}/\", _entry(path)), base)"
+      ]
+    ],
+    "expect": [
+      "a path that only looks like the scratch folder is backed up (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a malformed session id is used",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        " or not SESSION_ID.fullmatch(session)",
+        ""
+      ]
+    ],
+    "expect": [
+      "a missing or malformed session id exempts nothing (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a session id followed by a newline is used",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "SESSION_ID.fullmatch(session)",
+        "re.match(SESSION_ID.pattern + '$', session)"
+      ]
+    ],
+    "expect": [
+      "a missing or malformed session id exempts nothing (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a session id that is not text crashes the hook",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "if not isinstance(session, str) or not SESSION_ID",
+        "if not SESSION_ID"
+      ]
+    ],
+    "expect": [
+      "a missing or malformed session id exempts nothing (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a relative or missing temp folder is used",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        " or not os.path.isabs(tmp)",
+        ""
+      ]
+    ],
+    "expect": [
+      "a missing, empty or relative temp folder in the hook's environment exempts nothing (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a `find` in the scratch folder is judged only as outside it",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "_inside(p, root) or in_scratch(p, scratch)",
+        "_inside(p, root)"
+      ]
+    ],
+    "expect": [
+      "`find -delete` in another session's scratch, or from the parent of this one's, is refused (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a refusal does not say that the scratch folder is unknown",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "note that this session's scratch folder is not known here, so nothing is exempt",
+        "write literal paths"
+      ]
+    ],
+    "expect": [
+      "a refusal names this session's scratch folder, or says it is not known (backlog #1051)"
     ]
   }
 ]
