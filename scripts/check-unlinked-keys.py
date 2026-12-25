@@ -48,7 +48,8 @@ kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font
   ⚠ BOUND, toward a miss: an `INLINE` element the page's CSS displays as a block still carries a qualifier or
   a backtick across (`<span>next task</span> <span>#4</span>` is `task #4`, as the same words in plain text
   are), and a tag NOT in `INLINE` inside a backtick span splits the span, which can change which side of a
-  backtick a later key in that block is on. No tag rule can see CSS.
+  backtick a later key in that block is on. No tag rule can see CSS. And a tag of `INLINE` does not end a URL
+  whose query has begun: `<a href="u">https://x.com/?a</a><b>n=#12</b>` reads as one URL, so `#12` is missed.
   ⚠ BOUND, toward a wrong NUMBER (backlog #944, R4-M1): digits after the tag that ends the `#`'s block are
   dropped once a digit came before it IN that block, so `#1<font>23</font>` is reported as `#1`, not the `#123`
   a reader sees. It is still reported. The other order is worse: a table cell's key would take the next cell's digits, and two real
@@ -236,6 +237,7 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
     joints = {start for start, seg in zip(starts, segs) if seg[3]}
     out: list[str] = []
     head_at: dict[int, int] = {}  # the end of each key, linked or not, to its list's head (`ns.list_head`)
+    fragments = ns.url_fragments(text)
     at_hash = text.find("#")
     while at_hash != -1:
         here, at_hash = at_hash, text.find("#", at_hash + 1)
@@ -252,7 +254,7 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
             continue
         # ⟳ backlog #943: a `#N` after `/` is a key only as the next key of a list (the shared `list_head`); a tag
         # before the `#` is a gap, so the key there heads its own list.
-        head = here if here in joints else ns.list_head(text, here, head_at)
+        head = here if here in joints else ns.list_head(text, here, head_at, fragments)
         if head is None:
             continue
         key = m.group(0)
@@ -391,6 +393,15 @@ def _self_test_body() -> int:
           labels("<p>docs/<b>#12/#13</b></p>")),
          ([], [], ["line 1: #1000", "line 1: #1001", "line 1: backlog #1002", "line 1: backlog #1003"],
           ["line 1: #2", "line 1: #4"], ["line 1: #12", "line 1: #13"]))
+    # Backlog #945: a URL's fragment after `=`, `?` or `&` anchors no list, linked or not. The linked root is the input
+    # the other two readers cannot show: a linked key is not reported, and the list after it used to be.
+    case("#945: a URL fragment after `=` is no key and anchors no list, inside a link too; `x = #12` still is",
+         (labels('<p><a href="u">https://example.com/?q=#12</a>/#13</p>'), labels("<p>https://example.com/?q=#12/#13</p>"),
+          labels('<p><a href="u">#12</a>/#13</p>'), labels("<p>x = #12/#14</p>")),
+         ([], [], ["line 1: #13"], ["line 1: #12", "line 1: #14"]))
+    case("CX-2: a key after a URL with no query is reported, though a tag hides the space between them",
+         (labels("<p><b>https://x.com</b>=#12</p>"), labels('<p><a href="u">https://x.com</a><b>n=#13</b></p>')),
+         (["line 1: #12"], ["line 1: #13"]))
     # ── adjacent negatives: the same key, one thing changed ───────────────────────────────────
     case("a key inside <a> is linked, not reported",
          labels('<p><a href="b.html#r12">backlog #12</a> and <a href="x">#3</a></p>'), [])
