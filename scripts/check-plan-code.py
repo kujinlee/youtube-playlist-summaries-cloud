@@ -664,6 +664,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # closure reaches check-docs.py, which quotes the path, so it and the two targets that load it (begin-plan.py,
 # check-compaction-boundary.py) join as HOLDERS. The same audit, child processes included, saw 0 opens of any backlog.md
 # in the three suites (control: check-features, 37).
+# ⟳ 2026-12-25, 64 -> 65: pre-ci-gates.py, a new target, quotes the path, so it joins as a HOLDER. The same audit saw 0
+# opens of the live backlog.md in its suite (control: check-features, 37).
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
@@ -693,7 +695,8 @@ DATA_PATHS = {
                    "scripts/gen-features-page.py", "scripts/gen-goals-page.py",
                    "scripts/gen-status-ask-page.py", "scripts/goal-tree.py",
                    "scripts/mkt_isolate.py", "scripts/mkt_seed_repo.py", "scripts/mkt_stage.py",
-                   "scripts/page_markup.py", "scripts/prune-merged-worktrees.py", "scripts/record-review-verdict.py",
+                   "scripts/page_markup.py", "scripts/pre-ci-gates.py", "scripts/prune-merged-worktrees.py",
+                   "scripts/record-review-verdict.py",
                    "scripts/regen-pages.py", "scripts/session-state.py"}),
     ),
     # ── backlog #980: a DIRECTORY key (ending `/`) declares the DATED pages directly in it (`DATED_PAGE`) ──────
@@ -7568,8 +7571,6 @@ def _self_test_body() -> int:
                                       "scripts/explainer-serve.py",
                                       "scripts/fixture_git.py",
                                       "scripts/gates-for-pr.py",
-                                      # backlog #1024: the before-a-push runner of verify's fast steps.
-                                      "scripts/pre-ci-gates.py",
                                       "scripts/gen-backlog-page.py",
                                       "scripts/gen-features-page.py",
                                       "scripts/gen-goals-page.py",
@@ -7591,6 +7592,8 @@ def _self_test_body() -> int:
                                       "scripts/page_chrome.py",
                                       "scripts/page_markup.py",
                                       "scripts/peer-sites.py",
+                                      # backlog #1024: the before-a-push runner of verify's fast steps.
+                                      "scripts/pre-ci-gates.py",
                                       # backlog #589: the merged-worktree archiver, with its manifest.
                                       "scripts/prune-merged-worktrees.py",
                                       # ⟳ 2026-11-08, backlog #428: the push gate's detection.
