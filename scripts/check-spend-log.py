@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 43 cases
+    python3 scripts/check-spend-log.py --self-test  # 44 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -341,8 +341,10 @@ def typed_span(run: Run, now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple
     ordered = [(a, b) for a, b in spans if a <= b]
     if spans and not ordered:
         raise ValueError(f"End {run.end!r} precedes Start {run.start!r}")
+    # `b - now` here and `a - now` below, never `now + END_SLACK`: that sum overflows on the last day `datetime`
+    # holds (r1 CL-4, r2 CX-2).
     plausible = [(a, b) for a, b in ordered
-                 if (sy is not None or _a_year_after(a) > now) and b <= now + END_SLACK]
+                 if (sy is not None or _a_year_after(a) > now) and b - now <= END_SLACK]
     if len(plausible) == 1:
         got_at: list[dt.datetime] = []
         for label, t in zip(("Start", "End"), plausible[0]):
@@ -359,7 +361,6 @@ def typed_span(run: Run, now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple
     if sy is None:
         # backlog #909: only a typed End year reaches here with a backwards reading. No bound on how OLD the Start is:
         # an earlier year is ordered (else the refusal above), so a backwards one is this year's or the next's.
-        # `a - now`, not `now + END_SLACK`: that sum overflows on the last day `datetime` holds (r1 CL-4).
         back = [a for a, b in spans if b < a and a - now <= END_SLACK]
         if back:
             ahead = " or the day after now" if back[-1] > now else ""       # r1 CX-1: the last year may be the next's
@@ -1524,6 +1525,11 @@ def _self_test_body() -> int:
                "10000; a date its Start's own year lacks still names that year", safe(c42),
                [f"End '01-01 00:10', read in 10000, {far}",
                 "End '02-29 00:10' is no date in 9999, its Start's year"])
+
+    # 43 — r2 CX-2: the End test on an ORDERED line; c41's third row reads a backwards one.
+    check_case("backlog #909: a dated line read on the last day datetime holds is refused for its year, never an OverflowError",
+               safe(lambda: why("9999-12-30 10:00", "9999-12-30 11:00", (9999, 12, 31, 23, 30))),
+               f"Start {far}; End {far}")
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

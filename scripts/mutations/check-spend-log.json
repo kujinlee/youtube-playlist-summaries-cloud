@@ -136,7 +136,7 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "_a_year_after(a) > now) and b <= now + END_SLACK]",
+        "_a_year_after(a) > now) and b - now <= END_SLACK]",
         "_a_year_after(a) > now)]"
       ]
     ],
@@ -559,5 +559,16 @@
       ]
     ],
     "expect": "backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming the year; a Start still in the future is not called backwards"
+  },
+  {
+    "name": "backlog #909 r2 CX-2: the End test adds a day to now, which overflows on the last day of 9999",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "b - now <= END_SLACK]",
+        "b <= now + END_SLACK]"
+      ]
+    ],
+    "expect": "backlog #909: a dated line read on the last day datetime holds is refused for its year, never an OverflowError"
   }
 ]

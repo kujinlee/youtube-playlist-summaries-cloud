@@ -147,7 +147,8 @@ def ended_early(exc: BaseException) -> list[str]:
     else the block's own function (its statement called a library, or raised itself). BOUND: a body not so named
     that sits below a wrapper which IS (`_self_test_guarded` calling `_run_body`) is located at that wrapper's call.
     BOUND (r1 CX-2, CL-5): the function the block called is taken as the body, and a traceback cannot say it is not:
-    a decorated body not so named is located in its decorator's wrapper, and cases written inline in the block, at
+    a decorated body not so named is located in its decorator's wrapper (unless a frame below the block IS so
+    named: the deepest of those wins, as above), and cases written inline in the block, at
     the line of the same-file helper that raised.
 
     ALWAYS ONE LINE, AND IT ALWAYS PRINTS (r1 Codex M2/M3 = Claude L2). An exception whose `__str__` raises is
