@@ -763,9 +763,11 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
               timeout: float = TITLE_CALL_TIMEOUT, token: str | None = None, span: float | None = None) -> int:
     """`--title-pass`: ONE bounded pass, in its own process. Refuses unless it leads its own process group (the
     parent kills that group) and titling is on. Holds an exclusive lock on the cache directory for its WHOLE life,
-    so it is the only writer of the cache; a second pass prints {"busy": true} and starts nothing. Saves every
-    TITLE_SAVE_EVERY new titles and at the end, on this thread; prints ONE line of JSON — counts, the stop reason
-    and `why`: key -> a fixed reason, never section text. A save that raises ends the process nonzero (r3 L5).
+    so it is the only writer of the cache; a second pass prints {"busy": true} and starts nothing. Saves the cache as
+    loaded before its first call, then every TITLE_SAVE_EVERY new titles and at the end, on this thread; prints ONE
+    line of JSON — counts, the stop reason and `why`: key -> a fixed reason, never section text. A save that raises
+    ends the process nonzero (r3 L5), so a cache that cannot be written when the pass begins costs no call (backlog
+    #974). BOUND: a disk that fills later loses the titles made since the last save, and the calls in flight.
     ⟳ S2 r1: it runs only with the one-time token `start_pass` gave it (Codex H1, `_claim_token`); it restores
     SIGCHLD to SIG_DFL before any call, so an ignored SIGCHLD inherited from its parent cannot blind a call's exit
     code (Claude L1); and it starts no call once `span` seconds have passed since it began — a duration the PARENT
@@ -803,6 +805,7 @@ def pass_main(out: pathlib.Path, days: int, projects: pathlib.Path, *, binary: s
     at = now()
     secs = sections(load(projects, days, at)[0])
     cache, note = load_titles(path)
+    save_titles(path, cache, secs, at)      # before the first call: a cache that cannot be written costs no call
     unsaved = [0]
 
     def every(c: dict) -> None:
@@ -2859,7 +2862,7 @@ def _self_test_body() -> int:
             case("4.26 who calls (backlog #974): a Refresh while a build holds the page is refused 409 BEFORE its title "
                  "pass — no call starts and no title is saved",
                  (held26[0], "a build is already running" in held26[1].decode(), started(ok_marks) - n0,
-                  titles_path(out4).exists()), (409, True, 0, False))
+                  load_titles(titles_path(out4))[0]), (409, True, 0, {}))
 
             def refresh_with(rep: dict, wait: float, hold: float | None) -> tuple[int, dict]:
                 """A Refresh whose pass reports `rep`, while another build TAKES the lock during that pass and holds
@@ -2965,6 +2968,26 @@ def _self_test_body() -> int:
                  "the same account, for every shape of report — and the page still served says both",
                  [refresh_failing(r) for r, _ in accounts29],
                  [(500, "OSError: [Errno 28] fixture disk full — " + words, True) for _, words in accounts29])
+            # a cache that cannot be written, found out BEFORE the calls are spent: a Refresh over three due sections
+            # with a writable cache, then two with a DIRECTORY in the cache's place
+            presses31 = []
+            for name31, blocked31, times31 in (("t4ok", False, 1), ("t4dir", True, 2)):
+                o31 = switched(td / name31 / OUT_REL)
+                if blocked31:
+                    titles_path(o31).mkdir()
+                CONFIG["out"], CONFIG["projects"] = o31, proj3
+                try:
+                    for _ in range(times31):
+                        n0 = started(ok_marks)
+                        c31, b31 = refresh_response({"days": 3})
+                        t31 = json.loads(b31).get("titles", {})
+                        presses31.append((c31, started(ok_marks) - n0, len(load_titles(titles_path(o31))[0]),
+                                          "the title pass FAILED (exit 1)" in t31.get("note", "")))
+                finally:
+                    CONFIG["out"], CONFIG["projects"] = out4, proj
+            case("4.31 who calls (backlog #974): a Refresh whose title cache cannot be written starts NO call, at every "
+                 "press, rebuilds the page and says the pass failed; with a writable cache it calls and saves",
+                 presses31, [(200, 3, 3, False), (200, 0, 0, True), (200, 0, 0, True)])
             err15 = io.StringIO()
             with contextlib.redirect_stderr(err15):
                 rc15 = main(["--title-rounds", "1", "--out", str(td / "t4f" / OUT_REL), "--projects", str(proj)])
