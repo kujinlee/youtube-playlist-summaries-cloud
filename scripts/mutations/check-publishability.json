@@ -2791,11 +2791,22 @@
     "To refresh: replace its names with \""
    ],
    [
-    ". Keep the second block: no session lists those names, this repository's instructions do\"]",
-    "\"]"
+    ". Keep the second block: this",
+    ". The second block: this"
    ]
   ],
   "expect": "CLI: the stale warning's refresh replaces the first block of names only, and keeps the second block"
+ },
+ {
+  "name": "build-review-lows r1 CL-2: the stale warning says again that no session lists the names of the second block",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "Keep the second block: this repository's instructions name those tools\"]",
+    "Keep the second block: no session lists those names, this repository's instructions do\"]"
+   ]
+  ],
+  "expect": "CLI: the stale warning gives for the second block only the reason that holds, and none about what sessions list (build-review-lows r1 CL-2)"
  },
  {
   "name": "backlog #930: the output of `claude --version` is decoded strictly, so a byte that is not UTF-8 crashes the scan",

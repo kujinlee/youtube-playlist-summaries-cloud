@@ -639,7 +639,8 @@ def sweep_beats(directory: str, own_pid: int, wall_now: float, flock=fcntl.flock
     A watchdog starting under a dead pid in the instant the sweeper holds that lock fails to take it, says
     `heartbeat NOT WRITTEN` once, and takes it at its next poll — a stop may block once, never pass falsely.
     Bounds: at most BEAT_SWEEP_MAX directory entries EXAMINED per call; a `<pid>.json` with NO `<pid>.lock` beside it
-    is not swept (no watchdog leaves one: the lock is taken before the first write and unlinked after the json).
+    is not swept. No watchdog leaves one (the lock is taken before the first write and unlinked after the json),
+    except a sweep whose unlink of the json failed: the later unlinks still ran, so that heartbeat stays.
     r2 M1 — WHICH entries: the call lists every NAME (one directory read, no call per entry), draws a start uniformly
     from `rng` (default: the module's `random`; tests pass a seeded `random.Random`) AFTER the listing, and examines
     the BEAT_SWEEP_MAX names from there, wrapping at the end (the whole listing when it is no longer). THE BOUND: at

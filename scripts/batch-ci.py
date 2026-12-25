@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 252 cases
+    python3 scripts/batch-ci.py --self-test              # 257 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -857,17 +857,27 @@ def _both_ends(text: str) -> str:
     return f"{text[:half]} …[{len(text) - 2 * half} characters cut]… {text[-half:]}"
 
 
+def _no_users(text: str) -> str:
+    """PURE. `text` with the user part of every address removed: `scheme://user:secret@host` and `scheme://token@host`
+    both become `scheme://host` (build-review-lows r1 CX-1). EVERY place in this file that shows a child's own words
+    passes them through here BEFORE it cuts them: a cut inside an address drops the `@` and leaves the secret.
+    A token cannot be told from a user name, so `ssh://git@host` loses its `git` too. The ssh short form
+    `git@host:path` can hold no secret and is kept, as is an `@` after the host. BOUND: a secret holding a raw `/`,
+    `?`, `#` or space is no valid address, and is not recognised."""
+    return re.sub(r"(?<=://)[^\s/?#]*@", "", text)
+
+
 def _git(run, cwd, *args) -> str:
     r = run(["git", *args], cwd)
     if r.returncode:
-        raise CannotRun(f"git {' '.join(args[:3])} failed: {_both_ends((r.stderr or r.stdout).strip())}")
+        raise CannotRun(f"git {' '.join(args[:3])} failed: {_both_ends(_no_users(r.stderr or r.stdout).strip())}")
     return r.stdout
 
 
 def _gh_json(run, cwd, *args):
     r = run(["gh", *args], cwd)
     if r.returncode:
-        raise CannotRun(f"gh {' '.join(args[:2])} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        raise CannotRun(f"gh {' '.join(args[:2])} failed: {_no_users(r.stderr or r.stdout).strip()[:300]}")
     try:
         return json.loads(r.stdout)
     except json.JSONDecodeError as exc:
@@ -895,7 +905,7 @@ def merge_into(run, wt, sha: str, clean_only: bool = False) -> "str | None":
 
     unmerged = [f for f in _git(run, wt, "diff", "--name-only", "--diff-filter=U", "-z").split("\0") if f]
     if not unmerged:
-        return abort(f"git merge failed: {(r.stderr or r.stdout).strip()[:200]}")
+        return abort(f"git merge failed: {_no_users(r.stderr or r.stdout).strip()[:200]}")
     if clean_only:
         return abort("it conflicts in " + ", ".join(unmerged))
     outside = [f for f in unmerged if f not in UNION_FILES]
@@ -1021,7 +1031,7 @@ def _merge_ready(run, root, n: int, head: str, conflict_ok: bool) -> tuple[bool,
         r = run(["python3", str(wt / MERGE_READY), "--pr", str(n)], wt)
     finally:
         _drop_worktree(run, root, wt)
-    return merge_ready_admits(r.returncode, f"{r.stdout or ''}\n{r.stderr or ''}", conflict_ok)
+    return merge_ready_admits(r.returncode, _no_users(f"{r.stdout or ''}\n{r.stderr or ''}"), conflict_ok)
 
 
 PR_FIELDS = "number,state,isDraft,baseRefName,isCrossRepository,headRefOid,headRefName,statusCheckRollup"
@@ -1209,7 +1219,7 @@ def status(run, root, branch: str, out) -> int:
         rid = got["CI"][0]["databaseId"]
         lr = run(["gh", "run", "view", str(rid), "--log-failed"], root)
         if lr.returncode:
-            raise CannotRun(f"gh run view --log-failed failed: {lr.stderr.strip()[:200]}")
+            raise CannotRun(f"gh run view --log-failed failed: {_no_users(lr.stderr).strip()[:200]}")
         entries = []
         names = _git(run, root, "ls-tree", "-r", "--name-only", tip, "--", "scripts/mutations").splitlines()
         for path in (p for p in names if p.endswith(".json")):
@@ -1410,7 +1420,7 @@ def _land_steps(run, root, branch: str, members: list, trees: list, k: int, mast
         # the tree assertion after the merge is the backstop, and it STOPS LOUDLY on exactly that.
         r = run(["gh", "pr", "merge", str(n), "--squash", "--match-head-commit", use], root)
         if r.returncode:
-            out(f"STOP — gh refused to merge PR #{n}: {(r.stderr or r.stdout).strip()[:300]}")
+            out(f"STOP — gh refused to merge PR #{n}: {_no_users(r.stderr or r.stdout).strip()[:300]}")
             return 1
         _git(run, root, "fetch", "-q", "origin", f"+refs/heads/{BASE}:{REMOTE_BASE}")
         master = _git(run, root, "rev-parse", REMOTE_BASE).strip()
@@ -1463,7 +1473,7 @@ def _ask(run, root, out, kind: str, *opts: str,
     reserves nothing); (False, None) when refused, after printing the STOP, which ends in `rest`; CannotRun when the
     gate cannot decide."""
     r = run(["python3", _gate(root), "--ask", kind, *opts], root)
-    said = [x.strip() for x in f"{r.stdout or ''}\n{r.stderr or ''}".splitlines() if x.strip()]
+    said = [x.strip() for x in _no_users(f"{r.stdout or ''}\n{r.stderr or ''}").splitlines() if x.strip()]
     if r.returncode == 1 and any(x.startswith("usage:") for x in said):    # R1-CL-L1: a caller bug, not "CI is busy"
         raise CannotRun(f"the CI capacity gate answered this script's argv with a usage error (a batch-ci.py bug): "
                         f"{' '.join(said)[:600]}")
@@ -1493,7 +1503,7 @@ def _settle(run, root, out, *args: str) -> None:
     run appears or at its expiry."""
     r = run(["python3", _gate(root), *args], root)
     if r.returncode:
-        said = " ".join(f"{r.stdout or ''} {r.stderr or ''}".split())[:300]
+        said = " ".join(_no_users(f"{r.stdout or ''} {r.stderr or ''}").split())[:300]
         out(f"⚠ CI capacity: {args[0]} {args[1]} failed (rc {r.returncode}): {said}. The reservation ends when its "
             f"run appears or at its expiry.")
 
@@ -1515,7 +1525,7 @@ def _give_up(run, root, rid: str) -> None:
     """`--release` a reservation that must be GONE before the next ask. One that already ended (the gate's "no live
     reservation") is gone; any other failure leaves that unknown: CannotRun."""
     r = run(["python3", _gate(root), "--release", rid], root)
-    said = " ".join(f"{r.stdout or ''} {r.stderr or ''}".split())[:300]
+    said = " ".join(_no_users(f"{r.stdout or ''} {r.stderr or ''}").split())[:300]
     if r.returncode and not (r.returncode == 1 and GATE_GONE in said):
         raise CannotRun(f"the CI capacity gate could not release {rid} to renew it (rc {r.returncode}): {said}. "
                         f"The landing refresh was not pushed")
@@ -1653,6 +1663,65 @@ def _self_test_body() -> int:
          guarded(lambda: [_both_ends(t) for t in ("a" * 1000 + "b" * 1000, "a" * 1000 + "x" + "b" * 1000,
                                                   "a" * 1000 + "x" * 57 + "b" * 1000)]),
          ["a" * 1000 + "b" * 1000] + ["a" * 1000 + f" …[{n} characters cut]… " + "b" * 1000 for n in (1, 57)])
+
+    # ── no child's words show the user part of an address (build-review-lows r1 CX-1). Expected texts are by hand. ──
+    addresses = [
+        ("user and secret", "fatal: unable to access 'https://sam:s3cret@example.test/r.git/': 403",
+         "fatal: unable to access 'https://example.test/r.git/': 403"),
+        ("token only", "https://tok_abc@example.test/r", "https://example.test/r"),
+        ("two addresses", "https://a:one@x.test/r then http://two@y.test/s", "https://x.test/r then http://y.test/s"),
+        ("%40 in the secret", "https://sam:p%40ss@example.test/r", "https://example.test/r"),
+        (": in the secret", "https://sam:p:s:s@example.test/r", "https://example.test/r"),
+        ("@ in the secret", "https://sam:p@ss@example.test/r", "https://example.test/r"),
+        ("a port", "https://sam:s3cret@example.test:8443/r", "https://example.test:8443/r"),
+        ("ssh:// loses its user too", "ssh://git@example.test:22/o/r.git", "ssh://example.test:22/o/r.git"),
+        ("the ssh short form can hold no secret: kept", "git@example.test:o/r.git", "git@example.test:o/r.git"),
+        ("no user part", "https://example.test:8443/r.git", "https://example.test:8443/r.git"),
+        ("@ in a path", "https://example.test/o/r@v2/x@y", "https://example.test/o/r@v2/x@y"),
+        ("@ in a query", "https://example.test?by=a@b.test", "https://example.test?by=a@b.test"),
+        ("a scoped package", "https://registry.test/@scope/pkg and @scope/pkg@1.2.3",
+         "https://registry.test/@scope/pkg and @scope/pkg@1.2.3"),
+        ("a branch and a mail address", "feat/a@b, sam@example.test", "feat/a@b, sam@example.test"),
+    ]
+    case("r1 CX-1: an address in a child's words loses its user part, and nothing else in the text changes",
+         [(what, guarded(lambda: _no_users(said))) for what, said, _ in addresses],
+         [(what, shown) for what, _, shown in addresses])
+    case("r1 CX-1: an address that sits across the cut has lost its user part before the cut",
+         [git_failure("a" * 970 + "https://sam:" + secret + "@example.test/r" + "b" * 1500)
+          for secret in ("s3cret" * 5, "x" * 40)],
+         ["raised CannotRun: git push -q failed: " + "a" * 970 + "https://example.test/rbbbbbbbb …[492 characters cut]… "
+          + "b" * 1000] * 2)
+
+    def shown_by(limit, rc, act, before="", after=""):
+        """(the first address's host is shown, a user part is shown) in all that `act(run, out)` says when its child
+        ends `rc` having written `_said_with_users`. git's own bookkeeping commands succeed, saying nothing."""
+        seen = []
+        words = before + _said_with_users(limit) + after
+
+        def child(cmd, cwd=None):
+            quiet = cmd[1] in ("worktree", "diff") or "--abort" in cmd
+            return subprocess.CompletedProcess(cmd, *((0, "", "") if quiet else (rc, "", words)))
+        seen.append(str(guarded(lambda: act(child, seen.append))))
+        said = " ".join(seen)
+        return "https://example.test/r" in said, "sam:" in said
+
+    case("r1 CX-1: every place outside `status` and `land` that shows a child's words drops the user part, before its cut",
+         {what: shown_by(*how) for what, how in {
+             "_git": (SAID_MAX, 1, lambda run, out: _git(run, ".", "fetch")),    # its cut has the case above
+             "_gh_json": (300, 1, lambda run, out: _gh_json(run, ".", "pr", "list")),
+             "merge_into": (200, 1, lambda run, out: merge_into(run, ".", "0" * 40)),
+             "_merge_ready, a hold": (240, 3, lambda run, out: _merge_ready(run, ".", 7, "0" * 40, False), "HOLD "),
+             "_merge_ready, its last line": (200, 2, lambda run, out: _merge_ready(run, ".", 7, "0" * 40, False)),
+             "_ask, refused": (600, 1, lambda run, out: _ask(run, ".", out, "land")),
+             "_ask, a usage error": (600, 1, lambda run, out: _ask(run, ".", out, "land"), "usage: "),
+             "_ask, undecided": (600, 2, lambda run, out: _ask(run, ".", out, "land")),
+             "_ask, admitted": (600, 0, lambda run, out: _ask(run, ".", out, "land"), "", "\n0123456789abcdef\n"),
+             "_settle": (300, 1, lambda run, out: _settle(run, ".", out, "--release", "0123456789abcdef")),
+             "_give_up": (300, 1, lambda run, out: _give_up(run, ".", "0123456789abcdef")),
+         }.items()},
+         dict.fromkeys(("_git", "_gh_json", "merge_into", "_merge_ready, a hold", "_merge_ready, its last line",
+                        "_ask, refused", "_ask, a usage error", "_ask, undecided", "_ask, admitted", "_settle",
+                        "_give_up"), (True, False)))
 
     # ── names and readiness ──
     case("the batch branch is batch/<UTC yyyymmdd-hhmm>",
@@ -2164,6 +2233,12 @@ def _fx(cwd, *args) -> str:
     return r.stdout.strip()
 
 
+def _said_with_users(limit: int) -> str:
+    """A child's words with a user and a secret in two addresses: one at the start, one across character `limit`."""
+    text = "see https://sam:s3cret@example.test/r "
+    return text + "x" * (limit - 40 - len(text)) + "https://sam:" + "s3cret" * 10 + "@late.test/r" + "y" * 1500
+
+
 class _FakeGitHub:
     """`gh` for the end-to-end cases: PRs, CI runs and squash merges over a bare `origin` repository. It also
     answers `check-merge-ready.py` (`merge_ready`): READY when GitHub could squash the head, else NOT READY only
@@ -2255,7 +2330,7 @@ class _FakeGitHub:
             want = a[a.index("--match-head-commit") + 1]
             h = self.head(n)
             if self.refuse_merge:
-                return no("GraphQL: Pull request is in an unmergeable state")
+                return no("GraphQL: " + _said_with_users(291))
             if want != h:
                 return no(f"head {h} does not match {want}")
             if h not in self.green_heads:
@@ -2279,7 +2354,8 @@ class _FakeGitHub:
         if a[:2] == ["run", "view"]:
             rid = int(a[2])
             if "--log-failed" in a:
-                return ok(self.logs.get(rid, ""))
+                log = self.logs.get(rid, "")
+                return no(_said_with_users(200)) if log is None else ok(log)     # None: gh cannot give the log
             return ok(json.dumps({"jobs": self.jobs.get(rid, [])}))
         return no(f"fake gh: unhandled {a}")
 
@@ -2949,6 +3025,10 @@ def _e2e_body(case, td: Path) -> None:
     rc = go("status", branch)
     case("status: a red sweep owned by ONE member's diff ejects it, and says how to re-assemble",
          (rc, "EJECT PR #1" in text(), "--exclude 1" in text()), (1, True, True))
+    gh.logs[rid] = None
+    rc = go("status", branch)
+    case("r1 CX-1: `status` drops the user part of an address when gh cannot give a red run's log (rc 2)",
+         (rc, "https://example.test/r" in text(), "sam:" in text()), (2, True, False))
     gh.logs[rid] = "mutation-sweep (2)\tx\tZ mutation SURVIVED — drop the guard: the suite stayed green, so no\n"
     rc = go("status", branch)
     case("⛔ C5 at the call site: PR 1 edits the target, PR 2 a helper it imports -> BISECT, never eject PR 1",
@@ -3249,6 +3329,8 @@ def _e2e_body(case, td: Path) -> None:
     rc = go("land", b5, "--land")
     case("R1-F7: land STOPS on a merge gh refused, saying so",
          (rc, "gh refused to merge PR #6" in text(), gh.prs[6]["state"]), (1, True, "OPEN"))
+    case("r1 CX-1: `land` drops the user part of an address in gh's refusal to merge",
+         ("https://example.test/r" in text(), "sam:" in text()), (True, False))
     gh.refuse_merge = False
     gate["rc"] = 1
     mark, n1 = len(order), len(merges())

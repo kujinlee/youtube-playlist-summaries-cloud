@@ -433,7 +433,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        if r.returncode:\n            out(f\"STOP — gh refused to merge PR #{n}: {(r.stderr or r.stdout).strip()[:300]}\")\n            return 1\n",
+        "        if r.returncode:\n            out(f\"STOP — gh refused to merge PR #{n}: {_no_users(r.stderr or r.stdout).strip()[:300]}\")\n            return 1\n",
         ""
       ]
     ],
@@ -2360,8 +2360,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "{_both_ends((r.stderr or r.stdout).strip())}",
-        "{(r.stderr or r.stdout).strip()[:300]}"
+        "{_both_ends(_no_users(r.stderr or r.stdout).strip())}",
+        "{_no_users(r.stderr or r.stdout).strip()[:300]}"
       ]
     ],
     "expect": [
@@ -2379,6 +2379,45 @@
     ],
     "expect": [
       "backlog #932: words longer than the limit keep both ends and say how many characters were cut; at the limit they are whole"
+    ]
+  },
+  {
+    "name": "build-review-lows r1 CX-1: only `user:secret@` is removed from an address, so a token alone is shown",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "r\"(?<=://)[^\\s/?#]*@\"",
+        "r\"(?<=://)[^\\s/?#:]*:[^\\s/?#]*@\""
+      ]
+    ],
+    "expect": [
+      "r1 CX-1: an address in a child's words loses its user part, and nothing else in the text changes"
+    ]
+  },
+  {
+    "name": "build-review-lows r1 CX-1: `_git` cuts the words first, so an address across the cut leaves its secret",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "_both_ends(_no_users(r.stderr or r.stdout).strip())",
+        "_no_users(_both_ends((r.stderr or r.stdout).strip()))"
+      ]
+    ],
+    "expect": [
+      "r1 CX-1: an address that sits across the cut has lost its user part before the cut"
+    ]
+  },
+  {
+    "name": "build-review-lows r1 CX-1: a failed gh command's words are shown as they came",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "{' '.join(args[:2])} failed: {_no_users(r.stderr or r.stdout)",
+        "{' '.join(args[:2])} failed: {(r.stderr or r.stdout)"
+      ]
+    ],
+    "expect": [
+      "r1 CX-1: every place outside `status` and `land` that shows a child's words drops the user part, before its cut"
     ]
   }
 ]
