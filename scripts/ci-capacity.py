@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1118 cases
+    python3 scripts/ci-capacity.py --self-test  # 1120 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -4081,7 +4081,12 @@ def _self_test(stop=None, part=None) -> int:
     def body(st):
         st.child = child
         states.append(st)
-        _self_test_body(st, part)
+        try:
+            _self_test_body(st, part)
+        except BaseException as exc:    # `suite_stop` counts it as a failed case HERE; the whole run is told it too
+            if child is not None:
+                child.record(f"part {part}: its suite ended early", False, f"got {fixture_git.raised(exc)}")
+            raise
     with fixture_git.isolated():
         rc = suite_stop.run(body, SELF_TEST_SUMMARY, tail=_count_tail, stop=stop)
         if child is not None:
@@ -4091,12 +4096,15 @@ def _self_test(stop=None, part=None) -> int:
 
 def _count_tail(st):
     """What a run with no red case still owes: 2 when a part's result cannot be used (backlog #823, F5), else the
-    declared-count check (`# 606 cases` in the docstring) of a WHOLE run. One part (`--part t3a`) has neither. A case a
-    part reports as NOT RUN is missing from the count, so the count check turns it red."""
+    declared-count check (`# 606 cases` in the docstring) of a WHOLE run. One part (`--part t3a`) has neither. A run with
+    cases NOT RUN is not compared: `suite_stop` has printed how many and exits 4, and a [DRIFT] would hide that."""
+    import fixture_git
     if st.part not in (None, "all"):
         return None
     if st.part is None and st.part_problems:
         return 2
+    if fixture_git.not_run_names():
+        return None
     return suite_stop.declared_tail(__doc__)(st)
 
 
@@ -4114,10 +4122,15 @@ def _part_argv(part: str) -> list:
 
 
 def _self_test_parts(st) -> None:
-    """Every part at once, each case recorded here as it arrives; `st.part_problems` is what `_count_tail` reads."""
+    """Every part at once, each case recorded here as it arrives; `st.part_problems` is what `_count_tail` reads. The parts
+    say how many cases they did not run, not which; each is entered as NOT RUN here, where `suite_stop` counts them."""
+    import fixture_git
     import suite_parts
-    st.part_problems = suite_parts.run_parts(SELF_TEST_PARTS, _part_argv, st.record, deadline_s=SELF_TEST_PART_TIMEOUT_S,
-                                             env={**os.environ, BASH_CACHE_ENV: str(_BASH_CACHE)}).problems
+    st.part_problems, not_run = suite_parts.run_parts(
+        SELF_TEST_PARTS, _part_argv, st.record, deadline_s=SELF_TEST_PART_TIMEOUT_S,
+        env={**os.environ, BASH_CACHE_ENV: str(_BASH_CACHE)})
+    for n in range(not_run):
+        fixture_git.not_run(f"case {n + 1} of {not_run} of the parts", "run each part alone (`--part`) to see its name")
 
 
 def _self_test_body(state, part=None) -> None:
@@ -8312,6 +8325,9 @@ def _task5_cases(case, part: str = "all") -> None:
         real = load + ("def two(case, part):\n    case('fine case', 1, 1)\n    case('red case', 1, 2)\n"
                        "m._task6_cases = two\nsys.exit(m._self_test(None, 't6'))\n")
         crash = stub + "c.record('fine case', True)\nos._exit(0)\n"
+        raises = load + ("def boom(case, part):\n    case('fine case', 1, 1)\n    raise ValueError('no such row')\n"
+                         "m._task6_cases = boom\nsys.exit(m._self_test(None, 't6'))\n")
+        some_not_run = stub + "c.record('fine case', True)\nc.finish(1, 1, 3)\nsys.exit(4)\n"
         gpid = T / "hang.pid"
         hang = stub + (f"open({str(gpid) + '.tmp'!r}, 'w').write(str(os.getpid()))\n"
                        f"os.rename({str(gpid) + '.tmp'!r}, {str(gpid)!r})\ntime.sleep(120)\n")
@@ -8334,8 +8350,9 @@ def _task5_cases(case, part: str = "all") -> None:
             return proc.returncode, out
         runs = [whole({"t6": real}), whole({"a": crash}), whole({"a": crash, "t6": real}),
                 whole({"a": stub + "time.sleep(120)\n"}, secs=1),
-                whole({"a": hang, "b": red_after_hang}, stop=json.dumps({"at": ["red case"], "nonce": "n823"}))]
-        (rc1, out1), (rc2, out2), (rc3, out3), (rc4, out4), (rc5, out5) = map(answer, runs)
+                whole({"a": hang, "b": red_after_hang}, stop=json.dumps({"at": ["red case"], "nonce": "n823"})),
+                whole({"t6": raises}), whole({"a": some_not_run})]
+        (rc1, out1), (rc2, out2), (rc3, out3), (rc4, out4), (rc5, out5), (rc6, out6), (rc7, out7) = map(answer, runs)
         red_line = "  [FAIL] red case: got 1, want 2"
         case("#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1",
              (rc1, red_line in out1.splitlines(), "1/2 self-test cases passed" in out1.splitlines(), "CANNOT RUN" in out1),
@@ -8344,6 +8361,11 @@ def _task5_cases(case, part: str = "all") -> None:
              (rc2, "CANNOT RUN \u2014 part a: " in out2, "[FAIL]" in out2), (2, True, False))
         case("#823: a part that crashed beside a red case: the red case wins, exit 1, and the crash is still said",
              (rc3, red_line in out3.splitlines(), "CANNOT RUN \u2014 part a: " in out3), (1, True, True))
+        case("#823: a part whose body raised is a failed case of the whole run, which names the exception: exit 1",
+             (rc6, "  [FAIL] part t6: its suite ended early: got RAISED ValueError: no such row" in out6.splitlines(),
+              "CANNOT RUN" in out6), (1, True, False))
+        case("#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]",
+             (rc7, "3 cases NOT RUN" in out7.splitlines(), "[DRIFT]" in out7), (4, True, False))
         case("#823: a part past SELF_TEST_PART_TIMEOUT_S is cut and said, exit 2",
              (rc4, "still running after 1 s" in out4), (2, True))
 

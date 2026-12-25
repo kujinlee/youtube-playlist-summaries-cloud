@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One owner for a `--self-test` split into PARTS that run at once, each in a child process of its own.
 
-    python3 scripts/suite_parts.py --self-test  # 38 cases
+    python3 scripts/suite_parts.py --self-test  # 51 cases
 
 WHY THIS EXISTS (backlog #823; design: `docs/reviews/coordinator/architecture-review-2026-12-05-parallel-parts.md`).
 Two suites were split by hand and each got half of it right. A split suite decides a verdict, so its runner needs
@@ -12,14 +12,19 @@ THE PARENT calls `run_parts(parts, argv_for, record, *, deadline_s, env=None)`. 
 as it arrives, so `suite_stop.State.record` can end the run from inside it. The answer is an `Outcome`:
 
   * `problems`: `(part, why)` for each part whose result CANNOT BE USED, once per part. It crashed, could not be started,
-    was cut at the deadline, gave no summary, wrote something unreadable, ran nothing, or its summary disagrees with its
-    records or with its exit status. Also one for the parts together, when a `total` was given and does not add up.
+    was cut at the deadline, gave no summary, wrote something unreadable or anything after its summary, ran nothing, or
+    its summary disagrees with its records or with its exit status. Also one for the parts together, when a `total` was
+    given and does not add up, or when NOTHING WAS STARTED: this Python has no `os.waitid` (macOS before 3.13), or SIGCHLD
+    is ignored in the calling process, so no part's exit status could be read.
   * `not_run`: how many cases the parts reported as NOT RUN.
 
 ⛔ A PROBLEM IS CANNOT RUN, NOT A RED CASE (Phase 6 F5, settled in backlog #823). It is printed and returned, and never
 passed to `record`. The caller must exit 2 when `problems` is not empty, UNLESS a case was red: then 1. Never 0. With
 `suite_stop`, return 2 from the `tail`, which runs only when no case failed. Every reader of a suite's exit status takes
 2 as red: `check-plan-code.py` (a mutant is NOT CHECKED), `check-selftest-counts.py`, `pre-ci-gates.py` (CANNOT RUN), `ci.yml`.
+
+THE DEADLINE is looked at between records too. A case that `record` had not been given by then is not relayed, and its part
+is a problem; a red case relayed before it stays red.
 
 THE CHILD calls `child()` first, before anything replaces its environment. It returns None in a process that `run_parts`
 did not start, else a `Child`: `record(name, passed, detail)` for each case, then `finish(ran, passed, not_run, total)`
@@ -37,7 +42,11 @@ part sees that within about half a second and kills its own group, inside a case
 
 ⚠ STATED BOUNDS. A descendant that leaves the group (`setsid`, `setpgid`) is not killed. A part whose starter dies before the
 part has called `child()` ends itself only when it gets there. A part held inside C code that keeps the GIL cannot see
-that its starter is gone. `os.waitid` is needed: on macOS that is Python 3.13 or later.
+that its starter is gone. An interrupt after a part's process has started and before `run_parts` holds it leaves that part
+until its starter ends. One call of `record` that never returns is not ended by the deadline. Something else in the calling
+process can reap a part, or ignore SIGCHLD after the start: that status is lost, and the part is a problem. A record that a
+descendant writes after its part has exited can be lost. The wait for the groups' end asks with signal 0, which delivers
+nothing, after the leaders were reaped: if a number was given out again by then, it waits for another group, 5 s at most.
 """
 from __future__ import annotations
 
@@ -66,15 +75,16 @@ class Outcome(NamedTuple):
 
 
 class _Part:
-    """One started part: its process, the read end of its record pipe, its output, and what it has recorded."""
+    """One part: its process once it is started, the read end of its record pipe, its output, and what it recorded."""
 
-    def __init__(self, name, proc, fd, out):
-        self.name, self.proc, self.fd, self.out = name, proc, fd, out
+    def __init__(self, name, fd, out):
+        self.name, self.fd, self.out, self.proc = name, fd, out, None
         self.buf, self.eof, self.bad, self.summary = b"", False, None, None
         self.ran = self.passed = 0
 
-    def read(self, record: Callable) -> None:
+    def read(self, record: Callable, deadline: float) -> None:
         """Relay what is in the pipe now. Never waits, and never for an end of file: a descendant may hold the pipe.
+        The deadline is looked at before each record: `record` may be slow, and what it has not had by then it never gets.
         The rounds are bounded for a descendant that keeps writing; they cover the largest pipe (1 MiB on Linux)."""
         for _ in range(0 if self.eof else 20):
             try:
@@ -86,22 +96,33 @@ class _Part:
                 return
             *lines, self.buf = (self.buf + data).split(b"\n")
             for line in lines:
+                if time.monotonic() >= deadline:
+                    self.bad = self.bad or "its cases were not all relayed at the deadline, so it was cut"
+                    self.eof = True
+                    return
                 self._take(line, record)
 
     def _take(self, line: bytes, record: Callable) -> None:
         got = _message(line)
         if got is None or self.summary is not None:
-            self.bad = self.bad or f"it wrote {line[:80]!r} where a record belongs"
-        elif got[0] == "end":
-            self.summary = got[1:]
-        else:
+            self._misplaced(line)
+        if got is None:
+            return
+        if got[0] == "end":
+            self.summary = self.summary or got[1:]
+        else:                           # after the summary too: a red case is relayed, wherever it stands
             self.ran += 1
             self.passed += got[2]
             record(got[1], got[2], got[3])
 
+    def _misplaced(self, line: bytes) -> None:
+        self.bad = self.bad or f"it wrote {line[:80]!r} where a record belongs"
+
     def why(self, rc: int) -> Optional[str]:
         """Why this part's result cannot be used, now that it exited with `rc`; None when it can."""
         import fixture_git
+        if self.buf:                    # a line with no end: it may be a red case that was cut
+            self._misplaced(self.buf)
         if self.bad:
             return self.bad
         if self.summary is None:
@@ -125,7 +146,7 @@ class _Part:
 
 
 def _message(line: bytes) -> Optional[list]:
-    """`["case", name, passed, detail]` or `["end", total, ran, passed, not_run]`; None for anything else."""
+    """`["case", name, passed, detail]` or `["end", total, ran, passed, not_run]`, no number below 0; None for anything else."""
     try:
         got = json.loads(line)
     except (ValueError, RecursionError):
@@ -135,8 +156,17 @@ def _message(line: bytes) -> Optional[list]:
     kinds = [type(x) for x in got[1:]]
     if got[:1] == ["case"] and kinds in ([str, bool, str], [str, bool, type(None)]):
         return got
-    if got[:1] == ["end"] and kinds in ([int] * 4, [type(None), int, int, int]):
+    if got[:1] == ["end"] and kinds in ([int] * 4, [type(None), int, int, int]) and min(x or 0 for x in got[1:]) >= 0:
         return got
+    return None
+
+
+def _cannot_run() -> Optional[str]:
+    """Why no part may be started in this process, or None. Asked once, before anything starts."""
+    if not hasattr(os, "waitid"):
+        return f"os.waitid is missing from Python {sys.version.split()[0]} (on macOS it needs 3.13 or later)"
+    if signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN:
+        return "SIGCHLD is ignored in this process, so the exit status of every part would be lost"
     return None
 
 
@@ -149,6 +179,10 @@ def run_parts(parts, argv_for: Callable, record: Callable, *, deadline_s: float,
         problems.append((name, why))
         print(f"CANNOT RUN — part {name}: {why}. Any case it had not recorded is NOT RUN.")
 
+    unfit = _cannot_run()
+    if unfit is not None:
+        problem(TOGETHER, unfit)
+        return Outcome(tuple(problems), 0)
     deadline = time.monotonic() + deadline_s
     try:
         for name in parts:
@@ -156,12 +190,12 @@ def run_parts(parts, argv_for: Callable, record: Callable, *, deadline_s: float,
                 _start(started, name, argv_for(name), os.environ if env is None else env)
             except OSError as exc:
                 problem(name, f"it could not be started ({type(exc).__name__}: {exc})")
-        live = list(started)
+        live = [p for p in started if p.proc is not None]
         while live:
             cut = time.monotonic() >= deadline
             for part in list(live):
                 rc = _exited(part.proc)                    # BEFORE the read: all that an exited part wrote is in the pipe
-                part.read(record)
+                part.read(record, deadline)
                 if rc is None and not cut:
                     continue
                 live.remove(part)
@@ -180,24 +214,23 @@ def run_parts(parts, argv_for: Callable, record: Callable, *, deadline_s: float,
         sys.stdout.flush()
         return Outcome(tuple(problems), sum(s[3] for s in summaries))
     finally:
-        _end([p.proc for p in started])
+        _end([p.proc for p in started if p.proc is not None])
         for part in started:
             os.close(part.fd)
             part.out.close()
 
 
 def _start(started: list, name: str, argv: list, env) -> None:
+    """The part is in `started` BEFORE its process exists, so nothing that can raise stands between the two: a process
+    `_end` does not know of would be left running. `started` owns the read end and the output from then on."""
     out = tempfile.TemporaryFile()
     r, w = os.pipe()
     try:
+        part = _Part(name, r, out)
+        started.append(part)
         os.set_blocking(r, False)
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, pass_fds=(w,),
-                                start_new_session=True, env={**env, ENV: f"{w}:{os.getpid()}"})
-        started.append(_Part(name, proc, r, out))
-    except BaseException:
-        os.close(r)
-        out.close()
-        raise
+        part.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, pass_fds=(w,),
+                                     start_new_session=True, env={**env, ENV: f"{w}:{os.getpid()}"})
     finally:
         os.close(w)
 
@@ -206,7 +239,7 @@ def _exited(proc) -> Optional[int]:
     """The exit status of `proc`, or None while it runs. It is NOT reaped (WNOWAIT): only `_end` reaps."""
     try:
         info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
-    except ChildProcessError:           # SIGCHLD is ignored here, so the kernel reaped it and its status is lost
+    except ChildProcessError:           # reaped by someone else (`record` waited for it, or set SIGCHLD to be ignored)
         proc.wait()                     # returns at once and marks it reaped, so `_end` signals nothing by this number
         return -signal.SIGCHLD
     if info is None:
@@ -288,6 +321,10 @@ def _watch(starter: int) -> None:
 # ── the suite: stub children only, no git, no server, no network ─────────────────────────────────────────────
 def _self_test() -> int:
     import fixture_git
+    unfit = _cannot_run()
+    if unfit is not None:
+        print(f"CANNOT RUN — {unfit}. No case was run.")
+        return 2
     with fixture_git.isolated():
         return _self_test_body()
 
@@ -318,7 +355,7 @@ def _self_test_body() -> int:
             "    time.sleep(120)\n")
     green = "c.record('g1', True)\nc.record('g2', True)\nc.finish(2, 2)\n"
 
-    def drive(stubs, deadline=90, record=None, env=None):
+    def drive(stubs, deadline=25, record=None, env=None):
         """(the outcome, the records, what was printed) of `run_parts` over `{part: code}`; a part whose code is None is a
         program that does not exist. A raise out of `run_parts` is the outcome's one problem, of the part "raised"."""
         got, buf = [], io.StringIO()
@@ -370,16 +407,16 @@ def _self_test_body() -> int:
         case("4 the output of a part with a red case is shown, each line behind the part's name",
              text, "red | context of r1\n")
 
-        flag = td / "seen"
-        waits = (f"c.record('early', True)\nend = time.monotonic() + 60\nwhile not os.path.exists({str(flag)!r}) and "
-                 "time.monotonic() < end:\n    time.sleep(0.02)\n"
-                 f"c.record('seen in time', os.path.exists({str(flag)!r}))\nc.finish(2, 2)\n")
+        def waits(flag):            # the starter answers `early` by making `flag`
+            return (f"c.record('early', True)\nend = time.monotonic() + 10\nwhile not os.path.exists({str(flag)!r}) and "
+                    "time.monotonic() < end:\n    time.sleep(0.02)\n"
+                    f"c.record('seen in time', os.path.exists({str(flag)!r}))\nc.finish(2, 2)\n")
         got = []
 
         def note(name, passed, _detail):
             got.append((name, passed))
-            flag.touch()
-        drive({"p": waits}, record=note)
+            (td / "seen").touch()
+        drive({"p": waits(td / "seen")}, record=note)
         case("5 a case is relayed while its part still runs", got, [("early", True), ("seen in time", True)])
 
         # ── what a part prints, and what a case is called ──
@@ -402,6 +439,9 @@ def _self_test_body() -> int:
         out, got, text = drive({"p": "print('a' * 30000 + 'the end')\nsys.exit(7)\n"})
         case("10 a long output is cut to its end, and the cut is said",
              ("(10008 earlier characters not shown)" in text, "the end" in text, len(text) < 21000), (True, True, True))
+        out, got, text = drive({"p": "os.write(1, b'one\\r  [FAIL] two\\xc2\\x85[FAIL] three\\n')\nsys.exit(7)\n"})
+        case("44 a carriage return or a next-line character in a part's output starts no line of the parent's",
+             text.splitlines()[1:], ["p | one", "p |   [FAIL] two", "p | [FAIL] three"])
 
         # ── what is a problem ──
         out, got, text = drive({"bad": "print('last words')\nc.record('b1', True)\nsys.exit(7)\n", "ok": green})
@@ -434,6 +474,18 @@ def _self_test_body() -> int:
                 ("a case after the summary", green + "c.record('late', True)\n",
                  ["it wrote b'[\"case\", \"late\", true, null]' where a record belongs"]))):
             case(f"{19 + n} {what} in the record pipe is a problem", problem_of(code), want)
+        case("39 a second summary is a problem", problem_of(green + "c.finish(2, 2)\n"),
+             ["it wrote b'[\"end\", null, 2, 2, 0]' where a record belongs"])
+        case("40 bytes with no newline after the summary are a problem: a cut record, and a whole red one",
+             [problem_of(green + f"os.write(c._fd, {end!r})\n") for end in (b'["case", "cu', b'["case", "x", false, null]')],
+             [["it wrote b'[\"case\", \"cu' where a record belongs"],
+              ["it wrote b'[\"case\", \"x\", false, null]' where a record belongs"]])
+        case("41 a negative number in a summary is a problem, wherever it stands",
+             [[why.startswith("it wrote b'[\"end\"") for why in problem_of(f"c.record('x', True)\nc.finish({four})\n")]
+              for four in ("1, 1, 0, -1", "-1, 1", "1, -1", "1, 1, -1")], [[True]] * 4)
+        out, got, _ = drive({"p": green + "c.record('late', False, 'why')\nsys.exit(1)\n"})
+        case("42 a red case after the summary is relayed with its detail, and its part is a problem",
+             (got[2:], [n for n, _why in out.problems]), ([("late", False, "why")], ["p"]))
         out, _, _ = drive({"none": None, "ok": green})
         case("22 a part that cannot be started is a problem, and the other parts run",
              [(n, w.split(":")[0]) for n, w in out.problems], [("none", "it could not be started (FileNotFoundError")])
@@ -449,18 +501,32 @@ def _self_test_body() -> int:
         case("24 a total the parts reach together is no problem", total(2, 2), [])
         case("25 a total the parts do not reach together is a problem of theirs", total(3, 3), [TOGETHER])
         case("26 parts that give different totals are a problem of theirs", total(2, 3), [TOGETHER])
+        out, _, _ = drive({"a": "c.record('a', True)\nc.finish(1, 1, not_run=2, total=4)\nsys.exit(4)\n",
+                           "b": "c.record('b', True)\nc.finish(1, 1, total=4)\n"})
+        case("43 a case that was not run counts towards the total", out, ((), 2))
 
         # ── the end of a run ──
-        for d in (2, 10, 60):       # longer only when this Mac was too slow for the stub to get to its hang
+        for d in (2, 10, 60):       # 60 only when this Mac was too slow for the stub to get to its hang in 10
             path = td / f"cut-{d}"
             out, got, _ = drive({"slow": f"c.record('s1', True)\nhang({str(path)!r})\n", "ok": green}, deadline=d)
             cut = pids(path)
-            if cut and len(got) == 3:
+            if cut and (len(got) == 3 or d > 2):
                 break
         case("27 a part still running at the deadline is a problem, once, and its earlier case was relayed",
              (out.problems, sorted(g[0] for g in got)),
              ((("slow", f"still running after {d} s, so it was cut"),), ["g1", "g2", "s1"]))
         case("28 nothing of a part that was cut is left running", (len(cut), finished(cut)), (2, []))
+        for d in (2, 20):           # 20 only when this Mac was too slow for the first record to arrive in 2
+            got, until = [], time.monotonic() + d + 0.5
+
+            def slow(name, passed, _detail):
+                got.append((name, passed))
+                time.sleep(max(0.0, until - time.monotonic()))
+            out, _, _ = drive({"p": "c.record('r', False)\nc.record('s', True)\nc.finish(2, 1)\nsys.exit(1)\n"}, d, slow)
+            if got:
+                break
+        case("45 `record` is still busy at the deadline: no later case is relayed, and the part is a problem",
+             (got, out.problems), ([("r", False)], (("p", "its cases were not all relayed at the deadline, so it was cut"),)))
 
         left = {}
         for how, code in (("crashed", "sys.exit(7)\n"), ("clean", green)):
@@ -470,9 +536,9 @@ def _self_test_body() -> int:
         case("29 a part that exited and left a process: it is gone when the call returns, crash or not",
              left, {"crashed": (1, 2, []), "clean": (0, 2, [])})
         t0 = time.monotonic()
-        out, _, _ = drive({"p": "if os.fork() == 0:\n    time.sleep(90)\n    os._exit(0)\n" + green})
+        out, _, _ = drive({"p": "if os.fork() == 0:\n    time.sleep(90)\n    os._exit(0)\n" + green}, deadline=40)
         case("30 a descendant that holds the record pipe open does not delay the part's end",
-             (out.problems, time.monotonic() - t0 < 60), ((), True))
+             (out.problems, time.monotonic() - t0 < 30), ((), True))
 
         class Stop(BaseException):
             pass
@@ -519,13 +585,74 @@ def _self_test_body() -> int:
         _end([reaped], lambda pid, sig: sent.append((pid, sig)))
         case("34 a leader already reaped is not signalled: its number may be another group's", sent, [])
 
-        old = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+        def signals(kills, asks):
+            """What `_end` sends to a group that takes SIGKILL `kills` times and then answers signal 0 `asks` times."""
+            proc, sent, left = quick("pass"), [], {signal.SIGKILL: kills, 0: asks}
+
+            def kill(_pid, sig):
+                sent.append(int(sig))
+                left[sig] -= 1
+                if left[sig] < 0:
+                    raise ProcessLookupError
+            wait_exit(proc)
+            _end([proc], kill)
+            return sent.count(signal.SIGKILL), sent.count(0)
+        case("50 the cleanup does not return while a group still answers", signals(0, 3), (1, 4))
+        case("51 SIGKILL is sent again until the group refuses it, 20 times at most",
+             (signals(2, 0), signals(99, 0)), ((3, 1), (20, 1)))
+
+        real_part, real_popen, procs = _Part, subprocess.Popen, []
+
+        def broken(*_a):
+            raise RuntimeError("injected")
+
+        def noted(*a, **kw):
+            procs.append(real_popen(*a, **kw))
+            return procs[-1]
+        globals()["_Part"], subprocess.Popen = broken, noted
         try:
-            lost_status = problem_of(green)
+            out, _, _ = drive({"p": "time.sleep(120)\n"})
+        finally:
+            globals()["_Part"], subprocess.Popen = real_part, real_popen
+        still = finished([p.pid for p in procs])
+        for proc in procs:
+            proc.wait()
+        case("49 an error while a part is being set up goes through and leaves no process",
+             (out.problems, len(still)), ((("raised", "RuntimeError"),), 0))
+
+        # ── a system or a process no part may be started in, and an exit status lost all the same ──
+        old, got = signal.getsignal(signal.SIGCHLD), []
+
+        def ignore(name, passed, _detail):
+            got.append((name, passed))
+            signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+            (td / "ignored").touch()
+        try:
+            lost_status = problem_of(waits(td / "ignored"), record=ignore)
+            refused = drive({"p": green, "q": green})
         finally:
             signal.signal(signal.SIGCHLD, old)
         case("35 a part whose exit status the system threw away (SIGCHLD ignored) is a problem, never a pass",
-             lost_status, [f"exit {-signal.SIGCHLD}, which is not the exit status of 2/2 passed, 0 not run"])
+             (lost_status, len(got)), ([f"exit {-signal.SIGCHLD}, which is not the exit status of 2/2 passed, 0 not run"], 2))
+        case("46 SIGCHLD already ignored: no part is started, and one problem says so",
+             (refused[1], [(n, "SIGCHLD is ignored" in w) for n, w in refused[0].problems]), ([], [(TOGETHER, True)]))
+        real_waitid, version = os.waitid, sys.version.split()[0]
+        del os.waitid
+        try:
+            refused = drive({"p": green, "q": green})
+        finally:
+            os.waitid = real_waitid
+        case("47 a Python without os.waitid: no part is started, and one problem names the call and the version",
+             (refused[1], [(n, f"os.waitid is missing from Python {version}" in w) for n, w in refused[0].problems]),
+             ([], [(TOGETHER, True)]))
+        # The suite's body is replaced, so a runner that does not refuse here cannot start this suite inside itself.
+        out = subprocess.run([sys.executable, "-c", (
+            f"import os, sys\nsys.path.insert(0, {here!r})\nimport suite_parts\ndel os.waitid\n"
+            "suite_parts._self_test_body = lambda: 9\nsys.exit(suite_parts._self_test())\n")], capture_output=True, text=True,
+            stdin=subprocess.DEVNULL)
+        case("48 there, this suite says CANNOT RUN with the same words and exits 2",
+             (out.returncode, out.stdout.startswith("CANNOT RUN"), f"os.waitid is missing from Python {version}" in out.stdout),
+             (2, True, True))
 
         # ── the starter is gone ──
         path = td / "orphan"
@@ -545,7 +672,7 @@ def _self_test_body() -> int:
         case("36 the starter is killed while a part hangs: the part and what it started are gone soon after",
              (len(group), finished(group)), (2, []))
         # The part here is NOT its group's leader, and its starter (pid 0) is never its parent: it must end itself alone.
-        inner = f"import os, sys, time\nsys.path.insert(0, {here!r})\nimport suite_parts\nsuite_parts.child()\ntime.sleep(60)\n"
+        inner = f"import os, sys, time\nsys.path.insert(0, {here!r})\nimport suite_parts\nsuite_parts.child()\ntime.sleep(30)\n"
         outer = subprocess.run([sys.executable, "-c", (
             "import os, subprocess, sys\nr, w = os.pipe()\n"
             f"print(subprocess.run([sys.executable, '-c', {inner!r}], pass_fds=(w,), "

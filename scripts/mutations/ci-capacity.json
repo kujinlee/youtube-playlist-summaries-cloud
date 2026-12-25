@@ -6380,5 +6380,44 @@
     "expect": [
       "#823: a whole run told to stop at a case red in one part stops there (exit 5), and a part still running is ended"
     ]
+  },
+  {
+    "name": "#823: a part whose body raised does not tell the whole run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if child is not None:\n                child.record(f\"part",
+        "            if False:\n                child.record(f\"part"
+      ]
+    ],
+    "expect": [
+      "#823: a part whose body raised is a failed case of the whole run, which names the exception: exit 1"
+    ]
+  },
+  {
+    "name": "#823: the cases a part did not run are not counted by the whole run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for n in range(not_run):\n",
+        "    for n in range(0):\n"
+      ]
+    ],
+    "expect": [
+      "#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]"
+    ]
+  },
+  {
+    "name": "#823: a run with cases not run is compared with the declared count",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if fixture_git.not_run_names():\n        return None\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]"
+    ]
   }
 ]

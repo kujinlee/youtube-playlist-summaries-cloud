@@ -251,8 +251,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "                part.read(record)\n",
-        "                if rc is not None or cut:\n                    part.read(record)\n"
+        "                part.read(record, deadline)\n",
+        "                if rc is not None or cut:\n                    part.read(record, deadline)\n"
       ]
     ],
     "expect": [
@@ -368,7 +368,7 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "        _end([p.proc for p in started])\n",
+        "        _end([p.proc for p in started if p.proc is not None])\n",
         "        pass\n"
       ]
     ],
@@ -381,8 +381,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "_end([p.proc for p in started])",
-        "_end([p.proc for p in started if _exited(p.proc) is None])"
+        "_end([p.proc for p in started if p.proc is not None])",
+        "_end([p.proc for p in started if p.proc is not None and _exited(p.proc) is None])"
       ]
     ],
     "expect": [
@@ -543,6 +543,248 @@
     ],
     "expect": [
       "38 a part's own children inherit neither its role nor its pipe, and it has the environment it was given"
+    ]
+  },
+  {
+    "name": "suite_parts: a line with no end is not looked at",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if self.buf: ",
+        "        if False: "
+      ]
+    ],
+    "expect": [
+      "40 bytes with no newline after the summary are a problem: a cut record, and a whole red one"
+    ]
+  },
+  {
+    "name": "suite_parts: a negative number in a summary is taken",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        " and min(x or 0 for x in got[1:]) >= 0",
+        ""
+      ]
+    ],
+    "expect": [
+      "41 a negative number in a summary is a problem, wherever it stands"
+    ]
+  },
+  {
+    "name": "suite_parts: a case after the summary is not relayed",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        else:                           # after the summary too",
+        "        elif self.summary is None:      # after the summary too"
+      ]
+    ],
+    "expect": [
+      "42 a red case after the summary is relayed with its detail, and its part is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: the deadline is not looked at between records",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                if time.monotonic() >= deadline:\n",
+        "                if False:\n"
+      ]
+    ],
+    "expect": [
+      "45 `record` is still busy at the deadline: no later case is relayed, and the part is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: parts are started where SIGCHLD is ignored",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    if signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "46 SIGCHLD already ignored: no part is started, and one problem says so"
+    ]
+  },
+  {
+    "name": "suite_parts: parts are started where os.waitid is missing",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    if not hasattr(os, \"waitid\"):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "47 a Python without os.waitid: no part is started, and one problem names the call and the version"
+    ]
+  },
+  {
+    "name": "suite_parts: this suite runs where no part can be started",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "No case was run.\")\n        return 2\n",
+        "No case was run.\")\n"
+      ]
+    ],
+    "expect": [
+      "48 there, this suite says CANNOT RUN with the same words and exits 2"
+    ]
+  },
+  {
+    "name": "suite_parts: a process is started before its part is known to the cleanup",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        part = _Part(name, r, out)\n        started.append(part)\n",
+        ""
+      ],
+      [
+        "        part.proc = subprocess.Popen(",
+        "        proc = subprocess.Popen("
+      ],
+      [
+        "ENV: f\"{w}:{os.getpid()}\"})\n",
+        "ENV: f\"{w}:{os.getpid()}\"})\n        part = _Part(name, r, out)\n        started.append(part)\n        part.proc = proc\n"
+      ]
+    ],
+    "expect": [
+      "49 an error while a part is being set up goes through and leaves no process"
+    ]
+  },
+  {
+    "name": "suite_parts: the call does not wait for the end of the groups",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        while time.monotonic() < end and _signal(proc, 0, kill):\n",
+        "        while False:\n"
+      ]
+    ],
+    "expect": [
+      "50 the cleanup does not return while a group still answers"
+    ]
+  },
+  {
+    "name": "suite_parts: SIGKILL is sent once",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    for _ in range(20):\n",
+        "    for _ in range(1):\n"
+      ]
+    ],
+    "expect": [
+      "51 SIGKILL is sent again until the group refuses it, 20 times at most"
+    ]
+  },
+  {
+    "name": "suite_parts: cases not run are left out of the total",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "sum(s[1] + s[3] for s in summaries)",
+        "sum(s[1] for s in summaries)"
+      ]
+    ],
+    "expect": [
+      "43 a case that was not run counts towards the total"
+    ]
+  },
+  {
+    "name": "suite_parts: a carriage return starts a line of the parent",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "text[-SHOWN:].splitlines()",
+        "text[-SHOWN:].split(\"\\n\")"
+      ]
+    ],
+    "expect": [
+      "44 a carriage return or a next-line character in a part's output starts no line of the parent's"
+    ]
+  },
+  {
+    "name": "suite_parts: a part's stdout is the pipe its records go through",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "stdout=out, stderr",
+        "stdout=w, stderr"
+      ]
+    ],
+    "expect": [
+      "6 junk on a part's stdout is no record"
+    ]
+  },
+  {
+    "name": "suite_parts: the white space in a case name is changed on the way",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "str(name), bool(passed)",
+        "\" \".join(str(name).split()), bool(passed)"
+      ]
+    ],
+    "expect": [
+      "8 a case name with newlines, non-ASCII or JSON in it arrives as it was"
+    ]
+  },
+  {
+    "name": "suite_parts: the signal that ended a part is given as an exit status",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "else -info.si_status",
+        "else info.si_status"
+      ]
+    ],
+    "expect": [
+      "13 a part ended by a signal is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a summary is compared by its red cases only",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        _total, ran, passed, not_run = self.summary\n        if (ran, passed) != (self.ran, self.passed):",
+        "        _total, ran, passed, not_run = self.summary\n        if ran - passed != self.ran - self.passed:"
+      ]
+    ],
+    "expect": [
+      "14 a summary that counts more cases than were recorded is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a total is a problem whether it is reached or not",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if totals and not problems and totals != {there}:",
+        "        if totals and not problems:"
+      ]
+    ],
+    "expect": [
+      "24 a total the parts reach together is no problem"
+    ]
+  },
+  {
+    "name": "suite_parts: nothing is cleaned up when `record` raised",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    finally:\n        _end([p.proc for p in started if p.proc is not None])\n",
+        "    finally:\n        if sys.exc_info()[0] is None:\n            _end([p.proc for p in started if p.proc is not None])\n"
+      ]
+    ],
+    "expect": [
+      "31 a raise out of `record` ends the run at once: it goes through, and no part is left running"
     ]
   }
 ]
