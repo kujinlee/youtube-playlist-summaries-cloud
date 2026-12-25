@@ -1658,7 +1658,7 @@ def _self_test_body() -> int:
 
     def leak_refusal(plan):                         # the hook's text for ONE hit: the anchors line, the hit, the advice
         return ("anchors: every mutation anchor resolves exactly once — 122 manifests, 10064 entries read under "
-                "/Users/someone/code/some-projects/the-repository/.claude/worktrees/land-1210c\n"
+                "/Disks/someone/code/some-projects/the-repository/.claude/worktrees/land-1210c\n"
                 "plan-leak: plan strings 4210 · 8-word windows 981234 · added runs 1822 · hits 1\n"
                 f"  HIT docs/reviews/coordinator/land-1210c-r4-coordinator.md:118 in 0123456789  "
                 f"(a run of plan text from {plan})\n"
