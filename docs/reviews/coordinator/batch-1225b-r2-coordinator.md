@@ -2,7 +2,7 @@
 
 ```yaml
 round: 2
-fixes_nontrivial: true
+fixes_nontrivial: false
 subject: batch-1225b
 halves:
   claude: ran
