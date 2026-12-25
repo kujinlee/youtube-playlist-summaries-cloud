@@ -1935,79 +1935,140 @@ COLUMN_CLASS = "ex-column"
 COLUMN_CSS = f".{COLUMN_CLASS}{{max-width:860px;margin:0 auto;padding:40px 22px 120px}}\n"
 _COLUMN_SELECTOR = re.compile(r"([a-z][\w-]*|\*)?((?:[.#][\w-]+)*)", re.I)
 _COLUMN_WIDTH = re.compile(r"\d(?:px|ch|r?em|ex|pt|cm|in)\b|var\(")
+_WINDOW_CALC = re.compile(r"^\s*calc\([^()]*(?:%|v(?:w|i))")
+SMALL_SCREEN_PX = 900   # a rule for windows no wider than this says nothing about the text at a desktop's width
 _VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
 
 
-def _column_parts(body: str) -> set[str]:
-    """Which halves of a text column these declarations set: "width" (a length, not a share of the window) and
-    "centre" (an `auto` margin at the sides). PURE."""
-    parts = set()
-    for name, value in _declarations(body)[0]:
-        name, value = name.lower(), value.lower().replace("!important", " ")
-        if name in ("max-width", "width") and _COLUMN_WIDTH.search(value):
-            parts.add("width")
-        if name == "margin":
-            sides = value.split()
-            if "auto" in (sides[1:2] or sides[:1]) + sides[3:4]:
-                parts.add("centre")
-        elif name in ("margin-inline", "margin-left", "margin-right") and "auto" in value.split():
-            parts.add("centre")
+def _column_parts(body: str) -> dict[str, tuple[bool, bool]]:
+    """{property: (marked `!important`, helps a column)} for the two widths and the two side margins these
+    declarations set. A width helps when it is a length, not a share of the window; a margin when it is `auto`. PURE."""
+    parts: dict[str, tuple[bool, bool]] = {}
+
+    def put(name: str, important: bool, helps: bool) -> None:
+        if important or not parts.get(name, (False,))[0]:
+            parts[name] = (important, helps)
+
+    for name, raw in _declarations(body)[0]:
+        name, value = name.lower(), raw.lower().replace("!important", " ")
+        important, sides = "!important" in raw.lower(), value.split() or [""]
+        if name in ("max-width", "width"):
+            put(name, important, bool(_COLUMN_WIDTH.search(value)) and not _WINDOW_CALC.search(value))
+        elif name == "margin":
+            right = (sides[1:2] or sides[:1])[0]
+            put("margin-right", important, right == "auto")
+            put("margin-left", important, (sides[3:4] or [right])[0] == "auto")
+        elif name == "margin-inline":
+            put("margin-left", important, sides[0] == "auto")
+            put("margin-right", important, sides[-1] == "auto")
+        elif name in ("margin-left", "margin-right"):
+            put(name, important, sides == ["auto"])
     return parts
+
+
+def _selector_steps(text: str) -> tuple[list[tuple[bool, str, frozenset[str]]], bool]:
+    """(the selector's elements, outermost first, as (a direct child, tag, classes and ids); was all of it read). No
+    elements when it names a pseudo-element or cannot be read. PURE."""
+    if re.search(r"::|:(?:before|after)\b", text):
+        return [], False
+    bare = re.sub(r"\[[^\]]*\]|:[\w-]+(?:\([^()]*\))?", "", text)
+    steps = []
+    for joint, part in re.findall(r"([\s>+~]*)([^\s>+~]+)", bare):
+        m = _COLUMN_SELECTOR.fullmatch(part)
+        if not m:
+            return [], False
+        steps.append((">" in joint, (m.group(1) or "*").lower(), frozenset(re.findall(r"[.#][\w-]+", m.group(2)))))
+    return steps, bare == text and not re.search(r"[+~]", bare)
+
+
+def _selects(steps: list[tuple[bool, str, frozenset[str]]], path: list[tuple[str, set[str]]]) -> bool:
+    """Do these steps end at the last element of `path`, which lists it after its ancestors? PURE."""
+    if not steps or not path:
+        return not steps
+    direct, want, needs = steps[-1]
+    if want not in ("*", path[-1][0]) or not needs <= path[-1][1]:
+        return False
+    return any(_selects(steps[:-1], path[:n]) for n in range(len(path) - 1, max(len(path) - 2, 0) if direct else -1, -1))
+
+
+def _small_or_print(ctx: tuple[str, ...]) -> bool:
+    """Is a rule in these @-contexts for paper or a small screen only? PURE."""
+    small = [float(n) * (1 if unit == "px" else 16) <= SMALL_SCREEN_PX
+             for at in ctx for n, unit in re.findall(r"\(max-width:([\d.]+)(px|r?em)\)", at)]
+    return any(small) or any("print" in at for at in ctx)
 
 
 class _ColumnScan(HTMLParser):
     """How much of a fragment's text is inside an element its own rules make a column."""
 
-    def __init__(self, rules: list[tuple[str, frozenset[str], set[str]]]) -> None:
+    def __init__(self, rules: list) -> None:
         super().__init__(convert_charrefs=True)
         self.rules = rules
         self.total = self.inside = 0
-        page = self._is_column("html", set(), "") or self._is_column("body", set(), "")
-        self.open: list[tuple[str, bool]] = [("body", page)]
+        # The page's own two elements, then the container the composer may put round the fragment.
+        self.path: list[tuple[str, set[str]]] = [("html", set())]
+        page = self._is_column("")
+        self.path.append(("body", set()))
+        page = page or self._is_column("")
+        self.path.append(("div", set()))
+        self.open: list[tuple[bool, bool]] = [(page, False)] * 3
 
-    def _is_column(self, tag: str, names: set[str], style: str) -> bool:
-        parts = _column_parts(style)
-        for want, needs, gives in self.rules:
-            if want in ("", "*", tag) and needs <= names:
-                parts |= gives
-        return parts == {"width", "centre"}
+    def _is_column(self, style: str) -> bool:
+        """What the browser would use for the last element of the path: the winning rule for each property."""
+        won: dict[str, tuple[tuple, bool]] = {}
+        found = [(rank, parts) for rank, steps, parts in self.rules if _selects(steps, self.path)]
+        for rank, parts in found + [((1,), _column_parts(style))]:
+            for name, (important, helps) in parts.items():
+                if name not in won or (important, rank) > won[name][0]:
+                    won[name] = ((important, rank), helps)
+        on = {name for name, (_, helps) in won.items() if helps}
+        return bool(on & {"max-width", "width"}) and {"margin-left", "margin-right"} <= on
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _VOID_TAGS:
             return
         got = {k: v or "" for k, v in attrs}
-        names = {"." + c for c in got.get("class", "").split()} | {"#" + got.get("id", "")}
-        self.open.append((tag, self.open[-1][1] or self._is_column(tag, names, got.get("style", ""))))
+        self.path.append((tag, {"." + c for c in got.get("class", "").split()} | {"#" + got.get("id", "")}))
+        inside, hidden = self.open[-1]
+        self.open.append((inside or self._is_column(got.get("style", "")),
+                          hidden or tag in ("script", "style", "title", "template")))
 
     def handle_endtag(self, tag: str) -> None:
-        for i in range(len(self.open) - 1, 0, -1):
-            if self.open[i][0] == tag:
-                del self.open[i:]
+        for i in range(len(self.path) - 1, 2, -1):
+            if self.path[i][0] == tag:
+                del self.path[i:], self.open[i:]
                 return
 
     def handle_data(self, data: str) -> None:
-        if self.open[-1][0] in ("script", "style", "title", "template"):
-            return
-        size = len("".join(data.split()))
+        inside, hidden = self.open[-1]
+        size = 0 if hidden else len("".join(data.split()))
         self.total += size
-        self.inside += size if self.open[-1][1] else 0
+        self.inside += size if inside else 0
 
 
 def has_column(content: str) -> bool:
     """Does the fragment put its text in a column of its own: at least half of it, by length? PURE.
 
-    A column is an element with a width in a fixed unit and `auto` side margins, from its `style` or from rules that
-    apply at every window size (one inside `@media` is not counted). ⚠ BOUND: a rule is matched by its LAST simple
-    selector, so `.a .b` counts for any `.b`, and one with a pseudo-class or an attribute is not read. A column missed
-    this way gets the composer's round it: the text is a little narrower, never at the window's edge.
+    A column is an element that ends up, on a wide screen, with a width in a fixed unit and `auto` side margins, once its
+    rules and its `style` are weighed as the browser weighs them (`!important`, then ids, classes, tags, then order).
+    ⚠ WHAT IT CANNOT TELL, IT COUNTS AGAINST A COLUMN. A rule in an @-context, or with a pseudo-class, an attribute, `+`
+    or `~`, may apply or not: it can take a column away and never give one. The page then gets the composer's column
+    round its own: the text is a little narrower, never at the window's edge.
+    ⚠ BOUND: a selector list inside `:is()`/`:not()`, a pseudo-element and a nested rule are not read.
     """
     rules = []
-    for ctx, _selector, where, body in _rules(css_of(content)):
-        gives = set() if ctx else _column_parts(body)
-        for one in where.split(",") if gives else ():
-            m = _COLUMN_SELECTOR.fullmatch(re.split(r"[\s>+~]+", one.strip())[-1])
-            if m and m.group():
-                rules.append(((m.group(1) or "").lower(), frozenset(re.findall(r"[.#][\w-]+", m.group(2))), gives))
+    for ctx, squeezed, where, body in _rules(css_of(content)):
+        parts = _column_parts(body)
+        if not parts or _small_or_print(ctx):
+            continue
+        selector = next(where[i:] for i in range(len(where)) if "".join(where[i:].split()) == squeezed)
+        for one in selector.split(","):
+            steps, whole = _selector_steps(one.strip())
+            sure = whole and not ctx
+            takes = {name: got for name, got in parts.items() if sure or not got[1]}
+            if steps and takes:
+                rank = (0, one.count("#"), len(re.findall(r"[.\[:]", one)), sum(t != "*" for _, t, _n in steps), len(rules))
+                rules.append((rank, steps, takes))
     scan = _ColumnScan(rules)
     scan.feed(content)
     scan.close()
@@ -3300,7 +3361,7 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
           (_opted, _doc_or_empty("<title>x</title><style>body{color:#000}</style><p>x</p>"))] == [True, True])
     case("backlog #1069: a fragment whose text is in its own column gets no second one, however the rule names it",
          [_columns(c, b) for c, b in [
-             (".wrap" + _COL, _IN_WRAP), ("div.wrap" + _COL, _IN_WRAP), (".x, .page > .wrap" + _COL, _IN_WRAP),
+             (".wrap" + _COL, _IN_WRAP), ("div.wrap" + _COL, _IN_WRAP), (".x, .page > .wrap" + _COL, f'<div class="page">{_IN_WRAP}</div>'),
              ("#page" + _COL, '<div id="page"><h1>T</h1></div>'), ("main" + _COL, "<main><h1>T</h1></main>"),
              ("ARTICLE" + _COL, "<article><h1>T</h1></article>"), ("body" + _COL, _IN_WRAP), ("html" + _COL, _IN_WRAP),
              (".wrap{MAX-WIDTH:53rem!important;margin-inline:auto}", _IN_WRAP),
@@ -3314,11 +3375,39 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
           _columns(".fig" + _COL, '<br class="fig"><div class="fig">f</div><p>long prose</p>')] == [1, 0, 1, 1])
     case("backlog #1069: a rule for another element, tag and class apart, or in `@media` only, is no column",
          [_columns("main" + _COL), _columns("main.wrap" + _COL, "<main>m</main>" + _IN_WRAP), _columns(".wrap.x" + _COL),
-          _columns("@media(max-width:600px){.wrap" + _COL + "}")] == [1] * 4)
+          _columns("@media(max-width:600px){.wrap" + _COL + "}"),
+          _columns("@media(min-width:1000px){.wrap" + _COL + "}")] == [1] * 5)
+    _NOT = "{max-width:none}"
+    _paged = [f'<div class="page">{mid}</div>' for mid in (_IN_WRAP, f"<section>{_IN_WRAP}</section>")]
+    case("backlog #1069: a rule counts only where its whole selector does, and one that cannot be read whole gives no column",
+         [_columns(c + _COL, b) for c, b in [
+             (".missing .wrap", _IN_WRAP), (".page .wrap", _paged[1]), (".page > .wrap", _paged[1]),
+             ("section > .wrap", _paged[1]), (".wrap .page", _paged[0]), (".page + .wrap", _paged[0]),
+             (".wrap:hover", _IN_WRAP), (".wrap[title]", _IN_WRAP), ("body > .wrap", _IN_WRAP)]] == [1, 0, 1, 0, 1, 1, 1, 1, 1])
+    case("backlog #1069: the rule that wins in the browser decides: importance, then the element's own style, ids, classes, tags, order",
+         [_columns(c, b) for c, b in [
+             (".wrap" + _COL + ".wrap" + _NOT, _IN_WRAP), (".wrap" + _NOT + ".wrap" + _COL, _IN_WRAP),
+             ("div.wrap" + _NOT + ".wrap" + _COL, _IN_WRAP), (".wrap" + _COL + "div" + _NOT + "*{margin:0}", _IN_WRAP),
+             (".wrap.a" + _COL + "#w" + _NOT, '<div class="wrap a" id="w">p</div>'),
+             (".wrap{max-width:60ch!important;margin:0 auto}.wrap" + _NOT, _IN_WRAP),
+             (".wrap{max-width:60ch!important;max-width:none;margin:0 auto}", _IN_WRAP),
+             (".wrap" + _COL, '<div class="wrap" style="max-width:none">p</div>'),
+             (".wrap" + _COL + ".wrap{width:100%}", _IN_WRAP), (".wrap" + _COL + ".wrap{margin-left:0}", _IN_WRAP)]]
+         == [1, 0, 1, 0, 1, 0, 0, 1, 0, 1])
+    case("backlog #1069: a rule that may apply on a wide screen can take the column away; one for paper or a small screen cannot",
+         [_columns(".wrap" + _COL + c) for c in [
+             "@media (min-width:1000px){.wrap" + _NOT + "}", "@media (max-width:1600px){.wrap" + _NOT + "}",
+             "@media screen and (max-width: 900px){.wrap" + _NOT + "}", "@media (max-width:50em){.wrap" + _NOT + "}",
+             "@media print{.wrap" + _NOT + "}", ".wrap:not(.x)" + _NOT, ".wrap::before" + _NOT, ".wrap:after" + _NOT]]
+         == [1, 1, 0, 0, 0, 1, 0, 0])
+    case("backlog #1069: text anywhere inside a template is not on the page",
+         _columns(".wrap" + _COL, f"<template><div>{'long ' * 9}</div></template>{_IN_WRAP}") == 0)
     case("backlog #1069: half a column is none: no centring, centring up and down only, no width, or a share of the window",
          [_columns(".wrap{" + d + "}") for d in
           ("max-width:60ch", "max-width:60ch;margin:auto 0", "max-width:60ch;margin-top:auto", "margin:0 auto",
-           "max-width:none;margin:0 auto", "max-width:92%;margin:0 auto", "width:90vw;margin:0 auto")] == [1] * 7)
+           "max-width:none;margin:0 auto", "max-width:92%;margin:0 auto", "width:90vw;margin:0 auto", "max-width:60ch;margin-left:auto",
+           "max-width:60ch;margin:0 0 0 auto", "max-width:60ch;margin-inline:0 auto", "max-width:calc(100vw - 40px);margin:0 auto")]
+         == [1] * 11)
     _own = _doc_or_empty(_schemer_frag(f'<div class="{page_chrome.TEXT_SCOPE_CLASS}">p</div>'))
     case("a fragment that brings its OWN switcher gets no second #schemer and no added scope",
          _own.count('id="schemer"') == 1
