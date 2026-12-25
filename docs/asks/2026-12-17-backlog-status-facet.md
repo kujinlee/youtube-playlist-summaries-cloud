@@ -237,3 +237,19 @@ The owner's answers, selection cards 2026-12-19 08:2x PST: unmapped rows → A, 
 - backlog #961: done; item none
 ## Answer
 Every listed row is answered above (92 rows: 67 done, 25 open); the owner, selection cards 2026-12-19.
+
+## Answer
+2026-12-25 09:38, on the status page: the owner asked for each listed row to be read for its meaning in context, not matched on keywords, with only the rows still unclear after that coming back. Two independent readings of all 92 rows agreed on 90, the other two were settled by reading the rows and their pull requests, and none is left for the owner. 82 rows keep the word they had. Ten change:
+
+- backlog #17: parked
+- backlog #23: done
+- backlog #60: parked
+- backlog #86: parked
+- backlog #149: done
+- backlog #360: done
+- backlog #408: done
+- backlog #509: done
+- backlog #688: parked
+- backlog #888: done
+
+Each row's Status cell says why. The ten were all rows still marked open although finished or waiting.
