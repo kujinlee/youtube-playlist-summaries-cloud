@@ -2,7 +2,7 @@
 
 ```yaml
 round: 4
-fixes_nontrivial: true
+fixes_nontrivial: false
 subject: build-guard-lows-1224
 halves:
   codex: ran
