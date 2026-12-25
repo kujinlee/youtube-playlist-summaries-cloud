@@ -1931,6 +1931,38 @@ def render_decisions(markup: str) -> tuple[str, int, int]:
     return page_chrome.place_bar(markup, counter), total, remaining
 
 
+COLUMN_CLASS = "ex-column"
+COLUMN_CSS = f".{COLUMN_CLASS}{{max-width:860px;margin:0 auto;padding:40px 22px 120px}}\n"
+_COLUMN_SELECTOR = re.compile(r"(main|body|article)?(?:\.([\w-]+))?")
+
+
+def column_class(content: str) -> str:
+    """The class that gives the composer's own container a text column; "" when the fragment sets one. PURE.
+
+    A column is a rule with a `max-width` and an `auto` margin. The fragment sets one when such a rule names an element
+    or a class its markup has. A fragment that defines `.wrap` and never uses it gets its own rule; any other gets
+    `COLUMN_CLASS`. ⚠ It reads single-element selectors only, and any such element counts as the page's column: a
+    centred figure in a page with no other column passes, and so does a column round one section only.
+    """
+    scan = page_chrome._scan(content)
+    tags = {t.lower() for t in re.findall(r"<([a-zA-Z]+)", markup_of(content))} | {"body"}
+    unused = set()
+    for _ctx, selector, _where, body in _rules(css_of(content)):
+        decls, _nested = _declarations(body)
+        if not (any(k == "max-width" and v != "none" for k, v in decls)
+                and any(k.startswith("margin") and "auto" in v.split() for k, v in decls)):
+            continue
+        for one in selector.split(","):
+            m = _COLUMN_SELECTOR.fullmatch(one)
+            if not m or not one:
+                continue
+            tag, cls = m.groups()
+            if (tag is None or tag in tags) and (cls is None or cls in scan.classes):
+                return ""
+            unused.add(one)
+    return "wrap" if ".wrap" in unused else COLUMN_CLASS
+
+
 def compose(content: str, title: str, css: str, markup: str, script: str,
             generated_at: str = "") -> str:
     """Content fragment + extracted tray -> one self-contained document."""
@@ -2014,9 +2046,15 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
     # alone. The composer now supplies the scope itself — asked of the BAR it is about to place,
     # not re-derived, so "the composer adds a switcher" has one answer — and only when the
     # fragment opted in to nothing, so a hand-placed scope is never nested inside a second one.
+    column_css = ""
     if (page_chrome.has_text_control(chrome_bar)
             and not page_chrome.has_text_consumer(content)):
-        body = f'\n<div class="{page_chrome.TEXT_SCOPE_CLASS}">{body}</div>\n'
+        # BACKLOG #1069: this container is the page's outermost, so it carries the column when the fragment
+        # sets none; without one the text ran edge to edge and a diagram was drawn at the window's width.
+        column = column_class(content)
+        column_css = COLUMN_CSS if column == COLUMN_CLASS else ""
+        scope = f"{column} {page_chrome.TEXT_SCOPE_CLASS}".strip()
+        body = f'\n<div class="{scope}">{body}</div>\n'
     # ⟳ 2026-10-18 — THE BAR GOES UNDER THE TITLE, NOT AT THE END. Appending it here is
     # how backlog #300 happened: on this path the bar became the last child of <body>, so
     # on a 6475px page it rendered at y=6445 — present, wired, computed-visible, and in the
@@ -2037,7 +2075,7 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
     # exactly what is written between these two comments, so a recompose cannot re-lift the
     # fragment's own `#tray …` overrides — which is what `head` legitimately contains, and
     # what a selector scan could never tell apart from the tray's own rules.
-    styled = (head + SHIM + "\n" + TRAY_BEGIN + "\n" + css + "\n" + TRAY_END
+    styled = (head + column_css + SHIM + "\n" + TRAY_BEGIN + "\n" + css + "\n" + TRAY_END
               + "\n" + chrome_css + "\n" + decision_css + "</style>")
     doc = (
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
@@ -3186,7 +3224,7 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
     case("...and the composer wraps the fragment's content in the class the switcher's CSS "
          "styles, so a press has something to restyle",
          page_chrome.has_text_consumer(_plain)
-         and _plain.index(f'<div class="{page_chrome.TEXT_SCOPE_CLASS}">')
+         and _plain.index(f'<div class="{COLUMN_CLASS} {page_chrome.TEXT_SCOPE_CLASS}">')
          < _plain.index("THE-TITLE") < _plain.index("THE-PROSE"))
     case("...and the text-style CSS on the page is the scoped stylesheet, keyed on that class",
          page_chrome.text_style_css() in _plain
@@ -3196,6 +3234,28 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
     case("a fragment that ALREADY opts in gets the switcher but no second scope around its own",
          _opted.count('id="schemer"') == 1
          and _opted.count(f'class="{page_chrome.TEXT_SCOPE_CLASS}"') == 1)
+    # BACKLOG #1069. `_sw` styles its body with no width, so it is the fragment that sets no column.
+    _WRAP = ".wrap{max-width:860px;margin:0 auto}"
+
+    def _container(css: str, body: str = "<h1>T</h1><p>p</p>") -> str:
+        m = re.search(r'<div class="([^"]*\bex-body)"', _doc_or_empty(_sw(_all_blocks + css, body)))
+        return m.group(1) if m else "NONE"
+    case("backlog #1069: a fragment that sets no column gets the composer's, class and rule",
+         _container("") == "ex-column ex-body" and _plain.count(COLUMN_CSS) == 1)
+    case("backlog #1069: a fragment that defines .wrap and never uses it gets that rule on its container, "
+         "and not the composer's",
+         _container(_WRAP) == "wrap ex-body" and COLUMN_CSS not in _doc_or_empty(_sw(_all_blocks + _WRAP)))
+    case("backlog #1069: a fragment whose own column is in use, by class, by element or on the body, gets no second one",
+         [_container(_WRAP, '<div class="wrap"><h1>T</h1></div>'),
+          _container("main{max-width:70ch;margin:0 auto}", "<main><h1>T</h1></main>"),
+          _container("body{max-width:900px;margin:2em auto}")] == ["ex-body"] * 3)
+    case("backlog #1069: a rule for an element the page does not have is no column",
+         _container("main{max-width:70ch;margin:0 auto}") == "ex-column ex-body")
+    case("backlog #1069: a width with no centring, a centring with no width, and `max-width:none` are no column",
+         [_container(".a{max-width:60ch}", '<div class="a"><h1>T</h1></div>'),
+          _container(".a{margin:0 auto}", '<div class="a"><h1>T</h1></div>'),
+          _container(".a{max-width:none;margin:0 auto}", '<div class="a"><h1>T</h1></div>')]
+         == ["ex-column ex-body"] * 3)
     _own = _doc_or_empty(_schemer_frag(f'<div class="{page_chrome.TEXT_SCOPE_CLASS}">p</div>'))
     case("a fragment that brings its OWN switcher gets no second #schemer and no added scope",
          _own.count('id="schemer"') == 1

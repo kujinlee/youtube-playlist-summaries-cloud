@@ -30,8 +30,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    styled = (head + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + TRAY_END",
-        "    styled = (head + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + \"\""
+        "    styled = (head + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + TRAY_END",
+        "    styled = (head + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + \"\""
       ]
     ],
     "expect": [
@@ -333,7 +333,7 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "        body = f'\\n<div class=\"{page_chrome.TEXT_SCOPE_CLASS}\">{body}</div>\\n'",
+        "        body = f'\\n<div class=\"{scope}\">{body}</div>\\n'",
         "        body = body"
       ]
     ],
@@ -2620,5 +2620,82 @@
       ]
     ],
     "expect": "backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming it; over one that writes only a historical mark there it recomposes"
+  },
+  {
+    "name": "backlog #1069: the composer's own column rule is left out of the page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "column_css = COLUMN_CSS if column == COLUMN_CLASS else \"\"",
+        "column_css = \"\""
+      ]
+    ],
+    "expect": "backlog #1069: a fragment that sets no column gets the composer's, class and rule"
+  },
+  {
+    "name": "backlog #1069: an unused .wrap is passed over for the composer's column",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "return \"wrap\" if \".wrap\" in unused else COLUMN_CLASS",
+        "return COLUMN_CLASS"
+      ]
+    ],
+    "expect": "backlog #1069: a fragment that defines .wrap and never uses it gets that rule on its container, and not the composer's"
+  },
+  {
+    "name": "backlog #1069: a class counts whether or not the page uses it",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "(cls is None or cls in scan.classes)",
+        "True"
+      ]
+    ],
+    "expect": "backlog #1069: a fragment that defines .wrap and never uses it gets that rule on its container, and not the composer's"
+  },
+  {
+    "name": "backlog #1069: the body is not counted as an element of the page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "markup_of(content))} | {\"body\"}",
+        "markup_of(content))}"
+      ]
+    ],
+    "expect": "backlog #1069: a fragment whose own column is in use, by class, by element or on the body, gets no second one"
+  },
+  {
+    "name": "backlog #1069: an element rule counts whether or not the page has the element",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "(tag is None or tag in tags)",
+        "True"
+      ]
+    ],
+    "expect": "backlog #1069: a rule for an element the page does not have is no column"
+  },
+  {
+    "name": "backlog #1069: a width counts with no centring",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "and any(k.startswith(\"margin\") and \"auto\" in v.split() for k, v in decls)",
+        "and True"
+      ]
+    ],
+    "expect": "backlog #1069: a width with no centring, a centring with no width, and `max-width:none` are no column"
+  },
+  {
+    "name": "backlog #1069: a max-width of none counts as a width",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "k == \"max-width\" and v != \"none\"",
+        "k == \"max-width\""
+      ]
+    ],
+    "expect": "backlog #1069: a width with no centring, a centring with no width, and `max-width:none` are no column"
   }
 ]
