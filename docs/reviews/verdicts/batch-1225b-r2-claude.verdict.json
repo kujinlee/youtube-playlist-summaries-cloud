@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/batch-1225b-r2-claude.md": "100644 c551132d385aaec9d423efb1a9b44d32e714fc63"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e0632afb35d850687dd44c5ea5c445a812adfe2f",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7739 chars, names e0632afb35d8",
+  "refused": false,
+  "review": "batch-1225b-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/tooling-batch-1225b",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
