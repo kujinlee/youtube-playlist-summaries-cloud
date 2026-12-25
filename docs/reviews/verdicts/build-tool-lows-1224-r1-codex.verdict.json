@@ -1,0 +1,32 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4387 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-24T21:40:22Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "905bab20d804cc70b2f3e373baf2a1548cf6d5e4",
+  "intrusions": [],
+  "loosening_answers": {
+    "0a0b5f014d42": "finding",
+    "1b477853972b": "finding",
+    "54328c8c1ec5": "not a loosening",
+    "997444eb5e3e": "not a loosening",
+    "a97b94f9424c": "finding",
+    "b6a5e5fa6b70": "finding",
+    "b6e291fe7751": "finding",
+    "d18811e2ebab": "finding",
+    "d753ec8a11de": "finding",
+    "fe9b138f8790": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-build-tool-lows-1224-r1-codex.txt",
+  "reason": "4387 chars",
+  "refused": false,
+  "review": "build-tool-lows-1224-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-24T21:37:42Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-tool-lows-1224"
+}

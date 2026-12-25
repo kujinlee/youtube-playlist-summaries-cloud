@@ -180,7 +180,7 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "    if not isinstance(ev, dict) or ev.get(\"ev\") not in (\"start\", \"open\", \"exec\"):",
+    "    if not isinstance(ev, dict) or ev.get(\"ev\") not in (\"start\", \"open\", \"list\", \"exec\"):",
     "    if not isinstance(ev, dict):"
    ]
   ],
@@ -1027,5 +1027,134 @@
    ]
   ],
   "expect": "land-1210c r2 X2-M1: a distribution lying in the world's ROOT, which a program run there can import, is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
+ },
+ {
+  "name": "backlog #893: the hook does not record os.listdir",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "event in (\"os.listdir\", ",
+    "event in (\"os.no-such-event\", "
+   ]
+  ],
+  "expect": "backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path to the leak check, and nothing else is"
+ },
+ {
+  "name": "backlog #893: the hook does not record os.scandir",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "\"os.scandir\"):",
+    "\"os.no-such-event\"):"
+   ]
+  ],
+  "expect": "backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path to the leak check, and nothing else is"
+ },
+ {
+  "name": "backlog #893: a listing of the cwd (no path given) is not recorded",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "_put({\"ev\": \"list\", \"path\": _reached(args[0])})",
+    "args[0] is None or _put({\"ev\": \"list\", \"path\": _reached(args[0])})"
+   ]
+  ],
+  "expect": "backlog #893: a host directory LISTED from inside a world, by path, bytes, cwd or descriptor, is a foreign path to the leak check, and nothing else is"
+ },
+ {
+  "name": "backlog #893: read_audit reads a listing and keeps it out of `opened`, so the leak check never sees it",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        elif ev[\"ev\"] in (\"open\", \"list\"):\n",
+    "        elif ev[\"ev\"] == \"list\":\n            pass\n        elif ev[\"ev\"] == \"open\":\n"
+   ]
+  ],
+  "expect": "read_audit: a listed directory is in `opened`, in order and once, and is no execution (backlog #893)"
+ },
+ {
+  "name": "backlog #893 review r1: a listing is recorded by its path as text, not by the directory it reached",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "_os.path.realpath(\".\" if x is None",
+    "_os.path.abspath(\".\" if x is None"
+   ]
+  ],
+  "expect": "backlog #893 review r1: a listing is recorded by the directory it REACHED, when it happens: by descriptor however that was opened, through a link and dot dot, through a link deleted afterwards"
+ },
+ {
+  "name": "backlog #893 review r1: a listing through a descriptor is dropped again",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "\"os.scandir\"):\n        _put({\"ev\": \"list\", \"path\": _reached(args[0])})",
+    "\"os.scandir\"):\n        isinstance(args[0], int) or _put({\"ev\": \"list\", \"path\": _reached(args[0])})"
+   ]
+  ],
+  "expect": "backlog #893 review r1: a listing is recorded by the directory it REACHED, when it happens: by descriptor however that was opened, through a link and dot dot, through a link deleted afterwards"
+ },
+ {
+  "name": "backlog #893 review r1: a listing whose directory could not be read is recorded as the cwd, so the leak check passes it",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    return \"/mkt_isolate: a directory was listed and its path could not be read\"\n",
+    "    return _os.path.abspath(\".\")\n"
+   ]
+  ],
+  "expect": "backlog #893 review r1: a listing through a descriptor whose path cannot be read is a foreign path, never dropped, though the directory lies in the world"
+ },
+ {
+  "name": "backlog #893 review r1: an error while the hook resolves a listing reaches the program",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    except (OSError, ValueError, OverflowError):\n",
+    "    except ZeroDivisionError:\n"
+   ]
+  ],
+  "expect": "backlog #893 review r1: the hook changes neither the answer nor the error of a listing: an object with only __index__, a bad descriptor, no such directory, a cwd that was deleted"
+ },
+ {
+  "name": "backlog #893 review r3: a listed value is resolved when it is a subclass of str, bytes or int",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "type(x) in (str, bytes)",
+    "isinstance(x, (str, bytes))"
+   ],
+   [
+    "if type(x) is int and hasattr",
+    "if isinstance(x, int) and hasattr"
+   ],
+   [
+    "elif type(x) is int:",
+    "elif isinstance(x, int):"
+   ]
+  ],
+  "expect": "backlog #893 review r3: a listed value that is not exactly a str, bytes, an int or None is foreign, inside the world and outside, and the hook asks it nothing"
+ },
+ {
+  "name": "backlog #893 review r3: the hook asks a value it will not resolve for its descriptor and drops the answer",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "            path = \"\"\n",
+    "            path = \"\" * (hasattr(x, \"__index__\") and x.__index__())\n"
+   ]
+  ],
+  "expect": "backlog #893 review r3: a listed value that is not exactly a str, bytes, an int or None is foreign, inside the world and outside, and the hook asks it nothing"
+ },
+ {
+  "name": "backlog #893 review r3: the hook catches every exception again",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "(OSError, ValueError, OverflowError)",
+    "Exception"
+   ]
+  ],
+  "expect": "backlog #893 review r3: an exception raised by the program's own signal handler while the hook resolves a listing reaches the program"
  }
 ]

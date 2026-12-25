@@ -315,8 +315,12 @@ def analyse_log(log: pathlib.Path, samples: dict, shapes: dict, who: str) -> dic
 
 
 # ── a run ───────────────────────────────────────────────────────────────────────────────────────────────
+KILL_GRACE_S = 30.0    # the wait after the kill
+
+
 def run(cmd: list, cwd: pathlib.Path, env: dict, limit: float) -> dict:
-    """One run, its process GROUP killed on timeout (strace's tracees would otherwise outlive it)."""
+    """One run, its process GROUP killed on timeout (strace's tracees would otherwise outlive it). When it, or something
+    it started, still runs or holds the output KILL_GRACE_S after the kill, `rc` is None and `err` says so."""
     t0 = time.monotonic()
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          errors="surrogateescape", start_new_session=True)
@@ -324,10 +328,15 @@ def run(cmd: list, cwd: pathlib.Path, env: dict, limit: float) -> dict:
         out, err = p.communicate(timeout=limit)
         timed_out = False
     except subprocess.TimeoutExpired:
-        with contextlib.suppress(ProcessLookupError):
+        # Refused: the group is dead (gone, or on macOS a zombie), or it is alive and not ours (backlog #938).
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(p.pid, signal.SIGKILL)
-        out, err = p.communicate()
         timed_out = True
+        try:
+            out, err = p.communicate(timeout=KILL_GRACE_S)
+        except subprocess.TimeoutExpired:
+            return {"rc": None, "out": "", "err": f"the command, or something it started, was still running "
+                    f"{KILL_GRACE_S:g} s after the kill", "secs": round(time.monotonic() - t0, 2), "timeout": True}
     return {"rc": p.returncode, "out": out, "err": err, "secs": round(time.monotonic() - t0, 2),
             "timeout": timed_out}
 
@@ -626,6 +635,93 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"[FAIL] {label}\n       got  {got!r}\n       want {want!r}")
+
+    # Backlog #938: the timeout's kill can find the group already dead. macOS then answers PermissionError (its only
+    # member is a zombie), and a group already reaped answers ProcessLookupError. The stand-in kills for real, then
+    # answers so, so the case is red on Linux too, where the kernel never says PermissionError here.
+    def run_when_kill_answers(error: "type | None") -> tuple:
+        real_killpg, calls = os.killpg, []
+
+        def standin(pgid, sig):
+            calls.append(sig)
+            with contextlib.suppress(OSError):
+                real_killpg(pgid, sig)
+            if error is not None:
+                raise error(f"stand-in: group {pgid} is already dead")
+        os.killpg = standin
+        try:
+            r = run([sys.executable, "-c", "import time; time.sleep(60)"], pathlib.Path.cwd(), dict(os.environ), 0.05)
+        finally:
+            os.killpg = real_killpg
+        return r["timeout"], r["rc"], calls
+    for error in (None, PermissionError, ProcessLookupError):
+        check(f"run: a timeout whose kill answers {error.__name__ if error else 'nothing'} is recorded as a timeout, "
+              "the group killed (backlog #938)",
+              lambda e=error: run_when_kill_answers(e), (True, -signal.SIGKILL, [signal.SIGKILL]))
+
+    # Backlog #938 review r1: the kill can be refused for a group that is ALIVE, and a process that left the group is not
+    # reached by it at all. The stand-in Popen records the limit of each wait, and ends the child itself when it is
+    # asked to wait without one, so a program with no limit is red and not slow. No case reads the clock.
+    def run_with_a_survivor(grace: float, escapes: bool) -> tuple:
+        real_killpg, real_popen, real_grace = os.killpg, subprocess.Popen, globals().get("KILL_GRACE_S")
+        limits, made = [], []
+        with tempfile.TemporaryDirectory() as t:
+            pid_file = pathlib.Path(t) / "escaped.pid"
+
+            class Told(real_popen):
+                def __init__(self, *a, **kw):
+                    super().__init__(*a, **kw)
+                    made.append(self)
+
+                def communicate(self, input=None, timeout=None):
+                    ceiling = time.monotonic() + 30
+                    while escapes and not (pid_file.exists() and pid_file.read_text()) and time.monotonic() < ceiling:
+                        time.sleep(0.02)
+                    limits.append(timeout)
+                    if timeout is None:
+                        end_all()
+                    return super().communicate(input, timeout)
+
+            def end_all():
+                with contextlib.suppress(OSError):
+                    real_killpg(made[0].pid, signal.SIGKILL)
+                with contextlib.suppress(OSError, ValueError):
+                    os.kill(int(pid_file.read_text()), signal.SIGKILL)
+
+            def refused(pgid, sig):
+                raise PermissionError(f"stand-in: group {pgid} is alive and may not be signalled")
+            code = "import time; time.sleep(60)"
+            if escapes:
+                code = ("import subprocess, sys, time\n"
+                        "q = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
+                        "open(sys.argv[1], 'w').write(str(q.pid))\ntime.sleep(60)")
+            try:
+                subprocess.Popen = Told
+                globals()["KILL_GRACE_S"] = grace
+                if not escapes:
+                    os.killpg = refused
+                r = run([sys.executable, "-c", code, str(pid_file)], pathlib.Path.cwd(), dict(os.environ), 0.05)
+            finally:
+                os.killpg, subprocess.Popen = real_killpg, real_popen
+                globals()["KILL_GRACE_S"] = real_grace
+                end_all()
+                made[0].wait()
+        return r["timeout"], r["rc"], f"still running {grace:g} s after the kill" in r["err"], limits
+    for label, escapes in (("whose group refuses the kill and lives on", False),
+                           ("that left a process outside its group, holding its output,", True)):
+        check(f"run: a timed-out child {label} is waited for no longer than the grace, and reported in words with no "
+              "exit code (backlog #938 review r1)",
+              lambda e=escapes: [run_with_a_survivor(g, e) for g in (0.1, 0.2)],
+              [(True, None, True, [0.05, g]) for g in (0.1, 0.2)])
+
+    def run_inside_its_limit() -> tuple:
+        with tempfile.TemporaryDirectory() as t:
+            r = run([sys.executable, "-c", "import os, sys; sys.exit(3 if os.environ.get('RUN_938') == 'yes' "
+                     "and os.path.samefile('.', sys.argv[1]) else 4)", t], pathlib.Path(t),
+                    {**os.environ, "RUN_938": "yes"}, 60)
+        return r["timeout"], r["rc"]
+    check("run: a child that ends inside its limit is no timeout, and ran in the directory and environment it was given",
+          run_inside_its_limit, (False, 3))
 
     # Backlog #601 (the Phase 6 review's R1.1): the reader classifies no removal, so the cases that pinned the
     # removal-provenance model (round 1 X1-X3, round 2 X1, round 3 F3/F4, F8, the `copies` roots) went with it. What a
