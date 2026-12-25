@@ -52,6 +52,7 @@ sixteen altered summaries through ci-capacity's own self-test, and eleven combin
 **Declined.** CL-4: the parts are this repository's own suites, not a stranger's program. A part that prints
 without end uses up memory and the run then dies with an error, which no reader takes for green.
 
-**Thrashing or prose floor?** Prose floor. Round 2's fold caused CL-2's first half and CL-3, one sentence and one test, in
-`suite-parts-cleanup` and `suite-parts-cases`; none is in `suite-parts-callers`, where round 1's fold caused three. No product line changes, so no
-further round is owed.
+**Thrashing or prose floor?** The rule arms, so an architecture review is owed before this lands: `suite-parts-cases` carried a
+finding caused by the previous fix in round 2 (CX-4, the seconds of the growth row) and in round 3 (CL-3, the order of two items in
+case 54). I think these are two unrelated slips under one label, but I chose the label, so that is for the review to say.
+The first version of this paragraph said no round was owed and missed this; `check-review-decision.py` found it.
