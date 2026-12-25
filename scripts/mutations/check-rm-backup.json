@@ -1451,8 +1451,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "r\"[*?\\[{]\", t)",
-        "r\"[{]\", t)"
+        "r\"[*?\\[{$`]\", t)",
+        "r\"[{$`]\", t)"
       ]
     ],
     "expect": [
@@ -1581,8 +1581,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "\\[{]\", t)",
-        "\\[]\", t)"
+        "\\[{$`]\", t)",
+        "\\[$`]\", t)"
       ]
     ],
     "expect": [
@@ -1691,6 +1691,32 @@
     ],
     "expect": [
       "a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a `$` in a `find` start is plain",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "{$`]\", t)",
+        "{`]\", t)"
+      ]
+    ],
+    "expect": [
+      "a start written with a variable is refused: `$PWD` is as much a guess as a relative path (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a `find` start is judged once expanded",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "_plain_find(args[lead + len(starts):], starts)",
+        "_plain_find(args[lead + len(starts):], found if starts else [])"
+      ]
+    ],
+    "expect": [
+      "a start written with a variable is refused: `$PWD` is as much a guess as a relative path (backlog #1051)"
     ]
   }
 ]

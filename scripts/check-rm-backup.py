@@ -47,12 +47,13 @@ changes either. If one is missing or malformed, or Claude Code changes the numbe
 A REFUSAL IS THE ANSWER TO A SHAPE THE HOOK CANNOT READ (Phase 6, 2026-11-20): it is the safe side, and it is how a
 thrash on re-deriving bash's behaviour ends — `xargs rm`, brace lists, opaque variables and bracket targets alike.
 
-A `find` in that folder is exempt only when it is PLAIN (`_plain_find`): every start path is written, absolute once
-expanded, with no glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
-command and writes no file. A relative start is never exempt: it needs the shell's directory, and what the hook makes of
-a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails; round 1, CL-1). Any other `find` that has `-delete`,
-or an `rm` as a word of its own, is refused unless every start is in the backup root, as it was before this exemption. An
-`rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there as elsewhere (backlog #1068).
+A `find` in that folder is exempt only when it is PLAIN (`_plain_find`): every start path is written out, absolute, with
+no variable, glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
+command and writes no file. A relative start is never exempt, nor is `$PWD` or a variable set from it: both need the
+shell's directory, and what the hook makes of a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails;
+CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused unless every start is in the
+backup root, as it was before this exemption. An `rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there
+as elsewhere (backlog #1068).
 
 WHAT IS READ. Heredoc bodies are removed first (their text is data, not commands). The rest is split into words by
 `shlex` with the shell operators as punctuation; a word is in a COMMAND POSITION at the start and after `;`, `&`,
@@ -90,7 +91,7 @@ earlier commands ran (a `source` is not followed).
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 156 cases
+    python3 scripts/check-rm-backup.py --self-test  # 157 cases
 """
 from __future__ import annotations
 
@@ -597,9 +598,9 @@ def _opaque(toks: list[str], command: str, environ: dict[str, str]) -> tuple[boo
 
 def _plain_find(tests: list[str], starts: list[str]) -> bool:
     """THE one rule for a `find` the scratch exemption covers (backlog #1051): what it deletes is under the start paths
-    written. `starts` are expanded, `tests` is every word after them. `-L`/`-follow` are refused before."""
-    if not starts or any(not os.path.isabs(t) or re.search(r"[*?\[{]", t) for t in starts):
-        return False         # relative: the shell's directory is a guess. `--`, `-O3`, `-files0-from` hide the real
+    written. `starts` are as written, not expanded; `tests` is every word after them. `-L`/`-follow` are refused before."""
+    if not starts or any(not os.path.isabs(t) or re.search(r"[*?\[{$`]", t) for t in starts):
+        return False         # relative or `$PWD`: the shell's directory is a guess. `--`, `-O3`, `-files0-from` hide the real
     if any(re.search(r"[$`]", w) or "{" in w and w != "{}" for w in tests):     # start. A glob may match a link out
         return False         # the shell may turn it into more words; the lexer drops the quotes in `{"}",W/dir}`
     if FIND_WRITES & set(tests):
@@ -743,7 +744,7 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                     break
                 starts.append(w)
             found = [t for raw in (starts or ["."]) for t in expand_words(raw, env)]
-            plain = _plain_find(args[lead + len(starts):], found if starts else [])
+            plain = _plain_find(args[lead + len(starts):], starts)
             calls.append(([FIND if plain else FIND_ODD] + found, here))
         elif name == "cd":
             old = here
@@ -1163,6 +1164,11 @@ def _self_test_body() -> int:
                  f"CDPATH={work}; cd dir && find . -delete", f"env -C {work} find . -delete",
                  f"Y=$(echo cd); $Y {work}; find . -delete", "cd S/ && find ~user/x -delete", "find S/ s.txt -delete",
                  f"cd {work}; find S/ -delete")], ["refused"] * 8 + [[]])
+        case("a start written with a variable is refused: `$PWD` is as much a guess as a relative path (backlog #1051)",
+             [targets(c, cwd=scratch) for c in (
+                 f"Y=$(echo cd); $Y {work}; find $PWD -delete", f"cd {scratch}/none/..; find ${{PWD}}/x -delete",
+                 f"CDPATH={work}; cd dir && find $OLDPWD -delete", "D=$PWD; find $D -delete", f"X=dir; find {scratch}/$X -delete",
+                 f'find "{scratch}/$(echo x)" -delete')], ["refused"] * 6)
         os.makedirs(os.path.join(root, "x"))
         case("a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)",
              [targets(f"find {root}/{t}") for t in ("x -exec rm -rf {}/y \\;", "* -delete")]
