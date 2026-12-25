@@ -1271,7 +1271,11 @@ work landed), `docs/marketplace/inventory.json` only if the re-pricing rule of s
   ratio of Q11-A, **wave 2's cuts included because wave 2 priced its own** (spec §8 Q11 option A: "cuts included
   once wave 2 has priced its own") — (wave-1 component minutes 871 + wave-2 `Cuts E–I` minutes + wave-2 component
   minutes) ÷ (wave-1 priced minutes 525 + wave-2 cut minutes priced 720, which is 12.0 h + wave-2 component
-  minutes priced 390, which is 6.5 h; 1,635 priced minutes in all). Beside it, each wave's component-only ratio
+  minutes priced 390, which is 6.5 h; 1,635 priced minutes in all). ⟳ **2026-12-24, Task 16: the priced cut minutes
+  are 960, not 720, and the pool is 1,875, not 1,635.** The amendment of 2026-12-19 added Tasks 5b and 5c to the row
+  `cuts E–I` and re-priced it at 16.0 h (*Prices, stated before any work*), but left this line at the 12.0 h of
+  before. Q11-A divides by the plan-priced figures, and the measured minutes of the row hold 5b's and 5c's runs, so
+  720 would divide the work of ten tasks by the price of eight. Beside it, each wave's component-only ratio
   (wave 1: 871 / 525; wave 2: component minutes / 390). The 579 minutes of wave 1's cuts are excluded, because
   wave 1 never priced them, and the record says so in the line that gives the pooled figure. The pooled figure
   carries the weaker grade of its parts (`reconstructed`, since wave 1's minutes are). Prerequisite minutes
@@ -1286,8 +1290,8 @@ work landed), `docs/marketplace/inventory.json` only if the re-pricing rule of s
 
 **FAILS IF** the record is absent or its commit is not an ancestor of the merge; any done item reads NOT MET; the
 run or the checker reports rc 2; either row is absent at this PR's merge; the checker's output is not committed;
-or the pooled ratio's denominator is not 1,635 minutes (a pool that leaves out wave 2's 720 priced cut minutes is
-not option A); or any dispatched run (an agent id or `--review-id` of Tasks 1–15) has no line in
+or the pooled ratio's denominator is not 1,875 minutes (⟳ 2026-12-24, was 1,635: see the note above; a pool that
+leaves out wave 2's 960 priced cut minutes is not option A); or any dispatched run (an agent id or `--review-id` of Tasks 1–15) has no line in
 `git show origin/master:docs/marketplace/spend-log.md` when the checker runs (round 3, Claude M1).
 
 ---
