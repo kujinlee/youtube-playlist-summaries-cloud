@@ -606,8 +606,8 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "run_codex(slug, prompt, args.timeout, cwd=tree_at_dispatch)",
-        "run_codex(slug, prompt, args.timeout)"
+        "args.effort,\n                                                     cwd=tree_at_dispatch)",
+        "args.effort)"
       ]
     ],
     "expect": "⭐ #121 r1 X6 the reviewer runs AT the reviewed root, not in the wrapper's checkout"
@@ -1186,8 +1186,8 @@
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, cwd=tree_at_dispatch)\n        span[\"ended_at\"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves\n",
-        "        span[\"ended_at\"] = utc_stamp()\n        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, cwd=tree_at_dispatch)\n"
+        "        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, args.effort,\n                                                     cwd=tree_at_dispatch)\n        span[\"ended_at\"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves\n",
+        "        span[\"ended_at\"] = utc_stamp()\n        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, args.effort,\n                                                     cwd=tree_at_dispatch)\n"
       ]
     ],
     "expect": "⭐ P-T the span covers every candidate model: started before the first run_codex call, ended after the second"
@@ -1224,5 +1224,71 @@
       ]
     ],
     "expect": "backlog #908: a python stub starts under an interpreter whose path holds a space or a quote"
+  },
+  {
+    "name": "backlog #1052: no reasoning effort is passed to codex exec",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        " \"-c\", f'model_reasoning_effort=\"{effort}\"',",
+        ""
+      ]
+    ],
+    "expect": "backlog #1052: `codex exec` is started with the reasoning effort: high, or the one --effort names"
+  },
+  {
+    "name": "backlog #1052: codex exec is given the default effort whatever --effort asked for, and the record names the other",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "args.timeout, args.effort,",
+        "args.timeout, REASONING_EFFORT,"
+      ]
+    ],
+    "expect": "backlog #1052: `codex exec` is started with the reasoning effort: high, or the one --effort names"
+  },
+  {
+    "name": "backlog #1052: the verdict records the default effort, not the one that was passed",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "effort=args.effort if span[\"started_at\"] else None",
+        "effort=REASONING_EFFORT if span[\"started_at\"] else None"
+      ]
+    ],
+    "expect": "backlog #1052: the filed review's first line and the verdict name the effort of that run"
+  },
+  {
+    "name": "backlog #1052: the filed review's first line names the default effort, not the one that was passed",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "effort={args.effort} -->",
+        "effort={REASONING_EFFORT} -->"
+      ]
+    ],
+    "expect": "backlog #1052: the filed review's first line and the verdict name the effort of that run"
+  },
+  {
+    "name": "backlog #1052: a refusal that started no Codex run records an effort",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        " if span[\"started_at\"] else None,",
+        ","
+      ]
+    ],
+    "expect": "backlog #1052: a refusal before any Codex run, and a Claude half's record, carry no effort"
+  },
+  {
+    "name": "backlog #1052: --effort takes any words, so a value that ends the setting early reaches codex exec",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "ap.add_argument(\"--effort\", choices=EFFORTS, ",
+        "ap.add_argument(\"--effort\", "
+      ]
+    ],
+    "expect": "backlog #1052: an effort that is not one of the known words is refused before codex is started"
   }
 ]
