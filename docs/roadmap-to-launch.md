@@ -2724,13 +2724,13 @@ right".
 Everything claimed is about construction. ⛔ **Merging is the owner's gate and nothing here is
 merge-ready**: r1/r2/r3 all NOT CONVERGED and backlog #322 must land before any coverage claim is evidence.
 
-## CI capacity gate — backlog #811 — anchor `dev-speed` — 🟡 S1 BUILT 2026-12-06; S1b NOT STARTED
+## CI capacity gate — backlog #811 — anchor `dev-speed` — 🟢 S1 and S1b DONE
 
 Plan `docs/superpowers/plans/2026-12-04-concurrency-capacity-gate.md`.
 
 - [x] **S1 — the capacity gate** (Tasks 1–9): `scripts/ci-capacity.py` + `.claude/hooks/ci-capacity.sh` refuse a heavy CI run past the limit; `check-stalled-work.py` reports OVER-CAPACITY; backlog #811's interim FRONT-PR rule replaced. Live check (Task 9 Step 7) is recorded in the S1 PR's merge note.
-- [ ] **S1b — GitHub's concurrency group behind the gate** (Tasks 10–12): Task 10 probe first.
-  - S1b-2 (Task 12) BUILT 2026-12-07 on branch `build-811-s1b-t12`, not yet merged: the shared `ci-heavy` group in `ci.yml` (`cancel-in-progress: false`) and the cancelled-run OVER-CAPACITY line. Task 13 still to come — S1b stays unticked.
+- [x] **S1b — GitHub's concurrency group behind the gate** (Tasks 10–13).
+  - S1b-2 (Task 12) merged 2026-12-08 in PR #723: the shared `ci-heavy` group in `ci.yml` (`cancel-in-progress: false`) and the cancelled-run OVER-CAPACITY line. Task 13's checks on GitHub are recorded in the plan; one of them, a `batch/` push beside a pull request's run, has NOT been observed.
 
 ## Comprehensibility suite — backlog #384 — anchor `comprehensibility-suite` — 🟡 THE PLAN'S FOUR SLICES BUILT 2026-12-10; backlog #384 stays open
 

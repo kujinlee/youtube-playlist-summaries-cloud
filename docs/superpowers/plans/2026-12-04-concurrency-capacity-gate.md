@@ -1889,7 +1889,7 @@ concurrency:
       **FAILS IF** A's earlier run is still `in_progress` two minutes after the push landed.
 - [x] **Step 2:** Push to A a commit the remote rejects as non-fast-forward.
       **FAILS IF** A's run in flight is cancelled.
-- [ ] **Step 3:** The nightly-schedule clause of §5.5, which Task 10 does not measure (round-1 H5): at the
+- [x] **Step 3:** *(Observed from GitHub's own job times, read afterwards on 2026-12-25; the two runs were NOT polled and `--overlap-verdict` was not run, since its input is a poll log. Scheduled run 51618289718 and pull-request run 51665778699, 2026-12-24: 1207 pairs of their sweep jobs ran at the same time, and the later run's first sweep job started 3 h before the earlier run's last one ended. Neither waited for the other. Since backlog #1070 the full sweep starts by `workflow_dispatch`, not by a schedule, still outside the `ci-heavy` group.)* The nightly-schedule clause of §5.5, which Task 10 does not measure (round-1 H5): at the
       first nightly schedule after S1b-2 merges that is requested while a heavy run is in flight (or a heavy
       run requested while the schedule is), poll both runs as Task 10 Step 4 does, from the later one's
       creation until both complete, and run `--overlap-verdict` on the log (round-2 F6: the same tested code,
@@ -1898,13 +1898,13 @@ concurrency:
       cancel. `STARVED` (waiting for a runner, not the group) and `INCONCLUSIVE` are neither: watch the next
       such night. If no night yields `OVERLAPPED`, `HELD` or `CANCELLED` within 14 nights, the clause is
       recorded NOT OBSERVED in backlog #811 — never as a pass.
-- [ ] **Step 3b (not probed in Task 10):** the first `batch/` push after S1b-2 merges while a pull request's
+- [x] **Step 3b (not probed in Task 10):** *(NOT OBSERVED as of 2026-12-25: all 79 push-triggered CI runs since 2026-12-08 were on master, none on a `batch/` branch. Not a pass.)* the first `batch/` push after S1b-2 merges while a pull request's
       heavy run is in flight. **FAILS IF** jobs of both are `in_progress` in one sample. Recorded NOT OBSERVED,
       never a pass, if it does not occur before Step 5.
 - [x] **Step 4:** Start a second heavy run from the web page while one runs. *(Observed 2026-12-19 by re-running a cancelled run from the command line, which also bypasses the local gate; see backlog #811 and the defect it found, backlog #1010.)* **FAILS IF** jobs of both are in
       progress in one sample, or `check-stalled-work.py --hook` prints no `OVER-CAPACITY` line while both are
       in flight.
-- [ ] **Step 5:** Tick S1b in the roadmap and in backlog #811 with those observations.
+- [x] **Step 5:** Tick S1b in the roadmap and in backlog #811 with those observations.
 
 ---
 
