@@ -10879,8 +10879,9 @@ def _self_test_body() -> int:
                  f"({', '.join(_gp790.verify_halves(_ci790)[0])}), not one"]))
     case("#1021: the half NOT holding W-1 given `defaults:` -> a problem naming that half (every half is read, so a "
          "re-balance that moves W-1 lands it in a half already held to the allow-list)",
-         (_ci1021["otherkey"][0], any(f"`{_K}`" in _p and "defaults" in _p for _p in _ci1021["otherkey"][1])),
-         (True, True))
+         (_ci1021["otherkey"][0], sum(f"`{_K}`" in _p and "defaults" in _p for _p in _ci1021["otherkey"][1])),
+         # PR #802 CI: this reader's report and gates-for-pr's two (backlog #1026), counted so none answers for another
+         (True, 3))
 
     # ── r2 CL2-L3: the step is an ALLOW-list (name, run) and the job/workflow refuse their keys in ANY quoting. Each
     # fixture is one change to the real file, as above; `changed` keeps a stale replacement from going vacuous.

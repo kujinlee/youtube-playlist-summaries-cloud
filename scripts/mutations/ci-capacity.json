@@ -1397,7 +1397,7 @@
       ]
     ],
     "expect": [
-      "row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read"
+      "backlog #1028 open body r1: a push that does not count does not hide its own unquoted body"
     ]
   },
   {
