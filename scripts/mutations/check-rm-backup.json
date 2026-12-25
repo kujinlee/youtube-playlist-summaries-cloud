@@ -788,7 +788,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "(`mktemp -d \\\"{scratch}/x.XXXX\\\"`); ",
+        "(`mktemp -d \"\n                 f\"{shlex.quote(scratch + '/x.XXXX')}`); ",
         "; "
       ]
     ],
@@ -1399,7 +1399,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "targets[0] == FIND and all(in_scratch(p, scratch) for p in ends)",
+        "targets[0] == FIND and in_scratch(p, scratch)",
         "False"
       ]
     ],
@@ -1555,8 +1555,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "targets[0] == FIND and all(",
-        "all("
+        "targets[0] == FIND and in_scratch(",
+        "in_scratch("
       ]
     ],
     "expect": [
@@ -1568,8 +1568,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "all(_inside(p, root) for p in ends) or",
-        "False or"
+        "_inside(p, root) or targets",
+        "False or targets"
       ]
     ],
     "expect": [
@@ -1685,8 +1685,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "(all(_inside(p, root) for p in ends) or",
-        "(any(_inside(p, root) for p in ends) or"
+        "not all(_inside(p, root)",
+        "not any(_inside(p, root)"
       ]
     ],
     "expect": [
@@ -1717,6 +1717,71 @@
     ],
     "expect": [
       "a start written with a variable is refused: `$PWD` is as much a guess as a relative path (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a scratch `find` may write its output anywhere",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "and to != \"/dev/null\" and not (w",
+        "and False and not (w"
+      ]
+    ],
+    "expect": [
+      "a scratch `find` that writes its output to a file is refused; to `/dev/null` or a descriptor it is not (backlog #1051, r2)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a scratch `find` may not write to a descriptor",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "re.fullmatch(r\"\\d+|-\", to)",
+        "None"
+      ]
+    ],
+    "expect": [
+      "a scratch `find` that writes its output to a file is refused; to `/dev/null` or a descriptor it is not (backlog #1051, r2)"
+    ]
+  },
+  {
+    "name": "backlog #1051: a word after `>&` is always a descriptor",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "not (w == \">&\" and",
+        "not (w == \">&\" or"
+      ]
+    ],
+    "expect": [
+      "a scratch `find` that writes its output to a file is refused; to `/dev/null` or a descriptor it is not (backlog #1051, r2)"
+    ]
+  },
+  {
+    "name": "backlog #1051: the `mktemp` hint is not quoted for the shell",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "{shlex.quote(scratch + '/x.XXXX')}`); ",
+        "{scratch + '/x.XXXX'}`); "
+      ]
+    ],
+    "expect": [
+      "the `mktemp` line in a refusal, read by a shell, names the folder letter for letter (backlog #1051, r2)"
+    ]
+  },
+  {
+    "name": "backlog #1051: an output file before a scratch `find` is not looked at",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "not _writes_file(cmd) and",
+        "not _writes_file(args) and"
+      ]
+    ],
+    "expect": [
+      "a scratch `find` with an output file before it or between its words is refused (backlog #1051, r2)"
     ]
   }
 ]
