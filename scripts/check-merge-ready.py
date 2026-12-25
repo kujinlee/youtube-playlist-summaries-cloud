@@ -360,9 +360,9 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     ("ci.yml", "BODY: ${{ github.event.pull_request.body }}"):
         (2, "the env those two steps read their waiver from"),
     # ⟳ 2026-11-15, backlog #651 (owner 11-15, option A): the full sweep moved from every master push to the
-    # nightly schedule, and a harness change on a pull request runs a SAMPLE keyed by the head SHA.
+    # nightly run (a dispatch since backlog #1070), and a harness change on a pull request runs a SAMPLE keyed by the head SHA.
     ("ci.yml", "group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"):
-        (1, "a concurrency KEY, not a condition — the schedule and a master push queue apart; it gates nothing"),
+        (1, "a concurrency KEY, not a condition — the nightly dispatch and a master push queue apart; it gates nothing"),
     ("ci.yml", "if: (github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"):
         (1, "the sweep matrix skips a MASTER push and a dispatch off master — true on every pull request, so "
             "it is not pull-request-only and this script has no step to invoke for it"),
