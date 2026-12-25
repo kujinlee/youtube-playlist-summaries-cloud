@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 41 cases
+    python3 scripts/check-spend-log.py --self-test  # 44 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -341,8 +341,10 @@ def typed_span(run: Run, now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple
     ordered = [(a, b) for a, b in spans if a <= b]
     if spans and not ordered:
         raise ValueError(f"End {run.end!r} precedes Start {run.start!r}")
+    # `b - now` here and `a - now` below, never `now + END_SLACK`: that sum overflows on the last day `datetime`
+    # holds (r1 CL-4, r2 CX-2).
     plausible = [(a, b) for a, b in ordered
-                 if (sy is not None or _a_year_after(a) > now) and b <= now + END_SLACK]
+                 if (sy is not None or _a_year_after(a) > now) and b - now <= END_SLACK]
     if len(plausible) == 1:
         got_at: list[dt.datetime] = []
         for label, t in zip(("Start", "End"), plausible[0]):
@@ -355,11 +357,22 @@ def typed_span(run: Run, now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple
         return got_at[0], got_at[1]
     if plausible:
         raise ValueError(f"ambiguous: {' and '.join(str(a.year) for a, _ in plausible)} each place this Start "
-                         f"within the past year and its End no later than a day after now — {FULL_DATE}")
+                         f"within the past year or the day after now, and its End no later than a day after now — "
+                         f"{FULL_DATE}")
     if sy is None:
+        # backlog #909: only a typed End year reaches here with a backwards reading. No bound on how OLD the Start is:
+        # an earlier year is ordered (else the refusal above), so a backwards one is this year's or the next's.
+        back = [a for a, b in spans if b < a and a - now <= END_SLACK]
+        if back:
+            ahead = " or the day after now" if back[-1] > now else ""       # r1 CX-1: the last year may be the next's
+            raise ValueError(f"End {run.end!r} precedes Start {run.start!r} read in "
+                             f"{' or '.join(str(a.year) for a in back)}, which puts the Start within the past year"
+                             f"{ahead} — if the line is right, {FULL_DATE}")
         raise ValueError("no year places this Start within the past year with its End no later than a day after "
                          f"now — if the line is right, {FULL_DATE}")
     if not spans:
+        if wrap:        # backlog #909: every year holds a January date but 10000, after a December 9999 Start
+            raise ValueError(f"End {run.end!r}, read in {sy + wrap}, {FAR_YEAR}")
         raise ValueError(f"End {run.end!r} is no date in {sy}, its Start's year")
     raise ValueError(f"End {run.end!r} is later than a day after now")
 
@@ -1479,6 +1492,45 @@ def _self_test_body() -> int:
         return rc, refused, "0001" in "".join(refused)
     check_case("a year-1 typed time in a zone east of UTC is refused naming Start and End, never an OverflowError",
                safe(c40), (1, [f"REFUSED: line 9 (ancient): Start {far}; End {far}"], False))
+
+    # 41–42 — backlog #909 (r7 CL7-L1, CL7-L2): a refusal names the line's own fault.
+    def why(start, end, now):
+        try:
+            return typed_span(Run(9, "x", "1", "build", "", start, end, "R"), dt.datetime(*now), dt.timezone.utc)
+        except ValueError as e:
+            return str(e)
+
+    # The second row's 2033 reading is an hour ahead of now, so its reason names the day after now too (r1 CX-1). The
+    # third is read on the last day `datetime` holds: a refusal, never an OverflowError (r1 CL-4).
+    # The last two rows are never called backwards: the End precedes only a Start still in the future (07-01 is
+    # eleven days off), or it is the End that lies in the future.
+    def c41():
+        return [why("06-01 10:00", "2026-06-01 09:00", (2026, 7, 1, 12, 0)),
+                why("01-01 00:05", "2031-06-01 09:00", (2032, 12, 31, 23, 0)),
+                why("08-24 21:21", "9999-08-12 06:59", (9999, 12, 31, 23, 30)),
+                why("07-01 10:00", "2031-06-25 10:00", (2031, 6, 20, 12, 0)).split(" this Start")[0],
+                why("06-01 10:00", "07-01 10:00", (2031, 6, 15, 9, 0)).split(" this Start")[0]]
+    past, fix = "which puts the Start within the past year", f" — if the line is right, {FULL_DATE}"
+    check_case("backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming "
+               "the year; a Start still in the future is not called backwards", safe(c41),
+               [f"End '2026-06-01 09:00' precedes Start '06-01 10:00' read in 2026, {past}{fix}",
+                f"End '2031-06-01 09:00' precedes Start '01-01 00:05' read in 2032 or 2033, {past} or the day after "
+                f"now{fix}",
+                f"End '9999-08-12 06:59' precedes Start '08-24 21:21' read in 9999, {past}{fix}",
+                "no year places", "no year places"])
+
+    def c42():
+        return [why("9999-12-31 23:00", "01-01 00:10", (2031, 6, 20, 12, 0)),
+                why("9999-12-01 23:00", "02-29 00:10", (2031, 6, 20, 12, 0))]
+    check_case("backlog #909: the January End of a December 9999 Start is refused naming the year it was read in, "
+               "10000; a date its Start's own year lacks still names that year", safe(c42),
+               [f"End '01-01 00:10', read in 10000, {far}",
+                "End '02-29 00:10' is no date in 9999, its Start's year"])
+
+    # 43 — r2 CX-2: the End test on an ORDERED line; c41's third row reads a backwards one.
+    check_case("backlog #909: a dated line read on the last day datetime holds is refused for its year, never an OverflowError",
+               safe(lambda: why("9999-12-30 10:00", "9999-12-30 11:00", (9999, 12, 31, 23, 30))),
+               f"Start {far}; End {far}")
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

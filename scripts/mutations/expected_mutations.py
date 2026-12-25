@@ -2378,7 +2378,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-07, backlog #512: 13 -> 19, the block's own temp directory (TMPDIR, tempfile.tempdir set and given
     # back, removed on every exit, the fresh HOME inside it). r1 fold: 19 -> 23, the restore of TMPDIR and the
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
-    "scripts/fixture_git.py": 50,  # 39 -> 47 (backlog #977 r1: SystemExit reported, KeyboardInterrupt exempt, the report always one line) -> 50 (r2: any BaseException from formatting, GeneratorExit exempt, the stand-in raises on ==, != and hash)
+    "scripts/fixture_git.py": 54,  # 50 -> 54 (backlog #991, where the raise is placed: an unnamed body not looked for, the block's generators not skipped, a library's line printed, the block's own line dropped); 39 -> 47 (backlog #977 r1: SystemExit reported, KeyboardInterrupt exempt, the report always one line) -> 50 (r2: any BaseException from formatting, GeneratorExit exempt, the stand-in raises on ==, != and hash)
     # backlog #481 (2026-12-03, plan Task 1): the early-stop reporter and exit rule, pinned in the commit that creates it.
     "scripts/suite_stop.py": 22,  # 21 -> 22 (backlog #481 build r1 L3: a stop re-raised to run after a swallow)
     # ⟳ 2026-09-07. Third of PR #247's four, and the money one — backlog #26's trigger. Six
@@ -3106,7 +3106,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-09 its round-5 fold (r5 CL5-M1, CL5-L1): 41 (38 + 3). ADDED: on the machine-zone path the fold
     # ignored; the clock-change refusal skipped on the machine-zone path (both killed by a child run under
     # TZ=America/Los_Angeles); a year the conversion cannot hold not refused first.
-    "scripts/check-spend-log.py": 44,  # 42 -> 44 (explain-w2-s1 review r2 fold: a block scalar's line read as the W-2 step, W-2's red message not naming the supported form); 41 -> 42 (explain-w2-s1 review r1 fold: the W-2 pin reads a step's run:, never a comment)
+    "scripts/check-spend-log.py": 52,  # ⟳ 2026-12-24 backlog #909 r2 fold (CX-2): 51 -> 52 — 1 added, the End test adding a day to now; 1 re-bound to the changed line, same intent. 48 -> 51 (backlog #909 r1 fold: the backwards test overflowing on the last day of 9999, the day after now never named, or always named); 44 -> 48 (backlog #909: the backwards refusal skipped, a future Start called backwards, the 10000 refusal skipped, that refusal naming the Start's year; each killed on a copy by its named case); 42 -> 44 (explain-w2-s1 review r2 fold: a block scalar's line read as the W-2 step, W-2's red message not naming the supported form); 41 -> 42 (explain-w2-s1 review r1 fold: the W-2 pin reads a step's run:, never a comment)
     # The page-type gate (backlog #479, comprehensibility suite plan Task 11). Pinned in the commit that creates it
     # (25): at least one for each of the plan's rows 11.1-11.11, and one for each way an unread input or a skipped
     # rule could count as a pass (undecodable bytes, a git failure, no page, an unexpected exception, no --base).

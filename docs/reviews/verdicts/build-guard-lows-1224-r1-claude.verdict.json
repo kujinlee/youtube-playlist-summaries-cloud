@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-guard-lows-1224-r1-claude.md": "100644 85b58db6f68353a564bc9b09eceec54494c2f3b3",
+    "docs/reviews/codex/build-guard-lows-1224-r1-codex.md": "100644 bfcd58b710963fe7a76ee1b8de7fc31c0f3fe445",
+    "docs/reviews/verdicts/build-guard-lows-1224-r1-codex.verdict.json": "100644 ace409dd217fe5e5e4277671ba77104f52cd2424"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a50af5a6e4e69b956df11ce87da824945b63b7bc",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 10212 chars, names a50af5a6e4e6",
+  "refused": false,
+  "review": "build-guard-lows-1224-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/build-guard-lows-1224",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
