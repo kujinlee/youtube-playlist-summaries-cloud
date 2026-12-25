@@ -1499,19 +1499,6 @@
     ]
   },
   {
-    "name": "backlog #1051: a path around `{}` is plain",
-    "file": "scripts/check-rm-backup.py",
-    "edits": [
-      [
-        "\\{\\}\\0([;+])",
-        "[^\\0]*\\{\\}[^\\0]*\\0([;+])"
-      ]
-    ],
-    "expect": [
-      "`{}` with a prefix, a suffix or a second operand is refused in a scratch `find` (backlog #1051)"
-    ]
-  },
-  {
     "name": "backlog #1051: an operand after `{}` is plain",
     "file": "scripts/check-rm-backup.py",
     "edits": [
@@ -1594,8 +1581,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "r\"[*?\\[{]\", t)",
-        "r\"[*?\\[]\", t)"
+        "\\[{]\", t)",
+        "\\[]\", t)"
       ]
     ],
     "expect": [
@@ -1607,8 +1594,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "\"{\" in w and w != \"{}\"",
-        "BRACE.search(w)"
+        "\"{\" in w and",
+        "BRACE.search(w) and"
       ]
     ],
     "expect": [

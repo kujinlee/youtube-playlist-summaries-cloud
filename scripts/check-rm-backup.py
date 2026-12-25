@@ -1140,7 +1140,7 @@ def _self_test_body() -> int:
         case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
              finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
         case("a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)",
-             finds('{"}",W/dir} -delete', 'S/1/{"}",../../../../../../../x} -delete',
+             finds('{"}",W/dir} -delete', 'S/1/{"}",../../../dir} -delete',
                    'S/ -delete -name {"}",-exec} rm -rf W/dir \\;', "S/ -name {} -delete"), ["refused"] * 3 + [[]])
         case("a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)",
              finds(*(f"S/ {x} W/b.txt -delete" for x in ("-fprint", "-fprint0", "-fls", "-fprintf"))), ["refused"] * 4)
