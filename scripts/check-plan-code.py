@@ -724,6 +724,8 @@ DATA_PATHS = {
     # path under the directory (check-fixture-variation and check-run-hook: see the r3 coordinator doc).
     # ⟳ 2026-12-19, explain wave 2 Task 5b: + `backlog_vocab.py` (a new target, held through `fixture_git` in its
     # import closure, measured by `_data_literal_holders`); its suite opens only temp directories, never the pages.
+    # ⟳ 2026-12-25, backlog #823: + `suite_parts.py` (a new target, held through `fixture_git` in its import closure);
+    # its suite opens only temp directories, never the pages.
     # A dated page a target NAMES in a STRING (`_names_page`, comments dropped: r3 R3-CX-M1), itself or through
     # its import closure, also selects that target (`select_manifests`). ⚠ Same BOUND as above,
     # for a target ALREADY in the pin: one that starts reading the pages (a walker widening its glob, a quoter
@@ -779,8 +781,8 @@ DATA_PATHS = {
                    "scripts/page_markup.py", "scripts/peer-sites.py", "scripts/pre-ci-gates.py",
                    "scripts/prune-merged-worktrees.py", "scripts/push-command.py",
                    "scripts/recall-llm.py", "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py",
-                   "scripts/strace_reads.py", "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py",
-                   "scripts/transcript_browser.py",
+                   "scripts/strace_reads.py", "scripts/suite_parts.py", "scripts/suite_stop.py", "scripts/sweep-costs.py",
+                   "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
                    "scripts/with-db.py"}),
     ),
 }
@@ -7614,6 +7616,8 @@ def _self_test_body() -> int:
                                       "scripts/session-state.py",
                                       # ⟳ 2026-11-12, backlog #586 slice 2: the strace-log path resolver.
                                       "scripts/strace_reads.py",
+                                      # backlog #823: the runner of a self-test's parallel parts, with its manifest.
+                                      "scripts/suite_parts.py",
                                       # backlog #481 plan Task 1: the early-stop reporter, with its manifest.
                                       "scripts/suite_stop.py",
                                       # ⟳ PR #496 r2 X1: the sweep-red alert, out of shell into a tested helper.

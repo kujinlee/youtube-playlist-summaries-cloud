@@ -1005,6 +1005,10 @@
       "reason": "governance: loaded by path or run from an excluded governance script (review r1 CB1: the reader now counts a sibling loaded by path), never reached from a package entry-point"
     },
     {
+      "path": "scripts/suite_parts.py",
+      "reason": "governance: imported only by scripts/ci-capacity.py, an excluded governance script (backlog #823), never reached from a package entry-point"
+    },
+    {
       "path": "scripts/check-review-rounds.py",
       "reason": "governance: loaded by path or run from an excluded governance script (review r1 CB1: the reader now counts a sibling loaded by path), never reached from a package entry-point"
     },

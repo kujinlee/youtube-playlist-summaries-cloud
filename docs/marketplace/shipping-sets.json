@@ -145,13 +145,14 @@
       "scripts/mutations/regen-pages.json",
       "scripts/mutations/session-state.json",
       "scripts/mutations/strace_reads.json",
+      "scripts/mutations/suite_parts.json",
       "scripts/mutations/suite_stop.json",
       "scripts/mutations/sweep-costs.json",
       "scripts/mutations/sweep-red-alert.json",
       "scripts/mutations/transcript_browser.json",
       "scripts/mutations/with-db.json"
      ],
-     "expected_count": 125
+     "expected_count": 126
     },
     "mutation-sweep-job": {
      "files": [
