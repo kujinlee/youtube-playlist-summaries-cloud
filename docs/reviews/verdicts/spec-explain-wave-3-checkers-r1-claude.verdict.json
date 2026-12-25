@@ -1,0 +1,25 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/spec-explain-wave-3-checkers-r1-claude.md": "100644 761e8748f8873704fccbb5c93336044be6f0b172",
+    "docs/reviews/codex/spec-explain-wave-3-checkers-r1-codex.md": "100644 82e42bbb38b63153d39494c3cd03f249edb3486b",
+    "docs/reviews/codex/spec-explain-wave-3-page-r1-codex.md": "100644 e3c12db65188305cd5f666f531d0a49cc2ca0b5b",
+    "docs/reviews/verdicts/spec-explain-wave-3-checkers-r1-codex.verdict.json": "100644 f69de938ebea60e224b5353a1749e9cceee55421",
+    "docs/reviews/verdicts/spec-explain-wave-3-page-r1-codex.verdict.json": "100644 4dcd6461ad6dafa54cfd347e4efc7c3a81c866ce"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "f9e81439b84585c0d4762e2a8480ad763570d559",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 10060 chars, names f9e81439b845",
+  "refused": false,
+  "review": "spec-explain-wave-3-checkers-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/spec-explain-wave-3",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
