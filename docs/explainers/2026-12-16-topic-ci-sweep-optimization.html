@@ -164,6 +164,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:40px 0}
 td.ok{color:var(--verified);font-weight:600}
 td.warn{color:var(--amber);font-weight:600}
 .rec{background:var(--greenbg);border:1px solid var(--verified-br);border-radius:6px;padding:10px 14px}
+.ex-column{max-width:860px;margin:0 auto;padding:40px 22px 120px}
 
   :root { --verified: var(--good, #2f7d63); --verified-br: var(--good, #2f7d63);
           --fg3: var(--ink-faint, #7a8695); --fg2: var(--ink-soft, #4a5563);
@@ -268,11 +269,11 @@ td.warn{color:var(--amber);font-weight:600}
 </head>
 <body>
 
-<div class="wrap ex-body">
+<div class="ex-column ex-body">
 
 
 <h1>CI mutation sweep: why every PR still pays the full sweep, and what to change</h1>
-<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-25 09:52 · 35da014bd · uncommitted changes</time></span></div></div>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-25 10:43 · f79c112ea · uncommitted changes</time></span></div></div>
 <p class="horizon">as of <code>origin/master</code> <code>bd631232b</code>, 2026-12-16 15:40 PST, with PR #764's run 49930411067 in flight. Built from <code>scripts/check-plan-code.py</code>, <code>scripts/sweep-costs.json</code>, <code>.github/workflows/ci.yml</code> and the GitHub run list.</p>
 
 <div class="reading"><b>Reading chosen:</b> the owner asked, after PR #763's run took 3 h 23 min, why the sweep is still slow when three optimisations exist (diff-scoped partial sweep, a 20% sample, the nightly full sweep as a backstop), and which further optimisations are reasonable. This page answers that question. For how shards and runner slots work, see the 12-14 page <a href="2026-12-14-topic-ci-shards.html">CI mutation-sweep shards</a>.</div>
