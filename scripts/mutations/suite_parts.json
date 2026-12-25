@@ -238,8 +238,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "sum(s[3] for s in summaries))",
-        "0)"
+        "not_run += part.summary[3] if why is None else 0",
+        "not_run += 0"
       ]
     ],
     "expect": [
@@ -563,8 +563,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        " and min(x or 0 for x in got[1:]) >= 0",
-        ""
+        "all(0 <= (x or 0) <= MOST for",
+        "all((x or 0) <= MOST for"
       ]
     ],
     "expect": [
@@ -785,6 +785,45 @@
     ],
     "expect": [
       "31 a raise out of `record` ends the run at once: it goes through, and no part is left running"
+    ]
+  },
+  {
+    "name": "suite_parts: a number of any size in a summary is taken",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "            and all(0 <= (x or 0) <= MOST for x in got[1:])):",
+        "            and all(0 <= (x or 0) for x in got[1:])):"
+      ]
+    ],
+    "expect": [
+      "52 a number above the limit in a summary is a problem, wherever it stands, and the limit itself is not"
+    ]
+  },
+  {
+    "name": "suite_parts: the cases not run of a part that is a problem are counted",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                not_run += part.summary[3] if why is None else 0\n",
+        "                not_run += part.summary[3] if part.summary else 0\n"
+      ]
+    ],
+    "expect": [
+      "53 a part that is a problem adds nothing to the cases not run"
+    ]
+  },
+  {
+    "name": "suite_parts: the kernel is not asked whether something else reaped a leader",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if proc.returncode is None:\n            _exited(proc)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "54 a leader that something else reaped is not signalled either, and the other parts still are"
     ]
   }
 ]

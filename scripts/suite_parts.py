@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One owner for a `--self-test` split into PARTS that run at once, each in a child process of its own.
 
-    python3 scripts/suite_parts.py --self-test  # 51 cases
+    python3 scripts/suite_parts.py --self-test  # 54 cases
 
 WHY THIS EXISTS (backlog #823; design: `docs/reviews/coordinator/architecture-review-2026-12-05-parallel-parts.md`).
 Two suites were split by hand and each got half of it right. A split suite decides a verdict, so its runner needs
@@ -13,10 +13,11 @@ as it arrives, so `suite_stop.State.record` can end the run from inside it. The 
 
   * `problems`: `(part, why)` for each part whose result CANNOT BE USED, once per part. It crashed, could not be started,
     was cut at the deadline, gave no summary, wrote something unreadable or anything after its summary, ran nothing, or
-    its summary disagrees with its records or with its exit status. Also one for the parts together, when a `total` was
-    given and does not add up, or when NOTHING WAS STARTED: this Python has no `os.waitid` (macOS before 3.13), or SIGCHLD
-    is ignored in the calling process, so no part's exit status could be read.
-  * `not_run`: how many cases the parts reported as NOT RUN.
+    its summary disagrees with its records or with its exit status, or holds a number below 0 or above 100,000 (`MOST`).
+    Also one for the parts together, when a `total` was given and does not add up, or when NOTHING WAS STARTED: this Python has
+    no `os.waitid` (macOS before 3.13), or SIGCHLD is ignored in the calling process, so no part's exit status could be read.
+  * `not_run`: how many cases the parts reported as NOT RUN. A part that is a problem adds none: its count is not
+    believed either.
 
 ⛔ A PROBLEM IS CANNOT RUN, NOT A RED CASE (Phase 6 F5, settled in backlog #823). It is printed and returned, and never
 passed to `record`. The caller must exit 2 when `problems` is not empty, UNLESS a case was red: then 1. Never 0. With
@@ -36,17 +37,20 @@ only when a case of it was red or it is a problem: the last 20,000 characters, e
 read as a `[FAIL]` line or a summary of the parent's. The output of a part that was all green is NOT shown.
 
 HOW IT ENDS. However `run_parts` ends (the last part, the deadline, a raise out of `record`), the process group of every
-part it started gets SIGKILL while its leader is unreaped, so its number cannot be another group's; then the leader is
-reaped, and the call waits, 5 s in all, until the groups are gone. When the process that called `run_parts` is killed, each
-part sees that within about half a second and kills its own group, inside a case too.
+part it started gets SIGKILL while its leader is unreaped, so its number cannot be another group's: the kernel is asked,
+just before the first signal. Then the leaders are reaped, and the call waits until the groups are gone: 5 s in all,
+and 0.1 s for each part that is still not reaped by then. When the process that called `run_parts` is killed, each part
+sees that within about half a second and kills its own group, inside a case too.
 
-⚠ STATED BOUNDS. A descendant that leaves the group (`setsid`, `setpgid`) is not killed. A part whose starter dies before the
-part has called `child()` ends itself only when it gets there. A part held inside C code that keeps the GIL cannot see
+⚠ STATED BOUNDS. A descendant that leaves the group (`setsid`, `setpgid`) is not killed. A part whose starter dies before
+the part has called `child()` ends itself only when it gets there. A part held inside C code that keeps the GIL cannot see
 that its starter is gone. An interrupt after a part's process has started and before `run_parts` holds it leaves that part
 until its starter ends. One call of `record` that never returns is not ended by the deadline. Something else in the calling
-process can reap a part, or ignore SIGCHLD after the start: that status is lost, and the part is a problem. A record that a
-descendant writes after its part has exited can be lost. The wait for the groups' end asks with signal 0, which delivers
-nothing, after the leaders were reaped: if a number was given out again by then, it waits for another group, 5 s at most.
+process can reap a part, or ignore SIGCHLD after the start: that status is lost, the part is a problem, and what it left
+running is not killed. If a SIGCHLD handler reaps a part after the cleanup asked, the cleanup still signals its number, for
+0.1 s or so, and by then it may be another group's. A record that a descendant writes after its part has exited can be lost.
+The wait for the groups' end asks with signal 0, which delivers nothing, after the leaders were reaped: if a number was
+given out again by then, it waits for another group, 5 s at most.
 """
 from __future__ import annotations
 
@@ -65,8 +69,9 @@ ENV = "SUITE_PARTS_CHILD"       # `<record pipe's descriptor>:<starter's pid>`, 
 TOGETHER = "(the parts together)"
 POLL_S = 0.05                   # how often the parent asks whether a part has exited
 WATCH_S = 0.5                   # how often a child asks whether its starter is still there
-END_S = 5.0                     # for the reaping and the groups' end, all parts together
+END_S = 5.0                     # for the reaping and the groups' end, all parts together; what can be added: HOW IT ENDS
 SHOWN = 20_000                  # characters of a part's output
+MOST = 100_000                  # the highest number a summary may hold: a caller may do something for each case NOT RUN
 
 
 class Outcome(NamedTuple):
@@ -146,7 +151,8 @@ class _Part:
 
 
 def _message(line: bytes) -> Optional[list]:
-    """`["case", name, passed, detail]` or `["end", total, ran, passed, not_run]`, no number below 0; None for anything else."""
+    """`["case", name, passed, detail]` or `["end", total, ran, passed, not_run]`, no number below 0 or above `MOST`;
+    None for anything else."""
     try:
         got = json.loads(line)
     except (ValueError, RecursionError):
@@ -156,7 +162,8 @@ def _message(line: bytes) -> Optional[list]:
     kinds = [type(x) for x in got[1:]]
     if got[:1] == ["case"] and kinds in ([str, bool, str], [str, bool, type(None)]):
         return got
-    if got[:1] == ["end"] and kinds in ([int] * 4, [type(None), int, int, int]) and min(x or 0 for x in got[1:]) >= 0:
+    if (got[:1] == ["end"] and kinds in ([int] * 4, [type(None), int, int, int])
+            and all(0 <= (x or 0) <= MOST for x in got[1:])):
         return got
     return None
 
@@ -174,6 +181,7 @@ def run_parts(parts, argv_for: Callable, record: Callable, *, deadline_s: float,
     """Run every part at once, relay each case to `record`, and end everything that was started. See the module."""
     started: list = []
     problems: list = []
+    not_run = 0
 
     def problem(name, why):
         problems.append((name, why))
@@ -200,6 +208,7 @@ def run_parts(parts, argv_for: Callable, record: Callable, *, deadline_s: float,
                     continue
                 live.remove(part)
                 why = f"still running after {deadline_s} s, so it was cut" if rc is None else part.why(rc)
+                not_run += part.summary[3] if why is None else 0
                 if why is not None:
                     problem(part.name, why)
                 if why is not None or part.passed < part.ran:
@@ -212,7 +221,7 @@ def run_parts(parts, argv_for: Callable, record: Callable, *, deadline_s: float,
         if totals and not problems and totals != {there}:
             problem(TOGETHER, f"their summaries hold {there} case(s), and the total they gave is {sorted(totals)}")
         sys.stdout.flush()
-        return Outcome(tuple(problems), sum(s[3] for s in summaries))
+        return Outcome(tuple(problems), not_run)
     finally:
         _end([p.proc for p in started if p.proc is not None])
         for part in started:
@@ -259,9 +268,14 @@ def _signal(proc, sig: int, kill: Callable) -> bool:
 
 def _end(procs: list, kill: Callable = os.killpg) -> None:
     """The ONE cleanup: SIGKILL each group whose leader is unreaped, then reap each leader, then wait for the groups' end.
-    A leader already reaped is not signalled: its number may be another group's by now. SIGKILL is sent again until it is
-    refused, 20 times at most: one can miss a process that is being forked (macOS, see `check-selftest-counts.kill_group`)."""
+    A leader already reaped is not signalled: its number may be another group's by now. `returncode` does not say it when
+    something else reaped the leader, so the kernel is asked first, and `_exited` marks such a one. SIGKILL is sent again
+    until it is refused, 20 times at most: one can miss a process that is being forked (macOS, see
+    `check-selftest-counts.kill_group`)."""
     end = time.monotonic() + END_S
+    for proc in procs:
+        if proc.returncode is None:
+            _exited(proc)
     ours = left = [p for p in procs if p.returncode is None]
     for _ in range(20):
         left = [p for p in left if _signal(p, signal.SIGKILL, kill)]
@@ -483,6 +497,12 @@ def _self_test_body() -> int:
         case("41 a negative number in a summary is a problem, wherever it stands",
              [[why.startswith("it wrote b'[\"end\"") for why in problem_of(f"c.record('x', True)\nc.finish({four})\n")]
               for four in ("1, 1, 0, -1", "-1, 1", "1, -1", "1, 1, -1")], [[True]] * 4)
+        most = 100_000              # the module's `MOST`, written out again
+        out, _, _ = drive({"p": f"c.record('x', True)\nc.finish(1, 1, {most})\nsys.exit(4)\n"})
+        case("52 a number above the limit in a summary is a problem, wherever it stands, and the limit itself is not",
+             ([[why.startswith("it wrote b'[\"end\"") for why in problem_of(f"c.record('x', True)\nc.finish({four})\n")]
+               for four in (f"1, 1, 0, {most + 1}", f"{most + 1}, 1", f"1, {most + 1}", f"1, 1, {10 ** 100}")], out),
+             ([[True]] * 4, ((), most)))
         out, got, _ = drive({"p": green + "c.record('late', False, 'why')\nsys.exit(1)\n"})
         case("42 a red case after the summary is relayed with its detail, and its part is a problem",
              (got[2:], [n for n, _why in out.problems]), ([("late", False, "why")], ["p"]))
@@ -493,6 +513,10 @@ def _self_test_body() -> int:
         # ── cases not run, and the total ──
         out, _, _ = drive({"p": "c.record('x', True)\nc.finish(1, 1, not_run=2)\nsys.exit(4)\n", "ok": green})
         case("23 cases a part did not run are counted, and are no problem", out, ((), 2))
+        out, _, _ = drive({"p": "c.record('x', True)\nc.finish(2, 2, 3)\nsys.exit(4)\n",
+                           "ok": "c.record('y', True)\nc.finish(1, 1, 2)\nsys.exit(4)\n"})
+        case("53 a part that is a problem adds nothing to the cases not run",
+             ([n for n, _why in out.problems], out.not_run), (["p"], 2))
 
         def total(a, b):
             out, _, _ = drive({"a": f"c.record('a', True)\nc.finish(1, 1, total={a})\n",
@@ -584,6 +608,16 @@ def _self_test_body() -> int:
         reaped.wait()
         _end([reaped], lambda pid, sig: sent.append((pid, sig)))
         case("34 a leader already reaped is not signalled: its number may be another group's", sent, [])
+        taken, held, sent = quick("pass"), quick("pass"), []
+        os.waitpid(taken.pid, 0)    # as a SIGCHLD handler does: `taken` itself does not know that it was reaped
+        wait_exit(held)
+
+        def once(pid, sig):
+            sent.append((pid, int(sig)))
+            raise ProcessLookupError
+        _end([taken, held], once)
+        case("54 a leader that something else reaped is not signalled either, and the other parts still are",
+             (sent, held.returncode), ([(held.pid, int(signal.SIGKILL)), (held.pid, 0)], 0))
 
         def signals(kills, asks):
             """What `_end` sends to a group that takes SIGKILL `kills` times and then answers signal 0 `asks` times."""

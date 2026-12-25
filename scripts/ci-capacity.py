@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1120 cases
+    python3 scripts/ci-capacity.py --self-test  # 1122 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -4083,6 +4083,8 @@ def _self_test(stop=None, part=None) -> int:
         states.append(st)
         try:
             _self_test_body(st, part)
+        except (suite_stop.Stopped, suite_stop.Fatal):      # the suite ends itself, at a case it has already recorded
+            raise
         except BaseException as exc:    # `suite_stop` counts it as a failed case HERE; the whole run is told it too
             if child is not None:
                 child.record(f"part {part}: its suite ended early", False, f"got {fixture_git.raised(exc)}")
@@ -4096,8 +4098,9 @@ def _self_test(stop=None, part=None) -> int:
 
 def _count_tail(st):
     """What a run with no red case still owes: 2 when a part's result cannot be used (backlog #823, F5), else the
-    declared-count check (`# 606 cases` in the docstring) of a WHOLE run. One part (`--part t3a`) has neither. A run with
-    cases NOT RUN is not compared: `suite_stop` has printed how many and exits 4, and a [DRIFT] would hide that."""
+    declared-count check (`# N cases` in the docstring) of a WHOLE run. One part (`--part t3a`) has neither. A run with
+    cases NOT RUN is not compared, since a [DRIFT] would hide them: `suite_stop` has printed how many, and the exit status
+    is `fixture_git.suite_rc`'s, 4, or 2 when no case ran at all."""
     import fixture_git
     if st.part not in (None, "all"):
         return None
@@ -4123,7 +4126,8 @@ def _part_argv(part: str) -> list:
 
 def _self_test_parts(st) -> None:
     """Every part at once, each case recorded here as it arrives; `st.part_problems` is what `_count_tail` reads. The parts
-    say how many cases they did not run, not which; each is entered as NOT RUN here, where `suite_stop` counts them."""
+    say how many cases they did not run, not which, and a part whose result cannot be used adds none; each is entered
+    as NOT RUN here, where `suite_stop` counts them."""
     import fixture_git
     import suite_parts
     st.part_problems, not_run = suite_parts.run_parts(
@@ -8364,6 +8368,31 @@ def _task5_cases(case, part: str = "all") -> None:
         case("#823: a part whose body raised is a failed case of the whole run, which names the exception: exit 1",
              (rc6, "  [FAIL] part t6: its suite ended early: got RAISED ValueError: no such row" in out6.splitlines(),
               "CANNOT RUN" in out6), (1, True, False))
+
+        import contextlib
+        import io
+        import suite_parts
+        # What the parent of a part gets when the part's suite ends itself, by its stop or at a fatal case.
+        ends = {"t6": load + ("def two(case, part):\n    case('s fine', 1, 1)\n    case('s red', 1, 2)\n"
+                              "    case('s late', 1, 1)\nm._task6_cases = two\n"
+                              "sys.exit(m._self_test('{\"at\": [\"s red\"], \"nonce\": \"n823\"}', 't6'))\n"),
+                "t11": load + ("def body(st, part):\n    st.child.record('f red', False, 'why')\n"
+                               "    st.record('f red', False, 'why', fatal=1)\n"
+                               "m._self_test_body = body\nsys.exit(m._self_test(None, 't11'))\n")}
+        relayed: list = []
+
+        def of_fatal(name):
+            return name.startswith(("f ", "part t11"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            ended = suite_parts.run_parts(tuple(ends), lambda p: [sys.executable, "-c", ends[p]],
+                                          lambda *a: relayed.append(a), deadline_s=200)
+        case("#823: a part that its own stop ends relays its cases and no other, and its summary agrees with them",
+             ([r for r in relayed if not of_fatal(r[0])], [w for n, w in ended.problems if n == "t6"]),
+             ([("s fine", True, None), ("s red", False, "got 1, want 2")],
+              ["exit 5, which is not the exit status of 1/2 passed, 0 not run"]))
+        case("#823: a part that a fatal case ends relays that case and no other, and is no problem",
+             ([r for r in relayed if of_fatal(r[0])], [w for n, w in ended.problems if n == "t11"]),
+             ([("f red", False, "why")], []))
         case("#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]",
              (rc7, "3 cases NOT RUN" in out7.splitlines(), "[DRIFT]" in out7), (4, True, False))
         case("#823: a part past SELF_TEST_PART_TIMEOUT_S is cut and said, exit 2",

@@ -6419,5 +6419,31 @@
     "expect": [
       "#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]"
     ]
+  },
+  {
+    "name": "#823: the stop of a part's own suite is relayed as a red case",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except (suite_stop.Stopped, suite_stop.Fatal):      #",
+        "        except suite_stop.Fatal:      #"
+      ]
+    ],
+    "expect": [
+      "#823: a part that its own stop ends relays its cases and no other, and its summary agrees with them"
+    ]
+  },
+  {
+    "name": "#823: a fatal case of a part is relayed as a second red case",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except (suite_stop.Stopped, suite_stop.Fatal):      # the suite ends itself",
+        "        except suite_stop.Stopped:      # the suite ends itself"
+      ]
+    ],
+    "expect": [
+      "#823: a part that a fatal case ends relays that case and no other, and is no problem"
+    ]
   }
 ]
