@@ -86,7 +86,7 @@
   {
     "name": "backlog #588 r1: a SCHEDULE run whose verdict lists no seeds is read as one seed's",
     "file": "scripts/sweep-costs.py",
-    "edits": [["    if event == MULTI_SEED_EVENT:", "    if False:"]],
+    "edits": [["    if event in MULTI_SEED_EVENTS:", "    if False:"]],
     "expect": "⛔ r1: a SCHEDULE run whose verdict does NOT list its seeds is refused, and so is a log that does not say its event"
   },
   {

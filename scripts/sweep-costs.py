@@ -23,9 +23,9 @@ usage:
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
   LOGDIR  that run's shard job logs, one `shard*.log` per job (`gh run view <id> --log` split per job,
           or `gh api repos/<o>/<r>/actions/jobs/<job>/logs`).
-  WHICH RUN (⟳ backlog #651): a completed NIGHTLY (`schedule`) run of ci.yml — since #651 the only full sweep
+  WHICH RUN (⟳ backlog #651): a completed NIGHTLY (`workflow_dispatch`) run of ci.yml — since #651 the only full sweep
           CI produces regularly (a master push no longer sweeps; a pull request sweeps a selection, refused
-          below). `gh run list --workflow CI --event schedule --branch master --status success`. A `batch/**`
+          below). `gh run list --workflow CI --event workflow_dispatch --branch master --status success`. A `batch/**`
           push sweeps in full at one seed and is read too.
   --predict N   print each shard's estimate under the NEW table for the CURRENT tree's manifest.
   --keep TARGET (backlog #754 C2) carry TARGET's HAND-PRICED row and its `hand-timed:TARGET@…` note over from the
@@ -99,8 +99,9 @@ SCHEMA = 1
 LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z (.*)$")
 PROG = re.compile(r"^\[(\d+)/(\d+)\] (.*)$")
 VERDICT = re.compile(r"^(OK|FAIL|NOT MEASURED|CANNOT RUN)\b.*\bmeasured over shard (\d+) of (\d+)")
-# The event whose sweep runs more than one hash seed (ci.yml's `--seeds`, backlog #506).
-MULTI_SEED_EVENT = "schedule"
+# The events whose sweep runs more than one hash seed (ci.yml's `--seeds`, backlog #506): the nightly's dispatch, and
+# `schedule`, its event until backlog #1070 — the log of an older nightly is still read by the same rule.
+MULTI_SEED_EVENTS = ("workflow_dispatch", "schedule")
 # The verdict line's own tail when the run was seed-varied (`check-plan-code.verdict_line`): the seeds it ran.
 SEEDS = re.compile(r" under PYTHONHASHSEED ([0-9]+(?:, [0-9]+)*)$")
 # backlog #651 r2 (Codex M2): the words that DECLARE a seed list, well-formed or not. Present means the run said it
@@ -157,7 +158,7 @@ def seed_count(verdict: str, event: str) -> int:
             raise Refused(f"the verdict line declares hash seeds ({SEEDS_DECLARED.strip()!r}) but not as one "
                           f"well-formed list at its end: the number to divide its times by is unknown")
         return len(m.group(1).split(", "))
-    if event == MULTI_SEED_EVENT:
+    if event in MULTI_SEED_EVENTS:
         raise Refused(f"a {event!r} run sweeps every suite under several hash seeds (`--seeds`), and this "
                       f"verdict line does not list them: the number to divide its times by is unknown")
     return 1
@@ -444,13 +445,13 @@ SETUP_S = 60
 TAIL_RUNS = 2
 # The job ci.yml runs the sweep in. Equal to check-plan-code's SWEEP_JOB; `fit` refuses to run if they differ.
 SWEEP_JOB = "mutation-sweep"
-EVENTS = ("schedule", "other")   # the limit expression has two arms: the nightly, and every other event
-_LIMIT = re.compile(r"    timeout-minutes: &sweep-limit \$\{\{ github\.event_name == 'schedule' && ([0-9]{1,4}) "
+EVENTS = ("schedule", "other")   # the limit expression has two arms: "schedule" is the nightly's (event `workflow_dispatch`), and every other event
+_LIMIT = re.compile(r"    timeout-minutes: &sweep-limit \$\{\{ github\.event_name == 'workflow_dispatch' && ([0-9]{1,4}) "
                     r"\|\| ([0-9]{1,4}) \}\}\s*")
 _SHARDS = re.compile(r" +shard: \[([0-9, ]+)\]\s*")
 _SEEDS_SET = re.compile(r' +SEEDS="([^"]+)"\s*')
 _SEEDS_INIT = re.compile(r' +SEEDS=""\s*')
-_SCHEDULE_IF = re.compile(r''' +if \[ "\$EVENT" = "schedule" \]; then\s*''')
+_SCHEDULE_IF = re.compile(r''' +if \[ "\$EVENT" = "workflow_dispatch" \]; then\s*''')
 # ⟳ r1 fold (Codex C1 = Claude F2): every line of the job that names SEEDS or `--seeds` must be one of three known
 # ones — the `SEEDS=""` reset, the schedule's `SEEDS="…"`, and the command that passes it on as SEEDS_ARG. Anything
 # else (`SEEDS+=`, a second `SEEDS=`, `export SEEDS`, `read SEEDS`, a literal `--seeds`) could change the count CI
@@ -466,14 +467,14 @@ def ci_sweep_shape(ci_text: str) -> dict:
     `Refused`. A NARROW line-pattern reader over the sweep job, as `check-plan-code.sweep_limit_pin` is (the
     architecture review of 2026-11-08 settled that the harness reads no ci.yml at RUN time; this is a static
     check over the committed file). It reads:
-      * the job's `timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && A || B }}`, exactly once
+      * the job's `timeout-minutes: &sweep-limit ${{ github.event_name == 'workflow_dispatch' && A || B }}`, exactly once
         (that the job holds NO OTHER `timeout-minutes`, in any spelling, is `check-plan-code.sweep_limit_pin`'s rule,
         and `fit` asks it — ⟳ r3 F2: a second reader of that rule here drifted from it on a quoted key);
       * its matrix `shard: [1, 2, …, N]`, exactly once, and exactly 1..N;
       * ⟳ r1 fold (Codex C2 = Claude F4): the matrix holds `shard:` and NOTHING ELSE — CI cuts by
         `strategy.job-total`, so an `include:`, an `exclude:` or a second dimension would make the N CI runs differ
         from the list's length. Refused, never adjusted for;
-      * the ONE non-empty `SEEDS="…"`, which must sit directly under `if [ "$EVENT" = "schedule" ]; then`: its
+      * the ONE non-empty `SEEDS="…"`, which must sit directly under `if [ "$EVENT" = "workflow_dispatch" ]; then`: its
         comma-separated seeds are the schedule's count; every other event runs one. ⟳ r1 fold (Codex C1 = Claude
         F2): each seed is a literal integer or ONE `$(( … ))` (an arithmetic expansion is one number, whatever it
         holds) — `"$SWEEP_SEEDS"`, `"${{ vars.SEEDS }}"` or `"$(cat f)"` could hold any count, so they are refused.
@@ -518,7 +519,7 @@ def ci_sweep_shape(ci_text: str) -> dict:
     seeds = [(i, m) for i, m in enumerate(map(_SEEDS_SET.fullmatch, code)) if m]
     if len(seeds) != 1 or seeds[0][0] == 0 or not _SCHEDULE_IF.fullmatch(code[seeds[0][0] - 1]):
         raise Refused(f"the job has {len(seeds)} non-empty SEEDS=\"…\" lines; want ONE, directly under "
-                      f"`if [ \"$EVENT\" = \"schedule\" ]; then`")
+                      f"`if [ \"$EVENT\" = \"workflow_dispatch\" ]; then`")
     elems = re.split(r",(?![^(]*\)\))", seeds[0][1].group(1))   # a comma inside $(( … )) separates no seeds
     bad = [e for e in elems if not _SEED_ONE.fullmatch(e)]
     if bad:
@@ -809,6 +810,11 @@ def _self_test_body() -> int:
          "say its event",
          ("does not list them" in (refusal(parse_log, text.replace("EVENT: push", "EVENT: schedule")) or ""),
           "no EVENT" in (refusal(parse_log, text.replace("EVENT: push", "X: push")) or "")), (True, True))
+    case("⛔ backlog #1070: so is a DISPATCHED run, the nightly's event now: without its seeds it is refused, and with "
+         "them it is read at one seed's cost",
+         ("does not list them" in (refusal(parse_log, text.replace("EVENT: push", "EVENT: workflow_dispatch")) or ""),
+          parse_log(text.replace("EVENT: push", "EVENT: workflow_dispatch").replace(
+              "(round-robin)", "(round-robin) under PYTHONHASHSEED 0, 7, 11"))["seeds"]), (True, 3))
     # backlog #651 r1 (Claude M2): the nightly run is the only regular full sweep left, so it must be readable —
     # at ONE seed's cost. The divisor is the run's own: the seeds its verdict lists. TWO DISTINCT COUNTS IN ONE
     # CASE, so a divisor written as a constant (2, the count today) is red on the other. Row 0 is the fixture's
@@ -843,13 +849,13 @@ def _self_test_body() -> int:
     # check-fixture-variation: `parse_log` had one direct call (the fixture); every other input reached it
     # through `refusal`, which only shows it refusing. A second log that PARSES, differing in what is read.
     try:
-        _disp = parse_log(text.replace("EVENT: push", "EVENT: workflow_dispatch").replace(
+        _disp = parse_log(text.replace("EVENT: push", "EVENT: pull_request").replace(
             "SHARD_INDEX: 4", "SHARD_INDEX: 6").replace("shard 5 of 38", "shard 7 of 38"))
         _disp = (_disp["event"], _disp["index"], _disp["total"], len(_disp["prog"]))
     except Exception as exc:
         _disp = f"RAISED {exc!r}"
-    case("...and a manually dispatched run (one seed) PARSES: its event and its own shard are what is read — "
-         "shard 7 of 38 from SHARD_INDEX 6", _disp, ("workflow_dispatch", 7, 38, 9))
+    case("...and a pull request's run (one seed) PARSES: its event and its own shard are what is read — "
+         "shard 7 of 38 from SHARD_INDEX 6", _disp, ("pull_request", 7, 38, 9))
 
     # r1 (Codex 1, Claude M4): a run is its shards' IDENTITIES, not their count — every one of 1..total exactly
     # once, one total, one event. Checked before any log's rows are accumulated.
@@ -1000,13 +1006,13 @@ def _self_test_body() -> int:
 
     # ── backlog #754 C1: the cut's HEADROOM is stated and checked against the committed ci.yml ──
     _CMD = '          python3 scripts/check-plan-code.py --mutate . --event "$EVENT" ${SEEDS:+--seeds "$SEEDS"}'
-    def _ci(limit="${{ github.event_name == 'schedule' && 100 || 50 }}", shards="[1, 2, 3]",
+    def _ci(limit="${{ github.event_name == 'workflow_dispatch' && 100 || 50 }}", shards="[1, 2, 3]",
             seeds='SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"', matrix_extra="", after_if="", cmd=_CMD):
         return ("jobs:\n  verify:\n    timeout-minutes: 30\n"
                 f"  mutation-sweep:\n    runs-on: ubuntu-latest\n    # timeout-minutes: &sweep-limit 1 in a comment\n"
                 f"    timeout-minutes: &sweep-limit {limit}\n    strategy:\n      fail-fast: false\n      matrix:\n"
                 f"        shard: {shards}\n{matrix_extra}    steps:\n      - run: |\n          SEEDS=\"\"\n"
-                f"          if [ \"$EVENT\" = \"schedule\" ]; then\n            {seeds}\n          fi\n{after_if}"
+                f"          if [ \"$EVENT\" = \"workflow_dispatch\" ]; then\n            {seeds}\n          fi\n{after_if}"
                 f"{cmd}\n"
                 "  after:\n    runs-on: x\n")
     def _val(fn, *a):
@@ -1019,12 +1025,12 @@ def _self_test_body() -> int:
     case("⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count",
          _shape(_ci()), {"shards": 3, "limit": {"schedule": 100, "other": 50}, "seeds": {"schedule": 2, "other": 1}})
     case("...at a SECOND input: other limits, N and three seeds (a comma inside $(( )) is not a seed)",
-         _shape(_ci("${{ github.event_name == 'schedule' && 61 || 41 }}", "[1, 2, 3, 4, 5]",
+         _shape(_ci("${{ github.event_name == 'workflow_dispatch' && 61 || 41 }}", "[1, 2, 3, 4, 5]",
                     'SEEDS="0,7,$(( 1 + RUN_ID % 9 , 2 ))"')),
          {"shards": 5, "limit": {"schedule": 61, "other": 41}, "seeds": {"schedule": 3, "other": 1}})
     # ⟳ r2 fold: the refusal is read by its OWN words. "limit" alone was also in r2's step-timeout refusal, which
     # then answered for an unknown-shape limit and let a dropped count check survive (mutation sweep, 79/80).
-    _lim_line = "    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 100 || 50 }}\n"
+    _lim_line = "    timeout-minutes: &sweep-limit ${{ github.event_name == 'workflow_dispatch' && 100 || 50 }}\n"
     case("...a limit in a shape this reader does not know is REFUSED, never guessed — an unknown shape, a second "
          "limit line of the known shape, and no limit line at all",
          ["a shape this reader does not know" in (refusal(ci_sweep_shape, t) or "")
@@ -1036,7 +1042,7 @@ def _self_test_body() -> int:
     case("...and a schedule with no SEEDS line is REFUSED", "SEEDS" in (refusal(ci_sweep_shape, _ci(seeds="X=1")) or ""),
          True)
     case("...and so is a SEEDS line under any branch but the schedule's (its count would be credited to the wrong event)",
-         "SEEDS" in (refusal(ci_sweep_shape, _ci().replace('"schedule" ]; then', '"push" ]; then')) or ""), True)
+         "SEEDS" in (refusal(ci_sweep_shape, _ci().replace('"workflow_dispatch" ]; then', '"push" ]; then')) or ""), True)
     case("...and a file with no sweep job is REFUSED", "mutation-sweep" in (refusal(ci_sweep_shape, "jobs:\n  x:\n") or ""),
          True)
     # ⟳ r1 fold (Codex C1 = Claude F2): the count CI runs must be the count read. Each variant below makes CI run a

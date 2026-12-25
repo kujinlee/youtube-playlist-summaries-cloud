@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1122 cases
+    python3 scripts/ci-capacity.py --self-test  # 1124 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -715,7 +715,7 @@ def _indent(line: str) -> int:
 #
 # WHAT IT IS FOR. Its only consumer is this script's own self-test (plan Task 1 rows 11-12): nothing at run time
 # reads it.
-# It is a drift detector for the gate's rule (a pull-request event starts a `CI` run; no manual start exists), so a MISS
+# It is a drift detector for the gate's rule (a pull-request event starts a `CI` run; a manual start is light), so a MISS
 # (a real filter or dispatch trigger read as none) is the UNSAFE direction, and a false report the price: one red case
 # naming the line, on the pull request that edited the workflow.
 #
@@ -855,10 +855,10 @@ def ci_heavy_jobs(ci_text: str) -> int:
 
 
 def ci_schedule_parallel(ci_text: str) -> int:
-    """The nightly sweep's `max-parallel` (the value chosen when the event is `schedule`)."""
-    m = re.findall(r"max-parallel:\s*\$\{\{\s*github\.event_name\s*==\s*'schedule'\s*&&\s*(\d+)", ci_text)
+    """The nightly sweep's `max-parallel` (the value chosen when the event is `workflow_dispatch`, backlog #1070)."""
+    m = re.findall(r"max-parallel:\s*\$\{\{\s*github\.event_name\s*==\s*'workflow_dispatch'\s*&&\s*(\d+)", ci_text)
     if len(m) != 1:
-        raise CannotRun(f"ci.yml has {len(m)} schedule `max-parallel` values, not one")
+        raise CannotRun(f"ci.yml has {len(m)} nightly `max-parallel` values, not one")
     return int(m[0])
 
 
@@ -907,7 +907,7 @@ def table_drift(table: dict, ci_text: str, strace_text: str) -> list:
 GROUP_SHARED_NAME = "'ci-heavy'"
 GROUP_PER_PR = "ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"
 GROUP_PER_PR_CANCEL = "${{ github.event_name == 'pull_request' }}"
-# Today's key for every run outside the heavy group (the schedule, a master push, a fork's pull request), as the
+# Today's key for every run outside the heavy group (the nightly dispatch, a master push, a fork's pull request), as the
 # expression's else-branch.
 GROUP_ELSE_KEY = "format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref)"
 _GROUP_EXPR = re.compile(r"^\$\{\{ \((?P<conds>[^()]*(?:\([^()]*\)[^()]*)*)\) && " + re.escape(GROUP_SHARED_NAME)
@@ -917,7 +917,7 @@ _COND_SAME_REPO = re.compile(r"^\(github\.event_name == '(?P<v>[a-z_]+)' && "
                              r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)$")
 _COND_REF = re.compile(r"^startsWith\(github\.ref, 'refs/heads/(?P<v>[A-Za-z0-9_./-]+)'\)$")
 # The events ci.yml starts a run for, the ones the drift grid asks about; a condition naming another is not modeled.
-_GROUP_EVENTS = ("pull_request", "push", "schedule")
+_GROUP_EVENTS = ("pull_request", "push", "workflow_dispatch")
 # ⟳ round 2 H1 (R2-1): the condition set `shared` REQUIRES, as `_group_parts` parses it — the same-repository
 # pull_request arm and the `batch/` branch arm, each exactly once, nothing else. The grid below is a sample (a
 # `batchx/z` disjunct or a duplicate agreed with it on every row), so it is the second, behavioural check, never
@@ -1041,10 +1041,11 @@ def group_of(ci_text: str, event: str, branch: str, fork: bool = False) -> str:
 
 # The runs the agreement is asked about: every event ci.yml starts a run for, on the branch shapes `is_heavy` tells
 # apart, with boundary prefixes (`batch/y` beside `batch/x`, a bare `batch`, `batchx/y`: round 1 F5), and a
-# pull request from this repository AND from a fork (round 1 F1). A schedule runs on the default branch only.
+# pull request from this repository AND from a fork (round 1 F1). The nightly's dispatch is sent for
+# master only (`scripts/start-full-sweep.py`, backlog #1070).
 _GROUP_BRANCHES = ("feat", "master", "batch/x", "batch/y", "batch", "batchx/y", "feat/batch/x")
 _GROUP_GRID = (tuple(("pull_request", br, fork) for fork in (False, True) for br in _GROUP_BRANCHES)
-               + tuple(("push", br, False) for br in _GROUP_BRANCHES) + (("schedule", "master", False),))
+               + tuple(("push", br, False) for br in _GROUP_BRANCHES) + (("workflow_dispatch", "master", False),))
 
 
 def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
@@ -2849,7 +2850,7 @@ def _pr_creates(held: list) -> set:
 # A light run's row of the table's `not_limited`, by what the run is. Anything else light is printed as not in the
 # table. The `what` names are the table's own; `table_drift` already reads two of them by these names.
 def _light_kind(r: WorkflowRun) -> Optional[str]:
-    if r.workflow == HEAVY_WORKFLOW and r.event == "schedule":
+    if r.workflow == HEAVY_WORKFLOW and r.event == "workflow_dispatch":
         return "the nightly sweep"
     if r.event == "push" and r.branch == "master":
         return "a push to master"
@@ -4167,7 +4168,7 @@ def _self_test_body(state, part=None) -> None:
     case("row 2: a push to master is not heavy", is_heavy(wr(event="push", branch="master")), False)
     case("row 2: a push to a branch merely containing batch/ is not heavy",
          is_heavy(wr(event="push", branch="feat/batch/x")), False)
-    case("row 2: a schedule run of CI is not heavy", is_heavy(wr(event="schedule", branch="master")), False)
+    case("row 2: a schedule run of CI is not heavy", is_heavy(wr(event="workflow_dispatch", branch="master")), False)
     case("row 3: another workflow's pull-request run is light", is_heavy(wr(workflow="strace-measure")), False)
 
     # row 4: in flight
@@ -4258,17 +4259,17 @@ def _self_test_body(state, part=None) -> None:
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
          ["heavy_jobs_per_heavy_run: table 122, workflow 123"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
-         table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
+         table_drift(table, ci_text.replace("'workflow_dispatch' && 12 ||", "'workflow_dispatch' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
     case("row 10: a shard added to strace-measure.yml is drift on the 6",
          table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1)),
          ["a strace-measure run: table 6, workflow 7"])
     case("row 10: the table's limit is 1", table["heavy_runs_in_flight"]["limit"], 1)
-    sched = "max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}"
+    sched = "max-parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || 256 }}"
     err = scan_err(ci_schedule_parallel, sched + "\n" + sched.replace("12", "5") + "\n")
-    case("row 10: two schedule max-parallel values are CannotRun", "2 schedule `max-parallel`" in err, True)
+    case("row 10: two schedule max-parallel values are CannotRun", "2 nightly `max-parallel`" in err, True)
     err = scan_err(ci_schedule_parallel, "jobs:\n")
-    case("row 10: no schedule max-parallel value is CannotRun", "0 schedule `max-parallel`" in err, True)
+    case("row 10: no schedule max-parallel value is CannotRun", "0 nightly `max-parallel`" in err, True)
 
     # rows 11-12: the trigger scans (Phase 6 REDESIGN,
     # docs/reviews/architecture-review-2026-12-04-build-811-trigger-scan.md). A MISS is the unsafe direction and a false
@@ -4427,10 +4428,15 @@ def _self_test_body(state, part=None) -> None:
          dispatch_triggers('on:\n  "workflow\\x5fdispatch":\n  pull_request:\n'), ['unread: "workflow\\x5fdispatch":'])
     case("row 12: on: [push, workflow_dispatch] is reported",
          unread_only(dispatch_triggers("on: [push, workflow_dispatch]\n")), True)
-    case("row 12: the real ci.yml has no dispatch trigger", dispatch_triggers(ci_text), [])
-    case("row 12: the real ci.yml with a workflow_dispatch injected under on: reports it",
-         dispatch_triggers(re.sub(r"^on:\n", "on:\n  workflow_dispatch:\n", ci_text, count=1, flags=re.M)),
-         ["workflow_dispatch:"])
+    # ⟳ backlog #1070: ci.yml HAS a manual start now, and the gate still does not count it. That is right only while a
+    # dispatch can start the sweep on master alone: off master it must be as light as `verify` by itself.
+    case("row 12: the real ci.yml has one dispatch trigger, and its sweep matrix never runs for a dispatch off master",
+         (dispatch_triggers(ci_text),
+          re.findall(r"^    if: (.*)$", _job_block(ci_text, "mutation-sweep"), re.M)),
+         (["workflow_dispatch:"],
+          ["(github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"]))
+    case("row 12: the real ci.yml with its dispatch trigger removed reports none",
+         dispatch_triggers(ci_text.replace("\n  workflow_dispatch:\n", "\n", 1)), [])
 
     # row 13: a bad table
     def load_err(doc, raw=None, path=None):
@@ -8512,7 +8518,7 @@ def _task6_cases(case, part: str = "all") -> None:
         except Exception as exc:                                    # noqa: BLE001 - a case reports any raise
             return {"raised": f"{type(exc).__name__}: {exc}"}
 
-    LIGHT3 = [row(31, "master", status="in_progress", event="schedule"),
+    LIGHT3 = [row(31, "master", status="in_progress", event="workflow_dispatch"),
               row(32, "master", status="queued", event=P, workflow="Schema gates"),
               row(33, "feat", status="in_progress", event="pull_request", workflow="strace-measure")]
 
@@ -8521,13 +8527,13 @@ def _task6_cases(case, part: str = "all") -> None:
     got = light(lines_of())
     case("T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event "
          "and the table's job count for it (the nightly sweep 12, a push to master 4, a strace-measure run 6)",
-         [all(w_ in x for w_ in want) for x, want in zip(got, (("CI", "schedule", "12 jobs"),
+         [all(w_ in x for w_ in want) for x, want in zip(got, (("CI", "workflow_dispatch", "12 jobs"),
                                                                ("Schema gates", P, "4 jobs"),
                                                                ("strace-measure", "pull_request", "6 jobs")))]
          + [len(got)], [True, True, True, 3])
 
     # row 2: nothing light in flight, no light-run line (a completed light run is not in flight)
-    world(light=[row(34, "master", event="schedule")])
+    world(light=[row(34, "master", event="workflow_dispatch")])
     got = lines_of()
     case("T6 row 2: an admit with nothing light in flight (one completed schedule run) prints no light-run line",
          (got[0], light(got)), ("ADMIT", []))
@@ -8706,9 +8712,9 @@ def _task12_cases(case) -> None:
          "their key",
          [attempt(group_of, ci_text, *run) for run in (("pull_request", "feat", False), ("pull_request", "feat", True),
                                                        ("push", "batch/x", False), ("push", "master", False),
-                                                       ("schedule", "master", False))],
+                                                       ("workflow_dispatch", "master", False))],
          ["ci-heavy", "ci-CI-pull_request-refs/pull/1/merge", "ci-heavy", "ci-CI-push-refs/heads/master",
-          "ci-CI-schedule-refs/heads/master"])
+          "ci-CI-workflow_dispatch-refs/heads/master"])
     case("T12 r1 F1: without the guard a fork PR maps to ci-heavy (what the guard prevents)",
          attempt(group_of, wf(unguarded), "pull_request", "feat", True), "ci-heavy")
     case("T12 r1 F1: without the guard, the drift check names the fork rows (heavy, but declared NOT in the group)",
@@ -8725,7 +8731,7 @@ def _task12_cases(case) -> None:
          cannot(wf(shared.replace("|| startsWith(", "|| github.event_name == 'pull_request_target' || startsWith("))),
          True)
     case("T12 r1 F2: an added schedule condition (drift: the schedule is not heavy) is CannotRun",
-         cannot(wf(shared.replace("|| startsWith(", "|| github.event_name == 'schedule' || startsWith("))), True)
+         cannot(wf(shared.replace("|| startsWith(", "|| github.event_name == 'workflow_dispatch' || startsWith("))), True)
     case("T12 r1 F2: 'ci-heavy' only inside other text is CannotRun",
          cannot(wf("concurrency:\n  group: ci-${{ github.ref }}-'ci-heavy'\n  cancel-in-progress: false\n")), True)
     case("T12 r1 F2: a job-level concurrency beside the shared workflow block is CannotRun",
@@ -8784,8 +8790,8 @@ def _task12_cases(case) -> None:
           "push batch: is_heavy False, group True", "push batchx/y: is_heavy False, group True",
           "push feat/batch/x: is_heavy False, group True"])
     case("T12 row 2: is_heavy changed alone (a schedule run counted heavy) is drift",
-         attempt(heavy_group_drift, ci_text, lambda r: is_heavy(r) or r.event == "schedule"),
-         ["schedule master: is_heavy True, group False"])
+         attempt(heavy_group_drift, ci_text, lambda r: is_heavy(r) or r.event == "workflow_dispatch"),
+         ["workflow_dispatch master: is_heavy True, group False"])
     case("T12 row 2: is_heavy changed alone (a batch/ push no longer heavy) is drift",
          attempt(heavy_group_drift, ci_text, lambda r: r.event == "pull_request" and r.workflow == HEAVY_WORKFLOW),
          ["push batch/x: is_heavy False, group True", "push batch/y: is_heavy False, group True"])

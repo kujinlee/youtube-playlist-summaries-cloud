@@ -1,0 +1,178 @@
+[
+  {
+    "name": "backlog #1070: the window is a day, so last night's sweep stands in for tonight's",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "WINDOW_HOURS = 12",
+        "WINDOW_HOURS = 24"
+      ]
+    ],
+    "expect": "a green run 8 h old: none is due; the same run 12 h and a minute old: one is"
+  },
+  {
+    "name": "backlog #1070: a run past the window ends the search instead of being skipped",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "                continue\n",
+        "                break\n"
+      ]
+    ],
+    "expect": "a green run listed BELOW a red and an old one is still found"
+  },
+  {
+    "name": "backlog #1070: no run is ever outside the window",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "            if hours > WINDOW_HOURS:",
+        "            if False:"
+      ]
+    ],
+    "expect": "a run still going past the window does not count (a stuck run never stops tonight's sweep)"
+  },
+  {
+    "name": "backlog #1070: a run in flight is not counted, so the fallback starts a second sweep beside it",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "            if r[\"status\"] != \"completed\":",
+        "            if False:"
+      ]
+    ],
+    "expect": "a running and a queued run count as well as a green one"
+  },
+  {
+    "name": "backlog #1070: only a running run is counted, not a queued one",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "if r[\"status\"] != \"completed\":\n",
+        "if r[\"status\"] == \"in_progress\":\n"
+      ]
+    ],
+    "expect": "a running and a queued run count as well as a green one"
+  },
+  {
+    "name": "backlog #1070: any finished run counts, a red one too",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "            if r[\"conclusion\"] == \"success\":",
+        "            if True:"
+      ]
+    ],
+    "expect": "a red and a cancelled run do not count: one is due"
+  },
+  {
+    "name": "backlog #1070: a green run does not count",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "if r[\"conclusion\"] == \"success\":\n",
+        "if False:\n"
+      ]
+    ],
+    "expect": "a green run 8 h old: none is due; the same run 12 h and a minute old: one is"
+  },
+  {
+    "name": "backlog #1070: the reason names no run",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "return False, f\"run {r['databaseId']} started {hours:.1f} h ago and is green\"",
+        "return False, \"a run is green\""
+      ]
+    ],
+    "expect": "the reason names the run it found, at two runs"
+  },
+  {
+    "name": "backlog #1070: an answer that is not a list is read as no runs",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "            raise ValueError(\"not a list of runs\")",
+        "            runs = []"
+      ]
+    ],
+    "expect": "a listing that is not JSON, not a list, or a row without its time or with an unreadable one is CannotRun"
+  },
+  {
+    "name": "backlog #1070: the start is sent whatever the listing says",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "        if not wanted:",
+        "        if False:"
+      ]
+    ],
+    "expect": "none is due: nothing is sent after the listing"
+  },
+  {
+    "name": "backlog #1070: --dry-run starts a sweep",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "        if dry_run:",
+        "        if False:"
+      ]
+    ],
+    "expect": "--dry-run sends no start"
+  },
+  {
+    "name": "backlog #1070: STARTED is printed and nothing is sent",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "        run(START)\n",
+        ""
+      ]
+    ],
+    "expect": "one is due: the listing is read, then the start is sent, in that order"
+  },
+  {
+    "name": "backlog #1070: a question gh did not answer exits 0",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "        return 2, f\"CANNOT RUN",
+        "        return 0, f\"CANNOT RUN"
+      ]
+    ],
+    "expect": "the listing fails: CANNOT RUN, and no start is sent"
+  },
+  {
+    "name": "backlog #1070: the listing asks for the old event, so it never finds a dispatched run",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "\"--event\", EVENT,",
+        "\"--event\", \"schedule\","
+      ]
+    ],
+    "expect": "both commands name master, and the listing asks for the event the start creates"
+  },
+  {
+    "name": "backlog #1070: a gh that exits non-zero is read as an answer",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "    if p.returncode != 0:",
+        "    if False:"
+      ]
+    ],
+    "expect": "gh(): a command that exits non-zero, and one that is not installed, are each CannotRun naming the cause"
+  },
+  {
+    "name": "backlog #1070: a missing gh is a traceback",
+    "file": "scripts/start-full-sweep.py",
+    "edits": [
+      [
+        "    except (OSError, subprocess.TimeoutExpired) as exc:",
+        "    except subprocess.TimeoutExpired as exc:"
+      ]
+    ],
+    "expect": "gh(): a command that exits non-zero, and one that is not installed, are each CannotRun naming the cause"
+  }
+]

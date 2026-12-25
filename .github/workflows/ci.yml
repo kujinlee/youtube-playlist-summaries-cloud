@@ -17,7 +17,7 @@ on:
   push:
     # ⟳ backlog #651 (owner 11-15, option A): a push to MASTER runs `verify` only (backlog #1021: its two halves
     # `verify-1`/`verify-2` and the aggregate `verify` that joins them) — the `mutation-sweep` and
-    # `mutation-sweep-complete` jobs are skipped there (their `if:`). The FULL sweep is the nightly schedule below.
+    # `mutation-sweep-complete` jobs are skipped there (their `if:`). The FULL sweep is the nightly dispatch below.
     # backlog #534: `batch/**` is a BATCH — origin/master plus every ready PR head, assembled by
     # `scripts/batch-ci.py`. Its push runs the FULL sweep (`check-plan-code.select_manifests` sweeps the whole
     # manifest on any event but a pull request) plus the ordinary suite, ONCE for many PRs, before they merge.
@@ -33,15 +33,13 @@ on:
   # ⚠ LIVENESS (r1, Claude M1; ⟳ Phase 6 redesign): nothing in CI notices this run NOT happening. A GREEN one
   # uploads the `full-sweep-green` artifact (the last step of `mutation-sweep-complete`), and
   # `scripts/session-state.py` prints its age at every session start, flagging it past 36 h.
-  # 08:30 UTC = 00:30 PST (01:30 PDT). ⚠ Not 09:00: `schema-gates.yml`'s `prod-drift` cron is 09:00 UTC. That
-  # workflow keys its concurrency group on the event, and so does this one now (below), so neither cancels the
-  # other; the half hour keeps the 63 shards' first wave from also competing with `prod-drift` for runners.
-  # MEASURED (11-09 to 11-14): recent scheduled full sweeps took 85-225 min of wall time, so a 00:30 PST start
-  # ends about 02:00-04:00 PST. ⚠ THE CLOCK TIME IS NOT A GUARANTEE: those runs were CREATED 7-10 h after their
-  # cron time (cron 07:23 UTC, runs created 14:17-17:40 UTC) — GitHub delays scheduled runs under load, so
-  # "nightly" can land in the working day and contend with pull-request CI (hence `max-parallel` below).
-  schedule:
-    - cron: '30 8 * * *'
+  # ⟳ backlog #1070: THE FULL SWEEP HAS ONE EVENT, `workflow_dispatch`, and this file has no `schedule:` of its own.
+  # `scripts/start-full-sweep.py` sends it, from two places: the owner's machine at night, and the cron fallback in
+  # `.github/workflows/nightly-sweep.yml`; it starts nothing when a full sweep of master is running or went green in the
+  # last hours, so the second starter costs one short job. WHY NOT A CRON HERE: GitHub created 29 of the 30 newest
+  # scheduled runs (2026-11-25 to 2026-12-25) 5 h or more after their 08:30 UTC cron time, so the sweep ran through
+  # the working day, holding `max-parallel` runners (below) beside pull-request CI.
+  workflow_dispatch:
 
 # ⟳ backlog #811 S1b-2 (plan P9): every HEAVY run from THIS repository — a same-repository pull request's, or a
 # `batch/**` push's — shares ONE group, `ci-heavy`, so GitHub RUNS at most one of them and holds the next PENDING behind
@@ -62,10 +60,10 @@ on:
 # unmeasured. It keeps today's key (the else-branch), outside the heavy group.
 # backlog #534: a `batch/**` push is a push too, so it is never cancelled while RUNNING either (cancel-in-progress is
 # false); a PENDING one is replaced as above.
-# ⟳ backlog #651: `github.event_name` IS IN THE ELSE-BRANCH'S KEY, as in `schema-gates.yml` — the schedule and a master
+# ⟳ backlog #651: `github.event_name` IS IN THE ELSE-BRANCH'S KEY, as in `schema-gates.yml` — the nightly dispatch and a master
 # push share `github.ref`, and in one group the multi-hour nightly sweep would hold every master push PENDING
 # behind it, where a second push replaces (cancels) the first's pending run. Its own group, its own queue — and the
-# schedule is never in the heavy group, so it never holds a pull request's run either.
+# dispatch is never in the heavy group, so it never holds a pull request's run either.
 concurrency:
   group: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
   cancel-in-progress: false
@@ -1243,6 +1241,8 @@ jobs:
         run: python3 scripts/sweep-costs.py --fit
       - name: sweep-costs's own cases
         run: python3 scripts/sweep-costs.py --self-test
+      - name: start-full-sweep's own cases
+        run: python3 scripts/start-full-sweep.py --self-test
       # ⟳ dashboard-retire S2: the per-PR entry rule and its `NO-ENTRY:` waiver are retired; no step
       # reads a PR body. On a pull request: A1, F1 against the base and L1 (the old store is frozen).
       # On a push: A1 and L1. ⟳ S3: C1 (the old store holds no open ask) left with its generator. The push step runs on `batch/**`
@@ -1355,9 +1355,12 @@ jobs:
     # Round 2 reproduced the original symptom on the tree that shipped only the first half —
     # `copy2` preserves mtime and size, so the repository's own 89-file cache arrived looking
     # current.
-    # ⟳ backlog #651 (owner 11-15, option A): NOT on a push to master — the nightly schedule is the full sweep.
-    # A pull request, the schedule and a `batch/**` push still run it.
-    if: github.event_name != 'push' || github.ref != 'refs/heads/master'
+    # ⟳ backlog #651 (owner 11-15, option A): NOT on a push to master — the nightly dispatch is the full sweep.
+    # A pull request, the dispatch and a `batch/**` push still run it.
+    # ⟳ backlog #1070: a dispatch sweeps on master ONLY (off master it runs `verify` alone, so its red can never file a
+    # `sweep-red` issue against a commit that has not merged). Read it as: on master a dispatch sweeps and a push does
+    # not; anywhere else a push or a pull request sweeps and a dispatch does not.
+    if: (github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     # ⟳ 2026-11-06, backlog #506: the SCHEDULED sweep runs every suite under TWO hash seeds (see `--seeds`
     # below), so its shard does about twice the work — slowest shard ~1,184s at one seed (N=18), so ~2,400s
@@ -1417,7 +1420,7 @@ jobs:
     # ⟳ 2026-12-20, explain wave 2 Task 10 (PR #786): the schedule 135 -> 140. master fitted with 5 s to spare; this PR's 13
     # gen-backlog-page and check-explain-waves mutations took `--fit` to 8,004 s against 7,980, and it named 136 min.
     # The limit moves rather than N, for the runner-wave reason above; 140 is the next round number.
-    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 140 || 70 }}
+    timeout-minutes: &sweep-limit ${{ github.event_name == 'workflow_dispatch' && 140 || 70 }}
     strategy:
       # ⛔ NOT fail-fast. A surviving mutation in shard 3 says nothing about shards 4-8, and
       # cancelling them turns one finding into an unknown — the reader needs every survivor
@@ -1442,7 +1445,7 @@ jobs:
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).
       # ⟳ 2026-12-09: the wave arithmetic above stops at 63; at 120 shards (the matrix note, ⟳ 12-21 issue #788) it is 120 / 12 = 10 waves
       # (exactly; 109 is the first count past 108 = 9 x 12). The cap and its 8 free slots for PR CI are unchanged.
-      max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}
+      max-parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || 256 }}
       matrix:
         # ⛔ ONLY THE LENGTH OF THIS LIST MATTERS. The step below takes I from
         # `strategy.job-index` and N from `strategy.job-total`, so the shards are 1..job-total
@@ -1787,7 +1790,7 @@ jobs:
         run: |
           set -u
           SEEDS=""
-          if [ "$EVENT" = "schedule" ]; then
+          if [ "$EVENT" = "workflow_dispatch" ]; then
             SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"
           fi
           CHANGED="$RUNNER_TEMP/changed.txt"
@@ -1844,9 +1847,9 @@ jobs:
     # ⚠ `always()`, so a failed or cancelled matrix still REPORTS. Without it this job is
     # SKIPPED when a shard fails, and a skipped required check is the pending-forever shape
     # this job exists to avoid.
-    # ⟳ backlog #651: ...except on a push to master, where `mutation-sweep` is skipped BY DESIGN (no sweep ran, so
+    # ⟳ backlog #651, #1070: ...except on a push to master or a dispatch off it, where `mutation-sweep` is skipped BY DESIGN (no sweep ran, so
     # there is nothing to aggregate or alert on). Without this clause it would read SWEEP=skipped and go red.
-    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/master')
+    if: always() && ((github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1898,7 +1901,7 @@ jobs:
       # sweep FIRST, then goes red itself when any shard of the records' own `total` has no record: an empty or
       # partial download is NOT RUN, never "no FLAKY". On a pull request too (#629 (c)).
       - name: Download every shard's sweep record
-        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') }}
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master') }}
         uses: actions/download-artifact@v4
         with:
           pattern: sweep-record-*
@@ -1908,7 +1911,7 @@ jobs:
       # issue (or a comment on the open one), the owner's "named AND FILED" (11-11 19:25). On a pull request
       # (`EVENT`) it only validates the records: no `gh` call, red on any problem (backlog #619 R1).
       - name: Read every shard's record; on master open or comment on the sweep-red and sweep-flaky issues, never closing one
-        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') }}
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -1924,13 +1927,13 @@ jobs:
       # `scripts/session-state.py` (`fetch_green_markers`) reads it at every session start and prints its age. The
       # default `success()` holds: every step above passed, and the first one fails unless every shard was green. A
       # re-run (`run_attempt` > 1) writes none, so an old sweep never gets a new date.
-      - name: Publish the full-sweep-green marker (a green scheduled sweep of master, first attempt)
-        if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
+      - name: Publish the full-sweep-green marker (a green dispatched sweep of master, first attempt)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
         run: |
           mkdir -p "$RUNNER_TEMP/full-sweep-green"
           : > "$RUNNER_TEMP/full-sweep-green/green"
       - name: Upload the full-sweep-green marker
-        if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
         uses: actions/upload-artifact@v4
         with:
           name: full-sweep-green

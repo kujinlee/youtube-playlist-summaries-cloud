@@ -1,0 +1,33 @@
+# The FALLBACK starter of the nightly full mutation sweep (backlog #1070). The sweep itself is ci.yml's.
+#
+# The owner's machine starts the sweep at night with the same script. This cron covers a night the machine slept: the
+# script starts nothing when a full sweep of master from the last 12 h is running or green, so on an ordinary day this
+# workflow is one short job. GitHub creates a scheduled run hours after its cron time (mostly 6-10 h in December 2026),
+# so this one usually fires in the morning. That lateness is why the sweep no longer hangs on a cron of its own.
+#
+# A red run here means the sweep was NOT STARTED. Nothing alerts on it directly: `scripts/session-state.py` flags
+# master at every session start once no green full sweep is recorded for 36 h.
+name: Nightly sweep fallback
+
+on:
+  schedule:
+    - cron: '30 8 * * *'
+
+# `actions: write` is what `gh workflow run` needs. A dispatch is one of the two events GITHUB_TOKEN may start a run with.
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  start-full-sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Start the full sweep of master unless a recent one is running or green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/start-full-sweep.py

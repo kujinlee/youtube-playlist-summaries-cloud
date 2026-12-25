@@ -232,6 +232,8 @@ POPULATION: frozenset[str] = frozenset({
     "compaction-state.py",
     # ⟳ 2026-11-04 (PR #496 r2 X1): the sweep-red alert helper, pinned in the commit that creates it.
     "sweep-red-alert.py",
+    # ⟳ 2026-12-25 (backlog #1070): the nightly sweep's starter, pinned in the commit that creates it.
+    "start-full-sweep.py",
     # ⟳ 2026-11-06 (backlog #534): the batch full sweep, pinned in the commit that creates it.
     "batch-ci.py",
     # ⟳ 2026-11-09 (backlog #397): the CI-duration tripwire, pinned in the commit that creates it.
