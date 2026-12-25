@@ -163,10 +163,12 @@ def _self_test_body() -> int:
             ask()
         except CannotRun as exc:
             return str(exc)
+        except OSError as exc:
+            return f"a raw {type(exc).__name__}"
         return "answered"
     case("gh(): a command that exits non-zero, and one that is not installed, are each CannotRun naming the cause",
          ["exited 3: no" in cannot(lambda: gh([sys.executable, "-c", "import sys; sys.stderr.write('no'); sys.exit(3)"])),
-          "FileNotFoundError" in cannot(lambda: gh(["/nonexistent/gh"]))], [True, True])
+          "did not answer (FileNotFoundError)" in cannot(lambda: gh(["/nonexistent/gh"]))], [True, True])
 
     failed = 0
     for name, got, want in cases:
