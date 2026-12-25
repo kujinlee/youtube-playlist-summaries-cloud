@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-1051-scratch-delete-r1-claude.md": "100644 da49eeaf3abed1e590ee6296153ee5ae5dcde662",
+    "docs/reviews/codex/fix-1051-scratch-delete-r1-codex.md": "100644 6f5dd4e36b73a251bb0ab00b6902f824928ad4e4",
+    "docs/reviews/verdicts/fix-1051-scratch-delete-r1-codex.verdict.json": "100644 df7af344b3db5e042e830b3c46acb88687197109"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "fd3115b648622b2db6cd37c3e8a07719e34af10a",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9245 chars, names fd3115b64862",
+  "refused": false,
+  "review": "fix-1051-scratch-delete-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1051",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
