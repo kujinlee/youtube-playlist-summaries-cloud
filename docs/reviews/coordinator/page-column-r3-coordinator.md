@@ -63,9 +63,10 @@ answered by deleting it.**
 does not say so gets the composer's column round whatever it brings, which at worst makes it narrower. A one-line rule of zero weight in every page centres
 a marked element whose own rule is missing.
 
-**What was marked.** 44 of the 49 tracked fragments, and the five generator templates. Five fragments are unmarked: one never had a column
-(the CI sweep page), one has seven containers and no single one round its text, and three have a "to ask" box outside their container. The review asked for
-48; a mark on those four would have left text at the window's edge, which its own test 4 forbids, so they take the composer's column round their own.
+**What was marked.** 42 of the 49 tracked fragments, and the five generator templates. Seven fragments are unmarked and take the composer's column: the
+CI sweep page never had one; two had theirs on `body`, and that rule is removed; one has seven containers and no single one round its text; three
+have a "to ask" box outside their container. The review asked for the last four to be marked as well. A mark there would have left text at the window's
+edge, which its own test 4 forbids.
 
 **Checked in a browser** (Chromium, 1440 px, JavaScript on, commit 64961636a): all 49 fragments composed afresh, and the pages already under
 `docs/explainers/`. No page composed afresh has a paragraph wider than 1300 px. Three already-composed pages do (the "to ask" box named above); each is put right
