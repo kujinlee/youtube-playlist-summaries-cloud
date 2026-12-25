@@ -206,7 +206,7 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
     'check-plan-file-tags.py': (
         'main.argv',),
     'check-plan-progress.py': (
-        'next_pending_task.plan_text', 'strip_field.key',),
+        'strip_field.key',),
     'check-producer-enumeration.py': (
         'bare_alias.expr', 'branches_in.expr', 'defining_expression.line_no',
         'defining_expression.path', 'find_table.lines',),
@@ -1464,6 +1464,11 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     'check-plan-file-tags.py': (
         'audit.root', 'coverage_shortfall.docs_root', 'coverage_shortfall.seen',
         'main.argv',),
+    'check-plan-gate-marker.py': (
+        'git.args', 'git.root', 'git.stdin', 'lacks.disk', 'lacks.master',
+        'lacks.rel', 'lacks.rounds', 'main.argv', 'plan_rel.path',
+        'read_marker.text', 'read_round.name', 'read_round.text',
+        'report.marker', 'report.root',),
     'check-plan-progress.py': (
         'count_steps.plan_text', 'decide.plan_text', 'decide.prev_unticked',
         'decide.sentinel_text', 'decide.stop_hook_active',
