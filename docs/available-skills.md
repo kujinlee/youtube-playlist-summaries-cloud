@@ -1,6 +1,6 @@
 # Available Skills Reference
 
-> **Generated** 2026-11-25 · `scripts/regen-skills-doc.py`
+> **Generated** 2026-12-25 · `scripts/regen-skills-doc.py`
 > Re-run after: `/plugin install`, `/plugin update`, `/plugin enable/disable`,
 > or `npx skills@latest add/remove mattpocock/skills`.
 
@@ -128,7 +128,7 @@ Hook configuration management — prevent unwanted behaviors via pre/post tool h
 | **list** | `/list` | `/command` | List all configured hookify rules |
 | **conversation-analyzer** | `hookify:conversation-analyzer` | agent (Task tool) | Use this agent when analyzing conversation transcripts to find behaviors worth preventing with hooks. |
 
-### 🟣 playwright — `playwright@claude-plugins-official` v6985b2d88dc0 ✅
+### 🟣 playwright — `playwright@claude-plugins-official` vc9308d8f85c0 ✅
 
 *(no skills, agents, or commands found — plugin may need updating)*
 
@@ -161,7 +161,7 @@ Session continuity — saves state to `.remember/now.md` for clean resumption ne
 | **remember** | `remember:remember` | `auto + /slash` | Save session state for clean continuation next session. |
 | **doctor** | `/doctor` | `/command` | Diagnose the Remember plugin — resolved paths, detected tools, storage mode, and whether capture is actually saving memory. |
 
-### 🟣 security-guidance — `security-guidance@claude-plugins-official` v2.0.21 ✅
+### 🟣 security-guidance — `security-guidance@claude-plugins-official` v2.0.27 ✅
 
 Security-focused code review and vulnerability guidance.
 
@@ -225,8 +225,8 @@ Skills are unavailable until re-enabled.
 
 | Plugin | Version | Re-enable |
 |---|---|---|
-| `asana@claude-plugins-official` | 6985b2d88dc0 — Asana task and project management commands. | `/plugin enable asana@claude-plugins-official` |
-| `claude-code-setup@claude-plugins-official` | 1.0.0 — Analyze a codebase and recommend Claude Code automations (hooks, skills, MCP servers). | `/plugin enable claude-code-setup@claude-plugins-official` |
+| `asana@claude-plugins-official` | c9308d8f85c0 — Asana task and project management commands. | `/plugin enable asana@claude-plugins-official` |
+| `claude-code-setup@claude-plugins-official` | 1.0.1 — Analyze a codebase and recommend Claude Code automations (hooks, skills, MCP servers). | `/plugin enable claude-code-setup@claude-plugins-official` |
 | `claude-md-management@claude-plugins-official` | 1.0.0 — Audit and improve CLAUDE.md files across the project. | `/plugin enable claude-md-management@claude-plugins-official` |
 | `code-review@claude-plugins-official` | 1.0.1 — Automated PR review using 4 parallel agents with confidence-based scoring to filter false positives. | `/plugin enable code-review@claude-plugins-official` |
 | `code-simplifier@claude-plugins-official` | 1.0.0 — Simplify recently modified code for clarity, consistency, and maintainability. | `/plugin enable code-simplifier@claude-plugins-official` |
@@ -234,9 +234,9 @@ Skills are unavailable until re-enabled.
 | `deploy-on-aws@claude-plugins-official` | 1.4.0 — Deploy to AWS and generate validated architecture diagrams (draw.io with AWS4 icons). | `/plugin enable deploy-on-aws@claude-plugins-official` |
 | `feature-dev@claude-plugins-official` | 1.0.1 — Structured 7-phase feature development workflow: explore → clarify → architect → implement → review. | `/plugin enable feature-dev@claude-plugins-official` |
 | `frontend-design@claude-plugins-official` | 1.1.1 — Production-grade frontend UI with high design quality; avoids generic AI aesthetics. | `/plugin enable frontend-design@claude-plugins-official` |
-| `github@claude-plugins-official` | 6985b2d88dc0 — GitHub PR, issue, and repo management commands. | `/plugin enable github@claude-plugins-official` |
+| `github@claude-plugins-official` | c9308d8f85c0 — GitHub PR, issue, and repo management commands. | `/plugin enable github@claude-plugins-official` |
 | `ralph-loop@claude-plugins-official` | 1.0.1 — Iterative agent loop — repeatedly feeds Claude a task until a "completion promise" string appears. | `/plugin enable ralph-loop@claude-plugins-official` |
-| `skill-creator@claude-plugins-official` | 6985b2d88dc0 — Create, edit, eval, and benchmark Claude Code skills. | `/plugin enable skill-creator@claude-plugins-official` |
+| `skill-creator@claude-plugins-official` | c9308d8f85c0 — Create, edit, eval, and benchmark Claude Code skills. | `/plugin enable skill-creator@claude-plugins-official` |
 | `supabase@claude-plugins-official` | 0.1.16 — Postgres performance optimization and best practices from Supabase. | `/plugin enable supabase@claude-plugins-official` |
 
 ---
