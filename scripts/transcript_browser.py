@@ -2511,13 +2511,18 @@ def _self_test_body() -> int:
                  "earlier is dropped",
                  (pruned, refused, taken), (["k-after"], [True] * 4, ["", ""]))
             o9 = switched(td / "t4p9" / OUT_REL)
-            titles_path(o9).mkdir()                 # a save there RAISES in the child
-            r9 = run_pass(o9, 3, proj3)
+            # Each call puts a DIRECTORY in the cache's place, so the save BEFORE the first call works and the one at
+            # the end RAISES (three titles are fewer than TITLE_SAVE_EVERY). Blocked from the start is case 4.31.
+            late_bin, late_marks = fake_bin("late", f"p = {str(titles_path(o9))!r}\ntry:\n    os.unlink(p)\n"
+                                                    "except OSError:\n    pass\nos.makedirs(p, exist_ok=True)\n"
+                                                    + answer_ok + reply_ok)
+            r9 = run_pass(o9, 3, proj3, binary=late_bin)
             i9 = attempt(lambda: build(3, out=o9, projects=proj3, report=r9))
             case("P9 pass child: a save that raises ends the child nonzero, and the page SAYS the pass failed",
-                 (r9, isinstance(i9, dict) and "the title pass FAILED (exit 1)" in i9["titles"]["note"],
+                 (r9, started(late_marks),
+                  isinstance(i9, dict) and "the title pass FAILED (exit 1)" in i9["titles"]["note"],
                   o9.is_file() and "the title pass FAILED (exit 1)" in o9.read_text(encoding="utf-8")),
-                 ({"broken": 1}, True, True))
+                 ({"broken": 1}, 3, True, True))
             o10 = switched(td / "t4b" / OUT_REL)
             n0 = started(ok_marks)
             r10a = title_rounds(o10, 3, proj10, 1, calls=2)
