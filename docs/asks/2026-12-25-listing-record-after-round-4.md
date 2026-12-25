@@ -5,3 +5,6 @@ The isolation tool now also records which directories a program lists; its redes
 - Land it as it is, with the three findings open as backlog #1061: today nothing records listings at all, so every one it catches is a gain [recommended]
 - Fix the two small faults and write the gap down as a limit first, then one more review round
 - Leave the listing record out, and land only the other three fixes of that branch
+
+## Answer
+Land it as it is, with the three findings open as backlog #1061. The owner chose this on a selection card, 2026-12-25 08:58 PST.
