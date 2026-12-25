@@ -1292,7 +1292,7 @@
         "_ANSWER = re.compile(rf\"^- backlog #("
       ]
     ],
-    "expect": "a number padded with zeros past six digits is its own row, and a later answer for it wins"
+    "expect": "an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name"
   },
   {
     "name": "checker-lows r1: the answered-row pattern counts leading zeros as digits",
@@ -1303,17 +1303,17 @@
         "_ANSWERED = re.compile(rf\"^- backlog #("
       ]
     ],
-    "expect": "a number padded with zeros past six digits is its own row, and a later answer for it wins"
+    "expect": "an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name"
   },
   {
-    "name": "checker-lows r1: a row number's leading zeros count as digits",
+    "name": "checker-lows r2: a row number's leading zeros are stripped before its digits are counted",
     "file": "scripts/backlog_status.py",
     "edits": [
       [
-        "digits = m.group(1).lstrip(\"0\")",
-        "digits = m.group(1)"
+        "    digits = m.group(1)\n",
+        "    digits = m.group(1).lstrip(\"0\")\n"
       ]
     ],
-    "expect": "a number padded with zeros past six digits is its own row, and a later answer for it wins"
+    "expect": "an answer's number padded with zeros past six digits is its row's, and a backlog row padded so is refused by name"
   }
 ]
