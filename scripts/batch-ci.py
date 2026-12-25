@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 250 cases
+    python3 scripts/batch-ci.py --self-test              # 261 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -309,7 +309,7 @@ def _rows(lines: list[str], side: str) -> dict[int, str]:
     for line in lines:
         m = ROW.match(line)
         if not m:
-            raise Refuse(f"a line that is not a table row in a backlog conflict ({side}): {line[:60]!r}")
+            raise Refuse(f"a line that is not a table row in a backlog conflict ({side}): {_cut(line, 60)!r}")
         k = int(m.group(1))
         if k in out:
             raise Refuse(f"backlog row {k} appears twice on {side}")
@@ -327,7 +327,7 @@ def _added(side: list[str], base: list[str], name: str) -> list[str]:
             added.append(line)
     if +need:
         raise Refuse(f"a line present at the merge base was edited or deleted on {name}: "
-                     f"{next(iter(+need))[:60]!r}")
+                     f"{_cut(next(iter(+need)), 60)!r}")
     return added
 
 
@@ -583,23 +583,23 @@ def postcondition(base: str, ours: str, theirs: str, result: str, policy: str) -
     if want != got:                                                     # P1
         for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, want, got, autojunk=False).get_opcodes():
             if tag in ("delete", "replace"):
-                bad += [f"P1 theirs' added line missing or out of order: {x[:60]!r}" for x in want[i1:i2]]
+                bad += [f"P1 theirs' added line missing or out of order: {_cut(x, 60)!r}" for x in want[i1:i2]]
             if tag in ("insert", "replace"):
-                bad += [f"P1 a result line from no side (duplicated, invented, deleted or moved): {x[:60]!r}"
+                bad += [f"P1 a result line from no side (duplicated, invented, deleted or moved): {_cut(x, 60)!r}"
                         for x in got[j1:j2]]
     for k, j in _match(got, want).items():
         rid[rest[k]] = tid[tadd[j]]
     present = {x for x in rid if x is not None}
     for j in range(len(O)):                                             # P2
         if oid[j][0] == "o" and oid[j] not in present:
-            bad.append(f"P2 ours' added line missing: {O[j][:60]!r}")
+            bad.append(f"P2 ours' added line missing: {_cut(O[j], 60)!r}")
     for i in range(len(B)):                                             # P3
         both = i in kept_o and i in kept_t
         if both and ("b", i) not in present:
-            bad.append(f"P3 a base line both sides kept is missing: {B[i][:60]!r}")
+            bad.append(f"P3 a base line both sides kept is missing: {_cut(B[i], 60)!r}")
         if not both and ("b", i) in present:
             bad.append(f"P3 a base line {'theirs' if i in kept_o else 'ours'} deleted or replaced survives: "
-                       f"{B[i][:60]!r}")
+                       f"{_cut(B[i], 60)!r}")
     for r, (ident, h) in enumerate(zip(rid, _homes(R, rid))):           # P4
         if ident is None:
             continue
@@ -607,19 +607,19 @@ def postcondition(base: str, ours: str, theirs: str, result: str, policy: str) -
             h0 = home_b[ident]
             ho, ht = home_o.get(ident, h0), home_t.get(ident, h0)
             if ho != h0 and ht != h0:
-                bad.append(f"P4 both sides re-sectioned a base line: {R[r][:60]!r}")
+                bad.append(f"P4 both sides re-sectioned a base line: {_cut(R[r], 60)!r}")
                 continue
             expect = ho if ho != h0 else ht
         else:
             expect = (home_o if ident[0] == "o" else home_t)[ident]
         if h != expect:
-            bad.append(f"P4 moved to another section: {R[r][:60]!r}")
+            bad.append(f"P4 moved to another section: {_cut(R[r], 60)!r}")
     if policy == "rows":                                                # P6
         nums = collections.Counter(m.group(1) for m in map(ROW.match, full_r) if m)
         bad += [f"P6 backlog row {k} appears {v} times" for k, v in sorted(nums.items()) if v > 1]
     for i in range(len(B)):                                             # P7
         if i not in kept_o and i not in kept_t:
-            bad.append(f"P7 a base line changed on both sides: {B[i][:60]!r}")
+            bad.append(f"P7 a base line changed on both sides: {_cut(B[i], 60)!r}")
     if policy == "tree":                                                # P8
         bad += _tree_violations(base, ours, theirs, result)
     return bad
@@ -771,11 +771,12 @@ def merge_ready_admits(rc: int, text: str, conflict_ok: bool) -> tuple[bool, str
         lands, every other open PR that appends a backlog row is DIRTY; refusing those would empty every batch;
       * everything else refuses: CANNOT RUN (rc 2), HOLD (rc 3), any other NOT READY, an unparseable answer.
     It fails CLOSED on its own parse: a line format it cannot read leaves a DIRTY PR refused, never admitted.
+    `text` is read as it came; only the words this returns lose the user part of an address (r2 CX-1).
     """
     lines = text.splitlines()
     holds = [ln.strip() for ln in lines if ln.lstrip().startswith("HOLD ")]
     if holds:
-        return False, "HOLD — " + "; ".join(holds)[:240]
+        return False, "HOLD — " + _cut("; ".join(holds), 240)
     if rc == 0:
         return True, "READY"
     if rc == 1 and conflict_ok:
@@ -784,7 +785,7 @@ def merge_ready_admits(rc: int, text: str, conflict_ok: bool) -> tuple[bool, str
             return True, "NOT READY only because it conflicts with master, which the batch resolves or ejects"
     label = {1: "NOT READY", 2: "CANNOT RUN", 3: "HOLD"}.get(rc, f"rc {rc}")
     last = next((ln.strip() for ln in reversed(lines) if ln.strip()), "(no output)")
-    return False, f"check-merge-ready says {label}: {last[:200]}"
+    return False, f"check-merge-ready says {label}: {_cut(last, 200)}"
 
 
 def latest_run(runs: list[dict]) -> "dict | None":
@@ -844,17 +845,47 @@ def _run(cmd: list[str], cwd: "str | Path | None" = None) -> subprocess.Complete
         return subprocess.CompletedProcess(cmd, 2, "", f"timed out after {timeout}s")
 
 
+SAID_MAX = 2000     # characters of a failed git command's own words shown whole
+
+
+def _both_ends(text: str) -> str:
+    """PURE. `text`, or past `SAID_MAX` its two ends and how much was cut between them. Backlog #932: a pre-push hook
+    writes its passing checks first and its advice last, so a refusal's own line is at neither end of a short cut: the
+    first 300 characters lost the plan file's name, and the last 300 hold only the advice."""
+    half = SAID_MAX // 2
+    if len(text) <= SAID_MAX:
+        return text
+    return f"{text[:half]} …[{len(text) - 2 * half} characters cut]… {text[-half:]}"
+
+
+def _no_users(text: str) -> str:
+    """PURE. `text` with the user part of every address removed: `scheme://user:secret@host` and `scheme://token@host`
+    both become `scheme://host` (build-review-lows r1 CX-1). A DECISION reads a child's words as they came; only what
+    is SHOWN passes through here, BEFORE it is cut: a cut inside an address drops the `@` and leaves the secret (r2
+    CX-1). `main` and `_stderr` pass every line they show, so words shown whole need no call of their own (r2 CX-2).
+    A token cannot be told from a user name, so `ssh://git@host` loses its `git` too. The ssh short form
+    `git@host:path` can hold no secret and is kept, as is an `@` after the host. BOUND: a secret holding a raw `/`,
+    `?`, `#` or space is no valid address, and is not recognised. BOUND: all text between `://` and an at sign goes,
+    when no space, slash, question mark or hash is between them, even when it is prose (`https://host"@word`)."""
+    return re.sub(r"(?<=://)[^\s/?#]*@", "", text)
+
+
+def _cut(text: str, limit: int) -> str:
+    """PURE. The first `limit` characters of `text` as it is shown: the user parts go first, then the cut."""
+    return _no_users(text)[:limit]
+
+
 def _git(run, cwd, *args) -> str:
     r = run(["git", *args], cwd)
     if r.returncode:
-        raise CannotRun(f"git {' '.join(args[:3])} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        raise CannotRun(f"git {' '.join(args[:3])} failed: {_both_ends(_no_users(r.stderr or r.stdout).strip())}")
     return r.stdout
 
 
 def _gh_json(run, cwd, *args):
     r = run(["gh", *args], cwd)
     if r.returncode:
-        raise CannotRun(f"gh {' '.join(args[:2])} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        raise CannotRun(f"gh {' '.join(args[:2])} failed: {_no_users(r.stderr or r.stdout).strip()[:300]}")
     try:
         return json.loads(r.stdout)
     except json.JSONDecodeError as exc:
@@ -882,7 +913,7 @@ def merge_into(run, wt, sha: str, clean_only: bool = False) -> "str | None":
 
     unmerged = [f for f in _git(run, wt, "diff", "--name-only", "--diff-filter=U", "-z").split("\0") if f]
     if not unmerged:
-        return abort(f"git merge failed: {(r.stderr or r.stdout).strip()[:200]}")
+        return abort(f"git merge failed: {_no_users(r.stderr or r.stdout).strip()[:200]}")
     if clean_only:
         return abort("it conflicts in " + ", ".join(unmerged))
     outside = [f for f in unmerged if f not in UNION_FILES]
@@ -981,7 +1012,7 @@ def _drop_worktree(run, root, wt: Path, out=None, reraise: bool = False) -> None
 
 
 def _stderr(line: str) -> None:
-    print(line, file=sys.stderr)
+    print(_no_users(line), file=sys.stderr)
 
 
 def _require_merge(run, wt, n: int, head: str) -> None:
@@ -1131,7 +1162,7 @@ def members_of(run, root, tip: str) -> list[dict]:
         c, parents, tree, subject = line.split("\x00", 3)
         got = parse_member(subject, parents.split())
         if got is None:
-            raise CannotRun(f"{c[:12]} ({subject[:60]!r}) is not a batch merge commit")
+            raise CannotRun(f"{c[:12]} ({_cut(subject, 60)!r}) is not a batch merge commit")
         members.append({"pr": got[0], "head": got[1], "commit": c, "tree": tree, "parent": parents.split()[0]})
     if not members:
         raise CannotRun("the branch holds no batch merge commit beyond origin/master")
@@ -1167,7 +1198,7 @@ def _reach_at(run, root, tip: str, diffs: dict[int, set[str]]) -> "tuple[dict, s
         return reached(sel.select_manifests, diffs, sources, harness, sel.module_sources(wt)), None
     except Exception as exc:
         return {}, (f"the sweep harness's selector could not run at the tip ({type(exc).__name__}: "
-                    f"{str(exc)[:120]}), so nothing is attributed")
+                    f"{_cut(str(exc), 120)}), so nothing is attributed")
     finally:
         _drop_worktree(run, root, wt)
 
@@ -1196,7 +1227,7 @@ def status(run, root, branch: str, out) -> int:
         rid = got["CI"][0]["databaseId"]
         lr = run(["gh", "run", "view", str(rid), "--log-failed"], root)
         if lr.returncode:
-            raise CannotRun(f"gh run view --log-failed failed: {lr.stderr.strip()[:200]}")
+            raise CannotRun(f"gh run view --log-failed failed: {_no_users(lr.stderr).strip()[:200]}")
         entries = []
         names = _git(run, root, "ls-tree", "-r", "--name-only", tip, "--", "scripts/mutations").splitlines()
         for path in (p for p in names if p.endswith(".json")):
@@ -1397,7 +1428,7 @@ def _land_steps(run, root, branch: str, members: list, trees: list, k: int, mast
         # the tree assertion after the merge is the backstop, and it STOPS LOUDLY on exactly that.
         r = run(["gh", "pr", "merge", str(n), "--squash", "--match-head-commit", use], root)
         if r.returncode:
-            out(f"STOP — gh refused to merge PR #{n}: {(r.stderr or r.stdout).strip()[:300]}")
+            out(f"STOP — gh refused to merge PR #{n}: {_no_users(r.stderr or r.stdout).strip()[:300]}")
             return 1
         _git(run, root, "fetch", "-q", "origin", f"+refs/heads/{BASE}:{REMOTE_BASE}")
         master = _git(run, root, "rev-parse", REMOTE_BASE).strip()
@@ -1453,17 +1484,17 @@ def _ask(run, root, out, kind: str, *opts: str,
     said = [x.strip() for x in f"{r.stdout or ''}\n{r.stderr or ''}".splitlines() if x.strip()]
     if r.returncode == 1 and any(x.startswith("usage:") for x in said):    # R1-CL-L1: a caller bug, not "CI is busy"
         raise CannotRun(f"the CI capacity gate answered this script's argv with a usage error (a batch-ci.py bug): "
-                        f"{' '.join(said)[:600]}")
+                        f"{_cut(' '.join(said), 600)}")
     if r.returncode == 1:
-        why = re.sub(r"^CI capacity:\s*", "", " ".join(said)).rstrip(".") or "the gate refused"   # R1-CL-L2
+        why = re.sub(r"^CI capacity:\s*", "", _no_users(" ".join(said))).rstrip(".") or "the gate refused"   # R1-CL-L2
         out(f"STOP — CI capacity: {why}. {rest}")
         return False, None
     if r.returncode != 0:
-        raise CannotRun(f"the CI capacity gate could not decide (rc {r.returncode}): {' '.join(said)[:600]}")
+        raise CannotRun(f"the CI capacity gate could not decide (rc {r.returncode}): {_cut(' '.join(said), 600)}")
     ids = [x for x in said if GATE_ID.fullmatch(x)]
     for x in said:
         if x not in ids:
-            out(x)
+            out(_no_users(x))
     if len(ids) == 1:
         return True, ids[0]
     if not ids and GATE_NO_RESERVATION in said:
@@ -1480,7 +1511,7 @@ def _settle(run, root, out, *args: str) -> None:
     run appears or at its expiry."""
     r = run(["python3", _gate(root), *args], root)
     if r.returncode:
-        said = " ".join(f"{r.stdout or ''} {r.stderr or ''}".split())[:300]
+        said = " ".join(_no_users(f"{r.stdout or ''} {r.stderr or ''}").split())[:300]
         out(f"⚠ CI capacity: {args[0]} {args[1]} failed (rc {r.returncode}): {said}. The reservation ends when its "
             f"run appears or at its expiry.")
 
@@ -1500,12 +1531,13 @@ def _release_at_exit(run, root, out, rid: "str | None") -> None:
 
 def _give_up(run, root, rid: str) -> None:
     """`--release` a reservation that must be GONE before the next ask. One that already ended (the gate's "no live
-    reservation") is gone; any other failure leaves that unknown: CannotRun."""
+    reservation") is gone; any other failure leaves that unknown: CannotRun. Judged on the first 300 characters of the
+    gate's words AS THEY CAME: without the user parts, a phrase from past the cut would move into it (r2 CX-1)."""
     r = run(["python3", _gate(root), "--release", rid], root)
-    said = " ".join(f"{r.stdout or ''} {r.stderr or ''}".split())[:300]
-    if r.returncode and not (r.returncode == 1 and GATE_GONE in said):
-        raise CannotRun(f"the CI capacity gate could not release {rid} to renew it (rc {r.returncode}): {said}. "
-                        f"The landing refresh was not pushed")
+    said = " ".join(f"{r.stdout or ''} {r.stderr or ''}".split())
+    if r.returncode and not (r.returncode == 1 and GATE_GONE in said[:300]):
+        raise CannotRun(f"the CI capacity gate could not release {rid} to renew it (rc {r.returncode}): "
+                        f"{_cut(said, 300)}. The landing refresh was not pushed")
 
 
 def _pause(seconds: float) -> None:
@@ -1532,16 +1564,19 @@ def main(argv: list[str], run=_run, root=ROOT, now=None, out=print) -> int:
         if name == "land":
             q.add_argument("--land", action="store_true")
     a = ap.parse_args(argv or ["plan"])
+
+    def shown(line: str) -> None:                   # r2 CX-2: a job's name, a title or an error can hold an address
+        out(_no_users(line))
     try:
         if a.cmd == "plan":
-            return plan(run, root, _numbers(a.exclude), a.push, now or dt.datetime.now(dt.timezone.utc), out)
+            return plan(run, root, _numbers(a.exclude), a.push, now or dt.datetime.now(dt.timezone.utc), shown)
         if not a.branch.startswith(BRANCH_PREFIX):
             raise CannotRun(f"{a.branch} is not a {BRANCH_PREFIX}* branch")
         if a.cmd == "status":
-            return status(run, root, a.branch, out)
-        return land(run, root, a.branch, a.land, out)
+            return status(run, root, a.branch, shown)
+        return land(run, root, a.branch, a.land, shown)
     except CannotRun as exc:
-        out(f"CANNOT RUN — {exc}. Treat this as NOT RUN.")
+        shown(f"CANNOT RUN — {exc}. Treat this as NOT RUN.")
         return 2
 
 
@@ -1614,6 +1649,147 @@ def _self_test_body() -> int:
             return str(exc)
         except Exception as exc:
             return f"raised {type(exc).__name__}"
+
+    # ── a failed git command's own words (backlog #932) ──
+    def git_failure(err, out=""):
+        """What the reader of `_git` sees when git fails having written `err` and `out`. No git is run."""
+        said = guarded(lambda: _git(lambda cmd, cwd: subprocess.CompletedProcess(cmd, 1, out, err), ".", "push", "-q"))
+        return said if isinstance(said, str) else repr(said)
+
+    def leak_refusal(plan):                         # the hook's text for ONE hit: the anchors line, the hit, the advice
+        return ("anchors: every mutation anchor resolves exactly once — 122 manifests, 10064 entries read under "
+                "/Users/someone/code/some-projects/the-repository/.claude/worktrees/land-1210c\n"
+                "plan-leak: plan strings 4210 · 8-word windows 981234 · added runs 1822 · hits 1\n"
+                f"  HIT docs/reviews/coordinator/land-1210c-r4-coordinator.md:118 in 0123456789  "
+                f"(a run of plan text from {plan})\n"
+                "Blocked: the commits above add lines quoting a PRIVATE plan (the repo is public). Reword them "
+                "(`git commit --amend` / rebase), or for a judged coincidence push with ALLOW_PLAN_LEAK=1. "
+                "`python3 scripts/check-plan-leak.py --show` in a terminal prints the matched words.\n"
+                "error: failed to push some refs to 'https://github.com/someone/the-repository.git'\n")
+
+    case("backlog #932: a one-hit plan-leak refusal after a passing anchors line still names the plan file",
+         [("land-1210c-r4-coordinator.md:118" in s, plan in s) for plan in ("first-plan.md", "another-plan.md")
+          for s in (git_failure(leak_refusal(plan)), git_failure("", leak_refusal(plan)))], [(True, True)] * 4)
+    case("backlog #932: words longer than the limit keep both ends and say how many characters were cut; at the limit "
+         "they are whole",
+         guarded(lambda: [_both_ends(t) for t in ("a" * 1000 + "b" * 1000, "a" * 1000 + "x" + "b" * 1000,
+                                                  "a" * 1000 + "x" * 57 + "b" * 1000)]),
+         ["a" * 1000 + "b" * 1000] + ["a" * 1000 + f" …[{n} characters cut]… " + "b" * 1000 for n in (1, 57)])
+
+    # ── no child's words show the user part of an address (build-review-lows r1 CX-1). Expected texts are by hand. ──
+    addresses = [
+        ("user and secret", "fatal: unable to access 'https://sam:s3cret@example.test/r.git/': 403",
+         "fatal: unable to access 'https://example.test/r.git/': 403"),
+        ("token only", "https://tok_abc@example.test/r", "https://example.test/r"),
+        ("two addresses", "https://a:one@x.test/r then http://two@y.test/s", "https://x.test/r then http://y.test/s"),
+        ("%40 in the secret", "https://sam:p%40ss@example.test/r", "https://example.test/r"),
+        (": in the secret", "https://sam:p:s:s@example.test/r", "https://example.test/r"),
+        ("@ in the secret", "https://sam:p@ss@example.test/r", "https://example.test/r"),
+        ("a port", "https://sam:s3cret@example.test:8443/r", "https://example.test:8443/r"),
+        ("ssh:// loses its user too", "ssh://git@example.test:22/o/r.git", "ssh://example.test:22/o/r.git"),
+        ("the ssh short form can hold no secret: kept", "git@example.test:o/r.git", "git@example.test:o/r.git"),
+        ("no user part", "https://example.test:8443/r.git", "https://example.test:8443/r.git"),
+        ("@ in a path", "https://example.test/o/r@v2/x@y", "https://example.test/o/r@v2/x@y"),
+        ("@ in a query", "https://example.test?by=a@b.test", "https://example.test?by=a@b.test"),
+        ("a scoped package", "https://registry.test/@scope/pkg and @scope/pkg@1.2.3",
+         "https://registry.test/@scope/pkg and @scope/pkg@1.2.3"),
+        ("the bound: text up to an at sign goes too, past a closing quote", "https://example.test\"@word", "https://word"),
+        ("a branch and a mail address", "feat/a@b, sam@example.test", "feat/a@b, sam@example.test"),
+    ]
+    case("r1 CX-1: an address in a child's words loses its user part, and nothing else in the text changes",
+         [(what, guarded(lambda: _no_users(said))) for what, said, _ in addresses],
+         [(what, shown) for what, _, shown in addresses])
+    case("r1 CX-1: an address that sits across the cut has lost its user part before the cut",
+         [git_failure("a" * 970 + "https://sam:" + secret + "@example.test/r" + "b" * 1500)
+          for secret in ("s3cret" * 5, "x" * 40)],
+         ["raised CannotRun: git push -q failed: " + "a" * 970 + "https://example.test/rbbbbbbbb …[492 characters cut]… "
+          + "b" * 1000] * 2)
+
+    def shown_by(limit, rc, act, before="", after=""):
+        """(the first address's host is shown, a user part is shown) in all that `act(run, out)` says when its child
+        ends `rc` having written `_said_with_users`. git's own bookkeeping commands succeed, saying nothing."""
+        seen = []
+        words = before + _said_with_users(limit) + after
+
+        def child(cmd, cwd=None):
+            quiet = cmd[1] in ("worktree", "diff") or "--abort" in cmd
+            return subprocess.CompletedProcess(cmd, *((0, "", "") if quiet else (rc, "", words)))
+        seen.append(str(guarded(lambda: act(child, seen.append))))
+        said = " ".join(seen)
+        return "https://example.test/r" in said, "sam:" in said
+
+    case("r1 CX-1: every place outside `status` and `land` that shows a child's words drops the user part, before its cut",
+         {what: shown_by(*how) for what, how in {
+             "_git": (SAID_MAX, 1, lambda run, out: _git(run, ".", "fetch")),    # its cut has the case above
+             "_gh_json": (300, 1, lambda run, out: _gh_json(run, ".", "pr", "list")),
+             "merge_into": (200, 1, lambda run, out: merge_into(run, ".", "0" * 40)),
+             "_merge_ready, a hold": (240, 3, lambda run, out: _merge_ready(run, ".", 7, "0" * 40, False), "HOLD "),
+             "_merge_ready, its last line": (200, 2, lambda run, out: _merge_ready(run, ".", 7, "0" * 40, False)),
+             "_ask, refused": (600, 1, lambda run, out: _ask(run, ".", out, "land")),
+             "_ask, a usage error": (600, 1, lambda run, out: _ask(run, ".", out, "land"), "usage: "),
+             "_ask, undecided": (600, 2, lambda run, out: _ask(run, ".", out, "land")),
+             "_ask, admitted": (600, 0, lambda run, out: _ask(run, ".", out, "land"), "", "\n0123456789abcdef\n"),
+             "_settle": (300, 1, lambda run, out: _settle(run, ".", out, "--release", "0123456789abcdef")),
+             "_give_up": (300, 1, lambda run, out: _give_up(run, ".", "0123456789abcdef")),
+         }.items()},
+         dict.fromkeys(("_git", "_gh_json", "merge_into", "_merge_ready, a hold", "_merge_ready, its last line",
+                        "_ask, refused", "_ask, a usage error", "_ask, undecided", "_ask, admitted", "_settle",
+                        "_give_up"), (True, False)))
+
+    # ── a decision reads a child's words as they came; what is shown is redacted, then cut (r2 CX-1, CX-2) ──
+    def gave_up(end):
+        """`_give_up`'s answer to a failed release whose "no live reservation" phrase ends at character `end` of the
+        gate's words, after a long address: "gone", or the text of its CannotRun."""
+        words = "https://" + "x" * (end - len("https://@h ") - len(GATE_GONE)) + "@h " + GATE_GONE
+        return guarded(lambda: _give_up(lambda cmd, cwd=None: subprocess.CompletedProcess(cmd, 1, words, ""), ".",
+                                        "0123456789abcdef")) or "gone"
+    case("r2 CX-1: a failed release is judged on the gate's words as they came: a phrase past character 300 is not "
+         "`gone`, though the shown words lose the address before it",
+         [gave_up(end) for end in (299, 300, 301, 330)],
+         ["gone"] * 2 + ["raised CannotRun: the CI capacity gate could not release 0123456789abcdef to renew it (rc 1): "
+                         f"https://h {GATE_GONE}. The landing refresh was not pushed"] * 2)
+
+    def cut_words(limit):                           # an address whose secret sits across character `limit`
+        return "y" * (limit - 30) + " https://sam:" + "s3cret" * 9 + "@h/r"
+
+    def not_a_batch(subject):
+        return guarded(lambda: members_of(lambda cmd, cwd=None: subprocess.CompletedProcess(
+            cmd, 0, "\x00".join(("0" * 40, "1" * 40, "2" * 40, subject)) + "\n", ""), ".", "0" * 40))
+
+    def no_selector(words):                         # the selector raises `words`; git's own commands succeed
+        def broken():
+            raise OSError(words)
+        keep = globals()["_selector"]
+        globals()["_selector"] = broken
+        try:
+            return guarded(lambda: _reach_at(lambda cmd, cwd=None: subprocess.CompletedProcess(cmd, 0, "", ""), ".",
+                                             "0" * 40, {})[1])
+        finally:
+            globals()["_selector"] = keep
+    case("r2 CX-2: a commit subject, an exception's text and a file's line lose the user part before their cut",
+         {what: ("https://h/r" in str(said), "sam:" in str(said)) for what, said in {
+             "a commit subject": not_a_batch(cut_words(60)),
+             "an exception's text": no_selector(cut_words(120)),
+             "a refused table row": refusal(lambda: _rows([cut_words(60)], "ours")),
+             "a union violation": guarded(lambda: postcondition("a\n", "a\n", "a\n" + cut_words(60) + "\n", "a\n",
+                                                                "blocks")),
+         }.items()},
+         dict.fromkeys(("a commit subject", "an exception's text", "a refused table row", "a union violation"),
+                       (True, False)))
+
+    def dropped(words):                             # what stderr gets when the clean-up raises `words`
+        def broken(cmd, cwd=None):
+            raise OSError(words)
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            guarded(lambda: _drop_worktree(broken, ".", Path(tempfile.mkdtemp(prefix="batch-ci-wt-")) / "wt"))
+        return err.getvalue()
+    case("r2 CX-2: a line written to stderr drops the user part of an address",
+         [("raised OSError: see https://" + host in dropped(f"see https://sam:{secret}@{host}"), secret in
+           dropped(f"see https://sam:{secret}@{host}")) for secret, host in (("s3cret", "h.test"), ("other", "g.test"))],
+         [(True, False)] * 2)
 
     # ── names and readiness ──
     case("the batch branch is batch/<UTC yyyymmdd-hhmm>",
@@ -2125,6 +2301,12 @@ def _fx(cwd, *args) -> str:
     return r.stdout.strip()
 
 
+def _said_with_users(limit: int) -> str:
+    """A child's words with a user and a secret in two addresses: one at the start, one across character `limit`."""
+    text = "see https://sam:s3cret@example.test/r "
+    return text + "x" * (limit - 40 - len(text)) + "https://sam:" + "s3cret" * 10 + "@late.test/r" + "y" * 1500
+
+
 class _FakeGitHub:
     """`gh` for the end-to-end cases: PRs, CI runs and squash merges over a bare `origin` repository. It also
     answers `check-merge-ready.py` (`merge_ready`): READY when GitHub could squash the head, else NOT READY only
@@ -2216,7 +2398,7 @@ class _FakeGitHub:
             want = a[a.index("--match-head-commit") + 1]
             h = self.head(n)
             if self.refuse_merge:
-                return no("GraphQL: Pull request is in an unmergeable state")
+                return no("GraphQL: " + _said_with_users(291))
             if want != h:
                 return no(f"head {h} does not match {want}")
             if h not in self.green_heads:
@@ -2240,7 +2422,8 @@ class _FakeGitHub:
         if a[:2] == ["run", "view"]:
             rid = int(a[2])
             if "--log-failed" in a:
-                return ok(self.logs.get(rid, ""))
+                log = self.logs.get(rid, "")
+                return no(_said_with_users(200)) if log is None else ok(log)     # None: gh cannot give the log
             return ok(json.dumps({"jobs": self.jobs.get(rid, [])}))
         return no(f"fake gh: unhandled {a}")
 
@@ -2910,6 +3093,10 @@ def _e2e_body(case, td: Path) -> None:
     rc = go("status", branch)
     case("status: a red sweep owned by ONE member's diff ejects it, and says how to re-assemble",
          (rc, "EJECT PR #1" in text(), "--exclude 1" in text()), (1, True, True))
+    gh.logs[rid] = None
+    rc = go("status", branch)
+    case("r1 CX-1: `status` drops the user part of an address when gh cannot give a red run's log (rc 2)",
+         (rc, "https://example.test/r" in text(), "sam:" in text()), (2, True, False))
     gh.logs[rid] = "mutation-sweep (2)\tx\tZ mutation SURVIVED — drop the guard: the suite stayed green, so no\n"
     rc = go("status", branch)
     case("⛔ C5 at the call site: PR 1 edits the target, PR 2 a helper it imports -> BISECT, never eject PR 1",
@@ -2930,6 +3117,14 @@ def _e2e_body(case, td: Path) -> None:
     rc = go("status", branch)
     case("status: a red job that is not a sweep shard BISECTS, newest first",
          (rc, "BISECT" in text(), "--exclude 2" in text(), "EJECT" in text()), (1, True, True, False))
+    seen = []
+    for ended, verb in (("failure", "status"), ("failure", "land"), ("cancelled", "status"), ("cancelled", "land")):
+        gh.jobs[rid][0] = {"name": "job https://sam:s3cret@example.test/r", "conclusion": ended}
+        rc = go(verb, branch)
+        seen.append((verb, rc, text().count("job https://example.test/r"), "sam:" in text()))
+    case("r2 CX-2: `status` and `land` show a job's name without the user part of an address in it, red or cancelled",
+         seen, [("status", 1, 2, False), ("land", 1, 1, False), ("status", 2, 1, False), ("land", 1, 1, False)])
+    gh.jobs[rid][0] = {"name": "verify", "conclusion": "failure"}
 
     rc = go("land", branch, "--land")
     case("land refuses a batch with no GREEN run at its tip, and merges nothing", (rc, merges()), (1, []))
@@ -3210,6 +3405,8 @@ def _e2e_body(case, td: Path) -> None:
     rc = go("land", b5, "--land")
     case("R1-F7: land STOPS on a merge gh refused, saying so",
          (rc, "gh refused to merge PR #6" in text(), gh.prs[6]["state"]), (1, True, "OPEN"))
+    case("r1 CX-1: `land` drops the user part of an address in gh's refusal to merge",
+         ("https://example.test/r" in text(), "sam:" in text()), (True, False))
     gh.refuse_merge = False
     gate["rc"] = 1
     mark, n1 = len(order), len(merges())

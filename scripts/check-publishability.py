@@ -2,7 +2,7 @@
 """The publishability scan (marketplace-inventory plan, Tasks 8-12; spec §5): for every component of the map,
 what in its shipping set couples it to this repository.
 
-    python3 scripts/check-publishability.py --self-test  # 190 cases
+    python3 scripts/check-publishability.py --self-test  # 194 cases
     python3 scripts/check-publishability.py [--map P] [--sets P] [--out P]
 
 It EVALUATES and never repairs: no file of a component is written. One line per component is printed, then a
@@ -1025,8 +1025,9 @@ def age_lines(age: dict, why: str) -> list[str]:
         return []
     if age["status"] == "stale":
         return [f"WARNING: {TOOLS} was taken from claude {age['listed']} and claude {age['installed']} is installed: "
-                f"a tool added since is not reported by detector 4. To refresh: replace its names with the tool list "
-                f"of a session on {age['installed']}, then its `date`, `claude --version` and `source` headers"]
+                f"a tool added since is not reported by detector 4. To refresh: replace the names of its FIRST block with "
+                f"the tool list of a session on {age['installed']}, then its `date`, `claude --version` and `source` "
+                f"headers. Keep the second block: this repository's instructions name those tools"]
     why = why or ("its `claude --version` header is not one version" if age["listed"] is None else
                   "`claude --version` printed something that is not one version")
     return [f"NOT CHECKED: whether {TOOLS} (claude {age['listed'] or 'version unreadable'}) matches the installed claude: {why}"]
@@ -2001,6 +2002,15 @@ def _self_test_body(claude: Path) -> int:
                   for new in ("2.1.340", "2.2.0")
                   for rc, lines, rec in [aged(f"echo '{new} (Claude Code)'")]],
          [(0, [(True,) * 5], ("stale", "2.1.323", new)) for new in ("2.1.340", "2.2.0")])
+    case("CLI: the stale warning's refresh replaces the first block of names only, and keeps the second block",
+         lambda: [("replace the names of its FIRST block" in ln, "Keep the second block" in ln, "replace its names" in ln)
+                  for new in ("2.1.340", "2.2.0") for ln in aged(f"echo '{new} (Claude Code)'")[1]],
+         [(True, True, False)] * 2)
+    case("CLI: the stale warning gives for the second block only the reason that holds, and none about what sessions list "
+         "(build-review-lows r1 CL-2)",
+         lambda: [(ln.endswith("second block: this repository's instructions name those tools"), "no session" in ln)
+                  for new in ("2.1.340", "2.2.0") for ln in aged(f"echo '{new} (Claude Code)'")[1]],
+         [(True, False)] * 2)
     case("CLI: a tool list from the installed claude version prints no warning, and the report says current",
          lambda: [aged(f"echo '{v} (Claude Code)'", v) for v in ("2.1.323", "3.0.1")],
          [(0, [], {"status": "current", "listed": v, "installed": v}) for v in ("2.1.323", "3.0.1")])
@@ -2081,6 +2091,12 @@ def _self_test_body(claude: Path) -> int:
     case("asking claude: one that may not be executed is a reason, not a crash",
          lambda: [t[:len("`claude --version` could not be run")] for t in asked("echo 9.8.7", mode=0o644)],
          ["", "`claude --version` could not be run"])
+    case("asking claude: bytes that are not UTF-8 are read with a replacement mark, not a crash",
+         lambda: [asked("printf '" + b + "'") for b in ("\\377 2.1.323", "2.1.340 \\376")],
+         [("\ufffd 2.1.323", ""), ("2.1.340 \ufffd", "")])
+    case("asking claude: what it writes to stderr is not part of the answer",
+         lambda: [asked(f"echo '{w}' >&2; echo {v}") for w, v in (("a warning", "2.1.323"), ("2.1.1", "2.1.340"))],
+         [("2.1.323\n", ""), ("2.1.340\n", "")])
     # The fake's own child outlives the kill and holds stdout open for 6 s; the answer must not wait for it.
     def timed(ask) -> tuple:
         t0 = time.monotonic()

@@ -632,17 +632,22 @@ def sweep_beats(directory: str, own_pid: int, wall_now: float, flock=fcntl.flock
         heartbeat's own pid to be ALIVE (`_pid_alive`), and a dead watchdog's pair under the sweeper's lock covers
         nothing however fresh.
     Only then are the json, the temp file and the lock unlinked, in that order: the lock last, so every removal is
-    made while the path still names the lock the sweeper holds and no watchdog under that pid can write. Every
-    failure leaves the entry; nothing raises (a directory that cannot be listed sweeps nothing): it only tidies.
+    made while the path still names the lock the sweeper holds and no watchdog under that pid can write. Nothing
+    raises (a directory that cannot be listed sweeps nothing): it only tidies. A failure BEFORE the unlinks leaves the
+    whole pair. A failed unlink leaves that one file, and the later unlinks still run (backlog #884): a heartbeat that
+    could not be unlinked can stay after its lock is gone, and with no lock beside it no call sweeps it (see Bounds).
     A watchdog starting under a dead pid in the instant the sweeper holds that lock fails to take it, says
     `heartbeat NOT WRITTEN` once, and takes it at its next poll — a stop may block once, never pass falsely.
     Bounds: at most BEAT_SWEEP_MAX directory entries EXAMINED per call; a `<pid>.json` with NO `<pid>.lock` beside it
-    is not swept (no watchdog leaves one: the lock is taken before the first write and unlinked after the json).
+    is not swept. No watchdog leaves one (the lock is taken before the first write and unlinked after the json),
+    except a sweep whose unlink of the json failed: the later unlinks still ran, so that heartbeat stays.
     r2 M1 — WHICH entries: the call lists every NAME (one directory read, no call per entry), draws a start uniformly
     from `rng` (default: the module's `random`; tests pass a seeded `random.Random`) AFTER the listing, and examines
     the BEAT_SWEEP_MAX names from there, wrapping at the end (the whole listing when it is no longer). THE BOUND: at
     every poll, each name in that poll's listing of N names is examined with probability min(1, BEAT_SWEEP_MAX / N),
-    independently of earlier polls and of anything created or removed before the listing. Being EXAMINED is not
+    independently of earlier polls and of anything created or removed before the listing. It holds for the default
+    `random`, and for a passed `rng` only if each poll's draw is uniform and independent of the earlier ones (backlog
+    #884): one re-seeded alike at every poll examines the same names each time. Being EXAMINED is not
     being removed (backlog #874 L1). Over the k polls at which a crashed pair's heartbeat does not read as young (an
     unreadable one does not; from about BEAT_FRESH_S + BEAT_SWEEP_MARGIN_S, ~4 polls, after the crash) and no Stop
     hook is probing its lock, the probability that none examines it is at most the product of

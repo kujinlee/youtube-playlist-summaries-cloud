@@ -2,7 +2,7 @@
 """A branch that changes CODE records a review round, or says in writing why it did not.
 
     python3 scripts/check-review-recorded.py --base origin/master --pr-body-file /tmp/pr-body.md
-    python3 scripts/check-review-recorded.py --self-test  # 365 cases
+    python3 scripts/check-review-recorded.py --self-test  # 366 cases
 
 WHY THIS EXISTS
 ---------------
@@ -113,8 +113,9 @@ FAILS IF
 --------
   * a guarded path changed, no review document was added, and the PR body carries no `NO-REVIEW:`
     reason -> exit 1, naming the files.
-  * every round this branch recorded has guarded code committed after it -> exit 1, naming the
-    files the closest round did not see.
+  * every round this branch recorded lacks something guarded: code committed after it, or only a
+    change master made since, which HEAD does not carry -> exit 1, naming the files the closest
+    round did not see and which of the two each one is.
   * the question applies and NO round can answer it -> exit **2**, CANNOT RUN, unless a review
     document of this branch carries a `REVIEW GAP:` reason.
   * git is absent, the base cannot be resolved, or the clone is SHALLOW -> exit **2**, CANNOT RUN.
@@ -1079,6 +1080,18 @@ class MasterMoved(str):
     """
 
 
+class Tail(list):
+    """A round's tail that remembers what the history bound took out of it (backlog #885).
+
+    `held` names the paths `round_held_master` cleared. A `list`, so an emptied tail is still equal to
+    `[]` and still the pass; only `tail_verdict` reads `held`, to say which pass rests on that bound.
+    """
+
+    def __init__(self, paths=(), held=()) -> None:
+        super().__init__(paths)
+        self.held = list(held)
+
+
 def round_held_master(p: str, history: "RoundHistory") -> bool:
     """PURE. Did the round's OWN history already hold master's entry for `p`? (R1-CL-H1)
 
@@ -1151,6 +1164,11 @@ def tail_verdict(tails: dict[str, list[str]], unusable: int = 0,
     clean = sorted(n for n, paths in tails.items() if not paths)
     if clean:
         extra = f"; {unusable} other round(s) recorded no commit" if unusable else ""
+        # Backlog #885: the bound is content, not lineage (`round_held_master`), so a pass that rests on it says so.
+        for n in clean:
+            if held := getattr(tails[n], "held", None):
+                extra += (f"\n  {n} passes by the history bound: master changed {', '.join(held)} since that round, and "
+                          f"the round's own commits already held master's version (the same bytes, not proof of lineage)")
         # ⛔ "WAS IN THE TREE HANDED TO", NOT "WAS REVIEWED BY" — r11 High. `reviewed_state` stages
         # the whole working tree with no scope (`git add -A`, no pathspec), so a guarded file that
         # was merely dirty at dispatch and never in the round's subject is recorded as handed over.
@@ -1645,9 +1663,9 @@ def round_tails(verdict_files: list[str], branch_delta: list[str], *,
         same = [p for p in tail if p in moved and (final.get(p) == reviewed[p] if p in reviewed
                                                    else p not in since)]
         hist = round_history(head, onto, same) if same else None
-        tails[pathlib.PurePosixPath(rel).name] = [
-            MasterMoved(p) if p in same else p for p in tail
-            if not (p in same and round_held_master(p, hist))]
+        held = [p for p in same if round_held_master(p, hist)]
+        tails[pathlib.PurePosixPath(rel).name] = Tail(
+            (MasterMoved(p) if p in same else p for p in tail if p not in held), held)
     return tails, unusable
 
 
@@ -3324,8 +3342,17 @@ def _self_test_body(cases: "list | None" = None) -> int:
         _g3("merge", "-q", "--no-edit", "master")      # conflicts on PIN; keep the child's side
         _w3("scripts/foo.py", "a = 1\n# kid\nPIN = 389\n")
         _commit3("resolve: keep the child's line")
+        _t885 = _tails_at(_rk, git=_g3)
         case("#883 R1-CL-H1 FAILS IF, real git: a stacked branch whose parent was squash-merged clears",
-             _tails_at(_rk, git=_g3), [])
+             _t885, [])
+        _generic = "the final tree was in the tree handed to a.json"
+        case("backlog #885 FAILS IF: a pass by the history bound names the round, the bound and the path; any other pass does not",
+             [(rc, msg.startswith(_generic), msg == _generic,
+               "b.json passes by the history bound" in msg, "lib/x.ts" in msg, "scripts/foo.py" in msg)
+              for rc, msg in (tail_verdict({"a.json": [], "b.json": t}) if t is not None else tail_verdict({"a.json": []})
+                              for t in (_t885, _t883h([], {}, _B), [], None))],
+             [(0, True, False, True, False, True), (0, True, False, True, True, False),
+              (0, True, False, False, False, False), (0, True, True, False, False, False)])
         _g3("checkout", "-q", "master")
         _w3("scripts/foo.py", "a = 1\nPIN = 390\n")
         _commit3("master moves the pin again")

@@ -1733,9 +1733,8 @@ EXEMPT: dict[str, str] = {
     # backlog #534 (2026-11-06): batch-ci.py's main() runs against ONE fixture clone — every repository, PR and run
     # it acts on lives inside that clone and its fake gh, and those ARE varied (five batches, eight PRs, three runs).
     "batch-ci.py:main.root": "main() is driven against ONE fixture clone: building a second clone would vary the path and nothing main decides on; what it decides on (the batches, PRs, runs and trees inside that clone and the fake gh) is varied across the e2e's calls",
-    # batch-ci r1 fold: the direct calls added for R1-F7 run over that same one clone, and the union fixture's one repo.
-    "batch-ci.py:members_of.root": "members_of() is called against the ONE fixture clone, like main(); what it decides on is the TIP, varied (a batch with members, and master with none)",
-    "batch-ci.py:members_of.run": "the e2e's ONE runner, real git over the fixture clone; a second runner would vary nothing members_of decides on, which is the tip's history",
+    # batch-ci r1 fold: the direct calls over the union fixture's one repo. ⟳ 2026-12-24 build-review-lows r2 fold: the two
+    # `members_of` exemptions left; a direct call with a stand-in runner now varies `root` and `run`.
     "batch-ci.py:merge_into.run": "merge_into() is driven through ONE helper (`merged`) in the union fixture, whose runner is real git; what it decides on is the two sides' CONTENT, varied across five real merges (and through plan/land in the main e2e)",
     # backlog #933 (2026-12-11): the self-test now calls `_refresh` directly, so `land`'s two closures are reached through
     # `_refresh`'s parameters. One call site each: no added case could vary the EXPRESSION. backlog #940 varies the VALUES, and the member's POSITION, at run time.
