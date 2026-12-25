@@ -70,8 +70,8 @@
     "file": "scripts/start-full-sweep.py",
     "edits": [
       [
-        "and conclusion == \"success\":\n",
-        "and conclusion == \"success\" and False:\n"
+        "and conclusion == \"success\":\n                return False, ",
+        "and conclusion == \"success\":\n                continue\n                return False, "
       ]
     ],
     "expect": "a green run 8 h old: none is due; the same run 12 h and a minute old: one is"
