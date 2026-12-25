@@ -359,10 +359,13 @@ def typed_span(run: Run, now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple
     if sy is None:
         # backlog #909: only a typed End year reaches here with a backwards reading. No bound on how OLD the Start is:
         # an earlier year is ordered (else the refusal above), so a backwards one is this year's or the next's.
-        back = [a.year for a, b in spans if b < a <= now + END_SLACK]
+        # `a - now`, not `now + END_SLACK`: that sum overflows on the last day `datetime` holds (r1 CL-4).
+        back = [a for a, b in spans if b < a and a - now <= END_SLACK]
         if back:
-            raise ValueError(f"End {run.end!r} precedes Start {run.start!r} read in {' or '.join(map(str, back))}, "
-                             f"which puts the Start within the past year — if the line is right, {FULL_DATE}")
+            ahead = " or the day after now" if back[-1] > now else ""       # r1 CX-1: the last year may be the next's
+            raise ValueError(f"End {run.end!r} precedes Start {run.start!r} read in "
+                             f"{' or '.join(str(a.year) for a in back)}, which puts the Start within the past year"
+                             f"{ahead} — if the line is right, {FULL_DATE}")
         raise ValueError("no year places this Start within the past year with its End no later than a day after "
                          f"now — if the line is right, {FULL_DATE}")
     if not spans:
@@ -1495,18 +1498,23 @@ def _self_test_body() -> int:
         except ValueError as e:
             return str(e)
 
+    # The second row's 2033 reading is an hour ahead of now, so its reason names the day after now too (r1 CX-1). The
+    # third is read on the last day `datetime` holds: a refusal, never an OverflowError (r1 CL-4).
     # The last two rows are never called backwards: the End precedes only a Start still in the future (07-01 is
     # eleven days off), or it is the End that lies in the future.
     def c41():
         return [why("06-01 10:00", "2026-06-01 09:00", (2026, 7, 1, 12, 0)),
                 why("01-01 00:05", "2031-06-01 09:00", (2032, 12, 31, 23, 0)),
+                why("08-24 21:21", "9999-08-12 06:59", (9999, 12, 31, 23, 30)),
                 why("07-01 10:00", "2031-06-25 10:00", (2031, 6, 20, 12, 0)).split(" this Start")[0],
                 why("06-01 10:00", "07-01 10:00", (2031, 6, 15, 9, 0)).split(" this Start")[0]]
-    past = f"which puts the Start within the past year — if the line is right, {FULL_DATE}"
+    past, fix = "which puts the Start within the past year", f" — if the line is right, {FULL_DATE}"
     check_case("backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming "
                "the year; a Start still in the future is not called backwards", safe(c41),
-               [f"End '2026-06-01 09:00' precedes Start '06-01 10:00' read in 2026, {past}",
-                f"End '2031-06-01 09:00' precedes Start '01-01 00:05' read in 2032 or 2033, {past}",
+               [f"End '2026-06-01 09:00' precedes Start '06-01 10:00' read in 2026, {past}{fix}",
+                f"End '2031-06-01 09:00' precedes Start '01-01 00:05' read in 2032 or 2033, {past} or the day after "
+                f"now{fix}",
+                f"End '9999-08-12 06:59' precedes Start '08-24 21:21' read in 9999, {past}{fix}",
                 "no year places", "no year places"])
 
     def c42():

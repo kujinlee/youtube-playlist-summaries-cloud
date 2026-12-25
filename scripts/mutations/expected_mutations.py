@@ -3085,7 +3085,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-09 its round-5 fold (r5 CL5-M1, CL5-L1): 41 (38 + 3). ADDED: on the machine-zone path the fold
     # ignored; the clock-change refusal skipped on the machine-zone path (both killed by a child run under
     # TZ=America/Los_Angeles); a year the conversion cannot hold not refused first.
-    "scripts/check-spend-log.py": 48,  # 44 -> 48 (backlog #909: the backwards refusal skipped, a future Start called backwards, the 10000 refusal skipped, that refusal naming the Start's year; each killed on a copy by its named case); 42 -> 44 (explain-w2-s1 review r2 fold: a block scalar's line read as the W-2 step, W-2's red message not naming the supported form); 41 -> 42 (explain-w2-s1 review r1 fold: the W-2 pin reads a step's run:, never a comment)
+    "scripts/check-spend-log.py": 51,  # 48 -> 51 (backlog #909 r1 fold: the backwards test overflowing on the last day of 9999, the day after now never named, or always named); 44 -> 48 (backlog #909: the backwards refusal skipped, a future Start called backwards, the 10000 refusal skipped, that refusal naming the Start's year; each killed on a copy by its named case); 42 -> 44 (explain-w2-s1 review r2 fold: a block scalar's line read as the W-2 step, W-2's red message not naming the supported form); 41 -> 42 (explain-w2-s1 review r1 fold: the W-2 pin reads a step's run:, never a comment)
     # The page-type gate (backlog #479, comprehensibility suite plan Task 11). Pinned in the commit that creates it
     # (25): at least one for each of the plan's rows 11.1-11.11, and one for each way an unread input or a skipped
     # rule could count as a pass (undecodable bytes, a git failure, no page, an unexpected exception, no --base).

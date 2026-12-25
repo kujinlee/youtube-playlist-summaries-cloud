@@ -146,6 +146,9 @@ def ended_early(exc: BaseException) -> list[str]:
     when none is so named (backlog #991: `_run_body`), the function that block called, if it is in the same file;
     else the block's own function (its statement called a library, or raised itself). BOUND: a body not so named
     that sits below a wrapper which IS (`_self_test_guarded` calling `_run_body`) is located at that wrapper's call.
+    BOUND (r1 CX-2, CL-5): the function the block called is taken as the body, and a traceback cannot say it is not:
+    a decorated body not so named is located in its decorator's wrapper, and cases written inline in the block, at
+    the line of the same-file helper that raised.
 
     ALWAYS ONE LINE, AND IT ALWAYS PRINTS (r1 Codex M2/M3 = Claude L2). An exception whose `__str__` raises is
     named by its type alone, never by a second raise that replaces the report — ANY `BaseException` (r2 Codex
@@ -745,10 +748,12 @@ def _self_test_body() -> int:
     # backlog #991: a body NOT named `_self_test*` was located at the wrapper's `return _run_body()` line, and under a
     # wrapper not so named either (`check-ask-store.py`'s form) nowhere at all. Each world raises between its cases.
     def _located(src: str, setup: str, statement: str) -> tuple:
-        """(the location printed is `statement`'s own line, the function named) for the suite `src`."""
+        """(the location printed is `statement`'s own line, the function named) for the suite `src`. With no location
+        it says so in fixed words, never the child's line (r1 CL-1): that line's own `: got `, printed inside this
+        case's `got`, is where `check-plan-code.parse_fail_names` would cut this case's name."""
         rc, out = _fxr(setup, src=src)
         line = [l.strip() for l in src.replace("SETUP", setup).split("\n")].index(statement) + 1
-        said = [l.rsplit(" at ", 1)[-1] for l in out if "[FAIL]" in l]
+        said = [l.rsplit(" at ", 1)[-1] if " at " in l else "no location" for l in out if "[FAIL]" in l]
         at = said[0].split(" in ") if len(said) == 1 else [f"{len(said)} fail lines, rc {rc}", ""]
         return at[0] == f"fx.py:{line}", at[-1]
     _miss = '{}["missing"]'

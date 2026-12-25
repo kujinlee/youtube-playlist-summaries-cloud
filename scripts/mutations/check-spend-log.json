@@ -499,7 +499,7 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "if b < a <= now + END_SLACK]",
+        "if b < a and a - now <= END_SLACK]",
         "if b < a]"
       ]
     ],
@@ -526,5 +526,38 @@
       ]
     ],
     "expect": "backlog #909: the January End of a December 9999 Start is refused naming the year it was read in, 10000; a date its Start's own year lacks still names that year"
+  },
+  {
+    "name": "backlog #909 r1 CL-4: the backwards test adds a day to now, which overflows on the last day of 9999",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "a - now <= END_SLACK]",
+        "a <= now + END_SLACK]"
+      ]
+    ],
+    "expect": "backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming the year; a Start still in the future is not called backwards"
+  },
+  {
+    "name": "backlog #909 r1 CX-1: a Start read in the day after now is said to be within the past year",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "if back[-1] > now else \"\"",
+        "if False else \"\""
+      ]
+    ],
+    "expect": "backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming the year; a Start still in the future is not called backwards"
+  },
+  {
+    "name": "backlog #909 r1 CX-1: a Start read only in the past is said to be in the day after now too",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "ahead = \" or the day after now\" if back[-1] > now else \"\"",
+        "ahead = \" or the day after now\""
+      ]
+    ],
+    "expect": "backlog #909: an End typed with its year that precedes its Start is refused as preceding it, naming the year; a Start still in the future is not called backwards"
   }
 ]
