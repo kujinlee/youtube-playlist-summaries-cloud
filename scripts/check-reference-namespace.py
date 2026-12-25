@@ -110,7 +110,7 @@ FAILS IF
   * `git diff` cannot be run, or the base ref does not resolve -- which is CANNOT RUN (rc=2), never
     a pass.
 
-  --self-test  runs 76 cases over lines and repositories this file builds, including that each failure mode is
+  --self-test  runs 79 cases over lines and repositories this file builds, including that each failure mode is
                DETECTED and that both main() worlds are driven.
 """
 from __future__ import annotations
@@ -152,17 +152,25 @@ SCOPE: tuple[str, ...] = (
 BARE = re.compile(r"(?<![\w#])#(\d{1,4})\b")
 
 
-# What ends a URL that `://` began: whitespace, or a character no URL holds (`<https://a.b/?q>`, `href="..."`).
-URL_END = re.compile(r'[\s<>"]')
+# A URL in our texts: a scheme (a letter, then letters, digits, `+`, `.` or `-`) before `://`, then everything up to
+# whitespace or a mark that closes a URL here: a quote, a backtick, `<>()[]|*,;`. The match starts at the FRONT of a run
+# of scheme characters (the lookbehind), so each run is read once and the search is linear.
+URL = re.compile(r"""(?<![A-Za-z0-9+.\-])[0-9+.\-]*[A-Za-z][A-Za-z0-9+.\-]*://[^\s"'`<>()\[\]|*,;]*""")
+FRAGMENT = re.compile(r"[=?&]#")
 
 
-def in_url(text: str, at: int) -> bool:
-    """True if offset `at` is inside a URL: a `://` before it with nothing between that ends a URL. PURE."""
-    scheme = text.rfind("://", 0, at)
-    return scheme != -1 and URL_END.search(text, scheme, at) is None
+def url_fragments(text: str) -> set[int]:
+    """The offset of every `#` straight after `=`, `?` or `&` inside a `URL` whose query has begun (a `?` before the
+    `#`): that URL's fragment, never a key. Found ONCE per text; `list_head` looks each `#` up. PURE, linear."""
+    out: set[int] = set()
+    for url in URL.finditer(text):
+        query = text.find("?", url.start(), url.end())
+        if query != -1:
+            out.update(m.end() - 1 for m in FRAGMENT.finditer(text, query, url.end()))
+    return out
 
 
-def list_head(text: str, at: int, head_at: dict[int, int]) -> int | None:
+def list_head(text: str, at: int, head_at: dict[int, int], fragments: set[int]) -> int | None:
     """The offset of the FIRST key of the list the `BARE` match at `at` belongs to, or None when it is no key. PURE.
 
     ONE structural rule (backlog #943): a `#N` straight after `/` is a key only when that `/` directly follows a
@@ -171,10 +179,14 @@ def list_head(text: str, at: int, head_at: dict[int, int]) -> int | None:
     other `BARE` match is a key that heads its own list. `head_at` maps the END of each key already accepted, in
     text order, to its list's head; the caller records every key it accepts, so a list costs one lookup per key.
 
-    A `#` straight after `=`, `?` or `&` inside a URL (`https://example.com/?q=#12`) is that URL's fragment: no key,
-    so it heads no list either (backlog #945). It is refused HERE, not by each reader, because a reader records the
-    head before it asks whether the key is linked. `x = #12` in prose is a key.
-    ⚠ BOUND, toward a false key: a URL written with no scheme (`example.com/?q=#12`) is not seen as one.
+    A `#` in `fragments` (`url_fragments(text)`: `https://example.com/?q=#12`) is a URL's fragment: no key, so it heads
+    no list either (backlog #945). It is refused HERE, not by each reader, because a reader records the head before it
+    asks whether the key is linked. `x = #12` in prose is a key, and so is `https://x.com=#12`: no query has begun.
+    ⚠ BOUND, toward a false key: a URL written with no scheme (`example.com/?q=#12`), and one whose query holds a mark
+    that closes a URL here (`https://example.com/?a,b=#12`), are not seen whole. An HTML entity in a URL's path
+    (`https://x/a&#39;`) reads as a key; false keys there are the accepted direction, a missed key is not.
+    ⚠ BOUND, toward a miss: text glued to a URL whose query has begun, by a mark not in that list, is read as the URL
+    (`_https://example.com/?a_=#12`).
 
     A qualifier is written once before a list — `backlog #201/#202` — so it is looked for before the head this
     returns, never between two of its keys.
@@ -182,17 +194,16 @@ def list_head(text: str, at: int, head_at: dict[int, int]) -> int | None:
     spaced one (`#12 / #13`) reads only the first key."""
     if at and text[at - 1] == "/":
         return head_at.get(at - 1)
-    if at and text[at - 1] in "=?&" and in_url(text, at):
-        return None
-    return at
+    return None if at in fragments else at
 
 
 def keys(text: str) -> list[tuple[re.Match[str], int]]:
     """Every key of `text`, in order, with the offset of its list's head (`list_head`). PURE, linear."""
     out: list[tuple[re.Match[str], int]] = []
     head_at: dict[int, int] = {}
+    fragments = url_fragments(text)
     for m in BARE.finditer(text):
-        head = list_head(text, m.start(), head_at)
+        head = list_head(text, m.start(), head_at, fragments)
         if head is None:
             continue
         head_at[m.end()] = head
@@ -607,14 +618,45 @@ def _self_test_body() -> int:
     case("#943 r1: a 3000-key list is read whole, and the qualifier before its head covers its last key",
          (len(keys("#1" + "/#2" * 2999)), _v(SPINE, "backlog #1" + "/#2" * 2999)),
          (3000, []))
+    # checker-lows r1 (CX-3): the work is COUNTED, not timed: the characters handed to the two URL patterns while
+    # `keys` reads one line of 2,000 candidates. Twice the line is the bound; a search per key would be 2,000 lines.
+    def _scanned(text: str) -> tuple[int, int]:
+        class Counted:
+            def __init__(self, pattern):
+                self.pattern = pattern
+
+            def finditer(self, t, pos=0, end=None):
+                end = len(t) if end is None else end
+                seen.append(end - pos)
+                return self.pattern.finditer(t, pos, end)
+        seen: list[int] = []
+        g = globals()
+        real = g["URL"], g["FRAGMENT"]
+        g["URL"], g["FRAGMENT"] = map(Counted, real)
+        try:
+            return len(keys(text)), sum(seen)
+        finally:
+            g["URL"], g["FRAGMENT"] = real
+    _in, _out = "https://x/?" + "&n=#1" * 2000, "https://x " + "n=#1," * 2000
+    case("CX-3: a line of 2000 candidates is searched for URLs once, not once per key",
+         [(n, 0 < work <= 2 * len(t)) for t in (_in, _out) for n, work in [_scanned(t)]], [(0, True), (2000, True)])
 
     # Backlog #945: a `#` straight after `=`, `?` or `&` inside a URL is that URL's fragment. It is no key and heads no
     # list. In the same case the shapes that stay keys: `x = #12`, `x=#12`, one after a URL has ended, and a list.
     case("#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key",
          ([_keys(f"see https://example.com/{q}#12/#13 now") for q in ("?q=", "?", "?a=b&")],
           _v(SPINE, "see https://example.com/?q=#12/#13"),
-          [_keys(t) for t in ("x = #12", "x=#12/#13", "https://example.com/?q=1 then x=#14", "<https://example.com/?q>=#15")]),
-         ([[], [], []], [], [["#12"], ["#12", "#13"], ["#14"], ["#15"]]))
+          [_keys(t) for t in ("x = #12", "x=#12/#13", "https://example.com/?q=1 then x=#14", "<https://example.com/?q>=#15",
+                              "https://x.ee/a&#39;")]),  # the stated bound: an HTML entity in a URL's path
+         ([[], [], []], [], [["#12"], ["#12", "#13"], ["#14"], ["#15"], ["#39"]]))
+    # checker-lows r1 (CX-2): a mark that closes a URL ends it, and a URL whose query never began has no such fragment.
+    # Each closing mark is tried after a URL WITH a query, so only the mark can make the `#` a key.
+    case("CX-2: a key after a closed URL, after one with no query, or after a `://` with no scheme is still a key",
+         ([c for c in " \t\"'`<>()[]|*,;" if _keys(f"https://x.com/?a{c}n=#12") != ["#12"]],
+          [_keys(t) for t in ("`https://x.com`=#12", "https://x.com=#13", "**https://x.com**=#14", "://foo?ticket=#15",
+                              "12://foo?ticket=#16")],
+          _keys("(https://x.com/?q=#17) and git+ssh://h/?q=#18"), len(_v(SPINE, "See `https://x.com/?`,ticket=#123"))),
+         ([], [["#12"], ["#13"], ["#14"], ["#15"], ["#16"]], [], 1))
 
     # ── SCOPE, in both directions, which is the axis the measurement chose ────────────────
     case("⭐ a bare #N in scripts/ is OUT of scope — 87% of firings lived there",

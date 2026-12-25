@@ -560,8 +560,8 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "    if at and text[at - 1] in \"=?&\" and in_url(text, at):",
-        "    if False:"
+        "    return None if at in fragments else at\n",
+        "    return at\n"
       ]
     ],
     "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
@@ -571,8 +571,8 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "text[at - 1] in \"=?&\" and",
-        "text[at - 1] in \"=\" and"
+        "FRAGMENT = re.compile(r\"[=?&]#\")",
+        "FRAGMENT = re.compile(r\"[=]#\")"
       ]
     ],
     "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
@@ -582,8 +582,8 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        " in \"=?&\" and in_url(text, at):",
-        " in \"=?&\":"
+        "if at in fragments else at",
+        "if at and text[at - 1] in \"=?&\" else at"
       ]
     ],
     "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
@@ -593,10 +593,54 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "    return scheme != -1 and URL_END.search(text, scheme, at) is None",
-        "    return scheme != -1"
+        "://[^\\s\"'`<>()\\[\\]|*,;]*\"\"\"",
+        "://.*\"\"\""
       ]
     ],
     "expect": "#945: a fragment after a URL's `=`, `?` or `&` is no key and heads no list; `x = #12` in prose is a key"
+  },
+  {
+    "name": "checker-lows r1 (CX-2): only whitespace, `<`, `>` and `\"` close a URL",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "'`<>()\\[\\]|*,;]*\"\"\"",
+        "<>]*\"\"\""
+      ]
+    ],
+    "expect": "CX-2: a key after a closed URL, after one with no query, or after a `://` with no scheme is still a key"
+  },
+  {
+    "name": "checker-lows r1 (CX-2): a URL whose query never began has a fragment after `=`",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "        query = text.find(\"?\", url.start(), url.end())\n",
+        "        query = url.start()\n"
+      ]
+    ],
+    "expect": "CX-2: a key after a closed URL, after one with no query, or after a `://` with no scheme is still a key"
+  },
+  {
+    "name": "checker-lows r1 (CX-2): a `://` with no scheme begins a URL",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "(?<![A-Za-z0-9+.\\-])[0-9+.\\-]*[A-Za-z][A-Za-z0-9+.\\-]*://",
+        "://"
+      ]
+    ],
+    "expect": "CX-2: a key after a closed URL, after one with no query, or after a `://` with no scheme is still a key"
+  },
+  {
+    "name": "checker-lows r1 (CX-3): the URLs are searched for again at each key",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "m.start(), head_at, fragments)",
+        "m.start(), head_at, url_fragments(text))"
+      ]
+    ],
+    "expect": "CX-3: a line of 2000 candidates is searched for URLs once, not once per key"
   }
 ]

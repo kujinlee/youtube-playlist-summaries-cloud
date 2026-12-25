@@ -301,8 +301,8 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        head = here if here in joints else ns.list_head(text, here, head_at)\n",
-        "        head = ns.list_head(text, here, head_at)\n"
+        "        head = here if here in joints else ns.list_head(text, here, head_at, fragments)\n",
+        "        head = ns.list_head(text, here, head_at, fragments)\n"
       ]
     ],
     "expect": "#943 r1: a list needs a key for its head, at four digits too, and a tag before the head starts a list"
@@ -330,12 +330,12 @@
     "expect": "R4-M1: once a digit precedes a tag that ends the block, the key ends at that tag"
   },
   {
-    "name": "backlog #945: the reader hides the `=` before a `#` from the shared rule",
+    "name": "backlog #945: the reader hides a URL's fragments from the shared rule",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "else ns.list_head(text, here, head_at)",
-        "else ns.list_head(text.replace(\"=\", \" \"), here, head_at)"
+        "else ns.list_head(text, here, head_at, fragments)",
+        "else ns.list_head(text, here, head_at, set())"
       ]
     ],
     "expect": "#945: a URL fragment after `=` is no key and anchors no list, inside a link too; `x = #12` still is"

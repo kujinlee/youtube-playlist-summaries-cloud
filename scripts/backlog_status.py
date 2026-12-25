@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The backlog `status` facet's four values, held in ONE place, and the one-time classifier (backlog #471).
 
-    python3 scripts/backlog_status.py --self-test  # 105 cases
+    python3 scripts/backlog_status.py --self-test  # 106 cases
 
     python3 scripts/backlog_status.py --check [--base REF]       # the pending-set gate (Decision 10, 11)
     python3 scripts/backlog_status.py --verify --base REF         # the migration PR's count pin (Decision 8)
@@ -260,22 +260,24 @@ def _suite_names() -> tuple[str, ...]:
 ITEM_REASON = "item-tick-without-severity"
 ASK_DECISION = "decision: backlog #471"
 _ROW = re.compile(r"^\|\s*(\d+)\s*\|")
-# A backlog number has at most this many digits (`gen-backlog-page.ROW_KEY`'s bound). A longer one read from a file is
-# never handed to `int()`, which raises past 4,300 digits (backlog #995): an answer line carrying one is unreadable
-# (`_ANSWER`, `_ANSWERED`), and a backlog row carrying one is refused by name (`_row_number`).
+# A backlog number has at most this many digits (`gen-backlog-page.ROW_KEY`'s bound), its leading zeros not counted. For
+# ROW NUMBERS and ANSWER LINES only, a longer one is never handed to this module's `int()`, which raises past 4,300
+# digits (backlog #995): an answer line carrying one is unreadable (`_ANSWER`, `_ANSWERED`), and a backlog row carrying
+# one is refused by name (`_row_number`). Not bounded: the record's own keys, and a `part of: backlog #N` parent.
 MAX_DIGITS = 6
 
 
 def _row_number(line: str, i: int) -> int | None:
     """PURE. The number of the table row on line `i` (counted from 1), None when the line is not one. A number of more
-    than `MAX_DIGITS` digits raises `Unread`, naming the line: it is a row, and no reader may drop it in silence."""
+    than `MAX_DIGITS` digits, leading zeros not counted, raises `Unread`, naming the line: it is a row, and no reader may drop it in silence."""
     m = _ROW.match(line)
     if not m:
         return None
-    if len(m.group(1)) > MAX_DIGITS:
-        raise Unread(f"line {i}: its row number has {len(m.group(1))} digits, a backlog number has at most "
+    digits = m.group(1).lstrip("0")
+    if len(digits) > MAX_DIGITS:
+        raise Unread(f"line {i}: its row number has {len(digits)} digits, a backlog number has at most "
                      f"{MAX_DIGITS}: {line[:70]!r}")
-    return int(m.group(1))
+    return int(digits or "0")
 
 
 def _neutral(s: str) -> str:
@@ -427,11 +429,11 @@ NO_BASE = object()                    # `pending_errors`: no base compared (the 
 # One answer line, five shapes (S2a r1 + r2 folds): `<value>`, `<value>; item <glyph>`, `item <glyph>` (the Item's
 # half alone, in a later visit), `other <words>` (the status card's ✎ Other…) and `item other <words>` (the Item
 # card's); an Other is recorded and never applied.
-_ANSWER = re.compile(rf"^- backlog #(\d{{1,{MAX_DIGITS}}}): (?:item other (?P<iother>\S.*?)|item (?P<only>\S+)"
+_ANSWER = re.compile(rf"^- backlog #0*(\d{{1,{MAX_DIGITS}}}): (?:item other (?P<iother>\S.*?)|item (?P<only>\S+)"
                      r"|other (?P<other>\S.*?)|(?P<value>\S+)(?:; item (?P<item>\S+))?)\s*$")
 # A line that LOOKS like an answer: inside a fence it is not read, and is reported (never dropped in silence).
 _ANSWER_LIKE = re.compile(r"^\s*- (?:backlog\b|word map\b)")
-_ANSWERED = re.compile(rf"^- backlog #(\d{{1,{MAX_DIGITS}}}):")
+_ANSWERED = re.compile(rf"^- backlog #0*(\d{{1,{MAX_DIGITS}}}):")
 _WORD_MAP_ANSWER = re.compile(r"^- word map: (?P<v>\S.*?)\s*$")
 # The heading answers collect under over several visits. It is NOT the ask store's closing line, so an ask holding
 # it stays OPEN (S2a r1 fold, R1-CX-H1 / R1-CL-M2); the closing line is `check-ask-store.answer_line`, called.
@@ -850,9 +852,9 @@ def needs_item_fn(rows: dict, needs_owner):
 def row_states(text: str, record: dict, ask_path: str, ask_text: str, needs_item) -> tuple[dict, Answers]:
     """PURE given `needs_item(num) -> bool`, and TOTAL: `({num: state}, answers)` for every row the ask lists and
     every row an answer line names, a row whose line has too few cells included. Two refusals are `row_lines`' own, a
-    row number seen twice and one too long to be a number, and an ask the record does not register is the caller's.
-    The ask's jurisdiction over a row ENDS when `--apply` writes
-    it (Phase 6, `docs/reviews/architecture-review-2026-12-17-backlog-status-answer-protocol.md`). First match wins:
+    row number seen twice and one too long to be a number. The rest are the caller's, about `record`: an ask it does
+    not register, and a key of an ask that is not a row number or has too many digits for `int()`. The ask's
+    jurisdiction over a row ENDS when `--apply` writes it (Phase 6, `docs/reviews/architecture-review-2026-12-17-backlog-status-answer-protocol.md`). First match wins:
 
       unlisted    the ask does not list the row                                   never written
       gone        the row has no line in the file                                 never written
@@ -1577,6 +1579,21 @@ def _self_test_cases_s2(case) -> None:
 
     case("a backlog row whose number has thousands of digits is refused by name, whichever reader meets it",
          _long_row, ([True, True, True], [999999]))
+
+    # checker-lows r1 (CX-1): leading zeros are not digits of the number, so `#0000001` is row 1 in every reader and the
+    # LATER answer still wins; seven digits without a leading zero can be no row and stay unreadable.
+    def _padded_numbers():
+        r1, r15 = ln(1, "🟡 **T**", "BUILT d"), ln(15, "🟢 **U**", "OPEN u")
+        p = {"1": pin(r1), "15": pin(r15)}
+        body = f"# q\n\n{PROGRESS}\n- backlog #1: open\n- backlog #0000001: done\n- backlog #0000015: opne\n"
+        t, r, _rep = apply(tx(r1, r15), rec(p, {A: dict(p)}), A, body)
+        long = read_answers(ask("- backlog #1000000: open"))
+        padded = tx(ln("0000014", "🟡 **T**", "BUILT d"))
+        return (status_of(row_lines(t)[1]), sorted(r["pending"]), answered_rows(body), long.values, len(long.problems),
+                list(row_lines(padded)), [x["num"] for x in classify_rows(padded)])
+
+    case("a number padded with zeros past six digits is its own row, and a later answer for it wins",
+         _padded_numbers, ("done BUILT d", ["15"], {1, 15}, {}, 1, [14], [14]))
 
     # 3.2a (backlog #994): `--apply` HOLDS BACK, per row, a pending row this ask lists whose LAST line for its status
     # or its Item is unreadable — that row is not written and stays pending, every other ready row IS written, and
@@ -3162,8 +3179,8 @@ def _self_test_body() -> int:
     _self_test_cases_vocab(case)
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 105:
-        print(f"  [DRIFT] the docstring declares 105 cases; the suite ran {ok + fail}")
+    if ok + fail != 106:
+        print(f"  [DRIFT] the docstring declares 106 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

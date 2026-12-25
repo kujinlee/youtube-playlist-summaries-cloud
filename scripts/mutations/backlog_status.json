@@ -1196,8 +1196,8 @@
     "file": "scripts/backlog_status.py",
     "edits": [
       [
-        "_ANSWER = re.compile(rf\"^- backlog #(\\d{{1,{MAX_DIGITS}}}): ",
-        "_ANSWER = re.compile(rf\"^- backlog #(\\d+): "
+        "_ANSWER = re.compile(rf\"^- backlog #0*(\\d{{1,{MAX_DIGITS}}}): ",
+        "_ANSWER = re.compile(rf\"^- backlog #0*(\\d+): "
       ]
     ],
     "expect": "an answer line naming a number of thousands of digits is reported unread, and the rest is applied"
@@ -1207,8 +1207,8 @@
     "file": "scripts/backlog_status.py",
     "edits": [
       [
-        "_ANSWERED = re.compile(rf\"^- backlog #(\\d{{1,{MAX_DIGITS}}}):\")",
-        "_ANSWERED = re.compile(r\"^- backlog #(\\d+):\")"
+        "_ANSWERED = re.compile(rf\"^- backlog #0*(\\d{{1,{MAX_DIGITS}}}):\")",
+        "_ANSWERED = re.compile(r\"^- backlog #0*(\\d+):\")"
       ]
     ],
     "expect": "an answer line naming a number of thousands of digits is reported unread, and the rest is applied"
@@ -1218,7 +1218,7 @@
     "file": "scripts/backlog_status.py",
     "edits": [
       [
-        "    if len(m.group(1)) > MAX_DIGITS:",
+        "    if len(digits) > MAX_DIGITS:",
         "    if False:"
       ]
     ],
@@ -1282,5 +1282,38 @@
       ]
     ],
     "expect": "a commit whose tree or file object cannot be read raises, never reads as holding no record"
+  },
+  {
+    "name": "checker-lows r1: the answer pattern counts leading zeros as digits",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWER = re.compile(rf\"^- backlog #0*(",
+        "_ANSWER = re.compile(rf\"^- backlog #("
+      ]
+    ],
+    "expect": "a number padded with zeros past six digits is its own row, and a later answer for it wins"
+  },
+  {
+    "name": "checker-lows r1: the answered-row pattern counts leading zeros as digits",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "_ANSWERED = re.compile(rf\"^- backlog #0*(",
+        "_ANSWERED = re.compile(rf\"^- backlog #("
+      ]
+    ],
+    "expect": "a number padded with zeros past six digits is its own row, and a later answer for it wins"
+  },
+  {
+    "name": "checker-lows r1: a row number's leading zeros count as digits",
+    "file": "scripts/backlog_status.py",
+    "edits": [
+      [
+        "digits = m.group(1).lstrip(\"0\")",
+        "digits = m.group(1)"
+      ]
+    ],
+    "expect": "a number padded with zeros past six digits is its own row, and a later answer for it wins"
   }
 ]
