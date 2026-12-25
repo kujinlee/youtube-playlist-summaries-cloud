@@ -385,6 +385,10 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "check-spend-log.py": ("check.descriptions", "check.legacy", "check.needles", "check.now", "check.section",
                            "check.sessions", "check.text", "check.transcripts", "check.verdicts",
                            "coordinator_minutes.session_file", "coordinator_minutes.worktrees", "main.argv"),
+    # 2026-12-25, backlog #823: pinned in the branch that creates it. DERIVED by running `analyse()` on the delivered
+    # source: 5 keys, each EXEMPT below with its helper's reason.
+    "suite_parts.py": ("run_parts.argv_for", "run_parts.deadline_s", "run_parts.env", "run_parts.parts",
+                       "run_parts.record"),
     # 2026-12-03, backlog #481 plan Task 1 (mutation early stop): pinned in the commit that adds it to the population.
     # DERIVED by running `analyse()` on the delivered source: 3 keys, each EXEMPT below with its helper's reason.
     "suite_stop.py": ("declared_tail.doc", "stop_arg.argv", "tail.st"),
@@ -1668,6 +1672,12 @@ EXEMPT: dict[str, str] = {
     "goal-tree.py:page_fragment.judge": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
     "goal-tree.py:page_fragment.nodes": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
     "goal-tree.py:page_fragment.open_rows": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    # 2026-12-25, backlog #823: the runner of a self-test's parallel parts.
+    "suite_parts.py:run_parts.argv_for": "run_parts has ONE direct suite call site, the `drive` helper; its callers vary it: each case's stub programs, and a program that does not exist (case 22)",
+    "suite_parts.py:run_parts.deadline_s": "run_parts has ONE direct suite call site, the `drive` helper; its callers vary it: the default bound, and a short one where a part must be cut",
+    "suite_parts.py:run_parts.env": "run_parts has ONE direct suite call site, the `drive` helper; its callers vary it: none, and an environment with a variable the part reads back (case 38)",
+    "suite_parts.py:run_parts.parts": "run_parts has ONE direct suite call site, the `drive` helper; its callers vary it: one part, and several, each named by the case",
+    "suite_parts.py:run_parts.record": "run_parts has ONE direct suite call site, the `drive` helper; its callers vary it: the collector, and a recorder that raises (the early stop)",
     # 2026-12-03, backlog #481 plan Tasks 1-2 (mutation early stop): suite_stop.py and check-plan-code.py's stop.
     "suite_stop.py:declared_tail.doc": "declared_tail has ONE suite call site, case 29's `dt` helper, whose callers vary the doc (three declaration forms, and no declaration at all) and the count it is checked against; `dt.doc` is what the cases vary",
     "suite_stop.py:stop_arg.argv": "stop_arg has ONE suite call site, case 30's `sa` helper, whose callers vary argv (no flag, the flag with a value, the flag with none) while sys.argv holds a DIFFERENT value, so a read of sys.argv goes red",

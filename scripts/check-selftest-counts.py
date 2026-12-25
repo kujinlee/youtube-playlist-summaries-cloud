@@ -168,6 +168,9 @@ POPULATION: frozenset[str] = frozenset({
     "backlog_vocab.py",
     # 2026-12-04, side job transcript-page: the /transcripts page builder, pinned in the branch that creates it.
     "transcript_browser.py",
+    # 2026-12-25, backlog #823: the runner of a self-test's parallel parts, pinned in the branch that creates it (a
+    # library, not a `check-*` guard).
+    "suite_parts.py",
     # 2026-12-03, backlog #481 (build r1 H2): the early-stop reporter, pinned in the branch that creates it.
     "suite_stop.py",
     # ⟳ 2026-11-16, backlog #657: pinned in the commit that creates it (the agent watchdog; not a `check-*` guard).

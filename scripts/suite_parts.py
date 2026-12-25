@@ -319,14 +319,15 @@ def _self_test_body() -> int:
     green = "c.record('g1', True)\nc.record('g2', True)\nc.finish(2, 2)\n"
 
     def drive(stubs, deadline=90, record=None, env=None):
-        """(the outcome or the raise's type name, the records, what was printed) of `run_parts` over `{part: code}`."""
+        """(the outcome, the records, what was printed) of `run_parts` over `{part: code}`; a part whose code is None is a
+        program that does not exist. A raise out of `run_parts` is the outcome's one problem, of the part "raised"."""
         got, buf = [], io.StringIO()
         with contextlib.redirect_stdout(buf):
             try:
-                out = run_parts(tuple(stubs), lambda p: [sys.executable, "-c", head + stubs[p]],
+                out = run_parts(tuple(stubs), lambda p: [sys.executable, "-c", head + stubs[p]] if stubs[p] else [missing],
                                 record or (lambda *a: got.append(a)), deadline_s=deadline, env=env)
             except BaseException as exc:  # noqa: BLE001 — the case reads which raise it was
-                out = type(exc).__name__
+                out = Outcome((("raised", type(exc).__name__),), 0)
         return out, got, buf.getvalue()
 
     def problem_of(code, **kw):
@@ -353,9 +354,10 @@ def _self_test_body() -> int:
 
     with tempfile.TemporaryDirectory() as _td:
         td = Path(_td)
+        missing = str(td / "no-such-program")
 
         # ── what is relayed ──
-        out, got, text = drive({"a": "c.record('a1', True)\nc.record('a2', True, 'why')\nc.finish(2, 2)\n",
+        out, got, text = drive({"a": "print('all is well')\nc.record('a1', True)\nc.record('a2', True, 'why')\nc.finish(2, 2)\n",
                                 "b": "c.record('b1', True)\nc.finish(1, 1)\n"})
         case("1 two green parts: every case is relayed with its detail, and there is no problem",
              (out, sorted(got)), (((), 0), [("a1", True, None), ("a2", True, "why"), ("b1", True, None)]))
@@ -432,11 +434,7 @@ def _self_test_body() -> int:
                 ("a case after the summary", green + "c.record('late', True)\n",
                  ["it wrote b'[\"case\", \"late\", true, null]' where a record belongs"]))):
             case(f"{19 + n} {what} in the record pipe is a problem", problem_of(code), want)
-        missing = str(td / "no-such-program")
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            out = run_parts(("none", "ok"), lambda p: [missing] if p == "none" else [sys.executable, "-c", head + green],
-                            lambda *a: None, deadline_s=90)
+        out, _, _ = drive({"none": None, "ok": green})
         case("22 a part that cannot be started is a problem, and the other parts run",
              [(n, w.split(":")[0]) for n, w in out.problems], [("none", "it could not be started (FileNotFoundError")])
 
@@ -471,8 +469,10 @@ def _self_test_body() -> int:
             left[how] = (len(out.problems), len(pids(path)), finished(pids(path)))
         case("29 a part that exited and left a process: it is gone when the call returns, crash or not",
              left, {"crashed": (1, 2, []), "clean": (0, 2, [])})
-        out, got, _ = drive({"p": "if os.fork() == 0:\n    time.sleep(60)\n    os._exit(0)\n" + green}, deadline=20)
-        case("30 a descendant that holds the record pipe open does not delay the part's end", out.problems, ())
+        t0 = time.monotonic()
+        out, _, _ = drive({"p": "if os.fork() == 0:\n    time.sleep(90)\n    os._exit(0)\n" + green})
+        case("30 a descendant that holds the record pipe open does not delay the part's end",
+             (out.problems, time.monotonic() - t0 < 60), ((), True))
 
         class Stop(BaseException):
             pass
@@ -488,7 +488,7 @@ def _self_test_body() -> int:
                           record=stop)
         group = pids(td / "stopped")
         case("31 a raise out of `record` ends the run at once: it goes through, and no part is left running",
-             (out, len(group), finished(group), time.monotonic() - t0 < 80), ("Stop", 2, [], True))
+             (out.problems, len(group), finished(group), time.monotonic() - t0 < 80), ((("raised", "Stop"),), 2, [], True))
 
         # ── the cleanup itself: `_end` ──
         def quick(code):

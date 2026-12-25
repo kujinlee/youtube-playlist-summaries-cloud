@@ -17,8 +17,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "record(got[1], got[2], got[3])",
-        "record(got[1], got[2], None)"
+        "            record(got[1], got[2], got[3])",
+        "            record(got[1], got[2], None)"
       ]
     ],
     "expect": [
@@ -69,8 +69,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "if (ran, passed) != (self.ran, self.passed):",
-        "if ran != self.ran:"
+        "        if (ran, passed) != (self.ran, self.passed):",
+        "        if ran != self.ran:"
       ]
     ],
     "expect": [
@@ -95,8 +95,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "if rc != fixture_git.suite_rc(passed, ran, not_run):",
-        "if rc == 0 and passed < ran:"
+        "        if rc != fixture_git.suite_rc(passed, ran, not_run):",
+        "        if rc == 0 and passed < ran:"
       ]
     ],
     "expect": [
@@ -108,8 +108,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "if rc != fixture_git.suite_rc(passed, ran, not_run):",
-        "if rc != fixture_git.suite_rc(passed, ran, 0):"
+        "            return f\"exit {rc}; it ran no case\"\n        if rc != fixture_git.suite_rc(passed, ran, not_run):",
+        "            return f\"exit {rc}; it ran no case\"\n        if rc != fixture_git.suite_rc(passed, ran, 0):"
       ]
     ],
     "expect": [
@@ -186,8 +186,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "        problems.append((name, why))\n",
-        ""
+        "    def problem(name, why):\n        problems.append((name, why))\n",
+        "    def problem(name, why):\n"
       ]
     ],
     "expect": [
@@ -290,8 +290,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "if why is not None or part.passed < part.ran:",
-        "if why is not None:"
+        "                if why is not None or part.passed < part.ran:",
+        "                if why is not None:"
       ]
     ],
     "expect": [
@@ -303,8 +303,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "if why is not None or part.passed < part.ran:",
-        "if part.passed < part.ran:"
+        "                    problem(part.name, why)\n                if why is not None or part.passed < part.ran:",
+        "                    problem(part.name, why)\n                if part.passed < part.ran:"
       ]
     ],
     "expect": [
@@ -420,8 +420,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "except (ProcessLookupError, PermissionError):\n        return False",
-        "except ProcessLookupError:\n        return False"
+        "    except (ProcessLookupError, PermissionError):\n        return False",
+        "    except ProcessLookupError:\n        return False"
       ]
     ],
     "expect": [
@@ -498,8 +498,8 @@
     "file": "scripts/suite_parts.py",
     "edits": [
       [
-        "    if os.getpgrp() == os.getpid():\n        os.killpg(os.getpid(), signal.SIGKILL)\n",
-        "    os.killpg(os.getpgrp(), signal.SIGKILL)\n"
+        "        time.sleep(WATCH_S)\n    if os.getpgrp() == os.getpid():\n        os.killpg(os.getpid(), signal.SIGKILL)\n",
+        "        time.sleep(WATCH_S)\n    os.killpg(os.getpgrp(), signal.SIGKILL)\n"
       ]
     ],
     "expect": [

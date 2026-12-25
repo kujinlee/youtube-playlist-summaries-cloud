@@ -3014,32 +3014,6 @@
     ]
   },
   {
-    "name": "T4 r2 fold (R2-CX-M1): the cleanup ends only a part whose leader is still running",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):",
-        "            if proc.poll() is None:\n                kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):"
-      ]
-    ],
-    "expect": [
-      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
-    ]
-  },
-  {
-    "name": "T4 r2 fold (R2-CX-M1): a group already gone is an error to the cleanup",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):\n            pass\n    for proc in procs:",
-        "            kill(proc.pid, signal.SIGKILL)\n        except PermissionError:\n            pass\n    for proc in procs:"
-      ]
-    ],
-    "expect": [
-      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
-    ]
-  },
-  {
     "name": "T4 fold: the hook path admits before the lock when nothing counts",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -6327,6 +6301,84 @@
     ],
     "expect": [
       "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3"
+    ]
+  },
+  {
+    "name": "#823: a part whose result cannot be used does not make the run exit 2",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if st.part is None and st.part_problems:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#823: a part that exits 0 without its summary, no case red: the whole run says CANNOT RUN and exits 2"
+    ]
+  },
+  {
+    "name": "#823: a red case is relayed to the whole run as passed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        st.child.record(name, passed, detail)\n",
+        "        st.child.record(name, passed or name == \"red case\", detail)\n"
+      ]
+    ],
+    "expect": [
+      "#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1"
+    ]
+  },
+  {
+    "name": "#823: a red case is relayed without its detail",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "st.child.record(name, passed, detail)",
+        "st.child.record(name, passed)"
+      ]
+    ],
+    "expect": [
+      "#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1"
+    ]
+  },
+  {
+    "name": "#823: a part gives no summary",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            child.finish(states[0].ran",
+        "            0 and child.finish(states[0].ran"
+      ]
+    ],
+    "expect": [
+      "#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1"
+    ]
+  },
+  {
+    "name": "#823: the parts' deadline is not the declared one",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "deadline_s=SELF_TEST_PART_TIMEOUT_S,",
+        "deadline_s=max(30, SELF_TEST_PART_TIMEOUT_S),"
+      ]
+    ],
+    "expect": [
+      "#823: a part past SELF_TEST_PART_TIMEOUT_S is cut and said, exit 2"
+    ]
+  },
+  {
+    "name": "#823: the whole run is not told where to stop",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "tail=_count_tail, stop=stop)",
+        "tail=_count_tail, stop=None)"
+      ]
+    ],
+    "expect": [
+      "#823: a whole run told to stop at a case red in one part stops there (exit 5), and a part still running is ended"
     ]
   }
 ]
