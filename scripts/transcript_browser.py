@@ -1252,7 +1252,8 @@ document.getElementById('tb-refresh').onclick=async()=>{
   b.disabled=true;b.textContent='%(busy)s';m.textContent='';
   try{const r=await fetch('/transcripts/refresh',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({days:Number(document.getElementById('tb-days').value)})});
-    if(!r.ok){m.textContent='REFRESH FAILED: '+(await r.text());b.disabled=false;b.textContent='Refresh';return}
+    if(!r.ok){let t=await r.text();try{const e=JSON.parse(t).error;if(typeof e==='string')t=e}catch(_){}
+      m.textContent='REFRESH FAILED: '+t;b.disabled=false;b.textContent='Refresh';return}
     location.reload();
   }catch(e){m.textContent='REFRESH FAILED: '+e;b.disabled=false;b.textContent='Refresh'}
 };
@@ -1589,14 +1590,31 @@ process.stdout.write(JSON.stringify({direct:scan(a.window),search:scan(b.window)
 """
 
 
-def _drive_page(page: pathlib.Path) -> object:
+# Clicks the served page's own [Refresh] once per answer in `ANSWERS` (a JSON list the suite puts before it), with
+# `fetch` giving that body and a status that is not ok; prints what the bar then shows, and how many ELEMENTS it holds.
+BUTTON_DRIVER = r"""
+const fs=require('fs');
+const {JSDOM}=require(require.resolve('jsdom',{paths:[process.argv[3]]}));
+let body='';
+const w=new JSDOM(fs.readFileSync(process.argv[2],'utf8'),{url:'http://127.0.0.1:7421/transcripts',
+ runScripts:'dangerously',pretendToBeVisual:true,
+ beforeParse(x){x.fetch=async()=>({ok:false,text:async()=>body})}}).window;
+const b=w.document.getElementById('tb-refresh'),m=w.document.getElementById('tb-msg');
+(async()=>{const out=[];
+ for(const a of ANSWERS){body=a;b.click();await new Promise(r=>setTimeout(r,20));
+  out.push([m.textContent,m.children.length,b.disabled,b.textContent])}
+ process.stdout.write(JSON.stringify(out));process.exit(0)})();
+"""
+
+
+def _drive_page(page: pathlib.Path, driver: str = JSDOM_DRIVER) -> object:
     """Run `page` under node + jsdom; the JSON it prints, or a `CANNOT RUN …` string (a red case, never a pass)."""
     import shutil
     node = shutil.which("node")
     if node is None:
         return "CANNOT RUN — node is not on PATH, so the page's render could not be driven"
     drv = page.parent / ".drive-page.js"
-    drv.write_text(JSDOM_DRIVER, encoding="utf-8")
+    drv.write_text(driver, encoding="utf-8")
     try:
         p = subprocess.run([node, str(drv), str(page), str(REPO)], stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=120)
@@ -3242,6 +3260,24 @@ def _self_test_body() -> int:
                  "that has the page makes it longer",
                  "'Refreshing… (new titles can take up to 140 s, longer while another build has the page)'" in bar_on,
                  True)
+            # what the button shows of an answer that is not ok: a real 409 of this server, an error with a note and
+            # markup in it, then bodies that hold no `error` text, each shown as it came
+            LOCK.acquire()
+            try:
+                real12 = refresh_response({"days": 3})[1].decode()
+            finally:
+                LOCK.release()
+            said12 = "OSError: fixture — the title pass ran · ⚠ fixture note <b>bold</b>"
+            raw12 = ["refused: fixture plain text", "<h1>fixture</h1>", '{"ok": false}', '{"error": 5}', '"x"', "null"]
+            served12 = out4.parent / "served.html"
+            served12.write_text(bar_on, encoding="utf-8")
+            shown12 = _drive_page(served12, "const ANSWERS=" + json.dumps(
+                [real12, json.dumps({"ok": False, "error": said12})] + raw12) + ";\n" + BUTTON_DRIVER)
+            case("5.12 page under jsdom (backlog #974): after a Refresh that failed the button shows the answer's `error` as "
+                 "text — real dashes, markup inert — and a body with no `error` text as it came; it can be pressed again",
+                 ("\\u2014" in real12, shown12),
+                 (True, [[f"REFRESH FAILED: {x}", 0, False, "Refresh"] for x in
+                         ["a build is already running — one at a time", said12] + raw12]))
             built10 = _T0 + dt.timedelta(hours=5, minutes=7)
             rp10 = render(rs, 7, built10, "fixture marked</script>", ["fixture-bad.jsonl (PermissionError)"])
             case("5.10 page: the head meta and the header carry the page's OWN days and build time, the vendored "
