@@ -348,14 +348,14 @@ Coordinating sessions: `ee35bdb4-9f4d-479b-848b-345c9effe36f`, `16dc5032-f2c7-4d
 |---|---|---|---|---|---|---|
 | Cuts E–I | 5b, 5c, 7–14 | 74 | 2042.2 (72 runs) | 4.0 (2 runs) | 33 | 12-19 11:20 → 12-22 05:54 |
 | Wave 2 component work | 5, 6, 15, 16 | 54 | 1046.2 (54 runs) | 0 | 15 | 12-18 15:49 → 12-24 09:05 |
-| Coordinator time, `estimated` | the wave | — | — | — | — | 350 minutes attributed; in no ratio |
+| Coordinator time, `estimated` | the wave | — | — | — | — | 353 minutes attributed; in no ratio |
 
 The minutes are the checker's (`docs/marketplace/spend-log-wave-2-check.txt`, its whole output): `Cuts E–I` 2046.2,
 graded `reconstructed` because 4.0 of them are; `Wave 2 component work` 1046.2, graded `measured`. Task 16's own row
 holds its two agent runs so far; the coordinator wrote the rest of it. Review rounds count each task's numbered
 rounds once, as in wave 1's table; the Phase 6 reviews are runs and not rounds. The minutes include idle gaps inside
 a run (the longest two are named above). The coordinator figure is the checker's estimate from the two sessions'
-records that name a slice branch of the wave (18 + 332 minutes).
+records that name a slice branch of the wave (18 + 335 minutes).
 
 **What waves 3–7 are re-priced by** (wave 2 spec §8 Q11, option A: one pooled ratio, measured over plan-priced, wave
 2's cuts included because its plan priced them; the component-only ratios beside it):
