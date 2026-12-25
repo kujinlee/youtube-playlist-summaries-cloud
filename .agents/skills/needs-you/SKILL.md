@@ -19,9 +19,7 @@ The chat transcript is not that. It is gone after a `/compact`, and the one thin
 durable answer: `scripts/goal-tree.py` reads every open one into NEEDS YOU, and the compaction snapshot
 counts them.
 
-⟳ 2026-11-25 (dashboard-retire S2): this skill was `dashboard`. It no longer records what changed, and
-it does not regenerate the dashboard page (that page and its generator are retired in a later slice,
-S3). `docs/dashboard-entries.md` is a **frozen** record.
+`docs/dashboard-entries.md` is a **frozen** record.
 
 ## Writing an ask — a new file
 

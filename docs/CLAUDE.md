@@ -4,10 +4,6 @@
 permanent context tax.** It POINTS and never restates — a second copy of a rule is a copy that drifts,
 which is this repository's most-measured failure (17 instances, `check-vocabulary-collisions.py`).
 
-**Why this file exists at all.** Measured 2026-09-29: a nested `CLAUDE.md` loads *when a file in its
-directory is read or edited*, mid-session — verified with a sentinel. That makes it a **path-keyed
-matcher**, the one mechanism discussed under backlog #191 that already exists rather than needing to be
-built. Audited against the six failures of 2026-09-27/28, it would have fired on **four**.
 
 ---
 

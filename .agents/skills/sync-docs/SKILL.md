@@ -55,12 +55,4 @@ plugin install:
 | `README.md` | The project structure or setup steps change significantly |
 | `PLUGIN_META` in `scripts/regen-skills-doc.py` | A newly installed plugin has no human-readable label/description |
 
-## Quick reference
-
-| What changed | Action |
-|---|---|
-| `/plugin install` / `/plugin update` | Run generator; check PLUGIN_META for new entry |
-| `/plugin enable` or `/plugin disable` | Run generator only (no PLUGIN_META change needed) |
-| New `.claude/commands/*.md` file | Run generator only (auto-detected) |
-| `npx skills@latest add/remove` | Run generator only (auto-detected from `.agents/skills/`) |
-| New plugin needs a description | Edit `PLUGIN_META` in script, then run generator |
+Only a newly installed plugin needs a `PLUGIN_META` entry; for every other change, run the generator alone.

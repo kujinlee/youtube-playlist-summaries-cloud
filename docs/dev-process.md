@@ -26,7 +26,7 @@ the round cap ([`review-method.md`](review-method.md) §0 Q4c), is the quality g
 Pull the human back in only for an **unexpected situation**:
 
 - a genuine ambiguity or fork the spec did not settle (a real decision, not a mechanical choice);
-- an adversarial-review round that **cannot converge** — ⟳ 2026-10-31 the **round cap** governs: from the 4th bug hunt findings are
+- an adversarial-review round that **cannot converge** — the **round cap** governs: from the 4th bug hunt findings are
   FILED unless a BLOCKER ([`review-method.md`](review-method.md) §0 Q4c). **Notify and continue**; wait only if (a) the human
   replies, (b) the next action is outward-facing or irreversible, or (c) the fix is not clearly
   specified — i.e. you would be guessing at intent. Continuing while a notification is outstanding is
@@ -34,10 +34,10 @@ Pull the human back in only for an **unexpected situation**:
 - a **blocker**: missing access/credentials, an external dependency down, a gate that will not go green;
 - anything that would **move the goal** (change the spec) rather than approach it;
 - an **outward-facing or hard-to-reverse action** — deploy, delete, spend, and a merge the house
-  rule HOLDS. ⟳ **2026-10-25, the owner: MERGE WHEN READY** — `check-merge-ready.py --pr N` (run
+  rule HOLDS. **The owner's rule is MERGE WHEN READY** — `check-merge-ready.py --pr N` (run
   from the PR's worktree) READY ⇒ squash, `--match-head-commit` pinned; **exit 3 HOLD** (loosens a
   gate, needs a deploy, `NO-REVIEW:`, or app code without local tests) ⇒ verify it line by line: a FALSE hold merges; a REAL loosening, a deploy or data loss ⇒ do NOT merge, notify.
-  ⟳ 2026-09-30: `push` REMOVED; a PR is still not opened for NOT CONVERGED work —
+  Pushing needs no permission; a PR is not opened for NOT CONVERGED work —
   [`process-rationale.md`](process-rationale.md) → *The rule that asked for permission a hook already enforced*.
 
 **Notification is mandatory whenever you actually need the human** (`PushNotification` — one line,
@@ -50,9 +50,9 @@ notify for routine progress, or for anything you can decide yourself.
 
 Verify from ground truth before acting, never a context summary — it can go stale after `/compact`:
 
-1. `git log --oneline` — which tasks are committed
-2. `ls tests/lib/ docs/reviews/` — what work exists on disk
-3. Cross-reference `docs/implementation-plan.md` — find the first uncommitted task
+1. `git log --oneline` and `gh pr list` — what is committed, and what is open
+2. `python3 scripts/session-state.py` — what is in flight
+3. The current thread's plan under `docs/superpowers/plans/` — find the first uncommitted task
 
 ---
 
@@ -65,7 +65,7 @@ must stay in sync — updated proactively, without being asked.
 |---|---|---|
 | **Roadmap** | `docs/roadmap-to-launch.md` | whole project; survives compaction |
 | **Task list** | `TaskCreate`/`TaskUpdate` | current milestone |
-| **SDD ledger** | `.superpowers/sdd/progress.md` | current slice |
+| **SDD ledger** | `.claude/inflight.jsonl` | current slice |
 
 - A roadmap step is not done until its checkbox is ticked **and** its task entry is `completed`.
 - A **discovered** step (a review finding that becomes work, a blocker, a follow-up) goes into the
@@ -86,16 +86,16 @@ must stay in sync — updated proactively, without being asked.
 |---|---|---|---|
 | 0 | Setup | `git init`, `docs/` | — |
 | 1 | **Brainstorming** | `docs/design-spec.md` | grill-with-docs + adversarial review + **user approval**. Spec contents: checklists doc |
-| 2 | **Writing Plans** | `docs/implementation-plan.md` | dual adversarial review **to convergence or the round cap**; then notify and proceed. Post-Plan Gate: checklists doc |
+| 2 | **Writing Plans** | `docs/superpowers/plans/<date>-<slug>.md` | dual adversarial review **to convergence or the round cap**; then notify and proceed. Post-Plan Gate: checklists doc |
 | 3 | **Implementation** | code + tests | per-task two-stage review to convergence or the round cap, autonomous. Per-Task Checklist: checklists doc |
 | 4 | **Verification** | evidence | enumerate every UX case as a task list *before* clicking anything; screenshots to `.screenshots/` (gitignored) |
 | 5 | **Final Review + Finish** | PR | full review → commit → push → PR → **merge when READY or when the HOLD is verified false; a real HOLD goes to the human** |
 | 6 | **Architecture Review** | `docs/reviews/architecture-review-<date>.md` | per **milestone** — **or on THRASHING: two consecutive rounds whose findings came from the previous round's fix** |
 
-**Phase 3 execution default (set 2026-06-09):** `superpowers:subagent-driven-development` — a NEW subagent per
-task, fold and review round, never a reused or parked one (⟳ 2026-10-30, measured: [checklists](process-checklists.md) → *Agent lifetime*). Proceed; do not ask. Exception: *Who writes a review fold*.
+**Phase 3 execution default:** `superpowers:subagent-driven-development` — a NEW subagent per
+task, fold and review round, never a reused or parked one ([checklists](process-checklists.md) → *Agent lifetime*). Proceed; do not ask. Exception: *Who writes a review fold*.
 
-**Phase 5 — branch + PR is the standard path (set 2026-07-30). The axis is blast radius, not size.**
+**Phase 5 — branch + PR is the standard path. The axis is blast radius, not size.**
 A one-line change can be the most dangerous thing in the repo.
 
 | Change | Path |
@@ -110,7 +110,7 @@ A one-line change can be the most dangerous thing in the repo.
   exists as soon as the PR does.
 - **Merge when READY** (house rule, 2026-10-25, above); a **HOLD** I verified false merges too; a real one is the human's — do not merge, notify.
 
-**⟳ THE ARMING CONDITION IS THRASHING, NOT A COUNT.** Phase 6 fires when **two consecutive rounds
+**The arming condition is thrashing, not a count.** Phase 6 fires when **two consecutive rounds
 carry findings caused by the previous round's own fix, in one component** — never on a round count.
 ⚠ **Reaching four rounds OBLIGES ASKING, and does not fire** — and is the round cap (§0 Q4c): answer *thrashing or prose floor?* in the
 round document, with per-finding evidence. The component a convened review examines is ranked by TOTAL
@@ -171,7 +171,7 @@ copy that drifts. One line per row; each row's measurements and history are in
 | `.github/workflows/schema-gates.yml` | the schema gates in CI on every PR (no path filter, so it can be required — land the workflow BEFORE the required-check setting); `prod-drift` is the scheduled gate |
 
 **Not yet in CI:** `test:integration` and `test:e2e` (need a live Supabase stack); run them locally
-before a merge. ⟳ 2026-09-13 the schema gates LEFT this list — CI builds their Postgres in 14s.
+before a merge.
 
 **Anything longer than a line goes in a FILE, never a shell argument** — `--body-file`,
 `git commit -F`, `--prompt-file`. Any backtick inside a double-quoted bash string is command
@@ -184,8 +184,8 @@ substitution, and it has silently skipped a review gate. *(Physical, not a prefe
 | Tool | Phase |
 |---|---|
 | `superpowers:brainstorming` | 1 |
-| `mattpocock:grill-with-docs` | 1 |
-| `codex:rescue` | 1, 2 (docs), 3 (code) |
+| `grill-with-docs` | 1 |
+| `scripts/codex-review.py` | 1, 2 (docs), 3 (code) |
 | `superpowers:writing-plans` | 2 |
 | `superpowers:test-driven-development` | 3 |
 | `superpowers:requesting-code-review` | 3 |
@@ -199,8 +199,7 @@ substitution, and it has silently skipped a review gate. *(Physical, not a prefe
 ## Project-Specific
 
 **Sub-projects.** 1 — Backend (types, lib, API routes, pipelines). 2 — Frontend (React, SSE, Obsidian
-URI, PDF viewer). They proceed **in parallel** — the original "2 does not begin until 1 is fully
-verified and merged" was retired 2026-09-20, superseded by events (the frontend shipped).
+URI, PDF viewer). They proceed **in parallel**.
 
 **Mocking boundaries.** `lib/gemini.ts` — all Gemini calls. `lib/youtube.ts` — YouTube Data API +
 transcript fetching. E2E mocks at the **API route** level, not the lib boundary.
