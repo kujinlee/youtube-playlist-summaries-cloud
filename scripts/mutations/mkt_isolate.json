@@ -1106,51 +1106,55 @@
   "expect": "backlog #893 review r1: a listing through a descriptor whose path cannot be read is a foreign path, never dropped, though the directory lies in the world"
  },
  {
-  "name": "backlog #893 review r1: a listing made while the hook resolves one is resolved in turn, without end",
-  "file": "scripts/mkt_isolate.py",
-  "edits": [
-   [
-    "    if me not in _BUSY:",
-    "    if True:"
-   ]
-  ],
-  "expect": "backlog #893 review r1: resolving a listing cannot call the hook again: a program whose own os.lstat lists a directory ends as it would, and its inner listings are foreign"
- },
- {
   "name": "backlog #893 review r1: an error while the hook resolves a listing reaches the program",
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "        except Exception:\n            pass\n        finally:\n            _BUSY",
-    "        except ZeroDivisionError:\n            pass\n        finally:\n            _BUSY"
+    "    except (OSError, ValueError, OverflowError):\n",
+    "    except ZeroDivisionError:\n"
    ]
   ],
   "expect": "backlog #893 review r1: the hook changes neither the answer nor the error of a listing: an object with only __index__, a bad descriptor, no such directory, a cwd that was deleted"
  },
  {
-  "name": "backlog #893 review r2: a listed int is resolved by the __index__ its subclass replaced",
+  "name": "backlog #893 review r3: a listed value is resolved when it is a subclass of str, bytes or int",
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "_fcntl.fcntl(int.__index__(x), ",
-    "_fcntl.fcntl(type(x).__index__(x) if isinstance(x, int) else int.__index__(x), "
+    "type(x) in (str, bytes)",
+    "isinstance(x, (str, bytes))"
    ],
    [
-    "/proc/self/fd/{int.__index__(x)}",
-    "/proc/self/fd/{type(x).__index__(x) if isinstance(x, int) else int.__index__(x)}"
+    "if type(x) is int and hasattr",
+    "if isinstance(x, int) and hasattr"
+   ],
+   [
+    "elif type(x) is int:",
+    "elif isinstance(x, int):"
    ]
   ],
-  "expect": "backlog #893 review r2: the hook never asks a listed value a second time: a path or an int is recorded by the directory listed, any other object is foreign, inside the world and outside"
+  "expect": "backlog #893 review r3: a listed value that is not exactly a str, bytes, an int or None is foreign, inside the world and outside, and the hook asks it nothing"
  },
  {
-  "name": "backlog #893 review r2: a listed object that is no int is asked for its descriptor a second time",
+  "name": "backlog #893 review r3: the hook asks a value it will not resolve for its descriptor and drops the answer",
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "elif hasattr(_fcntl, \"F_GETPATH\"):",
-    "elif (x := x if isinstance(x, int) else x.__index__()) is not None and hasattr(_fcntl, \"F_GETPATH\"):"
+    "            path = \"\"\n",
+    "            path = \"\" * (hasattr(x, \"__index__\") and x.__index__())\n"
    ]
   ],
-  "expect": "backlog #893 review r2: the hook never asks a listed value a second time: a path or an int is recorded by the directory listed, any other object is foreign, inside the world and outside"
+  "expect": "backlog #893 review r3: a listed value that is not exactly a str, bytes, an int or None is foreign, inside the world and outside, and the hook asks it nothing"
+ },
+ {
+  "name": "backlog #893 review r3: the hook catches every exception again",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "(OSError, ValueError, OverflowError)",
+    "Exception"
+   ]
+  ],
+  "expect": "backlog #893 review r3: an exception raised by the program's own signal handler while the hook resolves a listing reaches the program"
  }
 ]
