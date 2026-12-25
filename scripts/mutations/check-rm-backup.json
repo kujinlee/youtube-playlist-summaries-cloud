@@ -1783,5 +1783,18 @@
     "expect": [
       "a scratch `find` with an output file before it or between its words is refused (backlog #1051, r2)"
     ]
+  },
+  {
+    "name": "backlog #1051: an output file inside the scratch folder is let through",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\">\" in w and to != \"/dev/null\" and not",
+        "\">\" in w and to != \"/dev/null\" and \"/scratchpad/\" not in to and not"
+      ]
+    ],
+    "expect": [
+      "a scratch `find` whose output file is INSIDE the scratch folder is refused too: a name there can be a link out, which `>` follows and `rm` does not (backlog #1051, Phase 6)"
+    ]
   }
 ]

@@ -52,7 +52,9 @@ no variable, glob or brace; it follows no links; it deletes with `-delete` or `-
 command and writes no file. A relative start is never exempt, nor is `$PWD` or a variable set from it: both need the
 shell's directory, and what the hook makes of a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails;
 CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused unless every start is in the
-backup root, as it was before this exemption. An `rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there
+backup root. At the older form of the folder (`<project>/<session>/scratchpad`) that refusal is new, on purpose: before
+this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
+that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). An `rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there
 as elsewhere (backlog #1068).
 
 WHAT IS READ. Heredoc bodies are removed first (their text is data, not commands). The rest is split into words by
@@ -1248,6 +1250,17 @@ def _self_test_body() -> int:
         case("a scratch `find` with an output file before it or between its words is refused (backlog #1051, r2)",
              [targets(c) for c in (f"> {work}/c.txt find {scratch} -delete", f"find {scratch} > {work}/c.txt -delete",
                                    f"find {scratch} -name x > {work}/c.txt -delete")], ["refused"] * 3)
+        os.symlink(os.path.join(work, "a.tmp"), os.path.join(scratch, "out-link"))
+        case("a scratch `find` whose output file is INSIDE the scratch folder is refused too: a name there can be a link "
+             "out, which `>` follows and `rm` does not (backlog #1051, Phase 6)",
+             [targets(f"find {scratch}/d6 -delete {r}") for r in
+              (f"> {scratch}/out", f"> {scratch}/out-link", f">> {scratch}/out-l*")], ["refused"] * 3)
+        os.remove(os.path.join(scratch, "out-link"))
+        other = {**pay(""), "session_id": sid[:-1] + ("0" if sid[-1] != "0" else "1")}
+        case("the scratch folder belongs to one session and one temp folder (backlog #1051)",
+             [in_scratch(f"{scratch}/a", scratch_key(p, e)) for p, e in
+              ((pay(""), env), (other, env), (pay(""), {**env, "CLAUDE_CODE_TMPDIR": work}), (pay(""), {}))]
+             + [in_scratch(f"{work}/a", scratch_key(pay(""), env))], [True] + [False] * 4)
         case("a refusal names this session's scratch folder, or says it is not known (backlog #1051)",
              [f'mktemp -d {shlex.quote(scratch + "/x.XXXX")}`' in decide(pay("rm $(x)"), env, root, _dt.datetime(2026, 11, 20)),
               "not known" in decide(pay("rm $(x)"), {"HOME": tmp}, root, _dt.datetime(2026, 11, 20)),
