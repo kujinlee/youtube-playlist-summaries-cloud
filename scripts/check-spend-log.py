@@ -357,7 +357,8 @@ def typed_span(run: Run, now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple
         return got_at[0], got_at[1]
     if plausible:
         raise ValueError(f"ambiguous: {' and '.join(str(a.year) for a, _ in plausible)} each place this Start "
-                         f"within the past year and its End no later than a day after now — {FULL_DATE}")
+                         f"within the past year or the day after now, and its End no later than a day after now — "
+                         f"{FULL_DATE}")
     if sy is None:
         # backlog #909: only a typed End year reaches here with a backwards reading. No bound on how OLD the Start is:
         # an earlier year is ordered (else the refusal above), so a backwards one is this year's or the next's.

@@ -34,11 +34,11 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 #     and read the nested copy's anchors. Fresh discovery there names `R`, not `R/copy`: REFUSED. In the main
 #     checkout, a subdirectory, a linked worktree and a `--separate-git-dir` checkout, discovery names `top` itself.
 #     Each refusal names the check that failed (the git-dir check or the toplevel check).
-#   * BOUND (backlog #911): a push started INSIDE a git dir that sets no `core.worktree` (`cd .git && git push`) is
-#     REFUSED, a correct one too: git names no top there. Run it from the work tree. The tree is not looked for,
-#     because such a git dir does not say which it is: a bare repository has none, a linked worktree's is only a
-#     recorded path (r3 X3-H1), and the directory holding a `--separate-git-dir` named `.git` passes both checks here
-#     though the checkout is elsewhere.
+#   * BOUND (backlog #911): a push started INSIDE a git dir (`cd .git && git push`) with no `core.worktree` and no
+#     `GIT_WORK_TREE` is REFUSED, a correct one too: git names no top there. Run it from the work tree. The tree is
+#     not looked for, because such a git dir does not say which it is: a bare repository has none, a linked worktree's
+#     is only a recorded path (r3 X3-H1), and the directory holding a `--separate-git-dir` named `.git` passes both
+#     checks here though the checkout is elsewhere.
 #   * `unset` in a subshell, not `env -u`: `env -u` is not POSIX; the subshell keeps the hook's own GIT_* intact.
 #
 # WHICH REPOSITORY HAS THE FEATURE: the one whose hooks directory sits beside `scripts/check-plan-code.py`.
