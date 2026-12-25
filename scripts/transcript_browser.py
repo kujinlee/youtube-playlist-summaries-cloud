@@ -1050,7 +1050,14 @@ def read_pass(p: subprocess.Popen, limit: float = TITLE_PASS_LIMIT) -> dict:
 
 def run_pass(out: pathlib.Path, days: int, projects: pathlib.Path | None = None, *, binary: str | None = None,
              limit: float = TITLE_PASS_LIMIT, **knobs) -> dict:
-    return read_pass(start_pass(out, days, projects, binary=binary, limit=limit, **knobs), limit)
+    """One pass, started and read: its report. `start_pass` raising is the caller's, because no pass ran. An exception
+    while a started pass is READ is that pass's failure (backlog #974): {"broken": rc, "raised": the exception's
+    name}. `read_pass` has ended the child by then, so a Refresh goes on to rebuild, as after any other failed pass."""
+    p = start_pass(out, days, projects, binary=binary, limit=limit, **knobs)
+    try:
+        return read_pass(p, limit)
+    except Exception as exc:  # noqa: BLE001 — reported by name, and shown by `pass_note`
+        return {"broken": p.returncode, "raised": type(exc).__name__}
 
 
 def title_rounds(out: pathlib.Path, days: int, projects: pathlib.Path | None, rounds: int, **knobs) -> dict:
@@ -1080,7 +1087,8 @@ def pass_note(report: dict | None) -> str:
     if r.get("limit"):
         return f"the title pass ran past its {TITLE_PASS_LIMIT:g} s limit — any titles it saved are shown"
     if "broken" in r:
-        why = ("its exit could not be read" if r.get("unread")
+        why = (f"its report could not be read: {r['raised']}" if r.get("raised")
+               else "its exit could not be read" if r.get("unread")
                else "it did not exit when killed" if r["broken"] is None
                else f"its report was over {REPORT_MAX} bytes" if r.get("big")
                else "its report was not the shape a pass prints" if r.get("shape") else f"exit {r['broken']}")
@@ -1365,7 +1373,7 @@ def refresh_response(payload: dict) -> tuple[int, bytes]:
             return 409, held
         try:
             report = run_pass(_out(), days)
-        except Exception as exc:  # noqa: BLE001 — a pass that could not start is a failed refresh, said
+        except Exception as exc:  # noqa: BLE001 — only a pass that could not START raises: a failed refresh, said
             return 500, json.dumps({"ok": False, "error": _failed(exc)}).encode()
         if report.get("busy"):
             return 409, json.dumps({"ok": False, "error": "a title pass is already running — one at a time"}).encode()
@@ -2958,7 +2966,11 @@ def _self_test_body() -> int:
                 ({"broken": None, "unread": True}, "the title pass FAILED (its exit could not be read); " + unknown29),
                 ({"broken": -9, "big": True}, "the title pass FAILED (its report was over 1048576 bytes); " + unknown29),
                 ({"broken": 0, "shape": True},
-                 "the title pass FAILED (its report was not the shape a pass prints); " + unknown29)]
+                 "the title pass FAILED (its report was not the shape a pass prints); " + unknown29),
+                ({"broken": -9, "raised": "ValueError"},
+                 "the title pass FAILED (its report could not be read: ValueError); " + unknown29),
+                ({"broken": None, "raised": "OSError"},
+                 "the title pass FAILED (its report could not be read: OSError); " + unknown29)]
             case("4.29 who calls (backlog #974): the 409 after a pass gives the facts of every shape of report and "
                  "nothing else — its counts, `pending` as TITLES (two sections of one text are one), its note, or that "
                  "the count is unknown, and that the page was not rebuilt",
@@ -2988,6 +3000,57 @@ def _self_test_body() -> int:
             case("4.31 who calls (backlog #974): a Refresh whose title cache cannot be written starts NO call, at every "
                  "press, rebuilds the page and says the pass failed; with a writable cache it calls and saves",
                  presses31, [(200, 3, 3, False), (200, 0, 0, True), (200, 0, 0, True)])
+            # the READ of a real, running pass raises: first run_pass alone, then a whole Refresh, each with its own
+            # exception. The child is ended by read_pass's `finally`, so its cache lock is free for the next pass
+            o32, pids32, real_start, real_select = switched(td / "t4raise" / OUT_REL), [], start_pass, select
+
+            def start_seen(*a, **k):
+                p = real_start(*a, **k)
+                pids32.append(p.pid)
+                return p
+
+            def raising(exc: Exception):
+                """`f()` with every started pass's pid noted and `select.select` raising `exc`."""
+                class Unselectable:
+                    @staticmethod
+                    def select(*a):
+                        raise exc
+
+                def run(f):
+                    globals()["start_pass"], globals()["select"] = start_seen, Unselectable
+                    try:
+                        return attempt(f)
+                    finally:
+                        globals()["start_pass"], globals()["select"] = real_start, real_select
+                return run
+
+            def cache_free() -> bool:
+                """Whether the lock a pass child holds for its life can be taken now."""
+                fd = os.open(o32.parent, os.O_RDONLY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return True
+                except BlockingIOError:
+                    return False
+                finally:
+                    os.close(fd)
+            CONFIG["out"], CONFIG["projects"] = o32, proj3
+            err32 = STATE["error"]
+            try:
+                r32 = raising(ValueError("fixture"))(lambda: run_pass(o32, 3, proj3, binary=hang_bin))
+                free32 = cache_free()
+                a32 = raising(RuntimeError("fixture"))(lambda: refresh_response({"days": 3}))
+                note32 = json.loads(a32[1]).get("titles", {}).get("note") if isinstance(a32, tuple) else a32
+            finally:
+                CONFIG["out"], CONFIG["projects"] = out4, proj
+                STATE["error"] = err32
+            case("4.32 who calls (backlog #974): an exception while a started pass is READ is that pass's failure — run_pass "
+                 "reports it by name, the child is gone and both locks are free, and the Refresh rebuilds, 200, and "
+                 "says the pass failed",
+                 (r32, free32, a32[0], note32, len(pids32), [members(p) for p in pids32], cache_free(), LOCK.locked()),
+                 ({"broken": -signal.SIGKILL, "raised": "ValueError"}, True, 200,
+                  "the title pass FAILED (its report could not be read: RuntimeError) — any titles it saved are shown",
+                  2, [[], []], True, False))
             err15 = io.StringIO()
             with contextlib.redirect_stderr(err15):
                 rc15 = main(["--title-rounds", "1", "--out", str(td / "t4f" / OUT_REL), "--projects", str(proj)])
