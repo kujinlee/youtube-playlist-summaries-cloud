@@ -31,7 +31,7 @@ WHAT IT PRINTS, as one block of DATA, every PR keyed by its NUMBER and read from
   - a list as long as LIMIT says MAY BE TRUNCATED;
   - the calls collect() makes are COLLECT_BOUNDS, each worst case its timeout + DRAIN; a self-test case sums them
     against the SessionStart hook's limit READ from .claude/settings.json, leaving HOOK_MARGIN s; they get no stdin;
-  - ⟳ backlog #651: "no sweep-red issue" is not "the full sweep ran". The nightly scheduled run is the only regular
+  - ⟳ backlog #651: "no sweep-red issue" is not "the full sweep ran". The nightly run is the only regular
     FULL mutation sweep, and a run that is dropped or cancelled files nothing — so the block also prints the AGE of
     the last GREEN full sweep (`green_sweep_status`), STALE past FULL_SWEEP_STALE_HOURS, NO GREEN SWEEP when there
     is none, and CANNOT VERIFY when gh does not answer. ⟳ Phase 6 redesign: the age is read from ONE fact, the

@@ -1241,7 +1241,7 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         more = f" (and {len(whys) - 1} more path(s) sampled)" if len(whys) > 1 else ""
         head = (f"sampled: {whys[0]}{more} — {len(sample)} of {len(sources)} manifest(s) "
                 f"sampled ({SAMPLE_FRACTION:.0%}) by the key {sample_key[:12]}, {len(picked)} selected with the "
-                f"ones the diff names; the FULL sweep runs nightly on the schedule")
+                f"ones the diff names; the FULL sweep runs nightly")
     else:
         head = (f"diff-scoped: {len(picked)} of {len(sources)} manifest(s) selected from the changed "
                 f"path(s), {outside} outside the staged tree")
