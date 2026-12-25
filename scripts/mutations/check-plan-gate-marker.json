@@ -1363,5 +1363,70 @@
     "expect": [
       "a file that is not UTF-8 cannot be placed"
     ]
+  },
+  {
+    "name": "the disk copy is read in the main checkout, wherever the plan was written",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "disk_id(root, path)",
+        "disk_id(root, str(root / rel))"
+      ]
+    ],
+    "expect": [
+      "a plan in a linked worktree is judged by the bytes there, not by the main checkout's copy"
+    ]
+  },
+  {
+    "name": "two copies of one plan are judged as one",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    for path in plans:\n",
+        "    for path in {plan_rel(p): p for p in plans}.values():\n"
+      ]
+    ],
+    "expect": [
+      "of two copies of one plan, an edited one in a linked worktree refuses, in either order"
+    ]
+  },
+  {
+    "name": "only files named as coordinator files are read as rounds",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "        rounds.append(read_round(p[len(ROUNDS):], text))",
+        "        if p.endswith(\"-coordinator.md\"): rounds.append(read_round(p[len(ROUNDS):], text))"
+      ]
+    ],
+    "expect": [
+      "on origin/master, a .md file not named as a round is not missed"
+    ]
+  },
+  {
+    "name": "only .md files are read as rounds",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "names = [p for p in ids if p.startswith(ROUNDS)]",
+        "names = [p for p in ids if p.startswith(ROUNDS) and p.endswith(\".md\")]"
+      ]
+    ],
+    "expect": [
+      "on origin/master, a file not named as a round is not missed when its name does not end in .md"
+    ]
+  },
+  {
+    "name": "the blocking hook knows one of the two execution skills",
+    "file": "scripts/check-plan-gate-marker.py",
+    "edits": [
+      [
+        "    (_BLOCK, '(\"subagent-driven-development\", \"executing-plans\")', '(\"executing-plans\",)', False),",
+        "    (_BLOCK, '(\"subagent-driven-development\", \"executing-plans\")', '(\"executing-plans\",)', True),"
+      ]
+    ],
+    "expect": [
+      "an execution skill is refused for an unfinished plan"
+    ]
   }
 ]

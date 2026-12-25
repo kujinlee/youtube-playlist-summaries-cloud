@@ -2,7 +2,7 @@
 """Does the Post-Plan Gate's marker name only plans RECORDED as converged in their present bytes? (backlog #954)
 
     python3 scripts/check-plan-gate-marker.py --marker .claude/plan-gate-pending --root .
-    python3 scripts/check-plan-gate-marker.py --self-test  # 104 cases
+    python3 scripts/check-plan-gate-marker.py --self-test  # 109 cases
 
 `.claude/hooks/check-plan-gate.sh` adds every plan that is written to `.claude/plan-gate-pending`, and
 `.claude/hooks/block-implementation-before-plan-gate.sh` refuses an implementation dispatch while that file exists,
@@ -41,11 +41,13 @@ same bytes, and the record is about bytes that did converge. A redesign under an
 symlink in the plan's place on disk refuses; the file's mode is not compared. The disk file is hashed without git's
 filters. The first yaml block of a round is its header, as `check-review-decision.py` reads it. It is read line by line
 and not as YAML, so a second record in another YAML spelling (an escape in the key, `? key`, braces) is not seen, and a
-record line inside a quoted value of several lines counts. A file that is not named as a round is not seen when its header
-gives the subject in a form that `check-review-decision.declared_subject` does not read: a key that is quoted, indented,
-in capitals or followed by a blank, a subject in other letter case, CRLF line ends, a fence other than ```yaml, a second
-yaml block, or a byte that is not UTF-8. The round NUMBER stands in for the count of bug hunts in
-`round_blocker`. A coordinator who records an unreviewed plan is believed.
+record line inside a quoted value of several lines counts. Rounds are read in docs/reviews/coordinator/ and below it, and
+nowhere else. A file there that is not named as a round is not seen when its header gives the subject in a form that
+`check-review-decision.declared_subject` does not read, for example: a key that is quoted, indented, in capitals or
+followed by a blank, a subject in other letter case, CRLF line ends, a fence other than ```yaml, a second yaml block, or a
+byte that is not UTF-8. The round NUMBER stands in for the count of bug hunts in `round_blocker`. A coordinator who records
+an unreviewed plan is believed. The time limit is one for each git call, so a run over several plans can add them up, and
+what the harness does when its own limit on the hook expires is not controlled here.
 
 FAILS IF: a dispatch is allowed for a plan that no round records in its present bytes; or a marker refuses although
 every plan it names is recorded as converged in its present bytes.
@@ -280,6 +282,7 @@ _HOOK_CLAUSES = [
     (_ARM, '>> "$SENTINEL"', '> "$SENTINEL"', False),
     (_BLOCK, '[[ -f "$SENTINEL" ]] || exit 0', "", False),
     (_BLOCK, 'if tool == "Skill" and', "if False and", False),
+    (_BLOCK, '("subagent-driven-development", "executing-plans")', '("executing-plans",)', False),
     (_BLOCK, 'if tool == "Agent":', "if True:", False),
     (_BLOCK, 'if "review" in blob else', "if False else", False),
     (_BLOCK, "$RC -eq 0 && ", "", False),
@@ -676,6 +679,35 @@ def _self_test_body() -> int:
         check("a newer round in a folder below is not missed",
               lambda: refused(through({f"{ROUNDS}old/demo-plan-r10-coordinator.md": "# no header\n"}, _REL),
                               "NOT FINISHED", "old/demo-plan-r10-coordinator.md " + NEWER))
+        def off_pattern(name: str) -> object:
+            """A dispatch beside a newer file among the rounds that names the subject in its header alone."""
+            return refused(through({ROUNDS + name: _round(10)}, _REL), "NOT FINISHED", (name, UNPLACED, "it is not named"))
+        check("on origin/master, a .md file not named as a round is not missed", lambda: off_pattern("notes.md"))
+        check("on origin/master, a file not named as a round is not missed when its name does not end in .md",
+              lambda: off_pattern("demo-plan-r10-coordinator.txt"))
+
+        def linked(body: "str | None", *armed: str) -> "tuple[int, str]":
+            """A dispatch while a linked worktree holds the plan as `body` (None: the worktree was removed) and the main
+            checkout holds the recorded bytes. `armed` says whose copy is armed, in order."""
+            tree = w.at(good).root / ".claude" / "worktrees" / "t"
+            w.git("worktree", "add", "-q", "--detach", str(tree), "HEAD")
+            try:
+                if body is None:
+                    w.git("worktree", "remove", str(tree))
+                else:
+                    (tree / _REL).write_text(body)
+                return w.dispatch(*({"tree": str(tree / _REL), "main": _REL}[a] for a in armed))
+            finally:
+                if tree.exists():
+                    w.git("worktree", "remove", "--force", str(tree))
+        in_tree = "NOT FINISHED", f"/.claude/worktrees/t/{_REL}"
+        check("a plan in a linked worktree is judged by the bytes there, not by the main checkout's copy", lambda: (
+            linked(_PLAN, "tree")[0], refused(linked(_EDITED, "tree"), in_tree, "the file on disk is not the one")), (0, True))
+        check("of two copies of one plan, an edited one in a linked worktree refuses, in either order",
+              lambda: [refused(linked(_EDITED, *armed), in_tree, "the file on disk is not the one")
+                       for armed in (("tree", "main"), ("main", "tree"))], [True] * 2)
+        check("a plan whose linked worktree was removed is refused",
+              lambda: refused(linked(None, "tree"), in_tree, "the file on disk cannot be read"))
         check("a record that is committed and not on origin/master is not read",
               lambda: refused(w.at({_REL: _PLAN}).at(good, merged=False).dispatch(_REL), "NOT FINISHED", NONE))
         sibling = {_OTHER: f"Same shape as {_coord(2)}, see {_coord(1, 'demo-spec')}\n",
@@ -702,8 +734,8 @@ def _self_test_body() -> int:
             'by hand, then delete ITS "plan: " line'), [True] * 4)
         check("a review agent goes through for an unfinished plan", lambda: w.dispatch(_OTHER, prompt="Review the plan")[0], 0)
         check("an execution skill is refused for an unfinished plan",
-              lambda: refused((w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill="superpowers:executing-plans", args="review"))[1],
-                              "NOT FINISHED", NONE))
+              lambda: [refused((w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill=f"superpowers:{s}", args="review"))[1],
+                               "NOT FINISHED", NONE) for s in ("executing-plans", "subagent-driven-development")], [True] * 2)
         check("another tool goes through for an unfinished plan",
               lambda: (w.arm(_OTHER), w.hook(_BLOCK, "Skill", skill="tdd")[0])[1], 0)
         check("without a marker a dispatch goes through", lambda: (w.dispatch()[0], w.marker.exists()), (0, False))

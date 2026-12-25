@@ -3327,5 +3327,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-24, redesign r2 fold: 91 -> 105. 14 in: a file off the round pattern (4: its name, its folder, its
     # header's number, and none), the last of several candidates, the ref by its exact name (2), the closing fence's line,
     # a file name that is not UTF-8 (3), the reason of a round that cannot be placed, and two clauses of the refusal text.
-    "scripts/check-plan-gate-marker.py": 105,
+    # ⟳ 2026-12-24, redesign r3 fold: 105 -> 110. 5 in, each a weakening that stayed green in round 3: the plan read in
+    # the main checkout, two copies of one plan judged as one, a filter on the rounds' file names (2), one skill name.
+    "scripts/check-plan-gate-marker.py": 110,
 }
