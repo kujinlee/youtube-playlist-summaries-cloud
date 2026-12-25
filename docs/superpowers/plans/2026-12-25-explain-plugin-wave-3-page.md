@@ -113,8 +113,10 @@ Conditions the spec implies and a builder is likely to miss. Each has a case in 
    Task 4, case M5.
 2. **A composer that writes a file and then fails, or succeeds and writes nothing.** The page that has its tray
    must stay byte for byte. Task 3, cases K8–K10.
-3. **A page root that is set but wrong** (relative, a file, missing, unwritable). The generator must refuse as
-   the backlog generator does, never fall back to the home folder. Task 2, case J2.
+3. **A page root that is set but wrong** (a file; a missing folder other than the project's own
+   `docs/explainers`). The generator must answer exactly as the backlog generator does, and never fall back to the
+   home folder. `served_root` (`scripts/brief-compose.py`) accepts an existing relative folder and, from the project's
+   top folder, a missing `docs/explainers`; it does not test whether the root can be written. Task 2, case J2.
 4. **The heading words when their pages are absent.** `xview_html` drops a word whose link is missing, so
    `goals` and `goal-tree` would vanish with their links. Task 4, case M3.
 5. **A page present at build time and removed later.** The link is right when written and dead afterwards.
