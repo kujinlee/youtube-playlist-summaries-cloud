@@ -12,27 +12,35 @@
 
 INPUT=$(cat)
 
-FILE_PATH=$(echo "$INPUT" | python3 -c "
-import json, sys
+# The marker line for this plan, or nothing when the file is no plan. A path with a control character or a line or
+# paragraph separator could read as two lines, or as another plan, so its line names no path and the check refuses it.
+LINE=$(echo "$INPUT" | python3 -c '
+import json, sys, unicodedata
 try:
-    d = json.load(sys.stdin)
-    print(d.get('tool_input', {}).get('file_path', ''))
+    path = json.load(sys.stdin).get("tool_input", {}).get("file_path", "")
 except Exception:
-    pass
-" 2>/dev/null) || FILE_PATH=""
+    sys.exit()
+if "docs/superpowers/plans/" in path:
+    odd = any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in path)
+    sys.stdout.buffer.write(("unreadable plan path" if odd else "plan: " + path).encode())
+' 2>/dev/null) || LINE=""
 
-if [[ "$FILE_PATH" == *"docs/superpowers/plans/"* ]]; then
+if [[ -n "$LINE" ]]; then
     # ARM THE SENTINEL. Until 2026-08-15 this script printed a banner and nothing else, so
     # the PreToolUse block that process-checklists.md:28 calls "a machine-enforceable
     # backstop" could never fire — nothing created the file it watches for. The documented
     # two-layer defence was one printed reminder, and a plan reached "want me to start T1?"
     # with no review. A human caught it. Writing the file is what makes the gate physical.
     REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-    printf '%s\n' \
-      "plan: $FILE_PATH" \
+    SENTINEL="$REPO_ROOT/.claude/plan-gate-pending"
+    # ADD this plan, never replace the file (backlog #954): a finished plan written last would otherwise hide one still
+    # under review. The first newline ends a last line that has none.
+    grep -qxF -- "$LINE" "$SENTINEL" 2>/dev/null || printf '%s\n' \
+      "" \
+      "$LINE" \
       "armed: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      "clears when: the dual adversarial review of this plan converges (Post-Plan Gate 5/5)" \
-      > "$REPO_ROOT/.claude/plan-gate-pending"
+      "clears when: nothing clears it; dispatch opens once a coordinator round on origin/master records this plan (converged_plan)" \
+      >> "$SENTINEL"
 
     cat <<'EOF'
 
@@ -48,7 +56,9 @@ if [[ "$FILE_PATH" == *"docs/superpowers/plans/"* ]]; then
 ║  4. Convergence — a full re-review round with no new Blocking/High      ║
 ║                                                                          ║
 ║  .claude/plan-gate-pending is now ARMED and BLOCKS implementation       ║
-║  dispatch. Review agents are still allowed. Gate 5/5 clears it.         ║
+║  dispatch until a coordinator round on origin/master records this       ║
+║  exact text as converged (converged_plan, round-header-template.md).    ║
+║  Review agents are still allowed.                                       ║
 ╚══════════════════════════════════════════════════════════════════════════╝
 EOF
 fi
