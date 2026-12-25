@@ -47,9 +47,12 @@ changes either. If one is missing or malformed, or Claude Code changes the numbe
 A REFUSAL IS THE ANSWER TO A SHAPE THE HOOK CANNOT READ (Phase 6, 2026-11-20): it is the safe side, and it is how a
 thrash on re-deriving bash's behaviour ends — `xargs rm`, brace lists, opaque variables and bracket targets alike.
 
-A `find` in that folder is exempt only when it can delete nothing but what it finds there (`_plain_find`): its start
-paths are written, with no glob; it follows no links; and it deletes with `-delete` or `-exec rm [options] {}` and runs
-nothing else. Any other `find` that names an `rm` there is refused, a quoted one (`-exec sh -c 'rm x'`) included.
+A `find` in that folder is exempt only when it is PLAIN (`_plain_find`): every start path is written, absolute once
+expanded, with no glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
+command and writes no file. A relative start is never exempt: it needs the shell's directory, and what the hook makes of
+a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails; round 1, CL-1). Any other `find` that has `-delete`,
+or an `rm` as a word of its own, is refused unless every start is in the backup root, as it was before this exemption. An
+`rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there as elsewhere (backlog #1068).
 
 WHAT IS READ. Heredoc bodies are removed first (their text is data, not commands). The rest is split into words by
 `shlex` with the shell operators as punctuation; a word is in a COMMAND POSITION at the start and after `;`, `&`,
@@ -87,7 +90,7 @@ earlier commands ran (a `source` is not followed).
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 152 cases
+    python3 scripts/check-rm-backup.py --self-test  # 156 cases
 """
 from __future__ import annotations
 
@@ -156,9 +159,9 @@ HEREDOC_RM = ("an unquoted heredoc body runs a command substitution with an `rm`
               "delimiter (`<<'EOF'`)")
 FIND = "\0find"     # marks a `find … -delete` / `-exec rm` call: its start paths follow
 FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: the scratch exemption does not cover it (backlog #1051)
-FIND_TEXT = "\0find-text"    # a `find` whose `rm` is only in quoted text (`-exec sh -c 'rm x'`)
 FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
-PLAIN_RM = re.compile(r"rm\0(?:--?[A-Za-z][A-Za-z-]*\0)*(?:--\0)?\{\}\0[;+]\0")   # `rm [options] {}`, each word ended by NUL
+FIND_WRITES = {"-fprint", "-fprint0", "-fprintf", "-fls"}       # each empties the file it is given
+PLAIN_RM = re.compile(r"rm\0(?:--?[A-Za-z][A-Za-z-]*\0)*(?:--\0)?\{\}\0([;+])\0")   # `rm [options] {}`, NUL after each word
 
 
 class Unreadable(Exception):
@@ -593,22 +596,19 @@ def _opaque(toks: list[str], command: str, environ: dict[str, str]) -> tuple[boo
 
 
 def _plain_find(tests: list[str], starts: list[str]) -> bool:
-    """THE one rule for a `find` the scratch exemption covers (backlog #1051): it deletes only what it finds under the
-    start paths written. `tests` is every word after them. Links are not followed: `-L`/`-follow` are refused before."""
-    if not starts or any(t.startswith("-") or re.search(r"[*?\[]", t) for t in starts):
-        return False         # `--`, `-O3` or `-files0-from` hides the real start; a glob may match a link leading out
-    if any(re.search(r"[$`]", w) or BRACE.search(w) for w in tests):
-        return False         # the shell may turn it into more words
+    """THE one rule for a `find` the scratch exemption covers (backlog #1051): what it deletes is under the start paths
+    written. `starts` are expanded, `tests` is every word after them. `-L`/`-follow` are refused before."""
+    if not starts or any(not os.path.isabs(t) or re.search(r"[*?\[{]", t) for t in starts):
+        return False         # relative: the shell's directory is a guess. `--`, `-O3`, `-files0-from` hide the real
+    if any(re.search(r"[$`]", w) or "{" in w and w != "{}" for w in tests):     # start. A glob may match a link out
+        return False         # the shell may turn it into more words; the lexer drops the quotes in `{"}",W/dir}`
+    if FIND_WRITES & set(tests):
+        return False
     for a in (a for a, w in enumerate(tests) if w in FIND_EXEC):
-        if not PLAIN_RM.match("".join(w.translate(UNPROTECT) + "\0" for w in tests[a + 1:])):
-            return False     # only `rm [options] {}`: no other command, path or `{}/..`
+        m = PLAIN_RM.match("".join(w.translate(UNPROTECT) + "\0" for w in tests[a + 1:]))
+        if not m or m[1] == "+" and tests[a] in ("-ok", "-okdir"):
+            return False     # only `rm [options] {}`: no other command, path or `{}/..`. `+` does not end an `-ok`
     return True
-
-
-def _quoted_rm(args: list[str]) -> bool:
-    """A `find` that runs a command (not one of NOT_RUNNERS) with `rm` in its text: `-exec sh -c 'rm x' \\;`."""
-    return any(w in FIND_EXEC and os.path.basename(args[a + 1]) not in NOT_RUNNERS and any(map(mentions_rm, args[a + 1:]))
-               for a, w in enumerate(args[:-1]))
 
 
 def rm_calls(command: str, cwd: str, environ: dict[str, str],
@@ -745,13 +745,6 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
             found = [t for raw in (starts or ["."]) for t in expand_words(raw, env)]
             plain = _plain_find(args[lead + len(starts):], found if starts else [])
             calls.append(([FIND if plain else FIND_ODD] + found, here))
-        elif base == "find" and _quoted_rm(args):
-            rest = itertools.dropwhile(lambda w: w.startswith("-"), args[1:])
-            for w in list(itertools.takewhile(lambda w: not w.startswith("-"), rest)) or ["."]:
-                try:
-                    calls.append(([FIND_TEXT] + expand_words(w, env), here))
-                except Refuse:
-                    pass         # a start the hook cannot see: the docstring's BOUND on quoted text
         elif name == "cd":
             old = here
             simple = (depth == 0 and not guarded and prev_sep in (None, ";", "&&", "\n")
@@ -893,21 +886,16 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
             return []     # read only for a pattern command name (`/bin/r? v`); anything else names no `rm`
         raise
     for targets, here in calls:
-        if targets and targets[0] in (FIND, FIND_ODD, FIND_TEXT):
+        if targets and targets[0] in (FIND, FIND_ODD):
             # a `find` that deletes: allowed only when every start path is exempt (it needs no backup)
-            exempt = scratch if targets[0] == FIND else None
-            for t in targets[1:]:
-                base = t if os.path.isabs(t) else (os.path.join(here, t) if here is not None else None)
-                if targets[0] == FIND_TEXT:
-                    if base is not None and in_scratch(base, scratch):
-                        raise Refuse("a `find` in the session scratchpad runs an `rm` inside quoted text, which the "
-                                     "hook cannot see: use `-delete` or `-exec rm {} +`")
-                    continue
-                if base is None or not all(_inside(p, root) or in_scratch(p, exempt)
-                                           for p in (base, os.path.realpath(base))):    # -H, `link/`: where it LEADS
-                    raise Refuse("`find -delete` / `-exec rm` outside the session scratchpad deletes targets the "
-                                 "hook cannot see (inside it: a literal start path, then only `-delete` or "
-                                 "`-exec rm [options] {}`)")
+            starts = [t if os.path.isabs(t) else os.path.join(here, t) if here is not None else None for t in targets[1:]]
+            ends = [p for t in starts if t is not None for p in (t, os.path.realpath(t))]    # -H, `link/`: where it LEADS
+            if None in starts or not (all(_inside(p, root) for p in ends) or
+                                      targets[0] == FIND and all(in_scratch(p, scratch) for p in ends)):
+                raise Refuse("a `find` with `-delete` or an `rm` deletes targets the hook cannot see. In the session "
+                             "scratchpad write it as `find /absolute/path [tests] -delete` or `… -exec rm [options] {} "
+                             "\\;`: no relative path, `( )`, `$`, `{…}`, other command or output file, and any "
+                             "redirection last")
             continue
         for t in targets:
             # r7: ANY `[` in a target is refused, quoted, escaped or bare. The lexer drops quotes, so `"[a]"[bc]` (one
@@ -996,7 +984,7 @@ def decide(payload: object, environ: dict[str, str], root: str, now: _dt.datetim
             back_up(paths, payload, root, now)
     except Refuse as exc:
         scratch = scratch_dir(payload, environ)
-        where = (f"make temp dirs in this session's scratch folder with its literal path (`mktemp -d {scratch}/x.XXXX`); "
+        where = (f"make temp dirs in this session's scratch folder with its literal path (`mktemp -d \"{scratch}/x.XXXX\"`); "
                  f"deletes inside that folder need no backup and have no size limit" if scratch else
                  "note that this session's scratch folder is not known here, so nothing is exempt")
         return (f"⛔ REFUSED (backlog #685): {exc}. An `rm` runs only after its targets are backed up, and this hook "
@@ -1145,12 +1133,20 @@ def _self_test_body() -> int:
              finds("S/ -exec rm -rf {}/../../x \\;", "S/ -exec rm -rf W/{} \\;", "S/ -exec rm -rf {} W/dir \\;",
                    "S/ -exec rm -rf W/dir {} +", "S/ -exec rm -- -x {} \\;", "S/ -exec rm - {} \\;"), ["refused"] * 6)
         case("a wrapped `rm` in a scratch `find` is refused (backlog #1051)",
-             finds("S/ -exec sudo rm {} \\;", "S/ -exec sh -c 'rm -rf W/dir' \\;", "-L S/ -exec bash -c 'cd W/ && rm x' \\;")
-             + finds(". -exec sh -c 'rm x' \\;", "-exec sh -c 'rm x' \\;", cwd=scratch), ["refused"] * 5)
-        case("quoted `rm` text is data to a scratch `find -exec grep`; outside it a wrapped `rm` stays a bound (backlog #1051)",
-             finds("S/ -exec grep -l 'rm x' {} \\;", "W/ -exec sh -c 'rm x' \\;", "$(pwd) -exec sh -c 'rm x' \\;"), [[]] * 3)
+             finds("S/ -exec sudo rm {} \\;", "S/ -exec sh -c 'x' rm \\;"), ["refused"] * 2)
+        case("an `rm` in quoted text is not seen, in the scratch folder as outside it (backlog #1051)",
+             finds("S/ -exec python3 -c 'print(\"rm x\")' \\;", "S/ -exec grep -l 'rm x' {} \\;", "W/ -exec sh -c 'rm x' \\;"),
+             [[]] * 3)
         case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
              finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
+        case("a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)",
+             finds('{"}",W/dir} -delete', 'S/1/{"}",../../../../../../../x} -delete',
+                   'S/ -delete -name {"}",-exec} rm -rf W/dir \\;', "S/ -name {} -delete"), ["refused"] * 3 + [[]])
+        case("a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)",
+             finds(*(f"S/ {x} W/b.txt -delete" for x in ("-fprint", "-fprint0", "-fls", "-fprintf"))), ["refused"] * 4)
+        case("`+` ends an `-exec`, not an `-ok`: the words after it are deleted too (backlog #1051)",
+             finds(*(f"S/ {x} rm -rf {{}} + W/dir \\;" for x in ("-ok", "-okdir")), "S/ -ok rm {} \\;"),
+             ["refused"] * 2 + [[]])
         os.symlink(os.path.join(work, "dir"), os.path.join(scratch, "out"))
         case("a glob in a scratch `find` start is refused: a match may be a link leading outside (backlog #1051)",
              finds("S/*/ -delete", "S/o?t/ -delete", "S/[o]ut/ -delete") + [targets(f"G='*/'; find {scratch}/$G -delete")],
@@ -1160,11 +1156,18 @@ def _self_test_body() -> int:
              finds("-L S/ -delete", "S/ -follow -delete", "-HL S/ -exec rm {} \\;")
              + [targets("X=-L; find $X . -delete", cwd=scratch)], ["refused"] * 4)
         case("a `find` run in the scratch folder must write its start path: `-files0-from`, `--`, `-O3` hide it (backlog #1051)",
-             finds("-files0-from list -delete", "-- W/ -delete", "-O3 W/ -delete", ". -delete", cwd=scratch),
-             ["refused"] * 3 + [[]])
+             finds("-files0-from list -delete", "-- W/ -delete", "-O3 W/ -delete", cwd=scratch), ["refused"] * 3)
+        case("a relative start is refused wherever the hook believes the shell is, an absolute one is not (backlog #1051)",
+             [targets(c.replace("S/", scratch + "/"), cwd=scratch) for c in (
+                 "find . -delete", "cd S/ && find ~-/dir -delete", "cd S/none/..; find . -delete",
+                 f"CDPATH={work}; cd dir && find . -delete", f"env -C {work} find . -delete",
+                 f"Y=$(echo cd); $Y {work}; find . -delete", "cd S/ && find ~user/x -delete", "find S/ s.txt -delete",
+                 f"cd {work}; find S/ -delete")], ["refused"] * 8 + [[]])
         os.makedirs(os.path.join(root, "x"))
         case("a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)",
-             [targets(f"find {root}/{t}") for t in ("x -exec rm -rf {}/y \\;", "* -delete")], [[], []])
+             [targets(f"find {root}/{t}") for t in ("x -exec rm -rf {}/y \\;", "* -delete")]
+             + [targets("find . -delete", cwd=os.path.join(root, "x")), targets(f"find {root}/x {scratch}/ -delete")],
+             [[]] * 3 + ["refused"])
         shutil.rmtree(root)
         case("the scratch folder's parents are backed up, its content is not (backlog #1051)",
              [targets(f"rm -rf {d}") for d in (f"{scratch}/big", f"{scratch}/..", os.path.dirname(scratch), f"{base}/s")],
@@ -1215,7 +1218,7 @@ def _self_test_body() -> int:
         case("a `mktemp` template in another session's scratch is unknown (backlog #1051)",
              [targets(f"T=$(mktemp -d {d}/x.XXXX); rm -rf $T") for d in (scratch, scratch2)], [[], "refused"])
         case("a refusal names this session's scratch folder, or says it is not known (backlog #1051)",
-             [f"{scratch}/x.XXXX" in decide(pay("rm $(x)"), env, root, _dt.datetime(2026, 11, 20)),
+             [f'"{scratch}/x.XXXX"' in decide(pay("rm $(x)"), env, root, _dt.datetime(2026, 11, 20)),
               "not known" in decide(pay("rm $(x)"), {"HOME": tmp}, root, _dt.datetime(2026, 11, 20)),
               "not known" in decide(pay("rm $(x)"), env, root, _dt.datetime(2026, 11, 20))], [True, True, False])
         case("`sudo rm`, `command rm`, `\\rm` and `/bin/rm` are seen",
@@ -1503,7 +1506,7 @@ def _self_test_body() -> int:
 
         # ── the copy itself
         case("a refusal tells the reader to make temp dirs in the scratchpad (r2 S21)",
-             f"mktemp -d {scratch}/x.XXXX" in (decide(pay("T=$(mktemp -d); rm -rf $T"), env, root, now) or ""), True)
+             f'mktemp -d "{scratch}/x.XXXX"' in (decide(pay("T=$(mktemp -d); rm -rf $T"), env, root, now) or ""), True)
         reason = decide(pay("rm -rf dir ../x.tmp link"), env, root, now)
         case("decide allows once the copies are made", reason, None)
         stamp = os.path.join(root, sid, now.strftime("%Y%m%d-%H%M%S-%f"))

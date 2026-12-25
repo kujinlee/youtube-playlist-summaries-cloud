@@ -385,8 +385,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "for p in (base, os.path.realpath(base))):",
-        "for p in (base,)):"
+        "for p in (t, os.path.realpath(t))]",
+        "for p in (t,)]"
       ]
     ],
     "expect": [
@@ -788,7 +788,7 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "(`mktemp -d {scratch}/x.XXXX`); ",
+        "(`mktemp -d \\\"{scratch}/x.XXXX\\\"`); ",
         "; "
       ]
     ],
@@ -1399,8 +1399,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "_inside(p, root) or in_scratch(p, exempt)",
-        "_inside(p, root)"
+        "targets[0] == FIND and all(in_scratch(p, scratch) for p in ends)",
+        "False"
       ]
     ],
     "expect": [
@@ -1434,16 +1434,16 @@
     ]
   },
   {
-    "name": "backlog #1051: a `find` start that is an option is exempt",
+    "name": "backlog #1051: a relative `find` start, or an option as one, is exempt",
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "any(t.startswith(\"-\") or re.search(",
-        "any(re.search("
+        "not os.path.isabs(t) or re.search(",
+        "re.search("
       ]
     ],
     "expect": [
-      "a scratch `find` that follows links is refused (backlog #1051)"
+      "a relative start is refused wherever the hook believes the shell is, an absolute one is not (backlog #1051)"
     ]
   },
   {
@@ -1451,8 +1451,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "re.search(r\"[*?\\[]\", t) for t in starts)",
-        "False for t in starts)"
+        "r\"[*?\\[{]\", t)",
+        "r\"[{]\", t)"
       ]
     ],
     "expect": [
@@ -1464,8 +1464,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "re.search(r\"[$`]\", w) or BRACE",
-        "BRACE"
+        "re.search(r\"[$`]\", w) or \"{\"",
+        "\"{\""
       ]
     ],
     "expect": [
@@ -1477,8 +1477,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "or BRACE.search(w) for w in tests",
-        "for w in tests"
+        "\"{\" in w and w != \"{}\"",
+        "False"
       ]
     ],
     "expect": [
@@ -1503,8 +1503,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "\\{\\}\\0[;+]",
-        "[^\\0]*\\{\\}[^\\0]*\\0[;+]"
+        "\\{\\}\\0([;+])",
+        "[^\\0]*\\{\\}[^\\0]*\\0([;+])"
       ]
     ],
     "expect": [
@@ -1516,8 +1516,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "[;+]\\0\")",
-        "\")"
+        "\\{\\}\\0([;+])\\0",
+        "\\{\\}\\0(?:[^\\0;]+\\0)*([;+])\\0"
       ]
     ],
     "expect": [
@@ -1568,8 +1568,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "exempt = scratch if targets[0] == FIND else None",
-        "exempt = scratch"
+        "targets[0] == FIND and all(",
+        "all("
       ]
     ],
     "expect": [
@@ -1581,8 +1581,8 @@
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "all(_inside(p, root) or",
-        "all("
+        "all(_inside(p, root) for p in ends) or",
+        "False or"
       ]
     ],
     "expect": [
@@ -1590,55 +1590,120 @@
     ]
   },
   {
-    "name": "backlog #1051: quoted `rm` text given to `grep` is a deletion",
+    "name": "backlog #1051: a `{` in a `find` start is plain",
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "os.path.basename(args[a + 1]) not in NOT_RUNNERS and ",
-        ""
+        "r\"[*?\\[{]\", t)",
+        "r\"[*?\\[]\", t)"
       ]
     ],
     "expect": [
-      "quoted `rm` text is data to a scratch `find -exec grep`; outside it a wrapped `rm` stays a bound (backlog #1051)"
+      "a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)"
     ]
   },
   {
-    "name": "backlog #1051: a wrapped `rm` is refused outside the scratch folder too",
+    "name": "backlog #1051: only a brace list the regex sees is refused among a `find`'s tests",
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "if base is not None and in_scratch(base, scratch):",
-        "if base is not None:"
+        "\"{\" in w and w != \"{}\"",
+        "BRACE.search(w)"
       ]
     ],
     "expect": [
-      "quoted `rm` text is data to a scratch `find -exec grep`; outside it a wrapped `rm` stays a bound (backlog #1051)"
+      "a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)"
     ]
   },
   {
-    "name": "backlog #1051: a wrapped `rm` in the scratch folder is not seen",
+    "name": "backlog #1051: a `find` that writes a file is plain",
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "any(map(mentions_rm, args[a + 1:]))",
+        "FIND_WRITES & set(tests)",
         "False"
       ]
     ],
     "expect": [
-      "a wrapped `rm` in a scratch `find` is refused (backlog #1051)"
+      "a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)"
     ]
   },
   {
-    "name": "backlog #1051: a wrapped `rm` behind a leading `-L` is not seen",
+    "name": "backlog #1051: `-fprint` writes nothing",
     "file": "scripts/check-rm-backup.py",
     "edits": [
       [
-        "itertools.dropwhile(lambda w: w.startswith(\"-\"), args[1:])",
-        "args[1:]"
+        "{\"-fprint\", ",
+        "{"
       ]
     ],
     "expect": [
-      "a wrapped `rm` in a scratch `find` is refused (backlog #1051)"
+      "a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: `-fprint0` writes nothing",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "{\"-fprint\", \"-fprint0\", ",
+        "{\"-fprint\", "
+      ]
+    ],
+    "expect": [
+      "a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: `-fprintf` writes nothing",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "\"-fprintf\", ",
+        ""
+      ]
+    ],
+    "expect": [
+      "a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: `-fls` writes nothing",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        ", \"-fls\"}",
+        "}"
+      ]
+    ],
+    "expect": [
+      "a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: `+` ends an `-ok`",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        " or m[1] == \"+\" and tests[a] in (\"-ok\", \"-okdir\")",
+        ""
+      ]
+    ],
+    "expect": [
+      "`+` ends an `-exec`, not an `-ok`: the words after it are deleted too (backlog #1051)"
+    ]
+  },
+  {
+    "name": "backlog #1051: one start in the backup root exempts the rest",
+    "file": "scripts/check-rm-backup.py",
+    "edits": [
+      [
+        "(all(_inside(p, root) for p in ends) or",
+        "(any(_inside(p, root) for p in ends) or"
+      ]
+    ],
+    "expect": [
+      "a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)"
     ]
   }
 ]
