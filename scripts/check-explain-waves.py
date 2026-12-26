@@ -2804,8 +2804,8 @@ WAVE3_HELD_WORDS = (
     "scripts/gen-features-page.py", "Send", "shared · counted under", "Theme", "Total", "Tree:", "Trunk",
     ("A necessary feature that does not exist has no spec, no row and no code; a page that only rendered what "
      "exists could never show it. The one-line"),
-    ("A review attaches when its filename stem contains the node slug; a commit attaches when the slug, or two"
-     " of its identifying words, appear in the subject. Neither can claim completeness — they are shown as "
+    ("A review attaches when its filename stem contains the node slug; a commit whose subject ends in a pull "
+     "request number attaches when the slug, or two of its identifying words, appear in it — they are shown as "
      "links rather than as a count, so what matched is visible and judgeable."),
     "Derived from docs/features.md · nothing here is a second copy",
     ("; everything beneath it — gaps, decisions, specs, reviews, changes — is derived from declarations those "
@@ -2815,7 +2815,7 @@ WAVE3_HELD_WORDS = (
     "One folded card per node of the feature tree, indexed below.",
     "Open backlog rows, by trunk and severity — each row counted once, under its primary node ·",
     "This page is as old as that. Build it again with",
-    "Two of the six sources are keyword matches, and are lower bounds.",
+    "Two of the six sources are keyword matches: each can miss one, or attach one that belongs elsewhere.",
 )
 WAVE3_ALLOW = (*WAVE2_ALLOW, "cp")   # `cp`: P3 runs the refusal's own copy command unchanged
 FEATURES_GEN = "scripts/gen-features-page.py"
@@ -3779,7 +3779,7 @@ def fetch_w3_mutations(ctx, present=wave3_base_present):
     for rel in (*WAVE3_BASE_COUNTS, W3_INSTRUMENT):
         old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(manifest(rel)) or "[]")]
         now = json.loads((ctx.src / manifest(rel)).read_text(encoding="utf-8"))
-        added = [m["expect"] for m in now if json.dumps(m, sort_keys=True) not in old]
+        added = [m.get("expect") or [] for m in now if json.dumps(m, sort_keys=True) not in old]   # it may name no case
         obs["new"][rel] = [name for e in added for name in ([e] if isinstance(e, str) else e)]   # one case, or a list
         obs["counts"][rel] = (len(old), len(now))
         obs["base"][rel] = at_base(rel)
@@ -8106,13 +8106,14 @@ def _self_test_wave3(case):
             lists.mkdir(parents=True)
             for rel in scripts:
                 stem = Path(rel).stem
-                (lists / f"{stem}.json").write_text(json.dumps([{"expect": expects.get(stem.replace("-", "_"), "a case")}]))
+                named = expects.get(stem.replace("-", "_"), "a case")
+                (lists / f"{stem}.json").write_text(json.dumps([{"expect": named}, {"expect": None}, {"name": "no expect"}]))
             (lists / "expected_mutations.py").write_text("EXPECTED_MUTATIONS = {}")
             ctx = types.SimpleNamespace(src=Path(td), cache={"w3-suites": {}})
             names = fetch_w3_mutations(ctx, present=lambda src: True)["new"]
         return [names["scripts/page_markup.py"], names[two_]]
-    case("explain wave 3 P7: w3-mutations-grew reads a mutation that names one case, and one that names a list of them, each "
-         "of the list a name of its own; without the base commit it reads neither",
+    case("explain wave 3 P7: w3-mutations-grew reads a mutation that names one case, one that names a list of them, each "
+         "of the list a name of its own, and one that names none; without the base commit it reads none of them",
          lambda: [fetched_names(gen_backlog_page=["first", "second"]), fetched_names(page_markup=["alone"], gen_backlog_page="one"),
                   type(_raised_by(lambda: fetch_w3_mutations(Ctx(REPO, REPO), present=lambda src: False))).__name__],
          [[["a case"], ["first", "second"]], [["alone"], ["one"]], "NotRun"])

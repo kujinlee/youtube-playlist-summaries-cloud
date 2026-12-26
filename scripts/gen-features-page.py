@@ -185,6 +185,14 @@ def subject_matches(subject: str, slug: str, words: list[str]) -> bool:
 OTHER_PAGES = ("backlog-table", "goals", "goal-tree")
 
 
+def pages_beside(folder: pathlib.Path) -> list[str]:
+    """Those of OTHER_PAGES that `folder` holds and the page server would serve: a file, and one still inside the folder
+    once every symlink is followed. The folder may itself be a symlink."""
+    root = pathlib.Path(os.path.realpath(folder))
+    real = {name: pathlib.Path(os.path.realpath(root / f"{name}.html")) for name in OTHER_PAGES}
+    return [name for name, page in real.items() if page.is_file() and page.is_relative_to(root)]
+
+
 def fragment_parts(entry) -> tuple[str, str]:
     """One fragment -> (label, href). A bare string, or an entry whose href is None, is a label with no link. PURE.
 
@@ -1360,9 +1368,10 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
 {built_html(built_at, notes.get("prs_read", 0), refresh_hook_installed(ROOT))}
 {"".join(body)}
 <footer>
-  <p class="legend"><strong>Two of the six sources are keyword matches, and are lower bounds.</strong>
-    A review attaches when its filename stem contains the node slug; a commit attaches when the
-    slug, or two of its identifying words, appear in the subject. Neither can claim completeness —
+  <p class="legend"><strong>Two of the six sources are keyword matches: each can miss one, or attach one that
+    belongs elsewhere.</strong>
+    A review attaches when its filename stem contains the node slug; a commit whose subject ends in a
+    pull request number attaches when the slug, or two of its identifying words, appear in it —
     they are shown as links rather than as a count, so what matched is visible and judgeable.</p>
   <p class="legend"><strong>A node marked <em>“Not built”</em> is information, not a gap in the
     page.</strong> A necessary feature that does not exist has no spec, no row and no code; a page
@@ -2129,6 +2138,22 @@ build("bare", using=broken)
 '''
 
 
+def _odd_pages_in(box: pathlib.Path) -> None:
+    """A `prep`: in `pages`, the goal tree page by a symlink inside the folder, the backlog page by one that leaves it, and
+    a folder with the goals page's name."""
+    _pages_in("pages/kept", "goal-tree")(box)
+    _pages_in("elsewhere", "backlog-table")(box)
+    (box / "pages/goal-tree.html").symlink_to("kept/goal-tree.html")
+    (box / "pages/backlog-table.html").symlink_to("../elsewhere/backlog-table.html")
+    (box / "pages/goals.html").mkdir()
+
+
+def _linked_root(box: pathlib.Path) -> None:
+    """A `prep`: the owner's page folder is a symlink to `real`, which holds two of the three pages."""
+    _pages_in("real", "goals", "backlog-table")(box)
+    (box / "owner/explainers").symlink_to("../real")
+
+
 def _cut_m_cases(check) -> None:
     """The page links only to the pages that are beside it in the page root."""
     from concurrent.futures import ThreadPoolExecutor
@@ -2138,8 +2163,8 @@ def _cut_m_cases(check) -> None:
     with ThreadPoolExecutor(5) as pool:
         run = lambda prep, serve="pages", gen=me: pool.submit(_root_run, gen, (), serve, "tree", prep)  # noqa: E731
         first = run(project(_pages_in("pages"), _seed_in))
-        one = run(project(_pages_in("pages", "goal-tree")))
-        two = run(project(_pages_in("pages", "goals", "backlog-table")))
+        one = run(project(_odd_pages_in))
+        two = run(project(_linked_root), None)
         three = run(project(_pages_in("owner/explainers", "backlog-table", "goals", "goal-tree")), None)
         together = run(project(_pages_in("bare"), _pages_in("full", "backlog-table", "goals", "goal-tree"),
                                lambda b: (b / "tree/scripts/several.py").write_text(_ONE_PROCESS)), None, "several.py")
@@ -2155,12 +2180,13 @@ def _cut_m_cases(check) -> None:
           (first["rc"], linked(page), [" goals goal-tree " in h for h in heads],
            [w for w in _TEMPLATE_WORDS[5:] if w not in page], "no such backlog row" in page),
           (0, ["features"], [True] * 4, [], False))
-    check("explain wave 3 cut M: with one other page in the root, then two, then three, exactly those are linked, and one "
-          "line names the rest, or is not printed when there is no rest",
+    check("explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are "
+          "linked, and one line names the rest, a folder and a symlink that leaves the root among them, or is not printed when "
+          "there is no rest",
           [(linked(r["page"]), told(r)) for r in (first, one, two, three)],
           [(["features"], ["not linked, no such page in <w>/pages: backlog-table, goals, goal-tree"]),
            (["features", "goal-tree"], ["not linked, no such page in <w>/pages: backlog-table, goals"]),
-           (["backlog-table", "features", "goals"], ["not linked, no such page in <w>/pages: goal-tree"]),
+           (["backlog-table", "features", "goals"], ["not linked, no such page in <w>/owner/explainers: goal-tree"]),
            (["backlog-table", "features", "goal-tree", "goals"], [])])
     pages = [r["page"] for r in (first, one, two, three)] + list(together["html"].values())
     check("explain wave 3 cut M: no page holds a link to nowhere, `None` or empty",
@@ -3191,7 +3217,7 @@ def main() -> int:
     # A link to a page nobody has built leads nowhere. What is in the page root is read here, once. A page written
     # elsewhere keeps every link: nothing says where it will be read.
     beside = args.out is None and not args.fragment_only
-    there = [name for name in OTHER_PAGES if (out.parent / f"{name}.html").is_file()] if beside else []
+    there = pages_beside(out.parent) if beside else []
     with page_markup.only_pages([*there, "features"] if beside else None):
         return build(out, args.fragment_only)
 

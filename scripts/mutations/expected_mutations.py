@@ -614,8 +614,9 @@ EXPECTED_MUTATIONS = {
     # half-made page not looked at, the private folder in the wrong place or left behind, the page renamed first, and a
     # first build that does not say what to copy.
     # 2026-12-26, explain wave 3 Task 4 (cut M): 124 -> 126. The page built outside `only_pages`; a page written
-    # elsewhere linked by the page root.
-    "scripts/gen-features-page.py": 126,
+    # elsewhere linked by the page root. Then 128, from its review: the links limited only when the root is set; a page
+    # whose symlink leaves the root taken as there.
+    "scripts/gen-features-page.py": 128,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could
