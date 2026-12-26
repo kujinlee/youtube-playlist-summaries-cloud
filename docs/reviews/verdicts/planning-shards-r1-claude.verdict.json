@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/planning-shards-r1-claude.md": "100644 a440a3e44f21b7f8dbe078b7f23fdee1093dcc83",
+    "docs/reviews/codex/planning-shards-r1-codex.md": "100644 88a6ced6c86a2f2d714e9dda4a67a4bdfcafd7b2",
+    "docs/reviews/verdicts/planning-shards-r1-codex.verdict.json": "100644 ef7973168285f6ccd05c5cddb7616a8723a4d29e"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d25858693daa4d5edcf4f40084f761f4c1ae6d02",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6787 chars, names d25858693daa",
+  "refused": false,
+  "review": "planning-shards-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/planning-shards-1071",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

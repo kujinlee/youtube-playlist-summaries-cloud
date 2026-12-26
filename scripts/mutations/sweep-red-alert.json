@@ -635,5 +635,49 @@
     "expect": [
       "⭐ #1037: run outside CI, with none of the four set, it REFUSES naming all four, with no gh call"
     ]
+  },
+  {
+    "name": "backlog #1071: the records' total is never compared with the planned count",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "        elif len(totals) == 1 and totals[0] != int(planned):\n",
+        "        elif False:\n"
+      ]
+    ],
+    "expect": "⭐ #1071: records of three shards beside a plan of 3 are complete; beside a plan of 4, or of 2, a problem naming both"
+  },
+  {
+    "name": "backlog #1071: an unusable planned count is read as 'nothing to compare'",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "        if not re.fullmatch(r\"[1-9][0-9]*\", planned):\n",
+        "        if not re.fullmatch(r\"[1-9][0-9]*\", planned) and planned:\n"
+      ]
+    ],
+    "expect": "⭐ #1071: a planned count that is empty, zero, zero-padded, signed, spaced or no ASCII number is a problem, never 'not compared'"
+  },
+  {
+    "name": "backlog #1071: on a pull request the step never passes the planned count",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "        names, problems = read_records(record_dir, planned)\n",
+        "        names, problems = read_records(record_dir)\n"
+      ]
+    ],
+    "expect": "⭐ #1071: on a PULL REQUEST the step is RED when the plan asked for one shard more than left a record, and when PLANNED is empty or unset"
+  },
+  {
+    "name": "backlog #1071: on master the step never passes the planned count",
+    "file": "scripts/sweep-red-alert.py",
+    "edits": [
+      [
+        "\n    names, problems = read_records(record_dir, planned)\n",
+        "\n    names, problems = read_records(record_dir)\n"
+      ]
+    ],
+    "expect": "⭐ #1071: on MASTER a short sweep goes red only AFTER the red sweep got its issue"
   }
 ]
