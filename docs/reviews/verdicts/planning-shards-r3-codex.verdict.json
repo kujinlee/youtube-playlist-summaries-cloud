@@ -1,0 +1,40 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4731 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-26T07:54:56Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "786645ccc98d2f28f20e91790c72300af95a6b7c",
+  "intrusions": [],
+  "loosening_answers": {
+    "30944278c7f5": "not a loosening",
+    "3eacd15bca27": "not a loosening",
+    "481d0d6c42ca": "finding",
+    "66757dc2c851": "not a loosening",
+    "66bdf7838c35": "not a loosening",
+    "6b41578892aa": "not a loosening",
+    "70e0788a062e": "not a loosening",
+    "78de793b88d3": "finding",
+    "79eaec35f36e": "not a loosening",
+    "81b4bc66df0c": "finding",
+    "82ddff470088": "finding",
+    "a07741e6b959": "finding",
+    "be588beceb05": "finding",
+    "cd6648200217": "not a loosening",
+    "ef0d5a88abe7": "not a loosening",
+    "f6e92d7a6cd4": "not a loosening",
+    "f8319fbd5651": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-planning-shards-r3-codex.txt",
+  "reason": "4731 chars",
+  "refused": false,
+  "review": "planning-shards-r3-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-26T07:52:05Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/planning-shards-1071"
+}
