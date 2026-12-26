@@ -1925,15 +1925,15 @@ def _cut_k_cases(check) -> None:
         2, [f"CANNOT RUN — <w>/tree/docs/{name}.md is missing. Treat this as NOT RUN.", line], [])
     cp = lambda name: f"cp '<w>/tree/scripts/{name}-template.md' '<w>/tree/docs/{name}.md'"  # noqa: E731
     ended = lambda runs: ([(r["rc"], r["err"].splitlines(), r["made"]) for r in runs[:-1]],  # noqa: E731
-                          runs[-1]["rc"], F in runs[-1]["made"])
+                          [(r["rc"], F in r["made"]) for r in runs[-1:]])
     check("explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one "
           "command that copies its template; that command run, the page builds",
           (ended(no_tree.result()[0]), ended(no_docs.result()[0][1:])),     # the second: its first command has been run
-          (([refused("features", cp("features"))], 0, True), ([refused("backlog", cp("backlog"))], 0, True)))
+          (([refused("features", cp("features"))], [(0, True)]), ([refused("backlog", cp("backlog"))], [(0, True)])))
     check("explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as printed "
           "from a subfolder of a project whose path holds a space, and the page builds", ended(no_docs.result()[0]),
           ([refused("features", f"mkdir -p '<w>/tree/docs' && {cp('features')}"), refused("backlog", cp("backlog"))],
-           0, True))
+           [(0, True)]))
     r = first_page.result()
     check("explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, and "
           "its fragment is kept beside it",
