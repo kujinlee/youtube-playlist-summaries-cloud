@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 355 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 358 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -555,11 +555,13 @@ SUITE_REFUSED = ("not run", "skip", "[fail]", "traceback")
 def wave1_suite_rule(obs):
     """rc 0 is not proof a case ran (r1 Codex C1: a `--self-test` that exits 0 printing nothing read MET), and a
     tally is not proof EVERY case ran (r2 Codex: `SKIPPED: a case` then `1/1 self-test cases passed` read MET). The
-    suite must SAY every case ran: no NOT RUN / SKIP / [FAIL] / traceback anywhere; its last line is its tally,
+    suite must SAY every case ran: no NOT RUN / SKIP / [FAIL] / traceback on any line but a passing case's own
+    (`  ok     <name>`: the words there are the case's name, not a report); its last line is its tally,
     passed == total > 0; and that total equals the count the script's own docstring declares — the declaration
     `check-selftest-counts.py` pins (explainer-serve.py is in its POPULATION). Spec §5 / plan Task 9: the server's
     suite has no real half, so a wave-1-only tree runs exactly the cases this repository runs."""
-    bad = [w for w in SUITE_REFUSED if w in obs["out"].lower()]
+    said = "\n".join(ln for ln in obs["out"].splitlines() if not ln.startswith("  ok     "))
+    bad = [w for w in SUITE_REFUSED if w in said.lower()]
     lines = [ln.strip() for ln in obs["out"].splitlines() if ln.strip()]
     m = PASS_LINE_RE.search(lines[-1]) if lines else None
     every = m is not None and int(m.group(1)) == int(m.group(2)) > 0
@@ -3766,6 +3768,12 @@ def w3_mutations_rule(obs):
 W3_OK_LINE = re.compile(r"^  ok     (.+)$", re.M)
 
 
+def expect_names(entries) -> list:
+    """Every case name the entries' `expect` fields hold: a string gives one, a list gives each (r4 CL-2), none gives none."""
+    return [n for m in entries if m.get("expect")
+            for n in ([m["expect"]] if isinstance(m["expect"], str) else m["expect"])]
+
+
 def fetch_w3_mutations(ctx, present=wave3_base_present):
     need_base(ctx, present)
 
@@ -3779,8 +3787,7 @@ def fetch_w3_mutations(ctx, present=wave3_base_present):
     for rel in (*WAVE3_BASE_COUNTS, W3_INSTRUMENT):
         old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(manifest(rel)) or "[]")]
         now = json.loads((ctx.src / manifest(rel)).read_text(encoding="utf-8"))
-        added = [m.get("expect") or [] for m in now if json.dumps(m, sort_keys=True) not in old]   # it may name no case
-        obs["new"][rel] = [name for e in added for name in ([e] if isinstance(e, str) else e)]   # one case, or a list
+        obs["new"][rel] = expect_names(m for m in now if json.dumps(m, sort_keys=True) not in old)
         obs["counts"][rel] = (len(old), len(now))
         obs["base"][rel] = at_base(rel)
         obs["ok"][rel] = set(W3_OK_LINE.findall(suites.get(rel, (0, ""))[1]))
@@ -3808,7 +3815,9 @@ RC, WRITES, MARKER = @RC@, @WRITES@, @MARKER@
 if __name__ == "__main__":
     _p.Path(MARKER).write_text("run")
     if WRITES:
-        _p.Path(sys.argv[sys.argv.index("--out") + 1]).write_text("<!doctype html><title>x</title><p>no tray here</p>")
+        out = _p.Path(sys.argv[sys.argv.index("--out") + 1])
+        out.write_text("<!doctype html><title>x</title><p>no tray here</p>")
+        out.with_name(out.stem + ".fragment.html").write_text("<p>no tray here</p>")
     sys.exit(RC)
 '''
 
@@ -6114,6 +6123,13 @@ def _self_test_body() -> int:
          lambda: [wave1_suite_rule({"rc": 0, "out": w + "\n" + full, "doc": decl(343)})[0]
                   for w in ("skipped: a case", "Not run: a case", "[fail] x", "TRACEBACK (most recent call last):")],
          [False, False, False, False])
+    case("server-suite-wave1-only: a passing case's own `  ok     <name>` line may hold the refused words and stay MET; the "
+         "same words on any other line, `ok` in it or not, are NOT MET",
+         lambda: [wave1_suite_rule({"rc": 0, "out": ln + "\n" + full, "doc": decl(343)})[0]
+                  for ln in ("  ok     a hung case has not run, keeps its [FAIL] line, no traceback, none skipped",
+                             "  ok: SKIPPED a case", "ok     NOT RUN: a case", "  [FAIL]   ok     x",
+                             "  ok     x\nTraceback (most recent call last):")],
+         [True, False, False, False, False])
     case("_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one "
          "with it is borrowed as is",
          lambda: (lambda bad: (type(bad).__name__, "count_drift" in str(bad) and "Re-point" in str(bad)))(
@@ -8153,6 +8169,24 @@ def _self_test_wave3(case):
          "reason with a `;` of its own",
          lambda: [w3_keeps_rule(kept_at("/t/my pages/features.html"))[0], w3_keeps_rule(kept_at("/t/x;features.html"))[0]],
          [True, True])
+
+    def stand_in_leaves(writes):
+        """The files a run of the stand-in leaves in the page's folder, and whether it left its marker."""
+        with tempfile.TemporaryDirectory(prefix="w3-stand-in-") as d:
+            tree = Path(d).resolve() / "tree"
+            (tree / "scripts").mkdir(parents=True)
+            (tree / "pages").mkdir()
+            (tree / "scripts/brief-compose.py").write_text("X = 1\n")
+            marker = stand_in_composer(tree, 0, writes)
+            subprocess.run([sys.executable, str(tree / "scripts/brief-compose.py"), "--out", str(tree / "pages/x.html")],
+                           env=_env(tree), capture_output=True)
+            return sorted(p.name for p in (tree / "pages").iterdir()), marker.is_file()
+    case("explain wave 3 P8: the stand-in composer leaves the fragment beside the page as the real one does, and neither when it "
+         "writes nothing, so a page without the tray is refused for its tray and not for a missing file",
+         lambda: [stand_in_leaves(True), stand_in_leaves(False)], [(["x.fragment.html", "x.html"], True), ([], True)])
+    case("explain wave 3 P7: a mutation that names its case in a string gives one name, one that names several in a list gives "
+         "each, so the rule reads names only",
+         lambda: [expect_names([{"expect": "a b"}, {"expect": ["c", "d"]}]), expect_names([])], [["a b", "c", "d"], []])
 
     # ---- a child that could not be observed
     def child(call, code, **kw):
