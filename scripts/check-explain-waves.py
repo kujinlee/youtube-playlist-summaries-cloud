@@ -8137,7 +8137,7 @@ def _self_test_wave3(case):
                                             for key in ("continue-on-error: true", "if: false", "# if: false")),
                    step_excused(keyed(cmd, "env:\n          NOTE: x\n      - if: always()\n        name: next", True), cmd),
                    step_excused(f"    steps:\n      - if: false\n        run: {cmd}\n", cmd),
-                   step_excused(f"    steps:\n      - run: {cmd}\n        continue-on-error: true\n      - run: x\n", cmd)]
+                   step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
                   for cmd in (W3_1, W3_2)],
          [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 2)
 
