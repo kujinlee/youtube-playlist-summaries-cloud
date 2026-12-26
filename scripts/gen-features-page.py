@@ -2157,7 +2157,7 @@ def _linked_root(box: pathlib.Path) -> None:
     (box / "owner/explainers").symlink_to("../real")
 
 
-def _cut_m_cases(check) -> None:
+def _self_test_cut_m(check) -> None:
     """The page links only to the pages that are beside it in the page root."""
     from concurrent.futures import ThreadPoolExecutor
     me = pathlib.Path(__file__).name
@@ -3175,7 +3175,7 @@ def _self_test_body() -> int:
 
     _cut_j_cases(check)
     _cut_k_cases(check)
-    _cut_m_cases(check)
+    _self_test_cut_m(check)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
