@@ -69,12 +69,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "table[\"heavy_jobs_per_heavy_run\"][\"value\"], ci_heavy_jobs(ci_text)),",
+        "table[\"heavy_jobs_per_heavy_run\"][\"value\"], ci_heavy_jobs(ci_text, ceiling)),",
         "table[\"heavy_jobs_per_heavy_run\"][\"value\"], table[\"heavy_jobs_per_heavy_run\"][\"value\"]),"
       ]
     ],
     "expect": [
-      "row 9: a ceiling raised in ci.yml is drift on the 122"
+      "row 9: a ceiling raised by one is drift on the 122"
     ]
   },
   {
@@ -6456,44 +6456,5 @@
       ]
     ],
     "expect": "backlog #1070: a CI run dispatched on another branch is not called the nightly sweep; master's is"
-  },
-  {
-    "name": "backlog #1071: a second SHARD_CEILING line in the plan job is ignored",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    if len(found) != 1:\n        raise CannotRun(f\"job 'mutation-sweep-plan' has",
-        "    if not found:\n        raise CannotRun(f\"job 'mutation-sweep-plan' has"
-      ]
-    ],
-    "expect": [
-      "backlog #1071 row 9: a plan job with no ceiling, two, one only in a comment, or one that is no plain number is CannotRun"
-    ]
-  },
-  {
-    "name": "backlog #1071: a sweep matrix that does not read the plan's list is counted as the ceiling",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    if matrix != [SWEEP_MATRIX]:\n",
-        "    if False:\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1071 row 9: a sweep whose matrix does not read the plan's list is CannotRun: its count is not the ceiling's"
-    ]
-  },
-  {
-    "name": "backlog #1071 r1: a plan job that does not size its list from the ceiling is counted as the ceiling",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    if \"\\n\".join(plan).count(\"--plan-shards\") != 1 or PLAN_ARG not in \"\\n\".join(plan) or PLAN_LIST not in plan:\n",
-        "    if False:\n"
-      ]
-    ],
-    "expect": [
-      "backlog #1071 r1 row 9: a plan job that does not hand the ceiling to `--plan-shards`, or prints a list that is not its plan's, is CannotRun, in ci.yml's own text too: the ceiling is then not what a run starts"
-    ]
   }
 ]

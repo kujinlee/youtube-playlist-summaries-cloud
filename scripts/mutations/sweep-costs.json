@@ -252,12 +252,6 @@
     "expect": "...a limit in a shape this reader does not know is REFUSED, never guessed — an unknown shape, a second limit line of the known shape, and no limit line at all"
   },
   {
-    "name": "backlog #1071: a shard ceiling written twice is read as its first line",
-    "file": "scripts/sweep-costs.py",
-    "edits": [["    return int(found[0]) if len(found) == 1 else None\n", "    return int(found[0]) if found else None\n"]],
-    "expect": "⭐ #1071: a shard ceiling that is quoted, zero-padded, zero, an expression, written twice or followed by a comment is REFUSED, never guessed"
-  },
-  {
     "name": "backlog #754 C1: a SEEDS line outside the schedule's branch is credited to the schedule",
     "file": "scripts/sweep-costs.py",
     "edits": [["    if len(seeds) != 1 or seeds[0][0] == 0 or not _SCHEDULE_IF.fullmatch(code[seeds[0][0] - 1]):\n", "    if len(seeds) != 1:\n"]],
@@ -273,13 +267,13 @@
     "name": "backlog #754 C1: the two arms of the limit are read the wrong way round",
     "file": "scripts/sweep-costs.py",
     "edits": [["\"limit\": {\"schedule\": int(lim[0].group(1)), \"other\": int(lim[0].group(2))}", "\"limit\": {\"schedule\": int(lim[0].group(2)), \"other\": int(lim[0].group(1))}"]],
-    "expect": "⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count"
+    "expect": "⭐ #754 C1: the committed shape is read — each event's limit, the schedule's seed count"
   },
   {
     "name": "backlog #754 C1: every event is charged the schedule's seeds",
     "file": "scripts/sweep-costs.py",
     "edits": [["\"seeds\": {\"schedule\": n_seeds, \"other\": 1}}", "\"seeds\": {\"schedule\": n_seeds, \"other\": n_seeds}}"]],
-    "expect": "⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count"
+    "expect": "⭐ #754 C1: the committed shape is read — each event's limit, the schedule's seed count"
   },
   {
     "name": "backlog #754 C1: min_shards never says no N can fit",
@@ -483,16 +477,5 @@
       ]
     ],
     "expect": "⭐ #1071: a sweep matrix that does not read the plan job's list (a literal list, another job's) is REFUSED: the ceiling would not bound it"
-  },
-  {
-    "name": "backlog #1071 r1: a plan job that does not size its list from the ceiling is read as the ceiling",
-    "file": "scripts/sweep-costs.py",
-    "edits": [
-      [
-        "    if \"\\n\".join(plan).count(\"--plan-shards\") != 1 or PLAN_ARG not in \"\\n\".join(plan) or PLAN_LIST not in plan:\n",
-        "    if False:\n"
-      ]
-    ],
-    "expect": "⭐ #1071 r1: a plan job that does not hand the ceiling to `--plan-shards`, or prints a list that is not its plan's, is REFUSED: the count CI starts is then not the N read here"
   }
 ]

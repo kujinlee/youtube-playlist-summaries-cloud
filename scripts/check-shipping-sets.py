@@ -3704,7 +3704,9 @@ def _self_test_body() -> int:
         # `check-selftest-counts.py` -> `suite_parts.py` (its POPULATION row). Lost: 0.
         # ⟳ 2026-12-25 backlog #1070 (tooling-batch-1225b, the joined tree): 483 + 2 = 485. Gained: `check-selftest-counts.py` ->
         # `start-full-sweep.py` (its POPULATION row) and `start-full-sweep.py` -> `fixture_git.py` (its suite's isolation). Lost: 0.
-        pinned = (485, "57abc78048316dc7")
+        # ⟳ 2026-12-26 backlog #1071 (planning-shards-1071): 485 + 1 = 486. Gained: `ci-capacity.py` -> `check-plan-code.py`
+        # (its self-test reads `SHARD_CEILING` there; no hook loads it). Lost: 0.
+        pinned = (486, "76bd61c35f8a69c8")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

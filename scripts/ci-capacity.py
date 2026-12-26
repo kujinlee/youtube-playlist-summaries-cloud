@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1129 cases
+    python3 scripts/ci-capacity.py --self-test  # 1126 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -113,14 +113,12 @@ import bounded_read  # noqa: E402 - r1 fold (R1-M1): the post hook's stdin is re
 import suite_stop  # noqa: E402
 
 
-def _load_check_run_hook():
-    """scripts/check-run-hook.py as a module (its hyphen forbids an import): T11 row 19 observes the launcher's ci
-    route through its timer fake (land-1208 Phase 6). Registered before exec: its dataclasses look their module up."""
+def _load_sibling(name: str, file: str):
+    """scripts/<file> as a module (its hyphen forbids an import). Registered before exec: a dataclass looks its module up."""
     import importlib.util
-    name = "check_run_hook_row19"
     if name in sys.modules:
         return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / "check-run-hook.py")
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / file)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     try:
@@ -129,6 +127,16 @@ def _load_check_run_hook():
         sys.modules.pop(name, None)
         raise
     return mod
+
+
+def _load_check_run_hook():
+    """scripts/check-run-hook.py: T11 row 19 observes the launcher's ci route through its timer fake (land-1208 Phase 6)."""
+    return _load_sibling("check_run_hook_row19", "check-run-hook.py")
+
+
+def _load_check_plan_code():
+    """scripts/check-plan-code.py, for the one number `SHARD_CEILING` (backlog #1071). SELF-TEST ONLY: no hook loads it."""
+    return _load_sibling("check_plan_code_row9", "check-plan-code.py")
 
 
 # T11 row 19's worlds (land-1208 r4 fold R4-CL-L1): the ci route's two three-call layouts, each driving a different
@@ -845,40 +853,18 @@ def _job_block(text: str, job: str) -> str:
     return "\n".join(out)
 
 
-SWEEP_MATRIX = "        shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}"
-
-
-PLAN_ARG = ' --plan-shards "$SHARD_CEILING" --plan-out '   # r2 (Codex CX-1): up to the next option, so `"$SHARD_CEILING"0` is not it
-PLAN_LIST = "      shards: ${{ steps.plan.outputs.shards }}"
-
-
-def sweep_ceiling(ci_text: str) -> int:
-    """The most shards a sweep may start (backlog #1071): the one `SHARD_CEILING: N` line of ci.yml's plan job. Only while that job
-    passes it to its one `--plan-shards` and prints that step's list, and the sweep's matrix is that list alone, does the number
-    bound anything, so any other plan or matrix is CannotRun."""
-    block = _job_block(ci_text, "mutation-sweep-plan")
-    found = re.findall(r"^ +SHARD_CEILING: ([1-9][0-9]*) *$", block, re.M)
-    if len(found) != 1:
-        raise CannotRun(f"job 'mutation-sweep-plan' has {len(found)} `SHARD_CEILING: N` lines, not one")
-    plan = [ln for ln in block.split("\n") if not ln.lstrip().startswith("#")]
-    if "\n".join(plan).count("--plan-shards") != 1 or PLAN_ARG not in "\n".join(plan) or PLAN_LIST not in plan:
-        raise CannotRun("job 'mutation-sweep-plan' does not size its list from SHARD_CEILING, so the ceiling does not bound it")
-    sweep = [ln for ln in _job_block(ci_text, "mutation-sweep").split("\n") if ln.strip() and not ln.lstrip().startswith("#")]
-    matrix = list(itertools.takewhile(lambda ln: _indent(ln) > 6, itertools.islice(
-        itertools.dropwhile(lambda ln: ln.rstrip() != "      matrix:", sweep), 1, None)))   # r2 (Codex CX-2): nothing else multiplies it
-    if matrix != [SWEEP_MATRIX]:
-        raise CannotRun("job 'mutation-sweep' does not read the plan job's shard list, and only it, so the ceiling does not bound it")
-    return int(found[0])
-
-
-def ci_heavy_jobs(ci_text: str) -> int:
-    """`verify` plus the mutation sweep's shard CEILING: the most jobs one heavy run asks for at once. A run that selects
-    little starts fewer (backlog #1071); the job that plans it ends before the first shard starts, so it adds none.
+def ci_heavy_jobs(ci_text: str, ceiling: int) -> int:
+    """`verify` plus the mutation sweep's shard CEILING (`check-plan-code.SHARD_CEILING`): the most jobs one heavy run
+    asks for at once. A run that selects little starts fewer (backlog #1071); the job that plans it ends before the
+    first shard starts, so it adds none.
     Backlog #1021: a SPLIT `verify` (an aggregate whose `needs:` names its halves) asks for one runner per HALF; the
-    aggregate itself is light and, like `mutation-sweep-complete`, is not counted."""
+    aggregate itself is light and, like `mutation-sweep-complete`, is not counted.
+    ⚠ BOUND: this does not read whether the sweep's matrix is the plan's list. `sweep-costs.ci_sweep_shape` does, in CI by
+    `--fit`, and a run's records are compared with its plan (`sweep-red-alert.check_records`); a push to `batch/**` records
+    no shard, so there it is `ci_sweep_shape` alone."""
     needs = re.findall(r"^    needs:\s*(.*?)\s*$", _job_block(ci_text, "verify"), re.M)
     halves = len([n for n in needs[0].strip("[]").split(",") if n.strip()]) if needs else 1
-    return halves + sweep_ceiling(ci_text)
+    return halves + ceiling
 
 
 def ci_schedule_parallel(ci_text: str) -> int:
@@ -906,11 +892,12 @@ def strace_jobs(strace_text: str) -> int:
     return len(_shards(strace_text, "strace-measure"))
 
 
-def table_drift(table: dict, ci_text: str, strace_text: str) -> list:
-    """Each count in the table that the workflow files no longer agree with, as `<key>: table N, workflow M`."""
+def table_drift(table: dict, ci_text: str, strace_text: str, ceiling: int) -> list:
+    """Each count in the table that the workflow files, with the sweep's `ceiling`, no longer agree with, as
+    `<key>: table N, workflow M`."""
     not_limited = {d.get("what"): d for d in table["not_limited"]}
     pairs = (
-        ("heavy_jobs_per_heavy_run", table["heavy_jobs_per_heavy_run"]["value"], ci_heavy_jobs(ci_text)),
+        ("heavy_jobs_per_heavy_run", table["heavy_jobs_per_heavy_run"]["value"], ci_heavy_jobs(ci_text, ceiling)),
         ("the nightly sweep", not_limited.get("the nightly sweep", {}).get("jobs_at_once"),
          ci_schedule_parallel(ci_text)),
         ("a strace-measure run", not_limited.get("a strace-measure run", {}).get("jobs"), strace_jobs(strace_text)),
@@ -4232,22 +4219,15 @@ def _self_test_body(state, part=None) -> None:
     case("rows 9-13: load_table accepts the repository's table", table_err, None)
     ci_text = (WORKFLOWS / "ci.yml").read_text()
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
+    ceiling = _load_check_plan_code().SHARD_CEILING
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
-         table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify's halves + the aggregate + ci.yml's shard ceiling is 122, read from the workflow", ci_heavy_jobs(ci_text), 122)
-    def swept(ceiling="        env:\n          SHARD_CEILING: 2\n",
-              shard="        shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}\n",
-              verify="  verify:\n    runs-on: x\n", plan='--plan-shards "$SHARD_CEILING"',
-              plan_out="${{ steps.plan.outputs.shards }}"):
-        """A ci.yml of three jobs: `verify`, the plan job that holds the ceiling, and the sweep whose matrix reads the plan."""
-        return ("jobs:\n" + verify + f"  mutation-sweep-plan:\n    outputs:\n      shards: {plan_out}\n"
-                + f"    steps:\n      - run: x {plan} --plan-out o\n" + ceiling
-                + "  mutation-sweep:\n    strategy:\n      matrix:\n" + shard)
+         table_drift(table, ci_text, strace_text, ceiling), [])
+    case("row 9: verify's halves, read from the workflow, + check-plan-code's SHARD_CEILING is 122", ci_heavy_jobs(ci_text, ceiling), 122)
     halves = "  verify-1:\n    runs-on: x\n  verify-2:\n    runs-on: x\n  verify:\n    needs: [verify-1, verify-2]\n"
     case("#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): "
          "two halves + a ceiling of 2 is 4; three halves 5; `needs: verify-1` alone 3",
-         [ci_heavy_jobs(swept(verify=halves)), ci_heavy_jobs(swept(verify=halves.replace("verify-2]", "verify-2, verify-3]"))),
-          ci_heavy_jobs(swept(verify=halves.replace("[verify-1, verify-2]", "verify-1")))], [4, 5, 3])
+         [ci_heavy_jobs("jobs:\n" + v, 2) for v in (halves, halves.replace("verify-2]", "verify-2, verify-3]"),
+                                                    halves.replace("[verify-1, verify-2]", "verify-1"))], [4, 5, 3])
 
     def scan_err(fn, *args):
         try:
@@ -4257,24 +4237,8 @@ def _self_test_body(state, part=None) -> None:
         except Exception as exc:
             return f"NOT CannotRun: {type(exc).__name__}"
 
-    case("backlog #1071 row 9: the sweep counts as its CEILING, the one `SHARD_CEILING:` of the plan job: verify + 2 is 3, + 7 is 8",
-         [scan_err(lambda t: str(ci_heavy_jobs(t)), t) for t in
-          (swept(), swept("        env:\n          SHARD_CEILING: 7\n"))], ["no CannotRun: '3'", "no CannotRun: '8'"])
-    case("backlog #1071 row 9: a plan job with no ceiling, two, one only in a comment, or one that is no plain number is CannotRun",
-         ["`SHARD_CEILING: N` lines" in scan_err(ci_heavy_jobs, swept(c)) for c in
-          ("", "          SHARD_CEILING: 2\n          SHARD_CEILING: 3\n", "          # SHARD_CEILING: 2\n",
-           "          SHARD_CEILING: ${{ vars.N }}\n", "          SHARD_CEILING: 0\n")], [True] * 5)
-    case("backlog #1071 row 9: a sweep whose matrix does not read the plan's list is CannotRun: its count is not the ceiling's",
-         ["does not read the plan" in scan_err(ci_heavy_jobs, swept(shard=x)) for x in
-          ("        shard: [1, 2, 3]\n", "        os: [a]\n",
-           "        # shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}\n",
-           SWEEP_MATRIX + "\n        os: [a, b]\n", "        include: [{os: a}]\n" + SWEEP_MATRIX + "\n")], [True] * 5)
-    case("backlog #1071 r1 row 9: a plan job that does not hand the ceiling to `--plan-shards`, or prints a list that is not its "
-         "plan's, is CannotRun, in ci.yml's own text too: the ceiling is then not what a run starts",
-         ["does not size its list from SHARD_CEILING" in scan_err(ci_heavy_jobs, t) for t in
-          (swept(plan="--plan-shards 1"), swept(plan='--plan-shards 1  # --plan-shards "$SHARD_CEILING"'), swept(plan=""),
-           swept(plan_out="'[1]'"), ci_text.replace('--plan-shards "$SHARD_CEILING"', "--plan-shards 1"),
-           swept(plan='--plan-shards "$SHARD_CEILING"0'))], [True] * 6)
+    case("backlog #1071 row 9: the sweep counts as its CEILING, the number handed in: verify + 2 is 3, + 7 is 8",
+         [ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n", n) for n in (2, 7)], [3, 8])
     strace = "jobs:\n  strace-measure:\n    strategy:\n      matrix:\n"
     case("row 10: a repeated shard is a job of its own: [1, 1, 2] is 3, [1, 2] is 2",
          [strace_jobs(strace + "        shard: [1, 1, 2]\n"), strace_jobs(strace + "        shard: [1, 2]\n")], [3, 2])
@@ -4290,7 +4254,7 @@ def _self_test_body(state, part=None) -> None:
     err = scan_err(strace_jobs, "jobs:\n  strace-measure:\n    x: 1\nother:\n        shard: [1]\n")
     case("row 10: a shard line after the job's block ended is not the job's (CannotRun)",
          "0 `shard: [...]` lines" in err, True)
-    err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
+    err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1), ceiling)
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
     case("row 9: ci.yml's jobs are exactly verify-1, verify-2, verify, mutation-sweep-plan, mutation-sweep, mutation-sweep-complete (a new job: re-check the 122)",
          ci_job_names(ci_text), ["verify-1", "verify-2", "verify", "mutation-sweep-plan", "mutation-sweep", "mutation-sweep-complete"])
@@ -4300,15 +4264,15 @@ def _self_test_body(state, part=None) -> None:
     stale = json.loads(json.dumps(table))
     stale["heavy_jobs_per_heavy_run"]["value"] = 121
     case("row 9: a table still saying 121 while ci.yml says 122 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 121, workflow 122"])
-    case("row 9: a ceiling raised in ci.yml is drift on the 122",
-         table_drift(table, ci_text.replace("SHARD_CEILING: 120", "SHARD_CEILING: 121", 1), strace_text),
+         table_drift(stale, ci_text, strace_text, ceiling), ["heavy_jobs_per_heavy_run: table 121, workflow 122"])
+    case("row 9: a ceiling raised by one is drift on the 122",
+         table_drift(table, ci_text, strace_text, ceiling + 1),
          ["heavy_jobs_per_heavy_run: table 122, workflow 123"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
-         table_drift(table, ci_text.replace("'workflow_dispatch' && 12 ||", "'workflow_dispatch' && 13 ||", 1), strace_text),
+         table_drift(table, ci_text.replace("'workflow_dispatch' && 12 ||", "'workflow_dispatch' && 13 ||", 1), strace_text, ceiling),
          ["the nightly sweep: table 12, workflow 13"])
     case("row 10: a shard added to strace-measure.yml is drift on the 6",
-         table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1)),
+         table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), ceiling),
          ["a strace-measure run: table 6, workflow 7"])
     case("row 10: the table's limit is 1", table["heavy_runs_in_flight"]["limit"], 1)
     sched = "max-parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || 256 }}"

@@ -5128,7 +5128,7 @@
     "name": "backlog #795: a table under the floor sends the run to round-robin again (sweep_costs_for drops it)",
     "file": "scripts/check-plan-code.py",
     "edits": [["    if costs is None:\n        return None, why\n    return costs, cost_coverage(costs, muts)", "    if costs is None:\n        return None, why\n    why = cost_coverage(costs, muts)\n    return (None, why) if why else (costs, None)"]],
-    "expect": "⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N from ci.yml's ceiling) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard under round-robin's"
+    "expect": "⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N is SHARD_CEILING) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard under round-robin's"
   },
   {
     "name": "backlog #795: the PARTITION line says nothing of the floor when the table is under it",
@@ -5572,17 +5572,6 @@
     "expect": "⛔ #1071: a pool's digest names its count, and moves when an entry changes, goes or trades places"
   },
   {
-    "name": "backlog #1071: a second SHARD_CEILING line in ci.yml is ignored",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    return int(found[0]) if len(found) == 1 else None\n",
-        "    return int(found[0]) if found else None\n"
-      ]
-    ],
-    "expect": "⛔ #1071: the ceiling is written ONCE in ci.yml, and a file with none or two of it has no ceiling"
-  },
-  {
     "name": "backlog #1071: a shard runs a pool that is not the planned one",
     "file": "scripts/check-plan-code.py",
     "edits": [
@@ -5614,17 +5603,6 @@
       ]
     ],
     "expect": "⛔ #1071: a plan that cannot be WRITTEN is rc 2 and CANNOT RUN, never a green job with no output"
-  },
-  {
-    "name": "backlog #1071: the plan's ceiling has no upper bound",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        " or int(a.plan_shards) > MATRIX_MOST:\n",
-        ":\n"
-      ]
-    ],
-    "expect": "⛔ #1071: a ceiling outside 1..256, no --event, a shard beside the plan, and either plan flag without the other are each refused rc 2, and write nothing"
   },
   {
     "name": "backlog #1071 r1: the digest does not read the cost table",

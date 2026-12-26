@@ -1311,7 +1311,8 @@ jobs:
     # asks the SAME selection the shards ask (`select_pool`) and answers the smallest count whose slowest shard is
     # predicted within `SHARD_TARGET_S` (or, for a pool no count brings that low, within its own slowest shard at the
     # ceiling). The matrix below reads the list.
-    # The ceiling is what a dispatched full sweep, a `batch/**` push, a failed diff and an unusable cost table get.
+    # The ceiling (`SHARD_CEILING`, in that script) is what a dispatched full sweep, a `batch/**` push, a failed diff
+    # and an unusable cost table get.
     # ⛔ WHAT TURNS THIS RED. This job failed or was cancelled: `mutation-sweep` is skipped, and
     # `mutation-sweep-complete` fails on any result but `success`. An empty or malformed `shards`: the matrix cannot
     # be built and the sweep fails. An empty or malformed `count`: `mutation-sweep-complete` refuses it. A `pool` that
@@ -1365,15 +1366,12 @@ jobs:
       - name: Size the shard list
         id: plan
         env:
-          # ⛔ THE MOST SHARDS A SWEEP STARTS, WRITTEN HERE AND NOWHERE ELSE. `sweep-costs.py --fit`, `ci-capacity.py`
-          # and `check-plan-code.py`'s self-test read this line. The matrix comment below holds its history.
-          SHARD_CEILING: 120
           EVENT: ${{ github.event_name }}
           SAMPLE_KEY: ${{ github.event.pull_request.head.sha }}
         run: |
           set -u
           python3 scripts/check-plan-code.py --mutate . --event "$EVENT" --changed "$RUNNER_TEMP/changed.txt" \
-            ${SAMPLE_KEY:+--sample-key "$SAMPLE_KEY"} --plan-shards "$SHARD_CEILING" --plan-out "$GITHUB_OUTPUT"
+            ${SAMPLE_KEY:+--sample-key "$SAMPLE_KEY"} --plan-shards --plan-out "$GITHUB_OUTPUT"
 
   mutation-sweep:
     # ─────────────────────────────────────────────────────────────────────────────────────
@@ -1761,7 +1759,7 @@ jobs:
         # 108 then keeps 6% on the schedule (7795 s) but 4% on other events (3927 s); 112 is the first count with 5% on both;
         # 120 keeps 11% (7399 s) and 9% (3730 s), and is 10 full waves of 12 slots (109-120 are all 10 waves).
         # ⟳ 2026-12-25, backlog #1071: the literal list 1..120 is gone. The count above is now the CEILING
-        # (`SHARD_CEILING`, in `mutation-sweep-plan`), and each run starts the first N of it that the plan asks for.
+        # (`SHARD_CEILING`, in `scripts/check-plan-code.py`), and each run starts the first N of it that the plan asks for.
         shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}
     steps:
       # ⛔ FIRST, BEFORE CHECKOUT — PR #538 r2 fold (backlog #558). `check-plan-code.ci_deadline` counts the

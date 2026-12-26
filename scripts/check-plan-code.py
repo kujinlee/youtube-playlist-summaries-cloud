@@ -2518,18 +2518,15 @@ def shard_refusal(index: int, total: int, muts: list, costs: "dict | None") -> s
 # CI's first sweep job asks this module how many shards the selected pool needs, and the matrix starts only
 # those. The plan and every shard call `select_pool` below, so there is ONE selection rule; the pool's digest
 # travels from the plan to each shard, which refuses to run over any other pool.
-SHARD_CEILING_LINE = re.compile(r"(?m)^ +SHARD_CEILING: ([1-9][0-9]*)[ \t]*$")
+# ⛔ THE MOST SHARDS A SWEEP STARTS, WRITTEN HERE AND NOWHERE ELSE: the plan sizes its list by it, `sweep-costs.py --fit`
+# prices the timeout at it, and `ci-capacity.py`'s self-test derives the heavy jobs of a run from it. Why 120: ci.yml, the
+# comment above the sweep's matrix.
+SHARD_CEILING = 120
 MATRIX_MOST = 256   # GitHub starts no more jobs than this from one matrix
 # The predicted slowest shard a pull request's plan aims for. MEASURED on three pull request runs of 120 shards
 # (2026-12-25/26): at most 20 jobs ran at once, so shards past 20 queue, each with about 35 s outside its sweep step;
 # `verify`'s parts end 12-16 min after the start, so a sweep of about 10 min does not hold the pull request up.
 SHARD_TARGET_S = 600
-
-
-def sweep_ceiling(ci_text: str) -> "int | None":
-    """PURE. The most shards a sweep may start: ci.yml's one `SHARD_CEILING: N` line, None unless it is there once."""
-    found = SHARD_CEILING_LINE.findall(ci_text)
-    return int(found[0]) if len(found) == 1 else None
 
 
 def pool_digest(pool: list, costs: "dict | None") -> str:
@@ -2596,16 +2593,14 @@ def plan_refusal(a: "argparse.Namespace", sharded: bool) -> "str | None":
         return "--pool-digest only means something with --event and a shard"
     if a.pool_digest == "":
         return "--pool-digest is empty: the plan job gave no output, so this shard's pool cannot be checked"
-    if (a.plan_shards is None) != (a.plan_out is None):
+    if a.plan_shards != (a.plan_out is not None):
         return "--plan-shards and --plan-out go together"
-    if a.plan_shards is None:
+    if not a.plan_shards:
         return None
     if not a.mutate or a.event is None:
         return "--plan-shards needs --mutate ROOT and --event"
     if sharded or a.record is not None or a.seeds is not None or a.allow_long_local or a.pool_digest is not None:
         return "--plan-shards measures nothing, so it takes no flag of a run"
-    if not re.fullmatch(r"[1-9][0-9]{0,2}", a.plan_shards) or int(a.plan_shards) > MATRIX_MOST:
-        return f"--plan-shards {a.plan_shards!r} is not a count from 1 to {MATRIX_MOST}"
     return None
 
 
@@ -2619,11 +2614,10 @@ def plan_main(root: pathlib.Path, a: "argparse.Namespace") -> int:
         print("CANNOT RUN — no shard plan: the mutation manifests do not load:\n"
               + "\n".join(f"  {p}" for p in problems or ["no entry at all"]), file=sys.stderr)
         return 2
-    ceiling = int(a.plan_shards)
-    costs, why = sweep_plan(root, muts, select, ceiling)
-    n, reason = planned_shards(muts, select, costs, why, ceiling)
+    costs, why = sweep_plan(root, muts, select, SHARD_CEILING)
+    n, reason = planned_shards(muts, select, costs, why, SHARD_CEILING)
     pool = sweep_pool(muts, select)
-    print(f"PLAN — {n} shard(s) of at most {ceiling} for {len(pool)} of {len(muts)} mutation(s): {reason}")
+    print(f"PLAN — {n} shard(s) of at most {SHARD_CEILING} for {len(pool)} of {len(muts)} mutation(s): {reason}")
     try:
         with open(a.plan_out, "a", encoding="utf-8") as fh:
             fh.write(f"count={n}\nshards={json.dumps(list(range(1, n + 1)))}\npool={pool_digest(pool, costs)}\n")
@@ -4822,7 +4816,9 @@ def _plan_wiring(td: pathlib.Path) -> dict:
     """backlog #1071: the PLAN job's command and a shard's, through `main()`, over one small root. {key: (rc, output,
     the text of the plan's output file or None)}. ONE `main()` call site, driven from a table (`_budget_wiring`).
     The root holds `scripts/cheap_one.py` (2 mutants priced 10 ms, both killed) and `scripts/dear_two.py` (2 priced
-    400 s), so cheap_one.py's whole pool fits in ONE shard of `SHARD_TARGET_S`, and dear_two.py's 800 s needs two."""
+    400 s), so cheap_one.py's whole pool fits in ONE shard of `SHARD_TARGET_S`, and dear_two.py's 800 s needs two.
+    The ceiling is `SHARD_CEILING`, swapped for a small one and restored: 3 for the `push` run, 4 for the rest."""
+    global SHARD_CEILING
     root = td / "root"
     for _rel in HARNESS_TREE:
         (root / _rel).mkdir(parents=True, exist_ok=True)
@@ -4846,7 +4842,7 @@ def _plan_wiring(td: pathlib.Path) -> dict:
     (td / "none.txt").write_text("lib/x.ts\0")
     _gh = ("CI", "GITHUB_EVENT_NAME", "GITHUB_ACTIONS", JOB_START_VAR, LIMIT_VAR)
     saved = {k: os.environ.pop(k, None) for k in _gh}
-    saved_pins = dict(EXPECTED_MUTATIONS)
+    saved_pins, saved_ceiling = dict(EXPECTED_MUTATIONS), SHARD_CEILING
     out: dict = {}
     base = ["--mutate", str(root), "--event"]
     pr = lambda name: [*base, "pull_request", "--changed", str(td / name)]  # noqa: E731
@@ -4854,19 +4850,16 @@ def _plan_wiring(td: pathlib.Path) -> dict:
         EXPECTED_MUTATIONS.clear()
         EXPECTED_MUTATIONS.update({"scripts/cheap_one.py": 2, "scripts/dear_two.py": 2})
         for key, argv, to in (
-                ("pa", [*pr("pa.txt"), "--plan-shards", "4"], "pa.out"),
-                ("pb", [*pr("pb.txt"), "--plan-shards", "4"], "pb.out"),
-                ("none", [*pr("none.txt"), "--plan-shards", "4"], "none.out"),
-                ("nodiff", [*pr("absent.txt"), "--plan-shards", "4"], "nodiff.out"),
-                ("push", [*base, "push", "--plan-shards", "3"], "push.out"),
-                ("notable", [*pr("pa.txt"), "--plan-shards", "4"], "notable.out"),
-                ("unwritable", [*pr("pa.txt"), "--plan-shards", "4"], "no-dir/x.out"),
-                ("ceiling0", [*pr("pa.txt"), "--plan-shards", "0"], "c0.out"),
-                ("ceiling257", [*pr("pa.txt"), "--plan-shards", "257"], "c257.out"),
-                ("ceilingempty", [*pr("pa.txt"), "--plan-shards", ""], "ce.out"),
-                ("noevent", ["--mutate", str(root), "--plan-shards", "4"], "ne.out"),
-                ("withshard", [*pr("pa.txt"), "--plan-shards", "4", "--shard0", "0/1"], "ws.out"),
-                ("noout", [*pr("pa.txt"), "--plan-shards", "4"], None),
+                ("pa", [*pr("pa.txt"), "--plan-shards"], "pa.out"),
+                ("pb", [*pr("pb.txt"), "--plan-shards"], "pb.out"),
+                ("none", [*pr("none.txt"), "--plan-shards"], "none.out"),
+                ("nodiff", [*pr("absent.txt"), "--plan-shards"], "nodiff.out"),
+                ("push", [*base, "push", "--plan-shards"], "push.out"),
+                ("notable", [*pr("pa.txt"), "--plan-shards"], "notable.out"),
+                ("unwritable", [*pr("pa.txt"), "--plan-shards"], "no-dir/x.out"),
+                ("noevent", ["--mutate", str(root), "--plan-shards"], "ne.out"),
+                ("withshard", [*pr("pa.txt"), "--plan-shards", "--shard0", "0/1"], "ws.out"),
+                ("noout", [*pr("pa.txt"), "--plan-shards"], None),
                 ("outalone", pr("pa.txt"), "oa.out"),
                 ("same", [*pr("pa.txt"), "--allow-long-local", "--shard0", "0/1", "--pool-digest", "PA"], None),
                 ("other", [*pr("pb.txt"), "--allow-long-local", "--shard0", "0/1", "--pool-digest", "PA"], None),
@@ -4879,6 +4872,7 @@ def _plan_wiring(td: pathlib.Path) -> dict:
             planned = dict(ln.partition("=")[::2] for ln in ((out.get("pa") or (0, "", ""))[2] or "").splitlines())
             argv = [planned.get("pool", "no-plan") if x == "PA" else x for x in argv]
             dest = td / to if to else None
+            SHARD_CEILING = 3 if key == "push" else 4
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf), _suite_owns_the_pins():
                 try:
@@ -4887,6 +4881,7 @@ def _plan_wiring(td: pathlib.Path) -> dict:
                     rc = f"RAISED {type(e).__name__}: {e}"
             out[key] = (rc, buf.getvalue(), dest.read_text() if dest and dest.exists() else None)
     finally:
+        SHARD_CEILING = saved_ceiling
         EXPECTED_MUTATIONS.clear()
         EXPECTED_MUTATIONS.update(saved_pins)
         for _k in _gh:
@@ -6871,9 +6866,9 @@ def _self_test_body() -> int:
             case("⛔ #1071: a plan that cannot be WRITTEN is rc 2 and CANNOT RUN, never a green job with no output",
                  (_pw["unwritable"][0], "CANNOT RUN — the shard plan could not be written" in _pw["unwritable"][1]),
                  (2, True))
-            _pbad = ("ceiling0", "ceiling257", "ceilingempty", "noevent", "withshard", "noout", "outalone")
-            case("⛔ #1071: a ceiling outside 1..256, no --event, a shard beside the plan, and either plan flag without "
-                 "the other are each refused rc 2, and write nothing",
+            _pbad = ("noevent", "withshard", "noout", "outalone")
+            case("⛔ #1071: a plan with no --event, a shard beside the plan, and either plan flag without the other are "
+                 "each refused rc 2, and write nothing",
                  [(k, _pw[k][0], "CANNOT RUN" in _pw[k][1], _pw[k][2]) for k in _pbad],
                  [(k, 2, True, None) for k in _pbad])
             case("⭐ #1071: a shard whose pool IS the planned one runs it, and one that selected ANOTHER pool of the same "
@@ -8613,19 +8608,12 @@ def _self_test_body() -> int:
     # committed table less the rows of its LARGEST targets — dropped by entry count, largest first, until
     # `cost_coverage` refuses — is under the floor. ⟳ r1 (Claude L3): the drop is COMPUTED, not "the one largest
     # target, over 5% alone" (true today, `goal-tree.py` 701 of 8,049 at 4df7bb0d, false past ~14,000 entries), and N is
-    # read from ci.yml (`sweep_ceiling`), not copied. The run's shard is still the table's cut + deal, and that
+    # `SHARD_CEILING`, not copied. The run's shard is still the table's cut + deal, and that
     # partition's slowest shard — priced by the FULL table, the truth for the lost rows — is under round-robin's.
     # (Measured 2026-12-08 at 2734ac8d, 8,046 entries at N=66: cut + deal 1,898 s, round-robin 2,972 s, which
     # `sweep-costs.py`'s fit prices at 5,540 s against a 4,080 s budget.) Fails if a table under the floor sends
     # the run to round-robin again.
-    def _ceil(text):
-        try:
-            return sweep_ceiling(text)
-        except Exception as e:
-            return f"RAISED {type(e).__name__}: {e}"
-
-    _rn = _ceil((_repo / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-    _rn = _rn if isinstance(_rn, int) else 1
+    _rn = SHARD_CEILING
     _rcount: dict = {}
     for _m in _rm:
         _rcount[_m["file"]] = _rcount.get(_m["file"], 0) + 1
@@ -8645,8 +8633,8 @@ def _self_test_body() -> int:
     _rtab = _rt[0] or {"targets": {}, "mutation": 1, "fixed": 0}
     _rrun = [sweep_shard(_rm, i, _rn, _rf[0]) for i in range(1, _rn + 1)]
     _rslow = lambda parts: max((shard_estimate(q, _rtab) for q in parts), default=0)  # noqa: E731
-    case("⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N from "
-         "ci.yml's ceiling) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard "
+    case("⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N is "
+         "SHARD_CEILING) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard "
          "under round-robin's",
          (_rn > 1, bool(_rf[1]), _rf[0] is not None,
           _rrun == (sweep_partition(_rm, _rn, _rf[0]) if _rf[0] else None),
@@ -8703,11 +8691,8 @@ def _self_test_body() -> int:
     _rpl = [_plan_n(_rm, frozenset({f}), _rt[0], _rt[1], _rn) for f in sorted(_rcount, key=lambda f: (_rcount[f], f))[:3]]
     case("⭐ #1071: over the COMMITTED manifest and table, one small manifest plans fewer shards than the ceiling",
          [isinstance(n, int) and 1 <= n < _rn for n in _rpl], [True] * 3)
-    _ciy = (_repo / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    case("⛔ #1071: the ceiling is written ONCE in ci.yml, and a file with none or two of it has no ceiling",
-         [_ceil(t) for t in (_ciy, _ciy.replace("          SHARD_CEILING: ", "          SHARD_CEILING: 1", 1),
-                             _ciy.replace("          SHARD_CEILING: ", "          SHARD_TOP: "),
-                             _ciy + "\n          SHARD_CEILING: 7\n")], [_rn, int(f"1{_rn}"), None, None])
+    case("⛔ #1071: SHARD_CEILING is a count GitHub starts from one matrix, 1 to 256",
+         1 <= SHARD_CEILING <= MATRIX_MOST, True)
     case("⭐ #588: with no table the sweep's shard IS round-robin, and the PARTITION line says FALLBACK",
          ([sweep_shard(_cm, i, 7, None) for i in range(1, 8)] == [shard_slice(_cm, i, 7) for i in range(1, 8)],
           partition_line(None, "no cost table at x", {"scripts/a.py"}).startswith(
@@ -11569,9 +11554,9 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
     ap.add_argument("--record", metavar="PATH",
                     help="with --mutate: write this run's shard record (its shard, total, whether it completed, "
                          "and its FLAKY names) as JSON to PATH — what sweep-red-alert.py reads (backlog #619 R1)")
-    ap.add_argument("--plan-shards", metavar="CEILING",
-                    help="with --mutate and --event: run nothing; write how many shards (at most CEILING) this event's "
-                         "selection needs, their list and the pool's digest to --plan-out (backlog #1071)")
+    ap.add_argument("--plan-shards", action="store_true",
+                    help="with --mutate and --event: run nothing; write how many shards (at most SHARD_CEILING) this "
+                         "event's selection needs, their list and the pool's digest to --plan-out (backlog #1071)")
     ap.add_argument("--plan-out", metavar="PATH", help="with --plan-shards: the file its three lines are appended to")
     ap.add_argument("--pool-digest", metavar="DIGEST",
                     help="with --event and a shard: the planned digest; a shard with any other pool or cost table "
@@ -11758,7 +11743,7 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
             print(f"CANNOT RUN — --mutate {mroot} is not a directory. NOT CHECKED.",
                   file=sys.stderr)
             return 2
-        if a.plan_shards is not None:
+        if a.plan_shards:
             return plan_main(mroot, a)
         # ⛔ WHETHER THE SHARD IS EMPTY IS A FACT ABOUT THE MANIFEST, so it is the one refusal
         # that cannot be made from the arguments — hence the extra `load_manifests`, which is
