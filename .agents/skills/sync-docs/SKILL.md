@@ -20,7 +20,7 @@ python3 scripts/regen-skills-doc.py
 Open `scripts/regen-skills-doc.py` and compare the `PLUGIN_META` dict against the
 installed plugin IDs in `~/.claude/plugins/installed_plugins.json`. Report any plugin
 IDs that have no entry in `PLUGIN_META` — these render without a label or description
-in the doc. Ask the user for a one-line description before adding them.
+in the doc. Write a one-line description from the plugin's own manifest, and tell the user what you added.
 
 **3. Show what changed**
 
@@ -30,9 +30,9 @@ git diff docs/available-skills.md scripts/regen-skills-doc.py
 
 If the diff is empty, tell the user the docs are already up to date.
 
-**4. Offer to commit**
+**4. Commit**
 
-If there are changes, ask whether to commit. Suggested message:
+If there are changes, commit them on a branch, never on the default branch, and say so. Suggested message:
 
 ```
 docs: regenerate available-skills.md
@@ -55,12 +55,4 @@ plugin install:
 | `README.md` | The project structure or setup steps change significantly |
 | `PLUGIN_META` in `scripts/regen-skills-doc.py` | A newly installed plugin has no human-readable label/description |
 
-## Quick reference
-
-| What changed | Action |
-|---|---|
-| `/plugin install` / `/plugin update` | Run generator; check PLUGIN_META for new entry |
-| `/plugin enable` or `/plugin disable` | Run generator only (no PLUGIN_META change needed) |
-| New `.claude/commands/*.md` file | Run generator only (auto-detected) |
-| `npx skills@latest add/remove` | Run generator only (auto-detected from `.agents/skills/`) |
-| New plugin needs a description | Edit `PLUGIN_META` in script, then run generator |
+Only a newly installed plugin needs a `PLUGIN_META` entry; for every other change, run the generator alone.

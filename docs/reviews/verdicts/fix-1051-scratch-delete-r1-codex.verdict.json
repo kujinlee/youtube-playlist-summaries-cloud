@@ -1,0 +1,33 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: try_next \u2014 CLI wrote no final message (exit 1)",
+    "  gpt-6.1-sol: try_next \u2014 CLI wrote no final message (exit 1)",
+    "  gpt-6-astra: ok \u2014 4649 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-25T17:44:24Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "fd3115b648622b2db6cd37c3e8a07719e34af10a",
+  "intrusions": [],
+  "loosening_answers": {
+    "16b94d45396a": "finding",
+    "46b25a215b7f": "finding",
+    "5116ece1dff0": "not a loosening",
+    "6363c1e719ff": "not a loosening",
+    "8c6a53ca575f": "finding",
+    "ad149546ec01": "not a loosening",
+    "de5af615efcd": "not a loosening",
+    "fbe4485ad529": "not a loosening"
+  },
+  "model": "gpt-6-astra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1051-scratch-delete-r1-codex.txt",
+  "reason": "4649 chars",
+  "refused": false,
+  "review": "fix-1051-scratch-delete-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-25T17:33:18Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1051"
+}

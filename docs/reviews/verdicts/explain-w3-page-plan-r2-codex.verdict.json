@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 6053 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-25T18:14:02Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "be1cd345718c6794c351ab18eb2fe09dc5b0afdc",
+  "intrusions": [],
+  "loosening_answers": {
+    "09a6cebca519": "not a loosening",
+    "1dcdc07e6019": "not a loosening",
+    "38dda95f0cb0": "not a loosening",
+    "87d62672d29a": "finding",
+    "c648ae32c940": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-explain-w3-page-plan-r2-codex.txt",
+  "reason": "6053 chars",
+  "refused": false,
+  "review": "explain-w3-page-plan-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-25T18:12:10Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w3-page-plan"
+}

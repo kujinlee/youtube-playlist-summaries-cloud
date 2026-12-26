@@ -836,5 +836,73 @@
     "expect": [
       "#1026 r3 CL-5: a comment after the results step's `NEEDS:` line is no part of it; the line named only in a comment is refused"
     ]
+  },
+  {
+    "name": "backlog #1070: a dispatch off master is no problem",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if event == \"workflow_dispatch\" and ref != \"refs/heads/master\":",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1070 --results: a dispatch off master is a problem, on two branches; a dispatch on master, a pull request and a push are none",
+      "backlog #1070: `--results` itself is red for a dispatch off master, and green for one on master and for a pull request"
+    ]
+  },
+  {
+    "name": "backlog #1070: a dispatch ON master is refused too",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        " and ref != \"refs/heads/master\":",
+        ":"
+      ]
+    ],
+    "expect": [
+      "backlog #1070 --results: a dispatch off master is a problem, on two branches; a dispatch on master, a pull request and a push are none",
+      "backlog #1070: `--results` itself is red for a dispatch off master, and green for one on master and for a pull request"
+    ]
+  },
+  {
+    "name": "backlog #1070: every event off master is refused",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "if event == \"workflow_dispatch\" and",
+        "if"
+      ]
+    ],
+    "expect": [
+      "backlog #1070 --results: a dispatch off master is a problem, on two branches; a dispatch on master, a pull request and a push are none",
+      "backlog #1070: `--results` itself is red for a dispatch off master, and green for one on master and for a pull request"
+    ]
+  },
+  {
+    "name": "backlog #1070: an unset event or ref passes",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    if not event or not ref:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #1070 --results: an event or a ref that is unset or empty -> a problem each"
+    ]
+  },
+  {
+    "name": "backlog #1070: `--results` no longer asks for the event",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "    problems += dispatch_problems(os.environ.get(\"GITHUB_EVENT_NAME\"), os.environ.get(\"GITHUB_REF\"))",
+        "    pass"
+      ]
+    ],
+    "expect": [
+      "backlog #1070: `--results` itself is red for a dispatch off master, and green for one on master and for a pull request"
+    ]
   }
 ]

@@ -6,28 +6,15 @@ description: Build a self-contained HTML page explaining a topic, concept, mecha
 # Explain Topic
 
 Free-form input — a question, a concept, a mechanism, a piece of jargon — becomes a page the reader
-can interrogate. The other page-producing skills are handed their subject (a diff, a findings list, a
-body of work). **Here the subject arrives underspecified, and pinning it down is the first real step.**
+can interrogate. **The subject usually arrives underspecified, and pinning it down is the first real step.**
 
-## Why this exists — read this before citing it as necessary
-
-⚠ **A no-guidance control PASSED.** Measured 2026-08-27: a fresh headless agent, given only *"explain
-RLS as an interactive page I can ask questions on"*, found the delivery loop unaided and produced a
-contract-compliant served page. **This skill does not prevent a measured failure.** It was requested
-for two other reasons, both legitimate and neither a defect:
-
-1. **Consistency and speed.** That agent spent ~15 minutes rediscovering the mechanism.
-2. **Someone must be left to answer.** A page invites questions; a one-shot agent exits and the
-   questions land where nothing reads them. **This skill runs in the user's live session** — that is
-   the difference, and it is the point.
-
-Do not cite the baseline as evidence the guidance is load-bearing. It is not.
+Run this in the user's live session, not in a one-shot agent: the page invites questions, and someone
+must be there to answer them.
 
 ## Which skill
 
 This is the one explainer skill. A code change, the state of a body of work, or a set of findings
-waiting on a file / don't-file verdict is a subject like any other: pin it per §1. (The owner retired
-`explain-diff`, `brief` and `explain-findings` on 2026-11-23 — unused since August.)
+waiting on a file / don't-file verdict is a subject like any other: pin it per §1.
 
 ## 1. Pin the subject before researching
 

@@ -6,15 +6,8 @@ allowed-tools: Bash(git *)
 
 # Clean up branches the remote no longer has
 
-> ⛔ **THIS FILE EXISTS BECAUSE THE FIXED COPY WAS NOT DURABLE.** The repaired procedure below
-> lived only in `~/.claude/plugins/.../commit-commands/commands/clean_gone.md`, which is
-> **gitignored** (`.gitignore` line 3 is a bare `*`) inside a directory that *is* a git checkout —
-> so `git status` there returns a clean tree that means nothing. A `/plugin update` installs a new
-> SHA-keyed directory and stops reading the old one, orphaning the edit silently. Nothing is
-> overwritten and nothing warns. Backlog #86.
->
-> ⚠ **If you edit this procedure, edit it HERE.** Patching the vendored copy again rebuilds the
-> exact bug this file was created to end.
+> ⚠ **Edit this procedure here, not in the plugin's copy.** A `/plugin update` silently drops edits
+> made in the plugin folder.
 
 ⚠ **The plugin's own `/commit-commands:clean_gone` may still be installed and unrepaired.** These
 two coexist under different names rather than one overriding the other. Prefer this one. If the

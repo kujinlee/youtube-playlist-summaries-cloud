@@ -75,7 +75,7 @@ STEP_NAME = ("- name: Read every shard's record; on master open or comment on th
 #   - what GitHub puts in an expression, and an editor who updates the literal without the check the case asks for.
 ALERT_NEEDS = "    needs: mutation-sweep"
 ALERT_STEP = ["      " + STEP_NAME] + """\
-        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') }}
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -3699,7 +3699,12 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-24 backlog #954 (build-954-plan-gate-marker): 477 + 3 = 480 on top of #1024's. Gained:
         # `check-plan-gate-marker.py` -> `check-review-decision.py` and `fixture_git.py` (its loads), and
         # `check-selftest-counts.py` -> `check-plan-gate-marker.py` (its POPULATION row). Lost: 0.
-        pinned = (480, "e34c58822a2c91e5")
+        # ⟳ 2026-12-25 backlog #823 (suite-parts-823): 480 + 3 = 483. Gained: `ci-capacity.py` -> `suite_parts.py` (its
+        # self-test's parts), `suite_parts.py` -> `fixture_git.py` (the exit rule, and its suite's isolation) and
+        # `check-selftest-counts.py` -> `suite_parts.py` (its POPULATION row). Lost: 0.
+        # ⟳ 2026-12-25 backlog #1070 (tooling-batch-1225b, the joined tree): 483 + 2 = 485. Gained: `check-selftest-counts.py` ->
+        # `start-full-sweep.py` (its POPULATION row) and `start-full-sweep.py` -> `fixture_git.py` (its suite's isolation). Lost: 0.
+        pinned = (485, "57abc78048316dc7")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

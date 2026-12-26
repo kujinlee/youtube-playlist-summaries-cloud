@@ -1,0 +1,35 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 6390 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-25T18:42:59Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e7ef9fc8aabfb5b119190f1d8fe54d1e6d04f2d6",
+  "intrusions": [],
+  "loosening_answers": {
+    "16b94d45396a": "finding",
+    "356030be08ec": "finding",
+    "46b25a215b7f": "finding",
+    "5116ece1dff0": "not a loosening",
+    "6363c1e719ff": "not a loosening",
+    "775ea60e354d": "finding",
+    "8c6a53ca575f": "finding",
+    "ad149546ec01": "finding",
+    "b0e5abc75c9a": "finding",
+    "b46847a18f5a": "finding",
+    "de5af615efcd": "not a loosening",
+    "fbe4485ad529": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-fix-1051-scratch-delete-r2-codex.txt",
+  "reason": "6390 chars",
+  "refused": false,
+  "review": "fix-1051-scratch-delete-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-25T18:40:07Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-1051"
+}

@@ -25,7 +25,7 @@ Install these before starting work on this project.
 
 | Plugin | Install command | Purpose |
 |---|---|---|
-| `playwright` | `/plugin install playwright@claude-plugins-official` | E2E tests (Sub-project 2, Task 7) |
+| `playwright` | `/plugin install playwright@claude-plugins-official` | E2E tests |
 | `pr-review-toolkit` | `/plugin install pr-review-toolkit@claude-plugins-official` | Pre-PR review gate |
 | `hookify` | `/plugin install hookify@claude-plugins-official` | Hook configuration management |
 
@@ -40,7 +40,7 @@ When multiple installed skills can handle the same task, use this table.
 | When | Use | Requires |
 |---|---|---|
 | Behaviors fully specified upfront (lib functions, components with clear acceptance criteria) | `superpowers:test-driven-development` | superpowers |
-| Behavior discovered during implementation (pipelines, API routes, page wiring) | `mattpocock:tdd` | mattpocock/skills |
+| Behavior discovered during implementation (pipelines, API routes, page wiring) | `tdd` | mattpocock/skills |
 
 **Fallback** (mattpocock not installed): use `superpowers:test-driven-development` for all TDD.
 
@@ -49,7 +49,7 @@ When multiple installed skills can handle the same task, use this table.
 | When | Use | Requires |
 |---|---|---|
 | Clear feedback loop exists: test failure, stack trace, consistent repro, build error | `superpowers:systematic-debugging` | superpowers |
-| Building a feedback loop is the hard problem: flaky, prod-only, perf regression, no local repro | `mattpocock:diagnose` | mattpocock/skills |
+| Building a feedback loop is the hard problem: flaky, prod-only, perf regression, no local repro | `diagnose` | mattpocock/skills |
 
 **Fallback** (mattpocock not installed): use `superpowers:systematic-debugging` for all debugging; add manual repro steps before analysis.
 
@@ -58,16 +58,16 @@ When multiple installed skills can handle the same task, use this table.
 | When | Use | Requires |
 |---|---|---|
 | Creating or editing any Claude Code skill for this project or ecosystem | `superpowers:writing-skills` | superpowers |
-| Contributing a skill back to mattpocock's own repo | `mattpocock:write-a-skill` | mattpocock/skills |
+| Contributing a skill back to mattpocock's own repo | `write-a-skill` | mattpocock/skills |
 
-**Fallback** (superpowers not installed): use `mattpocock:write-a-skill` as a structural guide only; adapt output to local plugin infrastructure.
+**Fallback** (superpowers not installed): use `write-a-skill` as a structural guide only; adapt output to local plugin infrastructure.
 
 ### Session Handoff
 
 | When | Use | Requires |
 |---|---|---|
-| End of session — continuity for next session | `remember:remember` **or** `mattpocock:handoff` → both write **`.remember/remember.md`** | remember |
-| Mid-task agent handoff — passing work to a subagent *inside* the current session | `mattpocock:handoff` → `mktemp` temp file | mattpocock/skills |
+| End of session — continuity for next session | `remember:remember` **or** `handoff` → both write **`.remember/remember.md`** | remember |
+| Mid-task agent handoff — passing work to a subagent *inside* the current session | `handoff` → `mktemp` temp file | mattpocock/skills |
 
 **Fallback** (remember not installed): write a brief handoff note to `.handoff.md` in project root; delete after resuming.
 
@@ -80,12 +80,11 @@ When multiple installed skills can handle the same task, use this table.
 > **NOT `.remember/handoff.md`.** That name looks right and nothing reads it — choosing it would
 > rebuild the same bug somewhere prettier. ⛔ **WHY that path is the one that gets read — the symbol,
 > the banner, the injection order, the fingerprint and each one's real bound — is described ONCE and
-> this row does not restate it (r7 CODEX M1; the recital it replaced disagreed with the canon for a
-> round):** [`.agents/skills/shared/handoff-path.md`](../.agents/skills/shared/handoff-path.md).
+> this row does not restate it:** [`.agents/skills/shared/handoff-path.md`](../.agents/skills/shared/handoff-path.md).
 >
-> **If a session-start block prints `Write next handoff to: <path>`**, obey it — ⛔ **the triggers and the mechanism behind the subtle one are described ONCE — and NOT as a count of three, which that canon's own last section refutes with a measured fourth (r7 CLAUDE M4) — in [`.agents/skills/shared/handoff-path.md`](../.agents/skills/shared/handoff-path.md); this row does not restate them** (three labels for that trigger were each measured false, and the copies drifted for five rounds). No hint in the ordinary setup is BY DESIGN.
+> **If a session-start block prints `Write next handoff to: <path>`**, obey it. What triggers it is described only in [`.agents/skills/shared/handoff-path.md`](../.agents/skills/shared/handoff-path.md). No hint in the ordinary setup is BY DESIGN.
 
-**⚠ `mattpocock:handoff` IS LOCALLY MODIFIED, and a vendored edit is reverted by `npx skills@latest add
+**⚠ `handoff` IS LOCALLY MODIFIED, and a vendored edit is reverted by `npx skills@latest add
 mattpocock/skills`** — so the RULE box above is the authority, `scripts/check-handoff-path.py` +
 `.claude/hooks/enforce-handoff-path.sh` the leading gate (run its `--self-test` after touching it), and
 the skill file only a convenience. Lagging check: a `handoff-XXXXXX.md` in `$TMPDIR` means something wrote one anyway. ⛔ A repaired plugin COMMAND is re-authored under `.claude/commands/`,
@@ -108,7 +107,7 @@ unless a BLOCKER) is [`review-method.md`](review-method.md) §0 Q4c; a Claude ha
 | Review | Use | Requires |
 |---|---|---|
 | Claude code review | `superpowers:requesting-code-review` | superpowers |
-| Adversarial review | `codex:rescue` | codex |
+| Adversarial review | `scripts/codex-review.py` | codex |
 
 **Codex model — resolve the current frontier dynamically, never hard-code a version:**
 `python3 scripts/codex-frontier-model.py --write-config` (syncs the managed block in `~/.codex/config.toml`;
@@ -145,7 +144,7 @@ python3 scripts/codex-review.py --prompt-file <path> --review-id <subject>-r<N>-
 
 | When | Use | Requires |
 |---|---|---|
-| After brainstorming spec, before Codex review | `mattpocock:grill-with-docs` | mattpocock/skills |
+| After brainstorming spec, before Codex review | `grill-with-docs` | mattpocock/skills |
 
 **Fallback** (mattpocock not installed): use `superpowers:brainstorming` for a second pass with explicit instruction to challenge terminology and surface contradictions.
 

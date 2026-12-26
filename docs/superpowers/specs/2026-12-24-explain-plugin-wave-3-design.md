@@ -3,13 +3,13 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** 🟡 DRAFT, for the owner to approve. Nothing is implemented. Review id `spec-explain-wave-3-page`.
+**Status:** 🟢 APPROVED by the owner 2026-12-25, with every recommended answer. Nothing is implemented. Review id `spec-explain-wave-3-page`.
 Wave 3 is two specs. This one ships the page. The other,
 [the checkers spec](2026-12-24-explain-plugin-wave-3-checkers-design.md), makes the page's two checkers and
 three suites answer in a new project, and is built after this one. Open decisions are the questions of §6.
 
 **What the figures rest on.** A statement about how the code behaves today is a row of §3, cited as `[F9]`, run
-on 2026-12-24 at the commit §3 names. All else says what a person will observe after the wave, what is decided,
+on 2026-12-24 at the commit §3 names, and again on 2026-12-25 at `c25ec618e`. All else says what a person will observe after the wave, what is decided,
 or what it costs. The hours are argued, not run.
 
 ## In plain words
@@ -244,7 +244,10 @@ plan's first commit predates those rows, or §3 names a commit older than Task 1
 Every row was run on 2026-12-24 with a scratch `HOME`, and its output is pasted as it came: F69, F82 and F85 on
 commit `d248a7b5e`; F89 and F90 on `33feee4f6`; F7, F67, F68 and F70 to F74 on `30f7f8801`; the rest on
 `8f77bff09`. `git diff --stat ab5a8ba71 33feee4f6 -- scripts .claude .github docs/marketplace` printed nothing;
-`ab5a8ba71` is `master`, wave 2 built through its Task 15. A server row sets the port to 7423 and stops its
+`ab5a8ba71` is `master`, wave 2 built through its Task 15.
+**Run again on 2026-12-25** (§2, *Order against wave 2*), every row, on a clean checkout of `c25ec618e`: `master` with
+wave 2's Task 16 merged (PR #801). One row moved, F60: its two line numbers were 1050 and 1054, and the row now
+holds that commit's. Every other row printed what is pasted here, a date, a time, a commit and a `cksum` apart. A server row sets the port to 7423 and stops its
 server. `[…]` marks whole lines cut. `<repo>` is the checkout, `<world>` the scratch world, `<scratch>` an empty
 scratch folder. A row both specs use has one number.
 
@@ -351,7 +354,7 @@ areas: (site)
 | F56 | + | a well-formed `done:` line: with neither goal-tree file the checker refuses; the page is built with no band; with both files, the threads file not recording the request, the checker fails | `git checkout -q docs/features.md; printf 'done: 2026-12-24 10:00 "yes"\n' >> docs/features.md; python3 scripts/check-features.py; echo "exit $?"; python3 scripts/gen-features-page.py > /dev/null; echo "exit $?"; grep -c 'does not validate' home/explainers/features.html; sh <scratch>/both.sh` | `CANNOT RUN — <world>/docs/goal-threads.md cannot be read (FileNotFoundError), so G2 and G9 cannot be checked. Treat this as NOT RUN.`<br>`exit 2`<br>`exit 0`<br>`0`<br>`FAILED — 1 feature-map problem(s):`<br>``   ✗ features.md:17: `gamma-node` is marked done at 2026-12-24 10:00 citing "yes", but docs/goal-threads.md records no such request under a `## GOAL` heading naming this node — copy the request line exactly, time and words ``<br>`exit 1` |
 | F58 | R | the hook that rebuilds this repository's features page exits without building unless the edited file is in one of six path families; otherwise it calls the rebuild script | `grep -nE '^  \*/docs\|^  \*\) exit\|regen-pages\.py" ' .claude/hooks/regen-features-page.sh` | `67:  */docs/features.md\|docs/features.md) ;;`<br>`68:  */docs/backlog.md\|docs/backlog.md) ;;`<br>`69:  */docs/adr/*.md\|docs/adr/*.md) ;;`<br>`70:  */docs/superpowers/specs/*.md\|docs/superpowers/specs/*.md) ;;`<br>`71:  */docs/superpowers/plans/*.md\|docs/superpowers/plans/*.md) ;;`<br>`72:  */docs/reviews/*\|docs/reviews/*) ;;`<br>`73:  *) exit 0 ;;`<br>`78:OUT=$(python3 "$REPO/scripts/regen-pages.py" --page features --after-edit 2>&1)` |
 | F59 | R | the map lists the backlog template among the backlog generator's files, and only the script for the features generator; the shipping sets name the backlog template twice | `python3 -c "import json; [print(c['id'], c['files']) for c in json.load(open('docs/marketplace/components.json'))['components'] if c['id'] in ('gen-backlog-page', 'gen-features-page')]"; grep -c 'backlog-template.md' docs/marketplace/shipping-sets.json` | `gen-features-page ['scripts/gen-features-page.py']`<br>`gen-backlog-page ['scripts/gen-backlog-page.py', 'scripts/backlog-template.md']`<br>`2` |
-| F60 | R | CI has one closure step for each of waves 1 and 2 | `grep -n 'name: shipping subset' .github/workflows/ci.yml` | `1050:      - name: shipping subset explain-wave-1 is closed`<br>`1054:      - name: shipping subset explain-wave-2 is closed (W-7)` |
+| F60 | R | CI has one closure step for each of waves 1 and 2 | `grep -n 'name: shipping subset' .github/workflows/ci.yml` | `1052:      - name: shipping subset explain-wave-1 is closed`<br>`1056:      - name: shipping subset explain-wave-2 is closed (W-7)` |
 | F61 | +F17 | the page's line about its tree names a checker as enforcing it | `sed -n '/class="legend">Tree/,/<\/p>/p' home/explainers/features.html` | `  <p class="legend">Tree: <code>docs/features.md</code> · Enforced by`<br>`    <code>scripts/check-features.py</code> · Rendered by`<br>`    <code>scripts/gen-features-page.py</code>.</p>` |
 | F62 | W | with the variable unset, the backlog generator's page goes under `HOME` | `env -u EXPLAINER_SERVE_ROOT python3 scripts/gen-backlog-page.py --print-out; echo "exit $?"` | `<world>/home/explainers/backlog-table.html`<br>`exit 0` |
 | F63 | R | the tray driver loads the library jsdom | `grep -n 'await import(' scripts/explain-tray-drive.mjs` | `44:  const mod = await import("jsdom");` |

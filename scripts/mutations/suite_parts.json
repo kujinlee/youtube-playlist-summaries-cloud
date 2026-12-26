@@ -1,0 +1,829 @@
+[
+  {
+    "name": "suite_parts: a relayed failure is recorded as passed",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "record(got[1], got[2], got[3])",
+        "record(got[1], True, got[3])"
+      ]
+    ],
+    "expect": [
+      "3 a failure is relayed as a failure, and is no problem of the part"
+    ]
+  },
+  {
+    "name": "suite_parts: the detail of a relayed case is dropped",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "            record(got[1], got[2], got[3])",
+        "            record(got[1], got[2], None)"
+      ]
+    ],
+    "expect": [
+      "1 two green parts: every case is relayed with its detail, and there is no problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a part that gave no summary is never reported",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if self.summary is None:\n            return f\"exit",
+        "        if self.summary is None:\n            return None and f\"exit"
+      ]
+    ],
+    "expect": [
+      "11 a part that crashed is a problem, once, and the other part's cases still arrive"
+    ]
+  },
+  {
+    "name": "suite_parts: a part cut at the deadline is not reported",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "why = f\"still running after {deadline_s} s, so it was cut\" if rc is None else",
+        "why = None if rc is None else"
+      ]
+    ],
+    "expect": [
+      "27 a part still running at the deadline is a problem, once, and its earlier case was relayed"
+    ]
+  },
+  {
+    "name": "suite_parts: a summary is not compared with the records",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if (ran, passed) != (self.ran, self.passed):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "15 a summary that hides a recorded failure is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a summary is compared by the count of cases only",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if (ran, passed) != (self.ran, self.passed):",
+        "        if ran != self.ran:"
+      ]
+    ],
+    "expect": [
+      "15 a summary that hides a recorded failure is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: the exit status is not compared with the counts",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if rc != fixture_git.suite_rc(passed, ran, not_run):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "16 a red part that exits 0 is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: only a zero exit of a red part is a problem",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if rc != fixture_git.suite_rc(passed, ran, not_run):",
+        "        if rc == 0 and passed < ran:"
+      ]
+    ],
+    "expect": [
+      "17 a green part that exits 1 is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: cases not run are left out of the exit status a part owes",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "            return f\"exit {rc}; it ran no case\"\n        if rc != fixture_git.suite_rc(passed, ran, not_run):",
+        "            return f\"exit {rc}; it ran no case\"\n        if rc != fixture_git.suite_rc(passed, ran, 0):"
+      ]
+    ],
+    "expect": [
+      "23 cases a part did not run are counted, and are no problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a part that ran no case is fine",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if ran + not_run == 0:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "18 a part that ran no case is a problem, whatever it exits"
+    ]
+  },
+  {
+    "name": "suite_parts: what is unreadable in the pipe is dropped",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if self.bad:\n            return self.bad\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "19 text that is no JSON in the record pipe is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a verdict of any type is taken",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "kinds in ([str, bool, str], [str, bool, type(None)])",
+        "kinds[:1] == [str] and len(kinds) == 3"
+      ]
+    ],
+    "expect": [
+      "20 a verdict that is no boolean in the record pipe is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a case after the summary is taken",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if got is None or self.summary is not None:",
+        "if got is None:"
+      ]
+    ],
+    "expect": [
+      "21 a case after the summary in the record pipe is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a problem is recorded as a red case too",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        problems.append((name, why))\n",
+        "        problems.append((name, why))\n        record(f\"part {name} finished\", False, why)\n"
+      ]
+    ],
+    "expect": [
+      "11 a part that crashed is a problem, once, and the other part's cases still arrive"
+    ]
+  },
+  {
+    "name": "suite_parts: a problem is printed and not returned",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    def problem(name, why):\n        problems.append((name, why))\n",
+        "    def problem(name, why):\n"
+      ]
+    ],
+    "expect": [
+      "25 a total the parts do not reach together is a problem of theirs"
+    ]
+  },
+  {
+    "name": "suite_parts: a part that cannot be started ends the run",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "except OSError as exc:\n                problem",
+        "except ZeroDivisionError as exc:\n                problem"
+      ]
+    ],
+    "expect": [
+      "22 a part that cannot be started is a problem, and the other parts run"
+    ]
+  },
+  {
+    "name": "suite_parts: the totals are not compared",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if totals and not problems and totals != {there}:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "25 a total the parts do not reach together is a problem of theirs"
+    ]
+  },
+  {
+    "name": "suite_parts: a total one part gave is enough",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "totals != {there}",
+        "there not in totals"
+      ]
+    ],
+    "expect": [
+      "26 parts that give different totals are a problem of theirs"
+    ]
+  },
+  {
+    "name": "suite_parts: the cases not run are not counted",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "not_run += part.summary[3] if why is None else 0",
+        "not_run += 0"
+      ]
+    ],
+    "expect": [
+      "23 cases a part did not run are counted, and are no problem"
+    ]
+  },
+  {
+    "name": "suite_parts: records are read only once the part has exited",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                part.read(record, deadline)\n",
+        "                if rc is not None or cut:\n                    part.read(record, deadline)\n"
+      ]
+    ],
+    "expect": [
+      "5 a case is relayed while its part still runs"
+    ]
+  },
+  {
+    "name": "suite_parts: the end of a part is taken from its pipe",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if rc is None and not cut:",
+        "if not part.eof and not cut:"
+      ]
+    ],
+    "expect": [
+      "30 a descendant that holds the record pipe open does not delay the part's end"
+    ]
+  },
+  {
+    "name": "suite_parts: a green part's output is shown",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "if why is not None or part.passed < part.ran:",
+        "if True:"
+      ]
+    ],
+    "expect": [
+      "2 a green part's output is not shown"
+    ]
+  },
+  {
+    "name": "suite_parts: a red part's output is not shown",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                if why is not None or part.passed < part.ran:",
+        "                if why is not None:"
+      ]
+    ],
+    "expect": [
+      "4 the output of a part with a red case is shown, each line behind the part's name"
+    ]
+  },
+  {
+    "name": "suite_parts: a problem's output is not shown",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                    problem(part.name, why)\n                if why is not None or part.passed < part.ran:",
+        "                    problem(part.name, why)\n                if part.passed < part.ran:"
+      ]
+    ],
+    "expect": [
+      "12 a problem is printed as CANNOT RUN with the part's output, and is not a [FAIL] line"
+    ]
+  },
+  {
+    "name": "suite_parts: what a part printed is shown as if the parent printed it",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "print(f\"{self.name} | {line}\")",
+        "print(line)"
+      ]
+    ],
+    "expect": [
+      "7 shown, no junk line can be read as the parent's own"
+    ]
+  },
+  {
+    "name": "suite_parts: a long output is shown whole",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "for line in text[-SHOWN:].splitlines():",
+        "for line in text.splitlines():"
+      ]
+    ],
+    "expect": [
+      "10 a long output is cut to its end, and the cut is said"
+    ]
+  },
+  {
+    "name": "suite_parts: a part's stdout is its record pipe",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "ENV: f\"{w}:{os.getpid()}\"}",
+        "ENV: f\"1:{os.getpid()}\"}"
+      ]
+    ],
+    "expect": [
+      "1 two green parts: every case is relayed with its detail, and there is no problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a record is cut at the end of one read",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "*lines, self.buf = (self.buf + data).split(b\"\\n\")",
+        "*lines, self.buf = data.split(b\"\\n\")"
+      ]
+    ],
+    "expect": [
+      "9 more records than a pipe holds, one of them longer than it, all arrive"
+    ]
+  },
+  {
+    "name": "suite_parts: the cleanup is not called",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        _end([p.proc for p in started if p.proc is not None])\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "28 nothing of a part that was cut is left running"
+    ]
+  },
+  {
+    "name": "suite_parts: the cleanup leaves the group of a part that has exited",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "_end([p.proc for p in started if p.proc is not None])",
+        "_end([p.proc for p in started if p.proc is not None and _exited(p.proc) is None])"
+      ]
+    ],
+    "expect": [
+      "29 a part that exited and left a process: it is gone when the call returns, crash or not"
+    ]
+  },
+  {
+    "name": "suite_parts: the cleanup signals the leader alone",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "kill: Callable = os.killpg) -> None:",
+        "kill: Callable = os.kill) -> None:"
+      ]
+    ],
+    "expect": [
+      "29 a part that exited and left a process: it is gone when the call returns, crash or not"
+    ]
+  },
+  {
+    "name": "suite_parts: a group already gone is an error to the cleanup",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "except (ProcessLookupError, PermissionError):\n        return False",
+        "except PermissionError:\n        return False"
+      ]
+    ],
+    "expect": [
+      "33 a group already gone, or one that may not be signalled, is no error, and its leader is reaped"
+    ]
+  },
+  {
+    "name": "suite_parts: a group that may not be signalled is an error to the cleanup",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    except (ProcessLookupError, PermissionError):\n        return False",
+        "    except ProcessLookupError:\n        return False"
+      ]
+    ],
+    "expect": [
+      "33 a group already gone, or one that may not be signalled, is no error, and its leader is reaped"
+    ]
+  },
+  {
+    "name": "suite_parts: a leader already reaped is signalled",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "[p for p in procs if p.returncode is None]",
+        "list(procs)"
+      ]
+    ],
+    "expect": [
+      "34 a leader already reaped is not signalled: its number may be another group's"
+    ]
+  },
+  {
+    "name": "suite_parts: the cleanup does not reap",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "            proc.wait(timeout=max(0.1, end - time.monotonic()))\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "32 a part that has exited and is not reaped: the cleanup returns, and reaps it"
+    ]
+  },
+  {
+    "name": "suite_parts: a lost exit status reads as 0",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "return -signal.SIGCHLD",
+        "return 0"
+      ]
+    ],
+    "expect": [
+      "35 a part whose exit status the system threw away (SIGCHLD ignored) is a problem, never a pass"
+    ]
+  },
+  {
+    "name": "suite_parts: a part does not watch for its starter",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    threading.Thread(target=_watch, args=(starter,), name=\"suite-parts-watch\", daemon=True).start()\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "36 the starter is killed while a part hangs: the part and what it started are gone soon after"
+    ]
+  },
+  {
+    "name": "suite_parts: a part whose starter is gone ends itself and leaves its group",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    if os.getpgrp() == os.getpid():\n        os.killpg(os.getpid(), signal.SIGKILL)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "36 the starter is killed while a part hangs: the part and what it started are gone soon after"
+    ]
+  },
+  {
+    "name": "suite_parts: a part whose starter is gone kills the group it is in, its own or not",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        time.sleep(WATCH_S)\n    if os.getpgrp() == os.getpid():\n        os.killpg(os.getpid(), signal.SIGKILL)\n",
+        "        time.sleep(WATCH_S)\n    os.killpg(os.getpgrp(), signal.SIGKILL)\n"
+      ]
+    ],
+    "expect": [
+      "37 a part that leads no group of its own ends itself and not the group it is in"
+    ]
+  },
+  {
+    "name": "suite_parts: a part's children inherit its role",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "os.environ.pop(ENV, None)",
+        "os.environ.get(ENV)"
+      ]
+    ],
+    "expect": [
+      "38 a part's own children inherit neither its role nor its pipe, and it has the environment it was given"
+    ]
+  },
+  {
+    "name": "suite_parts: a part's children inherit its pipe",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    os.set_inheritable(fd, False)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "38 a part's own children inherit neither its role nor its pipe, and it has the environment it was given"
+    ]
+  },
+  {
+    "name": "suite_parts: the environment given is not passed on",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "os.environ if env is None else env)",
+        "os.environ)"
+      ]
+    ],
+    "expect": [
+      "38 a part's own children inherit neither its role nor its pipe, and it has the environment it was given"
+    ]
+  },
+  {
+    "name": "suite_parts: a line with no end is not looked at",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if self.buf: ",
+        "        if False: "
+      ]
+    ],
+    "expect": [
+      "40 bytes with no newline after the summary are a problem: a cut record, and a whole red one"
+    ]
+  },
+  {
+    "name": "suite_parts: a negative number in a summary is taken",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "all(0 <= (x or 0) <= MOST for",
+        "all((x or 0) <= MOST for"
+      ]
+    ],
+    "expect": [
+      "41 a negative number in a summary is a problem, wherever it stands"
+    ]
+  },
+  {
+    "name": "suite_parts: a case after the summary is not relayed",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        else:                           # after the summary too",
+        "        elif self.summary is None:      # after the summary too"
+      ]
+    ],
+    "expect": [
+      "42 a red case after the summary is relayed with its detail, and its part is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: the deadline is not looked at between records",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                if time.monotonic() >= deadline:\n",
+        "                if False:\n"
+      ]
+    ],
+    "expect": [
+      "45 `record` is still busy at the deadline: no later case is relayed, and the part is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: parts are started where SIGCHLD is ignored",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    if signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "46 SIGCHLD already ignored: no part is started, and one problem says so"
+    ]
+  },
+  {
+    "name": "suite_parts: parts are started where os.waitid is missing",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    if not hasattr(os, \"waitid\"):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "47 a Python without os.waitid: no part is started, and one problem names the call and the version"
+    ]
+  },
+  {
+    "name": "suite_parts: this suite runs where no part can be started",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "No case was run.\")\n        return 2\n",
+        "No case was run.\")\n"
+      ]
+    ],
+    "expect": [
+      "48 there, this suite says CANNOT RUN with the same words and exits 2"
+    ]
+  },
+  {
+    "name": "suite_parts: a process is started before its part is known to the cleanup",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        part = _Part(name, r, out)\n        started.append(part)\n",
+        ""
+      ],
+      [
+        "        part.proc = subprocess.Popen(",
+        "        proc = subprocess.Popen("
+      ],
+      [
+        "ENV: f\"{w}:{os.getpid()}\"})\n",
+        "ENV: f\"{w}:{os.getpid()}\"})\n        part = _Part(name, r, out)\n        started.append(part)\n        part.proc = proc\n"
+      ]
+    ],
+    "expect": [
+      "49 an error while a part is being set up goes through and leaves no process"
+    ]
+  },
+  {
+    "name": "suite_parts: the call does not wait for the end of the groups",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        while time.monotonic() < end and _signal(proc, 0, kill):\n",
+        "        while False:\n"
+      ]
+    ],
+    "expect": [
+      "50 the cleanup does not return while a group still answers"
+    ]
+  },
+  {
+    "name": "suite_parts: SIGKILL is sent once",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    for _ in range(20):\n",
+        "    for _ in range(1):\n"
+      ]
+    ],
+    "expect": [
+      "51 SIGKILL is sent again until the group refuses it, 20 times at most"
+    ]
+  },
+  {
+    "name": "suite_parts: cases not run are left out of the total",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "sum(s[1] + s[3] for s in summaries)",
+        "sum(s[1] for s in summaries)"
+      ]
+    ],
+    "expect": [
+      "43 a case that was not run counts towards the total"
+    ]
+  },
+  {
+    "name": "suite_parts: a carriage return starts a line of the parent",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "text[-SHOWN:].splitlines()",
+        "text[-SHOWN:].split(\"\\n\")"
+      ]
+    ],
+    "expect": [
+      "44 a carriage return or a next-line character in a part's output starts no line of the parent's"
+    ]
+  },
+  {
+    "name": "suite_parts: a part's stdout is the pipe its records go through",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "stdout=out, stderr",
+        "stdout=w, stderr"
+      ]
+    ],
+    "expect": [
+      "6 junk on a part's stdout is no record"
+    ]
+  },
+  {
+    "name": "suite_parts: the white space in a case name is changed on the way",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "str(name), bool(passed)",
+        "\" \".join(str(name).split()), bool(passed)"
+      ]
+    ],
+    "expect": [
+      "8 a case name with newlines, non-ASCII or JSON in it arrives as it was"
+    ]
+  },
+  {
+    "name": "suite_parts: the signal that ended a part is given as an exit status",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "else -info.si_status",
+        "else info.si_status"
+      ]
+    ],
+    "expect": [
+      "13 a part ended by a signal is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a summary is compared by its red cases only",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        _total, ran, passed, not_run = self.summary\n        if (ran, passed) != (self.ran, self.passed):",
+        "        _total, ran, passed, not_run = self.summary\n        if ran - passed != self.ran - self.passed:"
+      ]
+    ],
+    "expect": [
+      "14 a summary that counts more cases than were recorded is a problem"
+    ]
+  },
+  {
+    "name": "suite_parts: a total is a problem whether it is reached or not",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if totals and not problems and totals != {there}:",
+        "        if totals and not problems:"
+      ]
+    ],
+    "expect": [
+      "24 a total the parts reach together is no problem"
+    ]
+  },
+  {
+    "name": "suite_parts: nothing is cleaned up when `record` raised",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "    finally:\n        _end([p.proc for p in started if p.proc is not None])\n",
+        "    finally:\n        if sys.exc_info()[0] is None:\n            _end([p.proc for p in started if p.proc is not None])\n"
+      ]
+    ],
+    "expect": [
+      "31 a raise out of `record` ends the run at once: it goes through, and no part is left running"
+    ]
+  },
+  {
+    "name": "suite_parts: a number of any size in a summary is taken",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "            and all(0 <= (x or 0) <= MOST for x in got[1:])):",
+        "            and all(0 <= (x or 0) for x in got[1:])):"
+      ]
+    ],
+    "expect": [
+      "52 a number above the limit in a summary is a problem, wherever it stands, and the limit itself is not"
+    ]
+  },
+  {
+    "name": "suite_parts: the cases not run of a part that is a problem are counted",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "                not_run += part.summary[3] if why is None else 0\n",
+        "                not_run += part.summary[3] if part.summary else 0\n"
+      ]
+    ],
+    "expect": [
+      "53 a part that is a problem adds nothing to the cases not run"
+    ]
+  },
+  {
+    "name": "suite_parts: the kernel is not asked whether something else reaped a leader",
+    "file": "scripts/suite_parts.py",
+    "edits": [
+      [
+        "        if proc.returncode is None:\n            _exited(proc)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "54 a leader that something else reaped is not signalled either, and the other parts still are"
+    ]
+  }
+]

@@ -2592,7 +2592,7 @@
       ]
     ],
     "expect": [
-      "T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 5 of 5 repeats"
+      "T4 fold M1: both writes (an admit, a release) are made while the lock is held"
     ]
   },
   {
@@ -3011,32 +3011,6 @@
       "T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
       "T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
       "T4 fold R2-B1: a pull-request read that fails under the lock is CANNOT RUN, never ADMIT"
-    ]
-  },
-  {
-    "name": "T4 r2 fold (R2-CX-M1): the cleanup ends only a part whose leader is still running",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):",
-        "            if proc.poll() is None:\n                kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):"
-      ]
-    ],
-    "expect": [
-      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
-    ]
-  },
-  {
-    "name": "T4 r2 fold (R2-CX-M1): a group already gone is an error to the cleanup",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):\n            pass\n    for proc in procs:",
-        "            kill(proc.pid, signal.SIGKILL)\n        except PermissionError:\n            pass\n    for proc in procs:"
-      ]
-    ],
-    "expect": [
-      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
     ]
   },
   {
@@ -6328,5 +6302,159 @@
     "expect": [
       "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3"
     ]
+  },
+  {
+    "name": "#823: a part whose result cannot be used does not make the run exit 2",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if st.part is None and st.part_problems:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#823: a part that exits 0 without its summary, no case red: the whole run says CANNOT RUN and exits 2"
+    ]
+  },
+  {
+    "name": "#823: a red case is relayed to the whole run as passed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        st.child.record(name, passed, detail)\n",
+        "        st.child.record(name, passed or name == \"red case\", detail)\n"
+      ]
+    ],
+    "expect": [
+      "#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1"
+    ]
+  },
+  {
+    "name": "#823: a red case is relayed without its detail",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "st.child.record(name, passed, detail)",
+        "st.child.record(name, passed)"
+      ]
+    ],
+    "expect": [
+      "#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1"
+    ]
+  },
+  {
+    "name": "#823: a part gives no summary",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            child.finish(states[0].ran",
+        "            0 and child.finish(states[0].ran"
+      ]
+    ],
+    "expect": [
+      "#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1"
+    ]
+  },
+  {
+    "name": "#823: the parts' deadline is not the declared one",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "deadline_s=SELF_TEST_PART_TIMEOUT_S,",
+        "deadline_s=max(30, SELF_TEST_PART_TIMEOUT_S),"
+      ]
+    ],
+    "expect": [
+      "#823: a part past SELF_TEST_PART_TIMEOUT_S is cut and said, exit 2"
+    ]
+  },
+  {
+    "name": "#823: the whole run is not told where to stop",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "tail=_count_tail, stop=stop)",
+        "tail=_count_tail, stop=None)"
+      ]
+    ],
+    "expect": [
+      "#823: a whole run told to stop at a case red in one part stops there (exit 5), and a part still running is ended"
+    ]
+  },
+  {
+    "name": "#823: a part whose body raised does not tell the whole run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                if child is not None:\n                    child.record(f\"part",
+        "                if False:\n                    child.record(f\"part"
+      ]
+    ],
+    "expect": [
+      "#823: a part whose body raised is a failed case of the whole run, which names the exception: exit 1"
+    ]
+  },
+  {
+    "name": "#823: the cases a part did not run are not counted by the whole run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for n in range(not_run):\n",
+        "    for n in range(0):\n"
+      ]
+    ],
+    "expect": [
+      "#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]"
+    ]
+  },
+  {
+    "name": "#823: a run with cases not run is compared with the declared count",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if fixture_git.not_run_names():\n        return None\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]"
+    ]
+  },
+  {
+    "name": "#823: the stop of a part's own suite is relayed as a red case",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            except (suite_stop.Stopped, suite_stop.Fatal):  #",
+        "            except suite_stop.Fatal:  #"
+      ]
+    ],
+    "expect": [
+      "#823: a part that its own stop ends relays its cases and no other, and its summary agrees with them"
+    ]
+  },
+  {
+    "name": "#823: a fatal case of a part is relayed as a second red case",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            except (suite_stop.Stopped, suite_stop.Fatal):  # the suite ends itself",
+        "            except suite_stop.Stopped:  # the suite ends itself"
+      ]
+    ],
+    "expect": [
+      "#823: a part that a fatal case ends relays that case and no other, and is no problem"
+    ]
+  },
+  {
+    "name": "backlog #1070 r1: a dispatch on any branch is called the nightly sweep",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r.event == \"workflow_dispatch\" and r.branch == \"master\":",
+        "r.event == \"workflow_dispatch\":"
+      ]
+    ],
+    "expect": "backlog #1070: a CI run dispatched on another branch is not called the nightly sweep; master's is"
   }
 ]

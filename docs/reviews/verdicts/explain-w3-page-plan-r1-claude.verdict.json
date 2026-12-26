@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w3-page-plan-r1-claude.md": "100644 592f5cf7a7221259a88812c596f776cd45d5c053",
+    "docs/reviews/codex/explain-w3-page-plan-r1-codex.md": "100644 c1f1ec9fd888482dbbdd66539439b74c66397806",
+    "docs/reviews/verdicts/explain-w3-page-plan-r1-codex.verdict.json": "100644 ee8840ba159a472db2b85669f6bcaa09dddb1f20"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6e1693c8c107d7ebb75a50624a6d5b64c71da234",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 15492 chars, names 6e1693c8c107",
+  "refused": false,
+  "review": "explain-w3-page-plan-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w3-page-plan",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

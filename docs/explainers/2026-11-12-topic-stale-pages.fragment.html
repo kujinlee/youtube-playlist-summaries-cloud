@@ -41,7 +41,7 @@ code{font:.88em ui-monospace,Menlo,monospace;background:var(--card);border:1px s
 .chip{display:inline-block;border-radius:4px;padding:0 .4em;font-size:.85em;font-weight:600}
 .c-new{background:var(--new-bg);color:var(--new)} .c-old{background:var(--old-bg);color:var(--old)} .c-draft{background:var(--draft-bg);color:var(--draft)}
 </style>
-<main class="ex-body">
+<main class="ex-column ex-body">
 <h1>Why pages go stale, and the fix in three pictures</h1>
 <p class="reading"><b>Reading chosen:</b> why the page on port 7391 can be older than <code>origin/master</code>, and what backlog #627 changes. As of master <code>fc5e0380</code>, 2026-11-12 10:45.</p>
 <div class="howto">Stable URL: <code>http://127.0.0.1:7391/latest</code>, always the newest page. To ask: select text or hover a heading → <b>ask</b> → type → <b>Send</b>, then say <i>"read my questions"</i>. If the URL doesn't load, run <code>python3 scripts/explainer-serve.py</code> (safe to run twice; a reboot stops it). Opened as a plain file, the page still reads fine but <b>Send</b> doesn't work.</div>

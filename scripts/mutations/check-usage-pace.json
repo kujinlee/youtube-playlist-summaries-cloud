@@ -2977,5 +2977,31 @@
     "expect": [
       "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin start-up and DENIES at 98.5% (r4 X1)"
     ]
+  },
+  {
+    "name": "backlog #938: the held-open run's kill tolerates only a group that is gone, not macOS's answer for one that is a zombie",
+    "file": "scripts/check-usage-pace.py",
+    "edits": [
+      [
+        "                        except (ProcessLookupError, PermissionError):\n                            pass    # refused",
+        "                        except ProcessLookupError:\n                            pass    # refused"
+      ]
+    ],
+    "expect": [
+      "run-hook: a held-open run whose kill answers PermissionError is reported as alive past its limit, no traceback (backlog #938)"
+    ]
+  },
+  {
+    "name": "backlog #938 review r1: the held-open run waits without a limit after a kill that can be refused",
+    "file": "scripts/check-usage-pace.py",
+    "edits": [
+      [
+        "p.communicate(timeout=grace)[0]",
+        "p.communicate()[0]"
+      ]
+    ],
+    "expect": [
+      "run-hook: a held-open run whose group refuses the kill and lives on is waited for no longer than the grace, and reported as still running (backlog #938 review r1)"
+    ]
   }
 ]

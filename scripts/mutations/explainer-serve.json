@@ -1265,5 +1265,16 @@
   },
   {"name": "explain-w2-t11 r1 (Codex CX-M2): generated_page sends backlog-table to GENERATED_DIR again, away from the served page /_stale reads", "file": "scripts/explainer-serve.py", "edits": [["    if name in SERVED_ROOT_PAGES:\n        return pathlib.Path(os.path.abspath(ROOT))", "    if False:\n        return pathlib.Path(os.path.abspath(ROOT))"]], "expect": ["⛔ explain wave 2 Task 11 r1 (Codex CX-M2): backlog-table's failed-rebuild marker is written beside the page under the served root, so /_stale answers `failed` there; nothing lands in GENERATED_DIR, and another page still answers GENERATED_DIR; a relative root is answered absolute in the cwd"]},
   {"name": "explain-w2-t11 r1 (Codex CX-M2): generated_page sends EVERY page to the served root, not only SERVED_ROOT_PAGES", "file": "scripts/explainer-serve.py", "edits": [["    if name in SERVED_ROOT_PAGES:\n", "    if name:\n"]], "expect": ["⛔ explain wave 2 Task 11 r1 (Codex CX-M2): backlog-table's failed-rebuild marker is written beside the page under the served root, so /_stale answers `failed` there; nothing lands in GENERATED_DIR, and another page still answers GENERATED_DIR; a relative root is answered absolute in the cwd", "fix-493 fold: generated_page names the file each page's generator writes — two names, two files in GENERATED_DIR"]},
-  {"name": "explain-w2-t11 r1 (Codex CX-M1): generated_page leaves a relative served root relative, unlike the root the runner hands the generator", "file": "scripts/explainer-serve.py", "edits": [["        return pathlib.Path(os.path.abspath(ROOT)) / f\"{name}.html\"", "        return pathlib.Path(ROOT) / f\"{name}.html\""]], "expect": ["⛔ explain wave 2 Task 11 r1 (Codex CX-M2): backlog-table's failed-rebuild marker is written beside the page under the served root, so /_stale answers `failed` there; nothing lands in GENERATED_DIR, and another page still answers GENERATED_DIR; a relative root is answered absolute in the cwd"]}
+  {"name": "explain-w2-t11 r1 (Codex CX-M1): generated_page leaves a relative served root relative, unlike the root the runner hands the generator", "file": "scripts/explainer-serve.py", "edits": [["        return pathlib.Path(os.path.abspath(ROOT)) / f\"{name}.html\"", "        return pathlib.Path(ROOT) / f\"{name}.html\""]], "expect": ["⛔ explain wave 2 Task 11 r1 (Codex CX-M2): backlog-table's failed-rebuild marker is written beside the page under the served root, so /_stale answers `failed` there; nothing lands in GENERATED_DIR, and another page still answers GENERATED_DIR; a relative root is answered absolute in the cwd"]},
+  {
+    "name": "backlog #928 review r1: request_stop asks a silent listener a second time, so it takes twice its deadline",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "                         timeout)\n    if buf is None or not buf.startswith(b\"HTTP/\") or b\"\\r\\n\" not in buf:\n        return \"no answer\"\n",
+        "                         timeout)\n    if not buf:\n        buf = _http_exchange(host, port, \"\", timeout)\n    if buf is None or not buf.startswith(b\"HTTP/\") or b\"\\r\\n\" not in buf:\n        return \"no answer\"\n"
+      ]
+    ],
+    "expect": "#748 request_stop keeps the deadline it is given: a silent listener is 'no answer' within it, at two deadlines"
+  }
 ]

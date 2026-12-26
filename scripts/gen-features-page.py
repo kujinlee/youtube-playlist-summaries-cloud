@@ -1291,7 +1291,7 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
     return f"""{ask_answerer.regenerated_head("Features — what this system does, and what it deliberately does not", "gen-features-page.py")}
 <style>{CSS}
 {page_chrome.chrome_css()}</style>
-<div class="wrap">
+<div class="ex-column wrap">
 <header class="mast">
   <div class="eyebrow">Derived from docs/features.md · nothing here is a second copy</div>
   <h1>Features</h1>

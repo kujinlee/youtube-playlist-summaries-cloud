@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3915 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-25T21:38:37Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8ca49add641f9381da4877d992aae1a9729ea64a",
+  "intrusions": [],
+  "loosening_answers": {
+    "0d84a8d9ea5c": "finding",
+    "615c8a38d051": "not a loosening",
+    "72a405281c55": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-sweep-on-time-r2-codex.txt",
+  "reason": "3915 chars",
+  "refused": false,
+  "review": "sweep-on-time-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-25T21:37:12Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-on-time-1070"
+}

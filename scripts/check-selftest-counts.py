@@ -168,6 +168,9 @@ POPULATION: frozenset[str] = frozenset({
     "backlog_vocab.py",
     # 2026-12-04, side job transcript-page: the /transcripts page builder, pinned in the branch that creates it.
     "transcript_browser.py",
+    # 2026-12-25, backlog #823: the runner of a self-test's parallel parts, pinned in the branch that creates it (a
+    # library, not a `check-*` guard).
+    "suite_parts.py",
     # 2026-12-03, backlog #481 (build r1 H2): the early-stop reporter, pinned in the branch that creates it.
     "suite_stop.py",
     # ⟳ 2026-11-16, backlog #657: pinned in the commit that creates it (the agent watchdog; not a `check-*` guard).
@@ -229,6 +232,8 @@ POPULATION: frozenset[str] = frozenset({
     "compaction-state.py",
     # ⟳ 2026-11-04 (PR #496 r2 X1): the sweep-red alert helper, pinned in the commit that creates it.
     "sweep-red-alert.py",
+    # ⟳ 2026-12-25 (backlog #1070): the nightly sweep's starter, pinned in the commit that creates it.
+    "start-full-sweep.py",
     # ⟳ 2026-11-06 (backlog #534): the batch full sweep, pinned in the commit that creates it.
     "batch-ci.py",
     # ⟳ 2026-11-09 (backlog #397): the CI-duration tripwire, pinned in the commit that creates it.

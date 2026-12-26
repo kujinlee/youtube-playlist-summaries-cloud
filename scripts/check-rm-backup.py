@@ -29,11 +29,33 @@ THE DECISION, for a PreToolUse payload (the first that applies wins):
                  or bare (r7: the lexer drops quotes, so no reading of bash's matching is safe; backlog #686)
     deny         the targets total more than MAX_BYTES or MAX_FILES (too large to copy on every call)
     deny         a copy failed (the `rm` must not run without its backup)
-    allow        every visible target is backed up, needs none (missing, inside this session's scratchpad or the
-                 backup root), and the copies are logged
+    allow        every visible target is backed up, needs none (missing, inside this session's own scratch
+                 folder or the backup root), and the copies are logged
+
+THE SCRATCH FOLDER (backlog #1051; the owner's yes, 2026-12-25): a delete inside THIS session's own scratch folder
+makes no backup and has no size limit. Everything outside it is protected, another session's scratch folder and this
+one's parent folders included. `in_scratch` is the one place that decides. The folder is
+
+    $CLAUDE_CODE_TMPDIR / claude-<uid> / s / <number> / scratchpad
+    $CLAUDE_CODE_TMPDIR / claude-<uid> / <project> / <session_id> / scratchpad      (the form before December 2026)
+
+where <number> is the first 8 bytes of sha256(session_id), modulo 10^12, as 12 digits. MEASURED 2026-12-25, not
+documented by Claude Code: it holds for 5 of 5 sessions' transcripts, and for all 884 scratch deletes in this hook's
+log. `session_id` is the payload's and $CLAUDE_CODE_TMPDIR is the HOOK process's, so nothing written in the command
+changes either. If one is missing or malformed, or Claude Code changes the number, nothing is exempt: the safe side.
 
 A REFUSAL IS THE ANSWER TO A SHAPE THE HOOK CANNOT READ (Phase 6, 2026-11-20): it is the safe side, and it is how a
 thrash on re-deriving bash's behaviour ends — `xargs rm`, brace lists, opaque variables and bracket targets alike.
+
+A `find` in that folder is exempt only when it is PLAIN (`_plain_find`): every start path is written out, absolute, with
+no variable, glob or brace; it follows no links; it deletes with `-delete` or `-exec rm [options] {}`, runs no other
+command and writes no file. A relative start is never exempt, nor is `$PWD` or a variable set from it: both need the
+shell's directory, and what the hook makes of a `cd` can be wrong (`set -P`, `CDPATH`, `env -C`, a `cd` that fails;
+CL-1). Any other `find` that has `-delete`, or an `rm` as a word of its own, is refused unless every start is in the
+backup root. At the older form of the folder (`<project>/<session>/scratchpad`) that refusal is new, on purpose: before
+this exemption any `find` there was allowed. An output file is refused inside the folder too, because `>` follows a link
+that `rm` does not (docs/reviews/coordinator/architecture-review-2026-12-25-scratch-delete.md). An `rm` inside quoted text (`-exec sh -c 'rm x' \\;`) is not seen, there
+as elsewhere (backlog #1068).
 
 WHAT IS READ. Heredoc bodies are removed first (their text is data, not commands). The rest is split into words by
 `shlex` with the shell operators as punctuation; a word is in a COMMAND POSITION at the start and after `;`, `&`,
@@ -56,7 +78,7 @@ is a `case` pattern only after `case W in` or `;;`/`;&`/`;;&` (r2 S16). Targets 
 `$VAR`/`${VAR}`, `${V:-x}`/`${V-x}` (assigned earlier in the command, else the hook's environment) and
 `*`/`?` globs, each target also kept as the literal name (bash passes an unmatched glob through); a variable's value holding blanks is backed up whole AND word by word (the quotes are gone). A glob matching
 nothing, like a missing file, needs no backup. `T=$(mktemp …)` is UNKNOWN — no exemption, it is a taint the hook cannot track
-(r2 S13/S14/R2-5/S17/S21) — except `T=$(mktemp [-d] /literal/scratchpad/x.XXXX)`, which is the glob of the names it
+(r2 S13/S14/R2-5/S17/S21) — except `T=$(mktemp [-d] <this session's scratch folder, literal>/x.XXXX)`, which is the glob of the names it
 can make, inside the scratchpad, so needs no backup: make temp dirs there.
 
 ⚠ BOUNDS, stated: an `rm` the shell builds at run time is not seen and not backed up — inside a quoted string
@@ -65,19 +87,20 @@ can make, inside the scratchpad, so needs no backup: make temp dirs there.
 whose delimiter is not on a line of its own takes the rest of the command as its body, as bash does: at worst an extra
 backup or a refusal, never a missed `rm` in real command text. A command NAME from an unknown variable (`$X v`) is
 not seen, nor is a glob word found after a runner's options (`timeout 5 /bin/r? v`). Containment in an exempt place is
-judged on the ENTRY `rm` removes (its last link not followed). The environment is the HOOK's, not the shell's after
+judged on the ENTRY `rm` removes (its last link not followed), as the disk is BEFORE the command runs. The environment is the HOOK's, not the shell's after
 earlier commands ran (a `source` is not followed).
 
 EXIT CODES: `--hook` 0 = allowed (silent) or denied (the decision on stdout as JSON) · 1 = NOT CHECKED (allowed,
 said on stderr). `--self-test` 0 = every case passed, 1 = a case failed.
 
-    python3 scripts/check-rm-backup.py --self-test  # 128 cases
+    python3 scripts/check-rm-backup.py --self-test  # 163 cases
 """
 from __future__ import annotations
 
 import datetime as _dt
 import fnmatch
 import glob
+import hashlib
 import itertools
 import json
 import os
@@ -91,6 +114,7 @@ from pathlib import Path
 MAX_BYTES = 256 * 1024 * 1024
 MAX_FILES = 20_000
 KEEP_DAYS = 14
+SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SEPARATORS = {";", "&", "&&", "|", "||", "|&", "(", ")", "\n", ";;", ";&", ";;&"}
 KEYWORDS = {"then", "do", "else", "elif", "{", "}", "!", "if", "while", "until"}
 LOOK_THROUGH = {"sudo", "command", "env", "nice", "time", "nohup", "exec", "builtin"}     # r2 R2-7: `builtin cd`
@@ -137,6 +161,10 @@ COMPOUND_OPEN, COMPOUND_CLOSE = {"if", "while", "until", "{"}, {"fi", "done", "e
 HEREDOC_RM = ("an unquoted heredoc body runs a command substitution with an `rm` the hook does not read; quote the "
               "delimiter (`<<'EOF'`)")
 FIND = "\0find"     # marks a `find … -delete` / `-exec rm` call: its start paths follow
+FIND_ODD = "\0find-odd"      # … one that is not `_plain_find`: the scratch exemption does not cover it (backlog #1051)
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+FIND_WRITES = {"-fprint", "-fprint0", "-fprintf", "-fls"}       # each empties the file it is given
+PLAIN_RM = re.compile(r"rm\0(?:--?[A-Za-z][A-Za-z-]*\0)*(?:--\0)?\{\}\0([;+])\0")   # `rm [options] {}`, NUL after each word
 
 
 class Unreadable(Exception):
@@ -496,7 +524,7 @@ def expand_words(word: str, env: dict[str, str | None]) -> list[str]:
     return [val] + val.split() if "$" in word and re.search(r"\s", val) else [val]
 
 
-def _mktemp_template(toks: list[str], s: int, scratch: str | None) -> str | None:
+def _mktemp_template(toks: list[str], s: int, scratch: tuple[str, str] | None) -> str | None:
     """`toks[s:]` is a substitution body that is exactly `mktemp [-d|-q|-u] /literal/name.XXX…` whose directory is this
     session's scratchpad, closed by `)` and a separator: the glob of the names it can make (`x.????`). Anything else
     is an unknown value (r2: the `mktemp` exemption is dropped — a value, not a taint)."""
@@ -512,7 +540,7 @@ def _mktemp_template(toks: list[str], s: int, scratch: str | None) -> str | None
     if len(rest) != 1 or not os.path.isabs(rest[0]) or re.search(r"[$`*?\[{\\]", rest[0]):
         return None
     m = re.fullmatch(r"(.*/)([^/]*?)(X{3,})", rest[0])
-    if not m or scratch not in os.path.realpath(m[1]) + "/":
+    if not m or not in_scratch(os.path.realpath(m[1]), scratch):
         return None
     return m[1] + m[2] + "?" * len(m[3])
 
@@ -570,8 +598,31 @@ def _opaque(toks: list[str], command: str, environ: dict[str, str]) -> tuple[boo
     return False, poisoned
 
 
+def _writes_file(cmd: list[str]) -> bool:
+    """Whether one simple command sends output to a file, which empties that file, wherever it is (backlog #1051, r2).
+    BOUND: only the `find`'s own redirections; one on a `{ …; }` round it is as unseen here as a bare `> FILE`."""
+    return any(w in REDIRECTS and ">" in w and to != "/dev/null" and not (w == ">&" and re.fullmatch(r"\d+|-", to))
+               for w, to in zip(cmd, cmd[1:] + [""]))
+
+
+def _plain_find(tests: list[str], starts: list[str]) -> bool:
+    """THE one rule for a `find` the scratch exemption covers (backlog #1051): what it deletes is under the start paths
+    written. `starts` are as written, not expanded; `tests` is every word after them. `-L`/`-follow` are refused before."""
+    if not starts or any(not os.path.isabs(t) or re.search(r"[*?\[{$`]", t) for t in starts):
+        return False         # relative or `$PWD`: the shell's directory is a guess. `--`, `-O3`, `-files0-from` hide the real
+    if any(re.search(r"[$`]", w) or "{" in w and w != "{}" for w in tests):     # start. A glob may match a link out
+        return False         # the shell may turn it into more words; the lexer drops the quotes in `{"}",W/dir}`
+    if FIND_WRITES & set(tests):
+        return False
+    for a in (a for a, w in enumerate(tests) if w in FIND_EXEC):
+        m = PLAIN_RM.match("".join(w.translate(UNPROTECT) + "\0" for w in tests[a + 1:]))
+        if not m or m[1] == "+" and tests[a] in ("-ok", "-okdir"):
+            return False     # only `rm [options] {}`: no other command, path or `{}/..`. `+` does not end an `-ok`
+    return True
+
+
 def rm_calls(command: str, cwd: str, environ: dict[str, str],
-             scratch: str | None = None) -> list[tuple[list[str], str | None]]:
+             scratch: tuple[str, str] | None = None) -> list[tuple[list[str], str | None]]:
     """Each `rm` in a command position: (its expanded target words, the cwd it runs in or None if unknown)."""
     toks = words(command)
     env: dict[str, str | None] = dict(environ)
@@ -686,7 +737,7 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
         elif base == "xargs" and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]):
             raise Refuse("`xargs rm` deletes targets the hook cannot see")
         elif base == "find" and ("-delete" in args or (
-                {"-exec", "-execdir", "-ok", "-okdir"} & set(args)       # `-exec sudo rm {}` is an `-exec rm`
+                FIND_EXEC & set(args)       # `-exec sudo rm {}` is an `-exec rm`
                 and any(os.path.basename(w.lstrip("\\")) == "rm" for w in args[1:]))):
             starts = []
             lead, follow = 1, False
@@ -702,7 +753,8 @@ def rm_calls(command: str, cwd: str, environ: dict[str, str],
                     break
                 starts.append(w)
             found = [t for raw in (starts or ["."]) for t in expand_words(raw, env)]
-            calls.append(([FIND] + found, here))
+            plain = not _writes_file(cmd) and _plain_find(args[lead + len(starts):], starts)
+            calls.append(([FIND if plain else FIND_ODD] + found, here))
         elif name == "cd":
             old = here
             simple = (depth == 0 and not guarded and prev_sep in (None, ";", "&&", "\n")
@@ -773,6 +825,36 @@ def _inside(path: str, root: str) -> bool:
         return False
 
 
+def _number(session: str) -> str:
+    """The folder number Claude Code gives a session (measured, see the docstring's SCRATCH FOLDER)."""
+    return f"{int.from_bytes(hashlib.sha256(session.encode()).digest()[:8], 'big') % 10**12:012d}"
+
+
+def scratch_key(payload: dict, environ: dict[str, str]) -> tuple[str, str] | None:
+    """(Claude Code's temp folder for this user, resolved; the session id), or None: then nothing is exempt. Both come
+    from the hook's own payload and environment, which no word of the command can set."""
+    session, tmp = payload.get("session_id"), environ.get("CLAUDE_CODE_TMPDIR") or ""
+    if not isinstance(session, str) or not SESSION_ID.fullmatch(session) or not os.path.isabs(tmp):
+        return None
+    return os.path.realpath(os.path.join(tmp, f"claude-{os.getuid()}")), session
+
+
+def scratch_dir(payload: dict, environ: dict[str, str]) -> str | None:
+    """This session's scratch folder, to name it in a message."""
+    key = scratch_key(payload, environ)
+    return os.path.join(key[0], "s", _number(key[1]), "scratchpad") if key else None
+
+
+def in_scratch(path: str, key: tuple[str, str] | None) -> bool:
+    """THE one rule for "inside this session's own scratch folder" (backlog #1051), the folder itself included. Judged
+    on the ENTRY `rm` removes, so a path that leaves through a link is outside."""
+    if key is None:
+        return False
+    base, session = key
+    parts = os.path.relpath(_entry(path), base).split(os.sep)[:3]
+    return parts == ["s", _number(session), "scratchpad"] or parts[0] != ".." and parts[1:] == [session, "scratchpad"]
+
+
 def _size(path: str) -> tuple[int, int]:
     """(bytes, files) under path, stopping early once past either cap."""
     if os.path.islink(path) or not os.path.isdir(path):
@@ -805,23 +887,24 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not os.path.isabs(cwd):
         raise Unreadable("the payload has no absolute `cwd`")
-    session = str(payload.get("session_id") or "")
+    scratch = scratch_key(payload, environ)
     out: list[str] = []
     try:
-        calls = rm_calls(command, cwd, environ, f"/{session}/scratchpad/" if session else None)
+        calls = rm_calls(command, cwd, environ, scratch)
     except (Unreadable, Refuse) as exc:
         if no_rm and not isinstance(exc, PatternName):
             return []     # read only for a pattern command name (`/bin/r? v`); anything else names no `rm`
         raise
     for targets, here in calls:
-        if targets and targets[0] == FIND:
+        if targets and targets[0] in (FIND, FIND_ODD):
             # a `find` that deletes: allowed only when every start path is exempt (it needs no backup)
-            for t in targets[1:]:
-                base = t if os.path.isabs(t) else (os.path.join(here, t) if here is not None else None)
-                if base is None or not all(_inside(p, root) or (session and f"/{session}/scratchpad/" in _entry(p) + "/")
-                                           for p in (base, os.path.realpath(base))):    # -H, `link/`: where it LEADS
-                    raise Refuse("`find -delete` / `-exec rm` outside the session scratchpad deletes targets the "
-                                 "hook cannot see")
+            starts = [t if os.path.isabs(t) else os.path.join(here, t) if here is not None else None for t in targets[1:]]
+            ends = [p for t in starts if t is not None for p in (t, os.path.realpath(t))]    # -H, `link/`: where it LEADS
+            if None in starts or not all(_inside(p, root) or targets[0] == FIND and in_scratch(p, scratch) for p in ends):
+                raise Refuse("a `find` with `-delete` or an `rm` deletes targets the hook cannot see. In the session "
+                             "scratchpad write it as `find /absolute/path [tests] -delete` or `… -exec rm [options] {} "
+                             "\\;`: no relative path, `( )`, `$`, `{…}`, other command or output file, and any "
+                             "redirection last, to `/dev/null` or a descriptor")
             continue
         for t in targets:
             # r7: ANY `[` in a target is refused, quoted, escaped or bare. The lexer drops quotes, so `"[a]"[bc]` (one
@@ -845,7 +928,7 @@ def plan(payload: dict, environ: dict[str, str], root: str) -> list[str]:
                     continue
                 if follow and os.path.islink(m):
                     m = os.path.realpath(m)
-                if _inside(m, root) or (session and f"/{session}/scratchpad/" in _entry(m) + "/"):
+                if _inside(m, root) or in_scratch(m, scratch):
                     continue
                 out.append(m)
     total, count = 0, 0
@@ -909,10 +992,15 @@ def decide(payload: object, environ: dict[str, str], root: str, now: _dt.datetim
         if paths:
             back_up(paths, payload, root, now)
     except Refuse as exc:
+        scratch = scratch_dir(payload, environ)
+        where = (f"make temp dirs in this session's scratch folder with its literal path (`mktemp -d "
+                 f"{shlex.quote(scratch + '/x.XXXX')}`); "
+                 f"deletes inside that folder need no backup and have no size limit" if scratch else
+                 "note that this session's scratch folder is not known here, so nothing is exempt")
         return (f"⛔ REFUSED (backlog #685): {exc}. An `rm` runs only after its targets are backed up, and this hook "
                 f"could not do that. Write each target as a literal path (a variable assigned earlier in the SAME "
-                f"command is fine), or make temp dirs in the session scratchpad (`mktemp -d \"$SCRATCH/x.XXXX\"` with a "
-                f"literal scratchpad path), which needs no backup, or copy the target under {root}/ yourself and delete it with `rm` on the literal path.")
+                f"command is fine), or {where}, "
+                f"or copy the target under {root}/ yourself and delete it with `rm` on the literal path.")
     return None
 
 
@@ -970,19 +1058,25 @@ def _self_test_body() -> int:
         tmp = os.path.realpath(tmp)
         work = os.path.join(tmp, "repo", "sub")
         root = os.path.join(tmp, "backups")
-        scratch = os.path.join(tmp, "sess-1", "scratchpad")
-        for d in (work, scratch, os.path.join(work, "dir", "inner")):
+        # two MEASURED pairs (backlog #1051): the session id, and the folder number Claude Code gave that session
+        sid, number = "16dc5032-f2c7-4d06-ba4d-bff2c5ea6bee", "642214957085"
+        sid2, number2 = "24da9b92-6597-4350-af08-f7b090df154a", "001930516083"
+        base = os.path.join(tmp, "ctmp", f"claude-{os.getuid()}")
+        scratch = os.path.join(base, "s", number, "scratchpad")
+        scratch2 = os.path.join(base, "s", number2, "scratchpad")
+        for d in (work, scratch, scratch2, os.path.join(work, "dir", "inner")):
             os.makedirs(d, exist_ok=True)
         for f, body in (("a.tmp", "A"), ("b.txt", "B"), ("dir/inner/c", "C")):
             Path(work, f).write_text(body)
         Path(tmp, "repo", "x.tmp").write_text("X")
         Path(scratch, "s.txt").write_text("S")
+        Path(scratch2, "s.txt").write_text("S2")
         os.symlink(os.path.join(work, "b.txt"), os.path.join(work, "link"))
         now = _dt.datetime(2026, 11, 20, 16, 0, 0)
-        env = {"HOME": tmp, "KNOWN": work}
+        env = {"HOME": tmp, "KNOWN": work, "CLAUDE_CODE_TMPDIR": os.path.join(tmp, "ctmp")}
 
         def pay(command, tool="Bash", cwd=work):
-            return {"tool_name": tool, "session_id": "sess-1", "cwd": cwd, "tool_input": {"command": command}}
+            return {"tool_name": tool, "session_id": sid, "cwd": cwd, "tool_input": {"command": command}}
 
         def targets(command, cwd=work, environ=env):
             try:
@@ -993,6 +1087,13 @@ def _self_test_body() -> int:
                 return "not checked"
             except Exception as exc:     # r2 R2-12: a crash is a red CASE, not a dead suite
                 return f"crashed: {type(exc).__name__}"
+
+        def as_session(session, command):
+            try:
+                return sorted(os.path.relpath(p, tmp) for p in plan({**pay(command), "session_id": session}, env, root))
+            except TypeError:     # a crash is a red CASE, not a dead suite
+                return "crashed"
+        rel, rel2 = os.path.relpath(scratch, tmp), os.path.relpath(scratch2, tmp)
 
         # ── which `rm`s are seen, and what they back up
         case("the measured failure: `rm ../x.tmp` from a subdirectory is backed up",
@@ -1008,9 +1109,162 @@ def _self_test_body() -> int:
         case("a missing target, and a glob matching nothing, need no backup", targets("rm -f nope.txt *.zzz"), [])
         case("a target in this session's scratchpad needs no backup", targets(f"rm {scratch}/s.txt"), [])
         case("a target in ANOTHER session's scratchpad is backed up",
-             sorted(os.path.relpath(p, tmp) for p in plan({**pay(f"rm {scratch}/s.txt"), "session_id": "other"},
-                                                          env, root)),
-             ["sess-1/scratchpad/s.txt"])
+             [as_session(s, f"rm {d}/s.txt") for s in (sid, sid2) for d in (scratch, scratch2)],
+             [[], [f"{rel2}/s.txt"], [f"{rel}/s.txt"], []])
+        # ── backlog #1051: which folder is this session's own scratch, each case with its protected side
+        case("the scratch folder's number is computed from the session id, as measured on two sessions (backlog #1051)",
+             [scratch_dir({"session_id": s}, env) for s in (sid, sid2)], [scratch, scratch2])
+        for d in (scratch, scratch2, work):
+            os.makedirs(os.path.join(d, "big"))
+            for n in "12":
+                Path(d, "big", n).write_text(n)
+        global MAX_FILES
+        saved, MAX_FILES = MAX_FILES, 1
+        try:
+            case("a tree over the cap is allowed in this session's scratch only (backlog #1051)",
+                 [targets(f"rm -rf {d}/big") for d in (scratch, scratch2, work)], [[], "refused", "refused"])
+        finally:
+            MAX_FILES = saved
+        case("`find -delete` in another session's scratch, or from the parent of this one's, is refused (backlog #1051)",
+             [targets(f"find {d} -delete") for d in (scratch, scratch2, os.path.dirname(scratch), base)],
+             [[]] + ["refused"] * 3)
+        # what a `find` in the scratch folder may run (backlog #1051): each refusal beside the plain form, allowed
+        def finds(*tails, cwd=work):
+            return [targets("find " + t.replace("S/", scratch + "/").replace("W/", work + "/"), cwd=cwd) for t in tails]
+        case("a `find` in the scratch folder may delete with `-delete` or `-exec rm [options] {}` (backlog #1051)",
+             finds("S/ -delete", "S/ -type f -exec rm -rf {} \\;", "S/ -exec rm {} ';'", "S/ -execdir rm -f -- {} +",
+                   "S/ -exec rm {} \\; -o -exec rm -r {} +", "-H S/ -delete"), [[]] * 6)
+        case("a scratch `find` whose `-exec rm` names an outside path is refused, each exec form (backlog #1051)",
+             finds(*(f"S/ {x} rm -rf W/dir \\;" for x in ("-exec", "-execdir", "-ok", "-okdir"))), ["refused"] * 4)
+        case("every exec clause of a scratch `find` must be plain, beside `-delete` too (backlog #1051)",
+             finds("S/ -exec rm {} \\; -exec rm -rf W/dir \\;", "S/ -delete -exec rm -rf W/dir \\;",
+                   "S/ -exec rm {} \\; -exec sh -c 'rm -rf W/dir' \\;"), ["refused"] * 3)
+        case("`{}` with a prefix, a suffix or a second operand is refused in a scratch `find` (backlog #1051)",
+             finds("S/ -exec rm -rf {}/../../x \\;", "S/ -exec rm -rf W/{} \\;", "S/ -exec rm -rf {} W/dir \\;",
+                   "S/ -exec rm -rf W/dir {} +", "S/ -exec rm -- -x {} \\;", "S/ -exec rm - {} \\;"), ["refused"] * 6)
+        case("a wrapped `rm` in a scratch `find` is refused (backlog #1051)",
+             finds("S/ -exec sudo rm {} \\;", "S/ -exec sh -c 'x' rm \\;"), ["refused"] * 2)
+        case("an `rm` in quoted text is not seen, in the scratch folder as outside it (backlog #1051)",
+             finds("S/ -exec python3 -c 'print(\"rm x\")' \\;", "S/ -exec grep -l 'rm x' {} \\;", "W/ -exec sh -c 'rm x' \\;"),
+             [[]] * 3)
+        case("a word the shell still expands is refused in a scratch `find` (backlog #1051)",
+             finds("S/ -delete $X", "S/ -delete $(cat x)", "S/ -delete {-exec,rm,W/dir}"), ["refused"] * 3)
+        case("a brace list with a quoted `}` is refused in a scratch `find`, as a start and as a test (backlog #1051)",
+             finds('{"}",W/dir} -delete', 'S/1/{"}",../../../dir} -delete',
+                   'S/ -delete -name {"}",-exec} rm -rf W/dir \\;', "S/ -name {} -delete"), ["refused"] * 3 + [[]])
+        case("a scratch `find` that writes a file is refused, each of the four tests (backlog #1051)",
+             finds(*(f"S/ {x} W/b.txt -delete" for x in ("-fprint", "-fprint0", "-fls", "-fprintf"))), ["refused"] * 4)
+        case("`+` ends an `-exec`, not an `-ok`: the words after it are deleted too (backlog #1051)",
+             finds(*(f"S/ {x} rm -rf {{}} + W/dir \\;" for x in ("-ok", "-okdir")), "S/ -ok rm {} \\;"),
+             ["refused"] * 2 + [[]])
+        os.symlink(os.path.join(work, "dir"), os.path.join(scratch, "out"))
+        case("a glob in a scratch `find` start is refused: a match may be a link leading outside (backlog #1051)",
+             finds("S/*/ -delete", "S/o?t/ -delete", "S/[o]ut/ -delete") + [targets(f"G='*/'; find {scratch}/$G -delete")],
+             ["refused"] * 4)
+        os.remove(os.path.join(scratch, "out"))
+        case("a scratch `find` that follows links is refused (backlog #1051)",
+             finds("-L S/ -delete", "S/ -follow -delete", "-HL S/ -exec rm {} \\;")
+             + [targets("X=-L; find $X . -delete", cwd=scratch)], ["refused"] * 4)
+        case("a `find` run in the scratch folder must write its start path: `-files0-from`, `--`, `-O3` hide it (backlog #1051)",
+             finds("-files0-from list -delete", "-- W/ -delete", "-O3 W/ -delete", cwd=scratch), ["refused"] * 3)
+        case("a relative start is refused wherever the hook believes the shell is, an absolute one is not (backlog #1051)",
+             [targets(c.replace("S/", scratch + "/"), cwd=scratch) for c in (
+                 "find . -delete", "cd S/ && find ~-/dir -delete", "cd S/none/..; find . -delete",
+                 f"CDPATH={work}; cd dir && find . -delete", f"env -C {work} find . -delete",
+                 f"Y=$(echo cd); $Y {work}; find . -delete", "cd S/ && find ~user/x -delete", "find S/ s.txt -delete",
+                 f"cd {work}; find S/ -delete")], ["refused"] * 8 + [[]])
+        case("a start written with a variable is refused: `$PWD` is as much a guess as a relative path (backlog #1051)",
+             [targets(c, cwd=scratch) for c in (
+                 f"Y=$(echo cd); $Y {work}; find $PWD -delete", f"cd {scratch}/none/..; find ${{PWD}}/x -delete",
+                 f"CDPATH={work}; cd dir && find $OLDPWD -delete", "D=$PWD; find $D -delete", f"X=dir; find {scratch}/$X -delete",
+                 f'find "{scratch}/$(echo x)" -delete')], ["refused"] * 6)
+        os.makedirs(os.path.join(root, "x"))
+        case("a `find` in the backup root is judged by its start paths alone, as before (backlog #1051)",
+             [targets(f"find {root}/{t}") for t in ("x -exec rm -rf {}/y \\;", "* -delete")]
+             + [targets("find . -delete", cwd=os.path.join(root, "x")), targets(f"find {root}/x {work}/dir -delete")],
+             [[]] * 3 + ["refused"])
+        shutil.rmtree(root)
+        case("the scratch folder's parents are backed up, its content is not (backlog #1051)",
+             [targets(f"rm -rf {d}") for d in (f"{scratch}/big", f"{scratch}/..", os.path.dirname(scratch), f"{base}/s")],
+             [[], [os.path.dirname(rel)], [os.path.dirname(rel)], [os.path.dirname(os.path.dirname(rel))]])
+        os.symlink(os.path.join(work, "dir"), os.path.join(scratch, "out"))
+        case("a link in the scratch folder is removed freely; what it leads to outside is backed up (backlog #1051)",
+             [targets(f"rm {scratch}/out"), targets(f"rm -rf {scratch}/out/"), targets(f"rm {scratch}/out/inner/c"),
+              in_scratch(f"{scratch}/out/inner/c", scratch_key(pay(""), env))],
+             [[], ["repo/sub/dir"], ["repo/sub/dir/inner/c"], False])
+        os.remove(os.path.join(scratch, "out"))
+        os.rename(scratch, scratch + ".aside")
+        os.symlink(work, scratch)
+        case("a scratch folder replaced by a link does not exempt what the link leads to (backlog #1051)",
+             targets(f"rm {scratch}/a.tmp"), ["repo/sub/a.tmp"])
+        os.remove(scratch)
+        os.rename(scratch + ".aside", scratch)
+        fake = os.path.join(tmp, "fake")
+        alike = [os.path.join(fake, f"claude-{os.getuid()}", "s", number, "scratchpad"),
+                 os.path.join(work, "s", number, "scratchpad"), os.path.join(work, sid, "scratchpad"),
+                 os.path.join(tmp, "ctmp", f"claude-{os.getuid() + 1}", "s", number, "scratchpad"),
+                 os.path.join(base, "s", number, "other", "scratchpad"), os.path.join(tmp, "ctmp", sid, "scratchpad")]
+        for d in alike:
+            os.makedirs(d)
+            Path(d, "f").write_text("F")
+        case("a path that only looks like the scratch folder is backed up (backlog #1051)",
+             [targets(f"rm {d}/f") for d in alike], [[os.path.relpath(d, tmp) + "/f"] for d in alike])
+        case("a variable set inside the command never moves the scratch folder; the hook's own does (backlog #1051)",
+             [targets(f"CLAUDE_CODE_TMPDIR={fake} rm {alike[0]}/f"),
+              targets(f"CLAUDE_CODE_TMPDIR={fake}; rm {alike[0]}/f"),
+              targets(f"export CLAUDE_CODE_TMPDIR={fake} CLAUDE_CODE_SESSION_ID={sid2}; rm {scratch2}/s.txt"),
+              targets(f"rm {alike[0]}/f", environ={**env, "CLAUDE_CODE_TMPDIR": fake})],
+             [[os.path.relpath(alike[0], tmp) + "/f"]] * 2 + [[f"{rel2}/s.txt"], []])
+        case("a missing, empty or relative temp folder in the hook's environment exempts nothing (backlog #1051)",
+             [targets(f"rm {scratch}/s.txt", environ=e) for e in
+              ({"HOME": tmp}, {**env, "CLAUDE_CODE_TMPDIR": ""},
+               {**env, "CLAUDE_CODE_TMPDIR": os.path.relpath(os.path.join(tmp, "ctmp"))})], [[f"{rel}/s.txt"]] * 3)
+        odd = ["", None, 7, "x", "..", sid.upper(), sid + "\n"]
+        for s in odd:       # the folder a careless reading of that id would exempt
+            Path(_made(os.path.join(base, "s", _number(str(s)), "scratchpad")), "f").write_text("F")
+        case("a missing or malformed session id exempts nothing (backlog #1051)",
+             [as_session(s, f"rm {base}/s/{_number(str(s))}/scratchpad/f") for s in odd],
+             [[os.path.relpath(base, tmp) + f"/s/{_number(str(s))}/scratchpad/f"] for s in odd])
+        olds = [Path(_made(os.path.join(base, "-a-project", s, "scratchpad")), "f") for s in (sid, sid2)]
+        for f in olds:
+            f.write_text("F")
+        case("the older folder form, named by the full session id, is exempt for its own session only (backlog #1051)",
+             [targets(f"rm {f}") for f in olds], [[], [os.path.relpath(olds[1], tmp)]])
+        case("a `mktemp` template in another session's scratch is unknown (backlog #1051)",
+             [targets(f"T=$(mktemp -d {d}/x.XXXX); rm -rf $T") for d in (scratch, scratch2)], [[], "refused"])
+        odd = os.path.join(tmp, "t $NO 'q")
+        hint = decide(pay("rm $(x)"), {**env, "CLAUDE_CODE_TMPDIR": odd}, root, _dt.datetime(2026, 11, 20))
+        case("the `mktemp` line in a refusal, read by a shell, names the folder letter for letter (backlog #1051, r2)",
+             "`mktemp -d '" + str(scratch_dir(pay("x"), {**env, "CLAUDE_CODE_TMPDIR": odd})).replace("'", "'\"'\"'")
+             + "/x.XXXX'`" in (hint or ""), True)
+        case("a `find` over this session's scratch and the backup folder together is exempt; with a third it is refused "
+             "(backlog #1051, r2)",
+             [targets(f"find {root}/x {scratch} -delete"), targets(f"find {root}/x {scratch} {work}/dir -delete")],
+             [[], "refused"])
+        case("a scratch `find` that writes its output to a file is refused; to `/dev/null` or a descriptor it is not "
+             "(backlog #1051, r2)",
+             [targets(f"find {scratch} -delete {r}") for r in
+              (f"> {work}/c.txt", f"2> {work}/c.txt", f">> {work}/c.txt", f">| {work}/c.txt", f"&> {work}/c.txt",
+               f">& {work}/c.txt", "> /dev/null", "2>/dev/null", "2>&1", "> /dev/null 2>&1", ">&-")],
+             ["refused"] * 6 + [[]] * 5)
+        case("a scratch `find` with an output file before it or between its words is refused (backlog #1051, r2)",
+             [targets(c) for c in (f"> {work}/c.txt find {scratch} -delete", f"find {scratch} > {work}/c.txt -delete",
+                                   f"find {scratch} -name x > {work}/c.txt -delete")], ["refused"] * 3)
+        os.symlink(os.path.join(work, "a.tmp"), os.path.join(scratch, "out-link"))
+        case("a scratch `find` whose output file is INSIDE the scratch folder is refused too: a name there can be a link "
+             "out, which `>` follows and `rm` does not (backlog #1051, Phase 6)",
+             [targets(f"find {scratch}/d6 -delete {r}") for r in
+              (f"> {scratch}/out", f"> {scratch}/out-link", f">> {scratch}/out-l*")], ["refused"] * 3)
+        os.remove(os.path.join(scratch, "out-link"))
+        other = {**pay(""), "session_id": sid[:-1] + ("0" if sid[-1] != "0" else "1")}
+        case("the scratch folder belongs to one session and one temp folder (backlog #1051)",
+             [in_scratch(f"{scratch}/a", scratch_key(p, e)) for p, e in
+              ((pay(""), env), (other, env), (pay(""), {**env, "CLAUDE_CODE_TMPDIR": work}), (pay(""), {}))]
+             + [in_scratch(f"{work}/a", scratch_key(pay(""), env))], [True] + [False] * 4)
+        case("a refusal names this session's scratch folder, or says it is not known (backlog #1051)",
+             [f'mktemp -d {shlex.quote(scratch + "/x.XXXX")}`' in decide(pay("rm $(x)"), env, root, _dt.datetime(2026, 11, 20)),
+              "not known" in decide(pay("rm $(x)"), {"HOME": tmp}, root, _dt.datetime(2026, 11, 20)),
+              "not known" in decide(pay("rm $(x)"), env, root, _dt.datetime(2026, 11, 20))], [True, True, False])
         case("`sudo rm`, `command rm`, `\\rm` and `/bin/rm` are seen",
              targets("sudo rm a.tmp; command rm b.txt; \\rm ../x.tmp; /bin/rm dir/inner/c"),
              ["repo/sub/a.tmp", "repo/sub/b.txt", "repo/sub/dir/inner/c", "repo/x.tmp"])
@@ -1296,10 +1550,10 @@ def _self_test_body() -> int:
 
         # ── the copy itself
         case("a refusal tells the reader to make temp dirs in the scratchpad (r2 S21)",
-             "mktemp -d \"$SCRATCH/x.XXXX\"" in (decide(pay("T=$(mktemp -d); rm -rf $T"), env, root, now) or ""), True)
+             f'mktemp -d {shlex.quote(scratch + "/x.XXXX")}' in (decide(pay("T=$(mktemp -d); rm -rf $T"), env, root, now) or ""), True)
         reason = decide(pay("rm -rf dir ../x.tmp link"), env, root, now)
         case("decide allows once the copies are made", reason, None)
-        stamp = os.path.join(root, "sess-1", now.strftime("%Y%m%d-%H%M%S-%f"))
+        stamp = os.path.join(root, sid, now.strftime("%Y%m%d-%H%M%S-%f"))
         case("the file is copied with its content",
              Path(stamp, tmp.lstrip("/"), "repo", "x.tmp").read_text(), "X")
         case("the directory is copied whole", Path(stamp, work.lstrip("/"), "dir", "inner", "c").read_text(), "C")
@@ -1326,7 +1580,6 @@ def _self_test_body() -> int:
              (True, True))
 
         # ── the size cap
-        global MAX_FILES
         saved, MAX_FILES = MAX_FILES, 1
         try:
             case("targets over the cap are refused", targets("rm -r dir a.tmp"), "refused")
@@ -1387,6 +1640,11 @@ def _self_test_body() -> int:
     total = passed + len(failures)
     print(f"{passed}/{total} self-test cases passed")
     return 0 if not failures else 1
+
+
+def _made(path: str) -> str:
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def _raises(fn) -> str:

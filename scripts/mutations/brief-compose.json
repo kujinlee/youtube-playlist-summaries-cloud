@@ -30,8 +30,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    styled = (head + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + TRAY_END",
-        "    styled = (head + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + \"\""
+        "    styled = (head + COLUMN_FLOOR + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + TRAY_END",
+        "    styled = (head + COLUMN_FLOOR + column_css + SHIM + \"\\n\" + TRAY_BEGIN + \"\\n\" + css + \"\\n\" + \"\""
       ]
     ],
     "expect": [
@@ -333,8 +333,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "        body = f'\\n<div class=\"{page_chrome.TEXT_SCOPE_CLASS}\">{body}</div>\\n'",
-        "        body = body"
+        "        scope.append(page_chrome.TEXT_SCOPE_CLASS)",
+        "        pass"
       ]
     ],
     "expect": [
@@ -372,8 +372,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "            and not page_chrome.has_text_consumer(content)):",
-        "            and True):"
+        " and not page_chrome.has_text_consumer(content):",
+        " and True:"
       ]
     ],
     "expect": [
@@ -411,8 +411,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    if (page_chrome.has_text_control(chrome_bar)\n",
-        "    if (True\n"
+        "if page_chrome.has_text_control(chrome_bar) and",
+        "if True and"
       ]
     ],
     "expect": [
@@ -2412,10 +2412,10 @@
         "        return None, f\"brief-compose: the fragment's subject is refused — {exc}\"",
         "        subj, unread = (\"concept\", \"\"), None"
       ],
-   [
-    "subject_line_html(page_markup.subject(content), ",
-    "subject_line_html(None, "
-   ]
+      [
+        "subject_line_html(page_markup.subject(content), ",
+        "subject_line_html(None, "
+      ]
     ],
     "expect": "backlog #475 2.3: a NEW topic page with an unknown subject (goal:x; backlog 5) is refused, exit 2 each, naming the four forms, nothing written"
   },
@@ -2620,5 +2620,93 @@
       ]
     ],
     "expect": "backlog #959: an untyped fragment over a page that writes its page-type outside its head is refused, naming it; over one that writes only a historical mark there it recomposes"
+  },
+  {
+    "name": "backlog #1069: the page is not given the composer's column",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "else COLUMN_CSS",
+        "else \"\""
+      ]
+    ],
+    "expect": "backlog #1069: a fragment that marks no column gets the composer's, once; its marked twin gets none"
+  },
+  {
+    "name": "backlog #1069: the column is added over the fragment's own",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "has_column(content) else",
+        "False else"
+      ]
+    ],
+    "expect": "backlog #1069: a fragment that marks no column gets the composer's, once; its marked twin gets none"
+  },
+  {
+    "name": "backlog #1069: the column class is left off the container",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "[COLUMN_CLASS] if column_css else []",
+        "[]"
+      ]
+    ],
+    "expect": "backlog #1069: a fragment that marks no column gets the composer's, once; its marked twin gets none"
+  },
+  {
+    "name": "backlog #1069: a page with no switcher gets no container",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if scope:\n        body = f",
+        "    if page_chrome.TEXT_SCOPE_CLASS in scope:\n        body = f"
+      ]
+    ],
+    "expect": "backlog #1069: a fragment with its own switcher scope, or with no palettes, gets the column too"
+  },
+  {
+    "name": "backlog #1069: the marker is read as text anywhere",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "return COLUMN_CLASS in page_chrome._scan(content).classes",
+        "return COLUMN_CLASS in content"
+      ]
+    ],
+    "expect": "backlog #1069: a marker in a comment, a script, a template or the prose marks nothing"
+  },
+  {
+    "name": "backlog #1069: a class that only starts like the marker counts",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "return COLUMN_CLASS in page_chrome._scan(content).classes\n",
+        "return any(c.startswith(COLUMN_CLASS) for c in page_chrome._scan(content).classes)\n"
+      ]
+    ],
+    "expect": "backlog #1069: a column of its own that is not marked gets the composer's round it, whatever its rule says"
+  },
+  {
+    "name": "backlog #1069: the floor rule is left out",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "(head + COLUMN_FLOOR + column_css",
+        "(head + column_css"
+      ]
+    ],
+    "expect": "backlog #1069: every page carries the floor for a marked element, once, after the fragment's own rules"
+  },
+  {
+    "name": "backlog #1069: the floor comes before the fragment's rules",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    styled = (head + COLUMN_FLOOR + column_css",
+        "    styled = (COLUMN_FLOOR.join(head.split('<style>', 1)) + column_css"
+      ]
+    ],
+    "expect": "backlog #1069: every page carries the floor for a marked element, once, after the fragment's own rules"
   }
 ]

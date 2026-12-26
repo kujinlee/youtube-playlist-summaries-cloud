@@ -14,8 +14,8 @@ this script's own cases, so a table that drifts from `ci.yml` goes red.
 
 BOUND (spec §5.4), stated: the gate is a best-effort choke point on the commands typed as the outer command.
 NOT covered, each by name: a `git push` or `gh` call inside any other script, behind a shell alias or
-function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; a
-scheduled run. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
+function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; the
+nightly full sweep. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
 OUTSIDE HOME every spelled start is `unread` (plan P18/P19; Phase 6 of repo-trust, 2026-12-05): a start is read
 precisely only when its place is POSITIVELY home (a directory one of home's worktrees holds, or a `gh -R` /
 `GH_REPO` value naming home's repository); anything else, including "cannot tell", counts, is refused at the limit
@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1117 cases
+    python3 scripts/ci-capacity.py --self-test  # 1126 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -715,7 +715,7 @@ def _indent(line: str) -> int:
 #
 # WHAT IT IS FOR. Its only consumer is this script's own self-test (plan Task 1 rows 11-12): nothing at run time
 # reads it.
-# It is a drift detector for the gate's rule (a pull-request event starts a `CI` run; no manual start exists), so a MISS
+# It is a drift detector for the gate's rule (a pull-request event starts a `CI` run; a manual start is light), so a MISS
 # (a real filter or dispatch trigger read as none) is the UNSAFE direction, and a false report the price: one red case
 # naming the line, on the pull request that edited the workflow.
 #
@@ -855,10 +855,10 @@ def ci_heavy_jobs(ci_text: str) -> int:
 
 
 def ci_schedule_parallel(ci_text: str) -> int:
-    """The nightly sweep's `max-parallel` (the value chosen when the event is `schedule`)."""
-    m = re.findall(r"max-parallel:\s*\$\{\{\s*github\.event_name\s*==\s*'schedule'\s*&&\s*(\d+)", ci_text)
+    """The nightly sweep's `max-parallel` (the value chosen when the event is `workflow_dispatch`, backlog #1070)."""
+    m = re.findall(r"max-parallel:\s*\$\{\{\s*github\.event_name\s*==\s*'workflow_dispatch'\s*&&\s*(\d+)", ci_text)
     if len(m) != 1:
-        raise CannotRun(f"ci.yml has {len(m)} schedule `max-parallel` values, not one")
+        raise CannotRun(f"ci.yml has {len(m)} nightly `max-parallel` values, not one")
     return int(m[0])
 
 
@@ -907,7 +907,7 @@ def table_drift(table: dict, ci_text: str, strace_text: str) -> list:
 GROUP_SHARED_NAME = "'ci-heavy'"
 GROUP_PER_PR = "ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"
 GROUP_PER_PR_CANCEL = "${{ github.event_name == 'pull_request' }}"
-# Today's key for every run outside the heavy group (the schedule, a master push, a fork's pull request), as the
+# Today's key for every run outside the heavy group (the nightly dispatch, a master push, a fork's pull request), as the
 # expression's else-branch.
 GROUP_ELSE_KEY = "format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref)"
 _GROUP_EXPR = re.compile(r"^\$\{\{ \((?P<conds>[^()]*(?:\([^()]*\)[^()]*)*)\) && " + re.escape(GROUP_SHARED_NAME)
@@ -917,7 +917,7 @@ _COND_SAME_REPO = re.compile(r"^\(github\.event_name == '(?P<v>[a-z_]+)' && "
                              r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)$")
 _COND_REF = re.compile(r"^startsWith\(github\.ref, 'refs/heads/(?P<v>[A-Za-z0-9_./-]+)'\)$")
 # The events ci.yml starts a run for, the ones the drift grid asks about; a condition naming another is not modeled.
-_GROUP_EVENTS = ("pull_request", "push", "schedule")
+_GROUP_EVENTS = ("pull_request", "push", "workflow_dispatch")
 # ⟳ round 2 H1 (R2-1): the condition set `shared` REQUIRES, as `_group_parts` parses it — the same-repository
 # pull_request arm and the `batch/` branch arm, each exactly once, nothing else. The grid below is a sample (a
 # `batchx/z` disjunct or a duplicate agreed with it on every row), so it is the second, behavioural check, never
@@ -1041,10 +1041,12 @@ def group_of(ci_text: str, event: str, branch: str, fork: bool = False) -> str:
 
 # The runs the agreement is asked about: every event ci.yml starts a run for, on the branch shapes `is_heavy` tells
 # apart, with boundary prefixes (`batch/y` beside `batch/x`, a bare `batch`, `batchx/y`: round 1 F5), and a
-# pull request from this repository AND from a fork (round 1 F1). A schedule runs on the default branch only.
+# pull request from this repository AND from a fork (round 1 F1). The nightly's dispatch is sent for
+# master only (`scripts/start-full-sweep.py`, backlog #1070). ⛔ ONE SENT BY HAND ON A `batch/` BRANCH IS NOT ASKED
+# ABOUT: GitHub puts it in `ci-heavy` (the branch arm names no event) and `is_heavy` does not count it.
 _GROUP_BRANCHES = ("feat", "master", "batch/x", "batch/y", "batch", "batchx/y", "feat/batch/x")
 _GROUP_GRID = (tuple(("pull_request", br, fork) for fork in (False, True) for br in _GROUP_BRANCHES)
-               + tuple(("push", br, False) for br in _GROUP_BRANCHES) + (("schedule", "master", False),))
+               + tuple(("push", br, False) for br in _GROUP_BRANCHES) + (("workflow_dispatch", "master", False),))
 
 
 def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
@@ -2849,7 +2851,7 @@ def _pr_creates(held: list) -> set:
 # A light run's row of the table's `not_limited`, by what the run is. Anything else light is printed as not in the
 # table. The `what` names are the table's own; `table_drift` already reads two of them by these names.
 def _light_kind(r: WorkflowRun) -> Optional[str]:
-    if r.workflow == HEAVY_WORKFLOW and r.event == "schedule":
+    if r.workflow == HEAVY_WORKFLOW and r.event == "workflow_dispatch" and r.branch == "master":
         return "the nightly sweep"
     if r.event == "push" and r.branch == "master":
         return "a push to master"
@@ -4025,12 +4027,12 @@ def overlap_report(path: str) -> list:
 
 # The suite runs as PARTS that share nothing (S1 Task 4 speed fold): each part builds its own fixtures in its own
 # process, so the parts run at once and the suite takes as long as its slowest part, not their sum (the mutation sweep
-# re-runs it for every mutant). `--self-test` starts one child per part (`--part <name>`) and RELAYS each case the
-# child reports, as it arrives, into this process's ONE reporter (`scripts/suite_stop.py`, backlog #481). So a mutant
-# run that the harness hands `--suite-stop` ends the moment its named cases have failed, in whichever part they are,
-# and the other parts' process groups are ended then. A part that ends without a tally agreeing with the cases it
-# relayed is a FAILED case of its own (its later cases are NOT RUN). `--part all` runs every case in order in one
-# process, for a human; it relays nothing.
+# re-runs it for every mutant). `--self-test` starts one child per part (`--part <name>`) through
+# `scripts/suite_parts.py` (backlog #823), which relays each case, as it arrives, into this process's ONE reporter
+# (`scripts/suite_stop.py`, backlog #481). So a mutant run that the harness hands `--suite-stop` ends the moment its
+# named cases have failed, in whichever part they are, and the other parts' process groups are ended then. A part that
+# crashed, was cut, or whose summary disagrees with its cases is CANNOT RUN: exit 2, unless a case was red (then 1).
+# `--part all` runs every case in order in one process, for a human.
 MUTATION_EARLY_STOP = True
 class _Unbounded(BaseException):
     """Rung by `_alarm_bounded`'s alarm. A BaseException, so a hook's own `except Exception` (a crash becomes the NOT
@@ -4068,111 +4070,72 @@ def _alarm_bounded(fn: Callable, secs: float) -> tuple:
 SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b", "t6", "t11")
 SELF_TEST_PART_TIMEOUT_S = 900
 SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
-CASE_RELAY = "ci-capacity case "                                # a child's one line per case: this, then JSON
-_TALLY = re.compile(r"(\d+)/(\d+) self-test cases passed")
 
 
-def _self_test(stop=None, part=None) -> int:
+def _self_test(stop=None, part=None, child=None) -> int:
     """The suite, through `suite_stop.run` (backlog #481), inside `fixture_git.isolated()` (backlog #382): every
-    part at once (`part` None), or the one part a parent's child was started for."""
+    part at once (`part` None), or one part, which reports to `child`, its `suite_parts.child()`, if a whole run started
+    it. The CALLER takes that: `isolated()` replaces the environment that names it."""
     import fixture_git
     with fixture_git.isolated():
-        return suite_stop.run(lambda st: _self_test_body(st, part), SELF_TEST_SUMMARY, tail=_count_tail, stop=stop)
+        states = []
+
+        def body(st):
+            st.child = child
+            states.append(st)
+            try:
+                _self_test_body(st, part)
+            except (suite_stop.Stopped, suite_stop.Fatal):  # the suite ends itself, at a case it has already recorded
+                raise
+            except BaseException as exc:    # `suite_stop` counts it as a failed case HERE; the whole run is told it too
+                if child is not None:
+                    child.record(f"part {part}: its suite ended early", False, f"got {fixture_git.raised(exc)}")
+                raise
+        rc = suite_stop.run(body, SELF_TEST_SUMMARY, tail=_count_tail, stop=stop)
+        if child is not None:
+            child.finish(states[0].ran, states[0].passed, len(fixture_git.not_run_names()))
+        return rc
 
 
 def _count_tail(st):
-    """The declared-count check (`# 606 cases` in the docstring) of a WHOLE run; one part (`--part t3a`) has none."""
+    """What a run with no red case still owes: 2 when a part's result cannot be used (backlog #823, F5), else the
+    declared-count check (`# N cases` in the docstring) of a WHOLE run. One part (`--part t3a`) has neither. A run with
+    cases NOT RUN is not compared, since a [DRIFT] would hide them: `suite_stop` has printed how many, and the exit status
+    is `fixture_git.suite_rc`'s, 4, or 2 when no case ran at all."""
+    import fixture_git
     if st.part not in (None, "all"):
+        return None
+    if st.part is None and st.part_problems:
+        return 2
+    if fixture_git.not_run_names():
         return None
     return suite_stop.declared_tail(__doc__)(st)
 
 
-def _record_case(st, name, got, want, relay=False) -> None:
-    """The ONE reporter of every case. A child part also relays it to its parent as one `CASE_RELAY` line."""
+def _record_case(st, name, got, want) -> None:
+    """The ONE reporter of every case. A part started by a whole run also relays it there."""
     passed = bool(got == want)
     detail = None if passed else f"got {got!r}, want {want!r}"
-    if relay:
-        print(CASE_RELAY + json.dumps([name, passed, detail]), flush=True)
+    if st.child is not None:
+        st.child.record(name, passed, detail)
     st.record(name, passed, detail)
 
 
-def _pump(part, proc, q) -> None:
-    """A reader thread: each stdout line of one part's child onto `q`, then `(part, None)` at its end. It never
-    records (only the main thread may)."""
-    for line in proc.stdout:
-        q.put((part, line.rstrip("\n")))
-    q.put((part, None))
+def _part_argv(part: str) -> list:
+    return [sys.executable, str(Path(__file__).resolve()), "--self-test", "--part", part]
 
 
-def _exit_status(proc) -> int:
-    """A part's exit status WITHOUT reaping it (WNOWAIT): its pid stays a zombie, so the process group `_end_groups`
-    signals next is still this part's, never a reused pid (Task 5, carry-over R3-CL-L1 of Task 4)."""
-    info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
-    return info.si_status if info.si_code == os.CLD_EXITED else -info.si_status
-
-
-def _self_test_parts(st, parts: tuple = SELF_TEST_PARTS, argv_of: Optional[Callable] = None) -> None:
-    """Each part as its own child process (its own session), all at once; every case each one relays is recorded
-    here as it arrives. Whatever ends this (the last part, a stop, a crash), every child's group is ended and
-    reaped before it returns."""
-    import queue
-    import threading
-    script = str(Path(__file__).resolve())
-    argv_of = argv_of or (lambda part: [sys.executable, script, "--self-test", "--part", part])
-    q, procs, seen, tally = queue.Queue(), {}, {}, {}
-    try:
-        for part in parts:
-            proc = subprocess.Popen(argv_of(part), stdout=subprocess.PIPE,
-                                    stdin=subprocess.DEVNULL, text=True, start_new_session=True,
-                                    env={**os.environ, BASH_CACHE_ENV: str(_BASH_CACHE)})
-            procs[part], seen[part] = proc, [0, 0]
-            threading.Thread(target=_pump, args=(part, proc, q), daemon=True).start()
-        live, deadline = set(parts), time.monotonic() + SELF_TEST_PART_TIMEOUT_S
-        while live:
-            try:
-                part, line = q.get(timeout=max(0.0, deadline - time.monotonic()))
-            except queue.Empty:
-                for part in sorted(live):
-                    st.record(f"part {part} finished", False, f"still running after {SELF_TEST_PART_TIMEOUT_S} s: "
-                              "its cases past the last one relayed are NOT RUN")
-                return
-            if line is None:
-                live.discard(part)
-                rc, m = _exit_status(procs[part]), tally.get(part)
-                ok, ran = seen[part]
-                if m is None or (int(m[1]), int(m[2])) != (ok, ran) or rc != (0 if ok == ran else 1):
-                    st.record(f"part {part} finished", False, f"exit {rc}, {ran} case(s) relayed, tally "
-                              f"{m[0] if m else None!r}: it crashed, and its cases past the last one relayed are "
-                              "NOT RUN")
-            elif line.startswith(CASE_RELAY):
-                name, passed, detail = json.loads(line[len(CASE_RELAY):])
-                seen[part][0] += bool(passed)
-                seen[part][1] += 1
-                st.record(name, passed, detail)
-            elif _TALLY.fullmatch(line):
-                tally[part] = _TALLY.fullmatch(line)
-            elif line and not line.lstrip().startswith("[FAIL] "):   # its own echo of a relayed failure is dropped
-                print(line)
-    finally:
-        _end_groups(procs.values())
-
-
-def _end_groups(procs, kill: Callable = os.killpg) -> None:
-    """r2 fold (R2-CX-M1): SIGKILL every STARTED part's process group, its leader exited or not (a part that crashed
-    leaves what it started, row 17's lock holder among them, in its group), then reap each leader. A group already
-    gone, or one this process may not signal, is never an error. Task 5 (carry-over R3-CL-L1 of Task 4): a leader
-    already REAPED (`returncode` set) is skipped, since its pid may belong to another process by now; an exited but
-    unreaped leader (`_exit_status` reads it with WNOWAIT) still holds its pid, so its group is signalled."""
-    procs = list(procs)
-    for proc in procs:
-        if proc.returncode is not None:
-            continue
-        try:
-            kill(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-    for proc in procs:
-        proc.wait()
+def _self_test_parts(st) -> None:
+    """Every part at once, each case recorded here as it arrives; `st.part_problems` is what `_count_tail` reads. The parts
+    say how many cases they did not run, not which, and a part whose result cannot be used adds none; each is entered
+    as NOT RUN here, where `suite_stop` counts them."""
+    import fixture_git
+    import suite_parts
+    st.part_problems, not_run = suite_parts.run_parts(
+        SELF_TEST_PARTS, _part_argv, st.record, deadline_s=SELF_TEST_PART_TIMEOUT_S,
+        env={**os.environ, BASH_CACHE_ENV: str(_BASH_CACHE)})
+    for n in range(not_run):
+        fixture_git.not_run(f"case {n + 1} of {not_run} of the parts", "run each part alone (`--part`) to see its name")
 
 
 def _self_test_body(state, part=None) -> None:
@@ -4183,10 +4146,9 @@ def _self_test_body(state, part=None) -> None:
     if part != "all" and part not in SELF_TEST_PARTS:
         state.record("--part names a part", False, f"got {part!r}, want one of {', '.join(SELF_TEST_PARTS)}, or all")
         return None
-    relay = part != "all"
 
     def case(name, got, want):
-        _record_case(state, name, got, want, relay)
+        _record_case(state, name, got, want)
 
     def wr(rid=1, workflow="CI", event="pull_request", branch="feat", status="in_progress"):
         return WorkflowRun(rid, workflow, event, branch, "a" * 40, status, "", 0.0)
@@ -4207,7 +4169,7 @@ def _self_test_body(state, part=None) -> None:
     case("row 2: a push to master is not heavy", is_heavy(wr(event="push", branch="master")), False)
     case("row 2: a push to a branch merely containing batch/ is not heavy",
          is_heavy(wr(event="push", branch="feat/batch/x")), False)
-    case("row 2: a schedule run of CI is not heavy", is_heavy(wr(event="schedule", branch="master")), False)
+    case("row 2: a schedule run of CI is not heavy", is_heavy(wr(event="workflow_dispatch", branch="master")), False)
     case("row 3: another workflow's pull-request run is light", is_heavy(wr(workflow="strace-measure")), False)
 
     # row 4: in flight
@@ -4298,17 +4260,17 @@ def _self_test_body(state, part=None) -> None:
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
          ["heavy_jobs_per_heavy_run: table 122, workflow 123"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
-         table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
+         table_drift(table, ci_text.replace("'workflow_dispatch' && 12 ||", "'workflow_dispatch' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
     case("row 10: a shard added to strace-measure.yml is drift on the 6",
          table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1)),
          ["a strace-measure run: table 6, workflow 7"])
     case("row 10: the table's limit is 1", table["heavy_runs_in_flight"]["limit"], 1)
-    sched = "max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}"
+    sched = "max-parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || 256 }}"
     err = scan_err(ci_schedule_parallel, sched + "\n" + sched.replace("12", "5") + "\n")
-    case("row 10: two schedule max-parallel values are CannotRun", "2 schedule `max-parallel`" in err, True)
+    case("row 10: two schedule max-parallel values are CannotRun", "2 nightly `max-parallel`" in err, True)
     err = scan_err(ci_schedule_parallel, "jobs:\n")
-    case("row 10: no schedule max-parallel value is CannotRun", "0 schedule `max-parallel`" in err, True)
+    case("row 10: no schedule max-parallel value is CannotRun", "0 nightly `max-parallel`" in err, True)
 
     # rows 11-12: the trigger scans (Phase 6 REDESIGN,
     # docs/reviews/architecture-review-2026-12-04-build-811-trigger-scan.md). A MISS is the unsafe direction and a false
@@ -4467,10 +4429,19 @@ def _self_test_body(state, part=None) -> None:
          dispatch_triggers('on:\n  "workflow\\x5fdispatch":\n  pull_request:\n'), ['unread: "workflow\\x5fdispatch":'])
     case("row 12: on: [push, workflow_dispatch] is reported",
          unread_only(dispatch_triggers("on: [push, workflow_dispatch]\n")), True)
-    case("row 12: the real ci.yml has no dispatch trigger", dispatch_triggers(ci_text), [])
-    case("row 12: the real ci.yml with a workflow_dispatch injected under on: reports it",
-         dispatch_triggers(re.sub(r"^on:\n", "on:\n  workflow_dispatch:\n", ci_text, count=1, flags=re.M)),
-         ["workflow_dispatch:"])
+    # ⟳ backlog #1070: ci.yml HAS a manual start now, and the gate still does not count it. That is right only while a
+    # dispatch can start the sweep on master alone: off master it must be as light as `verify` by itself.
+    case("row 12: the real ci.yml has one dispatch trigger, and its sweep matrix never runs for a dispatch off master",
+         (dispatch_triggers(ci_text),
+          re.findall(r"^    if: (.*)$", _job_block(ci_text, "mutation-sweep"), re.M)),
+         (["workflow_dispatch:"],
+          ["(github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"]))
+    # GitHub counts a SKIPPED required check as passing, so off master the aggregate must run (and read `skipped`: red).
+    case("backlog #1070: the real ci.yml's sweep aggregate is skipped on a master push only, never for a dispatch off master",
+         re.findall(r"^    if: (.*)$", _job_block(ci_text, "mutation-sweep-complete"), re.M),
+         ["always() && (github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/master')"])
+    case("row 12: the real ci.yml with its dispatch trigger removed reports none",
+         dispatch_triggers(ci_text.replace("\n  workflow_dispatch:\n", "\n", 1)), [])
 
     # row 13: a bad table
     def load_err(doc, raw=None, path=None):
@@ -7061,48 +7032,6 @@ def _task4_cases(case, part: str = "all") -> None:
         case("T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one "
              "ADMIT and one REFUSE, in 4 of 4 repeats", (sum(1 for x in hrcs if x == [0, 1]), hrcs[:1]), (4, [[0, 1]]))
 
-        # ---- R2-CX-M1: a part whose leader exits leaves its group to the cleanup, which ends it anyway ----
-        gpid = T / "grandchild.pid"
-        crasher = ("import subprocess, sys\n"
-                   "p = subprocess.Popen(['sleep', '120'], stdin=subprocess.DEVNULL)\n"
-                   "open(sys.argv[1], 'w').write(str(p.pid))\n"
-                   "sys.exit(7)\n")
-        leader = subprocess.Popen([sys.executable, "-c", crasher, str(gpid)], start_new_session=True,
-                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        lrc = _exit_status(leader)                                   # Task 5: unreaped, so its group is still its own
-        gc = int(gpid.read_text())
-
-        def alive(pid):
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                return False
-            except PermissionError:
-                return True
-            try:                                                    # a zombie (its new parent has not reaped it
-                st_ = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
-                                     stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
-            except subprocess.SubprocessError:
-                return True
-            return bool(st_) and not st_.startswith("Z")
-        before = alive(gc)
-        _end_groups([leader])
-        end = time.monotonic() + 5
-        while alive(gc) and time.monotonic() < end:
-            time.sleep(0.05)
-        after = alive(gc)
-        if after:
-            os.kill(gc, signal.SIGKILL)
-
-        def gone(pid, sig):                                         # Task 5: the reaped leader above is skipped (L1),
-            raise ProcessLookupError("injected: the group is gone")  # so a group already gone is injected
-        spent = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        again = safe(_end_groups, [spent], gone)
-        case("T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the "
-             "grandchild, and a group already gone is no error",
-             (lrc, before, after, again), (7, True, False, None))
-
     if own("t4a"):
         th17.join()
         holder.kill()
@@ -8399,61 +8328,87 @@ def _task5_cases(case, part: str = "all") -> None:
              "git (control) and none runs under the gate's runner", (plain, hard),
              ({k: True for k in marks}, {k: False for k in marks}))
 
-        # carry-overs 2 (Task 4 R3-CL-L1..L3): the self-test's process-group cleanup
-        def quick(code):
-            return subprocess.Popen([sys.executable, "-c", code], start_new_session=True, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        reaped, live_ = quick("pass"), quick("import time; time.sleep(30)")
-        reaped.wait(timeout=60)
-        signalled = []
+        # backlog #823: the whole run's own use of `suite_parts` (which has the runner's cases): this suite's real entry
+        # over stub parts, each run in a process of its own.
+        here = Path(__file__).resolve()
+        load = ("import importlib.util, sys, time, os\n"
+                f"sys.path.insert(0, {str(here.parent)!r})\nimport suite_parts\n"
+                f"spec = importlib.util.spec_from_file_location('cc', {str(here)!r})\n"
+                "m = importlib.util.module_from_spec(spec)\nsys.modules['cc'] = m\nspec.loader.exec_module(m)\n")
+        stub = f"import os, sys, time\nsys.path.insert(0, {str(here.parent)!r})\nimport suite_parts\nc = suite_parts.child()\n"
+        real = load + ("def two(case, part):\n    case('fine case', 1, 1)\n    case('red case', 1, 2)\n"
+                       "m._task6_cases = two\nsys.exit(m._self_test(None, 't6', suite_parts.child()))\n")
+        crash = stub + "c.record('fine case', True)\nos._exit(0)\n"
+        raises = load + ("def boom(case, part):\n    case('fine case', 1, 1)\n    raise ValueError('no such row')\n"
+                         "m._task6_cases = boom\nsys.exit(m._self_test(None, 't6', suite_parts.child()))\n")
+        some_not_run = stub + "c.record('fine case', True)\nc.finish(1, 1, 3)\nsys.exit(4)\n"
+        gpid = T / "hang.pid"
+        hang = stub + (f"open({str(gpid) + '.tmp'!r}, 'w').write(str(os.getpid()))\n"
+                       f"os.rename({str(gpid) + '.tmp'!r}, {str(gpid)!r})\ntime.sleep(120)\n")
+        red_after_hang = stub + (f"while not os.path.exists({str(gpid)!r}):\n    time.sleep(0.05)\n"
+                                 "c.record('red case', False, 'got 1, want 2')\ntime.sleep(120)\n")
 
-        def spy(pid, sig):
-            signalled.append(pid)
-            os.killpg(pid, sig)
-        r = safe(_end_groups, [reaped, live_], kill=spy)
-        case("T5 carry-over L1: a part whose leader was already reaped is not signalled (its pid may be reused); an "
-             "unreaped one is (control)", (r, signalled == [live_.pid], live_.returncode is not None), (None, True, True))
-        if live_.returncode is None:
-            live_.kill()
-            live_.wait()
+        def whole(stubs, secs=200, stop=None):
+            return subprocess.Popen([sys.executable, "-c", load +
+                                     f"m.SELF_TEST_PARTS = {tuple(stubs)!r}\nstubs = {stubs!r}\n"
+                                     "m._part_argv = lambda part: [sys.executable, '-c', stubs[part]]\n"
+                                     f"m.SELF_TEST_PART_TIMEOUT_S = {secs}\nsys.exit(m._self_test({stop!r}, None))\n"],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
-        def denied(pid, sig):
-            raise PermissionError("injected")
-        short = quick("import time; time.sleep(0.3)")
-        r = safe(_end_groups, [short], kill=denied)
-        case("T5 carry-over L2: a group the cleanup may not signal (PermissionError) is no error, and its leader is "
-             "still reaped", (r, short.returncode), (None, 0))
-        if short.returncode is None:
-            short.kill()
-            short.wait()
+        def answer(proc):
+            try:
+                out, _ = proc.communicate(timeout=240)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                return "timeout", ""
+            return proc.returncode, out
+        runs = [whole({"t6": real}), whole({"a": crash}), whole({"a": crash, "t6": real}),
+                whole({"a": stub + "time.sleep(120)\n"}, secs=1),
+                whole({"a": hang, "b": red_after_hang}, stop=json.dumps({"at": ["red case"], "nonce": "n823"})),
+                whole({"t6": raises}), whole({"a": some_not_run})]
+        (rc1, out1), (rc2, out2), (rc3, out3), (rc4, out4), (rc5, out5), (rc6, out6), (rc7, out7) = map(answer, runs)
+        red_line = "  [FAIL] red case: got 1, want 2"
+        case("#823: a case that fails in a part is a failed case of the whole run, with its detail: exit 1",
+             (rc1, red_line in out1.splitlines(), "1/2 self-test cases passed" in out1.splitlines(), "CANNOT RUN" in out1),
+             (1, True, True, False))
+        case("#823: a part that exits 0 without its summary, no case red: the whole run says CANNOT RUN and exits 2",
+             (rc2, "CANNOT RUN \u2014 part a: " in out2, "[FAIL]" in out2), (2, True, False))
+        case("#823: a part that crashed beside a red case: the red case wins, exit 1, and the crash is still said",
+             (rc3, red_line in out3.splitlines(), "CANNOT RUN \u2014 part a: " in out3), (1, True, True))
+        case("#823: a part whose body raised is a failed case of the whole run, which names the exception: exit 1",
+             (rc6, "  [FAIL] part t6: its suite ended early: got RAISED ValueError: no such row" in out6.splitlines(),
+              "CANNOT RUN" in out6), (1, True, False))
 
-        gpid = T / "l3.pid"
-        fake_part = ("import json, subprocess, sys\n"
-                     "p = subprocess.Popen(['sleep', '120'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, "
-                     "stderr=subprocess.DEVNULL)\n"
-                     "open(sys.argv[1], 'w').write(str(p.pid))\n"
-                     f"print({CASE_RELAY!r} + json.dumps(['fake part case', True, None]), flush=True)\n"
-                     "print('1/1 self-test cases passed', flush=True)\n")
+        import contextlib
+        import io
+        import suite_parts
+        # What the parent of a part gets when the part's suite ends itself, by its stop or at a fatal case.
+        ends = {"t6": load + ("def two(case, part):\n    case('s fine', 1, 1)\n    case('s red', 1, 2)\n"
+                              "    case('s late', 1, 1)\nm._task6_cases = two\n"
+                              "sys.exit(m._self_test('{\"at\": [\"s red\"], \"nonce\": \"n823\"}', 't6', suite_parts.child()))\n"),
+                "t11": load + ("def body(st, part):\n    st.child.record('f red', False, 'why')\n"
+                               "    st.record('f red', False, 'why', fatal=1)\n"
+                               "m._self_test_body = body\nsys.exit(m._self_test(None, 't11', suite_parts.child()))\n")}
+        relayed: list = []
 
-        class Rec:
-            part = None
-
-            def __init__(self):
-                self.got = []
-
-            def record(self, name, passed, detail=None):
-                self.got.append((name, passed))
-        rec = Rec()
-        r = safe(_self_test_parts, rec, parts=("fake",),
-                 argv_of=lambda part: [sys.executable, "-c", fake_part, str(gpid)])
-        try:
-            gc = int(gpid.read_text())
-        except (OSError, ValueError):
-            gc = None
+        def of_fatal(name):
+            return name.startswith(("f ", "part t11"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            ended = suite_parts.run_parts(tuple(ends), lambda p: [sys.executable, "-c", ends[p]],
+                                          lambda *a: relayed.append(a), deadline_s=200)
+        case("#823: a part that its own stop ends relays its cases and no other, and its summary agrees with them",
+             ([r for r in relayed if not of_fatal(r[0])], [w for n, w in ended.problems if n == "t6"]),
+             ([("s fine", True, None), ("s red", False, "got 1, want 2")],
+              ["exit 5, which is not the exit status of 1/2 passed, 0 not run"]))
+        case("#823: a part that a fatal case ends relays that case and no other, and is no problem",
+             ([r for r in relayed if of_fatal(r[0])], [w for n, w in ended.problems if n == "t11"]),
+             ([("f red", False, "why")], []))
+        case("#823: cases a part did not run are counted by the whole run, which exits 4 and says no [DRIFT]",
+             (rc7, "3 cases NOT RUN" in out7.splitlines(), "[DRIFT]" in out7), (4, True, False))
+        case("#823: a part past SELF_TEST_PART_TIMEOUT_S is cut and said, exit 2",
+             (rc4, "still running after 1 s" in out4), (2, True))
 
         def alive(pid):
-            if pid is None:
-                return None
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
@@ -8463,15 +8418,9 @@ def _task5_cases(case, part: str = "all") -> None:
             st_ = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
             return bool(st_) and not st_.startswith("Z")
-        end = time.monotonic() + 3
-        while alive(gc) and time.monotonic() < end:
-            time.sleep(0.05)
-        after = alive(gc)
-        if after:
-            os.kill(gc, signal.SIGKILL)
-        case("T5 carry-over L3: _self_test_parts ends the group of a part that exited cleanly, leaving a sleeping "
-             "grandchild: the grandchild is dead when it returns", (r, rec.got, after),
-             (None, [("fake part case", True)], False))
+        case("#823: a whole run told to stop at a case red in one part stops there (exit 5), and a part still running is "
+             "ended", (rc5, red_line in out5.splitlines(), alive(int(gpid.read_text())) if gpid.exists() else "no pid"),
+             (5, True, False))
 
     shutil.rmtree(T, ignore_errors=True)
 
@@ -8574,7 +8523,7 @@ def _task6_cases(case, part: str = "all") -> None:
         except Exception as exc:                                    # noqa: BLE001 - a case reports any raise
             return {"raised": f"{type(exc).__name__}: {exc}"}
 
-    LIGHT3 = [row(31, "master", status="in_progress", event="schedule"),
+    LIGHT3 = [row(31, "master", status="in_progress", event="workflow_dispatch"),
               row(32, "master", status="queued", event=P, workflow="Schema gates"),
               row(33, "feat", status="in_progress", event="pull_request", workflow="strace-measure")]
 
@@ -8583,13 +8532,20 @@ def _task6_cases(case, part: str = "all") -> None:
     got = light(lines_of())
     case("T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event "
          "and the table's job count for it (the nightly sweep 12, a push to master 4, a strace-measure run 6)",
-         [all(w_ in x for w_ in want) for x, want in zip(got, (("CI", "schedule", "12 jobs"),
+         [all(w_ in x for w_ in want) for x, want in zip(got, (("CI", "workflow_dispatch", "12 jobs"),
                                                                ("Schema gates", P, "4 jobs"),
                                                                ("strace-measure", "pull_request", "6 jobs")))]
          + [len(got)], [True, True, True, 3])
 
+    # backlog #1070 r1: the full sweep is master's dispatch; one of another branch runs no sweep
+    world(light=[row(35, "feat", status="in_progress", event="workflow_dispatch"),
+                 row(36, "master", status="in_progress", event="workflow_dispatch")])
+    got = light(lines_of())
+    case("backlog #1070: a CI run dispatched on another branch is not called the nightly sweep; master's is",
+         [("the nightly sweep" in x, "not in the table" in x) for x in got], [(False, True), (True, False)])
+
     # row 2: nothing light in flight, no light-run line (a completed light run is not in flight)
-    world(light=[row(34, "master", event="schedule")])
+    world(light=[row(34, "master", event="workflow_dispatch")])
     got = lines_of()
     case("T6 row 2: an admit with nothing light in flight (one completed schedule run) prints no light-run line",
          (got[0], light(got)), ("ADMIT", []))
@@ -8768,9 +8724,9 @@ def _task12_cases(case) -> None:
          "their key",
          [attempt(group_of, ci_text, *run) for run in (("pull_request", "feat", False), ("pull_request", "feat", True),
                                                        ("push", "batch/x", False), ("push", "master", False),
-                                                       ("schedule", "master", False))],
+                                                       ("workflow_dispatch", "master", False))],
          ["ci-heavy", "ci-CI-pull_request-refs/pull/1/merge", "ci-heavy", "ci-CI-push-refs/heads/master",
-          "ci-CI-schedule-refs/heads/master"])
+          "ci-CI-workflow_dispatch-refs/heads/master"])
     case("T12 r1 F1: without the guard a fork PR maps to ci-heavy (what the guard prevents)",
          attempt(group_of, wf(unguarded), "pull_request", "feat", True), "ci-heavy")
     case("T12 r1 F1: without the guard, the drift check names the fork rows (heavy, but declared NOT in the group)",
@@ -8787,7 +8743,7 @@ def _task12_cases(case) -> None:
          cannot(wf(shared.replace("|| startsWith(", "|| github.event_name == 'pull_request_target' || startsWith("))),
          True)
     case("T12 r1 F2: an added schedule condition (drift: the schedule is not heavy) is CannotRun",
-         cannot(wf(shared.replace("|| startsWith(", "|| github.event_name == 'schedule' || startsWith("))), True)
+         cannot(wf(shared.replace("|| startsWith(", "|| github.event_name == 'workflow_dispatch' || startsWith("))), True)
     case("T12 r1 F2: 'ci-heavy' only inside other text is CannotRun",
          cannot(wf("concurrency:\n  group: ci-${{ github.ref }}-'ci-heavy'\n  cancel-in-progress: false\n")), True)
     case("T12 r1 F2: a job-level concurrency beside the shared workflow block is CannotRun",
@@ -8846,8 +8802,8 @@ def _task12_cases(case) -> None:
           "push batch: is_heavy False, group True", "push batchx/y: is_heavy False, group True",
           "push feat/batch/x: is_heavy False, group True"])
     case("T12 row 2: is_heavy changed alone (a schedule run counted heavy) is drift",
-         attempt(heavy_group_drift, ci_text, lambda r: is_heavy(r) or r.event == "schedule"),
-         ["schedule master: is_heavy True, group False"])
+         attempt(heavy_group_drift, ci_text, lambda r: is_heavy(r) or r.event == "workflow_dispatch"),
+         ["workflow_dispatch master: is_heavy True, group False"])
     case("T12 row 2: is_heavy changed alone (a batch/ push no longer heavy) is drift",
          attempt(heavy_group_drift, ci_text, lambda r: r.event == "pull_request" and r.workflow == HEAVY_WORKFLOW),
          ["push batch/x: is_heavy False, group True", "push batch/y: is_heavy False, group True"])
@@ -9991,7 +9947,8 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
         return 0                                                 # a hook always exits 0 (plan Task 5 contract)
     if "--self-test" in argv:
         part = argv[argv.index("--part") + 1] if "--part" in argv[:-1] else None
-        return _self_test(suite_stop.stop_arg(argv), part)
+        import suite_parts
+        return _self_test(suite_stop.stop_arg(argv), part, None if part is None else suite_parts.child())
     if "--status" in argv:
         try:
             lines = status_lines(run if run is not None else deadline_run())
