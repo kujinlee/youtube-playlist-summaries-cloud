@@ -103,8 +103,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if port != LIVE_PORT and not socket_answers(port):\n",
-        "        if not socket_answers(port):\n"
+        "        if port != LIVE_PORT and not (answers or socket_answers)(port):\n",
+        "        if not (answers or socket_answers)(port):\n"
       ]
     ],
     "expect": "free_port: r1 N2 — a candidate that IS the live port is passed over for the next one"

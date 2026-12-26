@@ -164,12 +164,13 @@ def ephemeral_port() -> int:
         return s.getsockname()[1]
 
 
-def free_port(bind=ephemeral_port) -> int:
+def free_port(bind=ephemeral_port, answers=None) -> int:
     """A port nothing answers on, never the live server's (7391). `bind` is the source of candidates (a case injects
-    one that hands out 7391, which a random ephemeral port almost never is — r1 N2)."""
+    one that hands out 7391, which a random ephemeral port almost never is — r1 N2). `answers` is `socket_answers`; a
+    case injects its own, since a machine whose live server is up would hide a 7391 let through."""
     for _ in range(20):
         port = bind()
-        if port != LIVE_PORT and not socket_answers(port):
+        if port != LIVE_PORT and not (answers or socket_answers)(port):
             return port
     raise NotRun("no free port could be found on 127.0.0.1")
 
@@ -6716,9 +6717,9 @@ def _self_test_body() -> int:
         case("free_port: never the live server's port, and bindable", lambda: (lambda p: p != LIVE_PORT and p > 0)(
             free_port()), True)
         case("free_port: r1 N2 — a candidate that IS the live port is passed over for the next one",
-             lambda: free_port(iter([LIVE_PORT, 50123]).__next__), 50123)
+             lambda: free_port(iter([LIVE_PORT, 50123]).__next__, answers=lambda port: False), 50123)
         case("free_port: r1 N2 — a binder that only ever hands out the live port is NOT RUN, never 7391",
-             lambda: free_port(lambda: LIVE_PORT), "RAISED NotRun: no free port could be found on 127.0.0.1")
+             lambda: free_port(lambda: LIVE_PORT, answers=lambda port: False), "RAISED NotRun: no free port could be found on 127.0.0.1")
         # --- the acceptance run (plan Task 11): the stub world, then the small world -------------------------------
         iso_real = _mkt_isolate()
         base = sys.base_prefix
