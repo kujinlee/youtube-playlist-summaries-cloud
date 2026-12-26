@@ -3622,12 +3622,13 @@ W3_SET_ASIDE = (      # P7 (c)'s exclusions, in its order; each is what BOTH pag
     (re.compile(r'(<span class="chrome-when">generated <time>).*?(</time>)', re.S), r"\1\2"),
     (re.compile(r'(<p class="built"><strong>Built )\S+?(\.</strong>)'), r"\1\2"),
     (re.compile(r"\d+( PR subjects?\s+(?:was|were) read)"), r"\1"),
-    (re.compile(r"\s*⚠ The capitalisation here is load-bearing: the self-test(?:(?!</p>).)*?measured, it did\.", re.S), ""),
-    (re.compile(r'\s*<p class="legend">Tree: .*?</p>', re.S), ""))
+    (re.compile(r" ?⚠ The capitalisation here is load-bearing: the self-test(?:(?!</p>).)*?measured, it did\.", re.S), ""),
+    (re.compile(r'<p class="legend">Tree: .*?</p>', re.S), ""))
 
 
 def set_aside(text: str) -> str:
-    """`text` less what P7 (c) names, and not a character more: whitespace is the page's own (r1 CX-2)."""
+    """`text` less what P7 (c) names. All other whitespace is the page's own (r1 CX-2, r2 CX-2): the one character more
+    is the single space that joins the self-test's sentence to the one before it."""
     for pattern, new in W3_SET_ASIDE:
         text = pattern.sub(new, text)
     return text
@@ -3781,7 +3782,7 @@ def stand_in_composer(tree: Path, rc: int, writes: bool) -> Path:
 
 
 # P8 (c) and (d)'s line: the reason, then that the page was kept (`FAILED — <reason>; <page> is kept as it was`).
-W3_KEPT = re.compile(r"^FAILED — \S.*[,;:—] .*\bkept as it was\b", re.M)
+W3_KEPT = re.compile(r"^FAILED — [^\s;].*; [^\s;]+ is kept as it was\b", re.M)
 
 
 def w3_keeps_rule(obs):
@@ -7976,6 +7977,10 @@ def _self_test_wave3(case):
              "two spaces": {**same, "after": new.replace("The hook lags.", "The hook  lags.")},
              "a line break": {**same, "after": new.replace("The hook lags.", "The hook\nlags.")},
              "a last line break": {**same, "after": new + "\n"},
+             "line breaks before the legend": {**same, "after": new.replace('<p class="legend">', '\n\n<p class="legend">')},
+             "a space before the legend": {**same, "after": new.replace('<p class="legend">', ' <p class="legend">')},
+             "a line break before the self-test's": {**same, "before": old.replace("Note. ⚠", "Note.\n ⚠")},
+             "a space left where it was": {**same, "after": new.replace("<p>Note.</p>", "<p>Note. </p>")},
              "a sentence more": {**same, "after": new.replace("<p>Note.</p>", "<p>Note. Another one.</p>")},
              "a sentence gone": {**same, "before": old.replace("measured, it did.", "measured, it did. Another one.")}}), READS)
     case("explain wave 3 P7: a tree whose history lacks the base commit is NOT RUN naming it, for the page and for the "
@@ -8035,7 +8040,9 @@ def _self_test_wave3(case):
          lambda: _stay_met(w3_keeps_rule, ways, {
              f"{w}: {out}": lay(w, out=out) for w in ("a page with the tray", *W3_COMPOSER_WAYS)
              for out in ("FAILED", "FAILED — ", "FAILED — kept as it was", "FAILED — /t/features.html is kept as it was",
-                         "FAILED — no tray to lift")}), READS)
+                         "FAILED — no tray to lift", "FAILED — no tray to lift; /t/features.html is not kept as it was",
+                         "FAILED — no tray to lift; kept as it was", "FAILED — no tray to lift; is kept as it was",
+                         "FAILED — ; /t/features.html is kept as it was")}), READS)
 
     # ---- a child that could not be observed
     def child(call, code, **kw):
