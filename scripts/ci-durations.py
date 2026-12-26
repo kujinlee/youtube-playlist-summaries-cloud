@@ -50,6 +50,8 @@ shard UNKNOWN, so that group gets NO derived row — never the maximum of the sh
 ⚠ THE SHARD COUNT IS NOT CONSTANT. The sweep selects manifests per PR, so a docs PR may run a few
 shards and a harness PR the full set; per-shard rows are therefore noisy across PRs, and the group
 row is the comparable one. Recorded as stated, not corrected for.
+⚠ From backlog #1071 (merged after 2026-12-25) on, a small PR has fewer shards and a longer slowest one BY DESIGN (up to about
+600 s predicted), so a rise in the group row across that merge is not by itself a slowdown.
 
 WHERE THE LOG LIVES, AND WHY
 ----------------------------

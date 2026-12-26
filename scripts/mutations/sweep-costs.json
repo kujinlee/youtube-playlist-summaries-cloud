@@ -252,12 +252,6 @@
     "expect": "...a limit in a shape this reader does not know is REFUSED, never guessed — an unknown shape, a second limit line of the known shape, and no limit line at all"
   },
   {
-    "name": "backlog #754 C1: a shard list that is not 1..N is read as N",
-    "file": "scripts/sweep-costs.py",
-    "edits": [["    if not nums or nums != list(range(1, len(nums) + 1)):\n", "    if not nums:\n"]],
-    "expect": "...a shard list that is not 1..N is REFUSED"
-  },
-  {
     "name": "backlog #754 C1: a SEEDS line outside the schedule's branch is credited to the schedule",
     "file": "scripts/sweep-costs.py",
     "edits": [["    if len(seeds) != 1 or seeds[0][0] == 0 or not _SCHEDULE_IF.fullmatch(code[seeds[0][0] - 1]):\n", "    if len(seeds) != 1:\n"]],
@@ -267,19 +261,19 @@
     "name": "backlog #754 C1: a comma inside $(( )) is counted as a seed",
     "file": "scripts/sweep-costs.py",
     "edits": [["    elems = re.split(r\",(?![^(]*\\)\\))\", seeds[0][1].group(1))", "    elems = seeds[0][1].group(1).split(\",\")"]],
-    "expect": "...at a SECOND input: other limits, N and three seeds (a comma inside $(( )) is not a seed)"
+    "expect": "...at a SECOND input: other limits and three seeds (a comma inside $(( )) is not a seed)"
   },
   {
     "name": "backlog #754 C1: the two arms of the limit are read the wrong way round",
     "file": "scripts/sweep-costs.py",
     "edits": [["\"limit\": {\"schedule\": int(lim[0].group(1)), \"other\": int(lim[0].group(2))}", "\"limit\": {\"schedule\": int(lim[0].group(2)), \"other\": int(lim[0].group(1))}"]],
-    "expect": "⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count"
+    "expect": "⭐ #754 C1: the committed shape is read — each event's limit, the schedule's seed count"
   },
   {
     "name": "backlog #754 C1: every event is charged the schedule's seeds",
     "file": "scripts/sweep-costs.py",
     "edits": [["\"seeds\": {\"schedule\": n_seeds, \"other\": 1}}", "\"seeds\": {\"schedule\": n_seeds, \"other\": n_seeds}}"]],
-    "expect": "⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count"
+    "expect": "⭐ #754 C1: the committed shape is read — each event's limit, the schedule's seed count"
   },
   {
     "name": "backlog #754 C1: min_shards never says no N can fit",
@@ -472,5 +466,16 @@
     "file": "scripts/sweep-costs.py",
     "edits": [["        if costs is None or why:", "        if costs is None:"]],
     "expect": "⛔ #795: --fit over a table UNDER THE COVERAGE FLOOR (the run still cuts by it) is CANNOT RUN (rc 2), as over one that does not load — never a fit priced by the defaults' guess"
+  },
+  {
+    "name": "backlog #1071: a literal shard list is accepted beside the ceiling",
+    "file": "scripts/sweep-costs.py",
+    "edits": [
+      [
+        "_SHARDS = re.compile(r\" +shard: \\$\\{\\{ fromJSON\\(needs\\.mutation-sweep-plan\\.outputs\\.shards\\) \\}\\}\\s*\")",
+        "_SHARDS = re.compile(r\" +shard: .*\")"
+      ]
+    ],
+    "expect": "⭐ #1071: a sweep matrix that does not read the plan job's list (a literal list, another job's) is REFUSED: the ceiling would not bound it"
   }
 ]

@@ -113,14 +113,12 @@ import bounded_read  # noqa: E402 - r1 fold (R1-M1): the post hook's stdin is re
 import suite_stop  # noqa: E402
 
 
-def _load_check_run_hook():
-    """scripts/check-run-hook.py as a module (its hyphen forbids an import): T11 row 19 observes the launcher's ci
-    route through its timer fake (land-1208 Phase 6). Registered before exec: its dataclasses look their module up."""
+def _load_sibling(name: str, file: str):
+    """scripts/<file> as a module (its hyphen forbids an import). Registered before exec: a dataclass looks its module up."""
     import importlib.util
-    name = "check_run_hook_row19"
     if name in sys.modules:
         return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / "check-run-hook.py")
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / file)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     try:
@@ -129,6 +127,16 @@ def _load_check_run_hook():
         sys.modules.pop(name, None)
         raise
     return mod
+
+
+def _load_check_run_hook():
+    """scripts/check-run-hook.py: T11 row 19 observes the launcher's ci route through its timer fake (land-1208 Phase 6)."""
+    return _load_sibling("check_run_hook_row19", "check-run-hook.py")
+
+
+def _load_check_plan_code():
+    """scripts/check-plan-code.py, for the one number `SHARD_CEILING` (backlog #1071). SELF-TEST ONLY: no hook loads it."""
+    return _load_sibling("check_plan_code_row9", "check-plan-code.py")
 
 
 # T11 row 19's worlds (land-1208 r4 fold R4-CL-L1): the ci route's two three-call layouts, each driving a different
@@ -845,13 +853,18 @@ def _job_block(text: str, job: str) -> str:
     return "\n".join(out)
 
 
-def ci_heavy_jobs(ci_text: str) -> int:
-    """`verify` plus the mutation sweep's shard list: the jobs one heavy run asks for.
+def ci_heavy_jobs(ci_text: str, ceiling: int) -> int:
+    """`verify` plus the mutation sweep's shard CEILING (`check-plan-code.SHARD_CEILING`): the most jobs one heavy run
+    asks for at once. A run that selects little starts fewer (backlog #1071); the job that plans it ends before the
+    first shard starts, so it adds none.
     Backlog #1021: a SPLIT `verify` (an aggregate whose `needs:` names its halves) asks for one runner per HALF; the
-    aggregate itself is light and, like `mutation-sweep-complete`, is not counted."""
+    aggregate itself is light and, like `mutation-sweep-complete`, is not counted.
+    ⚠ BOUND: this does not read whether the sweep's matrix is the plan's list. `sweep-costs.ci_sweep_shape` does, in CI by
+    `--fit`, and a run's records are compared with its plan (`sweep-red-alert.check_records`); a push to `batch/**` records
+    no shard, so there it is `ci_sweep_shape` alone."""
     needs = re.findall(r"^    needs:\s*(.*?)\s*$", _job_block(ci_text, "verify"), re.M)
     halves = len([n for n in needs[0].strip("[]").split(",") if n.strip()]) if needs else 1
-    return halves + len(_shards(ci_text, "mutation-sweep"))
+    return halves + ceiling
 
 
 def ci_schedule_parallel(ci_text: str) -> int:
@@ -879,11 +892,12 @@ def strace_jobs(strace_text: str) -> int:
     return len(_shards(strace_text, "strace-measure"))
 
 
-def table_drift(table: dict, ci_text: str, strace_text: str) -> list:
-    """Each count in the table that the workflow files no longer agree with, as `<key>: table N, workflow M`."""
+def table_drift(table: dict, ci_text: str, strace_text: str, ceiling: int) -> list:
+    """Each count in the table that the workflow files, with the sweep's `ceiling`, no longer agree with, as
+    `<key>: table N, workflow M`."""
     not_limited = {d.get("what"): d for d in table["not_limited"]}
     pairs = (
-        ("heavy_jobs_per_heavy_run", table["heavy_jobs_per_heavy_run"]["value"], ci_heavy_jobs(ci_text)),
+        ("heavy_jobs_per_heavy_run", table["heavy_jobs_per_heavy_run"]["value"], ci_heavy_jobs(ci_text, ceiling)),
         ("the nightly sweep", not_limited.get("the nightly sweep", {}).get("jobs_at_once"),
          ci_schedule_parallel(ci_text)),
         ("a strace-measure run", not_limited.get("a strace-measure run", {}).get("jobs"), strace_jobs(strace_text)),
@@ -4205,24 +4219,15 @@ def _self_test_body(state, part=None) -> None:
     case("rows 9-13: load_table accepts the repository's table", table_err, None)
     ci_text = (WORKFLOWS / "ci.yml").read_text()
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
+    ceiling = _load_check_plan_code().SHARD_CEILING
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
-         table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify's halves + the aggregate + ci.yml's shard list is 122, read from the workflow", ci_heavy_jobs(ci_text), 122)
-    halves = "jobs:\n  verify-1:\n    runs-on: x\n  verify-2:\n    runs-on: x\n  verify:\n    needs: [verify-1, verify-2]\n"
+         table_drift(table, ci_text, strace_text, ceiling), [])
+    case("row 9: verify's halves, read from the workflow, + check-plan-code's SHARD_CEILING is 122", ci_heavy_jobs(ci_text, ceiling), 122)
+    halves = "  verify-1:\n    runs-on: x\n  verify-2:\n    runs-on: x\n  verify:\n    needs: [verify-1, verify-2]\n"
     case("#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): "
-         "two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3",
-         [ci_heavy_jobs(halves + "    runs-on: x\n" + sw + "        shard: [1, 2]\n") for sw in
-          ("  mutation-sweep:\n    strategy:\n      matrix:\n",)]
-         + [ci_heavy_jobs(halves.replace("verify-2]", "verify-2, verify-3]") + "    runs-on: x\n"
-                          "  mutation-sweep:\n    strategy:\n      matrix:\n        shard: [1, 2]\n"),
-            ci_heavy_jobs(halves.replace("[verify-1, verify-2]", "verify-1") + "    runs-on: x\n"
-                          "  mutation-sweep:\n    strategy:\n      matrix:\n        shard: [1, 2]\n")], [4, 5, 3])
-    case("row 9: verify + a two-shard list is 3",
-         ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
-                       "        shard: [1, 2]\n"), 3)
-    sweep = "  mutation-sweep:\n    strategy:\n      matrix:\n"
-    case("row 9: a repeated shard is a job of its own: verify + [1, 1, 2] is 4",
-         ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n" + sweep + "        shard: [1, 1, 2]\n"), 4)
+         "two halves + a ceiling of 2 is 4; three halves 5; `needs: verify-1` alone 3",
+         [ci_heavy_jobs("jobs:\n" + v, 2) for v in (halves, halves.replace("verify-2]", "verify-2, verify-3]"),
+                                                    halves.replace("[verify-1, verify-2]", "verify-1"))], [4, 5, 3])
 
     def scan_err(fn, *args):
         try:
@@ -4232,38 +4237,42 @@ def _self_test_body(state, part=None) -> None:
         except Exception as exc:
             return f"NOT CannotRun: {type(exc).__name__}"
 
+    case("backlog #1071 row 9: the sweep counts as its CEILING, the number handed in: verify + 2 is 3, + 7 is 8",
+         [ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n", n) for n in (2, 7)], [3, 8])
+    strace = "jobs:\n  strace-measure:\n    strategy:\n      matrix:\n"
+    case("row 10: a repeated shard is a job of its own: [1, 1, 2] is 3, [1, 2] is 2",
+         [strace_jobs(strace + "        shard: [1, 1, 2]\n"), strace_jobs(strace + "        shard: [1, 2]\n")], [3, 2])
     for name, text in (("an empty shard list []", "        shard: []\n"),
                        ("a shard list with an empty element [1,,2]", "        shard: [1,,2]\n"),
                        ("a shard list with a trailing empty element [1, 2, ]", "        shard: [1, 2, ]\n")):
-        err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    runs-on: x\n" + sweep + text)
-        case(f"row 9: {name} is CannotRun naming the shard list", "shard list" in err, True)
-    err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    runs-on: x\n" + sweep
-                   + "        shard: [1, 2]\n        shard: [3]\n")
-    case("row 9: a job with two shard lines is CannotRun", "2 `shard: [...]` lines" in err, True)
-    err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    runs-on: x\n" + sweep + "        os: [a]\n")
-    case("row 9: a job with no shard line is CannotRun", "0 `shard: [...]` lines" in err, True)
-    err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    x: 1\n  mutation-sweep:\n    x: 1\nother:\n        shard: [1]\n")
-    case("row 9: a shard line after the job's block ended is not the job's (CannotRun)",
+        err = scan_err(strace_jobs, strace + text)
+        case(f"row 10: {name} is CannotRun naming the shard list", "shard list" in err, True)
+    err = scan_err(strace_jobs, strace + "        shard: [1, 2]\n        shard: [3]\n")
+    case("row 10: a job with two shard lines is CannotRun", "2 `shard: [...]` lines" in err, True)
+    err = scan_err(strace_jobs, strace + "        os: [a]\n")
+    case("row 10: a job with no shard line is CannotRun", "0 `shard: [...]` lines" in err, True)
+    err = scan_err(strace_jobs, "jobs:\n  strace-measure:\n    x: 1\nother:\n        shard: [1]\n")
+    case("row 10: a shard line after the job's block ended is not the job's (CannotRun)",
          "0 `shard: [...]` lines" in err, True)
-    err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
+    err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1), ceiling)
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify-1, verify-2, verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 122)",
-         ci_job_names(ci_text), ["verify-1", "verify-2", "verify", "mutation-sweep", "mutation-sweep-complete"])
+    case("row 9: ci.yml's jobs are exactly verify-1, verify-2, verify, mutation-sweep-plan, mutation-sweep, mutation-sweep-complete (a new job: re-check the 122)",
+         ci_job_names(ci_text), ["verify-1", "verify-2", "verify", "mutation-sweep-plan", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
-         ["verify-1", "verify-2", "extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
+         ["verify-1", "verify-2", "extra", "verify", "mutation-sweep-plan", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
     stale["heavy_jobs_per_heavy_run"]["value"] = 121
     case("row 9: a table still saying 121 while ci.yml says 122 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 121, workflow 122"])
-    case("row 9: a shard added to ci.yml's list is drift on the 122",
-         table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
+         table_drift(stale, ci_text, strace_text, ceiling), ["heavy_jobs_per_heavy_run: table 121, workflow 122"])
+    case("row 9: a ceiling raised by one is drift on the 122",
+         table_drift(table, ci_text, strace_text, ceiling + 1),
          ["heavy_jobs_per_heavy_run: table 122, workflow 123"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
-         table_drift(table, ci_text.replace("'workflow_dispatch' && 12 ||", "'workflow_dispatch' && 13 ||", 1), strace_text),
+         table_drift(table, ci_text.replace("'workflow_dispatch' && 12 ||", "'workflow_dispatch' && 13 ||", 1), strace_text, ceiling),
          ["the nightly sweep: table 12, workflow 13"])
     case("row 10: a shard added to strace-measure.yml is drift on the 6",
-         table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1)),
+         table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), ceiling),
          ["a strace-measure run: table 6, workflow 7"])
     case("row 10: the table's limit is 1", table["heavy_runs_in_flight"]["limit"], 1)
     sched = "max-parallel: ${{ github.event_name == 'workflow_dispatch' && 12 || 256 }}"
@@ -4431,11 +4440,11 @@ def _self_test_body(state, part=None) -> None:
          unread_only(dispatch_triggers("on: [push, workflow_dispatch]\n")), True)
     # ⟳ backlog #1070: ci.yml HAS a manual start now, and the gate still does not count it. That is right only while a
     # dispatch can start the sweep on master alone: off master it must be as light as `verify` by itself.
-    case("row 12: the real ci.yml has one dispatch trigger, and its sweep matrix never runs for a dispatch off master",
+    case("row 12: the real ci.yml has one dispatch trigger, and its sweep matrix, like the job that plans it, never runs for a dispatch off master",
          (dispatch_triggers(ci_text),
-          re.findall(r"^    if: (.*)$", _job_block(ci_text, "mutation-sweep"), re.M)),
+          [re.findall(r"^    if: (.*)$", _job_block(ci_text, j), re.M) for j in ("mutation-sweep", "mutation-sweep-plan")]),
          (["workflow_dispatch:"],
-          ["(github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"]))
+          [["(github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"]] * 2))
     # GitHub counts a SKIPPED required check as passing, so off master the aggregate must run (and read `skipped`: red).
     case("backlog #1070: the real ci.yml's sweep aggregate is skipped on a master push only, never for a dispatch off master",
          re.findall(r"^    if: (.*)$", _job_block(ci_text, "mutation-sweep-complete"), re.M),

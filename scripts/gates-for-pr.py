@@ -3,7 +3,7 @@
 
     python3 scripts/gates-for-pr.py                 # run the battery
     python3 scripts/gates-for-pr.py --list          # the gate set and where each came from; runs nothing
-    python3 scripts/gates-for-pr.py --self-test  # 107 cases
+    python3 scripts/gates-for-pr.py --self-test  # 108 cases
 
     0 = every gate in the set PASSED   1 = a gate FAILED
     2 = CANNOT RUN — the set could not be derived, or a gate ended CANNOT RUN / TIMEOUT / KILLED
@@ -70,6 +70,7 @@ SCOPED_LOCALLY: dict[str, tuple[str, ...]] = {
 # The reason printed for a ci.yml job other than `verify`. A job not named here still prints, generically.
 OTHER_JOBS: dict[str, str] = {
     "mutation-sweep": "the FULL mutation sweep, on CI's shards; locally only the slices for moved files run",
+    "mutation-sweep-plan": "sizes the sweep's shard list from the diff; it runs no check, and its list only serves CI",
     "mutation-sweep-complete": "joins the sweep's shards into one required check",
     "verify": "joins the halves' results into the one required check (`--results`); its gates run in the halves",
 }
@@ -108,7 +109,7 @@ _UNREADABLE_VALUE = ("&", "*", "!", "{", "[", "|", ">")
 HALF_JOB_KEYS = frozenset({"runs-on", "timeout-minutes", "steps"})
 # Any job at all: the keys ci.yml uses. NOT `name:` — a check run is named by it, so a second job with `name: verify`
 # would report under the required check's name; an expression there cannot be compared, so no value is allowed.
-JOB_KEYS = AGG_JOB_KEYS | HALF_JOB_KEYS | {"permissions", "strategy"}
+JOB_KEYS = AGG_JOB_KEYS | HALF_JOB_KEYS | {"outputs", "permissions", "strategy"}
 JOB_KEY_WHY = {"name": f"a check run is named by it, so a second job could report under the required check's name, "
                        f"`{CI_JOB}`; no job here carries one"}
 
@@ -459,7 +460,7 @@ def workflow_problems(workflow: str) -> list[str]:
     out += probs
     for j, body in jobs.items():
         out += allow_level(body, 4, JOB_KEYS, f"the workflow's job `{j}`",
-                           parents=frozenset({"permissions", "strategy", "steps"}),
+                           parents=frozenset({"outputs", "permissions", "strategy", "steps"}),
                            flow_ok=frozenset({"needs", "timeout-minutes"}), why=JOB_KEY_WHY)[0]
     return out
 
@@ -1161,6 +1162,12 @@ def _self_test_body(nested: bool) -> int:
            f"    name : verify\n{_sh}", f"    name: ${{{{ 'verify' }}}}\n{_sh}",
            "      name: verify\n      runs-on: ubuntu-latest\n      steps:\n        - run: true")]
          + [shadow(f"  shadow:\n{_sh}")], [True] * 6 + [[]])
+    case("backlog #1071: a job that publishes `outputs:` for another reads clean; the aggregate or a half with one is "
+         "outside its own allow-list",
+         [shadow(f"  shadow:\n    outputs:\n      n: ${{{{ steps.x.outputs.n }}}}\n{_sh}"),
+          any("`verify-2` carries `outputs:" in p for p in lv(_half2, _half2 + "    outputs:\n      n: x\n")),
+          any("the aggregate `verify` carries `outputs:" in p
+              for p in lv("    if: always()\n", "    if: always()\n    outputs:\n      n: x\n"))], [[], True, True])
     case("#1026 C4-3: an entry of `jobs:` that is not a plain job id opening its own block (flow-style, an alias, a "
          "quoted id, an id at another indent) -> UNREADABLE, so no job is invisible to the reader",
          [names(shadow(j), "UNREADABLE: the workflow's `jobs:` carries") for j in

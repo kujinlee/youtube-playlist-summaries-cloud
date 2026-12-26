@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "runner_slots": {"value": 20, "source": "RECORDED, ci.yml (PR #445)"},
-  "heavy_jobs_per_heavy_run": {"value": 122, "source": "MEASURED, ci.yml: verify's 2 halves + 120 shards (backlog #1021)"},
+  "heavy_jobs_per_heavy_run": {"value": 122, "source": "MEASURED, ci.yml: verify's 2 halves + the 120-shard ceiling, which a small PR's plan stays under (backlog #1021, backlog #1071)"},
   "heavy_runs_in_flight": {"limit": 1, "source": "a decision, spec section 9 Q1"},
   "not_limited": [
     {"what": "a push to master", "jobs": 4, "source": "MEASURED, the two workflow files: ci.yml verify-1, verify-2, verify (backlog #1021) + schema-gates"},
