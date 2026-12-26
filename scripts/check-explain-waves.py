@@ -2806,9 +2806,9 @@ WAVE3_HELD_WORDS = (
     "scripts/gen-features-page.py", "Send", "shared · counted under", "Theme", "Total", "Tree:", "Trunk",
     ("A necessary feature that does not exist has no spec, no row and no code; a page that only rendered what "
      "exists could never show it. The one-line"),
-    ("A review attaches when its filename stem contains the node slug; a commit whose subject ends in a pull "
-     "request number attaches when the slug, or two of its identifying words, or the only one it has, appear in it, "
-     "and at most five are shown — they are listed rather than only counted, so what matched is visible and judgeable."),
+    ("A review attaches when its filename stem contains the node slug; a commit attaches when the slug, or two"
+     " of its identifying words, appear in the subject. Neither can claim completeness — they are shown as "
+     "links rather than as a count, so what matched is visible and judgeable."),
     "Derived from docs/features.md · nothing here is a second copy",
     ("; everything beneath it — gaps, decisions, specs, reviews, changes — is derived from declarations those "
      "fragments already carry."),
@@ -2817,7 +2817,7 @@ WAVE3_HELD_WORDS = (
     "One folded card per node of the feature tree, indexed below.",
     "Open backlog rows, by trunk and severity — each row counted once, under its primary node ·",
     "This page is as old as that. Build it again with",
-    "Two of the six sources are keyword matches: each can miss one, or attach one that belongs elsewhere.",
+    "Two of the six sources are keyword matches, and are lower bounds.",
 )
 WAVE3_ALLOW = (*WAVE2_ALLOW, "cp")   # `cp`: P3 runs the refusal's own copy command unchanged
 FEATURES_GEN = "scripts/gen-features-page.py"
