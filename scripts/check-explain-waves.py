@@ -8170,20 +8170,25 @@ def _self_test_wave3(case):
          lambda: [w3_keeps_rule(kept_at("/t/my pages/features.html"))[0], w3_keeps_rule(kept_at("/t/x;features.html"))[0]],
          [True, True])
 
-    def stand_in_leaves(writes):
-        """The files a run of the stand-in leaves in the page's folder, and whether it left its marker."""
+    def stand_in_leaves():
+        """Per run of two stand-ins, one that writes and exits 0 and one that writes nothing and exits 3: the files in
+        the page's folder, whether it left its marker, and its exit code."""
         with tempfile.TemporaryDirectory(prefix="w3-stand-in-") as d:
-            tree = Path(d).resolve() / "tree"
-            (tree / "scripts").mkdir(parents=True)
-            (tree / "pages").mkdir()
-            (tree / "scripts/brief-compose.py").write_text("X = 1\n")
-            marker = stand_in_composer(tree, 0, writes)
-            subprocess.run([sys.executable, str(tree / "scripts/brief-compose.py"), "--out", str(tree / "pages/x.html")],
-                           env=_env(tree), capture_output=True)
-            return sorted(p.name for p in (tree / "pages").iterdir()), marker.is_file()
+            writing, silent = (Path(d).resolve() / name / "tree" for name in ("writing", "silent"))
+            for tree in (writing, silent):
+                (tree / "scripts").mkdir(parents=True)
+                (tree / "pages").mkdir()
+                (tree / "scripts/brief-compose.py").write_text("X = 1\n")
+            left = []
+            for tree, marker in ((writing, stand_in_composer(writing, 0, True)),
+                                 (silent, stand_in_composer(silent, 3, False))):
+                ran = subprocess.run([sys.executable, str(tree / "scripts/brief-compose.py"), "--out",
+                                      str(tree / "pages/x.html")], env=_env(tree), capture_output=True)
+                left.append((sorted(p.name for p in (tree / "pages").iterdir()), marker.is_file(), ran.returncode))
+            return left
     case("explain wave 3 P8: the stand-in composer leaves the fragment beside the page as the real one does, and neither when it "
          "writes nothing, so a page without the tray is refused for its tray and not for a missing file",
-         lambda: [stand_in_leaves(True), stand_in_leaves(False)], [(["x.fragment.html", "x.html"], True), ([], True)])
+         stand_in_leaves, [(["x.fragment.html", "x.html"], True, 0), ([], True, 3)])
     case("explain wave 3 P7: a mutation that names its case in a string gives one name, one that names several in a list gives "
          "each, so the rule reads names only",
          lambda: [expect_names([{"expect": "a b"}, {"expect": ["c", "d"]}]), expect_names([])], [["a b", "c", "d"], []])
