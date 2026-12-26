@@ -8126,12 +8126,18 @@ def _self_test_wave3(case):
                "https://", "ok"], ["/ok — answered 500"]))
 
     down = contextlib.nullcontext      # a server that does not start is one `Started` of rc 1; reading its port would raise
+
+    def followed_down():
+        try:
+            return first_followed({"rc": 0, "out": "x", "html": "<p>x"}, down(Started(0, 1, "down")))
+        except NotRun as e:
+            return str(e)
     case("explain wave 3 P5: a first page that was not built has no links to follow and starts no server; one that was "
          "built, behind a server that cannot start, is not read",
          lambda: (first_followed({"rc": 1, "out": "x", "html": "<p>"}, down(Started(0, 1, "no server"))),
                   first_followed({"rc": 0, "out": "x", "html": ""}, down(Started(0, 1, "none"))),
-                  judged_as(lambda: first_followed({"rc": 0, "out": "x", "html": "<p>x"}, down(Started(0, 1, "down"))))),
-         ({}, {}, ("NOT RUN", f"the wave-1 server did not start: {_w3_said(1, 'down')}")))
+                  followed_down()),
+         ({}, {}, f"the wave-1 server did not start: {_w3_said(1, 'down')}"))
 
     # ---- P6
     def world(name, rows, **kw):
