@@ -15,8 +15,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "                req_not_run |= t.id in require\n",
-        "                pass\n"
+        "                counts[\"not run\"] += 1\n                not_run = True\n",
+        "                counts[\"not run\"] += 1\n                pass\n"
       ]
     ],
     "expect": "a required target NOT RUN is rc 2, never read as MET"
@@ -3043,5 +3043,71 @@
       ]
     ],
     "expect": "explain wave 3 P8: w3-keeps-tray-page is MET when a page with its tray is kept in every way to fail and one without is replaced and said, and NOT MET when a kept page changes or goes, the exit is 0, no `FAILED` line is printed, the composer was never run, the warning is missing, or the page without a tray is left as it was"
+  },
+  {
+    "name": "explain wave 3 r1 CL-1: a mutation list may shrink with its pin",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if now < was + n:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-mutations-grew counts entries: NOT MET when a list is cut to three entries with its pin to match, when an entry is replaced and none added, when a script two cuts edit gained one, when the two tray scripts together gained none, or when the instrument gained seven"
+  },
+  {
+    "name": "explain wave 3 r1 CL-2: only the last copy of a row has its link read",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            bad = [n for n, p in rows if (",
+        "            bad = [n for n, p in dict(rows).items() if ("
+      ]
+    ],
+    "expect": "explain wave 3 P5: w3-links-present-only reads EVERY copy of a row and all of its text: NOT MET when the first of two copies alone loses its title or its link, when a copy loses only what follows its title, when a row is shown fewer or more times than due, or under another node"
+  },
+  {
+    "name": "explain wave 3 r1 CX-2: the home comparison folds whitespace",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        text = pattern.sub(new, text)\n    return text\n",
+        "        text = pattern.sub(new, text)\n    return re.sub(r\"[ \\t]+\", \" \", text)\n"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside only what P7 (c) names: NOT MET when two spaces stand for one inside a paragraph, a line break for a space, or a sentence follows the self-test's in either page"
+  },
+  {
+    "name": "explain wave 3 r1 CL-6: a target NOT RUN fails the run only when it is required",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                not_run = True\n            elif ok:\n",
+        "                not_run |= t.id in require\n            elif ok:\n"
+      ]
+    ],
+    "expect": "explain wave 3 r1 CL-6: a target NOT RUN is rc 2 when it is NOT in --require too, in any wave; the same one left out by --only is not"
+  },
+  {
+    "name": "explain wave 3 r1 CL-8: a rule that raises stops the run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                except Exception as e:  # nor is a rule that crashes",
+        "                except NotRun as e:  # nor is a rule that crashes"
+      ]
+    ],
+    "expect": "explain wave 3 r1 CL-8: a rule that raises is NOT RUN naming the exception, rc 2, required or not, and the targets after it still run"
+  },
+  {
+    "name": "explain wave 3 r1 CL-7: a child ended by a signal is an answer",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if rc < 0:\n        raise NotRun(f\"`{' '.join(argv)}` was ended",
+        "    if False:\n        raise NotRun(f\"`{' '.join(argv)}` was ended"
+      ]
+    ],
+    "expect": "explain wave 3 r1 CL-7: a child ended by a signal is NOT RUN naming it, through each of the three waves' helpers; an exit code of its own, 0 or not, is an answer"
   }
 ]

@@ -2,13 +2,14 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 340 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 351 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
 from __future__ import annotations
 
 import ast
+import collections
 import contextlib
 import errno
 import functools
@@ -243,17 +244,36 @@ def _env(tree: Path, port=None, root=None) -> dict:
     return env
 
 
-def run_child(tree: Path, argv, port=None, timeout=120, root=None):
-    """(rc, output) of `python3 <argv>` in the tree. The output goes to a FILE, never a pipe: a daemon the child
-    forks inherits it, and a pipe would hold this call open until the daemon exits."""
+def _child(exe, argv, cwd, env, timeout, where="", speaks=False) -> tuple:
+    """(rc, output) of `<exe> <argv>`, for every wave's child. The output goes to a FILE, never a pipe: a daemon the
+    child forks inherits it, and a pipe would hold this call open until the daemon exits. What could not be observed is
+    NotRun, never an answer: a child ended by a signal, one that `speaks` and printed nothing, and one past `timeout`,
+    whose whole process group (its own: a new session) is killed. A child that ends by itself keeps what it started
+    (`--start`'s daemon), which its caller stops."""
     with tempfile.TemporaryFile("w+") as out:
+        p = subprocess.Popen([str(exe), *argv], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                             stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            rc = subprocess.run([sys.executable, *argv], cwd=tree, env=_env(tree, port, root), stdin=subprocess.DEVNULL,
-                                stdout=out, stderr=subprocess.STDOUT, timeout=timeout).returncode
-        except subprocess.TimeoutExpired:
-            raise NotRun(f"`{' '.join(argv)}` did not finish within {timeout} s") from None
+            rc = p.wait(timeout)
+        except BaseException as e:      # a Ctrl-C too: in its own session the child does not get the terminal's
+            with contextlib.suppress(ProcessLookupError, PermissionError):      # macOS: EPERM when all of it is dead
+                os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            if isinstance(e, subprocess.TimeoutExpired):
+                raise NotRun(f"`{' '.join(argv)}` did not finish within {timeout} s{where}") from None
+            raise
         out.seek(0)
-        return rc, out.read()
+        said = out.read()
+    if rc < 0:
+        raise NotRun(f"`{' '.join(argv)}` was ended by {signal.Signals(-rc).name}{where}")
+    if speaks and not said.strip():
+        raise NotRun(f"`{' '.join(argv)}` printed nothing (rc {rc}){where}")
+    return rc, said
+
+
+def run_child(tree: Path, argv, port=None, timeout=120, root=None, speaks=False):
+    """(rc, output) of `python3 <argv>` in the tree, as `_child` observes it."""
+    return _child(sys.executable, argv, tree, _env(tree, port, root), timeout, speaks=speaks)
 
 
 def socket_answers(port: int) -> bool:
@@ -823,7 +843,7 @@ def run(argv, root: Path, targets) -> int:
         print(f"CANNOT RUN: no target named {', '.join(unknown)} (the targets are {', '.join(ids)})", file=sys.stderr)
         return 2
     counts = {"met": 0, "not met": 0, "not run": 0}
-    req_not_run = req_not_met = unreq_met = False
+    not_run = req_not_met = unreq_met = False
     scratch = Path(tempfile.mkdtemp(prefix="explain-wave1-run-")).resolve()
     try:
         ctx = Ctx(root, scratch, READERS_STAGE)   # the ONE reader of READERS_STAGE (r3 R9)
@@ -832,7 +852,7 @@ def run(argv, root: Path, targets) -> int:
                 if t.id in require:
                     print(f"NOT RUN: {t.id} — left out by --only")
                     counts["not run"] += 1
-                    req_not_run = True
+                    not_run = True
                 continue
             try:
                 obs = t.fetch(ctx)
@@ -841,11 +861,14 @@ def run(argv, root: Path, targets) -> int:
             except Exception as e:      # a fetch that crashes is NOT RUN, never MET
                 ok, text = None, f"the fetch raised {type(e).__name__}: {e}"
             else:
-                ok, text = t.rule(obs)
-            if ok is None:
+                try:
+                    ok, text = t.rule(obs)
+                except Exception as e:  # nor is a rule that crashes a verdict; the targets after it still run
+                    ok, text = None, f"the rule raised {type(e).__name__}: {e}"
+            if ok is None:              # required or not: a target that could not run is a failed check
                 print(f"NOT RUN: {t.id} — {text}")
                 counts["not run"] += 1
-                req_not_run |= t.id in require
+                not_run = True
             elif ok:
                 counts["met"] += 1
                 if t.id in require:
@@ -861,7 +884,7 @@ def run(argv, root: Path, targets) -> int:
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     print(f"{counts['met']} met, {counts['not met']} not met, {counts['not run']} not run")
-    return 2 if req_not_run else 1 if (req_not_met or unreq_met) else 0
+    return 2 if not_run else 1 if (req_not_met or unreq_met) else 0
 
 
 MODES = ("--run", "--acceptance")
@@ -1896,14 +1919,7 @@ def world_child(world, tree, argv, timeout=120, port=None):
     too (the wave-1 server, Task 15)."""
     env = {**world.env, "EXPLAINER_SERVE_ROOT": str(tree / PAGE_ROOT),
            **({} if port is None else {"EXPLAINER_SERVE_PORT": str(port)})}
-    with tempfile.TemporaryFile("w+") as out:
-        try:
-            rc = subprocess.run([str(world.bindir / "python3"), *argv], cwd=tree, env=env, stdin=subprocess.DEVNULL,
-                                stdout=out, stderr=subprocess.STDOUT, timeout=timeout).returncode
-        except subprocess.TimeoutExpired:
-            raise NotRun(f"`{' '.join(argv)}` did not finish within {timeout} s in the wave-2 world") from None
-        out.seek(0)
-        return rc, out.read()
+    return _child(world.bindir / "python3", argv, tree, env, timeout, " in the wave-2 world")
 
 
 WROTE = re.compile(r"^wrote (\S+)", re.M)
@@ -2856,6 +2872,31 @@ def open_rows(text: str) -> dict:
     return rows
 
 
+def due_rows(tree: str, backlog: str) -> list:
+    """`(card id, number, whole text)` of every line the page owes the open rows: a row once under each node whose
+    `areas:` hold a tag of its Bundle cell (`site/search` is `site`'s when no node has it), its text the number and the
+    title; under every node but the first, also the mark naming that first one. Read from the input alone. BOUND: a
+    severity glyph, an `(was N)` and an `epic:` parent, which no fixture has, are not worked out."""
+    owner, node = {}, None
+    names = set(tree_nodes(tree))
+    for ln in tree.splitlines():
+        name = re.sub(r"^(?:slug:|###) ", "", ln).strip()
+        node = name if name != ln.strip() and name in names else node
+        for area in re.findall(r"\(([^()]+)\)", ln) if ln.startswith("areas:") else ():
+            owner.setdefault(area, node)
+    titles, due = open_rows(backlog), []
+    for cells in _backlog_cells(backlog):
+        n, under = int(cells[0]), []
+        for tag in re.findall(r"\(([^()]+)\)", cells[4]) if len(cells) > 5 and n in titles else ():
+            while tag not in owner and "/" in tag:
+                tag = tag.rpartition("/")[0]
+            if tag in owner and owner[tag] not in under:
+                under.append(owner[tag])
+        due += [(f"goal-{at}", n, f"#{n} · {titles[n]}" + (f" shared · counted under {under[0]}" if i else ""))
+                for i, at in enumerate(under)]
+    return due
+
+
 W3_VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
 
 
@@ -3009,20 +3050,14 @@ def wave3_world(ctx, name, files=None, allow=WAVE3_ALLOW):
 
 def w3_child(world, tree, argv, root="own", home=None, cwd=None, timeout=240):
     """(rc, output) of the world's `python3 <argv>`: `root` is the value of `EXPLAINER_SERVE_ROOT` — "own" is the
-    tree's own page root, None leaves the variable unset — `home` and `cwd` the world's HOME and the tree if not given."""
+    tree's own page root, None leaves the variable unset — `home` and `cwd` the world's HOME and the tree if not given.
+    Each is a generator, which names its page or says why not: one that prints nothing is NotRun."""
     env = {k: v for k, v in world.env.items() if k != "EXPLAINER_SERVE_ROOT"}
     if home is not None:
         env["HOME"] = str(home)
     if root is not None:
         env["EXPLAINER_SERVE_ROOT"] = str(tree / PAGE_ROOT) if root == "own" else root
-    with tempfile.TemporaryFile("w+") as out:
-        try:
-            rc = subprocess.run([str(world.bindir / "python3"), *argv], cwd=cwd or tree, env=env, stdout=out,
-                                stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=timeout).returncode
-        except subprocess.TimeoutExpired:
-            raise NotRun(f"`{' '.join(argv)}` did not finish within {timeout} s in the wave-3 world") from None
-        out.seek(0)
-        return rc, out.read()
+    return _child(world.bindir / "python3", argv, cwd or tree, env, timeout, " in the wave-3 world", speaks=True)
 
 
 def _read(p: Path) -> str:
@@ -3233,9 +3268,7 @@ def fetch_w3_no_tree(ctx):
     obs = {"rc": rc, "out": out, "missing": str(tree / FEATURES), "files": _files_under(tree / PAGE_ROOT)}
     copies = [c.strip() for c in W3_COPY.findall(out)]
     if copies == [W3_COPY_WANT]:            # the only text ever handed to a shell: the plan's own command, as printed
-        r = subprocess.run([str(world.bindir / "sh"), "-c", copies[0]], cwd=tree, env=world.env, stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=60)
-        obs["copied"] = (r.returncode, r.stdout + r.stderr)
+        obs["copied"] = _child(world.bindir / "sh", ["-c", copies[0]], tree, world.env, 60, " in the wave-3 world")
         obs["after"] = first_page(world, tree)
     return obs
 
@@ -3336,9 +3369,9 @@ def dead_links(page: ShownPage, answers: dict) -> list:
 
 def w3_links_rule(obs):
     """`w3-links-present-only` (P5): five builds. The first links to none of the three other pages, shows their words
-    and every backlog row's text plainly, and says in one line which pages it did not link to; the second, with all
-    three there, links every node and every row and does not say it; the third, `goals.html` removed, names that page
-    alone; the two that write elsewhere link to all three. Every link of the first three was followed."""
+    and every copy of every backlog row whole (`due_rows`) and plainly, and says in one line
+    which pages it did not link to; the second, with all three there, links every node and every copy of a row and does
+    not say it; the third, `goals.html` removed, names that page alone; the two that write elsewhere link to all three. Every link of the first three was followed."""
     builds, said = obs["builds"], []
     for name in W3_BUILDS:
         b = builds.get(name)
@@ -3357,7 +3390,7 @@ def w3_links_rule(obs):
         said += [f"{name}: a link to {_few(drawn)}, which is not there"] if drawn else []
         want = [(obs["root"], list(absent))] if absent else []
         said += [] if named == want else [f"{name}: the line of pages not linked says {named or 'nothing'}"]
-        heads, rows = page.of("head"), {int(m[1]): p for p in page.of("frag") if (m := W3_ROW.match(p.text))}
+        heads, rows = page.of("head"), [(int(m[1]), p) for p in page.of("frag") if (m := W3_ROW.match(p.text))]
         if len(heads) != len(obs["nodes"]):
             said.append(f"{name}: {len(heads)} node headings for {len(obs['nodes'])} nodes")
         for v in ("goals", "goal-tree"):
@@ -3366,10 +3399,12 @@ def w3_links_rule(obs):
             if v not in absent:
                 bad = [h.node for h in heads if [x for x in h.links if _to_view(x) == v] != [f"/{v}#{h.node}"]]
                 said += [f"{name}: not one link to /{v} ending in its id: {_few(bad)}"] if bad else []
-        lost = [n for n, title in obs["rows"].items() if n not in rows or title not in rows[n].text]
-        said += [f"{name}: the text of rows {_few(lost)} is not shown"] if lost else []
+        due, numbers = collections.Counter(obs["rows"]), {n for _, n, _ in obs["rows"]}
+        shown = collections.Counter((p.node, n, p.text) for n, p in rows if n in numbers)      # a done row is not due
+        for what, off in (("not shown whole", due - shown), ("shown but not due", shown - due)):
+            said += [f"{name}: {what}: {_few(f'`{text}` under {at}' for at, _, text in sorted(off.elements()))}"] if off else []
         if "backlog-table" not in absent:
-            bad = [n for n, p in rows.items() if ("/backlog-table", f"i{n}") not in [
+            bad = [n for n, p in rows if ("/backlog-table", f"i{n}") not in [
                 tuple((h or "").split("#", 1)) for h in p.links]]
             said += [f"{name}: rows {_few(bad)} do not link to their row"] if bad else []
         said += [f"{name}: a row is marked `no such backlog row`"] if "no such backlog row" in b["html"] else []
@@ -3396,8 +3431,10 @@ def fetch_w3_links(ctx):
     world, tree = wave3_world(ctx, "links")
     root = tree / PAGE_ROOT
     builds: dict = {}
-    obs = {"root": str(root), "nodes": tree_nodes(_read(tree / FEATURES)), "rows": open_rows(_read(tree / BACKLOG)),
-           "builds": builds}
+    obs = {"root": str(root), "nodes": tree_nodes(_read(tree / FEATURES)), "builds": builds,
+           "rows": due_rows(_read(tree / FEATURES), _read(tree / BACKLOG))}
+    if not obs["rows"]:
+        raise NotRun("the world's backlog has no open row under a node: no row to look for")
 
     def build(name, port=None, extra=(), at=root / f"{FEATURES_SLUG}.html"):
         rc, out = w3_child(world, tree, [FEATURES_GEN, *extra])
@@ -3472,7 +3509,8 @@ def fetch_w3_words(ctx):
 def input_texts(tree: str, backlog: str) -> list:
     """The runs of text a world's tree and backlog hold, longest first: names, field values, areas, row cells and
     titles. A field that is a word of the FORMAT (a `state:`, a size, a status word) is left out: those are the
-    page's own words too."""
+    page's own words too. So is prose outside those fields. What is left out here is not subtracted, so where a page
+    shows it, it STAYS in the list a person reads (or turns the target red): the list errs toward showing more."""
     found = set(tree_nodes(tree))
     for ln in tree.splitlines():
         if ln.startswith("## "):
@@ -3539,7 +3577,7 @@ def wave3_suites(ctx) -> dict:
     read by `w3-suites-fresh` and `w3-mutations-grew` both; a run that could not finish is NOT RUN for both."""
     if "w3-suites" not in ctx.cache:
         ctx.cache["w3-suites"] = attempt(lambda: {
-            rel: run_child(here_tree(ctx), [rel, "--self-test"], timeout=240) for rel in WAVE3_BASE_COUNTS})
+            rel: run_child(here_tree(ctx), [rel, "--self-test"], timeout=240, speaks=True) for rel in WAVE3_BASE_COUNTS})
     return need(ctx.cache["w3-suites"])
 
 
@@ -3584,14 +3622,15 @@ W3_SET_ASIDE = (      # P7 (c)'s exclusions, in its order; each is what BOTH pag
     (re.compile(r'(<span class="chrome-when">generated <time>).*?(</time>)', re.S), r"\1\2"),
     (re.compile(r'(<p class="built"><strong>Built )\S+?(\.</strong>)'), r"\1\2"),
     (re.compile(r"\d+( PR subjects?\s+(?:was|were) read)"), r"\1"),
-    (re.compile(r"\s*⚠ The capitalisation here is load-bearing: the self-test.*?(?=</p>)", re.S), ""),
-    (re.compile(r'<p class="legend">Tree: .*?</p>', re.S), ""))
+    (re.compile(r"\s*⚠ The capitalisation here is load-bearing: the self-test(?:(?!</p>).)*?measured, it did\.", re.S), ""),
+    (re.compile(r'\s*<p class="legend">Tree: .*?</p>', re.S), ""))
 
 
 def set_aside(text: str) -> str:
+    """`text` less what P7 (c) names, and not a character more: whitespace is the page's own (r1 CX-2)."""
     for pattern, new in W3_SET_ASIDE:
         text = pattern.sub(new, text)
-    return "\n".join(ln for ln in (" ".join(x.split()) for x in text.splitlines()) if ln)
+    return text
 
 
 def w3_home_rule(obs):
@@ -3601,7 +3640,7 @@ def w3_home_rule(obs):
         rc, out = obs[side + "_run"]
         if rc != 0 or not ShownPage(obs[side]).of("head"):
             return False, f"the {side} page was not written: {_w3_said(rc, out)}"
-    a, b = set_aside(obs["before"]).splitlines(), set_aside(obs["after"]).splitlines()
+    a, b = set_aside(obs["before"]).split("\n"), set_aside(obs["after"]).split("\n")
     if a == b:
         return True, f"the page equals the one of {WAVE3_BASE[:9]}, {len(ShownPage(obs['after']).of('head'))} nodes"
     i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
@@ -3641,7 +3680,7 @@ def fetch_w3_home(ctx, present=wave3_base_present):
         for v in W3_VIEWS:
             (root / f"{v}.html").write_text(f"<!doctype html><title>{v}</title><p>A stand-in page.</p>\n")
         shutil.copyfile(tree / SEED_SOURCE, root / SEED_PAGE)
-        pages[side + "_run"] = run_child(tree, [FEATURES_GEN], timeout=240)
+        pages[side + "_run"] = run_child(tree, [FEATURES_GEN], timeout=240, speaks=True)
         pages[side] = _read(root / f"{FEATURES_SLUG}.html")
     return pages
 
@@ -3655,12 +3694,15 @@ def _cut_groups(cut: str) -> list:
 def w3_mutations_rule(obs):
     """`w3-mutations-grew` (P7 (d)): for each cut, each script it edits has a mutation the base commit's list lacks,
     naming a case that begins with the cut's prefix, that the shared run printed as passed and that the base's script
-    did not hold; the instrument's own list holds one for each of P1 to P8; the pin file agrees with every list."""
-    said = []
+    did not hold; the instrument's own list holds one for each of P1 to P8; each list (the tray pair's two together)
+    is longer than the base's by at least the cuts that edit the script, the instrument's by eight, so an entry
+    replaced is none added; the pin file agrees with every list."""
+    said, more = [], collections.Counter({(W3_INSTRUMENT,): 8})
     for cut in WAVE3_CUTS:
         prefix = f"explain wave 3 cut {cut}:"
         for group in _cut_groups(cut):
             named = " + ".join(Path(r).name for r in group)
+            more[group] += 1
             if any(prefix in obs["base"][r] for r in group):
                 said.append(f"cut {cut}, {named}: the base commit already holds `{prefix}`")
             cases = [(r, e) for r in group for e in obs["new"][r] if e.startswith(prefix)]
@@ -3671,6 +3713,10 @@ def w3_mutations_rule(obs):
                 said.append(f"cut {cut}, {named}: not printed as passed: {_few(unseen, 1)}")
     lacks = [f"P{n}" for n in range(1, 9) if not any(e.startswith(f"explain wave 3 P{n}:") for e in obs["new"][W3_INSTRUMENT])]
     said += [f"the instrument's list has no new mutation for {', '.join(lacks)}"] if lacks else []
+    for group, n in more.items():
+        was, now = (sum(obs["counts"][r][i] for r in group) for i in (0, 1))
+        if now < was + n:
+            said.append(f"{' + '.join(Path(r).name for r in group)}: {now} mutations, not the base's {was} and {n} more")
     off = sorted(k for k in obs["pins"].keys() | obs["lists"].keys() if obs["pins"].get(k) != obs["lists"].get(k))
     said += [f"the pin file disagrees with the list of {_few(off)}"] if off else []
     return not said, "; ".join(said) or "each cut added a mutation to each script it edits; every pin agrees"
@@ -3688,11 +3734,12 @@ def fetch_w3_mutations(ctx, present=wave3_base_present):
         return r.stdout if r.returncode == 0 else ""
     manifest = lambda rel: f"scripts/mutations/{Path(rel).stem}.json"  # noqa: E731
     suites = wave3_suites(ctx)
-    obs: dict = {"new": {}, "base": {}, "ok": {}}
+    obs: dict = {"new": {}, "base": {}, "ok": {}, "counts": {}}
     for rel in (*WAVE3_BASE_COUNTS, W3_INSTRUMENT):
         old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(manifest(rel)) or "[]")]
         now = json.loads((ctx.src / manifest(rel)).read_text(encoding="utf-8"))
         obs["new"][rel] = [m["expect"] for m in now if json.dumps(m, sort_keys=True) not in old]
+        obs["counts"][rel] = (len(old), len(now))
         obs["base"][rel] = at_base(rel)
         obs["ok"][rel] = set(W3_OK_LINE.findall(suites.get(rel, (0, ""))[1]))
     space: dict = {}
@@ -3733,10 +3780,15 @@ def stand_in_composer(tree: Path, rc: int, writes: bool) -> Path:
     return marker
 
 
+# P8 (c) and (d)'s line: the reason, then that the page was kept (`FAILED — <reason>; <page> is kept as it was`).
+W3_KEPT = re.compile(r"^FAILED — \S.*[,;:—] .*\bkept as it was\b", re.M)
+
+
 def w3_keeps_rule(obs):
     """`w3-keeps-tray-page` (P8): with no tray to lift, an absent page or one without a tray is written without it,
-    exit 0, one `⚠` line saying so; a page with its tray keeps its bytes, exit 1, a `FAILED` line. With each of the
-    three other failures of the composer (which was run: its marker is there) the page with its tray does the same."""
+    exit 0, one `⚠` line saying so; a page with its tray keeps its bytes, exit 1, a `FAILED` line with the reason
+    (`W3_KEPT`). With each of the three other failures of the composer (which was run: its marker is there) the page with its tray
+    does the same."""
     said = []
     for name in ("no page", "a page without the tray"):
         r = obs[name]
@@ -3751,8 +3803,9 @@ def w3_keeps_rule(obs):
         r = obs[name]
         if r["after"] != r["before"]:
             said.append(f"{name}: the page with its tray was {'replaced' if r['after'] else 'removed'}")
-        if r["rc"] != 1 or not any(ln.startswith("FAILED") for ln in r["out"].splitlines()):
-            said.append(f"{name}: exit {r['rc']}, not 1 with a `FAILED` line — {_tail(r['out'])[:120]}")
+        if r["rc"] != 1 or not W3_KEPT.search(r["out"]):
+            said.append(f"{name}: exit {r['rc']}, not 1 with a `FAILED` line saying why and that the page was kept — "
+                        f"{_tail(r['out'])[:120]}")
         if not r.get("marker", True):
             said.append(f"{name}: the stand-in composer was never run")
     return not said, "; ".join(said) or "six ways to fail: a page with its tray is kept, one without is replaced and said"
@@ -4064,6 +4117,25 @@ def pin_red(workflow: str, cmd: str):
     if cmd in step_runs(workflow):
         return None
     return f"no step runs `{cmd}`: {PIN_FORM} — write the step as `run: {cmd}`"
+
+
+def step_excused(workflow: str, cmd: str) -> list:
+    """The keys that would let a step's failure pass, `if` or `continue-on-error`, among the own keys of any step that
+    runs `cmd`: those in its `run:`'s column, from its `- ` line to the next lesser indent. A line reader with
+    `step_runs`'s BOUND (backlog #1005): a quoted key, or either key on the JOB, is not seen."""
+    lines, found = workflow.splitlines(), []
+    column = lambda ln: len(ln) - len(re.sub(r"^ *(?:- +)?", "", ln))  # noqa: E731
+    for i, ln in enumerate(lines):
+        if ln[column(ln):].rstrip() != f"run: {cmd}":
+            continue
+        at = column(ln)
+        first = next((j for j in range(i, -1, -1) if lines[j].lstrip().startswith("- ") and column(lines[j]) == at), i)
+        for j in range(first, len(lines)):
+            if j > first and lines[j].strip() and len(lines[j]) - len(lines[j].lstrip()) < at:
+                break
+            key = re.match(r"(if|continue-on-error) *:", lines[j][at:]) if column(lines[j]) == at else None
+            found += [key[1]] if key else []
+    return found
 
 
 def _self_test() -> int:
@@ -6292,12 +6364,20 @@ def _self_test_body() -> int:
                 rc = main(["--wave", "1", "--run", *argv], root, targets)
             return rc, out.getvalue().splitlines()
         case("--run --require a: every required target MET, no unrequired one MET: rc 0, one line each, the tally",
-             lambda: run("--require", "a"),
-             (0, ["MET: a — seen a", "NOT MET: b — seen b", "NOT RUN: c — no c", "1 met, 1 not met, 1 not run"]))
+             lambda: run("--require", "a", targets=fake[:2]),
+             (0, ["MET: a — seen a", "NOT MET: b — seen b", "1 met, 1 not met, 0 not run"]))
         case("the ratchet: an unrequired target that is MET is rc 1, its line ending '— add it to --require'",
-             lambda: run(), (1, ["MET: a — seen a — add it to --require", "NOT MET: b — seen b", "NOT RUN: c — no c",
-                                 "1 met, 1 not met, 1 not run"]))
-        case("a required target NOT MET is rc 1", lambda: run("--require", "a,b")[0], 1)
+             lambda: run(targets=fake[:2]), (1, ["MET: a — seen a — add it to --require", "NOT MET: b — seen b",
+                                                 "1 met, 1 not met, 0 not run"]))
+        case("explain wave 3 r1 CL-6: a target NOT RUN is rc 2 when it is NOT in --require too, in any wave; the same one left "
+             "out by --only is not",
+             lambda: [run("--require", "a")[0], run("--require", "a", "--only", "a")[0]], [2, 0])
+        case("explain wave 3 r1 CL-8: a rule that raises is NOT RUN naming the exception, rc 2, required or not, and the "
+             "targets after it still run",
+             lambda: [run(*req, targets=[Target("d", lambda c: {}, lambda o: (o["gone"], "x")), fake[1]])
+                      for req in ((), ("--require", "d"))],
+             [(2, ["NOT RUN: d — the rule raised KeyError: 'gone'", "NOT MET: b — seen b", "0 met, 1 not met, 1 not run"])] * 2)
+        case("a required target NOT MET is rc 1", lambda: run("--require", "a,b", targets=fake[:2])[0], 1)
         case("a required target NOT RUN is rc 2, never read as MET", lambda: run("--require", "a,c")[0], 2)
         case("--require all requires every target", lambda: run("--require", "all")[0], 2)
         case("--only narrows the run and never satisfies --require: a required target left out is NOT RUN, rc 2",
@@ -6315,7 +6395,7 @@ def _self_test_body() -> int:
             """(rc, stderr) of `main(argv)` over the fake targets; a refusal runs no target and prints on stderr."""
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                rc = main(list(argv), Path(tempfile.mkdtemp(prefix="wave-", dir=work)), fake)
+                rc = main(list(argv), Path(tempfile.mkdtemp(prefix="wave-", dir=work)), fake[:2])
             return rc, err.getvalue().strip(), out.getvalue()
         case("wave 2 Task 5 behaviour 3: --run or --acceptance without --wave is rc 2 naming the flag, and runs nothing",
              lambda: [main_io(*a) for a in (["--run"], ["--run", "--require", "a"], ["--acceptance"])],
@@ -7620,18 +7700,20 @@ sock.serve_forever()
 
 
 def _self_test_w3_page(nodes=("site", "alpha-node"), rows=((1, "Sketch the welcome screen"),), views=(), toc=True, extra="",
+             shared=(),
              built="<strong>Built 2026-12-25T21:44.</strong> Run <code>python3 scripts/gen-features-page.py</code>.",
              legend="Tree: <code>docs/features.md</code>") -> str:
-    """A stand-in features page in the generator's markup; `views` are the other pages it links to."""
+    """A stand-in features page in the generator's markup; `views` are the other pages it links to; `rows`
+    are drawn under the first node, `shared` under the second."""
     def word(v, n):
         return f'<a href="/{v}#goal-{n}">{v}</a>' if v in views else v
-    lines = "".join(f'<div class="frag">' + (f'<a href="/backlog-table#i{n}">#{n}</a>' if "backlog-table" in views else f"#{n}")
-                    + f" · {t}</div>" for n, t in rows)
+    lines = ["".join(f'<div class="frag">' + (f'<a href="/backlog-table#i{n}">#{n}</a>' if "backlog-table" in views else f"#{n}")
+                     + f" · {t}</div>" for n, t in under) for under in (rows, shared)]
     return ("<!doctype html><head><title>unshown title</title></head><body><style>.unshown{}</style>"
             + "".join(f'<a href="#goal-{n}">{n}</a>' for n in nodes if toc)
             + "".join(f'<details class="node" id="goal-{n}"><summary class="nhead"><span class="slug">{n}</span> '
-                      f'{word("goals", n)} {word("goal-tree", n)}</summary>{lines if n == nodes[0] else ""}</details>'
-                      for n in nodes) + f'<p class="built">{built}</p><p class="legend">{legend}</p>{extra}</body>')
+                      f'{word("goals", n)} {word("goal-tree", n)}</summary>{lines[i] if i < 2 else ""}</details>'
+                      for i, n in enumerate(nodes)) + f'<p class="built">{built}</p><p class="legend">{legend}</p>{extra}</body>')
 
 
 def _stay_met(rule, good, broken: dict):
@@ -7745,9 +7827,12 @@ def _self_test_wave3(case):
              "changed": {**kept, "same": False}, "failed": {**kept, "failed": ["features.regen-failed"]}}), READS)
 
     # ---- P5
+    twice = {"rows": ((1, "Sketch the welcome screen"), (2, "Write the setup note")),       # row 2 stands under both nodes
+             "shared": ((2, "Write the setup note <i>shared · counted under site</i>"),)}
+
     def built(views, out="", extra="", **kw):
-        text = _self_test_w3_page(views=views, extra=extra, **kw)
-        ids = {"/features": set(ShownPage(text).ids), "/backlog-table": {"i1"}}
+        text = _self_test_w3_page(views=views, extra=extra, **{**twice, **kw})
+        ids = {"/features": set(ShownPage(text).ids), "/backlog-table": {"i1", "i2"}}
         return {"rc": 0, "out": out, "html": text, "answers": {f"/{v}": (200, ids.get(f"/{v}")) for v in (*views, "features")}}
 
     def five(**change):
@@ -7755,7 +7840,9 @@ def _self_test_wave3(case):
         builds = {"first": built((), line + ", ".join(W3_VIEWS)), "second": built(W3_VIEWS),
                   "third": built(("backlog-table", "goal-tree"), line + "goals"),
                   "--out": built(W3_VIEWS), "--fragment-only": built(W3_VIEWS)}
-        return {"root": "/r", "nodes": ["site", "alpha-node"], "rows": {1: "Sketch the welcome screen"},
+        return {"root": "/r", "nodes": ["site", "alpha-node"], "rows": [
+                    ("goal-site", 1, "#1 · Sketch the welcome screen"), ("goal-site", 2, "#2 · Write the setup note"),
+                    ("goal-alpha-node", 2, "#2 · Write the setup note shared · counted under site")],
                 "builds": {**builds, **change}}
     every = "not linked, no such page in /r: " + ", ".join(W3_VIEWS)
     case("explain wave 3 P5: w3-links-present-only is MET over five builds that link to each page just when it is there, and NOT "
@@ -7776,6 +7863,36 @@ def _self_test_wave3(case):
              "second failed": five(second={**built(W3_VIEWS), "rc": 1}),
              "dead link": five(second=built(W3_VIEWS, extra='<a href="#nowhere">x</a>')),
              "no link to a node": five(second=built(W3_VIEWS, toc=False))}), READS)
+
+    def cut_once(b, old):
+        """The build `b` with the first `old` of its page taken out; a page without one is a broken fixture."""
+        before, found, after = b["html"].partition(old)
+        if not found:
+            raise ValueError(f"the page holds no {old!r}")
+        return {**b, "html": before + after}
+    plain, full = five()["builds"]["first"], five()["builds"]["second"]
+    case("explain wave 3 P5: w3-links-present-only reads EVERY copy of a row and all of its text: NOT MET when the first of two "
+         "copies alone loses its title or its link, when a copy loses only what follows its title, when a row is shown "
+         "fewer or more times than due, or under another node",
+         lambda: _stay_met(w3_links_rule, five(), {
+             "first copy's title": five(first=cut_once(plain, "Write the setup note")),
+             "first copy's link": five(second=cut_once(full, ' href="/backlog-table#i2"')),
+             "after the title": five(first=cut_once(plain, " <i>shared · counted under site</i>")),
+             "part of what follows": five(second=cut_once(full, "counted under site")),
+             "once": five(first=built((), every, shared=())),
+             "three times": five(first=built((), every, shared=twice["shared"] * 2)),
+             "another node": five(first=built((), every, rows=twice["rows"][1:], shared=(*twice["shared"], twice["rows"][0])))}),
+         READS)
+    case("explain wave 3 P5: due_rows gives each open row once a node whose area its bundle names, the first tag's node as the "
+         "one it is counted under, a tag below an area as that area's, and no row that is done or has no bundle",
+         lambda: (due_rows(W3_STANDIN_TREE, "| 1 | **A** — why | it | S | (onboarding) | open |\n"
+                           "| 2 | **B b** — why | it | S | (docs) (site/search) | parked |\n"
+                           "| 3 | **C** — why | it | S | (site/print) (site/search) | open |\n"
+                           "| 4 | **D** — why | it | S | (docs) | done ✅ |\n| 5 | **E** — why | open |\n"
+                           "| 6 | **F** — why | it | S | (nowhere) | open |\n"),
+                  len(due_rows(W3_SECOND_TREE, W3_SECOND_BACKLOG))),
+         ([("goal-alpha-node", 1, "#1 · A"), ("goal-beta-node", 2, "#2 · B b"),
+           ("goal-gamma-node", 2, "#2 · B b shared · counted under beta-node"), ("goal-gamma-node", 3, "#3 · C")], 7))
     answers = {"/ok": (200, None), "/features": (200, {"goal-site"}), "/gone": (404, None)}
     case("explain wave 3 P5: dead_links passes a link to an id on the page, a served path, an id the features page has and "
          "https with a host, and names an empty one, `None`, a missing id here or there, a 404, a path never asked, "
@@ -7840,7 +7957,8 @@ def _self_test_wave3(case):
                                                     "one alone": {W3_CHECKERS[0]: (0, "")}}), READS)
     old = _self_test_w3_page(built="<strong>Built 2026-12-25T21:44.</strong> The hook lags. 3 PR subjects were read at that moment.",
                    legend="Tree: docs/features.md · Enforced by x", extra="<p>Note. ⚠ The capitalisation here is load-bearing: "
-                   'the self-test refuses it.</p><span class="chrome-when">generated <time>2026-12-25 21:44 · 1a9dbced6</time></span>')
+                   'the self-test asserts it —\n    measured, it did.</p>'
+                   '<span class="chrome-when">generated <time>2026-12-25 21:44 · 1a9dbced6</time></span>')
     new = _self_test_w3_page(built="<strong>Built 2027-01-02T03:04.</strong> The hook lags. 9 PR subjects were read at that moment.",
                    legend="Tree: docs/features.md", extra='<p>Note.</p><span class="chrome-when">generated '
                    "<time>2027-01-02 03:04 · abcdef012</time></span>")
@@ -7852,6 +7970,14 @@ def _self_test_wave3(case):
              "row": {**same, "after": new.replace("Sketch", "Skip")}, "link": {**same, "after": new.replace("#goal-site", "#x")},
              "hook": {**same, "after": new.replace("The hook lags. ", "")}, "failed": {**same, "after_run": (1, "")},
              "base failed": {**same, "before_run": (1, "")}, "no node": {**same, "before": "<p>x</p>", "after": "<p>x</p>"}}), READS)
+    case("explain wave 3 P7: w3-home-page-unchanged sets aside only what P7 (c) names: NOT MET when two spaces stand for one "
+         "inside a paragraph, a line break for a space, or a sentence follows the self-test's in either page",
+         lambda: _stay_met(w3_home_rule, same, {
+             "two spaces": {**same, "after": new.replace("The hook lags.", "The hook  lags.")},
+             "a line break": {**same, "after": new.replace("The hook lags.", "The hook\nlags.")},
+             "a last line break": {**same, "after": new + "\n"},
+             "a sentence more": {**same, "after": new.replace("<p>Note.</p>", "<p>Note. Another one.</p>")},
+             "a sentence gone": {**same, "before": old.replace("measured, it did.", "measured, it did. Another one.")}}), READS)
     case("explain wave 3 P7: a tree whose history lacks the base commit is NOT RUN naming it, for the page and for the "
          "mutations both, never a comparison",
          lambda: [(lambda e: (type(e).__name__, WAVE3_BASE[:9] in str(e)))(_raised_by(
@@ -7862,10 +7988,11 @@ def _self_test_wave3(case):
                           for r in scripts}, "base": {r: "" for r in scripts}, "pins": {"x": 3}, "lists": {"x": 3}}
     grew["new"][W3_INSTRUMENT] = [f"explain wave 3 P{n}: a rule" for n in range(1, 9)]
     grew["ok"] = {r: set(v) for r, v in grew["new"].items()}
+    grew["counts"] = {r: (20, 20 + len(v)) for r, v in grew["new"].items()}
 
     def less(key, rel, value):
         return {**grew, key: {**grew[key], rel: value}}
-    tray_moved = {**grew, "new": {**grew["new"], two_: []}}
+    tray_moved = {**grew, "new": {**grew["new"], two_: []}, "counts": {**grew["counts"], one_: (20, 22), two_: (20, 19)}}
     case("explain wave 3 P7: w3-mutations-grew is MET with a new mutation a script a cut, its case printed as passed, and with "
          "cut K's in one of the two tray scripts, and NOT MET when a script gained none, a case was not printed, the "
          "base already held it, the instrument lacks one of P1 to P8, or a pin disagrees",
@@ -7875,11 +8002,20 @@ def _self_test_wave3(case):
              "not printed": less("ok", SERVER, set()), "in the base": less("base", SERVER, "x explain wave 3 cut J: y"),
              "P5 missing": less("new", W3_INSTRUMENT, [e for e in grew["new"][W3_INSTRUMENT] if " P5:" not in e]),
              "pin": {**grew, "pins": {"x": 2}}, "no pin": {**grew, "pins": {}}})), (True, True, READS))
+    case("explain wave 3 P7: w3-mutations-grew counts entries: NOT MET when a list is cut to three entries with its pin to match, "
+         "when an entry is replaced and none added, when a script two cuts edit gained one, when the two tray scripts "
+         "together gained none, or when the instrument gained seven",
+         lambda: _stay_met(w3_mutations_rule, grew, {
+             "cut to three": {**less("counts", SERVER, (327, 3)), "pins": {"x": 3, "explainer-serve": 3},
+                              "lists": {"x": 3, "explainer-serve": 3}},
+             "replaced": less("counts", "scripts/page_markup.py", (20, 20)), "one of three": less("counts", FEATURES_GEN, (20, 21)),
+             "the pair": {**grew, "counts": {**grew["counts"], one_: (20, 21), two_: (20, 19)}},
+             "seven": less("counts", W3_INSTRUMENT, (20, 27))}), READS)
 
     # ---- P8
     tray = "<p id=\"qbox\"></p>"
     done = {"rc": 0, "out": f"⚠  {W3_NO_TRAY}: nothing to lift it from", "before": "", "after": _self_test_w3_page()}
-    keep = {"rc": 1, "out": "FAILED — the page with its tray is kept", "before": tray, "after": tray}
+    keep = {"rc": 1, "out": "FAILED — no tray to lift; /t/features.html is kept as it was", "before": tray, "after": tray}
     ways = {"no page": done, "a page without the tray": {**done, "before": W3_OLD_PAGE}, "a page with the tray": keep,
             **{w: {**keep, "marker": True} for w in W3_COMPOSER_WAYS}}
     lay = lambda name, **kw: {**ways, name: {**ways[name], **kw}}  # noqa: E731
@@ -7894,6 +8030,59 @@ def _self_test_wave3(case):
              "never run": lay(exit3, marker=False), "no warning": lay("no page", out="wrote it"),
              "exit 1 with no page": lay("no page", rc=1), "left as it was": lay("a page without the tray", after=W3_OLD_PAGE)}),
          READS)
+    case("explain wave 3 P8: w3-keeps-tray-page wants the reason: NOT MET in any of the four kept ways on a bare `FAILED`, on one "
+         "that says the page is kept and not why, or on one that says why and not that it is kept",
+         lambda: _stay_met(w3_keeps_rule, ways, {
+             f"{w}: {out}": lay(w, out=out) for w in ("a page with the tray", *W3_COMPOSER_WAYS)
+             for out in ("FAILED", "FAILED — ", "FAILED — kept as it was", "FAILED — /t/features.html is kept as it was",
+                         "FAILED — no tray to lift")}), READS)
+
+    # ---- a child that could not be observed
+    def child(call, code, **kw):
+        """`call` (one of the three child helpers) over `python3 -c <code>` in a fresh folder: its answer, or its NotRun."""
+        with tempfile.TemporaryDirectory(prefix="w3-child-") as d:
+            tree = Path(d).resolve()
+            exe = tree / "python3"
+            exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+            exe.chmod(0o755)
+            world = types.SimpleNamespace(env=_env(tree), bindir=tree)
+            argv = ["-c", code, str(tree / "pid")]
+            try:
+                got = call(tree, argv, **kw) if call is run_child else call(world, tree, argv, **kw)
+            except NotRun as e:
+                got = str(e).rpartition("` ")[2]
+            return got, int(_read(tree / "pid") or 0)
+    dies = "import os, signal; print('half', flush=True); os.kill(os.getpid(), signal.SIGTERM)"
+    case("explain wave 3 r1 CL-7: a child ended by a signal is NOT RUN naming it, through each of the three waves' helpers; an "
+         "exit code of its own, 0 or not, is an answer",
+         lambda: [(child(call, dies)[0], child(call, "print('no'); raise SystemExit(3)")[0])
+                  for call in (run_child, world_child, w3_child)],
+         [(f"was ended by SIGTERM{where}", (3, "no\n")) for where in ("", " in the wave-2 world", " in the wave-3 world")])
+    case("explain wave 3 r1 CX-4: a wave-3 child that prints nothing is NOT RUN, and so is a suite; a checker, whose exit code is "
+         "the whole answer, is not",
+         lambda: (child(w3_child, "pass")[0], child(run_child, "pass", speaks=True)[0], child(run_child, "pass")[0]),
+         ("printed nothing (rc 0) in the wave-3 world", "printed nothing (rc 0)", (0, "")))
+
+    def outlived():
+        """(what a timed-out child's helper says, whether the child IT started still runs). The limit grows until the child
+        had the time to start its own, so a slow machine does not decide the case."""
+        code = ("import subprocess, sys, time\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+                "open(sys.argv[1], 'w').write(str(p.pid))\ntime.sleep(120)")
+        limit = 1
+        while True:
+            said, pid = child(w3_child, code, timeout=limit)
+            if pid or limit > 60:
+                break
+            limit *= 2
+        end = time.monotonic() + 10
+        while (alive := _pid_alive(pid)) and time.monotonic() < end:
+            time.sleep(0.05)
+        if alive:
+            os.kill(pid, signal.SIGKILL)
+        return re.sub(r"\d+ s", "N s", said), bool(pid), alive
+    case("explain wave 3 r1 CX-6: on a timeout the child's own children are ended with it",
+         outlived, ("did not finish within N s in the wave-3 world", True, False))
 
     # ---- the readers
     case("explain wave 3: tree_nodes reads a trunk's slug and each `###` name with a field after it, and no prose heading; "
@@ -7938,6 +8127,19 @@ def _self_test_wave3(case):
          "comment, or one required id dropped, the pin is red",
          lambda: (pin_red(ci, W3_2), pin_red(off(W3_2), W3_2) is None,
                   pin_red(ci.replace("w3-closure,w3-closure-generator,", "w3-closure,"), W3_2) is None), (None, False, False))
+    keyed = lambda cmd, key, after=False: re.sub(  # noqa: E731
+        rf"^( *)run: {re.escape(cmd)}$",
+        lambda m: f"{m[0]}\n{m[1]}{key}" if after else f"{m[1]}{key}\n{m[0]}", ci, flags=re.M)
+    case("pin W3-1 and W3-2: neither step carries a key that lets its failure pass; with `continue-on-error` or `if` among a "
+         "step's own keys, before its command or after it or on its first line, the pin is red; a key of the next step, "
+         "or the text in a comment, is not the step's",
+         lambda: [[step_excused(ci, cmd), *(step_excused(keyed(cmd, key, after), cmd) for after in (False, True)
+                                            for key in ("continue-on-error: true", "if: false", "# if: false")),
+                   step_excused(keyed(cmd, "env:\n          NOTE: x\n      - if: always()\n        name: next", True), cmd),
+                   step_excused(f"    steps:\n      - if: false\n        run: {cmd}\n", cmd),
+                   step_excused(f"    steps:\n      - run: {cmd}\n        continue-on-error: true\n      - run: x\n", cmd)]
+                  for cmd in (W3_1, W3_2)],
+         [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 2)
 
 
 def _nine_made():
