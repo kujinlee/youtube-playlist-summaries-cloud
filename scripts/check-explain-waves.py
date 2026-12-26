@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 315 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 340 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -12,6 +12,7 @@ import ast
 import contextlib
 import errno
 import functools
+import html.parser
 import http.client
 import importlib.util
 import inspect
@@ -2044,26 +2045,27 @@ def world_served(world, tree, find_port=None, ps="ps"):
     return served(tree, launch=world_launch(world, tree, ps), find_port=find_port)
 
 
-def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None, page=None) -> dict:
+def serve_and_drive(serve, root: Path, drive=tray_drive, marker=None, page=None, slug=PAGE_SLUG) -> dict:
     """Done items 7 and 3 over ONE started server: `serve` is a context manager yielding `Started` and stopping the
     server on every exit path; `root` is the page root it serves. `GET /backlog-table` (its status, and whether the
     body OPENS with the built file's bytes — the server appends its Ask panel, footer and live-reload client after
     them, `page_body`), then — only when that GET answered 200 with a tray — the tray driven at that URL
-    with a fresh marker, then `<root>/questions.md` read for the marker. `page`, when given, is the path item 2
+    with a fresh marker, then `<root>/questions.md` read for the marker. `slug` is
+    the page's own name (wave 3 serves `features`). `page`, when given, is the path item 2
     accepted ("" when the generator named none): `same_page` says whether it IS the file served at `/backlog-table`
     (r2 CX-3: items 2 and 7 observe ONE page). The tray's observation is `obs["tray"]`, an `attempt` value of its
     own — what the driver returned, or a `Failed` carrying why — which item 3's rule `need`s (backlog #1016 CX-1)."""
     marker = marker or f"w2-tray-{os.urandom(8).hex()}"
-    built = root / f"{PAGE_SLUG}.html"
+    built = root / f"{slug}.html"
     same = {} if page is None else {"page": page, "same_page": bool(page) and Path(page).is_file() and built.is_file()
                                     and os.path.samefile(page, built)}
     with serve as st:
-        status, text = request(st.port, "GET", f"/{PAGE_SLUG}")
+        status, text = request(st.port, "GET", f"/{slug}")
         body = built.read_bytes().decode("utf-8", "replace") if built.is_file() else None
         obs = {**same, "start": (st.rc, st.out), "status": status, "said": "" if status == 200 else text,
                "body_is_file": status == 200 and bool(body) and text.startswith(body), "qbox": status == 200 and 'id="qbox"' in text}
         if obs["qbox"]:     # the tray's own observation, carried (§3.2; backlog #1016 CX-1): item 7's survives it
-            obs["tray"] = attempt(lambda: drive(f"http://127.0.0.1:{st.port}/{PAGE_SLUG}", marker),
+            obs["tray"] = attempt(lambda: drive(f"http://127.0.0.1:{st.port}/{slug}", marker),
                                   "the tray could not be driven: ")
         q = root / "questions.md"
         obs["marker_in_questions"] = q.is_file() and marker in q.read_text(encoding="utf-8", errors="replace")
@@ -2755,9 +2757,1069 @@ def _accept_wave2(world_dir, port, judged=None) -> Accepted:
     return accept_wave2(world_dir, port, judged=judged)
 
 
+# ------------------------------------------------------------------------------------------------- wave 3: the features page
+WAVE3 = "explain-wave-3"
+# The one commit every later run compares with (spec P7): master before wave 3's first change. A tree whose history
+# lacks it is NOT RUN, never a comparison with another commit.
+WAVE3_BASE = "1a9dbced68710e1f5111a725f169dc4f65423d36"
+# Each suite's passed cases at WAVE3_BASE, measured 2026-12-25 in a detached checkout of that commit.
+WAVE3_BASE_COUNTS = {"scripts/gen-features-page.py": 80, "scripts/page_markup.py": 336, "scripts/regen-pages.py": 170,
+                     "scripts/brief-compose.py": 352, "scripts/explainer-serve.py": 573,
+                     "scripts/gen-backlog-page.py": 351}
+# The subset, WRITTEN OUT and never derived from the map: `w3-closure` compares the map with this list.
+WAVE3_COMPONENTS = ("skill-explain-topic", "contract-explainer-delivery", "explainer-serve", "ask-answerer",
+                    "brief-compose", "page-chrome", "page-markup", "fixture-git", "gen-backlog-page", "check-docs",
+                    "backlog-vocab", "gen-features-page", "check-features", "check-anchors")
+# The scripts each cut edits (the plan's cuts table), and the two whose tray cases may move between them (P7 (a), (d)).
+WAVE3_CUTS = {"J": ("scripts/gen-features-page.py", "scripts/explainer-serve.py", "scripts/regen-pages.py"),
+              "K": ("scripts/gen-features-page.py", "scripts/brief-compose.py", "scripts/gen-backlog-page.py"),
+              "M": ("scripts/page_markup.py", "scripts/gen-features-page.py")}
+W3_TRAY_PAIR = ("scripts/brief-compose.py", "scripts/gen-backlog-page.py")
+WAVE3_HELD_WORDS: tuple = ()       # P6 (g): Task 4 writes the page's own words here, for a person to read
+WAVE3_ALLOW = (*WAVE2_ALLOW, "cp")   # `cp`: P3 runs the refusal's own copy command unchanged
+FEATURES_GEN = "scripts/gen-features-page.py"
+FEATURES = "docs/features.md"
+FEATURES_TEMPLATE = "scripts/features-template.md"      # Task 3's shipped template
+FEATURES_SLUG = "features"
+W3_INSTRUMENT = "scripts/check-explain-waves.py"
+W3_VIEWS = ("backlog-table", "goals", "goal-tree")      # the three pages the features page links to
+# The world's feature tree until Task 3 ships FEATURES_TEMPLATE; its areas are scripts/backlog-template.md's.
+W3_STANDIN_TREE = """# Feature map
+
+## SITE
+slug: site
+for: A small site that welcomes a reader and lets them search.
+
+### alpha-node
+state: built
+for: Welcomes a new reader and tells them where to start.
+areas: (onboarding)
+
+### beta-node
+state: built
+for: Holds the written notes a reader follows.
+areas: (docs)
+
+### gamma-node
+state: built
+for: Everything the site itself does, search and print included.
+areas: (site)
+"""
+# P6 (f)'s second world: other counts of nodes and open rows, and no name, title or area of the first.
+W3_SECOND_TREE = "# Feature map\n\n## HARBOUR\nslug: harbour\nfor: An invented harbour and its daily work.\n" + "".join(
+    f"\n### {name}\nstate: built\nfor: {what}\nareas: ({area})\n" for name, what, area in (
+        ("pilot-desk", "Guides an arriving vessel to its berth.", "piloting"),
+        ("tide-table", "Tells a skipper when the water is high.", "tides"),
+        ("crane-yard", "Lifts cargo from a hold to the quay.", "cranes"),
+        ("lamp-room", "Keeps every beacon lit through the night.", "lamps"),
+        ("rope-store", "Lends mooring lines and counts them back.", "ropes")))
+W3_SECOND_BACKLOG = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|---|---|---|---|---|\n"
+                     + "".join(f"| {n} | **{title}** — {why} ⟦kind: task⟧ | the {area} ledger | S | ({area}) | {st} |\n"
+                               for n, title, why, area, st in (
+        (11, "Mark the northern shoal", "two hulls touched it", "piloting", "open"),
+        (12, "Answer a night call", "nobody hears the bell", "piloting", "open"),
+        (13, "Print the spring tides", "skippers ask weekly", "tides", "open"),
+        (14, "Oil the third winch", "it squeals", "cranes", "open"),
+        (15, "Weigh each sling", "none is labelled", "cranes", "open"),
+        (16, "Replace a cracked lens", "the beam scatters", "lamps", "open"),
+        (17, "Count returned hawsers", "four are lost", "ropes", "open"),
+        (18, "Paint the bollards", "finished in spring", "ropes", "done ✅"))))
+
+
+# --- reading a tree, a backlog and a page: this instrument's own readers, so a generator that misreads its input is seen
+def tree_nodes(text: str) -> list:
+    """Every node a features tree names, in order: each `slug:` line's trunk and each `### <name>` whose next
+    non-blank line is a `<key>: ` field (prose under a `###` heading is no node)."""
+    lines, out = text.splitlines(), []
+    for i, ln in enumerate(lines):
+        if ln.startswith("slug: "):
+            out.append(ln[len("slug: "):].strip())
+        elif ln.startswith("### "):
+            after = next((x for x in lines[i + 1:] if x.strip()), "")
+            if re.match(r"[a-z][a-z-]*: ", after):
+                out.append(ln[len("### "):].strip())
+    return out
+
+
+def _backlog_cells(text: str) -> list:
+    return [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in text.splitlines()
+            if re.match(r"\| \d+ \|", ln)]
+
+
+def open_rows(text: str) -> dict:
+    """{number: title} of every row whose status does not open with `done`; the title is the Item cell's bold run."""
+    rows = {}
+    for cells in _backlog_cells(text):
+        m = re.match(r"\*\*(.+?)\*\*", cells[1])
+        if m and not cells[-1].startswith("done"):
+            rows[int(cells[0])] = m.group(1)
+    return rows
+
+
+W3_VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
+
+
+@dataclass
+class Part:
+    """One element the rules read: what it is, the node card it sits in, its shown text and its links."""
+    kind: str
+    node: str | None
+    words: list
+    links: list
+
+    @property
+    def text(self) -> str:
+        return " ".join(" ".join(self.words).split())
+
+
+class ShownPage(html.parser.HTMLParser):
+    """A built page as a reader meets it: `ids`, `links` (every `<a href>`), `pieces` (each shown run of text, in
+    order; nothing inside head, script, style or template) and `parts` (`head` = a node card's heading, `slug`,
+    `frag` = one line of a band, `built` and `legend` = paragraphs of that class)."""
+    HIDDEN = ("head", "script", "style", "template")
+
+    def __init__(self, text: str):
+        super().__init__(convert_charrefs=True)
+        self.ids, self.links, self.pieces, self.parts, self._open = [], [], [], [], []
+        self.feed(text)
+        self.close()
+
+    def _kind(self, tag, cls):
+        for kind, at, name in (("head", "summary", "nhead"), ("slug", "span", "slug"), ("frag", "div", "frag"),
+                               ("built", "p", "built"), ("legend", "p", "legend")):
+            if tag == at and name in cls:
+                return kind
+        return None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if "id" in a:
+            self.ids.append(a["id"])
+        if tag == "a" and "href" in a:
+            self.links.append(a["href"])
+            for _, _, part in self._open:
+                if part is not None:
+                    part.links.append(a["href"])
+        if tag in W3_VOID:
+            return
+        cls = (a.get("class") or "").split()
+        node = a.get("id") if tag == "details" and "node" in cls else (self._open[-1][1] if self._open else None)
+        kind = self._kind(tag, cls)
+        part = None if kind is None else Part(kind, node, [], [])
+        if part is not None:
+            self.parts.append(part)
+        self._open.append((tag, node, part))
+
+    def handle_endtag(self, tag):
+        for i in range(len(self._open) - 1, -1, -1):
+            if self._open[i][0] == tag:
+                del self._open[i:]
+                return
+
+    def handle_data(self, data):
+        text = " ".join(data.split())
+        if not text or any(t in self.HIDDEN for t, _, _ in self._open):
+            return
+        self.pieces.append(text)
+        for _, _, part in self._open:
+            if part is not None:
+                part.words.append(text)
+
+    def of(self, kind) -> list:
+        return [p for p in self.parts if p.kind == kind]
+
+    @property
+    def text(self) -> str:
+        return " ".join(self.pieces)
+
+
+def says(word: str, text: str) -> bool:
+    """`word` is in `text` as a whole word (a hyphen joins a word), in the letters it is written in."""
+    return re.search(rf"(?<![\w-]){re.escape(word)}(?![\w-])", text) is not None
+
+
+def _few(items, n=3) -> str:
+    items = [str(i) for i in items]
+    return ", ".join(items[:n]) + (f" and {len(items) - n} more" if len(items) > n else "")
+
+
+def _w3_said(rc, out) -> str:
+    """The exit code and the line that says why: the first that opens with a verdict, else the output's last."""
+    why = next((ln for ln in out.splitlines() if re.match(r"FAILED|CANNOT RUN|REFUSED|Traceback|usage:", ln)), None)
+    return f"rc {rc} — {(why or _tail(out))[:200]}"
+
+
+# --- P1: the set and the template
+def w3_closure_rule(obs):
+    """`w3-closure` (P1 (a)-(c)): the closure over the subset prints `0 gaps` and no `gap:` or `REFUSED:` line, and the
+    map's subset is exactly `WAVE3_COMPONENTS`, each id once — a component more that closes is still a red."""
+    ok, text = wave2_closed_rule(obs)
+    ids = list(obs["components"])
+    extra, lost = sorted(set(ids) - set(WAVE3_COMPONENTS)), sorted(set(WAVE3_COMPONENTS) - set(ids))
+    twice = sorted({c for c in ids if ids.count(c) > 1})
+    said = [f"{what}: {', '.join(x)}" for what, x in (("not in the plan's list", extra), ("missing from the map", lost),
+                                                      ("listed twice", twice)) if x]
+    return ok and not said, "; ".join([text] + (said or [f"{len(ids)} components, the plan's list"]))
+
+
+def fetch_w3_closure(ctx):
+    obs = subset_fetch(ctx.src, WAVE3)
+    return {**obs, "components": _css().load_map(ctx.src / MAP, ctx.src).subsets[WAVE3]["components"]}
+
+
+def w3_template_rule(obs):
+    """`w3-template-shipped` (P1 (d)): the template is in the map under gen-features-page and TWICE in the shipping
+    sets — the package's `installed_files`, and the component's own `files`, whose `expected_count` is then 2."""
+    said = [] if obs["map"].count(FEATURES_TEMPLATE) == 1 else [f"{MAP} does not list it under gen-features-page"]
+    said += [] if obs["installed"].count(FEATURES_TEMPLATE) == 1 else [f"{SETS} does not list it in installed_files"]
+    said += [] if obs["files"].count(FEATURES_TEMPLATE) == 1 else [f"{SETS} does not list it under the component"]
+    said += [] if obs["count"] == 2 else [f"the component's expected_count is {obs['count']}, not 2"]
+    return not said, f"{FEATURES_TEMPLATE}: " + ("; ".join(said) or "in the map, and twice in the shipping sets")
+
+
+def fetch_w3_template(ctx):
+    comp = next((c for c in json.loads((ctx.src / MAP).read_text())["components"] if c["id"] == "gen-features-page"), None)
+    pkg = json.loads((ctx.src / SETS).read_text())["packages"]["comprehensibility"]
+    own = pkg["components"].get("gen-features-page")
+    if comp is None or own is None:
+        raise NotRun(f"{MAP} or {SETS} has no component gen-features-page")
+    return {"map": comp["files"], "installed": pkg["installed_files"], "files": own["files"], "count": own["expected_count"]}
+
+
+# --- the wave-3 world
+def world_tree_text(src: Path) -> str:
+    """The first world's feature tree: the shipped template (Task 3), else the stand-in written above."""
+    p = src / FEATURES_TEMPLATE
+    return p.read_text(encoding="utf-8") if p.is_file() else W3_STANDIN_TREE
+
+
+def wave3_world(ctx, name, files=None, allow=WAVE3_ALLOW):
+    """(world, tree): a fresh `build_world` world allowing `allow` — its HOME inside the world — and beside it a
+    wave-3 tree: the subset's files, plus `files` (by default the template tree and the template backlog)."""
+    if files is None:
+        files = {FEATURES: world_tree_text(ctx.src), BACKLOG: (ctx.src / TEMPLATE).read_text(encoding="utf-8")}
+    iso = _mkt_isolate()
+    base = Path(tempfile.mkdtemp(prefix=name, dir=ctx.scratch)).resolve()
+    try:
+        world = iso.build_world(base / "world", list(allow))
+    except iso.CannotRun as e:
+        raise NotRun(f"the wave-3 world cannot be built: {e}") from e
+    return world, wave_tree(3, ctx.src, base / "tree", files=files)
+
+
+def w3_child(world, tree, argv, root="own", home=None, cwd=None, timeout=240):
+    """(rc, output) of the world's `python3 <argv>`: `root` is the value of `EXPLAINER_SERVE_ROOT` — "own" is the
+    tree's own page root, None leaves the variable unset — `home` and `cwd` the world's HOME and the tree if not given."""
+    env = {k: v for k, v in world.env.items() if k != "EXPLAINER_SERVE_ROOT"}
+    if home is not None:
+        env["HOME"] = str(home)
+    if root is not None:
+        env["EXPLAINER_SERVE_ROOT"] = str(tree / PAGE_ROOT) if root == "own" else root
+    with tempfile.TemporaryFile("w+") as out:
+        try:
+            rc = subprocess.run([str(world.bindir / "python3"), *argv], cwd=cwd or tree, env=env, stdout=out,
+                                stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            raise NotRun(f"`{' '.join(argv)}` did not finish within {timeout} s in the wave-3 world") from None
+        out.seek(0)
+        return rc, out.read()
+
+
+def _read(p: Path) -> str:
+    return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+
+
+def _files_under(d: Path) -> list:
+    return sorted(str(p.relative_to(d)) for p in d.rglob("*") if not p.is_dir()) if d.is_dir() else []
+
+
+# --- P2 (d): the nine settings, both generators
+NINE = ("unset", "blank", "own, present", "own, missing", "own, missing, run from a subfolder", "a file",
+        "elsewhere, missing", "own, docs a symlink", "elsewhere, a symlink")
+
+
+def nine_setting(name: str, box: Path, tree: Path) -> tuple:
+    """(value of `EXPLAINER_SERVE_ROOT` or None, the folder to run from) for one of `NINE`, its files made in `box`
+    (the folder that holds `tree`)."""
+    own = tree / PAGE_ROOT
+    if name == "unset":
+        return None, tree
+    if name == "blank":
+        return "  ", tree
+    if name == "own, present":
+        own.mkdir(parents=True)
+    elif name == "own, missing, run from a subfolder":
+        (tree / "sub").mkdir()
+        return str(own), tree / "sub"
+    elif name == "a file":
+        (box / "else").write_text("a file\n")
+        return str(box / "else"), tree
+    elif name == "elsewhere, missing":
+        return str(box / "nope"), tree
+    elif name == "own, docs a symlink":
+        (tree / "docs").rename(box / "docs_real")
+        (tree / "docs").symlink_to(box / "docs_real")
+    elif name == "elsewhere, a symlink":
+        (box / "real").mkdir()
+        (box / "lnk").symlink_to(box / "real")
+        return str(box / "lnk"), tree
+    elif name != "own, missing":
+        raise ValueError(f"no setting {name!r}")
+    return str(own), tree
+
+
+def _paths(box: Path) -> set:
+    """Every path in `box` but git's own and Python's caches."""
+    return {str(p.relative_to(box)) for p in box.rglob("*") if not {".git", "__pycache__"} & set(p.parts)}
+
+
+def _as_page(text: str, slug: str) -> str:
+    """`text` with the generator's own file names exchanged for PAGE, so two generators' words can be compared."""
+    return text.replace(f"{slug}.html", "PAGE.html").replace(f"{slug}.fragment.html", "PAGE.fragment.html")
+
+
+def fetch_nine(ctx, printing: bool):
+    """Each of the nine settings, run for each generator from the SAME paths (the box is rebuilt between runs)."""
+    world, stage = wave3_world(ctx, "nine")
+    box, runs = Path(world.root).resolve() / "box", {}
+    for name in NINE:
+        runs[name] = {}
+        for gen, slug in ((GENERATOR, PAGE_SLUG), (FEATURES_GEN, FEATURES_SLUG)):
+            shutil.rmtree(box, ignore_errors=True)
+            (box / "home").mkdir(parents=True)
+            tree = box / "tree"
+            shutil.copytree(stage, tree, symlinks=True)
+            root, cwd = nine_setting(name, box, tree)
+            before = _paths(box)
+            rc, out = w3_child(world, tree, [str(tree / gen), *(["--print-out"] if printing else [])], root=root,
+                               home=box / "home", cwd=cwd)
+            m = WROTE.search(out)
+            said = out if printing or rc or not m else m.group(1)
+            runs[name][slug] = {"rc": rc, "said": _as_page(said, slug).strip(),
+                                "made": sorted(_as_page(p, slug) for p in _paths(box) - before)}
+    return {"runs": runs}
+
+
+def nine_rule(printing: bool):
+    """`w3-print-out` and `w3-root-settings` (P2 (d)): under each of the nine settings the features generator does what
+    the backlog generator does — the exit code, the path or the refusal's text, and what appears on disk — and, so
+    that two equal failures are no pass, the settings hold an accepted and a refused one and no run is a crash.
+    With `--print-out` a run makes nothing."""
+    def rule(obs):
+        runs, said = obs["runs"], []
+        if sorted(runs) != sorted(NINE):
+            return False, f"{len(runs)} settings were run, not the nine"
+        for name in NINE:
+            want, got = runs[name][PAGE_SLUG], runs[name][FEATURES_SLUG]
+            for k, what in (("rc", "exit code"), ("said", "words"), ("made", "files made")):
+                if want[k] != got[k]:
+                    shown = _few(got[k], 2) if k == "made" else _tail(str(got[k]))[:160]
+                    said.append(f"{name}: another {what} ({shown or 'none'})")
+                    break
+            for who, r in ((PAGE_SLUG, want), (FEATURES_SLUG, got)):
+                if "Traceback" in r["said"] or "unrecognized arguments" in r["said"]:
+                    said.append(f"{name}: {who} crashed or does not know the option")
+                if printing and r["made"]:
+                    said.append(f"{name}: {who} made {_few(r['made'], 2)} while only printing")
+                if r["rc"] == 0 and not (r["said"].endswith("/PAGE.html") if printing else
+                                         any(p.endswith("/PAGE.html") for p in r["made"])):
+                    said.append(f"{name}: {who} exits 0 with no page {'named' if printing else 'made'}")
+        codes = {runs[name][PAGE_SLUG]["rc"] == 0 for name in NINE}
+        if codes != {True, False}:
+            said.append("the nine settings do not hold both an accepted and a refused one")
+        return not said, (f"{len({s.split(':')[0] for s in said})} of 9 settings differ — {_few(said, 2)}" if said else
+                          "the nine settings: both generators print the same path or refusal"
+                          if printing else "the nine settings: both generators land or refuse alike")
+    return rule
+
+
+# --- P2 (a)-(c), (e) and P3: the first page, the two output options, the missing tree
+def first_page(world, tree) -> dict:
+    """One build by the generator's own default, and what P2 (a)-(c) and P6 read of it."""
+    rc, out = w3_child(world, tree, [FEATURES_GEN])
+    m = WROTE.search(out)
+    root = tree / PAGE_ROOT
+    return {"rc": rc, "out": out, "said": m and m.group(1), "want": str(root / f"{FEATURES_SLUG}.html"),
+            "html": _read(root / f"{FEATURES_SLUG}.html"), "nodes": tree_nodes(_read(tree / FEATURES)),
+            "home": _files_under(world.home / "explainers")}
+
+
+def first_page_faults(obs) -> list:
+    if obs["rc"] != 0:
+        return [_w3_said(obs["rc"], obs["out"])]
+    said = [] if obs["said"] == obs["want"] else [f"the `wrote` line names {obs['said']}, not {obs['want']}"]
+    said += [] if obs["html"] else [f"no page at {obs['want']}"]
+    shown = [p.text for p in ShownPage(obs["html"]).of("slug")]
+    if sorted(shown) != sorted(obs["nodes"]) or not shown:
+        lost, extra = sorted(set(obs["nodes"]) - set(shown)), sorted(set(shown) - set(obs["nodes"]))
+        said.append(f"{len(shown)} node headings for {len(obs['nodes'])} nodes"
+                    + (f", none for {_few(lost)}" if lost else "") + (f", unasked {_few(extra)}" if extra else ""))
+    return said + ([f"written under <HOME>/explainers: {_few(obs['home'])}"] if obs["home"] else [])
+
+
+def w3_first_page_rule(obs):
+    """`w3-page-under-project-root` (P2 (a)-(c)): exit 0 and a `wrote` line naming the page at the project's page root,
+    one node heading for each node of the tree and no other, and nothing under `<HOME>/explainers`."""
+    said = first_page_faults(obs)
+    return not said, "; ".join(said) or f"{obs['want']}: {len(obs['nodes'])} node headings, nothing under <HOME>/explainers"
+
+
+def w3_first(ctx, which="first") -> dict:
+    """The first page of P2 to P6, built once a run in each of P6 (f)'s two worlds; the readers change nothing."""
+    key = f"w3-page-{which}"
+    if key not in ctx.cache:
+        files = None if which == "first" else {FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG}
+        world, tree = wave3_world(ctx, which, files=files)
+        ctx.cache[key] = {**first_page(world, tree), "tree": _read(tree / FEATURES), "backlog": _read(tree / BACKLOG)}
+    return ctx.cache[key]
+
+
+def w3_out_rule(obs):
+    """`w3-out-flags` (P2 (e)): `--out` writes the page and `--fragment-only` the fragment at the path given, each with
+    the tree's nodes in it, and neither leaves a file in the page root or under `<HOME>/explainers`."""
+    said = []
+    for flag in ("--out", "--fragment-only"):
+        r = obs[flag]
+        if r["rc"] != 0:
+            said.append(f"{flag}: {_w3_said(r['rc'], r['out'])}")
+        elif sorted(p.text for p in ShownPage(r["html"]).of("slug")) != sorted(obs["nodes"]):
+            said.append(f"{flag}: no page of the tree's nodes at {r['at']}")
+        if r["root"]:
+            said.append(f"{flag}: written in the page root as well: {_few(r['root'])}")
+        if r["home"]:
+            said.append(f"{flag}: written under <HOME>/explainers as well: {_few(r['home'])}")
+    return not said, "; ".join(said) or "--out and --fragment-only write where they are told, and nowhere else"
+
+
+def fetch_w3_out(ctx):
+    obs = {}
+    for flag, name in (("--out", "x.html"), ("--fragment-only", "y.html")):
+        world, tree = wave3_world(ctx, "out")
+        at = Path(tempfile.mkdtemp(prefix="w3-out-", dir=ctx.scratch)).resolve() / name
+        rc, out = w3_child(world, tree, [FEATURES_GEN, flag, str(at)])
+        obs[flag] = {"rc": rc, "out": out, "html": _read(at), "at": str(at), "root": _files_under(tree / PAGE_ROOT),
+                     "home": _files_under(world.home / "explainers")}
+        obs["nodes"] = tree_nodes(_read(tree / FEATURES))
+    return obs
+
+
+W3_COPY = re.compile(r"\bcp [^\n`]+")
+W3_COPY_WANT = f"cp {FEATURES_TEMPLATE} {FEATURES}"
+
+
+def w3_no_tree_rule(obs):
+    """`w3-no-tree-refusal` (P3): with a backlog and no feature tree, exit 2, no file in the page root, the line naming
+    the missing file, and exactly one copy command, which names the template and, run unchanged, leads to a page of
+    P2 (a)-(c)."""
+    line = f"CANNOT RUN — {obs['missing']} is missing."
+    said = [] if obs["rc"] == 2 else [f"exit {obs['rc']}, not 2 — {_tail(obs['out'])}"]
+    said += [] if any(ln.startswith(line) for ln in obs["out"].splitlines()) else [f"no line `{line}`"]
+    said += [f"files in the page root: {_few(obs['files'])}"] if obs["files"] else []
+    copies = [c.strip() for c in W3_COPY.findall(obs["out"])]
+    if copies != [W3_COPY_WANT]:
+        said.append(f"copy commands: {_few(copies) or 'none'}; want one, `{W3_COPY_WANT}`")
+    elif obs["copied"][0] != 0:
+        said.append(f"`{copies[0]}` fails: {_w3_said(*obs['copied'])}")
+    else:
+        said += [f"after the copy: {s}" for s in first_page_faults(obs["after"])]
+    return not said, "; ".join(said) or f"exit 2 naming {FEATURES}, and its one copy command leads to the page"
+
+
+def fetch_w3_no_tree(ctx):
+    world, tree = wave3_world(ctx, "notree", files={BACKLOG: _read(ctx.src / TEMPLATE)})
+    if (tree / FEATURES).exists():
+        raise NotRun(f"the wave-3 tree carries {FEATURES}")
+    rc, out = w3_child(world, tree, [FEATURES_GEN])
+    obs = {"rc": rc, "out": out, "missing": str(tree / FEATURES), "files": _files_under(tree / PAGE_ROOT)}
+    copies = [c.strip() for c in W3_COPY.findall(out)]
+    if copies == [W3_COPY_WANT]:            # the only text ever handed to a shell: the plan's own command, as printed
+        r = subprocess.run([str(world.bindir / "sh"), "-c", copies[0]], cwd=tree, env=world.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=60)
+        obs["copied"] = (r.returncode, r.stdout + r.stderr)
+        obs["after"] = first_page(world, tree)
+    return obs
+
+
+# --- P4: the tray, and Refresh with no page runner
+def w3_tray_rule(obs):
+    """`w3-tray-on-first-page` (P4 (a)-(c)): wave 2's tray rule over `/features`, and the marker once in `questions.md`,
+    in an entry whose heading names the page."""
+    if obs.get("status", 200) != 200:
+        return False, f"GET /{FEATURES_SLUG} answered {obs['status']}: the tray was not driven"
+    ok, text = tray_rule(obs)
+    if not ok:
+        return ok, text
+    entries = [e for e in obs["questions"].split("\n---\n") if obs["marker"] in e]
+    n = obs["questions"].count(obs["marker"])
+    head = next((ln for ln in (entries[0].splitlines() if entries else []) if ln.startswith("## ")), "")
+    said = [] if n == 1 else [f"the marker is in questions.md {n} times"]
+    said += [] if says(FEATURES_SLUG, head) else [f"its entry's heading does not name the page: {head or 'no heading'}"]
+    return not said, "; ".join(said) or f"{text}, once, under `{head}`"
+
+
+def fetch_w3_tray(ctx, node=shutil.which, jsdom=_jsdom_present):
+    world, tree = wave3_world(ctx, "tray")
+    page = first_page(world, tree)
+    obs = {"gen": (page["rc"], page["out"]), "qbox": 'id="qbox"' in page["html"]}
+    if page["rc"] != 0 or not obs["qbox"]:
+        return obs
+    if node("node") is None or not jsdom(ctx.src):
+        raise NotRun("node or node_modules/jsdom is not installed: the tray is driven in jsdom")
+    marker = f"w3-tray-{os.urandom(8).hex()}"
+    root = tree / PAGE_ROOT
+    got = serve_and_drive(world_served(world, tree), root, functools.partial(tray_drive, src=ctx.src), marker,
+                          slug=FEATURES_SLUG)
+    if got["start"][0] != 0:
+        raise NotRun(f"the wave-1 server did not start: {_w3_said(*got['start'])}")
+    return {**obs, **got, "marker": marker, "questions": _read(root / "questions.md")}
+
+
+def w3_refresh_rule(obs):
+    """`w3-no-runner-refresh` (P4 (d)): with a features page and no page runner registered, Refresh answers 400 saying
+    so, the page's bytes are the same and no `.regen-failed` file is left."""
+    if obs["gen"][0] != 0:
+        return False, f"the generator did not write the first page: {_w3_said(*obs['gen'])}"
+    want = "no page runner is registered"
+    said = [] if obs["status"] == 400 else [f"POST /regenerate answered {obs['status']}, not 400"]
+    said += [] if want in obs["said"] else [f"the answer does not say `{want}`: {_tail(obs['said'])[:200]}"]
+    said += [] if obs["same"] else ["the page changed"]
+    said += [f"left behind: {_few(obs['failed'])}"] if obs["failed"] else []
+    return not said, "; ".join(said) or f"400, `{want}`, the page unchanged, no .regen-failed"
+
+
+def fetch_w3_refresh(ctx):
+    world, tree = wave3_world(ctx, "refresh")
+    page = first_page(world, tree)
+    if page["rc"] != 0:
+        return {"gen": (page["rc"], page["out"])}
+    root, at = tree / PAGE_ROOT, Path(page["want"])
+    before = at.read_bytes()
+    with world_served(world, tree) as st:
+        if st.rc != 0:
+            raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
+        status, text = request(st.port, "POST", "/regenerate", {"page": FEATURES_SLUG})
+    return {"gen": (0, page["out"]), "status": status, "said": text or "", "same": at.is_file() and at.read_bytes() == before,
+            "failed": [f for f in _files_under(root) if ".regen-failed" in f]}
+
+
+# --- P5: a link is drawn when its page is there
+W3_LINE = re.compile(r"^not linked, no such page in (.+?): (.+)$", re.M)
+W3_ROW = re.compile(r"^#(\d+) ·")
+W3_BUILDS = ("first", "second", "third", "--out", "--fragment-only")
+
+
+def _to_view(href: str) -> str | None:
+    """Which of `W3_VIEWS` a link leads to, or None."""
+    path = (href or "").split("#")[0].split("?")[0]
+    return path[1:] if path[:1] == "/" and path[1:] in W3_VIEWS else None
+
+
+def dead_links(page: ShownPage, answers: dict) -> list:
+    """Every link of `page` that P5 (d) calls dead, with why. `answers` is `{path: (status, ids)}` as the server gave
+    them; `ids` is None where the page's ids are not looked at."""
+    dead = []
+    for href in page.links:
+        h = href or ""
+        if h.startswith("#"):
+            why = None if h[1:] in page.ids else "no such id on the page"
+        elif h.startswith("/") and not h.startswith("//"):
+            path, _, frag = h.partition("#")
+            status, ids = answers.get(path, (None, None))
+            why = (f"answered {status}" if status != 200 else
+                   "that page has no such id" if ids is not None and frag and frag not in ids else None)
+        else:
+            why = None if re.fullmatch(r"https://[\w.-]+\.[a-z]+(?:[/?#]\S*)?", h) else "not a link P5 names"
+        if why:
+            dead.append(f"{h or '(empty)'} — {why}")
+    return dead
+
+
+def w3_links_rule(obs):
+    """`w3-links-present-only` (P5): five builds. The first links to none of the three other pages, shows their words
+    and every backlog row's text plainly, and says in one line which pages it did not link to; the second, with all
+    three there, links every node and every row and does not say it; the third, `goals.html` removed, names that page
+    alone; the two that write elsewhere link to all three. Every link of the first three was followed."""
+    builds, said = obs["builds"], []
+    for name in W3_BUILDS:
+        b = builds.get(name)
+        if b is None or b["rc"] != 0 or not b["html"]:
+            why = "not run" if b is None else _w3_said(b["rc"], b["out"])
+            return False, "; ".join(said + [f"{name} build: no page — {why}"])
+        page = ShownPage(b["html"])
+        views = [_to_view(h) for h in page.links]
+        named = [(m[0], m[1].split(", ")) for m in W3_LINE.findall(b["out"])]
+        absent = {"first": W3_VIEWS, "second": (), "third": ("goals",)}.get(name)
+        if absent is None:
+            gone = [v for v in W3_VIEWS if v not in views]
+            said += [f"{name}: no link to {_few(gone)}"] if gone else []
+            continue
+        drawn = [v for v in absent if v in views]
+        said += [f"{name}: a link to {_few(drawn)}, which is not there"] if drawn else []
+        want = [(obs["root"], list(absent))] if absent else []
+        said += [] if named == want else [f"{name}: the line of pages not linked says {named or 'nothing'}"]
+        heads, rows = page.of("head"), {int(m[1]): p for p in page.of("frag") if (m := W3_ROW.match(p.text))}
+        if len(heads) != len(obs["nodes"]):
+            said.append(f"{name}: {len(heads)} node headings for {len(obs['nodes'])} nodes")
+        for v in ("goals", "goal-tree"):
+            words = [h.node for h in heads if not says(v, h.text)]
+            said += [f"{name}: the word {v} is not in {_few(words)}"] if words else []
+            if v not in absent:
+                bad = [h.node for h in heads if [x for x in h.links if _to_view(x) == v] != [f"/{v}#{h.node}"]]
+                said += [f"{name}: not one link to /{v} ending in its id: {_few(bad)}"] if bad else []
+        lost = [n for n, title in obs["rows"].items() if n not in rows or title not in rows[n].text]
+        said += [f"{name}: the text of rows {_few(lost)} is not shown"] if lost else []
+        if "backlog-table" not in absent:
+            bad = [n for n, p in rows.items() if f"/backlog-table#i{n}" not in p.links]
+            said += [f"{name}: rows {_few(bad)} do not link to their row"] if bad else []
+        said += [f"{name}: a row is marked `no such backlog row`"] if "no such backlog row" in b["html"] else []
+        dead = dead_links(page, b["answers"])
+        said += [f"{name}: dead links: {_few(dead)}"] if dead else []
+        no_way = [h.node for h in heads if f"#{h.node}" not in page.links]
+        said += [f"{name}: no link on the page leads to {_few(no_way)}"] if no_way else []
+    return not said, "; ".join(said) or "five builds: each link drawn only when its page is there, and none dead"
+
+
+def follow_links(port: int, html_text: str) -> dict:
+    """`{path: (status, ids or None)}` for every path a page links to with a `/`; ids for the features and backlog
+    pages alone (P5: the goals and goal-tree pages are stand-ins with no node ids)."""
+    paths = {h.partition("#")[0] for h in ShownPage(html_text).links if h and h.startswith("/")}
+    got = {}
+    for path in sorted(paths):
+        status, text = request(port, "GET", path)
+        read = path.strip("/") in (FEATURES_SLUG, PAGE_SLUG)
+        got[path] = (status, set(ShownPage(text or "").ids) if read else None)
+    return got
+
+
+def fetch_w3_links(ctx):
+    world, tree = wave3_world(ctx, "links")
+    root = tree / PAGE_ROOT
+    builds: dict = {}
+    obs = {"root": str(root), "nodes": tree_nodes(_read(tree / FEATURES)), "rows": open_rows(_read(tree / BACKLOG)),
+           "builds": builds}
+
+    def build(name, port=None, extra=(), at=root / f"{FEATURES_SLUG}.html"):
+        rc, out = w3_child(world, tree, [FEATURES_GEN, *extra])
+        text = _read(at)
+        builds[name] = {"rc": rc, "out": out, "html": text, "answers": {} if port is None else follow_links(port, text)}
+        return rc == 0 and bool(text)
+
+    if not build("first"):
+        return obs
+    with world_served(world, tree) as st:
+        if st.rc != 0:
+            raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
+        builds["first"]["answers"] = follow_links(st.port, builds["first"]["html"])
+        rc, out = w3_child(world, tree, [GENERATOR])
+        if rc != 0:
+            raise NotRun(f"the backlog page the second build needs was not built: {_w3_said(rc, out)}")
+        for v in ("goals", "goal-tree"):
+            (root / f"{v}.html").write_text(f"<!doctype html><title>{v}</title><p>A stand-in page.</p>\n")
+        if not build("second", st.port):
+            return obs
+        (root / "goals.html").unlink()
+        if not build("third", st.port):
+            return obs
+    away = Path(tempfile.mkdtemp(prefix="w3-away-", dir=ctx.scratch)).resolve()
+    for flag, name in (("--out", "x.html"), ("--fragment-only", "y.html")):
+        build(flag, extra=(flag, str(away / name)), at=away / name)
+    return obs
+
+
+# --- P6: the page's own words
+W3_REBUILD = f"python3 {FEATURES_GEN}"
+W3_WHEN = r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d"
+
+
+def w3_words_rule(obs):
+    """`w3-own-words` (P6 (a)-(f)), over the first pages of two worlds that share no name, title or area: each shows
+    its own nodes and open rows and none of the other's, and no slug of this repository's own feature tree; the
+    `built` paragraph gives the time and the command that rebuilds the page and speaks of no hook; nothing speaks of
+    a self-test; the legend line that names the tree claims no enforcement."""
+    said, worlds = [], obs["worlds"]
+    for name, own, other in (("first", worlds[0], worlds[1]), ("second", worlds[1], worlds[0])):
+        if own["rc"] != 0 or not own["html"]:
+            said.append(f"{name} world: no page — {_w3_said(own['rc'], own['out'])}")
+            continue
+        page = ShownPage(own["html"])
+        text = page.text
+        ours, theirs = ([*tree_nodes(w["tree"]), *open_rows(w["backlog"]).values()] for w in (own, other))
+        lost, strays = [x for x in ours if not says(x, text)], [x for x in theirs if says(x, text)]
+        said += [f"{name} world: does not show {_few(lost)}"] if lost or not ours else []
+        said += [f"{name} world: shows the other's {_few(strays)}"] if strays else []
+        slugs = [s for s in obs["slugs"] if says(s, text)]
+        said += [f"{name} world: this repository's {_few(slugs)}"] if slugs else []
+        built = [p.text for p in page.of("built")]
+        if len(built) != 1 or not re.search(rf"Built {W3_WHEN}", built[0]) or W3_REBUILD not in built[0]:
+            said.append(f"{name} world: the built paragraph lacks the time or `{W3_REBUILD}`")
+        if any(re.search(r"\b(?:hooks?|lags?|watcher)\b", b, re.I) for b in built):
+            said.append(f"{name} world: the built paragraph speaks of a hook")
+        said += [f"{name} world: a sentence about a self-test"] if re.search(r"self-tests?\b", text, re.I) else []
+        legend = [p.text for p in page.of("legend") if FEATURES in p.text]
+        if not legend or any("Enforced by" in x or "check-features.py" in x for x in legend):
+            said.append(f"{name} world: the legend line {'claims enforcement' if legend else 'is not there'}")
+    return not said, "; ".join(said) or "two worlds, each page only its own words and the page's"
+
+
+def fetch_w3_words(ctx):
+    slugs = [s for s in tree_nodes(_read(ctx.src / FEATURES)) if s not in ("goals", "goal-tree")]
+    if not slugs:
+        raise NotRun(f"no slug read in this repository's {FEATURES}")
+    return {"worlds": [w3_first(ctx, "first"), w3_first(ctx, "second")], "slugs": slugs}
+
+
+def input_texts(tree: str, backlog: str) -> list:
+    """The runs of text a world's tree and backlog hold, longest first: names, field values, areas, row cells and
+    titles. A field that is a word of the FORMAT (a `state:`, a size, a status word) is left out: those are the
+    page's own words too."""
+    found = set(tree_nodes(tree))
+    for ln in tree.splitlines():
+        if ln.startswith("## "):
+            found.add(ln[3:].strip())
+        m = re.match(r"(?!state:)[a-z][a-z-]*: (.+)", ln)
+        if m:
+            found |= {m[1].strip(), *re.findall(r"\(([^()]+)\)", m[1] if ln.startswith("areas:") else "")}
+    for cells in _backlog_cells(backlog):
+        item = re.sub(r"\s*⟦.*?⟧", "", cells[1])
+        found |= {item.replace("**", ""), *re.findall(r"\*\*(.+?)\*\*", item), item.split("** — ")[-1]}
+        if len(cells) > 3:
+            found |= {cells[2], *re.findall(r"\(([^()]+)\)", cells[4])}
+        found |= {cells[-1].partition(" — ")[2]}
+    return sorted((f for f in found if len(f) > 1), key=lambda f: (-len(f), f))
+
+
+def own_words(world: dict) -> set:
+    """P6 (g): each piece of text a world's page shows, once, less that world's input in either case of letter, every
+    number, the build's date and time, the commit and the mark for uncommitted changes. What has no letter left is
+    no word."""
+    drop = [re.compile(rf"(?<![\w/-]){re.escape(t)}(?![\w/-])", re.I) for t in input_texts(world["tree"], world["backlog"])]
+    drop += [re.compile(p) for p in (W3_WHEN, r"· (?:[0-9a-f]{7,40}\b|commit UNKNOWN(?: \([^)]*\))?)",
+                                     r"· (?:uncommitted changes|UNCOMMITTED CHANGES UNKNOWN)", r"\d[\d,.:]*")]
+    words = set()
+    for piece in ShownPage(world["html"]).pieces:
+        for p in drop:
+            piece = p.sub(" ", piece)
+        piece = " ".join(piece.split())
+        if re.search(r"[^\W\d_]", piece):
+            words.add(piece)
+    return words
+
+
+def w3_held_rule(obs):
+    """`w3-held-words` (P6 (g)): the own words of the two first pages, together, are exactly the held ones, both ways."""
+    for w in obs["worlds"]:
+        if w["rc"] != 0 or not w["html"]:
+            return False, f"no first page to read words from — {_w3_said(w['rc'], w['out'])}"
+    shown, held = set().union(*(own_words(w) for w in obs["worlds"])), set(obs["held"])
+    new, gone = sorted(shown - held), sorted(held - shown)
+    said = [f"{len(new)} shown and not held: {_few([repr(x[:60]) for x in new])}"] if new else []
+    said += [f"{len(gone)} held and not shown: {_few([repr(x[:60]) for x in gone])}"] if gone else []
+    return not said and bool(shown), "; ".join(said) or f"{len(shown)} pieces of the page's own words, all held"
+
+
+def fetch_w3_held(ctx):
+    return {"worlds": [w3_first(ctx, "first"), w3_first(ctx, "second")], "held": WAVE3_HELD_WORDS}
+
+
+# --- P7: here, nothing else moved
+def wave3_base_present(src: Path) -> bool:
+    r = subprocess.run(["git", "cat-file", "-e", f"{WAVE3_BASE}^{{commit}}"], cwd=src, capture_output=True,
+                       env=_fixture_git().env())
+    return r.returncode == 0
+
+
+def need_base(ctx, present=wave3_base_present):
+    if not present(ctx.src):
+        raise NotRun(f"commit {WAVE3_BASE[:9]} is not in this tree's history (a shallow clone?): P7 compares with it")
+
+
+def wave3_suites(ctx) -> dict:
+    """`{script: (rc, output)}` of the six suites of the cuts table over this repository's files, run ONCE a run and
+    read by `w3-suites-fresh` and `w3-mutations-grew` both; a run that could not finish is NOT RUN for both."""
+    if "w3-suites" not in ctx.cache:
+        ctx.cache["w3-suites"] = attempt(lambda: {
+            rel: run_child(here_tree(ctx), [rel, "--self-test"], timeout=240) for rel in WAVE3_BASE_COUNTS})
+    return need(ctx.cache["w3-suites"])
+
+
+def _passed(out: str) -> int | None:
+    """The passed cases of a suite's own tally, its last line; None when it names none or not all passed."""
+    m = PASS_LINE_RE.search(_tail(out))
+    return int(m[1]) if m and m[1] == m[2] else None
+
+
+def w3_suites_rule(obs):
+    """`w3-suites-fresh` (P7 (a)): each of the six exits 0 with no fewer cases than at the base commit; the two scripts
+    a tray case may move between are counted together."""
+    suites, said, counts = obs["suites"], [], {}
+    for rel in WAVE3_BASE_COUNTS:
+        rc, out = suites.get(rel, (None, "not run"))
+        counts[rel] = _passed(out)
+        if rc != 0 or counts[rel] is None:
+            said.append(f"{Path(rel).name}: {_w3_said(rc, out)}")
+    groups = [(rel,) for rel in WAVE3_BASE_COUNTS if rel not in W3_TRAY_PAIR] + [W3_TRAY_PAIR]
+    for group in groups:
+        want, got = sum(WAVE3_BASE_COUNTS[r] for r in group), sum(counts[r] or 0 for r in group)
+        if got < want:
+            said.append(f"{' + '.join(Path(r).name for r in group)}: {got} cases, {want} at the base commit")
+    return not said, "; ".join(said) or f"six suites, {sum(counts.values())} cases, none fewer than at {WAVE3_BASE[:9]}"
+
+
+def w3_checkers_rule(obs):
+    """`w3-checkers-here` (P7 (b)): check-features and check-anchors exit 0 over this repository."""
+    said = [f"{Path(rel).name}: {_w3_said(*obs.get(rel, (None, 'not run')))}" for rel in W3_CHECKERS
+            if obs.get(rel, (None,))[0] != 0]
+    return not said, "; ".join(said) or "check-features.py and check-anchors.py exit 0"
+
+
+W3_CHECKERS = ("scripts/check-features.py", "scripts/check-anchors.py")
+
+
+def fetch_w3_checkers(ctx):
+    return {rel: run_child(here_tree(ctx), [rel], timeout=240) for rel in W3_CHECKERS}
+
+
+W3_SET_ASIDE = (      # P7 (c)'s exclusions, in its order; each is what BOTH pages lose before they are compared
+    (re.compile(r'(<span class="chrome-when">generated <time>).*?(</time>)', re.S), r"\1\2"),
+    (re.compile(r'(<p class="built"><strong>Built )\S+?(\.</strong>)'), r"\1\2"),
+    (re.compile(r"\d+( PR subjects?\s+(?:was|were) read)"), r"\1"),
+    (re.compile(r"\s*⚠ The capitalisation here is load-bearing: the self-test.*?(?=</p>)", re.S), ""),
+    (re.compile(r'<p class="legend">Tree: .*?</p>', re.S), ""))
+
+
+def set_aside(text: str) -> str:
+    for pattern, new in W3_SET_ASIDE:
+        text = pattern.sub(new, text)
+    return "\n".join(ln for ln in (" ".join(x.split()) for x in text.splitlines()) if ln)
+
+
+def w3_home_rule(obs):
+    """`w3-home-page-unchanged` (P7 (c)): over one fixed input, the base commit's generator and the tree's own give
+    equal pages once `W3_SET_ASIDE` is set aside; a page with no node heading is no comparison."""
+    for side in ("before", "after"):
+        rc, out = obs[side + "_run"]
+        if rc != 0 or not ShownPage(obs[side]).of("head"):
+            return False, f"the {side} page was not written: {_w3_said(rc, out)}"
+    a, b = set_aside(obs["before"]).splitlines(), set_aside(obs["after"]).splitlines()
+    if a == b:
+        return True, f"the page equals the one of {WAVE3_BASE[:9]}, {len(ShownPage(obs['after']).of('head'))} nodes"
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    show = lambda t: t[i][:140] if i < len(t) else "(end of page)"  # noqa: E731
+    return False, f"the page differs from line {i + 1}: was `{show(a)}`, is `{show(b)}`"
+
+
+def history_tree(ctx) -> Path:
+    """This repository's files AND history: a clone (its objects shared) holding the working copy's tracked files."""
+    dst = Path(tempfile.mkdtemp(prefix="hist", dir=ctx.scratch)).resolve() / "t"
+    r = subprocess.run(["git", "clone", "-q", "--shared", str(ctx.src), str(dst)], capture_output=True, text=True,
+                       env=_fixture_git().env())
+    if r.returncode:
+        raise NotRun(f"the tree could not be cloned with its history: {r.stderr.strip()[:200]}")
+    for rel in _css().tracked(ctx.src):
+        if (ctx.src / rel).is_file() and not (ctx.src / rel).is_symlink():
+            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ctx.src / rel, dst / rel)
+    return dst
+
+
+def fetch_w3_home(ctx, present=wave3_base_present):
+    need_base(ctx, present)
+    tree, pages = history_tree(ctx), {}
+    for side in ("after", "before"):
+        if side == "before":      # the ONE difference between the two runs: the base commit's scripts
+            tar = tree.parent / "base.tar"
+            r = subprocess.run(["git", "archive", "-o", str(tar), WAVE3_BASE, "scripts"], cwd=ctx.src,
+                               capture_output=True, text=True, env=_fixture_git().env())
+            if r.returncode:
+                raise NotRun(f"`git archive {WAVE3_BASE[:9]}` failed: {r.stderr.strip()[:200]}")
+            shutil.rmtree(tree / "scripts")
+            shutil.unpack_archive(tar, tree, filter="data")
+        shutil.rmtree(tree / "home", ignore_errors=True)
+        root = tree / "home" / "explainers"
+        root.mkdir(parents=True)
+        for v in W3_VIEWS:
+            (root / f"{v}.html").write_text(f"<!doctype html><title>{v}</title><p>A stand-in page.</p>\n")
+        shutil.copyfile(tree / SEED_SOURCE, root / SEED_PAGE)
+        pages[side + "_run"] = run_child(tree, [FEATURES_GEN], timeout=240)
+        pages[side] = _read(root / f"{FEATURES_SLUG}.html")
+    return pages
+
+
+def _cut_groups(cut: str) -> list:
+    """The scripts a cut edits, each alone but the tray pair together (P7 (d))."""
+    pair = [r for r in WAVE3_CUTS[cut] if r in W3_TRAY_PAIR]
+    return [(r,) for r in WAVE3_CUTS[cut] if r not in pair] + ([tuple(pair)] if pair else [])
+
+
+def w3_mutations_rule(obs):
+    """`w3-mutations-grew` (P7 (d)): for each cut, each script it edits has a mutation the base commit's list lacks,
+    naming a case that begins with the cut's prefix, that the shared run printed as passed and that the base's script
+    did not hold; the instrument's own list holds one for each of P1 to P8; the pin file agrees with every list."""
+    said = []
+    for cut in WAVE3_CUTS:
+        prefix = f"explain wave 3 cut {cut}:"
+        for group in _cut_groups(cut):
+            named = " + ".join(Path(r).name for r in group)
+            if any(prefix in obs["base"][r] for r in group):
+                said.append(f"cut {cut}, {named}: the base commit already holds `{prefix}`")
+            cases = [(r, e) for r in group for e in obs["new"][r] if e.startswith(prefix)]
+            unseen = [e for r, e in cases if e not in obs["ok"][r]]
+            if not cases:
+                said.append(f"cut {cut}, {named}: no new mutation")
+            elif unseen:
+                said.append(f"cut {cut}, {named}: not printed as passed: {_few(unseen, 1)}")
+    lacks = [f"P{n}" for n in range(1, 9) if not any(e.startswith(f"explain wave 3 P{n}:") for e in obs["new"][W3_INSTRUMENT])]
+    said += [f"the instrument's list has no new mutation for {', '.join(lacks)}"] if lacks else []
+    off = sorted(k for k in obs["pins"].keys() | obs["lists"].keys() if obs["pins"].get(k) != obs["lists"].get(k))
+    said += [f"the pin file disagrees with the list of {_few(off)}"] if off else []
+    return not said, "; ".join(said) or "each cut added a mutation to each script it edits; every pin agrees"
+
+
+W3_OK_LINE = re.compile(r"^  ok     (.+)$", re.M)
+
+
+def fetch_w3_mutations(ctx, present=wave3_base_present):
+    need_base(ctx, present)
+
+    def at_base(rel):
+        r = subprocess.run(["git", "show", f"{WAVE3_BASE}:{rel}"], cwd=ctx.src, capture_output=True, text=True,
+                           env=_fixture_git().env())
+        return r.stdout if r.returncode == 0 else ""
+    manifest = lambda rel: f"scripts/mutations/{Path(rel).stem}.json"  # noqa: E731
+    suites = wave3_suites(ctx)
+    obs: dict = {"new": {}, "base": {}, "ok": {}}
+    for rel in (*WAVE3_BASE_COUNTS, W3_INSTRUMENT):
+        old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(manifest(rel)) or "[]")]
+        now = json.loads((ctx.src / manifest(rel)).read_text(encoding="utf-8"))
+        obs["new"][rel] = [m["expect"] for m in now if json.dumps(m, sort_keys=True) not in old]
+        obs["base"][rel] = at_base(rel)
+        obs["ok"][rel] = set(W3_OK_LINE.findall(suites.get(rel, (0, ""))[1]))
+    space: dict = {}
+    exec((ctx.src / "scripts/mutations/expected_mutations.py").read_text(encoding="utf-8"), space)
+    obs["pins"] = {Path(k).stem: n for k, n in space["EXPECTED_MUTATIONS"].items()}
+    obs["lists"] = {p.stem: len(json.loads(p.read_text(encoding="utf-8")))
+                    for p in (ctx.src / "scripts/mutations").glob("*.json")}
+    return obs
+
+
+# --- P8: a page that has its tray is replaced only by one that has it
+W3_OLD_PAGE = "<!doctype html><title>Old</title><p>An older page, with no tray.</p>\n"
+W3_NO_TRAY = "WITHOUT the Ask tray"
+W3_COMPOSER_WAYS = {"exit 3, a page without the tray": (3, True), "exit 0, no file": (0, False),
+                    "exit 0, a page without the tray": (0, True)}
+W3_COMPOSER = '''"""A stand-in composer (check-explain-waves.py, w3-keeps-tray-page): loaded, it answers as the real one; run,
+it leaves a marker, then does what RC and WRITES say. Generated."""
+import importlib.util as _u, pathlib as _p, sys
+_spec = _u.spec_from_file_location("composer_real", _p.Path(__file__).with_name("composer-real.py"))
+_real = _u.module_from_spec(_spec)
+_spec.loader.exec_module(_real)
+globals().update({k: v for k, v in vars(_real).items() if not k.startswith("__")})
+RC, WRITES, MARKER = @RC@, @WRITES@, @MARKER@
+if __name__ == "__main__":
+    _p.Path(MARKER).write_text("run")
+    if WRITES:
+        _p.Path(sys.argv[sys.argv.index("--out") + 1]).write_text("<!doctype html><title>x</title><p>no tray here</p>")
+    sys.exit(RC)
+'''
+
+
+def stand_in_composer(tree: Path, rc: int, writes: bool) -> Path:
+    """Put the stand-in in the composer's place in `tree`; the path of the marker it leaves when run."""
+    real, marker = tree / "scripts" / "brief-compose.py", tree.parent / "composer-was-run"
+    real.rename(real.with_name("composer-real.py"))
+    real.write_text(W3_COMPOSER.replace("@RC@", repr(rc)).replace("@WRITES@", repr(writes))
+                    .replace("@MARKER@", repr(str(marker))), encoding="utf-8")
+    return marker
+
+
+def w3_keeps_rule(obs):
+    """`w3-keeps-tray-page` (P8): with no tray to lift, an absent page or one without a tray is written without it,
+    exit 0, one `⚠` line saying so; a page with its tray keeps its bytes, exit 1, a `FAILED` line. With each of the
+    three other failures of the composer (which was run: its marker is there) the page with its tray does the same."""
+    said = []
+    for name in ("no page", "a page without the tray"):
+        r = obs[name]
+        warned = [ln for ln in r["out"].splitlines() if ln.startswith("⚠") and W3_NO_TRAY in ln]
+        if r["rc"] != 0:
+            said.append(f"{name}: {_w3_said(r['rc'], r['out'])}")
+        elif not ShownPage(r["after"]).of("head") or 'id="qbox"' in r["after"]:
+            said.append(f"{name}: no new page without the tray was written")
+        elif len(warned) != 1:
+            said.append(f"{name}: {len(warned)} lines beginning ⚠ say `{W3_NO_TRAY}`")
+    for name in ("a page with the tray", *W3_COMPOSER_WAYS):
+        r = obs[name]
+        if r["after"] != r["before"]:
+            said.append(f"{name}: the page with its tray was {'replaced' if r['after'] else 'removed'}")
+        if r["rc"] != 1 or not any(ln.startswith("FAILED") for ln in r["out"].splitlines()):
+            said.append(f"{name}: exit {r['rc']}, not 1 with a `FAILED` line — {_tail(r['out'])[:120]}")
+        if not r.get("marker", True):
+            said.append(f"{name}: the stand-in composer was never run")
+    return not said, "; ".join(said) or "six ways to fail: a page with its tray is kept, one without is replaced and said"
+
+
+def fetch_w3_keeps(ctx):
+    obs, seed = {}, _read(ctx.src / SEED_SOURCE)
+    if 'id="qbox"' not in seed:
+        raise NotRun(f"{SEED_SOURCE} has no tray: no page with a tray to keep")
+    for name, page in (("no page", None), ("a page without the tray", W3_OLD_PAGE), ("a page with the tray", seed),
+                       *((way, seed) for way in W3_COMPOSER_WAYS)):
+        world, tree = wave3_world(ctx, "keeps")
+        root = tree / PAGE_ROOT
+        root.mkdir(parents=True)
+        at, marker = root / f"{FEATURES_SLUG}.html", None
+        if name in W3_COMPOSER_WAYS:
+            (root / f"{PAGE_SLUG}.html").write_text(seed, encoding="utf-8")
+            marker = stand_in_composer(tree, *W3_COMPOSER_WAYS[name])
+        else:
+            (tree / SEED_SOURCE).unlink()
+        if page is not None:
+            at.write_text(page, encoding="utf-8")
+        rc, out = w3_child(world, tree, [FEATURES_GEN])
+        obs[name] = {"rc": rc, "out": out, "before": page or "", "after": _read(at),
+                     **({} if marker is None else {"marker": marker.is_file()})}
+    return obs
+
+
+WAVE3_TARGETS: list = [
+    Target("w3-closure", fetch_w3_closure, w3_closure_rule),
+    Target("w3-closure-generator", functools.partial(closure_target, "gen-features-page", "--expect", _expect(
+        "gen-features-page,ask-answerer,backlog-vocab,brief-compose,check-anchors,check-docs,check-features,fixture-git,"
+        "gen-backlog-page,page-chrome,page-markup")), closure_rule("gen-features-page: 11 components, 7.5 h next-project",
+                                                 forbid="hook-regen-features-page")),
+    Target("w3-template-shipped", fetch_w3_template, w3_template_rule),
+    Target("w3-print-out", functools.partial(fetch_nine, printing=True), nine_rule(True)),
+    Target("w3-root-settings", functools.partial(fetch_nine, printing=False), nine_rule(False)),
+    Target("w3-page-under-project-root", w3_first, w3_first_page_rule),
+    Target("w3-out-flags", fetch_w3_out, w3_out_rule),
+    Target("w3-no-tree-refusal", fetch_w3_no_tree, w3_no_tree_rule),
+    Target("w3-tray-on-first-page", fetch_w3_tray, w3_tray_rule),
+    Target("w3-no-runner-refresh", fetch_w3_refresh, w3_refresh_rule),
+    Target("w3-links-present-only", fetch_w3_links, w3_links_rule),
+    Target("w3-own-words", fetch_w3_words, w3_words_rule),
+    Target("w3-held-words", fetch_w3_held, w3_held_rule),
+    Target("w3-suites-fresh", lambda ctx: {"suites": wave3_suites(ctx)}, w3_suites_rule),
+    Target("w3-checkers-here", fetch_w3_checkers, w3_checkers_rule),
+    Target("w3-home-page-unchanged", fetch_w3_home, w3_home_rule),
+    Target("w3-mutations-grew", fetch_w3_mutations, w3_mutations_rule),
+    Target("w3-keeps-tray-page", fetch_w3_keeps, w3_keeps_rule),
+]
+# W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). Each later task
+# adds the targets its cut turns MET; until then a MET one outside the list exits 1 (the ratchet).
+WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-suites-fresh", "w3-checkers-here", "w3-home-page-unchanged")
+W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
+        "docs/marketplace/components.json --subset " + WAVE3)
+W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
+
+
+def _accept_wave3(world_dir, port, judged=None) -> Accepted:
+    """Wave 3's acceptance run is Task 5's. Until then it says so, rc 2: never a pass, never wave 2's items."""
+    return Accepted(2, ["CANNOT RUN: wave 3's acceptance run is not built yet (its plan's Task 5)"], [])
+
+
 WAVES: dict[int, Wave] = {
     1: Wave(SUBSET, tuple(TARGETS), functools.partial(wave_tree, 1), _accept_wave1),
     2: Wave(WAVE2, tuple(WAVE2_TARGETS), functools.partial(wave_tree, 2), _accept_wave2),
+    3: Wave(WAVE3, tuple(WAVE3_TARGETS), functools.partial(wave_tree, 3), _accept_wave3),
 }
 
 
@@ -4019,7 +5081,8 @@ def _tray_accept_cases(case):
             with no `.git` (the mutation harness's copy) must still run this case."""
             t = Path(tempfile.mkdtemp(prefix="shipped-", dir=d))
             m = json.loads((REPO / MAP).read_text(encoding="utf-8"))
-            keep = {cid for s in (WAVE2, SUBSET) for cid in m["subsets"][s]["components"]}
+            m["subsets"] = {s: m["subsets"][s] for s in (WAVE2, SUBSET)}
+            keep = {cid for s in m["subsets"].values() for cid in s["components"]}
             m["components"] = [c for c in m["components"] if c["id"] in keep]
             (t / MAP).parent.mkdir(parents=True)
             (t / MAP).write_text(json.dumps(m), encoding="utf-8")
@@ -4072,6 +5135,16 @@ def _tray_accept_cases(case):
              "page handed in that IS the built file is the same page; a root other than the served one has no built "
              "file to open the body with and no questions.md holding the marker",
              sd_given, (["w2-tray-given"], True, True, True, False, False, False))
+
+        def slug_given():
+            """The same root driven for the page named by `slug`, and for the default one."""
+            r, calls = page_root(), []
+            (r / "features.html").write_text(QBOX_PAGE, encoding="utf-8")
+            one, other = (serve_and_drive(_standin_serve(r), r, _standin_drive(calls=calls), page=str(r / "features.html"), **kw)
+                          for kw in ({"slug": "features"}, {}))
+            return [urllib.parse.urlsplit(u).path for u, _ in calls], one["same_page"], other["same_page"]
+        case("explain wave 3 P4: serve_and_drive given a page's name drives that page and compares its file, not the backlog's",
+             slug_given, (["/features", f"/{PAGE_SLUG}"], True, False))
         case("r1 CL-8: an EMPTY built file is served NOT MET — every body opens with zero bytes",
              lambda: served_rule(o8e), (False, f"GET /{PAGE_SLUG}: 200, the body does NOT open with the built file"))
         # Step 6 (architecture review 2026-12-22): the server is owned by the claim its start's parent writes. (a) A
@@ -5244,27 +6317,27 @@ def _self_test_body() -> int:
             return rc, err.getvalue().strip(), out.getvalue()
         case("wave 2 Task 5 behaviour 3: --run or --acceptance without --wave is rc 2 naming the flag, and runs nothing",
              lambda: [main_io(*a) for a in (["--run"], ["--run", "--require", "a"], ["--acceptance"])],
-             [(2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2)", ""),
-              (2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2)", ""),
-              (2, "CANNOT RUN: --acceptance needs --wave N first (the waves are 1, 2)", "")])
+             [(2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3)", ""),
+              (2, "CANNOT RUN: --run needs --wave N first (the waves are 1, 2, 3)", ""),
+              (2, "CANNOT RUN: --acceptance needs --wave N first (the waves are 1, 2, 3)", "")])
         case("wave 2 Task 5 behaviour 4: an unknown wave, or one that is no number, is rc 2 naming the known waves",
              lambda: [main_io(*a) for a in (["--wave", "9", "--run"], ["--wave", "x", "--run"],
                                             ["--wave", "9", "--acceptance", "--world", str(work / "never")])],
-             [(2, "CANNOT RUN: no wave 9 (the waves are 1, 2)", ""),
-              (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1, 2)", ""),
-              (2, "CANNOT RUN: no wave 9 (the waves are 1, 2)", "")])
+             [(2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3)", ""),
+              (2, "CANNOT RUN: --wave 'x' is not a number (the waves are 1, 2, 3)", ""),
+              (2, "CANNOT RUN: no wave 9 (the waves are 1, 2, 3)", "")])
         case("wave 2 Task 5 r1 Info: --wave takes ASCII digits alone — '01' runs wave 1, while '١' (an Arabic-Indic "
              "digit), ' 1' and '0_1', which int() would read as 1, are no number: rc 2, nothing run",
              lambda: [main_io("--wave", w, "--run", "--require", "a")[:2] for w in ("01", "١", " 1", "0_1")],
-             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1, 2)") for w in ("١", " 1", "0_1")])
+             [(0, "")] + [(2, f"CANNOT RUN: --wave {w!r} is not a number (the waves are 1, 2, 3)") for w in ("١", " 1", "0_1")])
         nines = "9" * 5000
         case("wave 2 Task 5 r2 Codex M: a 5,000-digit --wave is rc 2 'no wave', never int()'s traceback, in --run and "
              "--acceptance; '00' is no wave 0",
              lambda: [main_io(*a)[:2] for a in (["--wave", nines, "--run"],
                                                 ["--wave", nines, "--acceptance", "--world", str(work / "never")],
                                                 ["--wave", "00", "--run"])],
-             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2)")] * 2
-             + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2)")])
+             [(2, f"CANNOT RUN: no wave {nines} (the waves are 1, 2, 3)")] * 2
+             + [(2, "CANNOT RUN: no wave 0 (the waves are 1, 2, 3)")])
 
         def accept_io(rc, raises=None):
             """(rc, stdout lines, the calls) of `main` for `--wave 1 --acceptance --world <dir> --port 50123`, with
@@ -5307,10 +6380,10 @@ def _self_test_body() -> int:
              [(2, ["CANNOT RUN: SystemExit: 1"], [(True, 50123)]), (2, ["CANNOT RUN: KeyboardInterrupt"], [(True, 50123)]),
               (2, ["CANNOT RUN: GeneratorExit: closed"], [(True, 50123)])])
         case("wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, "
-             "wave 2; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
+             "waves 2 and 3; wave_tree of a wave it does not hold is NOT RUN naming the known waves",
              lambda: (sorted(WAVES), WAVES[1].subset, [t.id for t in WAVES[1].targets] == [t.id for t in TARGETS],
                       len(WAVES[1].targets), str(_raises(lambda: wave_tree(9, src, work / "w9")))),
-             ([1, 2], "explain-wave-1", True, 18, "no wave 9 (the waves are 1, 2)"))
+             ([1, 2, 3], "explain-wave-1", True, 18, "no wave 9 (the waves are 1, 2, 3)"))
 
         def old_name_in():
             """Every live file that named the instrument before the rename, and the instrument and its manifest: the
@@ -6538,9 +7611,345 @@ sock.serve_forever()
     _wave2_cases(case, met)
     _tray_accept_cases(case)
     _claim_cases(case)
+    _wave3_cases(case)
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
+
+
+def _w3_page(nodes=("site", "alpha-node"), rows=((1, "Sketch the welcome screen"),), views=(), toc=True, extra="",
+             built="<strong>Built 2026-12-25T21:44.</strong> Run <code>python3 scripts/gen-features-page.py</code>.",
+             legend="Tree: <code>docs/features.md</code>") -> str:
+    """A stand-in features page in the generator's markup; `views` are the other pages it links to."""
+    def word(v, n):
+        return f'<a href="/{v}#goal-{n}">{v}</a>' if v in views else v
+    lines = "".join(f'<div class="frag">' + (f'<a href="/backlog-table#i{n}">#{n}</a>' if "backlog-table" in views else f"#{n}")
+                    + f" · {t}</div>" for n, t in rows)
+    return ("<!doctype html><head><title>unshown title</title></head><body><style>.unshown{}</style>"
+            + "".join(f'<a href="#goal-{n}">{n}</a>' for n in nodes if toc)
+            + "".join(f'<details class="node" id="goal-{n}"><summary class="nhead"><span class="slug">{n}</span> '
+                      f'{word("goals", n)} {word("goal-tree", n)}</summary>{lines if n == nodes[0] else ""}</details>'
+                      for n in nodes) + f'<p class="built">{built}</p><p class="legend">{legend}</p>{extra}</body>')
+
+
+def _stay_met(rule, good, broken: dict):
+    """(the verdict on `good`, the names in `broken` the rule still calls MET): (True, []) is a rule that reads each."""
+    return rule(good)[0], [name for name, obs in broken.items() if rule(obs)[0]]
+
+
+def _wave3_cases(case):
+    """Explain wave 3, plan Task 1: each target's rule at one met observation, and not met when ANY ONE of the
+    observations its row lists is broken alone; then the readers, the registration and the pins."""
+    READS = (True, [])
+
+    # ---- P1
+    whole = {"rc": 0, "lines": ["0 gaps"], "components": list(WAVE3_COMPONENTS)}
+    case("explain wave 3 P1: w3-closure is MET on `0 gaps` over the plan's fourteen components, and NOT MET on a gap, a "
+         "refusal, another exit code, a component more that closes, one of wave 2's missing, or one listed twice",
+         lambda: _stay_met(w3_closure_rule, whole, {
+             "a gap": {**whole, "rc": 1, "lines": [f"{WAVE3}: gap: scripts/x.py — reached", "1 gaps"]},
+             "a gap line under rc 0": {**whole, "lines": [f"{WAVE3}: gap: scripts/x.py — reached", "0 gaps"]},
+             "a refusal": {**whole, "lines": ["REFUSED: an invented refusal", "0 gaps"]},
+             "exit 1": {**whole, "rc": 1},
+             "a component more": {**whole, "components": [*WAVE3_COMPONENTS, "gen-goals-page"]},
+             "one missing": {**whole, "components": [c for c in WAVE3_COMPONENTS if c != "check-docs"]},
+             "one twice": {**whole, "components": [*WAVE3_COMPONENTS, "check-docs"]}}), READS)
+    shipped = {"map": [FEATURES_GEN, FEATURES_TEMPLATE], "installed": [FEATURES_TEMPLATE, "x"],
+               "files": [FEATURES_GEN, FEATURES_TEMPLATE], "count": 2}
+    case("explain wave 3 P1: w3-template-shipped is MET with the template in the map and twice in the shipping sets, and "
+         "NOT MET with any one of the three missing or the component's count left at 1",
+         lambda: _stay_met(w3_template_rule, shipped, {
+             "not in the map": {**shipped, "map": [FEATURES_GEN]}, "not installed": {**shipped, "installed": ["x"]},
+             "not in the component": {**shipped, "files": [FEATURES_GEN]}, "count 1": {**shipped, "count": 1}}), READS)
+
+    # ---- P2
+    def nine(printing, **change):
+        """The nine settings, both generators alike; `change` is laid over the features generator's run in `unset`."""
+        ran = lambda name: ({"rc": 2, "said": "CANNOT RUN — a file", "made": []} if name == "a file" else  # noqa: E731
+                            {"rc": 0, "said": "/w/PAGE.html", "made": [] if printing else ["w/PAGE.html"]})
+        runs = {name: {s: ran(name) for s in (PAGE_SLUG, FEATURES_SLUG)} for name in NINE}
+        runs["unset"][FEATURES_SLUG] = {**runs["unset"][FEATURES_SLUG], **change}
+        return runs
+
+    def both(printing, **run):
+        runs = nine(printing)
+        runs["unset"] = {s: {**runs["unset"][s], **run} for s in runs["unset"]}
+        return {"runs": runs}
+    case("explain wave 3 P2: w3-print-out is MET when both generators say the same in all nine settings, and NOT MET when "
+         "one setting's code, words or files differ, when both make a file, when both crash alike, when no setting is "
+         "refused, or when a setting was not run",
+         lambda: _stay_met(nine_rule(True), {"runs": nine(True)}, {
+             "code": {"runs": nine(True, rc=1)}, "words": {"runs": nine(True, said="/elsewhere/PAGE.html")},
+             "files": {"runs": nine(True, made=["w"])}, "both make": both(True, made=["w"]),
+             "both crash": both(True, rc=1, said="Traceback (most recent call last):"),
+             "both unknown": both(True, rc=2, said="error: unrecognized arguments: --print-out"),
+             "no path": both(True, said="done"),
+             "none refused": {"runs": {n: nine(True)["unset"] for n in NINE}},
+             "eight": {"runs": {n: r for n, r in nine(True).items() if n != "blank"}}}), READS)
+    case("explain wave 3 P2: w3-root-settings is MET when both generators land or refuse alike in all nine settings, and NOT "
+         "MET when one setting's code, words or files made differ, or both exit 0 with no page",
+         lambda: _stay_met(nine_rule(False), {"runs": nine(False)}, {
+             "code": {"runs": nine(False, rc=1)}, "words": {"runs": nine(False, said="/elsewhere/PAGE.html")},
+             "folder made": {"runs": nine(False, made=["w", "w/PAGE.html"])}, "no page": both(False, made=[])}), READS)
+    first = {"rc": 0, "out": "wrote /t/features.html", "said": "/t/features.html", "want": "/t/features.html",
+             "html": _w3_page(), "nodes": ["site", "alpha-node"], "home": []}
+    case("explain wave 3 P2: w3-page-under-project-root is MET on the page at the project's root with one heading a node, and "
+         "NOT MET on another exit code, another path named, no file, a node missing, one unasked, one drawn twice, or a "
+         "file under <HOME>/explainers",
+         lambda: _stay_met(w3_first_page_rule, first, {
+             "exit 1": {**first, "rc": 1}, "path": {**first, "said": "/h/features.html"}, "no line": {**first, "said": None},
+             "no file": {**first, "html": ""}, "missing": {**first, "nodes": ["site", "alpha-node", "beta-node"]},
+             "unasked": {**first, "nodes": ["site"]}, "no nodes": {**first, "nodes": [], "html": _w3_page(nodes=("x",))},
+             "twice": {**first, "html": _w3_page(nodes=("site", "alpha-node", "alpha-node"))},
+             "home": {**first, "home": ["features.html"]}}), READS)
+    one = {"rc": 0, "out": "", "html": _w3_page(), "at": "/s/x.html", "root": [], "home": []}
+    outs = {"nodes": ["site", "alpha-node"], "--out": one, "--fragment-only": one}
+    case("explain wave 3 P2: w3-out-flags is MET when both options write where told and nowhere else, and NOT MET when either "
+         "one fails, writes nothing there, writes in the page root as well, or under <HOME>/explainers",
+         lambda: _stay_met(w3_out_rule, outs, {
+             f"{flag} {k}": {**outs, flag: {**one, k: v}} for flag in ("--out", "--fragment-only")
+             for k, v in (("rc", 1), ("html", ""), ("root", ["features.html"]), ("home", ["features.html"]))}), READS)
+
+    # ---- P3
+    said = f"CANNOT RUN — /t/{FEATURES} is missing.\n  Start one: {W3_COPY_WANT}\n"
+    refused = {"rc": 2, "out": said, "missing": f"/t/{FEATURES}", "files": [], "copied": (0, ""), "after": first}
+    case("explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to "
+         "the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, "
+         "one naming another file, one that fails, or one after which no page is built",
+         lambda: _stay_met(w3_no_tree_rule, refused, {
+             "exit 1": {**refused, "rc": 1}, "no line": {**refused, "out": f"  Start one: {W3_COPY_WANT}"},
+             "a file": {**refused, "files": ["features.html"]}, "no copy": {**refused, "out": said.splitlines()[0]},
+             "two": {**refused, "out": said + f"or: {W3_COPY_WANT}\n"},
+             "another": {**refused, "out": said.replace(FEATURES_TEMPLATE, TEMPLATE)},
+             "fails": {**refused, "copied": (1, "no such file")}, "no page": {**refused, "after": {**first, "rc": 1}}}), READS)
+
+    # ---- P4
+    entry = "\n---\n\n## 21:44 — features\n\n> w3-tray-ab\n"
+    sent = {"gen": (0, ""), "status": 200, "qbox": True, "posts": [{"method": "POST", "url": "http://h/questions"}],
+            "sentnote": SENT, "marker_in_questions": True, "marker": "w3-tray-ab", "questions": entry}
+    case("explain wave 3 P4: w3-tray-on-first-page is MET when the question is sent and stands once under the page's name, and "
+         "NOT MET with no page, no 200, no tray, no POST, no `Sent`, no marker, the marker twice, or a heading naming "
+         "another page",
+         lambda: _stay_met(w3_tray_rule, sent, {
+             "no page": {**sent, "gen": (1, "FAILED")}, "404": {**sent, "status": 404}, "no tray": {**sent, "qbox": False},
+             "no POST": {**sent, "posts": []}, "not sent": {**sent, "sentnote": "sending"},
+             "no marker": {**sent, "marker_in_questions": False}, "twice": {**sent, "questions": entry * 2},
+             "heading": {**sent, "questions": entry.replace("— features", "— backlog-table")}}), READS)
+    kept = {"gen": (0, ""), "status": 400, "said": "Refresh refused: no page runner is registered.", "same": True, "failed": []}
+    case("explain wave 3 P4: w3-no-runner-refresh is MET on the 400 that says no runner is registered, and NOT MET with no "
+         "first page, another status, other words, a changed page or a .regen-failed file",
+         lambda: _stay_met(w3_refresh_rule, kept, {
+             "no page": {**kept, "gen": (1, "FAILED")}, "500": {**kept, "status": 500}, "words": {**kept, "said": "bad page"},
+             "changed": {**kept, "same": False}, "failed": {**kept, "failed": ["features.regen-failed"]}}), READS)
+
+    # ---- P5
+    def built(views, out="", extra="", **kw):
+        text = _w3_page(views=views, extra=extra, **kw)
+        ids = {"/features": set(ShownPage(text).ids), "/backlog-table": {"i1"}}
+        return {"rc": 0, "out": out, "html": text, "answers": {f"/{v}": (200, ids.get(f"/{v}")) for v in (*views, "features")}}
+
+    def five(**change):
+        line = "not linked, no such page in /r: "
+        builds = {"first": built((), line + ", ".join(W3_VIEWS)), "second": built(W3_VIEWS),
+                  "third": built(("backlog-table", "goal-tree"), line + "goals"),
+                  "--out": built(W3_VIEWS), "--fragment-only": built(W3_VIEWS)}
+        return {"root": "/r", "nodes": ["site", "alpha-node"], "rows": {1: "Sketch the welcome screen"},
+                "builds": {**builds, **change}}
+    every = "not linked, no such page in /r: " + ", ".join(W3_VIEWS)
+    case("explain wave 3 P5: w3-links-present-only is MET over five builds that link to each page just when it is there, and NOT "
+         "MET when one build links to an absent page, leaves a present one out, drops a row's text or marks it unknown, "
+         "says the wrong line, fails, or draws a dead link",
+         lambda: _stay_met(w3_links_rule, five(), {
+             "absent page linked": five(first=built(("goals",), every)),
+             "line missing": five(first=built(())), "line says too little": five(first=built((), every.replace(", goal-tree", ""))),
+             "line twice": five(first=built((), every + "\n" + every)), "row dropped": five(first=built((), every, rows=())),
+             "row unknown": five(first=built((), every, extra="no such backlog row")),
+             "a node dropped": five(first=built((), every, nodes=("site",))),
+             "line in the second": five(second=built(W3_VIEWS, every)),
+             "goals left out": five(second=built(("backlog-table", "goal-tree"))),
+             "rows not linked": five(second=built(("goals", "goal-tree"))),
+             "third still links": five(third=built(W3_VIEWS, "not linked, no such page in /r: goals")),
+             "--out leaves one out": five(**{"--out": built(("goals", "goal-tree"))}),
+             "fragment leaves one out": five(**{"--fragment-only": built(("goals", "goal-tree"))}),
+             "second failed": five(second={**built(W3_VIEWS), "rc": 1}),
+             "dead link": five(second=built(W3_VIEWS, extra='<a href="#nowhere">x</a>')),
+             "no link to a node": five(second=built(W3_VIEWS, toc=False))}), READS)
+    answers = {"/ok": (200, None), "/features": (200, {"goal-site"}), "/gone": (404, None)}
+    case("explain wave 3 P5: dead_links passes a link to an id on the page, a served path, an id the features page has and "
+         "https with a host, and names an empty one, `None`, a missing id here or there, a 404, a path never asked, "
+         "`//host`, http, https without a host, and a path with no `/`",
+         lambda: (dead_links(ShownPage('<p id="a"></p><a href="#a"></a><a href="/ok#any"></a><a href="/features#goal-site"></a>'
+                                       '<a href="https://example.com/x"></a>'), answers),
+                  [d.split(" — ")[0] for d in dead_links(ShownPage("".join(f'<a href="{h}"></a>' for h in (
+                      "", "None", "#b", "/features#x", "/gone", "/unasked", "//example.com", "http://example.com",
+                      "https://", "ok"))), answers)], dead_links(ShownPage('<a href="/ok"></a>'), {"/ok": (500, None)})),
+         ([], ["(empty)", "None", "#b", "/features#x", "/gone", "/unasked", "//example.com", "http://example.com",
+               "https://", "ok"], ["/ok — answered 500"]))
+
+    # ---- P6
+    def world(name, rows, **kw):
+        tree = f"# Feature map\n\n## T\nslug: {name}\nfor: One {name}.\n\n### {name}-desk\nstate: built\nareas: ({name})\n"
+        text = "".join(f"| {n} | **{t}** — why | it | S | ({name}) | open |\n" for n, t in rows)
+        return {"rc": 0, "out": "", "tree": tree, "backlog": text, "html": _w3_page((name, f"{name}-desk"), rows, **kw)}
+    a, b = world("site", ((1, "Sketch a screen"),)), world("harbour", ((11, "Mark a shoal"), (12, "Oil a winch")))
+    words = lambda one, two=b: {"worlds": [one, two], "slugs": ["accounts", "playlist-sync"]}  # noqa: E731
+    redo = lambda **kw: words(world("site", ((1, "Sketch a screen"),), **kw))  # noqa: E731
+    case("explain wave 3 P6: w3-own-words is MET over two worlds that each show their own words, and NOT MET when a page drops one "
+         "of its rows, shows the other world's node or row or a slug of this repository, gives no time or no command, "
+         "speaks of a hook or a self-test, claims enforcement, was not built, or when the SECOND world's page is the "
+         "first's",
+         lambda: _stay_met(w3_words_rule, words(a), {
+             "row dropped": words({**a, "html": _w3_page(("site", "site-desk"), ())}),
+             "other's node": redo(extra="harbour-desk"), "other's row": redo(extra="Oil a winch"),
+             "our slug": redo(extra="see accounts"), "no time": redo(built=W3_REBUILD),
+             "no command": redo(built="Built 2026-12-25 21:44."),
+             "hook": redo(built=f"Built 2026-12-25 21:44. {W3_REBUILD}. The hook rebuilds it."),
+             "self-test": redo(extra="the self-test refuses it"),
+             "enforced": redo(legend="Tree: docs/features.md · Enforced by scripts/check-features.py"),
+             "no legend": redo(legend="Tree"), "not built": words({**a, "rc": 1}),
+             "second is the first": words(a, {**b, "html": a["html"]})}), READS)
+    held = own_words(a) | own_words(b)
+    case("explain wave 3 P6: w3-held-words is MET when the two pages' own words are the held ones, NOT MET on a sentence more, on "
+         "one gone, with nothing held, or with no page; and a world's names, numbers, date and commit are none of them",
+         lambda: (_stay_met(w3_held_rule, {"worlds": [a, b], "held": held}, {
+             "one more": {"worlds": [world("site", ((1, "Sketch a screen"),), extra="<p>An unheld sentence.</p>"), b], "held": held},
+             "one gone": {"worlds": [a, b], "held": held | {"A sentence no page shows"}},
+             "none held": {"worlds": [a, b], "held": ()}, "no page": {"worlds": [{**a, "rc": 1}, b], "held": held}}),
+             own_words(world("site", ((1, "Sketch a screen"),), extra="<i>2026-12-25 21:44 · 1a9dbced6 · uncommitted changes</i>"
+                             "<i>12 of 34</i>")) - own_words(a)), (READS, {"of"}))
+
+    # ---- P7
+    def tally(change=None):
+        return {rel: (0, f"self-test: {n}/{n} passed") for rel, n in {**WAVE3_BASE_COUNTS, **(change or {})}.items()}
+    lower = {rel: tally({rel: n - 1}) for rel, n in WAVE3_BASE_COUNTS.items() if rel not in W3_TRAY_PAIR}
+    one_, two_ = W3_TRAY_PAIR
+    case("explain wave 3 P7: w3-suites-fresh is MET at the base counts, and with a tray case moved between its two scripts, and "
+         "NOT MET with any suite one case lower, the two tray scripts one lower together, a full count under exit 1, a "
+         "suite that names no tally, or a suite not run",
+         lambda: (w3_suites_rule({"suites": tally({one_: WAVE3_BASE_COUNTS[one_] + 2, two_: WAVE3_BASE_COUNTS[two_] - 2})})[0],
+                  _stay_met(lambda s: w3_suites_rule({"suites": s}), tally(), {
+                      **lower, "the pair": tally({two_: WAVE3_BASE_COUNTS[two_] - 1}),
+                      "exit 1": {**tally(), FEATURES_GEN: (1, "80/80 passed")}, "no tally": {**tally(), FEATURES_GEN: (0, "done")},
+                      "part": {**tally(), FEATURES_GEN: (0, "90/91 passed")},
+                      "not run": {r: v for r, v in tally().items() if r != FEATURES_GEN}})), (True, READS))
+    here = {rel: (0, "") for rel in W3_CHECKERS}
+    case("explain wave 3 P7: w3-checkers-here is MET when both checkers exit 0, and NOT MET when either exits 1 or was not run",
+         lambda: _stay_met(w3_checkers_rule, here, {**{r: {**here, r: (1, "FAIL")} for r in here},
+                                                    "one alone": {W3_CHECKERS[0]: (0, "")}}), READS)
+    old = _w3_page(built="<strong>Built 2026-12-25T21:44.</strong> The hook lags. 3 PR subjects were read at that moment.",
+                   legend="Tree: docs/features.md · Enforced by x", extra="<p>Note. ⚠ The capitalisation here is load-bearing: "
+                   'the self-test refuses it.</p><span class="chrome-when">generated <time>2026-12-25 21:44 · 1a9dbced6</time></span>')
+    new = _w3_page(built="<strong>Built 2027-01-02T03:04.</strong> The hook lags. 9 PR subjects were read at that moment.",
+                   legend="Tree: docs/features.md", extra='<p>Note.</p><span class="chrome-when">generated '
+                   "<time>2027-01-02 03:04 · abcdef012</time></span>")
+    same = {"before": old, "after": new, "before_run": (0, ""), "after_run": (0, "")}
+    case("explain wave 3 P7: w3-home-page-unchanged is MET when the pages differ in the bar's stamp, the build time, the count "
+         "read and the two sentences alone, and NOT MET when a row, a link or the hook's sentence differs, when a side "
+         "failed, or when neither page has a node",
+         lambda: _stay_met(w3_home_rule, same, {
+             "row": {**same, "after": new.replace("Sketch", "Skip")}, "link": {**same, "after": new.replace("#goal-site", "#x")},
+             "hook": {**same, "after": new.replace("The hook lags. ", "")}, "failed": {**same, "after_run": (1, "")},
+             "base failed": {**same, "before_run": (1, "")}, "no node": {**same, "before": "<p>x</p>", "after": "<p>x</p>"}}), READS)
+    case("explain wave 3 P7: a tree whose history lacks the base commit is NOT RUN naming it, for the page and for the "
+         "mutations both, never a comparison",
+         lambda: [(lambda e: (type(e).__name__, WAVE3_BASE[:9] in str(e)))(_raised_by(
+             lambda f=f: f(types.SimpleNamespace(src=REPO, cache={}), present=lambda src: False)))
+             for f in (fetch_w3_home, fetch_w3_mutations)], [("NotRun", True)] * 2)
+    scripts = (*WAVE3_BASE_COUNTS, W3_INSTRUMENT)
+    grew: dict = {"new": {r: [f"explain wave 3 cut {c}: a case of {r}" for c, edits in WAVE3_CUTS.items() if r in edits]
+                          for r in scripts}, "base": {r: "" for r in scripts}, "pins": {"x": 3}, "lists": {"x": 3}}
+    grew["new"][W3_INSTRUMENT] = [f"explain wave 3 P{n}: a rule" for n in range(1, 9)]
+    grew["ok"] = {r: set(v) for r, v in grew["new"].items()}
+
+    def less(key, rel, value):
+        return {**grew, key: {**grew[key], rel: value}}
+    tray_moved = {**grew, "new": {**grew["new"], two_: []}}
+    case("explain wave 3 P7: w3-mutations-grew is MET with a new mutation a script a cut, its case printed as passed, and with "
+         "cut K's in one of the two tray scripts, and NOT MET when a script gained none, a case was not printed, the "
+         "base already held it, the instrument lacks one of P1 to P8, or a pin disagrees",
+         lambda: (w3_mutations_rule(grew)[0], w3_mutations_rule(tray_moved)[0], _stay_met(w3_mutations_rule, grew, {
+             **{f"{r} gained none": less("new", r, []) for r in scripts if r not in W3_TRAY_PAIR},
+             "neither tray script": {**grew, "new": {**grew["new"], one_: [], two_: []}},
+             "not printed": less("ok", SERVER, set()), "in the base": less("base", SERVER, "x explain wave 3 cut J: y"),
+             "P5 missing": less("new", W3_INSTRUMENT, [e for e in grew["new"][W3_INSTRUMENT] if " P5:" not in e]),
+             "pin": {**grew, "pins": {"x": 2}}, "no pin": {**grew, "pins": {}}})), (True, True, READS))
+
+    # ---- P8
+    tray = "<p id=\"qbox\"></p>"
+    done = {"rc": 0, "out": f"⚠  {W3_NO_TRAY}: nothing to lift it from", "before": "", "after": _w3_page()}
+    keep = {"rc": 1, "out": "FAILED — the page with its tray is kept", "before": tray, "after": tray}
+    ways = {"no page": done, "a page without the tray": {**done, "before": W3_OLD_PAGE}, "a page with the tray": keep,
+            **{w: {**keep, "marker": True} for w in W3_COMPOSER_WAYS}}
+    lay = lambda name, **kw: {**ways, name: {**ways[name], **kw}}  # noqa: E731
+    exit3 = next(iter(W3_COMPOSER_WAYS))
+    case("explain wave 3 P8: w3-keeps-tray-page is MET when a page with its tray is kept in every way to fail and one without is "
+         "replaced and said, and NOT MET when a kept page changes or goes, the exit is 0, no `FAILED` line is printed, "
+         "the composer was never run, the warning is missing, or the page without a tray is left as it was",
+         lambda: _stay_met(w3_keeps_rule, ways, {
+             "replaced": lay("a page with the tray", after=_w3_page()), "removed": lay(exit3, after=""),
+             **{f"{w} replaced": lay(w, after=_w3_page()) for w in W3_COMPOSER_WAYS},
+             "exit 0": lay("a page with the tray", rc=0), "exit 2": lay(exit3, rc=2), "no FAILED": lay(exit3, out="done"),
+             "never run": lay(exit3, marker=False), "no warning": lay("no page", out="wrote it"),
+             "exit 1 with no page": lay("no page", rc=1), "left as it was": lay("a page without the tray", after=W3_OLD_PAGE)}),
+         READS)
+
+    # ---- the readers
+    case("explain wave 3: tree_nodes reads a trunk's slug and each `###` name with a field after it, and no prose heading; "
+         "open_rows leaves a done row out; the second world shares no node, title or count with the first",
+         lambda: (tree_nodes(W3_STANDIN_TREE + "\n### Notes\nProse.\n"), open_rows(W3_SECOND_BACKLOG).get(18),
+                  open_rows("| 4 | **A** — b | done ✅ |\n| 5 | **C** — d | parked |\n"),
+                  len(tree_nodes(W3_SECOND_TREE)), len(open_rows(W3_SECOND_BACKLOG)),
+                  set(tree_nodes(W3_SECOND_TREE)) & set(tree_nodes(W3_STANDIN_TREE))),
+         (["site", "alpha-node", "beta-node", "gamma-node"], None, {5: "C"}, 6, 7, set()))
+    case("explain wave 3: nine_setting makes each setting's files and no others, and names the value and the folder to run from",
+         _nine_made, [
+             ("unset", None, "tree", []), ("blank", "  ", "tree", []),
+             ("own, present", "tree/docs/explainers", "tree", ["tree/docs/explainers"]),
+             ("own, missing", "tree/docs/explainers", "tree", []),
+             ("own, missing, run from a subfolder", "tree/docs/explainers", "tree/sub", ["tree/sub"]),
+             ("a file", "else", "tree", ["else"]), ("elsewhere, missing", "nope", "tree", []),
+             ("own, docs a symlink", "tree/docs/explainers", "tree", ["docs_real"]),
+             ("elsewhere, a symlink", "lnk", "tree", ["lnk", "real"])])
+
+    # ---- the wave and its pins
+    def said_by(*argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = main(list(argv), REPO)
+        return rc, (out.getvalue() + err.getvalue()).strip()
+    case("explain wave 3: WAVES holds wave 3, its subset and eighteen targets, each required id one of them; its acceptance is "
+         "rc 2 CANNOT RUN until Task 5; an unknown --require id is rc 2 naming it, and nothing runs",
+         lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}),
+                  set(WAVE3_REQUIRED) - {t.id for t in WAVES[3].targets},
+                  (lambda g: (g[0], g[1].startswith("CANNOT RUN: ")))(said_by("--wave", "3", "--acceptance", "--world", "/nowhere")),
+                  (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
+                      said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
+         ("explain-wave-3", 18, 18, set(), (2, True), (2, True, True)))
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
+                             lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
+    case("pin W3-1: a step of ci.yml runs the explain-wave-3 subset closure; with that step's command only in a comment, or "
+         "the subset of wave 2, the pin is red",
+         lambda: (pin_red(ci, W3_1), pin_red(off(W3_1), W3_1) is None,
+                  pin_red(ci.replace("--subset explain-wave-3", "--subset explain-wave-2"), W3_1) is None), (None, False, False))
+    case("pin W3-2: a step of ci.yml runs wave 3's targets requiring exactly WAVE3_REQUIRED; with that command only in a "
+         "comment, or one required id dropped, the pin is red",
+         lambda: (pin_red(ci, W3_2), pin_red(off(W3_2), W3_2) is None,
+                  pin_red(ci.replace("w3-closure,w3-closure-generator,", "w3-closure,"), W3_2) is None), (None, False, False))
+
+
+def _nine_made():
+    """Each of `NINE` made in a fresh box: (name, the value and the folder to run from, relative to it, what it made)."""
+    got = []
+    for name in NINE:
+        with tempfile.TemporaryDirectory(prefix="nine-") as d:
+            box = Path(d).resolve()
+            (box / "tree" / "docs").mkdir(parents=True)
+            before = _paths(box)
+            value, cwd = nine_setting(name, box, box / "tree")
+            rel = value.replace(f"{box}/", "") if value else value
+            got.append((name, rel, str(cwd.relative_to(box)), sorted(_paths(box) - before)))
+    return got
 
 
 def _claim_cases(case):
