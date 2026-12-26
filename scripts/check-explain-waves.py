@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 367 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 368 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -3515,14 +3515,24 @@ def follow_links(port: int, html_text: str) -> dict:
 def fetch_w3_links(ctx):
     world, tree = wave3_world(ctx, "links")
     away = Path(tempfile.mkdtemp(prefix="w3-away-", dir=ctx.scratch)).resolve()
-    return links_seen(first_page(world, tree), world, tree, world_served(world, tree), away)
+    page = first_page(world, tree)
+    return links_seen(page, first_followed(page, world_served(world, tree)), world, tree, world_served(world, tree), away)
 
 
-def links_seen(first, world, tree, serve, away, run=w3_child):
-    """P5's five builds in one tree: `first`, the page `first_page` built, and four more made here. The first three are
-    followed on the server `serve`; the last two write in `away`."""
+def first_followed(page, serve) -> dict:
+    """What `serve` answers to each link of `page` (`follow_links`), read before anything else writes in the page root."""
+    with serve as st:
+        if st.rc != 0:
+            raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
+        return follow_links(st.port, page["html"])
+
+
+def links_seen(first, followed, world, tree, serve, away, run=w3_child):
+    """P5's five builds in one tree: `first`, the page `first_page` built, with what its links answered (`followed`,
+    `first_followed`'s), and four more made here. The second and third are followed on the server `serve`; the last two
+    write in `away`."""
     root = tree / PAGE_ROOT
-    builds: dict = {"first": {"rc": first["rc"], "out": first["out"], "html": first["html"], "answers": {}}}
+    builds: dict = {"first": {"rc": first["rc"], "out": first["out"], "html": first["html"], "answers": followed}}
     obs = {"root": str(root), "nodes": tree_nodes(_read(tree / FEATURES)), "builds": builds,
            "rows": due_rows(_read(tree / FEATURES), _read(tree / BACKLOG))}
     if not obs["rows"]:
@@ -3539,7 +3549,6 @@ def links_seen(first, world, tree, serve, away, run=w3_child):
     with serve as st:
         if st.rc != 0:
             raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
-        builds["first"]["answers"] = follow_links(st.port, builds["first"]["html"])
         rc, out = run(world, tree, [GENERATOR])
         if rc != 0:
             raise NotRun(f"the backlog page the second build needs was not built: {_w3_said(rc, out)}")
@@ -3981,7 +3990,8 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     a target's own rule over what the step read: with a backlog and no feature tree, the refusal, its copy command and
     the first page; that page's words, beside a second project's; its tray; its Refresh; and its links, then those of
     the pages built as the other pages come and go. No step builds the first page again, so what is judged is what a new
-    reader gets (r1 CX-1, CL-1). The subset's own server serves it on `port`, once for each step that needs it.
+    reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can add a file they would
+    find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
 
     One `STEP n <target>: MET|NOT MET|CANNOT RUN — <what it read>` line a step. The run stops at the first step that is
     not MET: rc 1 when that is NOT MET, 2 when it is CANNOT RUN, which is any step that could not read its subject. The
@@ -4003,11 +4013,14 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
 
     def no_tree():
         seen.update(no_tree_seen(world, tree, run))
-        return w3_no_tree_rule(seen)
+        met, said = w3_no_tree_rule(seen)
+        if met:
+            seen["followed"] = attempt(lambda: first_followed(seen["after"], serve()))      # the links step reads it
+        return met, said
 
     def links():
         (wd / "away").mkdir()
-        return w3_links_rule(links_seen(seen["after"], world, tree, serve(), wd / "away", run))
+        return w3_links_rule(links_seen(seen["after"], need(seen["followed"]), world, tree, serve(), wd / "away", run))
 
     def words():
         other = wave_tree(3, REPO, wd / "second-tree", files={FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG})
@@ -8438,6 +8451,11 @@ def _w3_accept_cases(case):
         (root / "features.regen-failed").write_text("x")
         return drive(url, marker)
 
+    def grows(url, marker):
+        """The driver, on a server whose page root gets, by then, the page that the first page linked to."""
+        (d / "root-grows" / "tree" / PAGE_ROOT / "foo.html").write_text("x")
+        return drive(url, marker)
+
     def stopped(url, marker):
         raise KeyboardInterrupt
 
@@ -8475,6 +8493,9 @@ def _w3_accept_cases(case):
             "first links": lambda: accept_wave3(
                 d / "first-links", iso=StandinIso(), drive=drive,
                 gen=_standin_w3_gen(first=lambda html: html + '<a href="/goals">goals</a>')),
+            "root grows": lambda: accept_wave3(
+                d / "root-grows", iso=StandinIso(), drive=grows,
+                gen=_standin_w3_gen(first=lambda html: html + '<a href="/foo">foo</a>')),
             "first tray": lambda: accept_wave3(
                 d / "first-tray", iso=StandinIso(), drive=drive,
                 gen=_standin_w3_gen(first=lambda html: html.replace('id="qbox"', ""))),
@@ -8517,6 +8538,9 @@ def _w3_accept_cases(case):
              lambda: ended("links"), (1, [*names], "NOT MET", False))
         case("explain wave 3 P5: a link to a page that is not there, on the first page alone, ends the acceptance, rc 1",
              lambda: ended("first links"), (1, [*names], "NOT MET", False))
+        case("explain wave 3 P5: a link of the first page that is dead when it is built, its page there once the tray's step has "
+             "run, ends the acceptance at the links, rc 1",
+             lambda: (ended("root grows"), "/foo" in got["root grows"].lines[4]), ((1, [*names], "NOT MET", False), True))
         case("explain wave 3 P4: a first page without the tray, every later one with it, ends the acceptance there, rc 1",
              lambda: ended("first tray"), (1, [*names[:3]], "NOT MET", False))
         case("explain wave 3 P6: a page that speaks of a self-test ends the acceptance there, not accepted, rc 1",
