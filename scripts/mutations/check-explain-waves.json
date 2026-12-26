@@ -15,8 +15,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "                req_not_run |= t.id in require\n",
-        "                pass\n"
+        "                counts[\"not run\"] += 1\n                not_run = True\n",
+        "                counts[\"not run\"] += 1\n                pass\n"
       ]
     ],
     "expect": "a required target NOT RUN is rc 2, never read as MET"
@@ -1264,7 +1264,7 @@
         "    if False:\n        raise NotRun(f\"no wave {n}"
       ]
     ],
-    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, wave 2; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
+    "expect": "wave 2 Task 5: WAVES holds wave 1 — the explain-wave-1 subset and the eighteen targets — and, from Task 6, waves 2 and 3; wave_tree of a wave it does not hold is NOT RUN naming the known waves"
   },
   {
     "name": "explain-w2-s1 r1 Claude M1: a bare --run or --acceptance is not refused for want of --wave",
@@ -2955,5 +2955,159 @@
       ]
     ],
     "expect": "backlog #1023 r3: a start whose daemon ended before it listened stops waiting for it, so a suite killed at that moment leaves no start waiting for good"
+  },
+  {
+    "name": "explain wave 3 P1: w3-closure forgets a component the plan's list has and the map lacks",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said = [f\"{what}: {', '.join(x)}\" for what, x in ((\"not in the plan's list\", extra), (\"missing from the map\", lost),",
+        "    said = [f\"{what}: {', '.join(x)}\" for what, x in ((\"not in the plan's list\", extra), (\"missing from the map\", []),"
+      ]
+    ],
+    "expect": "explain wave 3 P1: w3-closure is MET on `0 gaps` over the plan's fourteen components, and NOT MET on a gap, a refusal, another exit code, a component more that closes, one of wave 2's missing, or one listed twice"
+  },
+  {
+    "name": "explain wave 3 P2: the first page may leave files under <HOME>/explainers",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    return said + ([f\"written under <HOME>/explainers: {_few(obs['home'])}\"] if obs[\"home\"] else [])",
+        "    return said"
+      ]
+    ],
+    "expect": "explain wave 3 P2: w3-page-under-project-root is MET on the page at the project's root with one heading a node, and NOT MET on another exit code, another path named, no file, a node missing, one unasked, one drawn twice, or a file under <HOME>/explainers"
+  },
+  {
+    "name": "explain wave 3 P3: the missing tree's refusal may print two copy commands",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if copies != [W3_COPY_WANT]:\n",
+        "    if W3_COPY_WANT not in copies:\n"
+      ]
+    ],
+    "expect": "explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, one naming another file, one that fails, or one after which no page is built"
+  },
+  {
+    "name": "explain wave 3 P4: the marker may be in questions.md twice",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    said = [] if n == 1 else [f\"the marker is in",
+        "    said = [] if n else [f\"the marker is in"
+      ]
+    ],
+    "expect": "explain wave 3 P4: w3-tray-on-first-page is MET when the question is sent and stands once under the page's name, and NOT MET with no page, no 200, no tray, no POST, no `Sent`, no marker, the marker twice, or a heading naming another page"
+  },
+  {
+    "name": "explain wave 3 P5: a dead link is not named",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        said += [f\"{name}: dead links: {_few(dead)}\"] if dead else []\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 3 P5: w3-links-present-only is MET over five builds that link to each page just when it is there, and NOT MET when one build links to an absent page, leaves a present one out, drops a row's text or marks it unknown, says the wrong line, fails, or draws a dead link"
+  },
+  {
+    "name": "explain wave 3 P6: a page may show the other world's words",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        said += [f\"{name} world: shows the other's {_few(strays)}\"] if strays else []\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 3 P6: w3-own-words is MET over two worlds that each show their own words, and NOT MET when a page drops one of its rows, shows the other world's node or row or a slug of this repository, gives no time or no command, speaks of a hook or a self-test, claims enforcement, was not built, or when the SECOND world's page is the first's"
+  },
+  {
+    "name": "explain wave 3 P7: a suite may lose a case",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if got < want:\n            said.append(f\"{' + '.join(Path(r).name for r in group)}: {got} cases,",
+        "        if got < want - 1:\n            said.append(f\"{' + '.join(Path(r).name for r in group)}: {got} cases,"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-suites-fresh is MET at the base counts, and with a tray case moved between its two scripts, and NOT MET with any suite one case lower, the two tray scripts one lower together, a full count under exit 1, a suite that names no tally, or a suite not run"
+  },
+  {
+    "name": "explain wave 3 P8: the stand-in composer need not have run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if not r.get(\"marker\", True):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 P8: w3-keeps-tray-page is MET when a page with its tray is kept in every way to fail and one without is replaced and said, and NOT MET when a kept page changes or goes, the exit is 0, no `FAILED` line is printed, the composer was never run, the warning is missing, or the page without a tray is left as it was"
+  },
+  {
+    "name": "explain wave 3 r1 CL-1: a mutation list may shrink with its pin",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        if now < was + n:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-mutations-grew counts entries: NOT MET when a list is cut to three entries with its pin to match, when an entry is replaced and none added, when a script two cuts edit gained one, when the two tray scripts together gained none, or when the instrument gained seven"
+  },
+  {
+    "name": "explain wave 3 r1 CL-2: only the last copy of a row has its link read",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            bad = [n for n, p in rows if (",
+        "            bad = [n for n, p in dict(rows).items() if ("
+      ]
+    ],
+    "expect": "explain wave 3 P5: w3-links-present-only reads EVERY copy of a row and all of its text: NOT MET when the first of two copies alone loses its title or its link, when a copy loses only what follows its title, when a row is shown fewer or more times than due, or under another node"
+  },
+  {
+    "name": "explain wave 3 r1 CX-2: the home comparison folds whitespace",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        text = pattern.sub(new, text)\n    return text\n",
+        "        text = pattern.sub(new, text)\n    return re.sub(r\"[ \\t]+\", \" \", text)\n"
+      ]
+    ],
+    "expect": "explain wave 3 P7: w3-home-page-unchanged sets aside only what P7 (c) names: NOT MET when two spaces stand for one inside a paragraph, a line break for a space, or a sentence follows the self-test's in either page"
+  },
+  {
+    "name": "explain wave 3 r1 CL-6: a target NOT RUN fails the run only when it is required",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                not_run = True\n            elif ok:\n",
+        "                not_run |= t.id in require\n            elif ok:\n"
+      ]
+    ],
+    "expect": "explain wave 3 r1 CL-6: a target NOT RUN is rc 2 when it is NOT in --require too, in any wave; the same one left out by --only is not"
+  },
+  {
+    "name": "explain wave 3 r1 CL-8: a rule that raises stops the run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "                except Exception as e:  # nor is a rule that crashes",
+        "                except NotRun as e:  # nor is a rule that crashes"
+      ]
+    ],
+    "expect": "explain wave 3 r1 CL-8: a rule that raises is NOT RUN naming the exception, rc 2, required or not, and the targets after it still run"
+  },
+  {
+    "name": "explain wave 3 r1 CL-7: a child ended by a signal is an answer",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "    if rc < 0:\n        raise NotRun(f\"`{' '.join(argv)}` was ended",
+        "    if False:\n        raise NotRun(f\"`{' '.join(argv)}` was ended"
+      ]
+    ],
+    "expect": "explain wave 3 r1 CL-7: a child ended by a signal is NOT RUN naming it, through each of the three waves' helpers; an exit code of its own, 0 or not, is an answer"
   }
 ]

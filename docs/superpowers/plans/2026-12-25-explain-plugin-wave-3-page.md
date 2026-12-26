@@ -231,7 +231,7 @@ P-item names; the fetch runs the subset's own files in a `wave3_world`.
 | `w3-own-words` | P6 (a)–(f) | two worlds, the second with other counts and no name, title or area of the first. On each page: every node name and open-row title of its own input; none of the other world's names; no slug of this repository's `docs/features.md` as a whole word, `goals` and `goal-tree` left out; the `built` paragraph without a hook; no self-test sentence; the legend line | red until Task 3 |
 | `w3-held-words` | P6 (g) | the page's own words from both first pages, less what P6 (g) subtracts, equal to the instrument's `WAVE3_HELD_WORDS`, both ways: a word not held, and a held word not shown | red until Task 4 |
 | `w3-suites-fresh`, `w3-checkers-here`, `w3-home-page-unchanged` | P7 (a)–(c) | the six suites, run once and shared with `w3-mutations-grew`: each one's exit status is 0, and the case counts against `WAVE3_BASE_COUNTS`, the two of P7 (a) added together (red cases: a count one lower; the full count with exit 1); both checkers exit 0 here; in a scratch `HOME` whose `explainers/` holds stand-ins for the three other pages and a page with a tray, the page equal to the base's apart from the named exclusions | required |
-| `w3-mutations-grew` | P7 (d) | the manifests at `WAVE3_BASE` (`git show`) and in the tree: for each cut in `WAVE3_CUTS`, each script it edits has a new entry whose case begins with that cut's prefix; that case is one the tree's suite printed as passed in the shared run; and the base's script nowhere holds the prefix, so no case with it is older than the cut (K's two tray scripts counted together). Red cases: a new entry naming a case the suite does not print; a base script that already holds the case. Then one instrument entry per P1–P8; `expected_mutations.py` equal to every list | red until Task 4 |
+| `w3-mutations-grew` | P7 (d) | the manifests at `WAVE3_BASE` (`git show`) and in the tree: for each cut in `WAVE3_CUTS`, each script it edits has a new entry whose case begins with that cut's prefix, and more entries than at the base, by one per cut that edits it; that case is one the tree's suite printed as passed in the shared run, on a line `  ok     <name>` (Task 2 makes `explainer-serve.py` and `regen-pages.py` print it, Task 4 `page_markup.py`); and the base's script nowhere holds the prefix, so no case with it is older than the cut (K's two tray scripts counted together). Red cases: a list cut to three entries with its pins to match; a new entry naming a case the suite does not print; a base script that already holds the case. Then one instrument entry per P1–P8; `expected_mutations.py` equal to every list | red until Task 4 |
 | `w3-keeps-tray-page` | P8 (a)–(d) | the situations of Q3 A″ with P8's preconditions: for (a)–(c) the seed page and every other page with a tray removed; for (d) both in place and the stand-in's marker there | red until Task 3 |
 
 Three of the four P2 targets wait for Task 3 because a build in a fresh world has no tray to lift until the seed
@@ -289,7 +289,10 @@ went to `169/170`**: the case *every generator writes its page into the director
 The build half of P2 (d) is Task 3's case K13: without the seed retry a build in a missing root cannot succeed.
 
 - [ ] **Step 1.** Write J1–J6 and change the one `regen-pages.py` case; see them fail. J7 is a regression case,
-  proven by the mutation of Step 3.
+  proven by the mutation of Step 3. First make the self-tests of `explainer-serve.py` and `regen-pages.py`, which name
+  only their failed cases today, print one line for each passed case: `  ok     <name>`, two spaces, `ok`, five spaces, the
+  case's full name (`W3_OK_LINE` in `check-explain-waves.py`), failures and the tally as today.
+  `w3-mutations-grew` reads those lines.
 - [ ] **Step 2.** Implement. The generator resolves the root at run time, through `served_root`, in one place, and
   makes a missing root only after the page has rendered, as `gen-backlog-page.py` does. Correct the comment above
   `SERVED_ROOT_PAGES` in `explainer-serve.py`, which names the features page among those written to the home folder.
@@ -349,7 +352,8 @@ private folder's place and the order of step 6 are new here and have not been ru
 3. If that failed and `_seed_retry` gives arguments, run the composer once more with them.
 4. *Good* means: exit 0, the private file exists, and `has_tray` is true of it. *Had* means: the page exists and
    `has_tray` is true of it.
-5. Not good and had: print `FAILED — … kept as it was`, exit 1, the page untouched.
+5. Not good and had: print `FAILED — <reason>; <page> is kept as it was`, exit 1, the page untouched. On one line;
+   `<page>` is the output path, spelt as the `wrote` line spells it.
 6. Good: `os.replace` the fragment, then the page, exit 0. If the first replace fails, nothing has changed; if the
    second fails, the fragment is new and the page is the old one with its tray. Either way: `FAILED`, exit 1, and
    the next build repairs it.
@@ -448,7 +452,8 @@ prototype (`336/336`, `80/80`), so no existing case sees this cut: every case be
 | M8 | one process: a build at a root with no other page, a build at a root with all three, a build that raises inside the block, then `key_link` called as `check-page-types.py` and `goal-tree.py` call it | each build links by its own root; every later call gives an href |
 | M9 | the two worlds' first pages against `WAVE3_HELD_WORDS`; the same with one sentence added to the page; with one held word more | equal; the added sentence named; the unshown word named |
 
-- [ ] **Step 1.** Write M1–M9; see M1–M4, M8 and M9 fail. M5 fails once `key_link` can answer `None` and before
+- [ ] **Step 1.** First make `page_markup.py`'s self-test print one line for each passed case, as Task 2 did for its two
+  scripts: `  ok     <name>`, the exact form `W3_OK_LINE` reads. Write M1–M9; see M1–M4, M8 and M9 fail. M5 fails once `key_link` can answer `None` and before
   `fragment_parts` is fixed: do the edits in that order and watch it. M6 and M7 are regression cases, proven by
   the mutation that passes the root's pages on every build.
 - [ ] **Step 2.** Implement in `page_markup.py`. In the generator, three edits: enter `only_pages` around the build;

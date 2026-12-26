@@ -818,6 +818,25 @@
         "check-docs",
         "backlog-vocab"
       ]
+    },
+    "explain-wave-3": {
+      "package": "comprehensibility",
+      "components": [
+        "skill-explain-topic",
+        "contract-explainer-delivery",
+        "explainer-serve",
+        "ask-answerer",
+        "brief-compose",
+        "page-chrome",
+        "page-markup",
+        "fixture-git",
+        "gen-backlog-page",
+        "check-docs",
+        "backlog-vocab",
+        "gen-features-page",
+        "check-features",
+        "check-anchors"
+      ]
     }
   },
   "exclusions": [

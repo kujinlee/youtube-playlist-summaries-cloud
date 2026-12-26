@@ -1035,6 +1035,15 @@ jobs:
         # inside the cap: 240 s + ~100 s -> 8 min. Needs the full history (fetch-depth: 0 above) for 1b995b75.
         timeout-minutes: 8
         run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing,w2-no-foreign-content,w2-page-under-project-root,w2-no-backlog-refusal,w2-suites-fresh,w2-tray-on-first-page
+      - name: explain wave-3 targets that must hold (W3-2)
+        # Wave-3 page plan Task 1, pin W3-2: `--require` is WAVE3_REQUIRED in the script, one list written twice and
+        # compared by its self-test. Each later task adds the targets its cut turns MET; until then a target outside the
+        # list that reads MET exits 1 (the ratchet), and one that is red is only printed.
+        # The cap is on the WHOLE step: 1.25 x T + 240 s, rounded up, where T is the longest measured run of this step
+        # and 240 s is one child's own limit, so one hang is still named inside the cap. No run is measured yet: 15 min
+        # is a start value. Needs the full history (fetch-depth: 0 above) for WAVE3_BASE, 1a9dbced6.
+        timeout-minutes: 15
+        run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
@@ -1057,6 +1066,10 @@ jobs:
       # generator loaded the features checker, which the subset does not carry); FAILS IF it prints `gap:` or `REFUSED:`.
       - name: shipping subset explain-wave-2 is closed (W-7)
         run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-2
+      # Explain wave 3, page plan Task 1, pin W3-1: the same closure over wave 3's components (the features page, and the
+      # feature-tree and anchor checkers it loads); FAILS IF it prints `gap:` or `REFUSED:`.
+      - name: shipping subset explain-wave-3 is closed (W3-1)
+        run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-3
       # The publishability scan (plan Tasks 8-12, spec §5): what couples each component to this repository.
       - name: check-publishability self-test
         run: python3 scripts/check-publishability.py --self-test
