@@ -186,11 +186,12 @@ OTHER_PAGES = ("backlog-table", "goals", "goal-tree")
 
 
 def pages_beside(folder: pathlib.Path) -> list[str]:
-    """Those of OTHER_PAGES that `folder` holds and the page server would serve: a file, and one still inside the folder
-    once every symlink is followed. The folder may itself be a symlink."""
+    """Those of OTHER_PAGES that `folder` holds and the page server would serve: once every symlink is followed, an HTML
+    file still inside the folder. The folder may itself be a symlink."""
     root = pathlib.Path(os.path.realpath(folder))
     real = {name: pathlib.Path(os.path.realpath(root / f"{name}.html")) for name in OTHER_PAGES}
-    return [name for name, page in real.items() if page.is_file() and page.is_relative_to(root)]
+    return [name for name, page in real.items() if page.is_file() and page.is_relative_to(root)
+            and page.suffix.lower() == ".html"]
 
 
 def fragment_parts(entry) -> tuple[str, str]:
@@ -1371,7 +1372,8 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
   <p class="legend"><strong>Two of the six sources are keyword matches: each can miss one, or attach one that
     belongs elsewhere.</strong>
     A review attaches when its filename stem contains the node slug; a commit whose subject ends in a
-    pull request number attaches when the slug, or two of its identifying words, appear in it —
+    pull request number attaches when the slug, or two of its identifying words, or the only one it has, appear in it, and
+    the five newest are shown —
     they are shown as links rather than as a count, so what matched is visible and judgeable.</p>
   <p class="legend"><strong>A node marked <em>“Not built”</em> is information, not a gap in the
     page.</strong> A necessary feature that does not exist has no spec, no row and no code; a page
@@ -2149,8 +2151,11 @@ def _odd_pages_in(box: pathlib.Path) -> None:
 
 
 def _linked_root(box: pathlib.Path) -> None:
-    """A `prep`: the owner's page folder is a symlink to `real`, which holds two of the three pages."""
+    """A `prep`: the owner's page folder is a symlink to `real`, which holds two of the three pages, and a symlink
+    with the third's name to a file that is no page."""
     _pages_in("real", "goals", "backlog-table")(box)
+    (box / "real/notes.bin").write_text("no page")
+    (box / "real/goal-tree.html").symlink_to("notes.bin")
     (box / "owner/explainers").symlink_to("../real")
 
 
@@ -2181,8 +2186,8 @@ def _cut_m_cases(check) -> None:
            [w for w in _TEMPLATE_WORDS[5:] if w not in page], "no such backlog row" in page),
           (0, ["features"], [True] * 4, [], False))
     check("explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are "
-          "linked, and one line names the rest, a folder and a symlink that leaves the root among them, or is not printed when "
-          "there is no rest",
+          "linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page "
+          "among them, or is not printed when there is no rest",
           [(linked(r["page"]), told(r)) for r in (first, one, two, three)],
           [(["features"], ["not linked, no such page in <w>/pages: backlog-table, goals, goal-tree"]),
            (["features", "goal-tree"], ["not linked, no such page in <w>/pages: backlog-table, goals"]),

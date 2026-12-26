@@ -1422,17 +1422,28 @@
     "    beside = args.out is None and not args.fragment_only and bool(os.environ.get(\"EXPLAINER_SERVE_ROOT\"))\n"
    ]
   ],
-  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder and a symlink that leaves the root among them, or is not printed when there is no rest"
+  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page among them, or is not printed when there is no rest"
  },
  {
   "name": "explain wave 3 cut M: a page whose symlink leaves the page root counts as there",
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "if page.is_file() and page.is_relative_to(root)]\n",
-    "if page.is_file()]\n"
+    "page.is_relative_to(root)\n            and",
+    "True\n            and"
    ]
   ],
-  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder and a symlink that leaves the root among them, or is not printed when there is no rest"
+  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page among them, or is not printed when there is no rest"
+ },
+ {
+  "name": "explain wave 3 cut M: a page's symlink to a file that is no page counts as there",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            and page.suffix.lower() == \".html\"]\n",
+    "            ]\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: with one other page in the root, then two with the root unset, then three, exactly those are linked, and one line names the rest, a folder, a symlink that leaves the root and one to a file that is no page among them, or is not printed when there is no rest"
  }
 ]
