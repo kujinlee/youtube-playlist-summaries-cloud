@@ -24,6 +24,8 @@ findings:
     summary: "the capacity reader accepted a second matrix dimension that the cost reader refuses"
 ```
 
+REVIEW GAP: claude — alternation
+
 FOLD: coordinator — both findings name their fix, the change is a longer literal in two scripts and one matrix check, and no choice was left open.
 Round 3 therefore goes to Codex, the half that did not write it.
 

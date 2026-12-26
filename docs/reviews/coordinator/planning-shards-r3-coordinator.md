@@ -24,6 +24,8 @@ findings:
     summary: "an option moved between the ceiling and the output path makes both readers refuse the workflow"
 ```
 
+REVIEW GAP: claude — alternation
+
 **Severity.** Codex filed both as MAJOR; I rule them MINOR. Each is a loud refusal of a harmless edit, in the pull request that makes the
 edit, and no mutation goes unrun.
 
