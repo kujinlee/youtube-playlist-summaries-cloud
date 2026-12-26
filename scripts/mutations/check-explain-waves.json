@@ -2987,7 +2987,7 @@
         "    if obs[\"want\"] not in copies:\n"
       ]
     ],
-    "expect": "explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, one naming another file, one that fails, or one after which no page is built"
+    "expect": "explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, one naming another file, one with anything else on its line, one that fails, or one after which no page is built"
   },
   {
     "name": "explain wave 3 P4: the marker may be in questions.md twice",

@@ -3249,7 +3249,7 @@ def fetch_w3_out(ctx):
     return obs
 
 
-W3_COPY = re.compile(r"\bcp [^\n`]+")
+W3_COPY = re.compile(r"^.*\bcp .+$", re.M)      # the whole printed line: a user pastes all of it
 
 
 def w3_copy_want(tree):
@@ -7831,16 +7831,18 @@ def _self_test_wave3(case):
 
     # ---- P3
     copy = "cp '/a t/scripts/features-template.md' '/a t/docs/features.md'"
-    said = f"CANNOT RUN — /a t/{FEATURES} is missing.\n  Start one: {copy}\n"
+    said = f"CANNOT RUN — /a t/{FEATURES} is missing.\n{copy}\n"
     refused = {"rc": 2, "out": said, "missing": f"/a t/{FEATURES}", "want": w3_copy_want("/a t"),
                "files": [], "copied": (0, ""), "after": first}
     case("explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to "
          "the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, "
-         "one naming another file, one that fails, or one after which no page is built",
+         "one naming another file, one with anything else on its line, one that fails, or one after which no page is built",
          lambda: _stay_met(w3_no_tree_rule, refused, {
-             "exit 1": {**refused, "rc": 1}, "no line": {**refused, "out": f"  Start one: {copy}"},
+             "exit 1": {**refused, "rc": 1}, "no line": {**refused, "out": copy},
              "a file": {**refused, "files": ["features.html"]}, "no copy": {**refused, "out": said.splitlines()[0]},
-             "two": {**refused, "out": said + f"or: {copy}\n"},
+             "two": {**refused, "out": said + copy},
+             "words before it": {**refused, "out": said.replace(copy, f"false && {copy}")},
+             "words after it": {**refused, "out": said.replace(copy, f"{copy}` ")},
              "another": {**refused, "out": said.replace(FEATURES_TEMPLATE, TEMPLATE)},
              "another tree": {**refused, "want": w3_copy_want("/t")},
              "fails": {**refused, "copied": (1, "no such file")}, "no page": {**refused, "after": {**first, "rc": 1}}}), READS)
