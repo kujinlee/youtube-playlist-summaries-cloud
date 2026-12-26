@@ -483,5 +483,16 @@
       ]
     ],
     "expect": "⭐ #1071: a sweep matrix that does not read the plan job's list (a literal list, another job's) is REFUSED: the ceiling would not bound it"
+  },
+  {
+    "name": "backlog #1071 r1: a plan job that does not size its list from the ceiling is read as the ceiling",
+    "file": "scripts/sweep-costs.py",
+    "edits": [
+      [
+        "    if \"\\n\".join(plan).count(\"--plan-shards\") != 1 or PLAN_ARG not in \"\\n\".join(plan) or PLAN_LIST not in plan:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "⭐ #1071 r1: a plan job that does not hand the ceiling to `--plan-shards`, or prints a list that is not its plan's, is REFUSED: the count CI starts is then not the N read here"
   }
 ]

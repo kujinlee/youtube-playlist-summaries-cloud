@@ -1315,7 +1315,7 @@ jobs:
     # ⛔ WHAT TURNS THIS RED. This job failed or was cancelled: `mutation-sweep` is skipped, and
     # `mutation-sweep-complete` fails on any result but `success`. An empty or malformed `shards`: the matrix cannot
     # be built and the sweep fails. An empty or malformed `count`: `mutation-sweep-complete` refuses it. A `pool` that
-    # is empty, or differs from what a shard selects: that shard is CANNOT RUN before it measures anything.
+    # is empty, or differs from what a shard selects and prices: that shard is CANNOT RUN before it measures anything.
     # ⚠ The NAME starts with `mutation-sweep` on purpose: `batch-ci.py` reads a red in this family with no finding in
     # it as "no verdict, run it again", never as a reason to split the batch.
     # The same condition as `mutation-sweep`, which says why.

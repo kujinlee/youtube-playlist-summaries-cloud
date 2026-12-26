@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 1128 cases
+    python3 scripts/ci-capacity.py --self-test  # 1129 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -848,12 +848,21 @@ def _job_block(text: str, job: str) -> str:
 SWEEP_MATRIX = "        shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}"
 
 
+PLAN_ARG = '--plan-shards "$SHARD_CEILING"'
+PLAN_LIST = "      shards: ${{ steps.plan.outputs.shards }}"
+
+
 def sweep_ceiling(ci_text: str) -> int:
-    """The most shards a sweep may start (backlog #1071): the one `SHARD_CEILING: N` line of ci.yml's plan job. Only while the
-    sweep's matrix reads that job's list does the number bound anything, so any other matrix is CannotRun."""
-    found = re.findall(r"^ +SHARD_CEILING: ([1-9][0-9]*) *$", _job_block(ci_text, "mutation-sweep-plan"), re.M)
+    """The most shards a sweep may start (backlog #1071): the one `SHARD_CEILING: N` line of ci.yml's plan job. Only while that job
+    passes it to its one `--plan-shards` and prints that step's list, and the sweep's matrix reads the list, does the number
+    bound anything, so any other plan or matrix is CannotRun."""
+    block = _job_block(ci_text, "mutation-sweep-plan")
+    found = re.findall(r"^ +SHARD_CEILING: ([1-9][0-9]*) *$", block, re.M)
     if len(found) != 1:
         raise CannotRun(f"job 'mutation-sweep-plan' has {len(found)} `SHARD_CEILING: N` lines, not one")
+    plan = [ln for ln in block.split("\n") if not ln.lstrip().startswith("#")]
+    if "\n".join(plan).count("--plan-shards") != 1 or PLAN_ARG not in "\n".join(plan) or PLAN_LIST not in plan:
+        raise CannotRun("job 'mutation-sweep-plan' does not size its list from SHARD_CEILING, so the ceiling does not bound it")
     if SWEEP_MATRIX not in _job_block(ci_text, "mutation-sweep").split("\n"):
         raise CannotRun("job 'mutation-sweep' does not read the plan job's shard list, so the ceiling does not bound it")
     return int(found[0])
@@ -4225,9 +4234,11 @@ def _self_test_body(state, part=None) -> None:
     case("row 9: verify's halves + the aggregate + ci.yml's shard ceiling is 122, read from the workflow", ci_heavy_jobs(ci_text), 122)
     def swept(ceiling="        env:\n          SHARD_CEILING: 2\n",
               shard="        shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}\n",
-              verify="  verify:\n    runs-on: x\n"):
+              verify="  verify:\n    runs-on: x\n", plan='--plan-shards "$SHARD_CEILING"',
+              plan_out="${{ steps.plan.outputs.shards }}"):
         """A ci.yml of three jobs: `verify`, the plan job that holds the ceiling, and the sweep whose matrix reads the plan."""
-        return ("jobs:\n" + verify + "  mutation-sweep-plan:\n    steps:\n      - run: x\n" + ceiling
+        return ("jobs:\n" + verify + f"  mutation-sweep-plan:\n    outputs:\n      shards: {plan_out}\n"
+                + f"    steps:\n      - run: x {plan} --plan-out o\n" + ceiling
                 + "  mutation-sweep:\n    strategy:\n      matrix:\n" + shard)
     halves = "  verify-1:\n    runs-on: x\n  verify-2:\n    runs-on: x\n  verify:\n    needs: [verify-1, verify-2]\n"
     case("#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): "
@@ -4254,6 +4265,11 @@ def _self_test_body(state, part=None) -> None:
          ["does not read the plan" in scan_err(ci_heavy_jobs, swept(shard=x)) for x in
           ("        shard: [1, 2, 3]\n", "        os: [a]\n",
            "        # shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}\n")], [True] * 3)
+    case("backlog #1071 r1 row 9: a plan job that does not hand the ceiling to `--plan-shards`, or prints a list that is not its "
+         "plan's, is CannotRun, in ci.yml's own text too: the ceiling is then not what a run starts",
+         ["does not size its list from SHARD_CEILING" in scan_err(ci_heavy_jobs, t) for t in
+          (swept(plan="--plan-shards 1"), swept(plan='--plan-shards 1  # --plan-shards "$SHARD_CEILING"'), swept(plan=""),
+           swept(plan_out="'[1]'"), ci_text.replace('--plan-shards "$SHARD_CEILING"', "--plan-shards 1"))], [True] * 5)
     strace = "jobs:\n  strace-measure:\n    strategy:\n      matrix:\n"
     case("row 10: a repeated shard is a job of its own: [1, 1, 2] is 3, [1, 2] is 2",
          [strace_jobs(strace + "        shard: [1, 1, 2]\n"), strace_jobs(strace + "        shard: [1, 2]\n")], [3, 2])

@@ -17,7 +17,7 @@ usage:
   python3 scripts/sweep-costs.py --run LABEL TREE LOGDIR [--run ...] [--out scripts/sweep-costs.json]
                                  [--predict N] [--keep TARGET ...]
   python3 scripts/sweep-costs.py --fit        # does the committed cut fit ci.yml's budget? (backlog #754)
-  python3 scripts/sweep-costs.py --self-test  # 69 cases
+  python3 scripts/sweep-costs.py --self-test  # 71 cases
 
   LABEL   names the run in the table's `sources` (e.g. `43662666915@033fe20c`: run id @ commit).
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
@@ -451,6 +451,9 @@ _LIMIT = re.compile(r"    timeout-minutes: &sweep-limit \$\{\{ github\.event_nam
 # backlog #1071: the ceiling is written once, in the plan job; check-plan-code's `sweep_ceiling` reads the same line, and a
 # self-test case holds the two readers to one answer. The matrix is whatever list that job printed.
 _CEILING = re.compile(r"(?m)^ +SHARD_CEILING: ([1-9][0-9]*)[ \t]*$")
+# ⟳ backlog #1071 r1 (Codex CX-2): what makes that line N — the plan command takes it, and the job's list is that step's.
+PLAN_ARG = '--plan-shards "$SHARD_CEILING"'
+PLAN_LIST = "      shards: ${{ steps.plan.outputs.shards }}"
 _SHARDS = re.compile(r" +shard: \$\{\{ fromJSON\(needs\.mutation-sweep-plan\.outputs\.shards\) \}\}\s*")
 _SEEDS_SET = re.compile(r' +SEEDS="([^"]+)"\s*')
 _SEEDS_INIT = re.compile(r' +SEEDS=""\s*')
@@ -471,6 +474,19 @@ def shard_ceiling(ci_text: str) -> "int | None":
     return int(found[0]) if len(found) == 1 else None
 
 
+def _job_code(ci_text: str, job: str) -> list:
+    """PURE. One job's code lines: those after `  <job>:` up to the next code line indented under four spaces. A blank or
+    comment line is no code. `Refused` unless the job is there once."""
+    lines = ci_text.lstrip("﻿").replace("\r\n", "\n").split("\n")
+    starts = [i for i, ln in enumerate(lines) if ln.rstrip() == f"  {job}:"]
+    if len(starts) != 1:
+        raise Refused(f"`  {job}:` appears {len(starts)} times in ci.yml, not once")
+    end = next((i for i in range(starts[0] + 1, len(lines))
+                if lines[i].strip() and not lines[i].lstrip().startswith("#")
+                and len(lines[i]) - len(lines[i].lstrip(" ")) < 4), len(lines))
+    return [ln for ln in lines[starts[0] + 1:end] if ln.strip() and not ln.lstrip().startswith("#")]
+
+
 def ci_sweep_shape(ci_text: str) -> dict:
     """PURE. The committed ci.yml -> `{"shards": N, "limit": {event: minutes}, "seeds": {event: count}}`, else
     `Refused`. A NARROW line-pattern reader over the sweep job, as `check-plan-code.sweep_limit_pin` is (the
@@ -480,8 +496,9 @@ def ci_sweep_shape(ci_text: str) -> dict:
         (that the job holds NO OTHER `timeout-minutes`, in any spelling, is `check-plan-code.sweep_limit_pin`'s rule,
         and `fit` asks it — ⟳ r3 F2: a second reader of that rule here drifted from it on a quoted key);
       * ⟳ backlog #1071: N is the shard CEILING, the plan job's one `SHARD_CEILING: N` line (`shard_ceiling`), and the
-        matrix's one `shard:` line reads that job's list. A full sweep runs exactly N; a pull request may run fewer,
-        and its plan (`planned_shards`) holds the slowest of those to `SHARD_TARGET_S`, or to its slowest at N;
+        matrix's one `shard:` line reads that job's list. ⟳ r1 (Codex CX-2): that job passes the ceiling to its one
+        `--plan-shards` (PLAN_ARG) and its list is the plan step's (PLAN_LIST), else N is not what CI
+        starts. A full sweep runs exactly N; a pull request may run fewer, and its plan (`planned_shards`) holds the slowest of those to `SHARD_TARGET_S`, or to its slowest at N;
       * ⟳ r1 fold (Codex C2 = Claude F4): the matrix holds `shard:` and NOTHING ELSE — CI cuts by
         `strategy.job-total`, so an `include:`, an `exclude:` or a second dimension would make the N CI runs differ
         from the list's length. Refused, never adjusted for;
@@ -501,14 +518,7 @@ def ci_sweep_shape(ci_text: str) -> dict:
     changed number. It is NOT a boundary against an edit written to get past it: shell indirection
     (`printf -v "$var"`, `eval`, `declare`), an env variable rewritten in the step, or a rewritten file between this
     text and the harness's start are not seen, and no reader inside the job could close that."""
-    lines = ci_text.lstrip("﻿").replace("\r\n", "\n").split("\n")
-    starts = [i for i, ln in enumerate(lines) if ln.rstrip() == f"  {SWEEP_JOB}:"]
-    if len(starts) != 1:
-        raise Refused(f"`  {SWEEP_JOB}:` appears {len(starts)} times in ci.yml, not once")
-    end = next((i for i in range(starts[0] + 1, len(lines))
-                if lines[i].strip() and not lines[i].lstrip().startswith("#")
-                and len(lines[i]) - len(lines[i].lstrip(" ")) < 4), len(lines))
-    code = [ln for ln in lines[starts[0] + 1:end] if ln.strip() and not ln.lstrip().startswith("#")]
+    code = _job_code(ci_text, SWEEP_JOB)
     lim = [m for m in map(_LIMIT.fullmatch, code) if m]
     if len(lim) != 1:
         raise Refused(f"the job's time limit is not ONE `timeout-minutes: &sweep-limit ${{{{ github.event_name == "
@@ -519,6 +529,10 @@ def ci_sweep_shape(ci_text: str) -> dict:
     n_shards = shard_ceiling(ci_text)
     if n_shards is None:
         raise Refused("ci.yml does not hold exactly one plain `SHARD_CEILING: N` line: N could not be read")
+    plan = _job_code(ci_text, f"{SWEEP_JOB}-plan")
+    if "\n".join(plan).count("--plan-shards") != 1 or PLAN_ARG not in "\n".join(plan) or PLAN_LIST not in plan:
+        raise Refused(f"the plan job does not size its list from SHARD_CEILING (want ONE `{PLAN_ARG}` and the line "
+                      f"`{PLAN_LIST.strip()}`): the ceiling would not be the N that CI runs")
     mx = [(i, m) for i, m in enumerate(map(_MATRIX.fullmatch, code)) if m]
     if len(mx) != 1:
         raise Refused(f"the job has {len(mx)} `matrix:` lines, not one")
@@ -596,9 +610,9 @@ def fit(root: pathlib.Path) -> int:
     """IO. `--fit`: does the committed cut fit the committed budget, with SLOWDOWN stated? 0 fits, 1 does not
     (each event's line, and the smallest N or limit that would fit), 2 CANNOT RUN — no ci.yml, a shape
     `ci_sweep_shape` does not know, manifests that do not load, or a table the sweep would not cut by.
-    ⚠ BOUND: it prices the WHOLE manifest — the pool of the nightly and of a batch branch. A pull request cuts
-    its selection into the same N, which is at most as heavy in total but is not proven at most as heavy per
-    shard.
+    ⚠ BOUND: it prices the WHOLE manifest — the pool of the nightly and of a batch branch. A pull request runs
+    at most N shards, sized by `check-plan-code.planned_shards`: its slowest shard is predicted within
+    `SHARD_TARGET_S`, or within that selection's own slowest at N. `--fit` does not price it.
     ⟳ r3 F2: the job's ONE `timeout-minutes`, in any spelling (a quoted key included), is
     `check-plan-code.sweep_limit_pin`'s rule; `fit` asks it and refuses (rc 2) on its first problem, so the rule
     has one reader. A check-plan-code without it is CANNOT RUN too.
@@ -1019,9 +1033,12 @@ def _self_test_body() -> int:
     _CMD = '          python3 scripts/check-plan-code.py --mutate . --event "$EVENT" ${SEEDS:+--seeds "$SEEDS"}'
     def _ci(limit="${{ github.event_name == 'workflow_dispatch' && 100 || 50 }}", ceiling="3",
             matrix="${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}",
-            seeds='SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"', matrix_extra="", after_if="", cmd=_CMD):
+            seeds='SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"', matrix_extra="", after_if="", cmd=_CMD,
+            plan='--plan-shards "$SHARD_CEILING"', plan_out="${{ steps.plan.outputs.shards }}"):
         return ("jobs:\n  verify:\n    timeout-minutes: 30\n"
-                f"  mutation-sweep-plan:\n    steps:\n      - env:\n          # SHARD_CEILING: 9\n          SHARD_CEILING: {ceiling}\n"
+                f"  mutation-sweep-plan:\n    outputs:\n      shards: {plan_out}\n"
+                f"    steps:\n      - env:\n          # SHARD_CEILING: 9\n          SHARD_CEILING: {ceiling}\n"
+                f"        run: |\n          python3 scripts/check-plan-code.py --mutate . {plan} --plan-out o\n"
                 f"  mutation-sweep:\n    runs-on: ubuntu-latest\n    # timeout-minutes: &sweep-limit 1 in a comment\n"
                 f"    timeout-minutes: &sweep-limit {limit}\n    strategy:\n      fail-fast: false\n      matrix:\n"
                 f"        shard: {matrix}\n{matrix_extra}    steps:\n      - run: |\n          SEEDS=\"\"\n"
@@ -1060,6 +1077,15 @@ def _self_test_body() -> int:
     case("⭐ #1071: a sweep matrix that does not read the plan job's list (a literal list, another job's) is REFUSED: the ceiling "
          "would not bound it", ["does not read the plan" in (refusal(ci_sweep_shape, _ci(matrix=m)) or "")
                                for m in ("[1, 2, 3]", "${{ fromJSON(needs.other.outputs.shards) }}")], [True, True])
+    case("⭐ #1071 r1: a plan job that does not hand the ceiling to `--plan-shards`, or prints a list that is not its plan's, "
+         "is REFUSED: the count CI starts is then not the N read here",
+         ["does not size its list from SHARD_CEILING" in (refusal(ci_sweep_shape, t) or "") for t in
+          (_ci(plan="--plan-shards 1"), _ci(plan='--plan-shards 1  # --plan-shards "$SHARD_CEILING"'), _ci(plan=""),
+           _ci(plan_out="'[1]'"))], [True] * 4)
+    _real = (HERE.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    case("⭐ #1071 r1: the COMMITTED ci.yml is read, and the same text with `--plan-shards 1` is REFUSED",
+         [refusal(ci_sweep_shape, _real), "does not size its list from SHARD_CEILING" in
+          (refusal(ci_sweep_shape, _real.replace('--plan-shards "$SHARD_CEILING"', "--plan-shards 1")) or "")], [None, True])
     case("...and a schedule with no SEEDS line is REFUSED", "SEEDS" in (refusal(ci_sweep_shape, _ci(seeds="X=1")) or ""),
          True)
     case("...and so is a SEEDS line under any branch but the schedule's (its count would be credited to the wrong event)",

@@ -6482,5 +6482,18 @@
     "expect": [
       "backlog #1071 row 9: a sweep whose matrix does not read the plan's list is CannotRun: its count is not the ceiling's"
     ]
+  },
+  {
+    "name": "backlog #1071 r1: a plan job that does not size its list from the ceiling is counted as the ceiling",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if \"\\n\".join(plan).count(\"--plan-shards\") != 1 or PLAN_ARG not in \"\\n\".join(plan) or PLAN_LIST not in plan:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1071 r1 row 9: a plan job that does not hand the ceiling to `--plan-shards`, or prints a list that is not its plan's, is CannotRun, in ci.yml's own text too: the ceiling is then not what a run starts"
+    ]
   }
 ]

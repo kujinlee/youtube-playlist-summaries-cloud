@@ -5565,8 +5565,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "json.dumps(pool, sort_keys=True).encode()",
-        "json.dumps([m[\"file\"] for m in pool]).encode()"
+        "json.dumps([pool, prices], sort_keys=True).encode()",
+        "json.dumps([[m[\"file\"] for m in pool], prices], sort_keys=True).encode()"
       ]
     ],
     "expect": "⛔ #1071: a pool's digest names its count, and moves when an entry changes, goes or trades places"
@@ -5625,5 +5625,16 @@
       ]
     ],
     "expect": "⛔ #1071: a ceiling outside 1..256, no --event, a shard beside the plan, and either plan flag without the other are each refused rc 2, and write nothing"
+  },
+  {
+    "name": "backlog #1071 r1: the digest does not read the cost table",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    prices = costs and [costs[\"targets\"], costs[\"mutation\"], costs[\"fixed\"]]\n",
+        "    prices = None\n"
+      ]
+    ],
+    "expect": "⛔ #1071 r1: a digest binds the COST TABLE the split reads: another row, default price or fixed cost, or no table, is another digest; the same table in another key order, or from other source runs, is the same one"
   }
 ]

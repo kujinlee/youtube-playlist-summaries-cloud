@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 728 cases
+    python3 scripts/check-plan-code.py --self-test          # 730 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2532,9 +2532,12 @@ def sweep_ceiling(ci_text: str) -> "int | None":
     return int(found[0]) if len(found) == 1 else None
 
 
-def pool_digest(pool: list) -> str:
-    """PURE. `<count>-<hash>` of the entries a run executes, in order: equal only for the same pool."""
-    return f"{len(pool)}-{hashlib.sha256(json.dumps(pool, sort_keys=True).encode()).hexdigest()[:16]}"
+def pool_digest(pool: list, costs: "dict | None") -> str:
+    """PURE. `<count>-<hash>` of what decides the split: the entries a run executes, in order, and the cost table as
+    `sweep_partition` reads it (its rows and its two defaults, not its `sources`; None, no usable table, is one fixed value).
+    ⚠ BOUND: it does not hold the shard count, which `sweep-red-alert.check_records` compares with the plan's."""
+    prices = costs and [costs["targets"], costs["mutation"], costs["fixed"]]
+    return f"{len(pool)}-{hashlib.sha256(json.dumps([pool, prices], sort_keys=True).encode()).hexdigest()[:16]}"
 
 
 def planned_shards(muts: list, select: "set | frozenset | None", costs: "dict | None", why: "str | None",
@@ -2623,7 +2626,7 @@ def plan_main(root: pathlib.Path, a: "argparse.Namespace") -> int:
     print(f"PLAN — {n} shard(s) of at most {ceiling} for {len(pool)} of {len(muts)} mutation(s): {reason}")
     try:
         with open(a.plan_out, "a", encoding="utf-8") as fh:
-            fh.write(f"count={n}\nshards={json.dumps(list(range(1, n + 1)))}\npool={pool_digest(pool)}\n")
+            fh.write(f"count={n}\nshards={json.dumps(list(range(1, n + 1)))}\npool={pool_digest(pool, costs)}\n")
     except OSError as exc:
         print(f"CANNOT RUN — the shard plan could not be written to {a.plan_out} ({exc})", file=sys.stderr)
         return 2
@@ -4868,10 +4871,11 @@ def _plan_wiring(td: pathlib.Path) -> dict:
                 ("same", [*pr("pa.txt"), "--allow-long-local", "--shard0", "0/1", "--pool-digest", "PA"], None),
                 ("other", [*pr("pb.txt"), "--allow-long-local", "--shard0", "0/1", "--pool-digest", "PA"], None),
                 ("nodigest", [*pr("pa.txt"), "--allow-long-local", "--shard0", "0/1", "--pool-digest", ""], None),
-                ("digestalone", [*pr("pa.txt"), "--allow-long-local", "--pool-digest", "PA"], None)):
+                ("digestalone", [*pr("pa.txt"), "--allow-long-local", "--pool-digest", "PA"], None),
+                ("othercosts", [*pr("pa.txt"), "--allow-long-local", "--shard0", "0/1", "--pool-digest", "PA"], None)):
             costs.unlink(missing_ok=True)
             if key != "notable":
-                costs.write_text(table)
+                costs.write_text(table.replace("400", "401") if key == "othercosts" else table)
             planned = dict(ln.partition("=")[::2] for ln in ((out.get("pa") or (0, "", ""))[2] or "").splitlines())
             argv = [planned.get("pool", "no-plan") if x == "PA" else x for x in argv]
             dest = td / to if to else None
@@ -6877,6 +6881,10 @@ def _self_test_body() -> int:
                  (_pw["same"][0], "2 mutation" in _pw["same"][1], _pw["other"][0],
                   "CANNOT RUN — this shard's pool is not the planned one" in _pw["other"][1],
                   "survivor" in _pw["other"][1]), (0, True, 2, True, False))
+            case("⛔ #1071 r1: a shard with the planned pool and ANOTHER COST TABLE is refused rc 2 before measuring: it would "
+                 "cut the pool elsewhere",
+                 (_pw["othercosts"][0], "CANNOT RUN — this shard's pool is not the planned one" in _pw["othercosts"][1],
+                  "survivor" in _pw["othercosts"][1]), (2, True, False))
             case("⛔ #1071: an EMPTY digest (the plan gave no output) is refused rc 2, and so is a digest without a shard",
                  [(_pw[k][0], "CANNOT RUN" in _pw[k][1]) for k in ("nodigest", "digestalone")], [(2, True)] * 2)
             _wired = _budget_wiring(_r)
@@ -8677,15 +8685,21 @@ def _self_test_body() -> int:
          [_plan_n(_p4, frozenset("c"), None, "no table", 10), _plan_n(_p4, frozenset("c"), _pc, "under", 10),
           _plan_n(_p4[:3], None, _pc, None, 10), _plan_n(_p4, frozenset(), _pc, None, 10)], [2, 2, 3, 1])
 
-    def _dig(muts):
+    def _dig(muts, costs=None):
         try:
-            return pool_digest(muts)
+            return pool_digest(muts, costs)
         except Exception as e:
             return f"RAISED {type(e).__name__}"
 
     case("⛔ #1071: a pool's digest names its count, and moves when an entry changes, goes or trades places",
          (_dig(_p4).startswith("50-"), _dig(_p4) == _dig([dict(m) for m in _p4]),
           len({_dig(q) for q in (_p4, _p4[1:], _p4[::-1], [{**_p4[0], "name": "z"}, *_p4[1:]])})), (True, True, 4))
+    _pcr = {**dict(reversed(_pc.items())), "targets": dict(reversed(_pc["targets"].items()))}
+    case("⛔ #1071 r1: a digest binds the COST TABLE the split reads: another row, default price or fixed cost, or no "
+         "table, is another digest; the same table in another key order, or from other source runs, is the same one",
+         (len({_dig(_p4, c) for c in (_pc, {**_pc, "targets": {**_pc["targets"], "b": [0, 0, 101]}}, {**_pc, "mutation": 11},
+                                      {**_pc, "fixed": 1}, None)}),
+          [_dig(_p4, c) == _dig(_p4, _pc) for c in (_pcr, {**_pc, "sources": ["another run"]})]), (5, [True, True]))
     _rpl = [_plan_n(_rm, frozenset({f}), _rt[0], _rt[1], _rn) for f in sorted(_rcount, key=lambda f: (_rcount[f], f))[:3]]
     case("⭐ #1071: over the COMMITTED manifest and table, one small manifest plans fewer shards than the ceiling",
          [isinstance(n, int) and 1 <= n < _rn for n in _rpl], [True] * 3)
@@ -11560,7 +11574,7 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
                          "selection needs, their list and the pool's digest to --plan-out (backlog #1071)")
     ap.add_argument("--plan-out", metavar="PATH", help="with --plan-shards: the file its three lines are appended to")
     ap.add_argument("--pool-digest", metavar="DIGEST",
-                    help="with --event and a shard: the planned pool's digest; a shard that selects any other pool "
+                    help="with --event and a shard: the planned digest; a shard with any other pool or cost table "
                          "refuses to run")
     ap.add_argument("--compare", metavar="DIR",
                     help="diff each assembled file against DIR/<name> and FAIL on any "
@@ -11778,13 +11792,13 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
         if shard is not None:
             # backlog #588: say WHICH partition, on stdout beside the verdict; a fallback on stderr too.
             _muts, _problems = load_manifests(mroot)
-            _pool = pool_digest(sweep_pool(_muts, select))
+            _costs, _cwhy = sweep_plan(mroot, _muts, select, shard[1])
+            _pool = pool_digest(sweep_pool(_muts, select), _costs)
             if a.pool_digest is not None and _pool != a.pool_digest:
-                print(f"CANNOT RUN — this shard's pool is not the planned one: it selected {_pool}, the plan "
-                      f"{a.pool_digest}. The planned shards would leave part of one of them unmeasured. "
+                print(f"CANNOT RUN — this shard's pool is not the planned one, or its cost table is not: it "
+                      f"reads {_pool}, the plan {a.pool_digest}. The planned shards would leave part of one of them unmeasured. "
                       f"NOTHING WAS MEASURED.", file=sys.stderr)
                 return 2
-            _costs, _cwhy = sweep_plan(mroot, _muts, select, shard[1])
             print(partition_line(_costs, _cwhy, {m["file"] for m in sweep_pool(_muts, select)}))
             if _costs is None:
                 print(f"WARNING — the sweep's cost table is unusable ({_cwhy}); this shard is ROUND-ROBIN",
