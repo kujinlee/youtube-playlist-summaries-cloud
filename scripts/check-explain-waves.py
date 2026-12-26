@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 354 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 355 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -3779,7 +3779,8 @@ def fetch_w3_mutations(ctx, present=wave3_base_present):
     for rel in (*WAVE3_BASE_COUNTS, W3_INSTRUMENT):
         old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(manifest(rel)) or "[]")]
         now = json.loads((ctx.src / manifest(rel)).read_text(encoding="utf-8"))
-        obs["new"][rel] = [m["expect"] for m in now if json.dumps(m, sort_keys=True) not in old]
+        added = [m["expect"] for m in now if json.dumps(m, sort_keys=True) not in old]
+        obs["new"][rel] = [name for e in added for name in ([e] if isinstance(e, str) else e)]   # one case, or a list
         obs["counts"][rel] = (len(old), len(now))
         obs["base"][rel] = at_base(rel)
         obs["ok"][rel] = set(W3_OK_LINE.findall(suites.get(rel, (0, ""))[1]))
@@ -8097,6 +8098,24 @@ def _self_test_wave3(case):
              "replaced": less("counts", "scripts/page_markup.py", (20, 20)), "one of three": less("counts", FEATURES_GEN, (20, 21)),
              "the pair": {**grew, "counts": {**grew["counts"], one_: (20, 21), two_: (20, 19)}},
              "seven": less("counts", W3_INSTRUMENT, (20, 27))}), READS)
+
+
+    def fetched_names(**expects) -> list:
+        with tempfile.TemporaryDirectory(prefix="w3-lists-") as td:
+            lists = Path(td) / "scripts" / "mutations"
+            lists.mkdir(parents=True)
+            for rel in scripts:
+                stem = Path(rel).stem
+                (lists / f"{stem}.json").write_text(json.dumps([{"expect": expects.get(stem.replace("-", "_"), "a case")}]))
+            (lists / "expected_mutations.py").write_text("EXPECTED_MUTATIONS = {}")
+            ctx = types.SimpleNamespace(src=Path(td), cache={"w3-suites": {}})
+            names = fetch_w3_mutations(ctx, present=lambda src: True)["new"]
+        return [names["scripts/page_markup.py"], names[two_]]
+    case("explain wave 3 P7: w3-mutations-grew reads a mutation that names one case, and one that names a list of them, each "
+         "of the list a name of its own; without the base commit it reads neither",
+         lambda: [fetched_names(gen_backlog_page=["first", "second"]), fetched_names(page_markup=["alone"], gen_backlog_page="one"),
+                  type(_raised_by(lambda: fetch_w3_mutations(Ctx(REPO, REPO), present=lambda src: False))).__name__],
+         [[["a case"], ["first", "second"]], [["alone"], ["one"]], "NotRun"])
 
     # ---- P8
     tray = "<p id=\"qbox\"></p>"
