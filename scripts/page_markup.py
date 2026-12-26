@@ -1666,13 +1666,13 @@ def _self_test_body() -> int:
                     said = str(key_link("node", "x", view="nope"))
                 except ValueError:
                     said = "raised"
-                return (said, key_link("PR", 20, "o/r"), key_html("backlog", there, f"row {there}"),
+                return (said, key_html("PR", 20, "PR 20", "o/r"), key_html("backlog", there, f"row {there}"),
                         key_html("backlog", missing, f"row {missing}"))
         finally:
             ROWS = saved
     case("explain wave 3 cut M: inside only_pages an unknown view still raises, a PR keeps its GitHub link, and a row whose "
          "page is absent is plain text, while a row that does not exist keeps its mark",
-         _inside(5, 99), ("raised", "https://github.com/o/r/pull/20", "row 5",
+         _inside(5, 99), ("raised", '<a href="https://github.com/o/r/pull/20">PR 20</a>', "row 5",
                           f'<span class="{MISSING_CLASS}" title="no such backlog row">row 99</span>'))
     case("key_link: a non-numeric backlog key is no link", key_link("backlog", "5a"), None)
     case("key_link: a non-numeric PR key is no link", key_link("PR", "x", "o/r"), None)

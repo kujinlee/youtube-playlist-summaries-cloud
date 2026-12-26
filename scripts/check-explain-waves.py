@@ -8004,12 +8004,15 @@ def _self_test_wave3(case):
 
     def built_words():
         from concurrent.futures import ThreadPoolExecutor
-        with tempfile.TemporaryDirectory(prefix="w3-words-") as td, ThreadPoolExecutor(2) as pool:
-            ctx = Ctx(REPO, Path(td))
-            one, two = pool.map(lambda which: w3_first(ctx, which), ("first", "second"))
+        with (tempfile.TemporaryDirectory(prefix="w3-words-") as here, tempfile.TemporaryDirectory(prefix="w3-words-") as there,
+              ThreadPoolExecutor(2) as pool):
+            building = (pool.submit(lambda: w3_first(Ctx(REPO, Path(here)), "first")),
+                        pool.submit(lambda: w3_first(Ctx(REPO, Path(there)), "second")))
+            one, two = (page.result() for page in building)
         more = {**two, "html": two["html"].replace("<footer>", "<footer><p>Our own team meets here.</p>")}
-        return [w3_held_rule({"worlds": worlds, "held": (*WAVE3_HELD_WORDS, *extra)}) for worlds, extra in (
-            ([one, two], ()), ([one, more], ()), ([one, two], ("A word on neither page",)))]
+        return [w3_held_rule({"worlds": [one, two], "held": WAVE3_HELD_WORDS}),
+                w3_held_rule({"worlds": [one, more], "held": WAVE3_HELD_WORDS}),
+                w3_held_rule({"worlds": [one, two], "held": (*WAVE3_HELD_WORDS, "A word on neither page")})]
     case("explain wave 3 P6: the first pages this repository's generator builds in the two worlds show exactly the words of "
          "WAVE3_HELD_WORDS; one sentence more on a page is named, and so is one held word no page shows", built_words,
          [(True, f"{len(WAVE3_HELD_WORDS)} pieces of the page's own words, all held"),
