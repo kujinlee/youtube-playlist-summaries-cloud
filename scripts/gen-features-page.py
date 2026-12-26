@@ -1373,8 +1373,8 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
     belongs elsewhere.</strong>
     A review attaches when its filename stem contains the node slug; a commit whose subject ends in a
     pull request number attaches when the slug, or two of its identifying words, or the only one it has, appear in it, and
-    the five newest are shown —
-    they are shown as links rather than as a count, so what matched is visible and judgeable.</p>
+    at most five are shown —
+    they are listed rather than only counted, so what matched is visible and judgeable.</p>
   <p class="legend"><strong>A node marked <em>“Not built”</em> is information, not a gap in the
     page.</strong> A necessary feature that does not exist has no spec, no row and no code; a page
     that only rendered what exists could never show it. The one-line
