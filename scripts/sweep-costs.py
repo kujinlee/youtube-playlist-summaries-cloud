@@ -810,11 +810,6 @@ def _self_test_body() -> int:
          "say its event",
          ("does not list them" in (refusal(parse_log, text.replace("EVENT: push", "EVENT: schedule")) or ""),
           "no EVENT" in (refusal(parse_log, text.replace("EVENT: push", "X: push")) or "")), (True, True))
-    case("⛔ backlog #1070: so is a DISPATCHED run, the nightly's event now: without its seeds it is refused, and with "
-         "them it is read at one seed's cost",
-         ("does not list them" in (refusal(parse_log, text.replace("EVENT: push", "EVENT: workflow_dispatch")) or ""),
-          parse_log(text.replace("EVENT: push", "EVENT: workflow_dispatch").replace(
-              "(round-robin)", "(round-robin) under PYTHONHASHSEED 0, 7, 11"))["seeds"]), (True, 3))
     # backlog #651 r1 (Claude M2): the nightly run is the only regular full sweep left, so it must be readable —
     # at ONE seed's cost. The divisor is the run's own: the seeds its verdict lists. TWO DISTINCT COUNTS IN ONE
     # CASE, so a divisor written as a constant (2, the count today) is red on the other. Row 0 is the fixture's
@@ -828,6 +823,11 @@ def _self_test_body() -> int:
             return (_p["seeds"], round(_r[0][2], 4), round(_r[-1][2], 4))
         except Exception as exc:
             return f"RAISED {exc!r}"
+    _nightly = text.replace("EVENT: push", "EVENT: workflow_dispatch")
+    case("⛔ backlog #1070: so is a DISPATCHED run, the nightly's event now: without its seeds it is refused, and with "
+         "them it is read at one seed's cost",
+         ("does not list them" in (refusal(parse_log, _nightly) or ""),
+          _seeded(" under PYTHONHASHSEED 0, 7, 11", _nightly)[:1]), (True, (3,)))
     case("⭐ #651 r1: a SCHEDULE run is read at ONE seed's cost — every gap divided by the number of seeds its own "
          "verdict lists: by 2 under two seeds, by 3 under three, by 1 on a push that lists none",
          (_seeded(" under PYTHONHASHSEED 0, 654415945"), _seeded(" under PYTHONHASHSEED 0, 7, 11"),

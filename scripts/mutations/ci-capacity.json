@@ -2592,7 +2592,7 @@
       ]
     ],
     "expect": [
-      "T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 5 of 5 repeats"
+      "T4 fold M1: both writes (an admit, a release) are made while the lock is held"
     ]
   },
   {
