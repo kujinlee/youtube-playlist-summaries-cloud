@@ -3203,6 +3203,17 @@
     "expect": "explain wave 3 P5: a link of the first page that is dead when it is built, its page there once the tray's step has run, ends the acceptance at the links, rc 1"
   },
   {
+    "name": "explain wave 3 P5: the server starts for a first page that was not built",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "no server is started (r3 CX-1).\"\"\"\n    if page[\"rc\"] != 0 or not page[\"html\"]:\n        return {}\n    with serve as st:\n",
+        "no server is started (r3 CX-1).\"\"\"\n    with serve as st:\n"
+      ]
+    ],
+    "expect": "explain wave 3 P5: a first build that failed is NOT MET at the links, by the build, though no server can start; a page that was built, behind that server, is NOT RUN"
+  },
+  {
     "name": "explain wave 3 P4: the acceptance's tray step builds the page again",
     "file": "scripts/check-explain-waves.py",
     "edits": [

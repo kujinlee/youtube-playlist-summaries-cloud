@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 368 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 369 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -3520,7 +3520,10 @@ def fetch_w3_links(ctx):
 
 
 def first_followed(page, serve) -> dict:
-    """What `serve` answers to each link of `page` (`follow_links`), read before anything else writes in the page root."""
+    """What `serve` answers to each link of `page` (`follow_links`), read before anything else writes in the page root.
+    A page that was not built has no links: no server is started (r3 CX-1)."""
+    if page["rc"] != 0 or not page["html"]:
+        return {}
     with serve as st:
         if st.rc != 0:
             raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
@@ -8121,6 +8124,19 @@ def _self_test_wave3(case):
                       "https://", "ok"))), answers)], dead_links(ShownPage('<a href="/ok"></a>'), {"/ok": (500, None)})),
          ([], ["(empty)", "None", "#b", "/features#x", "/gone", "/unasked", "//example.com", "http://example.com",
                "https://", "ok"], ["/ok — answered 500"]))
+
+    def links_of(page):      # `fetch_w3_links`' two calls, over a page handed in and a server that does not start
+        with tempfile.TemporaryDirectory(prefix="w3-links-") as t:
+            tree, down = Path(t), lambda: contextlib.nullcontext(Started(0, 1, "no server"))
+            for rel, text in ((FEATURES, W3_SECOND_TREE), (BACKLOG, W3_SECOND_BACKLOG)):
+                (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tree / rel).write_text(text)
+            return judged_as(lambda: w3_links_rule(links_seen(page, first_followed(page, down()), None, tree, down(), tree)))
+    case("explain wave 3 P5: a first build that failed is NOT MET at the links, by the build, though no server can start; a "
+         "page that was built, behind that server, is NOT RUN",
+         lambda: [links_of(p)[0] for p in ({"rc": 1, "out": "x", "html": ""}, {"rc": 0, "out": "x", "html": ""},
+                                           {"rc": 0, "out": "x", "html": "<p>"})],
+         ["NOT MET", "NOT MET", "NOT RUN"])
 
     # ---- P6
     def world(name, rows, **kw):
