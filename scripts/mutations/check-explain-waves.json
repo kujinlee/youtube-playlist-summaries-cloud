@@ -3188,12 +3188,16 @@
     "expect": "explain wave 3 P5: a link to a page that is not there, on the first page alone, ends the acceptance, rc 1"
   },
   {
-    "name": "explain wave 3 P5: the acceptance never follows the first page's links",
+    "name": "explain wave 3 P5: the acceptance follows the first page's links only at its last step",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
         "attempt(lambda: first_followed(seen[\"after\"], serve()))",
-        "{}"
+        "None"
+      ],
+      [
+        "need(seen[\"followed\"])",
+        "first_followed(seen[\"after\"], serve())"
       ]
     ],
     "expect": "explain wave 3 P5: a link of the first page that is dead when it is built, its page there once the tray's step has run, ends the acceptance at the links, rc 1"
