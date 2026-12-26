@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 91 cases
+    python3 scripts/gen-features-page.py --self-test  # 113 cases
 
 WHY THIS EXISTS
 ---------------
@@ -55,10 +55,15 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import functools
 import html as html_lib
 import importlib.util
+import json
+import os
 import pathlib
+import py_compile
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -70,6 +75,10 @@ import ask_answerer  # noqa: E402  (backlog #886: the regenerated mark)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
+TEMPLATE = "scripts/features-template.md"
+# What a page with the Ask tray holds: a copy of `brief-compose.TRAY_MARKERS`, which a self-test case compares. It is
+# copied because an existing page is judged by it even when the composer is absent or will not load.
+TRAY_MARKERS = ('id="tray"', 'id="qbox"', "/questions")
 
 
 def _load(stem: str):
@@ -86,7 +95,7 @@ def default_out() -> pathlib.Path:
 
     The root is `brief-compose.py`'s `served_root`, the one rule every page follows, asked when a run needs it and
     never at import. It raises `SystemExit` with its message for a root it refuses. The one root it returns missing,
-    this project's own `docs/explainers`, is made by `main` once the page has rendered."""
+    this project's own `docs/explainers`, is made by `write_page` once the page has rendered."""
     return _load("brief-compose").served_root() / "features.html"
 
 
@@ -1251,6 +1260,30 @@ def render_node(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[
     return "\n".join(parts)
 
 
+def refresh_hook_installed(root: pathlib.Path) -> bool:
+    """Does the project at `root` rebuild this page by hook? Its settings name the hook's script, and the script is
+    there. Settings that are absent, or that nobody can read as JSON, run no hook."""
+    try:
+        text = (root / ".claude/settings.json").read_text(encoding="utf-8")
+        json.loads(text)
+    except (OSError, ValueError):
+        return False
+    return "regen-features-page.sh" in text and (root / ".claude/hooks/regen-features-page.sh").is_file()
+
+
+def built_html(built_at: str, prs_read: int, hooked: bool) -> str:
+    """The paragraph that says how old the page is. It speaks of the refresh hook only where there is one. PURE."""
+    lead = f'<p class="built"><strong>Built {esc(built_at)}.</strong>'
+    if not hooked:
+        return (f"{lead} This page is as old as that. Build it again with\n"
+                "    <code>python3 scripts/gen-features-page.py</code>.</p>")
+    return f"""{lead} Five of this page's six sources are
+    files, and the regen hook rebuilds it when one changes. The sixth is <code>git log</code>,
+    which no file-watcher can see: merging a PR changes what <em>Recent changes</em> should say and
+    fires no hook. That section — and only that one — can lag; this timestamp is how you tell.
+    {esc(str(prs_read))} PR subjects were read at that moment.</p>"""
+
+
 def render(nodes: list[Node], fragments: dict, built_at: str = "",
            notes: dict | None = None, problems=(), generated_at: str = "", trunks=()) -> str:
     """The whole page fragment. `built_at` defaults to NOW, and that default is the point.
@@ -1297,6 +1330,8 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
                 "EMPTY BECAUSE NOTHING WAS MEASURED — not because nothing touched these "
                 "features. Treat that section as NOT RUN.</p>")
 
+    # ⚠ The legend writes “Not built” with a capital on purpose: the self-test looks for the lower-case marker on a
+    # card, and a legend carrying it too would satisfy that case with the node missing from the page.
     # ⛔ backlog #886: the head carries the mark that tells the Ask answerer this page is REBUILT on every Refresh.
     return f"""{ask_answerer.regenerated_head("Features — what this system does, and what it deliberately does not", "gen-features-page.py")}
 <style>{CSS}
@@ -1315,11 +1350,7 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
 </header>
 {tally_html(tally, tally_columns(tally, order))}
 {index_html}
-<p class="built"><strong>Built {esc(built_at)}.</strong> Five of this page's six sources are
-    files, and the regen hook rebuilds it when one changes. The sixth is <code>git log</code>,
-    which no file-watcher can see: merging a PR changes what <em>Recent changes</em> should say and
-    fires no hook. That section — and only that one — can lag; this timestamp is how you tell.
-    {esc(str(notes.get("prs_read", 0)))} PR subjects were read at that moment.</p>
+{built_html(built_at, notes.get("prs_read", 0), refresh_hook_installed(ROOT))}
 {"".join(body)}
 <footer>
   <p class="legend"><strong>Two of the six sources are keyword matches, and are lower bounds.</strong>
@@ -1330,11 +1361,8 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
     page.</strong> A necessary feature that does not exist has no spec, no row and no code; a page
     that only rendered what exists could never show it. The one-line
     <code>expected-because:</code> is the only barrier to entry, and it is deliberately the only
-    one. ⚠ The capitalisation here is load-bearing: the self-test asserts the lower-case marker on
-    a card, and this sentence carrying it too would satisfy that case with a node absent from the
-    page entirely — measured, it did.</p>
-  <p class="legend">Tree: <code>docs/features.md</code> · Enforced by
-    <code>scripts/check-features.py</code> · Rendered by
+    one.</p>
+  <p class="legend">Tree: <code>docs/features.md</code> · Rendered by
     <code>scripts/gen-features-page.py</code>.</p>
 </footer>
 </div>
@@ -1343,11 +1371,102 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
 """
 
 
+def _has_tray(html: str) -> bool:
+    return all(m in html for m in TRAY_MARKERS)
+
+
+def _keeps_tray(page: pathlib.Path) -> bool:
+    """Is there a page at `page` that this build must not replace by one without the Ask tray? A page that cannot be
+    read counts: only a page seen to have no tray may lose what it might have."""
+    if not page.exists():
+        return False
+    try:
+        return _has_tray(page.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return True
+
+
+def _compose(content: pathlib.Path, private: pathlib.Path, page: pathlib.Path, *source: str) -> subprocess.CompletedProcess:
+    """One run of brief-compose.py: the fragment `content` with the Ask tray, written to `private` and not to `page`,
+    the page it is meant for, which is no source of its own tray. It runs from the caller's folder, and is handed a
+    whole path for the page root, so both programs mean one place by it."""
+    env = dict(os.environ)
+    root = env.get("EXPLAINER_SERVE_ROOT", "").strip()
+    if root:
+        env["EXPLAINER_SERVE_ROOT"] = os.path.abspath(os.path.expanduser(root))
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "brief-compose.py"),
+         "--content", str(content), "--slug", "features", "--out", str(private), "--exclude", str(page),
+         "--title", "Features — what this system does, and what it deliberately does not", *source],
+        env=env, capture_output=True, text=True)
+
+
+def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
+    """`brief-compose.seed_retry` for a compose that ended `rc` and printed `output`: (one retry's arguments, a note).
+    ([], "") when this tree has no composer, and a note alone when it has one that will not load in this process or
+    lacks the function. The guard is here, not there: a file that will not load cannot guard its own load."""
+    if not (ROOT / "scripts/brief-compose.py").is_file():
+        return [], ""
+    try:
+        return _load("brief-compose").seed_retry(rc, output, ROOT)
+    except (Exception, SystemExit) as exc:      # noqa: BLE001 - reported with the page's own outcome
+        return [], (f"   (no first-page retry: scripts/brief-compose.py would not load, or lacks seed_retry "
+                    f"({exc.__class__.__name__}: {' '.join(str(exc).split())}))")
+
+
+def write_page(fragment: str, out: pathlib.Path) -> tuple[str, str]:
+    """Write the page at `out`: `fragment` with the Ask tray, or without it where no page there has one to lose.
+    Returns (why it failed, why it has no tray); both empty when the page was written with its tray.
+
+    ⛔ The composer never writes `out`. It writes into a private folder beside it, and only a page seen to have its tray
+    is renamed over the old one, whatever the composer's exit code says. The folder is the page's own, so the rename
+    stays on one disk, and it starts with a dot, so nothing takes a half-made page for a page. The fragment goes
+    first: if the second rename fails, the page is the old one with its tray and the next build repairs the pair."""
+    page = pathlib.Path(os.path.abspath(out))
+    page.parent.mkdir(parents=True, exist_ok=True)
+    kept = _keeps_tray(page)
+    private = None
+    try:
+        private = pathlib.Path(tempfile.mkdtemp(prefix=".features-", dir=page.parent))
+        content, built = private / ".content", private / page.name
+        content.write_text(fragment, encoding="utf-8")
+        ran, note = _compose(content, built, page), ""
+        if ran.returncode != 0:
+            source, note = _seed_retry(ran.returncode, ran.stderr + ran.stdout)
+            if source:
+                ran = _compose(content, built, page, *source)
+                note = f"   (re-run once with {' '.join(source)}; that failed too)"
+        why = ran.stderr.strip() or ran.stdout.strip() or "no output"
+        if ran.returncode != 0:
+            fault = f"brief-compose.py exited {ran.returncode}: {' '.join(why.split())}"
+        elif not built.is_file():
+            fault = "brief-compose.py exited 0 and wrote no page"
+        elif not _has_tray(built.read_text(encoding="utf-8", errors="replace")):
+            fault = "brief-compose.py exited 0 and wrote a page without the Ask tray"
+        else:
+            name = f"{page.stem}.fragment.html"
+            os.replace(private / name, page.with_name(name))
+            os.replace(built, page)
+            return "", ""
+        if kept:
+            return fault, ""
+        built.write_text(fragment, encoding="utf-8")
+        os.replace(built, page)
+        said = why.splitlines() if ran.returncode != 0 else [fault]
+        return "", "\n".join(["   " + line for line in said] + ([note] if note else []))
+    except OSError as exc:
+        return " ".join(str(exc).split()), ""
+    finally:
+        if private is not None:
+            shutil.rmtree(private, ignore_errors=True)
+
+
 # ---------------------------------------------------------------- self-test
 # The page root cases run this generator, and the backlog generator beside it, as a CHILD in a small tree made for the
 # run, so the page root, the home folder and the folder it runs from are the case's own and every file it makes is seen.
 _ROOT_FILES = ("page_chrome.py", "page_markup.py", "ask_answerer.py", "backlog_vocab.py", "check-docs.py",
-               "check-features.py", "check-anchors.py", "gen-backlog-page.py", "brief-compose.py")
+               "check-features.py", "check-anchors.py", "gen-backlog-page.py", "brief-compose.py",
+               "features-template.md", "backlog-template.md")
 _ROOT_SEED = ".agents/skills/explain-topic/seed-page.html"      # a page that holds the Ask tray, for the composer to lift
 _ROOT_TREE = "## SITE\n### lantern\nstate: built\nfor: Lights the path.\nareas: garden\n"
 _ROOT_BACKLOG = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
@@ -1380,18 +1499,32 @@ _ROOT_SETTINGS = (
 )
 
 
+@functools.lru_cache(maxsize=None)
+def _root_bytecode() -> tuple:
+    """(cache file name, its bytes) for each script a box holds, compiled once. A box is given them, so its run does not
+    compile what it imports. Python checks each against its script's time and size, so one that a `prep` rewrites is
+    compiled again."""
+    here = pathlib.Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory() as td:
+        made = [pathlib.Path(importlib.util.cache_from_source(str(here / n))).name for n in _ROOT_FILES if n[-3:] == ".py"]
+        for name, cache in zip(_ROOT_FILES, made):
+            py_compile.compile(str(here / name), str(pathlib.Path(td) / cache), doraise=True)
+        return tuple((cache, (pathlib.Path(td) / cache).read_bytes()) for cache in made)
+
+
 def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "tree", prep=None) -> dict:
-    """One run of `gen` in a fresh box: its exit code, its words with the box written `<w>`, and every path it made."""
-    import os
-    import shutil
+    """One run of `gen` in a fresh box: its exit code, its words with the box written `<w>`, every path it made, and
+    every file there before it that it altered or removed."""
     here = pathlib.Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as td:
         box = pathlib.Path(td).resolve()
-        (box / "tree/scripts").mkdir(parents=True)
+        (box / "tree/scripts/__pycache__").mkdir(parents=True)
         (box / "tree/docs").mkdir()
         (box / "owner").mkdir()
         for name in (pathlib.Path(__file__).name, *_ROOT_FILES):
             shutil.copy2(here / name, box / "tree/scripts" / name)
+        for name, code in _root_bytecode():
+            (box / "tree/scripts/__pycache__" / name).write_bytes(code)
         (box / "tree/docs/features.md").write_text(_ROOT_TREE)
         (box / "tree/docs/backlog.md").write_text(_ROOT_BACKLOG)
         if prep is not None:
@@ -1402,12 +1535,15 @@ def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "
             # `./x` stays relative, read from `cwd`; any other name is a folder of the box.
             env["EXPLAINER_SERVE_ROOT"] = str(box / serve) if serve.strip() and serve[:2] != "./" else serve
         before = set(box.rglob("*"))
+        held = {p: p.read_bytes() for p in before if p.is_file()}
         r = subprocess.run([sys.executable, str(box / "tree/scripts" / gen), *(a.replace("<w>", str(box)) for a in argv)],
                            cwd=box / cwd, env=env, capture_output=True, text=True, timeout=120)
         page = re.search(r"^wrote (/\S+)", r.stdout, re.M)
         return {"rc": r.returncode, "out": r.stdout.replace(str(box), "<w>").strip(),
                 "err": r.stderr.replace(str(box), "<w>").strip(),
                 "made": sorted(p.relative_to(box).as_posix() for p in set(box.rglob("*")) - before),
+                "changed": sorted(p.relative_to(box).as_posix() for p, b in held.items()
+                                  if not p.is_file() or p.read_bytes() != b),
                 "page": pathlib.Path(page.group(1)).read_text() if page else ""}
 
 
@@ -1447,6 +1583,7 @@ def _cut_j_cases(check) -> None:
     """The features page goes under the one page root, `brief-compose.py`'s `served_root`."""
     from concurrent.futures import ThreadPoolExecutor
     me = pathlib.Path(__file__).name
+    _root_bytecode()                            # compiled here, before the runs that share it
     with ThreadPoolExecutor(6) as pool:
         nine = [(name, answer, *(pool.submit(_root_run, gen, ("--print-out",), serve, cwd, prep)
                                  for gen in ("gen-backlog-page.py", me)))
@@ -1525,6 +1662,326 @@ def _cut_j_cases(check) -> None:
             return p.stdout.strip() or p.stderr.strip()[-300:]
     check("explain wave 3 cut J: importing the generator under a root that names a file raises nothing — the root is "
           "read when it runs, and no fixed DEFAULT_OUT is left", imported("a-file"), "False True")
+
+
+# The cases below put what a run needs in its box with these. A `prep` takes the box.
+def _all(*preps):
+    return lambda box: [prep(box) for prep in preps]
+
+
+def _seed_in(box: pathlib.Path) -> None:
+    """The seed page this project ships, where the composer looks for it."""
+    (box / "tree" / _ROOT_SEED).parent.mkdir(parents=True)
+    (box / "tree" / _ROOT_SEED).write_bytes((pathlib.Path(__file__).resolve().parent.parent / _ROOT_SEED).read_bytes())
+
+
+def _page_at(rel: str, tray: bool):
+    """A page a reader already has at `rel`: one the composer could lift the Ask tray from, or one without it."""
+    def prep(box: pathlib.Path) -> None:
+        (box / rel).parent.mkdir(parents=True, exist_ok=True)
+        (box / rel).write_text((pathlib.Path(__file__).resolve().parent.parent / _ROOT_SEED).read_text() if tray else
+                               "<p>the page before this run</p>")
+    return prep
+
+
+def _composer(end: str, without: str = ""):
+    """A stand-in `brief-compose.py`: it loads, answers what the real one answers (less the name `without`), and when
+    run says so and does `end`, where `out` is the file it was told to write."""
+    def prep(box: pathlib.Path) -> None:
+        here = box / "tree/scripts"
+        (here / "brief-compose.py").rename(here / "composer-real.py")
+        (here / "brief-compose.py").write_text(f"""import importlib.util, pathlib, sys
+here = pathlib.Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("composer_real", here / "composer-real.py")
+real = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(real)
+for name in ("served_root", "has_tray", "seed_retry"):
+    if name != {without!r} and hasattr(real, name):
+        globals()[name] = getattr(real, name)
+if __name__ == "__main__":
+    out = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+    (here.parent / "composer-ran").write_text("yes")
+    {end}
+""")
+    return prep
+
+
+def _broken_composer(box: pathlib.Path) -> None:
+    (box / "tree/scripts/brief-compose.py").write_text("raise RuntimeError('broken at import')\n")
+
+
+def _no_composer(box: pathlib.Path) -> None:
+    (box / "tree/scripts/brief-compose.py").unlink()
+
+
+def _replace_fails(call: int):
+    """The generator's `os.replace` number `call` raises; 0 is every one. The private folder's parent is noted."""
+    def prep(box: pathlib.Path) -> None:
+        with (box / "tree/scripts/page_chrome.py").open("a") as f:
+            f.write(f"""
+
+import os as _os, sys as _sys
+if _sys.argv[0].endswith("gen-features-page.py"):
+    _real, _calls = _os.replace, []
+    def _replace(a, b):
+        _calls.append(a)
+        if {call} in (0, len(_calls)):
+            print("replacing from", _os.path.dirname(_os.path.dirname(a)), file=_sys.stderr)
+            raise OSError("no room for it")
+        return _real(a, b)
+    _os.replace = _replace
+""")
+    return prep
+
+
+def _hook(settings: str, script: bool):
+    """This project's hook settings, and whether the script they may name is there."""
+    def prep(box: pathlib.Path) -> None:
+        (box / "tree/.claude/hooks").mkdir(parents=True)
+        (box / "tree/.claude/settings.json").write_text(settings)
+        if script:
+            (box / "tree/.claude/hooks/regen-features-page.sh").write_text("exit 0\n")
+    return prep
+
+
+_HOOK_SETTINGS = '{"hooks": {"PostToolUse": [{"hooks": [{"command": ".claude/hooks/regen-features-page.sh"}]}]}}'
+# A project that shares no node name, row title or area with the shipped templates, and has other counts.
+_HARBOUR_TREE = ("## HARBOUR\nslug: harbour\nfor: An invented harbour.\n\n"
+                 "### pilot-desk\nstate: built\nfor: Guides a vessel in.\nareas: (piloting)\n\n"
+                 "### tide-table\nstate: built\nfor: Tells when the water is high.\nareas: (tides)\n\n"
+                 "### crane-yard\nstate: built\nfor: Lifts cargo.\nareas: (cranes)\n\n"
+                 "### lamp-room\nstate: built\nfor: Keeps the beacons lit.\nareas: (lamps)\n")
+_HARBOUR_ROWS = ("Mark the northern shoal", "Print the spring tides", "Oil the third winch", "Weigh each sling",
+                 "Replace a cracked lens", "Trim the wick")
+_HARBOUR_BACKLOG = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+                    "|---|------|---------|------|--------|--------|\n" + "".join(
+                        f"| {n} | 🟡 **{t}** — why | x | S | ({area}) | open |\n" for n, (t, area) in enumerate(
+                            zip(_HARBOUR_ROWS, ("piloting", "tides", "cranes", "cranes", "lamps", "lamps")), 11)))
+_TEMPLATE_WORDS = ("reader-site", "welcome-screen", "setup-notes", "site-pages", "onboarding",
+                   "Sketch the welcome screen a new reader lands on",
+                   "Write the three-step setup note for the welcome screen",
+                   "Search box drops a query that holds an accented letter", "Pick a colour scheme for printed pages")
+# Node names of the project this generator was written in: none may be fixed text of a page built elsewhere.
+_HOME_NODES = ("summarise-a-playlist", "browse-the-library", "dig-deeper", "corrections-in-cloud", "share-and-download",
+               "cloud-sync", "job-queue-and-worker-lifecycle", "serve-path-bounding", "spend-control",
+               "stable-blob-addressing", "concurrency-safety", "access-control", "dev-infrastructure", "prod-smoke",
+               "automated-test-suites", "guard-and-gate-harness", "dev-speed", "token-usage", "memory-recall",
+               "comprehensibility-suite", "review-decides-itself", "process-harness")
+
+
+def _template_world(box: pathlib.Path) -> None:
+    for name in ("features", "backlog"):
+        (box / f"tree/docs/{name}.md").write_bytes((box / f"tree/scripts/{name}-template.md").read_bytes())
+
+
+def _harbour_world(box: pathlib.Path) -> None:
+    (box / "tree/docs/features.md").write_text(_HARBOUR_TREE)
+    (box / "tree/docs/backlog.md").write_text(_HARBOUR_BACKLOG)
+
+
+def _goal_files(box: pathlib.Path) -> None:
+    (box / "tree/docs/goal-threads.md").write_text("")
+    (box / "tree/docs/goal-tree-answers.json").write_text('{"answers": []}')
+
+
+def _build_faults(setting: str, answer: str, backlog: dict, features: dict) -> list[str]:
+    """PURE. What is wrong with two builds under one setting: the same exit code, page folder, refusal and folders
+    made, and the folder is the one `answer` names."""
+    def told(r: dict, page: str) -> tuple:
+        wrote = re.search(r"^wrote (\S+)", r["out"], re.M)
+        return (r["rc"], wrote.group(1).replace(f"{page}.html", "PAGE") if wrote else r["err"],
+                [m.replace(f"{page}.html", "PAGE") for m in r["made"]], "WITHOUT the Ask tray" in r["out"])
+    b, f = told(backlog, "backlog-table"), told(features, "features")
+    right = (f[:2] == (0, f"{answer}PAGE") if answer.startswith("<w>") else f[0] == 2 and answer in f[1] and not f[2])
+    return ([] if right else [f"{setting}: features ended {f}"]) + ([] if b == f else [f"{setting}: {b} is not {f}"])
+
+
+def _cut_k_cases(check) -> None:
+    """A first build that works, and a page with its Ask tray that is never replaced by one without."""
+    from concurrent.futures import ThreadPoolExecutor
+    me = pathlib.Path(__file__).name
+    _root_bytecode()                            # compiled here, before the runs that share it
+    F, B, FRAG = "pages/features.html", "pages/backlog-table.html", "pages/features.fragment.html"
+    old = _page_at(F, True)
+    sourced = _all(old, _seed_in, _page_at(B, True), _tray_page_in("pages"))
+    folder = lambda b: (b / "pages").mkdir()
+    to = ("--out", "<w>/pages/features.html")
+
+    def no_file(name: str):
+        """Build without `docs/<name>.md`, run the command that prints, and build again."""
+        gone = _all(_template_world, lambda b: (b / f"tree/docs/{name}.md").unlink())
+        first = _root_run(me, (), "pages", "tree", _all(folder, gone))
+        commands = re.findall(r"\bcp [^\n`]+", first["out"] + first["err"])
+
+        def copied(b: pathlib.Path) -> None:
+            gone(b)
+            subprocess.run(commands[0] if commands else "exit 1", shell=True, cwd=b / "tree", timeout=60)
+        return first, commands, _root_run(me, (), "pages", "tree", _all(folder, copied))
+
+    with ThreadPoolExecutor(8) as pool:
+        run = lambda argv=(), serve="pages", cwd="tree", prep=None, gen=me: pool.submit(  # noqa: E731
+            _root_run, gen, argv, serve, cwd, prep)
+        missing = [pool.submit(no_file, name) for name in ("features", "backlog")]
+        first_page = run(prep=_all(folder, _seed_in))
+        bare, trayless, kept = run(prep=folder), run(prep=_page_at(F, False)), run(prep=old)
+        poor = '"<p>a page without it</p>"'
+        stood = [run(prep=_all(sourced, _composer(end))) for end in (
+            f"out.write_text({poor}); print('it broke', file=sys.stderr); sys.exit(3)", "pass", f"out.write_text({poor})")]
+        worlds = [run(prep=_all(folder, world)) for world in (_template_world, _harbour_world)]
+        hooked = run(prep=_all(folder, _hook(_HOOK_SETTINGS, True)))
+        checked = run(serve=None, prep=_all(_template_world, _goal_files), gen="check-features.py")
+        nine = [(name, answer, *(run((), serve, cwd, prep, gen) for gen in ("gen-backlog-page.py", me)))
+                for name, serve, cwd, prep, answer in _ROOT_SETTINGS]
+        subfolder = run((), "./pages", "tree/scripts", _all(_page_at("tree/scripts/" + F, True),
+                                                            _tray_page_in("tree/scripts/pages")))
+        linked = [run(("--out", f"<w>/else/{page}.html"), "tree/docs/explainers", "tree", lambda b: (
+            _other_link(b), (b / "tree/docs/explainers").symlink_to(b / "real")), gen)
+            for page, gen in (("backlog-table", "gen-backlog-page.py"), ("features", me))]
+        renames = [run(prep=_all(sourced, _replace_fails(1))), run(prep=_all(sourced, _replace_fails(2)))]
+        unloaded = [run(to, prep=p) for p in (_no_composer, _broken_composer, _composer("sys.exit(4)", "seed_retry"))]
+        unloaded_kept = [run(to, prep=_all(old, p)) for p in (_no_composer, _broken_composer)]
+        no_home = lambda b: (b / "owner").rmdir()
+        elsewhere = lambda b: (b / "else").mkdir()
+        deep = [run((), "else/docs/explainers", "else", _all(elsewhere, _seed_in)),
+                run((), None, "tree", _all(no_home, _seed_in)),
+                run(("--out", "<w>/a/b/map.html"), None, "tree", _seed_in)]
+        deep_bad = [run(("--out", "<w>/a/b/map.html"), None, "tree", p)
+                    for p in (_composer("raise RuntimeError('broken when run')"), _all(_seed_in, _replace_fails(0)))]
+
+    said = [(first["rc"], first["err"].splitlines(), commands, first["made"], second["rc"], F in second["made"])
+            for first, commands, second in (f.result() for f in missing)]
+    check("explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one "
+          "command that copies its template; that command run, the page builds", said,
+          [(2, [f"CANNOT RUN — <w>/tree/docs/{n}.md is missing. Treat this as NOT RUN.",
+                f"cp scripts/{n}-template.md docs/{n}.md"], [f"cp scripts/{n}-template.md docs/{n}.md"], [], 0, True)
+           for n in ("features", "backlog")])
+    r = first_page.result()
+    check("explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, and "
+          "its fragment is kept beside it",
+          (r["rc"], r["made"], [m in r["page"] for m in ('id="tray"', 'id="qbox"', "/questions", "Lights the path.")],
+           "⚠" in r["out"]), (0, [FRAG, F], [True] * 4, False))
+    warned = lambda r: (r["rc"], [ln for ln in r["out"].splitlines() if ln.startswith("⚠")], 'id="tray"' in r["page"],  # noqa: E731
+                        "Lights the path." in r["page"])
+    no_tray = (0, ["⚠  WITHOUT the Ask tray — brief-compose.py could not lift one:"], False, True)
+    r = bare.result()
+    check("explain wave 3 cut K: with no page there and no tray to lift, the page is written without one and says so",
+          (warned(r), r["made"]), (no_tray, [F]))
+    r = trayless.result()
+    check("explain wave 3 cut K: a page without a tray is replaced by a newer one without a tray, which says so",
+          (warned(r), r["made"], r["changed"]), (no_tray, [], [F]))
+
+    # What a page that has its tray must see: exit 1, one line saying why, and nothing on disk altered or left behind.
+    def held(r: dict, reason: str) -> tuple:
+        lines = [ln for ln in r["err"].splitlines() if ln.startswith("FAILED — ")]
+        return (r["rc"], len(lines), reason in "".join(lines), "".join(lines).endswith("; <w>/pages/features.html is kept "
+                "as it was"), r["changed"], [m for m in r["made"] if m != "tree/composer-ran"], "wrote" in r["out"])
+    safe = (1, 1, True, True, [], [], False)
+    check("explain wave 3 cut K: a page that has its tray is kept, byte for byte, when no tray can be lifted: FAILED and "
+          "why, exit 1", held(kept.result(), "brief-compose.py exited 1: brief-compose: "), safe)
+    for r, name, reason in zip((f.result() for f in stood), (
+            "a composer that writes a page without a tray and fails", "a composer that passes and writes nothing",
+            "a composer that passes and writes a page without a tray"), (
+            "brief-compose.py exited 3: it broke;", "brief-compose.py exited 0 and wrote no page;",
+            "brief-compose.py exited 0 and wrote a page without the Ask tray;")):
+        check(f"explain wave 3 cut K: {name} does not cost a page its tray, though the seed page and another page with "
+              "a tray are there", (held(r, reason), "tree/composer-ran" in r["made"]), (safe, True))
+
+    pages = [f.result()["page"] for f in worlds]
+    words = (_TEMPLATE_WORDS, ("harbour", "pilot-desk", "tide-table", "crane-yard", "lamp-room", "piloting",
+                               *_HARBOUR_ROWS))
+    seen = lambda page, some: [w for w in some if re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", page)]  # noqa: E731
+    check("explain wave 3 cut K: each of two projects' pages shows every node and open row of its own, nothing of the "
+          "other's, and no node of the project the generator was written in",
+          [([w for w in words[i] if w not in seen(pages[i], words[i]) and w not in ("onboarding", "piloting")],
+            seen(pages[i], words[1 - i]), seen(pages[i], _HOME_NODES)) for i in (0, 1)], [([], [], [])] * 2)
+    hooks = []
+    for settings, script in ((_HOOK_SETTINGS, True), ('{"hooks": {}}', True), (_HOOK_SETTINGS, False),
+                             (_HOOK_SETTINGS + "}", True), (None, True)):
+        with tempfile.TemporaryDirectory() as td:
+            _hook(settings or "", script)(pathlib.Path(td))
+            if settings is None:
+                (pathlib.Path(td) / "tree/.claude/settings.json").unlink()
+            hooks.append(refresh_hook_installed(pathlib.Path(td) / "tree"))
+            hooks += [refresh_hook_installed(pathlib.Path(td) / "owner")] if settings is None else []   # no folder at all
+    shown = [hooked.result()["page"], pages[0]]             # a build with the hook, and one with no settings at all
+    built = [" ".join(re.findall(r'<p class="built">(.*?)</p>', page, re.S)[0].split()) if page else "no page"
+             for page in shown]
+    whens = [re.sub(r"\d{4}-\d\d-\d\d[ T]\d\d:\d\d", "<when>", text) for text in built]
+    plain = ("<strong>Built <when>.</strong> This page is as old as that. Build it again with "
+             "<code>python3 scripts/gen-features-page.py</code>.")
+    check("explain wave 3 cut K: the page speaks of its refresh hook only where the settings name it and its script is "
+          "there; everywhere else it gives its build time and the command. No page names a checker or the self-test",
+          (hooks, whens, [seen(page, ("Enforced by", "scripts/check-features.py", "the self-test")) for page in shown]),
+          ([True, False, False, False, False, False],
+           ["<strong>Built <when>.</strong> Five of this page's six sources are files, and the regen hook rebuilds it "
+            "when one changes. The sixth is <code>git log</code>, which no file-watcher can see: merging a PR changes "
+            "what <em>Recent changes</em> should say and fires no hook. That section — and only that one — can lag; this "
+            "timestamp is how you tell. 0 PR subjects were read at that moment.", plain], [[]] * 2))
+    r = checked.result()
+    check("explain wave 3 cut K: the shipped feature map passes check-features.py beside the shipped backlog",
+          (r["rc"], r["out"]), (0, "feature map: 4 nodes (3 built, 0 absent, 1 stateless); 4 backlog areas all claimed "
+                                   "exactly once"))
+
+    rows = [(name, answer, b.result(), f.result()) for name, answer, b, f in nine]
+    check("explain wave 3 cut K: a build ends as the backlog generator's does in each of the nine settings of "
+          "EXPLAINER_SERVE_ROOT — the same folder, exit code, refusal and folders made",
+          [bad for row in rows for bad in _build_faults(*row)], [])
+    name, answer, b, _f = rows[0]
+    twin = {**b, "out": b["out"].replace("backlog-table", "features"),
+            "made": [m.replace("backlog-table", "features") for m in b["made"]]}
+    check("explain wave 3 cut K: the nine-settings build comparison accepts a true twin, and refuses a page in another "
+          "folder", [len(_build_faults(name, answer, b, x)) for x in (
+              twin, {**twin, "out": twin["out"].replace("owner/explainers", "pages")})], [0, 2])
+    check("explain wave 3 cut K: the nine-settings build comparison refuses one folder more",
+          len(_build_faults("unset", "<w>/owner/explainers/", b, {**twin, "made": ["extra", *twin["made"]]})), 1)
+    r = subfolder.result()
+    check("explain wave 3 cut K: a relative root, used from a subfolder that holds an older page, has that page rebuilt "
+          "with its tray", (r["rc"], r["out"].split("  ")[0], r["changed"], r["made"]),
+          (0, "wrote pages/features.html", ["tree/scripts/pages/features.html"],
+           ["tree/scripts/pages/features.fragment.html"]))
+    b, f = (x.result() for x in linked)
+    check("explain wave 3 cut K: with docs/explainers a symlink and --out elsewhere, both generators write the page "
+          "without its tray and exit 0", (_build_faults("linked", "<w>/else/", b, f), warned(f)), ([], no_tray))
+
+    check("explain wave 3 cut K: a rename that fails, the fragment's or the page's, leaves the old page with its tray and "
+          "no private folder: FAILED, exit 1; the private folder was in the page's own folder",
+          [(held({**r, "made": [m for m in r["made"] if m != FRAG]}, "no room for it"), FRAG in r["made"],
+            "replacing from <w>/pages\n" in r["err"] + "\n") for r in (f.result() for f in renames)],
+          [(safe, False, True), (safe, True, True)])
+    notes = [re.findall(r"^   \((no first-page retry: .*)\)$", f.result()["out"], re.M) for f in unloaded]
+    lead = "no first-page retry: scripts/brief-compose.py would not load, or lacks seed_retry "
+    check("explain wave 3 cut K: with no composer, one that raises on import, or one without seed_retry, a first page is "
+          "written without its tray, exit 0; the last two name the exception",
+          ([warned(f.result()) for f in unloaded], notes[0], notes[1], [n[:len(lead) + 15] for n in notes[2]]),
+          ([no_tray] * 3, [], [lead + "(RuntimeError: broken at import)"], [lead + "(AttributeError"]))
+    check("explain wave 3 cut K: a page that has its tray is kept when the composer is absent, and when it raises on "
+          "import: the generator reads the page itself",
+          [held(f.result(), why) for f, why in zip(unloaded_kept, ("No such file or directory", "broken at import"))],
+          [safe, safe])
+    ends = [f.result() for f in deep]
+    check("explain wave 3 cut K: an output folder missing two levels deep is made, whether the root setting, the home "
+          "folder or --out names it; the fragment takes the page's own name",
+          [(x["rc"], x["made"], 'id="tray"' in x["page"]) for x in ends],
+          [(0, ["else/docs", "else/docs/explainers", "else/docs/explainers/features.fragment.html",
+                "else/docs/explainers/features.html"], True),
+           (0, ["owner", "owner/explainers", "owner/explainers/features.fragment.html", "owner/explainers/features.html"],
+            True), (0, ["a", "a/b", "a/b/map.fragment.html", "a/b/map.html"], True)])
+    ends = [f.result() for f in deep_bad]
+    check("explain wave 3 cut K: with a new output folder, a composer that raises leaves only the page without its tray, "
+          "and a rename that fails leaves nothing: the private folder goes either way",
+          [(x["rc"], [m for m in x["made"] if m != "tree/composer-ran"], "is kept" in x["err"]) for x in ends],
+          [(0, ["a", "a/b", "a/b/map.html"], False), (1, ["a", "a/b"], False)])
+
+    with tempfile.TemporaryDirectory() as td:
+        there = [pathlib.Path(td) / name for name in ("tray.html", "plain.html", "a-folder", "absent.html")]
+        there[0].write_text("".join(TRAY_MARKERS))
+        there[1].write_text("<p>no tray</p>")
+        there[2].mkdir()
+        loses = [_keeps_tray(page) for page in there]
+    check("explain wave 3 cut K: this file's copy of the tray markers is the composer's, and a page is read as having "
+          "its tray only with all of them; an output that is there and cannot be read counts as having it",
+          (TRAY_MARKERS, _has_tray("".join(TRAY_MARKERS[1:])), loses),
+          (_load("brief-compose").TRAY_MARKERS, False, [True, False, True, False]))
 
 
 def self_test() -> int:
@@ -2486,6 +2943,7 @@ def _self_test_body() -> int:
           ("gen-features-page.py", 0, 1))
 
     _cut_j_cases(check)
+    _cut_k_cases(check)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
@@ -2518,9 +2976,9 @@ def main() -> int:
     # Every `PR #N` this page renders links to GitHub (backlog #470); no GitHub remote -> plain text.
     page_markup.use_repo(page_markup.origin_repo(ROOT))
 
-    for p in (DOCS / "features.md", DOCS / "backlog.md"):
+    for p, template in ((DOCS / "features.md", TEMPLATE), (DOCS / "backlog.md", "scripts/backlog-template.md")):
         if not p.is_file():
-            print(f"CANNOT RUN — {p} is missing. Treat this as NOT RUN.", file=sys.stderr)
+            print(f"CANNOT RUN — {p} is missing. Treat this as NOT RUN.\ncp {template} docs/{p.name}", file=sys.stderr)
             return 2
 
     map_text = (DOCS / "features.md").read_text()
@@ -2566,28 +3024,22 @@ def main() -> int:
         print(f"wrote fragment {args.fragment_only}")
         return 0
 
-    if args.out is None:                        # made only now, so a refused build leaves no folder behind
-        out.parent.mkdir(parents=True, exist_ok=True)
     # The Ask tray is LIFTED by brief-compose.py, never re-implemented here — one tray, four
-    # page-producing callers.
-    with tempfile.TemporaryDirectory() as td:
-        frag = pathlib.Path(td) / "features-fragment.html"
-        frag.write_text(fragment)
-        # Run from the caller's folder, as `out` was: elsewhere a relative root names a second place.
-        r = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "brief-compose.py"),
-             "--content", str(frag), "--slug", "features", "--out", str(out),
-             "--title", "Features — what this system does, and what it deliberately does not"],
-            capture_output=True, text=True)
-    if r.returncode != 0 or not out.is_file():
-        print(f"FAILED — brief-compose did not write {out}:\n{r.stdout}{r.stderr}",
-              file=sys.stderr)
+    # page-producing callers. The output's folder is made here too, so a refused build leaves none behind.
+    failed, trayless = write_page(fragment, out)
+    if failed:
+        print(f"FAILED — {failed}; {out} {'is kept as it was' if out.exists() else 'was not written'}", file=sys.stderr)
         return 1
 
     built = sum(1 for n in nodes if n.state == "built")
     n_frag = sum(len(v) for f in fragments.values() for v in f.values())
     print(f"wrote {out}  ({len(nodes)} nodes, {built} built, "
           f"{absence_line(nodes)}, {n_frag} fragments)")
+    if trayless:
+        # The refresh button shows the lines that start with this sign, so the loss is said where the page is read.
+        print("⚠  WITHOUT the Ask tray — brief-compose.py could not lift one:")
+        print(trayless)
+        print("   The page renders and reloads; only the ask-a-question button is missing.")
     print("     http://127.0.0.1:7391/features   (start: python3 scripts/explainer-serve.py)")
     return 0
 

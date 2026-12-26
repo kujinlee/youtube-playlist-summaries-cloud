@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 352 cases
+    python3 scripts/brief-compose.py --self-test  # 353 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -952,6 +952,20 @@ def seed_is_current(repo: pathlib.Path = REPO) -> bool:
 
 def has_tray(html: str) -> bool:
     return all(m in html for m in TRAY_MARKERS)
+
+
+def seed_retry(rc: int, output: str, repo: pathlib.Path) -> tuple[list[str], str]:
+    """What a caller does after a compose that ended `rc` and printed `output`: (the arguments of one retry, a note).
+
+    A project's first page has no page to lift a tray from, and that refusal names `SEED_REMEDY`. The retry takes the
+    seed page `repo` holds; where it holds none there is no retry, and the note says so. Any other ending gives neither.
+    The page generators ask this, each under its own guard, for a composer that will not load cannot answer."""
+    if rc == 0 or SEED_REMEDY not in output:
+        return [], ""
+    seed = repo / SEED_PAGE
+    if not seed.is_file():
+        return [], f"   (the seed page {seed} is not in this tree, so no first-page retry was made)"
+    return ["--source", str(seed)], ""
 
 
 # The selectors without which what survives is not a tray: its container and its input. Used as
@@ -4698,6 +4712,22 @@ const out = {};
             _fresh_errs.append(" ".join(_cp.stderr.splitlines()[-1:]))
             _fresh_runs.append((_cp.returncode, len(list((_proj / _r).glob("*-topic-first.html")))
                                 if (_proj / _r).is_dir() else "absent", "EXPLAINER_SERVE_ROOT" in _cp.stderr))
+        _with_seed, _no_seed = _t / "with-seed", _t / "no-seed"
+        (_with_seed / SEED_PAGE).parent.mkdir(parents=True)
+        (_with_seed / SEED_PAGE).write_text("<p>seed</p>", encoding="utf-8")
+        _named = f"brief-compose: nothing to lift from. For a project's first page, re-run with\n  {SEED_REMEDY}"
+        try:
+            _retries = [seed_retry(1, _named, _with_seed), seed_retry(2, _named, _no_seed),
+                        seed_retry(0, _named, _with_seed), seed_retry(1, "brief-compose: another fault", _with_seed)]
+        except Exception as _e:                         # noqa: BLE001 - a raise is a FAIL, never a pass
+            _retries = repr(_e)
+        case("explain wave 3 cut K: seed_retry gives one retry's arguments only for a failed run that named the seed "
+             "remedy while the seed page is there; a missing seed page is a note, and a passing run or another fault is "
+             "neither",
+             _retries == [(["--source", str(_with_seed / SEED_PAGE)], ""),
+                          ([], f"   (the seed page {_no_seed / SEED_PAGE} is not in this tree, so no first-page retry "
+                               "was made)"),
+                          ([], ""), ([], "")], f"{_retries}")
         case("⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one "
              "letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)",
              _fresh_runs == [(0, 1, False), (1, "absent", True)],
