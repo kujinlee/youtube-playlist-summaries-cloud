@@ -3369,7 +3369,8 @@ def w3_links_rule(obs):
         lost = [n for n, title in obs["rows"].items() if n not in rows or title not in rows[n].text]
         said += [f"{name}: the text of rows {_few(lost)} is not shown"] if lost else []
         if "backlog-table" not in absent:
-            bad = [n for n, p in rows.items() if f"/backlog-table#i{n}" not in p.links]
+            bad = [n for n, p in rows.items() if ("/backlog-table", f"i{n}") not in [
+                tuple((h or "").split("#", 1)) for h in p.links]]
             said += [f"{name}: rows {_few(bad)} do not link to their row"] if bad else []
         said += [f"{name}: a row is marked `no such backlog row`"] if "no such backlog row" in b["html"] else []
         dead = dead_links(page, b["answers"])
@@ -7612,13 +7613,13 @@ sock.serve_forever()
     _wave2_cases(case, met)
     _tray_accept_cases(case)
     _claim_cases(case)
-    _wave3_cases(case)
+    _self_test_wave3(case)
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
 
 
-def _w3_page(nodes=("site", "alpha-node"), rows=((1, "Sketch the welcome screen"),), views=(), toc=True, extra="",
+def _self_test_w3_page(nodes=("site", "alpha-node"), rows=((1, "Sketch the welcome screen"),), views=(), toc=True, extra="",
              built="<strong>Built 2026-12-25T21:44.</strong> Run <code>python3 scripts/gen-features-page.py</code>.",
              legend="Tree: <code>docs/features.md</code>") -> str:
     """A stand-in features page in the generator's markup; `views` are the other pages it links to."""
@@ -7638,7 +7639,7 @@ def _stay_met(rule, good, broken: dict):
     return rule(good)[0], [name for name, obs in broken.items() if rule(obs)[0]]
 
 
-def _wave3_cases(case):
+def _self_test_wave3(case):
     """Explain wave 3, plan Task 1: each target's rule at one met observation, and not met when ANY ONE of the
     observations its row lists is broken alone; then the readers, the registration and the pins."""
     READS = (True, [])
@@ -7693,17 +7694,17 @@ def _wave3_cases(case):
              "code": {"runs": nine(False, rc=1)}, "words": {"runs": nine(False, said="/elsewhere/PAGE.html")},
              "folder made": {"runs": nine(False, made=["w", "w/PAGE.html"])}, "no page": both(False, made=[])}), READS)
     first = {"rc": 0, "out": "wrote /t/features.html", "said": "/t/features.html", "want": "/t/features.html",
-             "html": _w3_page(), "nodes": ["site", "alpha-node"], "home": []}
+             "html": _self_test_w3_page(), "nodes": ["site", "alpha-node"], "home": []}
     case("explain wave 3 P2: w3-page-under-project-root is MET on the page at the project's root with one heading a node, and "
          "NOT MET on another exit code, another path named, no file, a node missing, one unasked, one drawn twice, or a "
          "file under <HOME>/explainers",
          lambda: _stay_met(w3_first_page_rule, first, {
              "exit 1": {**first, "rc": 1}, "path": {**first, "said": "/h/features.html"}, "no line": {**first, "said": None},
              "no file": {**first, "html": ""}, "missing": {**first, "nodes": ["site", "alpha-node", "beta-node"]},
-             "unasked": {**first, "nodes": ["site"]}, "no nodes": {**first, "nodes": [], "html": _w3_page(nodes=("x",))},
-             "twice": {**first, "html": _w3_page(nodes=("site", "alpha-node", "alpha-node"))},
+             "unasked": {**first, "nodes": ["site"]}, "no nodes": {**first, "nodes": [], "html": _self_test_w3_page(nodes=("x",))},
+             "twice": {**first, "html": _self_test_w3_page(nodes=("site", "alpha-node", "alpha-node"))},
              "home": {**first, "home": ["features.html"]}}), READS)
-    one = {"rc": 0, "out": "", "html": _w3_page(), "at": "/s/x.html", "root": [], "home": []}
+    one = {"rc": 0, "out": "", "html": _self_test_w3_page(), "at": "/s/x.html", "root": [], "home": []}
     outs = {"nodes": ["site", "alpha-node"], "--out": one, "--fragment-only": one}
     case("explain wave 3 P2: w3-out-flags is MET when both options write where told and nowhere else, and NOT MET when either "
          "one fails, writes nothing there, writes in the page root as well, or under <HOME>/explainers",
@@ -7745,7 +7746,7 @@ def _wave3_cases(case):
 
     # ---- P5
     def built(views, out="", extra="", **kw):
-        text = _w3_page(views=views, extra=extra, **kw)
+        text = _self_test_w3_page(views=views, extra=extra, **kw)
         ids = {"/features": set(ShownPage(text).ids), "/backlog-table": {"i1"}}
         return {"rc": 0, "out": out, "html": text, "answers": {f"/{v}": (200, ids.get(f"/{v}")) for v in (*views, "features")}}
 
@@ -7791,7 +7792,7 @@ def _wave3_cases(case):
     def world(name, rows, **kw):
         tree = f"# Feature map\n\n## T\nslug: {name}\nfor: One {name}.\n\n### {name}-desk\nstate: built\nareas: ({name})\n"
         text = "".join(f"| {n} | **{t}** — why | it | S | ({name}) | open |\n" for n, t in rows)
-        return {"rc": 0, "out": "", "tree": tree, "backlog": text, "html": _w3_page((name, f"{name}-desk"), rows, **kw)}
+        return {"rc": 0, "out": "", "tree": tree, "backlog": text, "html": _self_test_w3_page((name, f"{name}-desk"), rows, **kw)}
     a, b = world("site", ((1, "Sketch a screen"),)), world("harbour", ((11, "Mark a shoal"), (12, "Oil a winch")))
     words = lambda one, two=b: {"worlds": [one, two], "slugs": ["accounts", "playlist-sync"]}  # noqa: E731
     redo = lambda **kw: words(world("site", ((1, "Sketch a screen"),), **kw))  # noqa: E731
@@ -7800,7 +7801,7 @@ def _wave3_cases(case):
          "speaks of a hook or a self-test, claims enforcement, was not built, or when the SECOND world's page is the "
          "first's",
          lambda: _stay_met(w3_words_rule, words(a), {
-             "row dropped": words({**a, "html": _w3_page(("site", "site-desk"), ())}),
+             "row dropped": words({**a, "html": _self_test_w3_page(("site", "site-desk"), ())}),
              "other's node": redo(extra="harbour-desk"), "other's row": redo(extra="Oil a winch"),
              "our slug": redo(extra="see accounts"), "no time": redo(built=W3_REBUILD),
              "no command": redo(built="Built 2026-12-25 21:44."),
@@ -7837,10 +7838,10 @@ def _wave3_cases(case):
     case("explain wave 3 P7: w3-checkers-here is MET when both checkers exit 0, and NOT MET when either exits 1 or was not run",
          lambda: _stay_met(w3_checkers_rule, here, {**{r: {**here, r: (1, "FAIL")} for r in here},
                                                     "one alone": {W3_CHECKERS[0]: (0, "")}}), READS)
-    old = _w3_page(built="<strong>Built 2026-12-25T21:44.</strong> The hook lags. 3 PR subjects were read at that moment.",
+    old = _self_test_w3_page(built="<strong>Built 2026-12-25T21:44.</strong> The hook lags. 3 PR subjects were read at that moment.",
                    legend="Tree: docs/features.md · Enforced by x", extra="<p>Note. ⚠ The capitalisation here is load-bearing: "
                    'the self-test refuses it.</p><span class="chrome-when">generated <time>2026-12-25 21:44 · 1a9dbced6</time></span>')
-    new = _w3_page(built="<strong>Built 2027-01-02T03:04.</strong> The hook lags. 9 PR subjects were read at that moment.",
+    new = _self_test_w3_page(built="<strong>Built 2027-01-02T03:04.</strong> The hook lags. 9 PR subjects were read at that moment.",
                    legend="Tree: docs/features.md", extra='<p>Note.</p><span class="chrome-when">generated '
                    "<time>2027-01-02 03:04 · abcdef012</time></span>")
     same = {"before": old, "after": new, "before_run": (0, ""), "after_run": (0, "")}
@@ -7877,7 +7878,7 @@ def _wave3_cases(case):
 
     # ---- P8
     tray = "<p id=\"qbox\"></p>"
-    done = {"rc": 0, "out": f"⚠  {W3_NO_TRAY}: nothing to lift it from", "before": "", "after": _w3_page()}
+    done = {"rc": 0, "out": f"⚠  {W3_NO_TRAY}: nothing to lift it from", "before": "", "after": _self_test_w3_page()}
     keep = {"rc": 1, "out": "FAILED — the page with its tray is kept", "before": tray, "after": tray}
     ways = {"no page": done, "a page without the tray": {**done, "before": W3_OLD_PAGE}, "a page with the tray": keep,
             **{w: {**keep, "marker": True} for w in W3_COMPOSER_WAYS}}
@@ -7887,8 +7888,8 @@ def _wave3_cases(case):
          "replaced and said, and NOT MET when a kept page changes or goes, the exit is 0, no `FAILED` line is printed, "
          "the composer was never run, the warning is missing, or the page without a tray is left as it was",
          lambda: _stay_met(w3_keeps_rule, ways, {
-             "replaced": lay("a page with the tray", after=_w3_page()), "removed": lay(exit3, after=""),
-             **{f"{w} replaced": lay(w, after=_w3_page()) for w in W3_COMPOSER_WAYS},
+             "replaced": lay("a page with the tray", after=_self_test_w3_page()), "removed": lay(exit3, after=""),
+             **{f"{w} replaced": lay(w, after=_self_test_w3_page()) for w in W3_COMPOSER_WAYS},
              "exit 0": lay("a page with the tray", rc=0), "exit 2": lay(exit3, rc=2), "no FAILED": lay(exit3, out="done"),
              "never run": lay(exit3, marker=False), "no warning": lay("no page", out="wrote it"),
              "exit 1 with no page": lay("no page", rc=1), "left as it was": lay("a page without the tray", after=W3_OLD_PAGE)}),
