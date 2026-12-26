@@ -261,7 +261,7 @@
     "name": "backlog #754 C1: a comma inside $(( )) is counted as a seed",
     "file": "scripts/sweep-costs.py",
     "edits": [["    elems = re.split(r\",(?![^(]*\\)\\))\", seeds[0][1].group(1))", "    elems = seeds[0][1].group(1).split(\",\")"]],
-    "expect": "...at a SECOND input: other limits, N and three seeds (a comma inside $(( )) is not a seed)"
+    "expect": "...at a SECOND input: other limits and three seeds (a comma inside $(( )) is not a seed)"
   },
   {
     "name": "backlog #754 C1: the two arms of the limit are read the wrong way round",
