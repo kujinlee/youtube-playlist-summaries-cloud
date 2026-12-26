@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 353 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 354 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -554,11 +554,13 @@ SUITE_REFUSED = ("not run", "skip", "[fail]", "traceback")
 def wave1_suite_rule(obs):
     """rc 0 is not proof a case ran (r1 Codex C1: a `--self-test` that exits 0 printing nothing read MET), and a
     tally is not proof EVERY case ran (r2 Codex: `SKIPPED: a case` then `1/1 self-test cases passed` read MET). The
-    suite must SAY every case ran: no NOT RUN / SKIP / [FAIL] / traceback anywhere; its last line is its tally,
+    suite must SAY every case ran: no NOT RUN / SKIP / [FAIL] / traceback on any line but a passing case's own
+    (`  ok     <name>`: the words there are the case's name, not a report); its last line is its tally,
     passed == total > 0; and that total equals the count the script's own docstring declares — the declaration
     `check-selftest-counts.py` pins (explainer-serve.py is in its POPULATION). Spec §5 / plan Task 9: the server's
     suite has no real half, so a wave-1-only tree runs exactly the cases this repository runs."""
-    bad = [w for w in SUITE_REFUSED if w in obs["out"].lower()]
+    said = "\n".join(ln for ln in obs["out"].splitlines() if not ln.startswith("  ok     "))
+    bad = [w for w in SUITE_REFUSED if w in said.lower()]
     lines = [ln.strip() for ln in obs["out"].splitlines() if ln.strip()]
     m = PASS_LINE_RE.search(lines[-1]) if lines else None
     every = m is not None and int(m.group(1)) == int(m.group(2)) > 0
@@ -6080,6 +6082,13 @@ def _self_test_body() -> int:
          lambda: [wave1_suite_rule({"rc": 0, "out": w + "\n" + full, "doc": decl(343)})[0]
                   for w in ("skipped: a case", "Not run: a case", "[fail] x", "TRACEBACK (most recent call last):")],
          [False, False, False, False])
+    case("server-suite-wave1-only: a passing case's own `  ok     <name>` line may hold the refused words and stay MET; the "
+         "same words on any other line, `ok` in it or not, are NOT MET",
+         lambda: [wave1_suite_rule({"rc": 0, "out": ln + "\n" + full, "doc": decl(343)})[0]
+                  for ln in ("  ok     a hung case has not run, keeps its [FAIL] line, no traceback, none skipped",
+                             "  ok: SKIPPED a case", "ok     NOT RUN: a case", "  [FAIL]   ok     x",
+                             "  ok     x\nTraceback (most recent call last):")],
+         [True, False, False, False, False])
     case("_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one "
          "with it is borrowed as is",
          lambda: (lambda bad: (type(bad).__name__, "count_drift" in str(bad) and "Re-point" in str(bad)))(

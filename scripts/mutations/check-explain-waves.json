@@ -188,8 +188,8 @@
         "SUITE_REFUSED = (\"NOT RUN\", \"SKIP\", \"[FAIL]\", \"Traceback\")"
       ],
       [
-        "if w in obs[\"out\"].lower()]",
-        "if w in obs[\"out\"]]"
+        "if w in said.lower()]",
+        "if w in said]"
       ]
     ],
     "expect": "server-suite-wave1-only: r3 N2 — the refusals are case-insensitive: `skipped:`, `Not run:`, `[fail]` and `TRACEBACK` above a full, correct tally are each NOT MET"
@@ -3109,5 +3109,27 @@
       ]
     ],
     "expect": "explain wave 3 r1 CL-7: a child ended by a signal is NOT RUN naming it, through each of the three waves' helpers; an exit code of its own, 0 or not, is an answer"
+  },
+  {
+    "name": "wave 1 suite rule: a passing case's own line is searched for the refused words",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "if not ln.startswith(\"  ok     \"))",
+        "if True)"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: a passing case's own `  ok     <name>` line may hold the refused words and stay MET; the same words on any other line, `ok` in it or not, are NOT MET"
+  },
+  {
+    "name": "wave 1 suite rule: any line that starts with ok, at any indent, is left out of the search",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "ln.startswith(\"  ok     \")",
+        "ln.lstrip().startswith(\"ok\")"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: a passing case's own `  ok     <name>` line may hold the refused words and stay MET; the same words on any other line, `ok` in it or not, are NOT MET"
   }
 ]
