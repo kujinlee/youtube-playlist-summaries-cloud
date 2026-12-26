@@ -1390,5 +1390,27 @@
    ]
   ],
   "expect": "explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog generator, and in --fragment-only; the path a run names is the one it wrote"
+ },
+ {
+  "name": "explain wave 3 cut M: a page is built outside only_pages, so it links to pages that are not there",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    with page_markup.only_pages([*there, \"features\"] if beside else None):\n",
+    "    if True:\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: the first page in an empty root links to none of the backlog, goals and goal tree pages; each node heading shows the words goals and goal-tree, each open row its text, and no row is called missing"
+ },
+ {
+  "name": "explain wave 3 cut M: a page written elsewhere links only to the pages in the page root",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    beside = args.out is None and not args.fragment_only\n    there = [name for name in OTHER_PAGES if (out.parent / f\"{name}.html\").is_file()] if beside else []\n",
+    "    beside = True\n    there = [name for name in OTHER_PAGES if (default_out().parent / f\"{name}.html\").is_file()]\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut M: --out and --fragment-only link to all three pages, each right after a build in the same process that linked to none"
  }
 ]

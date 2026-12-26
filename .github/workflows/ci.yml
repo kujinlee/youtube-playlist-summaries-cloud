@@ -1037,13 +1037,13 @@ jobs:
         run: python3 scripts/check-explain-waves.py --wave 2 --run --require w2-home-page-unchanged,w2-epic-still-refused,w2-g3-still-reads,w2-goals-still-reads,w2-group-claims-still-reads,w2-closure,w2-closure-generator,w2-goals-refuses-missing,w2-no-foreign-content,w2-page-under-project-root,w2-no-backlog-refusal,w2-suites-fresh,w2-tray-on-first-page
       - name: explain wave-3 targets that must hold (W3-2)
         # Wave-3 page plan Task 1, pin W3-2: `--require` is WAVE3_REQUIRED in the script, one list written twice and
-        # compared by its self-test. Each later task adds the targets its cut turns MET; until then a target outside the
-        # list that reads MET exits 1 (the ratchet), and one that is red is only printed.
+        # compared by its self-test. It holds every target of wave 3; a target added later exits 1 when it reads MET
+        # outside the list (the ratchet), and is only printed while it is red.
         # The cap is on the WHOLE step: 1.25 x T + 240 s, rounded up, where T is the longest measured run of this step
         # and 240 s is one child's own limit, so one hang is still named inside the cap. No run is measured yet: 15 min
         # is a start value. Needs the full history (fetch-depth: 0 above) for WAVE3_BASE, 1a9dbced6.
         timeout-minutes: 15
-        run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-print-out,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged,w3-template-shipped,w3-root-settings,w3-page-under-project-root,w3-out-flags,w3-no-tree-refusal,w3-tray-on-first-page,w3-no-runner-refresh,w3-own-words,w3-keeps-tray-page
+        run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-print-out,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged,w3-template-shipped,w3-root-settings,w3-page-under-project-root,w3-out-flags,w3-no-tree-refusal,w3-tray-on-first-page,w3-no-runner-refresh,w3-own-words,w3-keeps-tray-page,w3-links-present-only,w3-held-words,w3-mutations-grew
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test

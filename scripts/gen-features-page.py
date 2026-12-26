@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 120 cases
+    python3 scripts/gen-features-page.py --self-test  # 126 cases
 
 WHY THIS EXISTS
 ---------------
@@ -181,15 +181,19 @@ def subject_matches(subject: str, slug: str, words: list[str]) -> bool:
     return sum(1 for w in words if re.search(r"\b" + re.escape(w), low)) >= need
 
 
+# The generated pages this one links to, by the name in their address.
+OTHER_PAGES = ("backlog-table", "goals", "goal-tree")
+
+
 def fragment_parts(entry) -> tuple[str, str]:
-    """One fragment -> (label, href). A bare string is a label with no link. PURE.
+    """One fragment -> (label, href). A bare string, or an entry whose href is None, is a label with no link. PURE.
 
     Callers build dicts; the string form exists so a caller holding only a name — a self-test, or a
     future source with nothing to link to — can render it rather than being forced to invent a URL.
     """
     if isinstance(entry, str):
         return entry, ""
-    return str(entry.get("label", "")), str(entry.get("href", ""))
+    return str(entry.get("label", "")), str(entry.get("href") or "")
 
 
 def absence_line(nodes: list[Node]) -> str:
@@ -1210,11 +1214,11 @@ def render_fragments(f: dict) -> list[str]:
 
 def xview_html(slug: str) -> str:
     """The card heading's two links to the SAME node on the other two views (spec §3.5, G8) — each built by
-    `page_markup.key_link("node", …)`, the one place a node href is built; a slug it will not link is no link."""
+    `page_markup.key_link("node", …)`, the one place a node href is built; where it gives none, the view's name alone."""
     links = [("goals", page_markup.key_link("node", slug, view="goals")),
              ("goal-tree", page_markup.key_link("node", slug, view="goal-tree"))]
     return ('<span class="xviews">'
-            + " ".join(f'<a class="xview" href="{esc(h)}">{esc(v)}</a>' for v, h in links if h) + "</span>")
+            + " ".join(f'<a class="xview" href="{esc(h)}">{esc(v)}</a>' if h else esc(v) for v, h in links) + "</span>")
 
 
 def render_node(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[str, Node]) -> str:
@@ -1583,6 +1587,15 @@ def _tray_page_in(folder: str):
     return prep
 
 
+def _pages_in(folder: str, *names: str):
+    """A `prep`: `folder` of the box, holding a stand-in for each page named."""
+    def prep(box: pathlib.Path) -> None:
+        (box / folder).mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (box / folder / f"{name}.html").write_text("<p>a stand-in page</p>")
+    return prep
+
+
 def _unwired(box: pathlib.Path) -> None:
     """A `prep`: this tree's page wiring check refuses every page."""
     with (box / "tree/scripts/page_chrome.py").open("a") as f:
@@ -1624,7 +1637,9 @@ def _cut_j_cases(check) -> None:
                                  for gen in ("gen-backlog-page.py", me)))
                 for name, serve, cwd, prep, answer in _ROOT_SETTINGS]
         under_root = pool.submit(_root_run, me, (), "pages", "tree", _tray_page_in("pages"))
-        at_home = pool.submit(_root_run, me, (), None, "tree", _tray_page_in("owner/explainers"))
+        # A page built by default links only to the pages beside it, so the three it links to are there.
+        beside = _pages_in("owner/explainers", *OTHER_PAGES)
+        at_home = pool.submit(_root_run, me, (), None, "tree", lambda b: (_tray_page_in("owner/explainers")(b), beside(b)))
         home_named = pool.submit(_root_run, me, ("--out", "<w>/owner/explainers/features.html"), None, "tree",
                                  _tray_page_in("owner/explainers"))
         out_named = pool.submit(_root_run, me, ("--out", "<w>/else/x.html"), "pages", "tree", _tray_page_in("pages"))
@@ -2082,6 +2097,93 @@ def _cut_k_cases(check) -> None:
           "its tray only with all of them; an output that is there and cannot be read counts as having it",
           (TRAY_MARKERS, _has_tray("".join(TRAY_MARKERS[1:])), loses),
           (_load("brief-compose").TRAY_MARKERS, False, [True, False, True, False]))
+
+
+# Several builds in ONE process, as a checker that loads this script has them: after each it prints how the build ended
+# and what `key_link` then answers to the calls `check-page-types.py` and `goal-tree.py` make.
+_ONE_PROCESS = '''import importlib.util, json, os, pathlib, sys
+here = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(here))
+spec = importlib.util.spec_from_file_location("features_generator", here / "gen-features-page.py")
+gen = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gen)
+import page_markup
+box, render = here.parent.parent, gen.render
+def broken(*_a, **_k):
+    raise ZeroDivisionError
+def build(root, *argv, using=render):
+    os.environ["EXPLAINER_SERVE_ROOT"], sys.argv, gen.render = str(box / root), ["gen-features-page.py", *argv], using
+    try:
+        ended = gen.main()
+    except ZeroDivisionError:
+        ended = "raised"
+    print("AFTER " + json.dumps([ended, page_markup.key_link("backlog", 1), page_markup.key_link("backlog", 4),
+        page_markup.key_link("node", "site-pages", view="goal-tree"),
+        page_markup.key_link("node", "setup-notes", view="features"), page_markup.key_link("page", "2026-01-01-topic-a.html")]))
+build("bare")
+build("bare", "--out", str(box / "out.html"))
+build("bare")
+build("bare", "--fragment-only", str(box / "part.html"))
+build("full")
+build("bare", using=broken)
+'''
+
+
+def _cut_m_cases(check) -> None:
+    """The page links only to the pages that are beside it in the page root."""
+    from concurrent.futures import ThreadPoolExecutor
+    me = pathlib.Path(__file__).name
+    _root_bytecode()                            # compiled here, before the runs that share it
+    project = lambda *preps: _all(_template_world, *preps)  # noqa: E731
+    with ThreadPoolExecutor(5) as pool:
+        run = lambda prep, serve="pages", gen=me: pool.submit(_root_run, gen, (), serve, "tree", prep)  # noqa: E731
+        first = run(project(_pages_in("pages"), _seed_in))
+        one = run(project(_pages_in("pages", "goal-tree")))
+        two = run(project(_pages_in("pages", "goals", "backlog-table")))
+        three = run(project(_pages_in("owner/explainers", "backlog-table", "goals", "goal-tree")), None)
+        together = run(project(_pages_in("bare"), _pages_in("full", "backlog-table", "goals", "goal-tree"),
+                               lambda b: (b / "tree/scripts/several.py").write_text(_ONE_PROCESS)), None, "several.py")
+    first, one, two, three, together = (f.result() for f in (first, one, two, three, together))
+    hrefs = lambda page: re.findall(r'href="([^"]*)"', page)  # noqa: E731
+    linked = lambda page: sorted({m[1] for h in hrefs(page) if (m := re.match(r"/([\w-]+)#", h))})  # noqa: E731
+    told = lambda r: [ln for ln in r["out"].splitlines() if ln.startswith("not linked")]  # noqa: E731
+
+    page = first["page"]
+    heads = [" ".join(re.sub(r"<[^>]+>", "", h).split()) for h in re.findall(r'<summary class="nhead">(.*?)</summary>', page, re.S)]
+    check("explain wave 3 cut M: the first page in an empty root links to none of the backlog, goals and goal tree pages; "
+          "each node heading shows the words goals and goal-tree, each open row its text, and no row is called missing",
+          (first["rc"], linked(page), [" goals goal-tree " in h for h in heads],
+           [w for w in _TEMPLATE_WORDS[5:] if w not in page], "no such backlog row" in page),
+          (0, ["features"], [True] * 4, [], False))
+    check("explain wave 3 cut M: with one other page in the root, then two, then three, exactly those are linked, and one "
+          "line names the rest, or is not printed when there is no rest",
+          [(linked(r["page"]), told(r)) for r in (first, one, two, three)],
+          [(["features"], ["not linked, no such page in <w>/pages: backlog-table, goals, goal-tree"]),
+           (["features", "goal-tree"], ["not linked, no such page in <w>/pages: backlog-table, goals"]),
+           (["backlog-table", "features", "goals"], ["not linked, no such page in <w>/pages: goal-tree"]),
+           (["backlog-table", "features", "goal-tree", "goals"], [])])
+    pages = [r["page"] for r in (first, one, two, three)] + list(together["html"].values())
+    check("explain wave 3 cut M: no page holds a link to nowhere, `None` or empty",
+          [(len(hrefs(p)) > 5, [h for h in hrefs(p) if h in ("", "None")]) for p in pages], [(True, [])] * 8)
+    nodes = ("reader-site", "welcome-screen", "setup-notes", "site-pages")
+    check("explain wave 3 cut M: with the page root unset and the three pages in the owner's folder, the page's links are "
+          "all of the links written out here",
+          sorted(set(hrefs(three["page"]))),
+          sorted(["#trunk_how-a-node-is-written", "#trunk_reader-site", "/features#goal-welcome-screen",
+                  *(f"/backlog-table#i{n}" for n in (1, 2, 3, 4)),
+                  *(f"{view}#goal-{n}" for view in ("", "/goals", "/goal-tree") for n in nodes)]))
+    built = {name: linked(p) for name, p in together["html"].items()}
+    every = ["backlog-table", "features", "goal-tree", "goals"]
+    check("explain wave 3 cut M: --out and --fragment-only link to all three pages, each right after a build in the same "
+          "process that linked to none", {n: built.get(n) for n in ("out.html", "part.html")},
+          {"out.html": every, "part.html": every})
+    after = [json.loads(ln[6:]) for ln in together["out"].splitlines() if ln.startswith("AFTER ")]
+    links = ["/backlog-table#i1", "/backlog-table#i4", "/goal-tree#goal-site-pages", "/features#goal-setup-notes",
+             "/2026-01-01-topic-a.html"]
+    check("explain wave 3 cut M: in one process each build links by its own root, and after each, one that raised too, "
+          "key_link gives every link to the other scripts that call it",
+          (built.get("bare/features.html"), built.get("full/features.html"), after),
+          (["features"], every, [[0, *links]] * 5 + [["raised", *links]]))
 
 
 def self_test() -> int:
@@ -3044,6 +3146,7 @@ def _self_test_body() -> int:
 
     _cut_j_cases(check)
     _cut_k_cases(check)
+    _cut_m_cases(check)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
@@ -3085,6 +3188,16 @@ def main() -> int:
     if args.print_out:
         print(out)
         return 0
+    # A link to a page nobody has built leads nowhere. What is in the page root is read here, once. A page written
+    # elsewhere keeps every link: nothing says where it will be read.
+    beside = args.out is None and not args.fragment_only
+    there = [name for name in OTHER_PAGES if (out.parent / f"{name}.html").is_file()] if beside else []
+    with page_markup.only_pages([*there, "features"] if beside else None):
+        return build(out, args.fragment_only)
+
+
+def build(out: pathlib.Path | None, fragment_only: pathlib.Path | None) -> int:
+    """Build the page and write it to `out`, or its bare fragment to `fragment_only`. The exit code."""
     # Every `PR #N` this page renders links to GitHub (backlog #470); no GitHub remote -> plain text.
     page_markup.use_repo(page_markup.origin_repo(ROOT))
 
@@ -3132,9 +3245,9 @@ def main() -> int:
 
     page_chrome.assert_wired(fragment, "gen-features-page.py")
 
-    if args.fragment_only:
-        args.fragment_only.write_text(fragment)
-        print(f"wrote fragment {args.fragment_only}")
+    if fragment_only:
+        fragment_only.write_text(fragment)
+        print(f"wrote fragment {fragment_only}")
         return 0
 
     # The Ask tray is LIFTED by brief-compose.py, never re-implemented here — one tray, four
@@ -3148,6 +3261,9 @@ def main() -> int:
     n_frag = sum(len(v) for f in fragments.values() for v in f.values())
     print(f"wrote {out}  ({len(nodes)} nodes, {built} built, "
           f"{absence_line(nodes)}, {n_frag} fragments)")
+    unlinked = [name for name in OTHER_PAGES if page_markup.page_absent(name)]
+    if unlinked:
+        print(f"not linked, no such page in {out.parent}: {', '.join(unlinked)}")
     if trayless:
         # The refresh button shows the lines that start with this sign, so the loss is said where the page is read.
         print("⚠  WITHOUT the Ask tray — brief-compose.py could not lift one:")

@@ -169,8 +169,8 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "        return f\"/backlog-table#i{key}\" if key.isdigit() and not missing_row(kind, key) else None",
-    "        return f\"/backlog-table#i{key}\" if not missing_row(kind, key) else None"
+    "        there = key.isdigit() and not missing_row(kind, key) and not page_absent(\"backlog-table\")",
+    "        there = not missing_row(kind, key) and not page_absent(\"backlog-table\")"
    ]
   ],
   "expect": "key_link: a non-numeric backlog key is no link"
@@ -2121,5 +2121,16 @@
       ]
     ],
     "expect": "1.40: unread_declaration answers by kind (page-type, walks, subject, historical), not by place on the page"
+  },
+  {
+    "name": "explain wave 3 cut M: leaving an only_pages block does not put back what held before it",
+    "file": "scripts/page_markup.py",
+    "edits": [
+      [
+        "    finally:\n        _PAGES = before\n",
+        "    finally:\n        pass\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut M: leaving an only_pages block, by its end or by an exception, puts back what held before it"
   }
 ]

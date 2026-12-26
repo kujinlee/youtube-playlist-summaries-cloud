@@ -613,7 +613,9 @@ EXPECTED_MUTATIONS = {
     # 2026-12-26, explain wave 3 Task 3 (cut K): 108 -> 119. A page with its Ask tray replaced by one without, a
     # half-made page not looked at, the private folder in the wrong place or left behind, the page renamed first, and a
     # first build that does not say what to copy.
-    "scripts/gen-features-page.py": 124,
+    # 2026-12-26, explain wave 3 Task 4 (cut M): 124 -> 126. The page built outside `only_pages`; a page written
+    # elsewhere linked by the page root.
+    "scripts/gen-features-page.py": 126,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could
@@ -862,7 +864,8 @@ EXPECTED_MUTATIONS = {
     # attribute read; the byte order mark; a declaration outside the head never named.
     # ⟳ 2026-12-24, backlog #959 r1 fold: 168 -> 172: <body> let into the head; a tag spelled by Unicode folding; the
     # last duplicate name read by `unread_declaration`; its kinds asked in the opposite order.
-    "scripts/page_markup.py": 172,
+    # 2026-12-26, explain wave 3 Task 4 (cut M): 172 -> 173. `only_pages` does not put back what held before it.
+    "scripts/page_markup.py": 173,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
