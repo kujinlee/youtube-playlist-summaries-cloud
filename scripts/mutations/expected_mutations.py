@@ -607,9 +607,10 @@ EXPECTED_MUTATIONS = {
     # the whole-band and no-area-index entries re-bound to the moved lines (`claims_no_area`), same intent.
     # ⟳ 2026-12-09, backlog #886: 98 -> 99. The fragment opens with a plain <title>, no regenerated mark (+1).
     # ⟳ 2026-12-15, backlog #471 S2 Task 5: 99 -> 101. two new — a needs-you row counted closed in the band, and the open-gap count reading `state == done` so a pending row that reads closed counts open; each killed by case 5.6's title.
-    # 2026-12-26, explain wave 3 Task 2 (cut J): 101 -> 106. The page root ignored, --print-out that builds, the root
-    # made too early or never, and --fragment-only stopped by a root it does not use.
-    "scripts/gen-features-page.py": 106,
+    # 2026-12-26, explain wave 3 Task 2 (cut J): 101 -> 108. The page root ignored, --print-out that builds, the root
+    # made too early or never, --fragment-only stopped by a root it does not use; and from review round 1, the composer
+    # run from another folder, and an unwired page built anyway.
+    "scripts/gen-features-page.py": 108,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could

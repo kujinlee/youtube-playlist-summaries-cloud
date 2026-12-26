@@ -1188,5 +1188,27 @@
    ]
   ],
   "expect": "explain wave 3 cut J: --out and --fragment-only write where they are told and nothing in the root, and --fragment-only never asks for the root, so a missing one does not stop it"
+ },
+ {
+  "name": "explain wave 3 cut J: the composer runs from the generator's own project, whatever folder the run started in",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            capture_output=True, text=True)\n    if r.returncode != 0 or",
+    "            cwd=ROOT, capture_output=True, text=True)\n    if r.returncode != 0 or"
+   ]
+  ],
+  "expect": "explain wave 3 cut J: a relative EXPLAINER_SERVE_ROOT is the caller's folder for the composer too, so the page lands where the run says and not in the generator's own project"
+ },
+ {
+  "name": "explain wave 3 cut J: a page whose wiring check fails is built anyway",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    page_chrome.assert_wired(fragment, \"gen-features-page.py\")\n",
+    ""
+   ]
+  ],
+  "expect": "explain wave 3 cut J: a page whose wiring check fails is not written, and the missing docs/explainers is not made"
  }
 ]

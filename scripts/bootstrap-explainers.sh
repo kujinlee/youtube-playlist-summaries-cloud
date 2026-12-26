@@ -8,8 +8,8 @@
 # a committed copy is stale the moment its source moves — the defect the `regen-*` hooks exist to
 # prevent. Run `scripts/regen-pages.sh` after this to produce them.
 #
-# ⛔ WHY A SYMLINK. `scripts/explainer-serve.py` hardcodes `Path.home()/"explainers"` as its root,
-# and every generator writes there. Linking keeps one home: the server and the generators need no
+# ⛔ WHY A SYMLINK. With EXPLAINER_SERVE_ROOT unset, `scripts/explainer-serve.py` serves
+# `Path.home()/"explainers"` and the generators write there. Linking keeps one home: the server and the generators need no
 # change, and authored pages land in git as they are written.
 #
 # ⚠ The server reads its root once at start-up. If it is running, restart it after this.

@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 89 cases
+    python3 scripts/gen-features-page.py --self-test  # 91 cases
 
 WHY THIS EXISTS
 ---------------
@@ -1399,7 +1399,8 @@ def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "
         env = {k: v for k, v in os.environ.items() if k != "EXPLAINER_SERVE_ROOT"}
         env.update(HOME=str(box / "owner"), PYTHONDONTWRITEBYTECODE="1")
         if serve is not None:
-            env["EXPLAINER_SERVE_ROOT"] = str(box / serve) if serve.strip() else serve
+            # `./x` stays relative, read from `cwd`; any other name is a folder of the box.
+            env["EXPLAINER_SERVE_ROOT"] = str(box / serve) if serve.strip() and serve[:2] != "./" else serve
         before = set(box.rglob("*"))
         r = subprocess.run([sys.executable, str(box / "tree/scripts" / gen), *(a.replace("<w>", str(box)) for a in argv)],
                            cwd=box / cwd, env=env, capture_output=True, text=True, timeout=120)
@@ -1417,6 +1418,12 @@ def _tray_page_in(folder: str):
         (box / folder / "2026-01-01-topic-seed.html").write_bytes(
             (pathlib.Path(__file__).resolve().parent.parent / _ROOT_SEED).read_bytes())
     return prep
+
+
+def _unwired(box: pathlib.Path) -> None:
+    """A `prep`: this tree's page wiring check refuses every page."""
+    with (box / "tree/scripts/page_chrome.py").open("a") as f:
+        f.write("\n\ndef assert_wired(*_a, **_k):\n    raise SystemExit('not wired')\n")
 
 
 def _root_faults(setting: str, answer: str, backlog: dict, features: dict) -> list[str]:
@@ -1454,6 +1461,9 @@ def _cut_j_cases(check) -> None:
         own_missing = pool.submit(_root_run, me, (), "tree/docs/explainers")
         own_refused = pool.submit(_root_run, me, (), "tree/docs/explainers", "tree",
                                   lambda b: (b / "tree/docs/features.md").write_text("no nodes\n"))
+        relative = pool.submit(_root_run, me, (), "./pages", "else",
+                               lambda b: [_tray_page_in(d)(b) for d in ("else/pages", "tree/pages")])
+        unwired = pool.submit(_root_run, me, (), "tree/docs/explainers", "tree", _unwired)
         nine = [(name, answer, b.result(), f.result()) for name, answer, b, f in nine]
 
     r = under_root.result()
@@ -1492,6 +1502,14 @@ def _cut_j_cases(check) -> None:
           "build refused before that makes nothing",
           ("tree/docs/explainers" in own_missing.result()["made"], own_refused.result()["rc"],
            own_refused.result()["made"]), (True, 2, []))
+    r = relative.result()
+    check("explain wave 3 cut J: a relative EXPLAINER_SERVE_ROOT is the caller's folder for the composer too, so the page "
+          "lands where the run says and not in the generator's own project",
+          (r["rc"], r["out"].split("  ")[0], r["made"]),
+          (0, "wrote pages/features.html", ["else/pages/features.fragment.html", "else/pages/features.html"]))
+    r = unwired.result()
+    check("explain wave 3 cut J: a page whose wiring check fails is not written, and the missing docs/explainers is not made",
+          (r["rc"], r["err"], r["made"]), (1, "not wired", []))
 
     def imported(name: str) -> str:
         """What importing this file prints when EXPLAINER_SERVE_ROOT names `name`, a file: the root is not read."""
@@ -2541,8 +2559,9 @@ def main() -> int:
     # Every key left as TEXT by whichever path rendered it becomes a link (backlog #470).
     fragment = page_markup.link_html(fragment, page_markup.REPO)
 
+    page_chrome.assert_wired(fragment, "gen-features-page.py")
+
     if args.fragment_only:
-        page_chrome.assert_wired(fragment, "gen-features-page.py")
         args.fragment_only.write_text(fragment)
         print(f"wrote fragment {args.fragment_only}")
         return 0
@@ -2553,13 +2572,13 @@ def main() -> int:
     # page-producing callers.
     with tempfile.TemporaryDirectory() as td:
         frag = pathlib.Path(td) / "features-fragment.html"
-        page_chrome.assert_wired(fragment, "gen-features-page.py")
         frag.write_text(fragment)
+        # Run from the caller's folder, as `out` was: elsewhere a relative root names a second place.
         r = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "brief-compose.py"),
              "--content", str(frag), "--slug", "features", "--out", str(out),
              "--title", "Features — what this system does, and what it deliberately does not"],
-            cwd=ROOT, capture_output=True, text=True)
+            capture_output=True, text=True)
     if r.returncode != 0 or not out.is_file():
         print(f"FAILED — brief-compose did not write {out}:\n{r.stdout}{r.stderr}",
               file=sys.stderr)
