@@ -2482,8 +2482,9 @@ retraction is kept beside the reasoning it replaces.
         which names what items 8 and 9 rest on). Last build pull requests: PR #793 (Task 14), PR #795 (Task 15); the
         record and this tick are in Task 16's own pull request. Measured 2.11 times its plan price, pooled with wave 1
         (`docs/marketplace/spend-log.md`).
-  - **Next:** wave 3 (`docs/superpowers/specs/`, the wave 3 spec) needs the owner's approval before it is planned; its
-        plan prices waves 3–7 by the pooled ratio.
+  - [ ] **Wave 3, the features page** (plan `docs/superpowers/plans/2026-12-25-explain-plugin-wave-3-page.md`, Tasks 1–6,
+        one pull request each) — the owner approved both wave 3 specs on 2026-12-25; Task 1 is PR #805. The feature-tree
+        checkers have their own plan, built after the page. Waves 3–7 are priced by the pooled ratio.
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
 - [ ] **NOT CONVERGED. One review round is DEFERRED, by the owner's decision of 2026-10-17** —
