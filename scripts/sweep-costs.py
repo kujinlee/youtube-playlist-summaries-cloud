@@ -480,8 +480,8 @@ def ci_sweep_shape(ci_text: str) -> dict:
         (that the job holds NO OTHER `timeout-minutes`, in any spelling, is `check-plan-code.sweep_limit_pin`'s rule,
         and `fit` asks it — ⟳ r3 F2: a second reader of that rule here drifted from it on a quoted key);
       * ⟳ backlog #1071: N is the shard CEILING, the plan job's one `SHARD_CEILING: N` line (`shard_ceiling`), and the
-        matrix's one `shard:` line reads that job's list. A full sweep, the slowest there is, runs exactly N; a pull
-        request may run fewer, and its plan holds the slowest of those to a full sweep's slowest;
+        matrix's one `shard:` line reads that job's list. A full sweep runs exactly N; a pull request may run fewer,
+        and its plan (`planned_shards`) holds the slowest of those to `SHARD_TARGET_S`, or to its slowest at N;
       * ⟳ r1 fold (Codex C2 = Claude F4): the matrix holds `shard:` and NOTHING ELSE — CI cuts by
         `strategy.job-total`, so an `include:`, an `exclude:` or a second dimension would make the N CI runs differ
         from the list's length. Refused, never adjusted for;

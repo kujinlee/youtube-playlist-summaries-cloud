@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 727 cases
+    python3 scripts/check-plan-code.py --self-test          # 728 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2520,6 +2520,10 @@ def shard_refusal(index: int, total: int, muts: list, costs: "dict | None") -> s
 # travels from the plan to each shard, which refuses to run over any other pool.
 SHARD_CEILING_LINE = re.compile(r"(?m)^ +SHARD_CEILING: ([1-9][0-9]*)[ \t]*$")
 MATRIX_MOST = 256   # GitHub starts no more jobs than this from one matrix
+# The predicted slowest shard a pull request's plan aims for. MEASURED on three pull request runs of 120 shards
+# (2026-12-25/26): at most 20 jobs ran at once, so shards past 20 queue, each with about 35 s outside its sweep step;
+# `verify`'s parts end 12-16 min after the start, so a sweep of about 10 min does not hold the pull request up.
+SHARD_TARGET_S = 600
 
 
 def sweep_ceiling(ci_text: str) -> "int | None":
@@ -2535,12 +2539,15 @@ def pool_digest(pool: list) -> str:
 
 def planned_shards(muts: list, select: "set | frozenset | None", costs: "dict | None", why: "str | None",
                    ceiling: int) -> "tuple[int, str]":
-    """PURE. `(N, reason)`: the smallest shard count at which the selected pool's slowest shard is predicted to take
-    no longer than the slowest shard of a FULL sweep cut into `ceiling` shards. Always 1 <= N <= `ceiling`, and never
-    more than the pool's entries (an empty shard is refused; an EMPTY pool is one shard, which says "nothing to do").
+    """PURE. `(N, reason)`: the smallest shard count at which the selected pool's slowest shard is predicted within
+    `SHARD_TARGET_S` — or, for a pool no count brings that low, within ITS OWN slowest shard at the ceiling. Always
+    1 <= N <= `ceiling`, and never more than the pool's entries (an empty shard is refused; an EMPTY pool is one
+    shard, which says "nothing to do").
     ⛔ ONLY A TABLE THAT FITS NARROWS THE COUNT: a full sweep, no table, and a table under the coverage floor
     (`sweep_costs_for`) all answer the ceiling, because their estimate is missing or too much of it is a guess.
-    The search starts at the pool's whole estimate over the target: no smaller count can hold it."""
+    ⛔ THE SEARCH WALKS UP, ONE COUNT AT A TIME. With an unpriced target the slowest shard can RISE with one more
+    shard, so a bisection, or a walk down from the ceiling, can stop at a count that is not the smallest. It starts
+    at the pool's whole estimate over the target: no smaller count can hold it."""
     pool = sweep_pool(muts, select)
     if not pool:
         return 1, "nothing is selected"
@@ -2550,14 +2557,15 @@ def planned_shards(muts: list, select: "set | frozenset | None", costs: "dict | 
     if costs is None or why:
         return most, f"the cost table cannot price this selection ({why}), so the ceiling"
 
-    def slowest(entries: list, total: int) -> int:
-        return max(shard_estimate(part, costs) for part in sweep_partition(entries, total, costs))
-    target = slowest(muts, ceiling)
-    for n in range(max(1, -(-shard_estimate(pool, costs) // target)), most):
-        if slowest(pool, n) <= target:
-            return n, (f"slowest shard predicted at {slowest(pool, n) // 1000} s, a full sweep's at {ceiling} "
-                       f"shards {target // 1000} s")
-    return most, f"no smaller count keeps the slowest shard within a full sweep's {target // 1000} s"
+    def slowest(total: int) -> int:
+        return max(shard_estimate(part, costs) for part in sweep_partition(pool, total, costs))
+    whole, floor = shard_estimate(pool, costs), slowest(most)
+    target = max(SHARD_TARGET_S * 1000, floor)
+    n = max(1, -(-whole // target))
+    while n < most and slowest(n) > target:
+        n += 1
+    return n, (f"slowest shard predicted at {slowest(n) // 1000} s (target {SHARD_TARGET_S} s; {floor // 1000} s at "
+               f"{most} shards), the whole pool {whole // 1000} s")
 
 
 def select_pool(root: pathlib.Path, event: str, changed_path: "str | None",
@@ -4811,8 +4819,7 @@ def _plan_wiring(td: pathlib.Path) -> dict:
     """backlog #1071: the PLAN job's command and a shard's, through `main()`, over one small root. {key: (rc, output,
     the text of the plan's output file or None)}. ONE `main()` call site, driven from a table (`_budget_wiring`).
     The root holds `scripts/cheap_one.py` (2 mutants priced 10 ms, both killed) and `scripts/dear_two.py` (2 priced
-    100 s), so at a ceiling of 4 the full sweep's slowest shard is one dear_two.py mutant, and cheap_one.py's whole
-    pool fits in ONE shard."""
+    400 s), so cheap_one.py's whole pool fits in ONE shard of `SHARD_TARGET_S`, and dear_two.py's 800 s needs two."""
     root = td / "root"
     for _rel in HARNESS_TREE:
         (root / _rel).mkdir(parents=True, exist_ok=True)
@@ -4830,7 +4837,7 @@ def _plan_wiring(td: pathlib.Path) -> dict:
     costs = root / SWEEP_COSTS
     table = json.dumps({"schema": 1, "sources": ["fixture"], "defaults": {"mutation": 0.01, "fixed": 0.01},
                         "targets": {f"scripts/{n}.py": {"control": 0.01, "recontrol": 0.01, "mutation": m}
-                                    for n, m in (("cheap_one", 0.01), ("dear_two", 100))}})
+                                    for n, m in (("cheap_one", 0.01), ("dear_two", 400))}})
     (td / "pa.txt").write_text("scripts/cheap_one.py\0")
     (td / "pb.txt").write_text("scripts/dear_two.py\0")
     (td / "none.txt").write_text("lib/x.ts\0")
@@ -8646,12 +8653,23 @@ def _self_test_body() -> int:
 
     _p4 = [{"file": f, "name": f"{f}{k}"} for f, n in (("a", 40), ("b", 8), ("c", 2)) for k in range(n)]
     _pc = {"targets": {"a": [0, 0, 10], "b": [0, 0, 100], "c": [0, 0, 5]}, "mutation": 10, "fixed": 0, "sources": []}
-    _pslow = lambda sel, n: max(shard_estimate(q, _pc) for q in sweep_partition(sweep_pool(_p4, sel), n, _pc))  # noqa: E731
-    _pfull = _pslow(None, 10)
-    _pgot = [_plan_n(_p4, frozenset(s), _pc, None, 10) for s in ("a", "b", "c", "ab")]
-    case("⭐ #1071: N is the SMALLEST count whose slowest shard is no slower than the full sweep's at the ceiling",
-         _pgot, [next(n for n in range(1, 11) if _pslow(frozenset(s), n) <= _pfull) for s in ("a", "b", "c", "ab")])
-    case("...and those four counts are not one number, so a constant cannot pass", len(set(_pgot)) >= 3, True)
+    # In SECONDS: 40 entries of 100; one of 1,000 beside 20 of 100; 5 of 400; 5 of 1. Ten shards at most.
+    _pm = [{"file": f, "name": f"{f}{k}"} for f, n in (("a", 40), ("big", 1), ("b", 20), ("d", 5), ("e", 5)) for k in range(n)]
+    _pt = {"targets": {f: [0, 0, s * 1000] for f, s in (("a", 100), ("big", 1000), ("b", 100), ("d", 400), ("e", 1))},
+           "mutation": 10, "fixed": 0, "sources": []}
+    case("⭐ #1071: N is the SMALLEST count whose slowest shard is within 600 s: 40 entries of 100 s are 7 shards, 5 of "
+         "400 s are 5 (4 would pair two), 5 of 1 s are 1", [_plan_n(_pm, frozenset(x), _pt, None, 10) for x in ("a", "d", "e")],
+         [7, 5, 1])
+    case("⭐ #1071: a pool no count brings within 600 s is held to ITS OWN slowest shard at the ceiling: one entry of "
+         "1,000 s beside 20 of 100 s is 3 shards, not the ceiling's 10",
+         _plan_n(_pm, frozenset({"big", "b"}), _pt, None, 10), 3)
+    # With an unpriced target (`c`, dealt) the slowest shard does not always fall as N grows: 2000, 1000, 700, 600,
+    # 700, 600, 400 s for N = 1..7. Found by a random search; the committed table prices every target.
+    _pr = [{"file": f, "name": f"{f}{k}"} for f, n in (("a", 4), ("b", 2), ("c", 1)) for k in range(n)]
+    _prt = {"targets": {"a": [0, 0, 300000], "b": [0, 0, 200000]}, "mutation": 300000, "fixed": 100000, "sources": []}
+    case("⭐ #1071: where the slowest shard RISES with one more (600 s at 4, 700 s at 5, 600 s at 6), N is the first that holds, 4",
+         ([max(shard_estimate(q, _prt) for q in sweep_partition(_pr, n, _prt)) // 1000 for n in (4, 5, 6)],
+          _plan_n(_pr, frozenset("abc"), _prt, None, 7)), ([600, 700, 600], 4))
     case("⛔ #1071: a full sweep, no table, and a table under the coverage floor each plan the CEILING",
          [_plan_n(_p4, None, _pc, None, 10), _plan_n(_p4, frozenset("a"), None, "no table", 10),
           _plan_n(_p4, frozenset("a"), _pc, "under the floor", 10)], [10, 10, 10])

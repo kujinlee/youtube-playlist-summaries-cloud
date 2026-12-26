@@ -5510,22 +5510,55 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        if slowest(pool, n) <= target:\n",
-        "        if True:\n"
+        "    while n < most and slowest(n) > target:\n",
+        "    while False:\n"
       ]
     ],
-    "expect": "⭐ #1071: N is the SMALLEST count whose slowest shard is no slower than the full sweep's at the ceiling"
+    "expect": "⭐ #1071: N is the SMALLEST count whose slowest shard is within 600 s: 40 entries of 100 s are 7 shards, 5 of 400 s are 5 (4 would pair two), 5 of 1 s are 1"
   },
   {
-    "name": "backlog #1071: the target is the selected pool's slowest shard, not the full sweep's",
+    "name": "backlog #1071: the 600 s target is dropped, so a pool gets its ceiling's slowest shard",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    target = slowest(muts, ceiling)\n",
-        "    target = slowest(pool, ceiling)\n"
+        "    target = max(SHARD_TARGET_S * 1000, floor)\n",
+        "    target = floor\n"
       ]
     ],
-    "expect": "⭐ #1071: N is the SMALLEST count whose slowest shard is no slower than the full sweep's at the ceiling"
+    "expect": "⭐ #1071: N is the SMALLEST count whose slowest shard is within 600 s: 40 entries of 100 s are 7 shards, 5 of 400 s are 5 (4 would pair two), 5 of 1 s are 1"
+  },
+  {
+    "name": "backlog #1071: a pool is held to the FULL sweep's slowest shard, not its own",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "slowest(most)\n    target",
+        "max(shard_estimate(p, costs) for p in sweep_partition(muts, ceiling, costs))\n    target"
+      ]
+    ],
+    "expect": "⭐ #1071: N is the SMALLEST count whose slowest shard is within 600 s: 40 entries of 100 s are 7 shards, 5 of 400 s are 5 (4 would pair two), 5 of 1 s are 1"
+  },
+  {
+    "name": "backlog #1071: a pool that cannot reach 600 s is not held to its own slowest shard",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "max(SHARD_TARGET_S * 1000, floor)",
+        "SHARD_TARGET_S * 1000"
+      ]
+    ],
+    "expect": "⭐ #1071: a pool no count brings within 600 s is held to ITS OWN slowest shard at the ceiling: one entry of 1,000 s beside 20 of 100 s is 3 shards, not the ceiling's 10"
+  },
+  {
+    "name": "backlog #1071: the count is searched down from the ceiling",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    while n < most and slowest(n) > target:\n        n += 1\n",
+        "    n = most\n    while n > 1 and slowest(n - 1) <= target:\n        n -= 1\n"
+      ]
+    ],
+    "expect": "⭐ #1071: where the slowest shard RISES with one more (600 s at 4, 700 s at 5, 600 s at 6), N is the first that holds, 4"
   },
   {
     "name": "backlog #1071: a pool's digest reads the entries' files alone",
