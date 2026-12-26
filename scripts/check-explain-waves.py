@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 351 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 353 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -3169,12 +3169,22 @@ def nine_rule(printing: bool):
 
 
 # --- P2 (a)-(c), (e) and P3: the first page, the two output options, the missing tree
+def wrote_path(out: str, want: str) -> "str | None":
+    """The path the first `wrote` line names: `want` when the line is `wrote <want>` and then a space or its end (a path may hold
+    a space, so it is compared whole), else its first word. None: no such line."""
+    line = next((ln for ln in out.split("\n") if ln.startswith("wrote ")), "")
+    if f"{line} ".startswith(f"wrote {want} "):
+        return want
+    m = WROTE.search(line)
+    return m and m.group(1)
+
+
 def first_page(world, tree) -> dict:
     """One build by the generator's own default, and what P2 (a)-(c) and P6 read of it."""
     rc, out = w3_child(world, tree, [FEATURES_GEN])
-    m = WROTE.search(out)
     root = tree / PAGE_ROOT
-    return {"rc": rc, "out": out, "said": m and m.group(1), "want": str(root / f"{FEATURES_SLUG}.html"),
+    want = str(root / f"{FEATURES_SLUG}.html")
+    return {"rc": rc, "out": out, "said": wrote_path(out, want), "want": want,
             "html": _read(root / f"{FEATURES_SLUG}.html"), "nodes": tree_nodes(_read(tree / FEATURES)),
             "home": _files_under(world.home / "explainers")}
 
@@ -3782,13 +3792,21 @@ def stand_in_composer(tree: Path, rc: int, writes: bool) -> Path:
 
 
 # P8 (c) and (d)'s line: the reason, then that the page was kept (`FAILED — <reason>; <page> is kept as it was`).
-W3_KEPT = re.compile(r"^FAILED — [^\s;].*; [^\s;]+ is kept as it was\b", re.M)
+# ⟳ round 3: compared with the page's own path, never described by a pattern (architecture-review-2026-12-26-wave-3-text-targets).
+W3_FAILED = "FAILED — "
+
+
+def kept_line(out: str, page: str) -> bool:
+    """Whether a line of `out` is `FAILED — <reason>; <page> is kept as it was`, `page` being the path the fetch made."""
+    tail = f"; {page} is kept as it was"
+    return any(ln.startswith(W3_FAILED) and ln.endswith(tail) and ln[len(W3_FAILED):len(ln) - len(tail)].strip()
+               for ln in out.split("\n"))
 
 
 def w3_keeps_rule(obs):
     """`w3-keeps-tray-page` (P8): with no tray to lift, an absent page or one without a tray is written without it,
     exit 0, one `⚠` line saying so; a page with its tray keeps its bytes, exit 1, a `FAILED` line with the reason
-    (`W3_KEPT`). With each of the three other failures of the composer (which was run: its marker is there) the page with its tray
+    (`kept_line`). With each of the three other failures of the composer (which was run: its marker is there) the page with its tray
     does the same."""
     said = []
     for name in ("no page", "a page without the tray"):
@@ -3804,7 +3822,7 @@ def w3_keeps_rule(obs):
         r = obs[name]
         if r["after"] != r["before"]:
             said.append(f"{name}: the page with its tray was {'replaced' if r['after'] else 'removed'}")
-        if r["rc"] != 1 or not W3_KEPT.search(r["out"]):
+        if r["rc"] != 1 or not kept_line(r["out"], r["page"]):
             said.append(f"{name}: exit {r['rc']}, not 1 with a `FAILED` line saying why and that the page was kept — "
                         f"{_tail(r['out'])[:120]}")
         if not r.get("marker", True):
@@ -3830,7 +3848,7 @@ def fetch_w3_keeps(ctx):
         if page is not None:
             at.write_text(page, encoding="utf-8")
         rc, out = w3_child(world, tree, [FEATURES_GEN])
-        obs[name] = {"rc": rc, "out": out, "before": page or "", "after": _read(at),
+        obs[name] = {"rc": rc, "out": out, "page": str(at), "before": page or "", "after": _read(at),
                      **({} if marker is None else {"marker": marker.is_file()})}
     return obs
 
@@ -7787,6 +7805,13 @@ def _self_test_wave3(case):
              "unasked": {**first, "nodes": ["site"]}, "no nodes": {**first, "nodes": [], "html": _self_test_w3_page(nodes=("x",))},
              "twice": {**first, "html": _self_test_w3_page(nodes=("site", "alpha-node", "alpha-node"))},
              "home": {**first, "home": ["features.html"]}}), READS)
+    case("explain wave 3 P2: the `wrote` line is read as the whole path asked for, a space in it included, and another path, a "
+         "longer one or a later line is not that path",
+         lambda: [wrote_path("⚠ x\nwrote /t/my pages/f.html  (3 nodes)\n", "/t/my pages/f.html"),
+                  wrote_path("wrote /t/f.html", "/t/f.html"), wrote_path("wrote /h/f.html  (3 nodes)", "/t/f.html"),
+                  wrote_path("wrote /t/f.html.bak", "/t/f.html"), wrote_path("wrote /h/f.html\nwrote /t/f.html", "/t/f.html"),
+                  wrote_path("done", "/t/f.html")],
+         ["/t/my pages/f.html", "/t/f.html", "/h/f.html", "/t/f.html.bak", "/h/f.html", None])
     one = {"rc": 0, "out": "", "html": _self_test_w3_page(), "at": "/s/x.html", "root": [], "home": []}
     outs = {"nodes": ["site", "alpha-node"], "--out": one, "--fragment-only": one}
     case("explain wave 3 P2: w3-out-flags is MET when both options write where told and nowhere else, and NOT MET when either "
@@ -8020,10 +8045,14 @@ def _self_test_wave3(case):
     # ---- P8
     tray = "<p id=\"qbox\"></p>"
     done = {"rc": 0, "out": f"⚠  {W3_NO_TRAY}: nothing to lift it from", "before": "", "after": _self_test_w3_page()}
-    keep = {"rc": 1, "out": "FAILED — no tray to lift; /t/features.html is kept as it was", "before": tray, "after": tray}
+    keep = {"rc": 1, "out": "FAILED — no tray to lift; /t/features.html is kept as it was", "before": tray, "after": tray,
+            "page": "/t/features.html"}
     ways = {"no page": done, "a page without the tray": {**done, "before": W3_OLD_PAGE}, "a page with the tray": keep,
             **{w: {**keep, "marker": True} for w in W3_COMPOSER_WAYS}}
     lay = lambda name, **kw: {**ways, name: {**ways[name], **kw}}  # noqa: E731
+    kept_at = lambda at: {**ways, **{w: {**ways[w], "page": at,  # noqa: E731
+                                         "out": f"FAILED — no tray; none here; {at} is kept as it was"}
+                                     for w in ("a page with the tray", *W3_COMPOSER_WAYS)}}
     exit3 = next(iter(W3_COMPOSER_WAYS))
     case("explain wave 3 P8: w3-keeps-tray-page is MET when a page with its tray is kept in every way to fail and one without is "
          "replaced and said, and NOT MET when a kept page changes or goes, the exit is 0, no `FAILED` line is printed, "
@@ -8042,7 +8071,12 @@ def _self_test_wave3(case):
              for out in ("FAILED", "FAILED — ", "FAILED — kept as it was", "FAILED — /t/features.html is kept as it was",
                          "FAILED — no tray to lift", "FAILED — no tray to lift; /t/features.html is not kept as it was",
                          "FAILED — no tray to lift; kept as it was", "FAILED — no tray to lift; is kept as it was",
-                         "FAILED — ; /t/features.html is kept as it was")}), READS)
+                         "FAILED — ; /t/features.html is kept as it was", "FAILED — no tray; /t/other.html is kept as it was",
+                         "FAILED — no tray; /t/features.html is kept as it was not")}), READS)
+    case("explain wave 3 P8: w3-keeps-tray-page is MET at any path the page may have: one with a space, one with a `;`, and a "
+         "reason with a `;` of its own",
+         lambda: [w3_keeps_rule(kept_at("/t/my pages/features.html"))[0], w3_keeps_rule(kept_at("/t/x;features.html"))[0]],
+         [True, True])
 
     # ---- a child that could not be observed
     def child(call, code, **kw):

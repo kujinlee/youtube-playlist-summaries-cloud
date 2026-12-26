@@ -352,7 +352,8 @@ private folder's place and the order of step 6 are new here and have not been ru
 3. If that failed and `_seed_retry` gives arguments, run the composer once more with them.
 4. *Good* means: exit 0, the private file exists, and `has_tray` is true of it. *Had* means: the page exists and
    `has_tray` is true of it.
-5. Not good and had: print `FAILED — <reason>; <page> is kept as it was`, exit 1, the page untouched.
+5. Not good and had: print `FAILED — <reason>; <page> is kept as it was`, exit 1, the page untouched. On one line;
+   `<page>` is the output path, spelt as the `wrote` line spells it.
 6. Good: `os.replace` the fragment, then the page, exit 0. If the first replace fails, nothing has changed; if the
    second fails, the fragment is new and the page is the old one with its tray. Either way: `FAILED`, exit 1, and
    the next build repairs it.
