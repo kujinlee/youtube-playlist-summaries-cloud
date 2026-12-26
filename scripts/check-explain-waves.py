@@ -5140,8 +5140,9 @@ def _tray_accept_cases(case):
             """The same root driven for the page named by `slug`, and for the default one."""
             r, calls = page_root(), []
             (r / "features.html").write_text(QBOX_PAGE, encoding="utf-8")
-            one, other = (serve_and_drive(_standin_serve(r), r, _standin_drive(calls=calls), page=str(r / "features.html"), **kw)
-                          for kw in ({"slug": "features"}, {}))
+            page, drive = str(r / "features.html"), _standin_drive(calls=calls)
+            one = serve_and_drive(_standin_serve(r), r, drive, page=page, slug="features")
+            other = serve_and_drive(_standin_serve(r), r, drive, page=page)
             return [urllib.parse.urlsplit(u).path for u, _ in calls], one["same_page"], other["same_page"]
         case("explain wave 3 P4: serve_and_drive given a page's name drives that page and compares its file, not the backlog's",
              slug_given, (["/features", f"/{PAGE_SLUG}"], True, False))
