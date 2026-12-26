@@ -698,3 +698,4 @@
 {"subject": "explain-w3-task2", "unit": "explain wave 3 Task 2", "route": "accrete", "rounds_so_far": 1, "prediction": "Round 2 (Codex alone) finds no blocking fault in the two changed lines: the composer's folder and the order of the wiring check."}
 {"subject": "explain-w3-task3", "unit": "explain wave 3 Task 3", "route": "accrete", "rounds_so_far": 1, "prediction": "Round 2 (Codex alone) finds no way for a page with its tray to be replaced by one without, and no blocking fault in the lock or the copy command."}
 {"subject": "explain-w3-task3", "unit": "explain wave 3 Task 3", "route": "accrete", "rounds_so_far": 2, "prediction": "Round 3 (Codex alone, on a one-line pattern and its case) finds no blocking fault."}
+{"subject": "explain-w3-task4", "unit": "explain wave 3 Task 4", "route": "accrete", "rounds_so_far": 1, "prediction": "Round 2 (Codex alone) finds no link to a page the server would refuse or that is missing, and no page wrongly left out."}
