@@ -2,8 +2,8 @@
 """Read every mutation-sweep shard's RECORD; on master, open or comment on the `sweep-red` and `sweep-flaky` issues
 (backlog #330, #495, #619). It NEVER closes one.
 
-    python3 scripts/sweep-red-alert.py              # in CI: reads SWEEP, SHA, EVENT, RUN_URL, RECORD_DIR; acts via gh
-    python3 scripts/sweep-red-alert.py --self-test  # 56 cases
+    python3 scripts/sweep-red-alert.py              # in CI: reads SWEEP, SHA, EVENT, RUN_URL, RECORD_DIR, PLANNED; acts via gh
+    python3 scripts/sweep-red-alert.py --self-test  # 61 cases
 
 WHY THIS EXISTS. A pull request's sweep is diff-scoped, so what it does not select is measured only by the full
 sweep on master, AFTER merge. A red full sweep therefore opens an issue labelled `sweep-red` (or comments on the
@@ -26,8 +26,9 @@ rule (11-11 19:25) is "named AND FILED": ANY FLAKY name, on a green sweep or a r
 shard's `check-plan-code.py --mutate ... --record <path>` writes ONE JSON record — `schema`, the `shard` and `total`
 it parsed from `--shard0` and sliced by, whether its run was `complete`, and its `flaky` names — and each record is
 its own artifact, downloaded into its own subdirectory of `RECORD_DIR`. This script reads only those records (it
-walks the subdirectories, and reads a record's identity from its CONTENT, never its path) and never reads `ci.yml`:
-the shard count is the records' own `total`. It replaces a grep of the log for the harness's report line, a file
+walks the subdirectories, and reads a record's identity from its CONTENT, never its path) and never reads `ci.yml`.
+How many shards were due is `PLANNED`, the count the plan job printed (backlog #1071): the records' own `total` must equal
+it, so a planned shard that never started is red even when every record that exists agrees. It replaces a grep of the log for the harness's report line, a file
 per 0-based job index, and `ci_flaky_contract`, a text parser of `ci.yml` that proved two links between them and
 thrashed through three review rounds (backlog #617, #629). Any record missing, malformed, duplicated, out of range,
 disagreeing on the total or INCOMPLETE is a problem; the names the valid records hold are FILED first, and THEN the
@@ -47,6 +48,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -73,13 +75,14 @@ STEP_NAME = ("- name: Read every shard's record; on master open or comment on th
 #   - anything else in ci.yml: the job's other lines (its `if:`, `permissions:`) and steps, another job (`mutation-sweep`
 #     itself with `continue-on-error:`, a second sweep job not in `needs:`), a workflow-wide `defaults:`, the triggers;
 #   - what GitHub puts in an expression, and an editor who updates the literal without the check the case asks for.
-ALERT_NEEDS = "    needs: mutation-sweep"
+ALERT_NEEDS = "    needs: [mutation-sweep-plan, mutation-sweep]"
 ALERT_STEP = ["      " + STEP_NAME] + """\
         if: ${{ !cancelled() && !startsWith(github.ref, 'refs/heads/batch/') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/master') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
+          PLANNED: ${{ needs.mutation-sweep-plan.outputs.count }}
           SHA: ${{ github.sha }}
           SWEEP: ${{ needs.mutation-sweep.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -134,11 +137,14 @@ def record_problem(record) -> "str | None":
     return None
 
 
-def check_records(records: list) -> tuple[list[str], list[str]]:
+def check_records(records: list, planned: "str | None" = None) -> tuple[list[str], list[str]]:
     """PURE. `(names, problems)` over `records`, a list of `(where, parsed JSON)` — `where` is used ONLY to name a
     problem, never to identify a shard. `names`: every valid record's FLAKY names, in shard order, each once.
     `problems`: no record at all; a malformed one; records that disagree on `total`; two records for one shard;
-    a shard of 1..total with no record; a record whose run was not `complete` (its names are still in `names`)."""
+    a shard of 1..total with no record; a record whose run was not `complete` (its names are still in `names`).
+    `planned` (backlog #1071): the plan job's shard count, as the text the job printed. `total` is what the shards SAY, so
+    alone it cannot show a planned shard that was never started; one that is not a plain positive number, or differs from
+    `total`, is a problem. None: the caller has no plan, and nothing is compared; `main` always passes the text."""
     valid, problems = [], []
     for where, rec in records:
         why = record_problem(rec)
@@ -160,6 +166,12 @@ def check_records(records: list) -> tuple[list[str], list[str]]:
         if not rec["complete"]:
             problems.append(f"shard {rec['shard']} of {rec['total']} ({where}) did not complete its run: its FLAKY "
                             f"results cover only the mutations it reached")
+    if planned is not None:
+        if not re.fullmatch(r"[1-9][0-9]*", planned):
+            problems.append(f"the plan job gave no usable shard count, {planned!r}: how many shards were due is unknown")
+        elif len(totals) == 1 and totals[0] != int(planned):
+            problems.append(f"the plan job asked for {planned} shard(s) and the records say {totals[0]}: a planned shard "
+                            f"never ran, or the plan is not this run's")
     if len(totals) == 1:
         missing = [i for i in range(1, totals[0] + 1) if i not in seen]
         if missing:
@@ -181,7 +193,7 @@ def _no_duplicate_keys(pairs: list) -> dict:
     return dict(pairs)
 
 
-def read_records(record_dir: str) -> tuple[list[str], list[str]]:
+def read_records(record_dir: str, planned: "str | None" = None) -> tuple[list[str], list[str]]:
     """IO. `check_records` over every `*.json` file under `record_dir`, at ANY depth (each artifact downloads into a
     subdirectory of its own name, backlog #619 R1 (b)). A file that does not parse is a problem, never skipped.
     RAISES when `record_dir` is unset."""
@@ -195,7 +207,7 @@ def read_records(record_dir: str) -> tuple[list[str], list[str]]:
             records.append((where, json.loads(f.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys)))
         except (OSError, ValueError) as e:
             records.append((where, Unreadable(e)))
-    return check_records(records)
+    return check_records(records, planned)
 
 
 def file_flaky(names: list[str], event: str, sha: str, run_url: str) -> None:
@@ -229,10 +241,10 @@ def main(env=None) -> int:
     env = os.environ if env is None else env
     sweep, sha = env.get("SWEEP", ""), env.get("SHA", "")
     event, run_url = env.get("EVENT", ""), env.get("RUN_URL", "")
-    record_dir = env.get("RECORD_DIR", "")
+    record_dir, planned = env.get("RECORD_DIR", ""), env.get("PLANNED", "")   # unset reads as "", which is a problem
     # ⛔ backlog #619 R1 (c): a pull request VALIDATES the records and files nothing — its red is on the PR itself.
     if event == "pull_request":
-        names, problems = read_records(record_dir)
+        names, problems = read_records(record_dir, planned)
         if problems:
             raise RuntimeError(f"the shard records under RECORD_DIR {record_dir!r} are NOT VALID — the handoff master "
                                f"files FLAKY mutants from is broken on this branch: " + "; ".join(problems))
@@ -249,7 +261,7 @@ def main(env=None) -> int:
         return 2
     alert_red(sweep, event, sha, run_url)
     # backlog #495 r1: AFTER the red alert, so a missing RECORD_DIR (which raises) can never cost a red its issue.
-    names, problems = read_records(record_dir)
+    names, problems = read_records(record_dir, planned)
     # ⛔ #495 r3 Claude M1: the names the valid records hold are FILED first; only THEN does a problem go red. With
     # problems and no name read, nothing is filed — "no FLAKY mutation" would be a claim about unread shards.
     if names or not problems:
@@ -329,11 +341,11 @@ save()
 '''
 
 
-def step_run_block(workflow_text: str) -> str:
-    """PURE. The `run:` block of the alert step in the workflow text, dedented. Raises when absent, so a
+def step_run_block(workflow_text: str, step_name: str = STEP_NAME) -> str:
+    """PURE. The `run:` block of the alert step (or of `step_name`) in the workflow text, dedented. Raises when absent, so a
     renamed step is a red self-test, never a case that silently ran nothing."""
     lines = workflow_text.splitlines()
-    start = next(i for i, l in enumerate(lines) if l.strip() == STEP_NAME)
+    start = next(i for i, l in enumerate(lines) if l.strip() == step_name)
     step_indent = len(lines[start]) - len(lines[start].lstrip())
     for j in range(start + 1, len(lines)):
         l = lines[j]
@@ -437,6 +449,20 @@ def _self_test_body() -> int:
     case("⭐ #619: an INCOMPLETE shard is a problem, and its FLAKY names are STILL read",
          check_records([("a", _rec(1, 2, ["m"], complete=False)), ("b", _rec(2, 2))]),
          (["m"], ["shard 1 of 2 (a) did not complete its run: its FLAKY results cover only the mutations it reached"]))
+    # ── backlog #1071: the PLANNED count decides how many shards were due, never the records' own `total` ──
+    def _planned(planned):
+        try:
+            return check_records(_all3, planned)[1]
+        except Exception as e:   # noqa: BLE001 — a crash is this case's red, never the suite's end
+            return [f"RAISED {type(e).__name__}"]
+    case("⭐ #1071: records of three shards beside a plan of 3 are complete; beside a plan of 4, or of 2, a problem naming both",
+         [_planned("3"), _planned("4"), _planned("2")],
+         [[], ["the plan job asked for 4 shard(s) and the records say 3: a planned shard never ran, or the plan is not this run's"],
+          ["the plan job asked for 2 shard(s) and the records say 3: a planned shard never ran, or the plan is not this run's"]])
+    case("⭐ #1071: a planned count that is empty, zero, zero-padded, signed, spaced or no ASCII number is a problem, never "
+         "'not compared'",
+         [[p.split(",")[0] for p in _planned(v)] for v in ("", "0", "03", "+3", " 3", "3\n", "three", "\u0663")],
+         [["the plan job gave no usable shard count"]] * 8)
     _bad = [("keys", {**_rec(1, 1), "extra": 1}), ("nokey", {k: v for k, v in _rec(1, 1).items() if k != "complete"}),
             ("list", [1]), ("schema", {**_rec(1, 1), "schema": 2}), ("bool", {**_rec(1, 1), "shard": True}),
             ("zero", _rec(0, 1)), ("over", _rec(3, 2)), ("str", {**_rec(1, 1), "total": "1"}),
@@ -541,7 +567,7 @@ def _self_test_body() -> int:
                         json.dumps(_rec(i, n_shards, (flaky or {}).get(i, ()))), encoding="utf-8")
             e = dict(os.environ, PATH=f"{bin_}{os.pathsep}{os.environ.get('PATH', '')}", FAKE_GH_STATE=str(state),
                      SWEEP=sweep, SHA=sha.get(at, at), EVENT=event, RUN_URL=f"https://run/{sweep}/{at}",
-                     RECORD_DIR=str(fd) if record_dir is None else record_dir)
+                     RECORD_DIR=str(fd) if record_dir is None else record_dir, PLANNED=str(n_shards))
             e.update(env)
             for k in unset:
                 e.pop(k, None)
@@ -628,6 +654,25 @@ def _self_test_body() -> int:
         case("⭐ #619 (c): on a PULL REQUEST a missing record, or none, is RED naming it — still with no gh call",
              ([(rc != 0, "NOT VALID" in out) for rc, out in _prb], "shard 6" in _prb[0][1], st()["calls"]),
              ([(True, True), (True, True)], True, []))
+        # ── backlog #1071: the step compares the records with PLANNED, on a pull request and on master ──
+        _pl = [step("success", "c", event="pull_request", PLANNED="7"), step("success", "c", event="pull_request", PLANNED=""),
+               step("success", "c", event="pull_request", unset=("PLANNED",))]
+        case("⭐ #1071: on a PULL REQUEST the step is RED when the plan asked for one shard more than left a record, and when "
+             "PLANNED is empty or unset",
+             [(rc != 0, w in out) for (rc, out), w in zip(_pl, ("asked for 7 shard(s) and the records say 6",
+                                                               "no usable shard count", "no usable shard count"))],
+             [(True, True)] * 3)
+        rc, out = step("failure", "c", event="workflow_dispatch", PLANNED="7")
+        case("⭐ #1071: on MASTER a short sweep goes red only AFTER the red sweep got its issue",
+             (rc != 0, "asked for 7 shard(s)" in out, [i["labels"] for i in st()["issues"]] != []), (True, True, True))
+        # The job's first step, whose text is the whole answer on a batch branch: it runs here as CI runs it.
+        _agg = step_run_block(wf, "- name: Every shard of the mutation sweep reported green")
+        case("⭐ #1071: the aggregate step passes only for SWEEP=success beside a usable PLANNED; a plan job that failed "
+             "(SWEEP skipped) and an empty, zero or non-numeric PLANNED are red",
+             [subprocess.run(["bash", "-c", _agg], env={**os.environ, "SWEEP": s, "PLANNED": n},
+                             capture_output=True).returncode
+              for s, n in (("success", "1"), ("success", "120"), ("skipped", ""), ("failure", "3"), ("cancelled", "3"),
+                           ("success", ""), ("success", "0"), ("success", "[1, 2]"))], [0, 0, 1, 1, 1, 1, 1, 1])
         # ── backlog #1037: run outside CI, the alert wrote to a real issue with an empty result, commit and run ──
         _four = ("SWEEP", "EVENT", "SHA", "RUN_URL")
 
