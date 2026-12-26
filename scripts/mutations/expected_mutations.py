@@ -613,7 +613,7 @@ EXPECTED_MUTATIONS = {
     # 2026-12-26, explain wave 3 Task 3 (cut K): 108 -> 119. A page with its Ask tray replaced by one without, a
     # half-made page not looked at, the private folder in the wrong place or left behind, the page renamed first, and a
     # first build that does not say what to copy.
-    "scripts/gen-features-page.py": 119,
+    "scripts/gen-features-page.py": 124,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could

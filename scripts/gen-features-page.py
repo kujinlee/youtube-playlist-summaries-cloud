@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 113 cases
+    python3 scripts/gen-features-page.py --self-test  # 120 cases
 
 WHY THIS EXISTS
 ---------------
@@ -54,7 +54,9 @@ appears under the node claiming EACH of them, and `(cloud/money)` and `(cloud / 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as _dt
+import fcntl
 import functools
 import html as html_lib
 import importlib.util
@@ -63,6 +65,7 @@ import os
 import pathlib
 import py_compile
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1377,13 +1380,25 @@ def _has_tray(html: str) -> bool:
 
 def _keeps_tray(page: pathlib.Path) -> bool:
     """Is there a page at `page` that this build must not replace by one without the Ask tray? A page that cannot be
-    read counts: only a page seen to have no tray may lose what it might have."""
+    read, or is not UTF-8, counts: only a page seen to have no tray may lose what it might have."""
     if not page.exists():
         return False
     try:
-        return _has_tray(page.read_text(encoding="utf-8", errors="replace"))
-    except OSError:
+        return _has_tray(page.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
         return True
+
+
+@contextlib.contextmanager
+def _folder_locked(folder: pathlib.Path):
+    """Hold the one lock under which pages are put in `folder`. The lock is on the folder itself, so it leaves no file.
+    Another run's is waited for: it is held for a read and two renames. `OSError` where it cannot be taken."""
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def _compose(content: pathlib.Path, private: pathlib.Path, page: pathlib.Path, *source: str) -> subprocess.CompletedProcess:
@@ -1421,12 +1436,17 @@ def write_page(fragment: str, out: pathlib.Path) -> tuple[str, str]:
     ⛔ The composer never writes `out`. It writes into a private folder beside it, and only a page seen to have its tray
     is renamed over the old one, whatever the composer's exit code says. The folder is the page's own, so the rename
     stays on one disk, and it starts with a dot, so nothing takes a half-made page for a page. The fragment goes
-    first: if the second rename fails, the page is the old one with its tray and the next build repairs the pair."""
+    first: if the second rename fails, the page is the old one with its tray and the next build repairs the pair.
+
+    Two runs may build one page at once. So the old page is read for its tray only here at the end, under the folder's
+    lock, and no other run can put a page there between that read and the rename. The compose is outside the lock.
+
+    A page that is a symlink is replaced by a file; what the link named is left as it was. A run that is killed leaves
+    its dot folder behind, and no later build removes it."""
     page = pathlib.Path(os.path.abspath(out))
-    page.parent.mkdir(parents=True, exist_ok=True)
-    kept = _keeps_tray(page)
     private = None
     try:
+        page.parent.mkdir(parents=True, exist_ok=True)
         private = pathlib.Path(tempfile.mkdtemp(prefix=".features-", dir=page.parent))
         content, built = private / ".content", private / page.name
         content.write_text(fragment, encoding="utf-8")
@@ -1445,13 +1465,16 @@ def write_page(fragment: str, out: pathlib.Path) -> tuple[str, str]:
             fault = "brief-compose.py exited 0 and wrote a page without the Ask tray"
         else:
             name = f"{page.stem}.fragment.html"
-            os.replace(private / name, page.with_name(name))
-            os.replace(built, page)
+            with _folder_locked(page.parent):
+                os.replace(private / name, page.with_name(name))
+                os.replace(built, page)
             return "", ""
-        if kept:
-            return fault, ""
-        built.write_text(fragment, encoding="utf-8")
-        os.replace(built, page)
+        with _folder_locked(page.parent):
+            kept = _keeps_tray(page)
+            if kept:
+                return fault, ""
+            built.write_text(fragment, encoding="utf-8")
+            os.replace(built, page)
         said = why.splitlines() if ran.returncode != 0 else [fault]
         return "", "\n".join(["   " + line for line in said] + ([note] if note else []))
     except OSError as exc:
@@ -1502,21 +1525,23 @@ _ROOT_SETTINGS = (
 @functools.lru_cache(maxsize=None)
 def _root_bytecode() -> tuple:
     """(cache file name, its bytes) for each script a box holds, compiled once. A box is given them, so its run does not
-    compile what it imports. Python checks each against its script's time and size, so one that a `prep` rewrites is
-    compiled again."""
+    compile what it imports. Python checks each against its script's text, so one that a `prep` rewrites is compiled
+    again."""
     here = pathlib.Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as td:
         made = [pathlib.Path(importlib.util.cache_from_source(str(here / n))).name for n in _ROOT_FILES]
         for name, cache in zip(_ROOT_FILES, made):
-            py_compile.compile(str(here / name), str(pathlib.Path(td) / cache), doraise=True)
+            py_compile.compile(str(here / name), str(pathlib.Path(td) / cache), doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH)
         return tuple((cache, (pathlib.Path(td) / cache).read_bytes()) for cache in made)
 
 
 def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "tree", prep=None) -> dict:
-    """One run of `gen` in a fresh box: its exit code, its words with the box written `<w>`, every path it made, and
-    every file there before it that it altered or removed."""
+    """One run of `gen` in a fresh box: its exit code, its words with the box written `<w>`, every path it made, every
+    file there before it that it altered or removed, and the text of each page it made or altered. The box's own path
+    holds a space, as a project's may."""
     here = pathlib.Path(__file__).resolve().parent
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory(prefix="a box ") as td:
         box = pathlib.Path(td).resolve()
         (box / "tree/scripts/__pycache__").mkdir(parents=True)
         (box / "tree/docs").mkdir()
@@ -1538,12 +1563,14 @@ def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "
         held = {p: p.read_bytes() for p in before if p.is_file()}
         r = subprocess.run([sys.executable, str(box / "tree/scripts" / gen), *(a.replace("<w>", str(box)) for a in argv)],
                            cwd=box / cwd, env=env, capture_output=True, text=True, timeout=120)
-        page = re.search(r"^wrote (/\S+)", r.stdout, re.M)
+        page = re.search(r"^wrote (/.+?)(?:  \(|$)", r.stdout, re.M)
+        after = {p.relative_to(box).as_posix(): p for p in box.rglob("*.html") if p.is_file()}
         return {"rc": r.returncode, "out": r.stdout.replace(str(box), "<w>").strip(),
                 "err": r.stderr.replace(str(box), "<w>").strip(),
                 "made": sorted(p.relative_to(box).as_posix() for p in set(box.rglob("*")) - before),
                 "changed": sorted(p.relative_to(box).as_posix() for p, b in held.items()
                                   if not p.is_file() or p.read_bytes() != b),
+                "html": {rel: p.read_text(errors="replace") for rel, p in after.items() if p.read_bytes() != held.get(p)},
                 "page": pathlib.Path(page.group(1)).read_text() if page else ""}
 
 
@@ -1560,6 +1587,14 @@ def _unwired(box: pathlib.Path) -> None:
     """A `prep`: this tree's page wiring check refuses every page."""
     with (box / "tree/scripts/page_chrome.py").open("a") as f:
         f.write("\n\ndef assert_wired(*_a, **_k):\n    raise SystemExit('not wired')\n")
+
+
+def _same_size_edit(box: pathlib.Path) -> None:
+    """A `prep`: one message of the composer reworded, with its file's size and time as they were."""
+    script = box / "tree/scripts/brief-compose.py"
+    was, text = script.stat(), script.read_text()
+    script.write_text(text.replace("or unset it.", "or UNSET it."))
+    os.utime(script, ns=(was.st_atime_ns, was.st_mtime_ns))
 
 
 def _root_faults(setting: str, answer: str, backlog: dict, features: dict) -> list[str]:
@@ -1601,6 +1636,7 @@ def _cut_j_cases(check) -> None:
         relative = pool.submit(_root_run, me, (), "./pages", "else",
                                lambda b: [_tray_page_in(d)(b) for d in ("else/pages", "tree/pages")])
         unwired = pool.submit(_root_run, me, (), "tree/docs/explainers", "tree", _unwired)
+        reworded = pool.submit(_root_run, me, ("--print-out",), "nope", "tree", _same_size_edit)
         nine = [(name, answer, b.result(), f.result()) for name, answer, b, f in nine]
 
     r = under_root.result()
@@ -1647,6 +1683,9 @@ def _cut_j_cases(check) -> None:
     r = unwired.result()
     check("explain wave 3 cut J: a page whose wiring check fails is not written, and the missing docs/explainers is not made",
           (r["rc"], r["err"], r["made"]), (1, "not wired", []))
+
+    check("explain wave 3 cut J: a box runs a script as its case left it, though the edit kept the file's size and time",
+          "or UNSET it." in reworded.result()["err"], True)
 
     def imported(name: str) -> str:
         """What importing this file prints when EXPLAINER_SERVE_ROOT names `name`, a file: the root is not read."""
@@ -1715,23 +1754,36 @@ def _no_composer(box: pathlib.Path) -> None:
 
 
 def _replace_fails(call: int):
-    """The generator's `os.replace` number `call` raises; 0 is every one. The private folder's parent is noted."""
+    """The generator's `os.replace` number `call` raises; 0 is every one. It first notes the private folder's parent, and
+    whether that folder is locked: another opening of it is refused the lock."""
     def prep(box: pathlib.Path) -> None:
         with (box / "tree/scripts/page_chrome.py").open("a") as f:
             f.write(f"""
 
-import os as _os, sys as _sys
+import fcntl as _fcntl, os as _os, sys as _sys
 if _sys.argv[0].endswith("gen-features-page.py"):
     _real, _calls = _os.replace, []
     def _replace(a, b):
         _calls.append(a)
         if {call} in (0, len(_calls)):
-            print("replacing from", _os.path.dirname(_os.path.dirname(a)), file=_sys.stderr)
+            _folder = _os.path.dirname(_os.path.dirname(a))
+            try:
+                _fcntl.flock(_os.open(_folder, _os.O_RDONLY), _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+                _state = "with no lock"
+            except BlockingIOError:
+                _state = "under its lock"
+            print("replacing from", _folder, _state, file=_sys.stderr)
             raise OSError("no room for it")
         return _real(a, b)
     _os.replace = _replace
 """)
     return prep
+
+
+def _no_locks(box: pathlib.Path) -> None:
+    """A `prep`: a file system that cannot lock."""
+    with (box / "tree/scripts/page_chrome.py").open("a") as f:
+        f.write("\n\nimport fcntl as _fcntl\ndef _flock(*_a):\n    raise OSError('no locks here')\n_fcntl.flock = _flock\n")
 
 
 def _hook(settings: str, script: bool):
@@ -1761,7 +1813,7 @@ _TEMPLATE_WORDS = ("reader-site", "welcome-screen", "setup-notes", "site-pages",
                    "Sketch the welcome screen a new reader lands on",
                    "Write the three-step setup note for the welcome screen",
                    "Search box drops a query that holds an accented letter", "Pick a colour scheme for printed pages")
-# Node names of the project this generator was written in: none may be fixed text of a page built elsewhere.
+# Some node names of the project this generator was written in: none may be fixed text of a page built elsewhere.
 _HOME_NODES = ("summarise-a-playlist", "browse-the-library", "dig-deeper", "corrections-in-cloud", "share-and-download",
                "cloud-sync", "job-queue-and-worker-lifecycle", "serve-path-bounding", "spend-control",
                "stable-blob-addressing", "concurrency-safety", "access-control", "dev-infrastructure", "prod-smoke",
@@ -1807,21 +1859,33 @@ def _cut_k_cases(check) -> None:
     folder = lambda b: (b / "pages").mkdir()
     to = ("--out", "<w>/pages/features.html")
 
-    def no_file(name: str):
-        """Build without `docs/<name>.md`, run the command that prints, and build again."""
-        gone = _all(_template_world, lambda b: (b / f"tree/docs/{name}.md").unlink())
-        first = _root_run(me, (), "pages", "tree", _all(folder, gone))
-        commands = re.findall(r"\bcp [^\n`]+", first["out"] + first["err"])
+    def copying(*missing: str, folder_too: bool = False) -> tuple:
+        """Build without the `missing` files of docs/, or without the folder; run the command that prints, from a
+        subfolder; and so on until a build prints none. (each build, each command with the box written `<w>`)"""
+        runs, commands = [], []
 
-        def copied(b: pathlib.Path) -> None:
-            gone(b)
-            subprocess.run(commands[0] if commands else "exit 1", shell=True, cwd=b / "tree", timeout=60)
-        return first, commands, _root_run(me, (), "pages", "tree", _all(folder, copied))
+        def world(b: pathlib.Path) -> None:
+            _template_world(b)
+            for name in missing:
+                (b / f"tree/docs/{name}.md").unlink()
+            if folder_too:
+                (b / "tree/docs").rmdir()
+            for command in commands:
+                subprocess.run(command.replace("<w>", str(b)), shell=True, cwd=b / "tree/scripts", timeout=60,
+                               capture_output=True)
+        while len(runs) < 4:
+            runs.append(_root_run(me, (), "pages", "tree/scripts", _all(folder, world)))
+            printed = runs[-1]["err"].splitlines()[1:] if runs[-1]["rc"] == 2 else []
+            if len(printed) != 1:
+                break
+            commands += printed
+        return runs, commands
 
     with ThreadPoolExecutor(8) as pool:
         run = lambda argv=(), serve="pages", cwd="tree", prep=None, gen=me: pool.submit(  # noqa: E731
             _root_run, gen, argv, serve, cwd, prep)
-        missing = [pool.submit(no_file, name) for name in ("features", "backlog")]
+        no_tree = pool.submit(copying, "features")
+        no_docs = pool.submit(copying, "features", "backlog", folder_too=True)
         first_page = run(prep=_all(folder, _seed_in))
         bare, trayless, kept = run(prep=folder), run(prep=_page_at(F, False)), run(prep=old)
         poor = '"<p>a page without it</p>"'
@@ -1840,6 +1904,15 @@ def _cut_k_cases(check) -> None:
         renames = [run(prep=_all(sourced, _replace_fails(1))), run(prep=_all(sourced, _replace_fails(2)))]
         unloaded = [run(to, prep=p) for p in (_no_composer, _broken_composer, _composer("sys.exit(4)", "seed_retry"))]
         unloaded_kept = [run(to, prep=_all(old, p)) for p in (_no_composer, _broken_composer)]
+        tray = "".join(TRAY_MARKERS)
+        arrives = run(prep=_all(folder, _composer(
+            f"pathlib.Path(sys.argv[sys.argv.index('--exclude') + 1]).write_text({tray!r}); sys.exit('it broke')")))
+        odd = run(to, prep=_all(folder, _no_composer, lambda b: (b / F).write_bytes(b"\xff<p>an older page</p>")))
+        on_file = run(("--out", "<w>/else/x.html"), prep=lambda b: (b / "else").write_text("x"))
+        lockless = run(to, prep=_all(_page_at(F, False), _no_composer, _no_locks))
+        plain_rename = run(to, prep=_all(_page_at(F, False), _no_composer, _replace_fails(1)))
+        at_home = [run(("--out", "~/map.html"), None, "tree", _seed_in, gen) for gen in (me, "gen-backlog-page.py")]
+        at_home.append(run(("--fragment-only", "~/part.html")))
         no_home = lambda b: (b / "owner").rmdir()
         elsewhere = lambda b: (b / "else").mkdir()
         deep = [run((), "else/docs/explainers", "else", _all(elsewhere, _seed_in)),
@@ -1848,13 +1921,19 @@ def _cut_k_cases(check) -> None:
         deep_bad = [run(("--out", "<w>/a/b/map.html"), None, "tree", p)
                     for p in (_composer("raise RuntimeError('broken when run')"), _all(_seed_in, _replace_fails(0)))]
 
-    said = [(first["rc"], first["err"].splitlines(), commands, first["made"], second["rc"], F in second["made"])
-            for first, commands, second in (f.result() for f in missing)]
+    refused = lambda name, line: (  # noqa: E731
+        2, [f"CANNOT RUN — <w>/tree/docs/{name}.md is missing. Treat this as NOT RUN.", line], [])
+    cp = lambda name: f"cp '<w>/tree/scripts/{name}-template.md' '<w>/tree/docs/{name}.md'"  # noqa: E731
+    ended = lambda runs: ([(r["rc"], r["err"].splitlines(), r["made"]) for r in runs[:-1]],  # noqa: E731
+                          runs[-1]["rc"], F in runs[-1]["made"])
     check("explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one "
-          "command that copies its template; that command run, the page builds", said,
-          [(2, [f"CANNOT RUN — <w>/tree/docs/{n}.md is missing. Treat this as NOT RUN.",
-                f"cp scripts/{n}-template.md docs/{n}.md"], [f"cp scripts/{n}-template.md docs/{n}.md"], [], 0, True)
-           for n in ("features", "backlog")])
+          "command that copies its template; that command run, the page builds",
+          (ended(no_tree.result()[0]), ended(no_docs.result()[0][1:])),     # the second: its first command has been run
+          (([refused("features", cp("features"))], 0, True), ([refused("backlog", cp("backlog"))], 0, True)))
+    check("explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as printed "
+          "from a subfolder of a project whose path holds a space, and the page builds", ended(no_docs.result()[0]),
+          ([refused("features", f"mkdir -p '<w>/tree/docs' && {cp('features')}"), refused("backlog", cp("backlog"))],
+           0, True))
     r = first_page.result()
     check("explain wave 3 cut K: the first page in an empty root is built with its tray, lifted from the seed page, and "
           "its fragment is kept beside it",
@@ -1891,7 +1970,7 @@ def _cut_k_cases(check) -> None:
                                *_HARBOUR_ROWS))
     seen = lambda page, some: [w for w in some if re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", page)]  # noqa: E731
     check("explain wave 3 cut K: each of two projects' pages shows every node and open row of its own, nothing of the "
-          "other's, and no node of the project the generator was written in",
+          "other's, and none of the node names listed here from the project the generator was written in",
           [([w for w in words[i] if w not in seen(pages[i], words[i]) and w not in ("onboarding", "piloting")],
             seen(pages[i], words[1 - i]), seen(pages[i], _HOME_NODES)) for i in (0, 1)], [([], [], [])] * 2)
     hooks = []
@@ -1946,8 +2025,29 @@ def _cut_k_cases(check) -> None:
     check("explain wave 3 cut K: a rename that fails, the fragment's or the page's, leaves the old page with its tray and "
           "no private folder: FAILED, exit 1; the private folder was in the page's own folder",
           [(held({**r, "made": [m for m in r["made"] if m != FRAG]}, "no room for it"), FRAG in r["made"],
-            "replacing from <w>/pages\n" in r["err"] + "\n") for r in (f.result() for f in renames)],
+            "replacing from <w>/pages " in r["err"]) for r in (f.result() for f in renames)],
           [(safe, False, True), (safe, True, True)])
+    check("explain wave 3 cut K: every rename is made under a lock on the page's folder, the fragment's, the page's and that "
+          "of a page without its tray; where no lock can be taken nothing is renamed: FAILED, exit 1",
+          ([re.findall(r"^replacing from (.*)$", f.result()["err"], re.M) for f in (*renames, plain_rename)],
+           held(lockless.result(), "no locks here")), ([["<w>/pages under its lock"]] * 3, safe))
+    r = arrives.result()
+    check("explain wave 3 cut K: a page with its tray that another run puts there during the build is kept when this build "
+          "has no tray: FAILED, exit 1",
+          (held({**r, "made": [m for m in r["made"] if m != F]}, "it broke;"), r["html"] == {F: tray}), (safe, True))
+    check("explain wave 3 cut K: a page that is not UTF-8 was not seen to have no tray, so it is kept, byte for byte, when "
+          "no tray can be lifted", held(odd.result(), "No such file or directory"), safe)
+    r = on_file.result()
+    check("explain wave 3 cut K: an output folder that cannot be made, a file standing there, ends in one FAILED line and "
+          "exit 1", (r["rc"], len(r["err"].splitlines()), r["err"][:9], r["err"].endswith("; <w>/else/x.html was not written"),
+                     r["changed"], r["made"]), (1, 1, "FAILED — ", True, [], []))
+    mine, theirs, part = (f.result() for f in at_home)
+    check("explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog generator, and "
+          "in --fragment-only; the path a run names is the one it wrote",
+          ((mine["rc"], mine["out"].split("  ")[0], mine["made"]), (theirs["rc"], "owner/map.html" in theirs["made"]),
+           (part["rc"], part["out"], part["made"])),
+          ((0, "wrote <w>/owner/map.html", ["owner/map.fragment.html", "owner/map.html"]), (0, True),
+           (0, "wrote fragment <w>/owner/part.html", ["owner/part.html"])))
     notes = [re.findall(r"^   \((no first-page retry: .*)\)$", f.result()["out"], re.M) for f in unloaded]
     lead = "no first-page retry: scripts/brief-compose.py would not load, or lacks seed_retry "
     check("explain wave 3 cut K: with no composer, one that raises on import, or one without seed_retry, a first page is "
@@ -2949,14 +3049,26 @@ def _self_test_body() -> int:
     return 1 if failures else 0
 
 
+def _home_path(text: str) -> pathlib.Path:
+    """A path given to an option. A shell leaves the `~` of `--out=~/x.html` as it is, so it is expanded here."""
+    return pathlib.Path(os.path.expanduser(text))
+
+
+def _copy_command(template: str, wanted: pathlib.Path) -> str:
+    """The one line that puts `template` at `wanted`, making its folder when that is missing. It works from any folder:
+    the paths are whole, and quoted for the shell."""
+    made = "" if wanted.parent.is_dir() else f"mkdir -p {shlex.quote(str(wanted.parent))} && "
+    return f"{made}cp {shlex.quote(str(ROOT / template))} {shlex.quote(str(wanted))}"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=pathlib.Path,
+    ap.add_argument("--out", type=_home_path,
                     help="write the page here (default: features.html under the page root)")
     ap.add_argument("--print-out", action="store_true",
                     help="print the path a run would write, and build nothing")
-    ap.add_argument("--fragment-only", type=pathlib.Path,
+    ap.add_argument("--fragment-only", type=_home_path,
                     help="write the bare fragment here and skip composing the tray")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
@@ -2978,7 +3090,8 @@ def main() -> int:
 
     for p, template in ((DOCS / "features.md", TEMPLATE), (DOCS / "backlog.md", "scripts/backlog-template.md")):
         if not p.is_file():
-            print(f"CANNOT RUN — {p} is missing. Treat this as NOT RUN.\ncp {template} docs/{p.name}", file=sys.stderr)
+            print(f"CANNOT RUN — {p} is missing. Treat this as NOT RUN.\n{_copy_command(template, p)}",
+                  file=sys.stderr)
             return 2
 
     map_text = (DOCS / "features.md").read_text()
@@ -3028,7 +3141,7 @@ def main() -> int:
     # page-producing callers. The output's folder is made here too, so a refused build leaves none behind.
     failed, trayless = write_page(fragment, out)
     if failed:
-        print(f"FAILED — {failed}; {out} {'is kept as it was' if out.exists() else 'was not written'}", file=sys.stderr)
+        print(f"FAILED — {failed}; {out} {'is kept as it was' if os.path.exists(out) else 'was not written'}", file=sys.stderr)
         return 1
 
     built = sum(1 for n in nodes if n.state == "built")
