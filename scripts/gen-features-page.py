@@ -1465,8 +1465,8 @@ def write_page(fragment: str, out: pathlib.Path) -> tuple[str, str]:
 # The page root cases run this generator, and the backlog generator beside it, as a CHILD in a small tree made for the
 # run, so the page root, the home folder and the folder it runs from are the case's own and every file it makes is seen.
 _ROOT_FILES = ("page_chrome.py", "page_markup.py", "ask_answerer.py", "backlog_vocab.py", "check-docs.py",
-               "check-features.py", "check-anchors.py", "gen-backlog-page.py", "brief-compose.py",
-               "features-template.md", "backlog-template.md")
+               "check-features.py", "check-anchors.py", "gen-backlog-page.py", "brief-compose.py")
+_ROOT_TEMPLATES = ("features-template.md", "backlog-template.md")
 _ROOT_SEED = ".agents/skills/explain-topic/seed-page.html"      # a page that holds the Ask tray, for the composer to lift
 _ROOT_TREE = "## SITE\n### lantern\nstate: built\nfor: Lights the path.\nareas: garden\n"
 _ROOT_BACKLOG = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
@@ -1506,7 +1506,7 @@ def _root_bytecode() -> tuple:
     compiled again."""
     here = pathlib.Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as td:
-        made = [pathlib.Path(importlib.util.cache_from_source(str(here / n))).name for n in _ROOT_FILES if n[-3:] == ".py"]
+        made = [pathlib.Path(importlib.util.cache_from_source(str(here / n))).name for n in _ROOT_FILES]
         for name, cache in zip(_ROOT_FILES, made):
             py_compile.compile(str(here / name), str(pathlib.Path(td) / cache), doraise=True)
         return tuple((cache, (pathlib.Path(td) / cache).read_bytes()) for cache in made)
@@ -1521,7 +1521,7 @@ def _root_run(gen: str, argv: tuple = (), serve: str | None = None, cwd: str = "
         (box / "tree/scripts/__pycache__").mkdir(parents=True)
         (box / "tree/docs").mkdir()
         (box / "owner").mkdir()
-        for name in (pathlib.Path(__file__).name, *_ROOT_FILES):
+        for name in (pathlib.Path(__file__).name, *_ROOT_FILES, *_ROOT_TEMPLATES):
             shutil.copy2(here / name, box / "tree/scripts" / name)
         for name, code in _root_bytecode():
             (box / "tree/scripts/__pycache__" / name).write_bytes(code)
