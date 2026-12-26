@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 573 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 574 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -531,18 +531,18 @@ REGEN_FAILED_SUFFIX = ".regen-failed"
 # the banner describes that page; when a custom root serves some other file, no marker sits beside it — and none
 # should, since no rebuild of it was attempted. ONE rule, "beside the page", and the writer and the reader each apply
 # it to the page they hold.
-# ⟳ explain wave 2 Task 11 r1 (Codex CX-M2, Claude L4): WHICH file a generator writes is no longer one directory.
-# The goals, features and goal-tree generators still write a hard-coded `DEFAULT_OUT = pathlib.Path.home() /
-# "explainers" / "<page>.html"` whatever `EXPLAINER_SERVE_ROOT` says (GENERATED_DIR). gen-backlog-page, since Task 11,
-# writes under brief-compose's `served_root` — the root this server serves, `ROOT` — so its page is
-# `ROOT / "backlog-table.html"`, absolute in this process's cwd, and its marker goes there, where `/_stale` reads.
+# WHICH file a generator writes is not one directory. The goals and goal-tree generators write a hard-coded
+# `DEFAULT_OUT = pathlib.Path.home() / "explainers" / "<page>.html"` whatever `EXPLAINER_SERVE_ROOT` says
+# (GENERATED_DIR). gen-backlog-page and gen-features-page write under brief-compose's `served_root` — the root this
+# server serves, `ROOT` — so their page is `ROOT / "<page>.html"`, absolute in this process's cwd, and their marker
+# goes there, where `/_stale` reads.
 # regen-pages' suite holds every generator to `generated_page` by ASKING it (the case "every generator writes its
 # page where generated_page says"), with the variable unset and set.
 GENERATED_DIR = pathlib.Path.home() / "explainers"
 _HOME_GENERATED = GENERATED_DIR      # the real one: the suite redirects GENERATED_DIR and never writes here
 # The REGENERABLE pages whose generator writes under the SERVED root (`ROOT`), not GENERATED_DIR. A literal, held to
 # each generator's own answer by regen-pages' suite — so a generator that moves its output turns that case red.
-SERVED_ROOT_PAGES = frozenset({"backlog-table"})
+SERVED_ROOT_PAGES = frozenset({"backlog-table", "features"})
 
 
 def generated_page(name: str) -> pathlib.Path:
@@ -6788,6 +6788,7 @@ def _run_partition_cases() -> "tuple[int, int]":
         try:
             if fn():
                 ok += 1
+                print(f"  ok     {name}")
             else:
                 print(f"  [FAIL] {name}")
         except Exception as exc:  # noqa: BLE001
@@ -6839,6 +6840,8 @@ def _run_shards() -> int:
         import fixture_git
         print(f"  [FAIL] {LEAK_CASE}: got {fixture_git.raised(RuntimeError(leak), 'LEAK', None)!r} "
               f"want no server left alive")
+    else:
+        print(f"  ok     {LEAK_CASE}")
     post_ok, post_ran = (leak is None) * 1, 1
     passed, ran = passed + pre_ok + post_ok, ran + pre_ran + post_ran
     if problem is None:      # the suite's rc over the counts the leak check joined (a problem's rc is never 0)
@@ -9051,6 +9054,22 @@ def _self_test_body(shard: "str | None" = None) -> int:
              "page under the served root, so /_stale answers `failed` there; nothing lands in GENERATED_DIR, and "
              "another page still answers GENERATED_DIR; a relative root is answered absolute in the cwd",
              lambda: _served_root_marker() == [b"failed", [], True, True])
+
+        # The features page is written under the served root too. Two roots, so a fixed answer fails; GENERATED_DIR is a
+        # third folder, and a page whose generator still writes there (goals) must keep answering it.
+        def _features_page_under(name):
+            d = pathlib.Path(tempfile.mkdtemp(dir=root))
+            _sav = (globals()["ROOT"], globals()["GENERATED_DIR"])
+            try:
+                globals()["ROOT"], globals()["GENERATED_DIR"] = d / name, d / "gen"
+                return (generated_page("features").relative_to(d).as_posix(),
+                        generated_page("goals").relative_to(d).as_posix())
+            finally:
+                globals()["ROOT"], globals()["GENERATED_DIR"] = _sav
+        case("explain wave 3 cut J: generated_page names the features page under the served root, at two roots, while "
+             "the goals page still answers GENERATED_DIR",
+             lambda: [_features_page_under("served-a"), _features_page_under("served-b")]
+             == [("served-a/features.html", "gen/goals.html"), ("served-b/features.html", "gen/goals.html")])
         case("a regenerate TIMEOUT is 504 NOT REBUILT, never a reported success",
              lambda: _drive_regen({"page": _page}, _timeout_runner)[0] == 504)
 
@@ -11826,6 +11845,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     result = fn()      # called EXACTLY once — a case may have side effects
                 if result:
                     ok += 1
+                    # `check-explain-waves.py` (`w3-mutations-grew`) reads these lines: a new mutation counts only
+                    # when the case it names is printed as passed.
+                    print(f"  ok     {name}")
                 else:
                     # ⛔ `[FAIL] `, NOT `FAIL: ` — r3 M4, and the shape is a CONTRACT, not a style.
                     # `check-plan-code.parse_fail_names` reads a red case with

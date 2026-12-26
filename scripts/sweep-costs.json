@@ -763,10 +763,10 @@
    "mutations": 255
   },
   "scripts/gen-features-page.py": {
-   "control": 2.1,
-   "recontrol": 2.1,
-   "mutation": 2.05,
-   "samples": 3,
+   "control": 4.8,
+   "recontrol": 4.8,
+   "mutation": 4.8,
+   "samples": 1,
    "mutations": 183
   },
   "scripts/gen-goals-page.py": {

@@ -3878,7 +3878,8 @@ WAVE3_TARGETS: list = [
 ]
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). Each later task
 # adds the targets its cut turns MET; until then a MET one outside the list exits 1 (the ratchet).
-WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-suites-fresh", "w3-checkers-here", "w3-home-page-unchanged")
+WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
+                  "w3-home-page-unchanged")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)

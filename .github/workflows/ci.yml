@@ -1043,7 +1043,7 @@ jobs:
         # and 240 s is one child's own limit, so one hang is still named inside the cap. No run is measured yet: 15 min
         # is a start value. Needs the full history (fetch-depth: 0 above) for WAVE3_BASE, 1a9dbced6.
         timeout-minutes: 15
-        run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged
+        run: python3 scripts/check-explain-waves.py --wave 3 --run --require w3-closure,w3-closure-generator,w3-print-out,w3-suites-fresh,w3-checkers-here,w3-home-page-unchanged
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
