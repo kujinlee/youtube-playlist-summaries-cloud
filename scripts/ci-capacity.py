@@ -4255,7 +4255,8 @@ def _self_test_body(state, part=None) -> None:
           ("        shard: [1, 2, 3]\n", "        os: [a]\n",
            "        # shard: ${{ fromJSON(needs.mutation-sweep-plan.outputs.shards) }}\n")], [True] * 3)
     strace = "jobs:\n  strace-measure:\n    strategy:\n      matrix:\n"
-    case("row 10: a repeated shard is a job of its own: [1, 1, 2] is 3", strace_jobs(strace + "        shard: [1, 1, 2]\n"), 3)
+    case("row 10: a repeated shard is a job of its own: [1, 1, 2] is 3, [1, 2] is 2",
+         [strace_jobs(strace + "        shard: [1, 1, 2]\n"), strace_jobs(strace + "        shard: [1, 2]\n")], [3, 2])
     for name, text in (("an empty shard list []", "        shard: []\n"),
                        ("a shard list with an empty element [1,,2]", "        shard: [1,,2]\n"),
                        ("a shard list with a trailing empty element [1, 2, ]", "        shard: [1, 2, ]\n")):

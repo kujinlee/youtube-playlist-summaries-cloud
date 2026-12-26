@@ -490,7 +490,7 @@ def _self_test_body() -> int:
             (_d / f"sweep-record-{_i}" / "record.json").write_text(json.dumps(_r), encoding="utf-8")
         (_d / "notes.txt").write_text(json.dumps(_rec(9, 9)), encoding="utf-8")
         case("⭐ #619 (b): `read_records` walks every artifact's SUBDIRECTORY, and reads only `*.json`",
-             read_records(_fd), (["a", "b"], []))
+             read_records(_fd, "2"), (["a", "b"], []))
         (_d / "sweep-record-1" / "record.json").write_text('{"schema": 1,', encoding="utf-8")
         _nm, _pr = read_records(_fd)
         case("...a record that does not PARSE is a problem naming its file, and its shard is then missing",
