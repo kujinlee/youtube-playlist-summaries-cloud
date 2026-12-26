@@ -8125,18 +8125,13 @@ def _self_test_wave3(case):
          ([], ["(empty)", "None", "#b", "/features#x", "/gone", "/unasked", "//example.com", "http://example.com",
                "https://", "ok"], ["/ok — answered 500"]))
 
-    def links_of(page):      # `fetch_w3_links`' two calls, over a page handed in and a server that does not start
-        with tempfile.TemporaryDirectory(prefix="w3-links-") as t:
-            tree, down = Path(t), lambda: contextlib.nullcontext(Started(0, 1, "no server"))
-            for rel, text in ((FEATURES, W3_SECOND_TREE), (BACKLOG, W3_SECOND_BACKLOG)):
-                (tree / rel).parent.mkdir(parents=True, exist_ok=True)
-                (tree / rel).write_text(text)
-            return judged_as(lambda: w3_links_rule(links_seen(page, first_followed(page, down()), None, tree, down(), tree)))
-    case("explain wave 3 P5: a first build that failed is NOT MET at the links, by the build, though no server can start; a "
-         "page that was built, behind that server, is NOT RUN",
-         lambda: [links_of(p)[0] for p in ({"rc": 1, "out": "x", "html": ""}, {"rc": 0, "out": "x", "html": ""},
-                                           {"rc": 0, "out": "x", "html": "<p>"})],
-         ["NOT MET", "NOT MET", "NOT RUN"])
+    down = contextlib.nullcontext      # a server that does not start is one `Started` of rc 1; reading its port would raise
+    case("explain wave 3 P5: a first page that was not built has no links to follow and starts no server; one that was "
+         "built, behind a server that cannot start, is not read",
+         lambda: (first_followed({"rc": 1, "out": "x", "html": "<p>"}, down(Started(0, 1, "no server"))),
+                  first_followed({"rc": 0, "out": "x", "html": ""}, down(Started(0, 1, "none"))),
+                  judged_as(lambda: first_followed({"rc": 0, "out": "x", "html": "<p>x"}, down(Started(0, 1, "down"))))),
+         ({}, {}, ("NOT RUN", f"the wave-1 server did not start: {_w3_said(1, 'down')}")))
 
     # ---- P6
     def world(name, rows, **kw):

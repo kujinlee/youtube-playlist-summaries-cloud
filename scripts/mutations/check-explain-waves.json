@@ -3211,7 +3211,7 @@
         "no server is started (r3 CX-1).\"\"\"\n    with serve as st:\n"
       ]
     ],
-    "expect": "explain wave 3 P5: a first build that failed is NOT MET at the links, by the build, though no server can start; a page that was built, behind that server, is NOT RUN"
+    "expect": "explain wave 3 P5: a first page that was not built has no links to follow and starts no server; one that was built, behind a server that cannot start, is not read"
   },
   {
     "name": "explain wave 3 P4: the acceptance's tray step builds the page again",
