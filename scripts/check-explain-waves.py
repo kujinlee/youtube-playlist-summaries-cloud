@@ -7842,6 +7842,7 @@ def _self_test_wave3(case):
              "a file": {**refused, "files": ["features.html"]}, "no copy": {**refused, "out": said.splitlines()[0]},
              "two": {**refused, "out": said + f"or: {copy}\n"},
              "another": {**refused, "out": said.replace(FEATURES_TEMPLATE, TEMPLATE)},
+             "another tree": {**refused, "want": w3_copy_want("/t")},
              "fails": {**refused, "copied": (1, "no such file")}, "no page": {**refused, "after": {**first, "rc": 1}}}), READS)
 
     # ---- P4
