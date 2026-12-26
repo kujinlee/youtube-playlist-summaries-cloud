@@ -2134,8 +2134,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        wd = world_refusal(world_dir, port, iso)\n        world = iso.build_world(wd / \"world\", list(allow))",
-        "        wd = Path(world_dir).resolve()\n        world = iso.build_world(wd / \"world\", list(allow))"
+        "        wd = world_refusal(world_dir, port, iso)\n        try:\n            world = iso.build_world(wd / \"world\", list(allow))",
+        "        wd = Path(world_dir).resolve()\n        try:\n            world = iso.build_world(wd / \"world\", list(allow))"
       ]
     ],
     "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and the one not empty keeps just what it held"
@@ -3175,5 +3175,38 @@
       ]
     ],
     "expect": "explain wave 3 P4: a driver that cannot run is CANNOT RUN at the tray's step, naming why, rc 2, and never accepted; so is a world that cannot be built, before any step"
+  },
+  {
+    "name": "explain wave 3 P5: the acceptance's links step builds the page again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "links_seen(seen[\"after\"], world, tree,",
+        "links_seen(first_page(world, tree, run), world, tree,"
+      ]
+    ],
+    "expect": "explain wave 3 P5: a link to a page that is not there, on the first page alone, ends the acceptance, rc 1"
+  },
+  {
+    "name": "explain wave 3 P4: the acceptance's tray step builds the page again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "tray_seen(seen[\"after\"], tree, serve(), drive)",
+        "tray_seen(first_page(world, tree, run), tree, serve(), drive)"
+      ]
+    ],
+    "expect": "explain wave 3 P4: a first page without the tray, every later one with it, ends the acceptance there, rc 1"
+  },
+  {
+    "name": "explain wave 3: a world only partly built leaves its HOME",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            shutil.rmtree(wd / \"world\" / \"home\", ignore_errors=True)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "explain wave 3: accepted, not met, not run or interrupted, the acceptance leaves no server on its port and no HOME, while the folder the caller named stays; nor does a world refused or only partly built leave a HOME"
   }
 ]
