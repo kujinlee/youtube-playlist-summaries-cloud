@@ -22,6 +22,7 @@ import json
 import os
 import re
 import selectors
+import shlex
 import shutil
 import signal
 import socket
@@ -3249,7 +3250,11 @@ def fetch_w3_out(ctx):
 
 
 W3_COPY = re.compile(r"\bcp [^\n`]+")
-W3_COPY_WANT = f"cp {FEATURES_TEMPLATE} {FEATURES}"
+
+
+def w3_copy_want(tree):
+    """The one copy command the refusal prints in `tree`, whose docs folder is there: whole paths, quoted for a shell."""
+    return shlex.join(["cp", f"{tree}/{FEATURES_TEMPLATE}", f"{tree}/{FEATURES}"])
 
 
 def w3_no_tree_rule(obs):
@@ -3261,8 +3266,8 @@ def w3_no_tree_rule(obs):
     said += [] if any(ln.startswith(line) for ln in obs["out"].splitlines()) else [f"no line `{line}`"]
     said += [f"files in the page root: {_few(obs['files'])}"] if obs["files"] else []
     copies = [c.strip() for c in W3_COPY.findall(obs["out"])]
-    if copies != [W3_COPY_WANT]:
-        said.append(f"copy commands: {_few(copies) or 'none'}; want one, `{W3_COPY_WANT}`")
+    if copies != [obs["want"]]:
+        said.append(f"copy commands: {_few(copies) or 'none'}; want one, `{obs['want']}`")
     elif obs["copied"][0] != 0:
         said.append(f"`{copies[0]}` fails: {_w3_said(*obs['copied'])}")
     else:
@@ -3275,9 +3280,10 @@ def fetch_w3_no_tree(ctx):
     if (tree / FEATURES).exists():
         raise NotRun(f"the wave-3 tree carries {FEATURES}")
     rc, out = w3_child(world, tree, [FEATURES_GEN])
-    obs = {"rc": rc, "out": out, "missing": str(tree / FEATURES), "files": _files_under(tree / PAGE_ROOT)}
+    obs = {"rc": rc, "out": out, "missing": str(tree / FEATURES), "files": _files_under(tree / PAGE_ROOT),
+           "want": w3_copy_want(tree)}
     copies = [c.strip() for c in W3_COPY.findall(out)]
-    if copies == [W3_COPY_WANT]:            # the only text ever handed to a shell: the plan's own command, as printed
+    if copies == [obs["want"]]:            # the only text ever handed to a shell: the command worked out here
         obs["copied"] = _child(world.bindir / "sh", ["-c", copies[0]], tree, world.env, 60, " in the wave-3 world")
         obs["after"] = first_page(world, tree)
     return obs
@@ -7824,15 +7830,17 @@ def _self_test_wave3(case):
              for k, v in (("rc", 1), ("html", ""), ("root", ["features.html"]), ("home", ["features.html"]))}), READS)
 
     # ---- P3
-    said = f"CANNOT RUN — /t/{FEATURES} is missing.\n  Start one: {W3_COPY_WANT}\n"
-    refused = {"rc": 2, "out": said, "missing": f"/t/{FEATURES}", "files": [], "copied": (0, ""), "after": first}
+    copy = "cp '/a t/scripts/features-template.md' '/a t/docs/features.md'"
+    said = f"CANNOT RUN — /a t/{FEATURES} is missing.\n  Start one: {copy}\n"
+    refused = {"rc": 2, "out": said, "missing": f"/a t/{FEATURES}", "want": w3_copy_want("/a t"),
+               "files": [], "copied": (0, ""), "after": first}
     case("explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to "
          "the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, "
          "one naming another file, one that fails, or one after which no page is built",
          lambda: _stay_met(w3_no_tree_rule, refused, {
-             "exit 1": {**refused, "rc": 1}, "no line": {**refused, "out": f"  Start one: {W3_COPY_WANT}"},
+             "exit 1": {**refused, "rc": 1}, "no line": {**refused, "out": f"  Start one: {copy}"},
              "a file": {**refused, "files": ["features.html"]}, "no copy": {**refused, "out": said.splitlines()[0]},
-             "two": {**refused, "out": said + f"or: {W3_COPY_WANT}\n"},
+             "two": {**refused, "out": said + f"or: {copy}\n"},
              "another": {**refused, "out": said.replace(FEATURES_TEMPLATE, TEMPLATE)},
              "fails": {**refused, "copied": (1, "no such file")}, "no page": {**refused, "after": {**first, "rc": 1}}}), READS)
 
