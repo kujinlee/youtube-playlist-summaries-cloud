@@ -49,3 +49,8 @@ has no skip report of that form. The exit code, the tally and the declared count
 
 **The loop is closed at fcd9925ae.** No code changed after that commit. The loosening answers name what the approved plan asks for (the absolute copy command, a page
 without its tray when there is none to keep) and the bound of CX-3. Not run: the older mutations, each whole wave, the full gates before a push.
+
+**After the round: a local gate went red.** `check-fixture-variation.py` found that round 4's case passed the stand-in composer one tree and one exit code
+only, so nothing checked the exit code. The gate names the fix.
+
+FOLD: coordinator — one test case, no change to what any target decides: it now runs two stand-ins and compares their exit codes. Round 6 goes to Codex.
