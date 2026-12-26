@@ -24,6 +24,8 @@ findings:
     summary: "words after the kept-page sentence were accepted, even ones that deny it"
 ```
 
+REVIEW GAP: claude — alternation
+
 FOLD: coordinator — the architecture review gives the exact edit for the kept-page line and names the cure for the `wrote` line; the change
 is two small functions in one script, two new cases, two new examples in an existing one, and one sentence of the plan. No choice was left
 open. Round 4 therefore goes to Codex, the half that did not write it.

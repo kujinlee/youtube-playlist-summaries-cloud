@@ -24,6 +24,8 @@ findings:
     summary: "white space before the two excluded texts was set aside with them"
 ```
 
+REVIEW GAP: claude — alternation
+
 FOLD: coordinator — both findings name their fix, the change is three patterns in one script with examples in two existing cases, and no
 choice was left open. Round 3 therefore goes to Codex, the half that did not write it.
 
