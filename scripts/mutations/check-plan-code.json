@@ -2047,8 +2047,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    pool = sweep_pool(muts, select)",
-        "    pool = muts"
+        "    pool = sweep_pool(muts, select)\n    # backlog #588:",
+        "    pool = muts\n    # backlog #588:"
       ]
     ],
     "expect": [
@@ -4548,8 +4548,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "modules=module_sources(mroot), sample_key=a.sample_key)",
-        "modules=module_sources(mroot), sample_key=None)"
+        "modules=module_sources(root), sample_key=sample_key)",
+        "modules=module_sources(root), sample_key=None)"
       ]
     ],
     "expect": "⭐ #651: main() wires --sample-key to the selector — a harness diff is SAMPLED, rc=0"
@@ -5128,7 +5128,7 @@
     "name": "backlog #795: a table under the floor sends the run to round-robin again (sweep_costs_for drops it)",
     "file": "scripts/check-plan-code.py",
     "edits": [["    if costs is None:\n        return None, why\n    return costs, cost_coverage(costs, muts)", "    if costs is None:\n        return None, why\n    why = cost_coverage(costs, muts)\n    return (None, why) if why else (costs, None)"]],
-    "expect": "⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N from ci.yml's matrix) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard under round-robin's"
+    "expect": "⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N from ci.yml's ceiling) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard under round-robin's"
   },
   {
     "name": "backlog #795: the PARTITION line says nothing of the floor when the table is under it",
@@ -5482,5 +5482,115 @@
  {"name": "#1021: only the half holding W-1 is held to the job allow-list", "file": "scripts/check-plan-code.py", "edits": [["    for J in halves:\n        body = blocks[J]\n", "    for J in [h for h in halves if \"--anchors\" in blocks[h]]:\n        body = blocks[J]\n"]], "expect": ["#1021: the half NOT holding W-1 given `defaults:` -> a problem naming that half (every half is read, so a re-balance that moves W-1 lands it in a half already held to the allow-list)"]},
  {"name": "#1021: the aggregate's split problems are not reported by W-1's gate", "file": "scripts/check-plan-code.py", "edits": [["        out += g.split_problems(ci_text)\n", "        pass\n"]], "expect": ["#1021: the aggregate `verify` given `if: false` (so a failed half could merge) -> W-1's gate reports the split problem"]},
  {"name": "#1021: no W-1 in any half falls back to reading the aggregate itself", "file": "scripts/check-plan-code.py", "edits": [["    if not holders and split:\n", "    if False:\n"]], "expect": ["#790 r1 X-M3: W-1 MOVED out of verify (its run line still in the file) -> a problem: verify has none"]},
- {"name": "#1021 r4 C4-1: W-1's reader does not refuse a line break other than `\\n` itself (an unsplit verify reads a hidden key's line as one)", "file": "scripts/check-plan-code.py", "edits": [["    if (lb := g.line_break_problems(ci_text)):\n        return lb\n", ""]], "expect": ["#1021 r4 C4-1: an UNSPLIT verify whose W-1 hides `continue-on-error: true` behind U+2028, U+2029, U+0085 or a form feed -> UNREADABLE each; the same workflow without it reads clean (the adjacent negative)"]}
+ {"name": "#1021 r4 C4-1: W-1's reader does not refuse a line break other than `\\n` itself (an unsplit verify reads a hidden key's line as one)", "file": "scripts/check-plan-code.py", "edits": [["    if (lb := g.line_break_problems(ci_text)):\n        return lb\n", ""]], "expect": ["#1021 r4 C4-1: an UNSPLIT verify whose W-1 hides `continue-on-error: true` behind U+2028, U+2029, U+0085 or a form feed -> UNREADABLE each; the same workflow without it reads clean (the adjacent negative)"]},
+  {
+    "name": "backlog #1071: a table under the coverage floor narrows the shard count",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if costs is None or why:\n        return most, f\"the cost",
+        "    if costs is None:\n        return most, f\"the cost"
+      ]
+    ],
+    "expect": "⛔ #1071: a full sweep, no table, and a table under the coverage floor each plan the CEILING"
+  },
+  {
+    "name": "backlog #1071: the plan may ask for more shards than the pool has entries",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    most = min(ceiling, len(pool))\n",
+        "    most = ceiling\n"
+      ]
+    ],
+    "expect": "⛔ #1071: never more shards than selected mutations, at any answer; an empty selection is one shard"
+  },
+  {
+    "name": "backlog #1071: the first candidate count is taken unmeasured",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if slowest(pool, n) <= target:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": "⭐ #1071: N is the SMALLEST count whose slowest shard is no slower than the full sweep's at the ceiling"
+  },
+  {
+    "name": "backlog #1071: the target is the selected pool's slowest shard, not the full sweep's",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    target = slowest(muts, ceiling)\n",
+        "    target = slowest(pool, ceiling)\n"
+      ]
+    ],
+    "expect": "⭐ #1071: N is the SMALLEST count whose slowest shard is no slower than the full sweep's at the ceiling"
+  },
+  {
+    "name": "backlog #1071: a pool's digest reads the entries' files alone",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "json.dumps(pool, sort_keys=True).encode()",
+        "json.dumps([m[\"file\"] for m in pool]).encode()"
+      ]
+    ],
+    "expect": "⛔ #1071: a pool's digest names its count, and moves when an entry changes, goes or trades places"
+  },
+  {
+    "name": "backlog #1071: a second SHARD_CEILING line in ci.yml is ignored",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    return int(found[0]) if len(found) == 1 else None\n",
+        "    return int(found[0]) if found else None\n"
+      ]
+    ],
+    "expect": "⛔ #1071: the ceiling is written ONCE in ci.yml, and a file with none or two of it has no ceiling"
+  },
+  {
+    "name": "backlog #1071: a shard runs a pool that is not the planned one",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if a.pool_digest is not None and _pool != a.pool_digest:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "⭐ #1071: a shard whose pool IS the planned one runs it, and one that selected ANOTHER pool of the same size is refused rc 2 before measuring"
+  },
+  {
+    "name": "backlog #1071: a digest without a shard is accepted and compares nothing",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if a.pool_digest is not None and (a.event is None or not sharded):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "⛔ #1071: an EMPTY digest (the plan gave no output) is refused rc 2, and so is a digest without a shard"
+  },
+  {
+    "name": "backlog #1071: a plan that cannot be written exits 0",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "could not be written to {a.plan_out} ({exc})\", file=sys.stderr)\n        return 2\n",
+        "could not be written to {a.plan_out} ({exc})\", file=sys.stderr)\n        return 0\n"
+      ]
+    ],
+    "expect": "⛔ #1071: a plan that cannot be WRITTEN is rc 2 and CANNOT RUN, never a green job with no output"
+  },
+  {
+    "name": "backlog #1071: the plan's ceiling has no upper bound",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        " or int(a.plan_shards) > MATRIX_MOST:\n",
+        ":\n"
+      ]
+    ],
+    "expect": "⛔ #1071: a ceiling outside 1..256, no --event, a shard beside the plan, and either plan flag without the other are each refused rc 2, and write nothing"
+  }
 ]

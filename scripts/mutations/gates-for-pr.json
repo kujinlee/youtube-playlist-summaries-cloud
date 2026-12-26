@@ -556,8 +556,8 @@
     "file": "scripts/gates-for-pr.py",
     "edits": [
       [
-        "HALF_JOB_KEYS | {\"permissions\", \"strategy\"}",
-        "HALF_JOB_KEYS | {\"permissions\", \"strategy\", \"name\"}"
+        "HALF_JOB_KEYS | {\"outputs\", \"permissions\", \"strategy\"}",
+        "HALF_JOB_KEYS | {\"outputs\", \"permissions\", \"strategy\", \"name\"}"
       ]
     ],
     "expect": [
@@ -903,6 +903,19 @@
     ],
     "expect": [
       "backlog #1070: `--results` itself is red for a dispatch off master, and green for one on master and for a pull request"
+    ]
+  },
+  {
+    "name": "backlog #1071: a job that publishes `outputs:` is outside the closed set again",
+    "file": "scripts/gates-for-pr.py",
+    "edits": [
+      [
+        "parents=frozenset({\"outputs\", \"permissions\", \"strategy\", \"steps\"}),",
+        "parents=frozenset({\"permissions\", \"strategy\", \"steps\"}),"
+      ]
+    ],
+    "expect": [
+      "backlog #1071: a job that publishes `outputs:` for another reads clean; the aggregate or a half with one is outside its own allow-list"
     ]
   }
 ]

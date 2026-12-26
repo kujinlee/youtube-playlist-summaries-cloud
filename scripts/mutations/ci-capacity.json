@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 122"
+      "row 9: a ceiling raised in ci.yml is drift on the 122"
     ]
   },
   {
@@ -247,16 +247,16 @@
     ]
   },
   {
-    "name": "the heavy-job count de-duplicates the shard list (a repeated shard is not a job)",
+    "name": "the strace-job count de-duplicates the shard list (a repeated shard is not a job)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return halves + len(_shards(ci_text, \"mutation-sweep\"))\n",
-        "    return halves + len(set(_shards(ci_text, \"mutation-sweep\")))\n"
+        "    return len(_shards(strace_text, \"strace-measure\"))\n",
+        "    return len(set(_shards(strace_text, \"strace-measure\")))\n"
       ]
     ],
     "expect": [
-      "row 9: a repeated shard is a job of its own: verify + [1, 1, 2] is 4"
+      "row 10: a repeated shard is a job of its own: [1, 1, 2] is 3"
     ]
   },
   {
@@ -269,7 +269,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard list with an empty element [1,,2] is CannotRun naming the shard list"
+      "row 10: a shard list with an empty element [1,,2] is CannotRun naming the shard list"
     ]
   },
   {
@@ -6287,7 +6287,7 @@
       ]
     ],
     "expect": [
-      "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3"
+      "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a ceiling of 2 is 4; three halves 5; `needs: verify-1` alone 3"
     ]
   },
   {
@@ -6300,7 +6300,7 @@
       ]
     ],
     "expect": [
-      "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a two-shard list is 4; three halves 5; `needs: verify-1` alone 3"
+      "#1021 row 9: a SPLIT verify asks for its HALVES (the aggregate is light, like mutation-sweep-complete): two halves + a ceiling of 2 is 4; three halves 5; `needs: verify-1` alone 3"
     ]
   },
   {
@@ -6456,5 +6456,31 @@
       ]
     ],
     "expect": "backlog #1070: a CI run dispatched on another branch is not called the nightly sweep; master's is"
+  },
+  {
+    "name": "backlog #1071: a second SHARD_CEILING line in the plan job is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(found) != 1:\n        raise CannotRun(f\"job 'mutation-sweep-plan' has",
+        "    if not found:\n        raise CannotRun(f\"job 'mutation-sweep-plan' has"
+      ]
+    ],
+    "expect": [
+      "backlog #1071 row 9: a plan job with no ceiling, two, one only in a comment, or one that is no plain number is CannotRun"
+    ]
+  },
+  {
+    "name": "backlog #1071: a sweep matrix that does not read the plan's list is counted as the ceiling",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if SWEEP_MATRIX not in _job_block(ci_text, \"mutation-sweep\").split(\"\\n\"):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #1071 row 9: a sweep whose matrix does not read the plan's list is CannotRun: its count is not the ceiling's"
+    ]
   }
 ]
