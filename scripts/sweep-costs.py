@@ -452,7 +452,7 @@ _LIMIT = re.compile(r"    timeout-minutes: &sweep-limit \$\{\{ github\.event_nam
 # self-test case holds the two readers to one answer. The matrix is whatever list that job printed.
 _CEILING = re.compile(r"(?m)^ +SHARD_CEILING: ([1-9][0-9]*)[ \t]*$")
 # ⟳ backlog #1071 r1 (Codex CX-2): what makes that line N — the plan command takes it, and the job's list is that step's.
-PLAN_ARG = '--plan-shards "$SHARD_CEILING"'
+PLAN_ARG = ' --plan-shards "$SHARD_CEILING" --plan-out '   # r2 (Codex CX-1): up to the next option, so `"$SHARD_CEILING"0` is not it
 PLAN_LIST = "      shards: ${{ steps.plan.outputs.shards }}"
 _SHARDS = re.compile(r" +shard: \$\{\{ fromJSON\(needs\.mutation-sweep-plan\.outputs\.shards\) \}\}\s*")
 _SEEDS_SET = re.compile(r' +SEEDS="([^"]+)"\s*')
@@ -531,7 +531,7 @@ def ci_sweep_shape(ci_text: str) -> dict:
         raise Refused("ci.yml does not hold exactly one plain `SHARD_CEILING: N` line: N could not be read")
     plan = _job_code(ci_text, f"{SWEEP_JOB}-plan")
     if "\n".join(plan).count("--plan-shards") != 1 or PLAN_ARG not in "\n".join(plan) or PLAN_LIST not in plan:
-        raise Refused(f"the plan job does not size its list from SHARD_CEILING (want ONE `{PLAN_ARG}` and the line "
+        raise Refused(f"the plan job does not size its list from SHARD_CEILING (want ONE `{PLAN_ARG.strip()}` and the line "
                       f"`{PLAN_LIST.strip()}`): the ceiling would not be the N that CI runs")
     mx = [(i, m) for i, m in enumerate(map(_MATRIX.fullmatch, code)) if m]
     if len(mx) != 1:
@@ -1081,7 +1081,7 @@ def _self_test_body() -> int:
          "is REFUSED: the count CI starts is then not the N read here",
          ["does not size its list from SHARD_CEILING" in (refusal(ci_sweep_shape, t) or "") for t in
           (_ci(plan="--plan-shards 1"), _ci(plan='--plan-shards 1  # --plan-shards "$SHARD_CEILING"'), _ci(plan=""),
-           _ci(plan_out="'[1]'"))], [True] * 4)
+           _ci(plan_out="'[1]'"), _ci(plan='--plan-shards "$SHARD_CEILING"0'))], [True] * 5)
     _real = (HERE.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     case("⭐ #1071 r1: the COMMITTED ci.yml is read, and the same text with `--plan-shards 1` is REFUSED",
          [refusal(ci_sweep_shape, _real), "does not size its list from SHARD_CEILING" in

@@ -6475,7 +6475,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if SWEEP_MATRIX not in _job_block(ci_text, \"mutation-sweep\").split(\"\\n\"):\n",
+        "    if matrix != [SWEEP_MATRIX]:\n",
         "    if False:\n"
       ]
     ],
