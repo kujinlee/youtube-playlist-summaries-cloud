@@ -3109,5 +3109,27 @@
       ]
     ],
     "expect": "explain wave 3 r1 CL-7: a child ended by a signal is NOT RUN naming it, through each of the three waves' helpers; an exit code of its own, 0 or not, is an answer"
+  },
+  {
+    "name": "wave 3 r4 CL-2: a list of case names is kept as one entry",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "([m[\"expect\"]] if isinstance(m[\"expect\"], str) else m[\"expect\"])",
+        "[m[\"expect\"]]"
+      ]
+    ],
+    "expect": "explain wave 3 P7: a mutation that names its case in a string gives one name, one that names several in a list gives each, so the rule reads names only"
+  },
+  {
+    "name": "wave 3 r4 CL-3: the stand-in composer leaves no fragment beside its page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        out.with_name(out.stem + \".fragment.html\").write_text(\"<p>no tray here</p>\")\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 3 P8: the stand-in composer leaves the fragment beside the page as the real one does, and neither when it writes nothing, so a page without the tray is refused for its tray and not for a missing file"
   }
 ]
