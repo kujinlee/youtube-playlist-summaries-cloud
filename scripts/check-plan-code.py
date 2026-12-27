@@ -5800,7 +5800,7 @@ def _self_test_body() -> int:
          bool(home_escapes("def (((\n" + _EX + "  # not-a-home-escape: x")), True)
     # backlog #1065 r1 (CX-1): what tokenising RAISES, measured on 3.9, 3.10, 3.12 and 3.14 with random text. 3.9 and
     # 3.10 raise only the three classes named first; 3.12 and 3.14 also UnicodeEncodeError (a lone surrogate) and
-    # UnicodeDecodeError, and 3.12 SystemError (a NUL). So it depends on the Python: a stand-in raises each class.
+    # UnicodeDecodeError, and 3.12 SystemError (a NUL, in some places). So it depends on the Python: a stand-in raises each class.
     def _raw_scan(_exc):
         _real = tokenize.generate_tokens
 
@@ -11307,10 +11307,11 @@ def _self_test_body() -> int:
     case("⭐ #1065 r1 CX-1: an edit that is not two texts is named as NOT RESOLVED, a find-text that is a number included",
          [_odd([[42, "return 2"]], _untexted), _odd([["return 1", 42]], _untexted)], [(1, [True], True)] * 2)
     # a lone surrogate reaches a replacement text through JSON's escape for it; a NUL reaches a target as a byte.
+    # On this line it is what Python 3.12 answers with SystemError; in a comment it tokenises.
     _rc, _out = _home_run(_clean, "return '/home/someone/\ud800'")  # not-a-home-escape: fixture
     case("⭐ #1065 r1 CX-1: a replacement holding a lone surrogate is scanned: refused with a home path, passed without",
          (_rc, "mutation 'am returns two': a hardcoded" in _out, _home_run(_clean, "return '\ud800'")[0]), (1, True, 0))
-    _rc, _out = _home_run(_clean, _raw=(_homed + "\n# \0\n").encode())
+    _rc, _out = _home_run(_clean, _raw=(_homed + "\0\n").encode())
     case("#1065 r1 CX-1: a target holding a NUL and a home path is refused, naming it",
          (_rc, "scripts/am.py: a hardcoded absolute home path" in _out), (1, True))
 
