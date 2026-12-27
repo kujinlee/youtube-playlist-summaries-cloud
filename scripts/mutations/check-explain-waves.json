@@ -103,8 +103,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if port != LIVE_PORT:\n",
-        "        if True:\n"
+        "        if port != LIVE_PORT and not (answers or socket_answers)(port):\n",
+        "        if not (answers or socket_answers)(port):\n"
       ]
     ],
     "expect": "free_port: r1 N2 — a candidate that IS the live port is passed over for the next one"
@@ -2130,12 +2130,12 @@
     "expect": "behaviour 8: a world's tree with no server file is NotRun 'no server file'"
   },
   {
-    "name": "w2 Task 15 (behaviour 10): wave 2's acceptance skips wave 1's --world and --port refusals",
+    "name": "w2 Task 15 (behaviour 10): an acceptance skips wave 1's --world and --port refusals",
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        wd = world_refusal(world_dir, port, iso)\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))",
-        "        wd = Path(world_dir).resolve()\n        world = iso.build_world(wd / \"world\", list(WAVE2_ALLOW))"
+        "        wd = world_refusal(world_dir, port, iso)\n        try:\n            world = iso.build_world(wd / \"world\", list(allow))",
+        "        wd = Path(world_dir).resolve()\n        try:\n            world = iso.build_world(wd / \"world\", list(allow))"
       ]
     ],
     "expect": "behaviour 10: --world not empty, or inside this repository, is refused as wave 1 refuses it — rc 2, the same words — and the one not empty keeps just what it held"
@@ -2145,8 +2145,8 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "        if root.is_relative_to(home) or home.is_relative_to(root):\n",
-        "        if False:\n"
+        "            if root.is_relative_to(home) or home.is_relative_to(root):\n",
+        "            if False:\n"
       ]
     ],
     "expect": "behaviour 9: a tree whose page root lies under the world's HOME is CANNOT RUN, rc 2, before anything runs"
@@ -3109,6 +3109,131 @@
       ]
     ],
     "expect": "explain wave 3 r1 CL-7: a child ended by a signal is NOT RUN naming it, through each of the three waves' helpers; an exit code of its own, 0 or not, is an answer"
+  },
+  {
+    "name": "explain wave 3 P3: the acceptance does not judge the refusal",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        met, said = w3_no_tree_rule(seen)\n",
+        "        met, said = True, str(w3_no_tree_rule(seen))\n"
+      ]
+    ],
+    "expect": "explain wave 3 P3: a refusal that prints two copy commands ends the acceptance there, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 P5: the acceptance does not judge the links",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        return w3_links_rule(links_seen(",
+        "        return True, (links_seen("
+      ]
+    ],
+    "expect": "explain wave 3 P5: a page that links to a page that is not there ends the acceptance there, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 P6: the acceptance does not judge the page's words",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        return w3_words_rule({\"slugs\": own_slugs(REPO)",
+        "        return True, ({\"slugs\": own_slugs(REPO)"
+      ]
+    ],
+    "expect": "explain wave 3 P6: a page that speaks of a self-test ends the acceptance there, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 P4: the acceptance does not judge the tray",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "lambda: w3_tray_rule(tray_seen(",
+        "lambda: (True, tray_seen("
+      ]
+    ],
+    "expect": "explain wave 3 P4: a tray that sends nothing ends the acceptance there, not accepted, rc 1, and each step's line was handed on as it was judged"
+  },
+  {
+    "name": "explain wave 3 P4: the acceptance does not judge Refresh",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "lambda: w3_refresh_rule(refresh_seen(",
+        "lambda: (True, refresh_seen("
+      ]
+    ],
+    "expect": "explain wave 3 P4: a failed rebuild left by Refresh ends the acceptance there, not accepted, rc 1"
+  },
+  {
+    "name": "explain wave 3 P4: the acceptance goes on past a step that could not run",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            if word != \"MET\":\n                break\n",
+        "            if word == \"NOT MET\":\n                break\n"
+      ]
+    ],
+    "expect": "explain wave 3 P4: a driver that cannot run is CANNOT RUN at the tray's step, naming why, rc 2, and never accepted; so is a world that cannot be built, before any step"
+  },
+  {
+    "name": "explain wave 3 P5: the acceptance's links step builds the page again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "links_seen(seen[\"after\"], need(seen[\"followed\"]), world, tree,",
+        "links_seen((page := first_page(world, tree, run)), first_followed(page, serve()), world, tree,"
+      ]
+    ],
+    "expect": "explain wave 3 P5: a link to a page that is not there, on the first page alone, ends the acceptance, rc 1"
+  },
+  {
+    "name": "explain wave 3 P5: the acceptance follows the first page's links only at its last step",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "attempt(lambda: first_followed(seen[\"after\"], serve()))",
+        "None"
+      ],
+      [
+        "need(seen[\"followed\"])",
+        "first_followed(seen[\"after\"], serve())"
+      ]
+    ],
+    "expect": "explain wave 3 P5: a link of the first page that is dead when it is built, its page there once the tray's step has run, ends the acceptance at the links, rc 1"
+  },
+  {
+    "name": "explain wave 3 P5: the server starts for a first page that was not built",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "no server is started (r3 CX-1).\"\"\"\n    if page[\"rc\"] != 0 or not page[\"html\"]:\n        return {}\n    with serve as st:\n",
+        "no server is started (r3 CX-1).\"\"\"\n    with serve as st:\n"
+      ]
+    ],
+    "expect": "explain wave 3 P5: a first page that was not built has no links to follow and starts no server; one that was built, behind a server that cannot start, is not read"
+  },
+  {
+    "name": "explain wave 3 P4: the acceptance's tray step builds the page again",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "tray_seen(seen[\"after\"], tree, serve(), drive)",
+        "tray_seen(first_page(world, tree, run), tree, serve(), drive)"
+      ]
+    ],
+    "expect": "explain wave 3 P4: a first page without the tray, every later one with it, ends the acceptance there, rc 1"
+  },
+  {
+    "name": "explain wave 3: a world only partly built leaves its HOME",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "            shutil.rmtree(wd / \"world\" / \"home\", ignore_errors=True)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "explain wave 3: accepted, not met, not run or interrupted, the acceptance leaves no server on its port and no HOME, while the folder the caller named stays; nor does a world refused or only partly built leave a HOME"
   },
   {
     "name": "wave 3 r4 CL-2: a list of case names is kept as one entry",

@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 358 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 372 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -164,12 +164,13 @@ def ephemeral_port() -> int:
         return s.getsockname()[1]
 
 
-def free_port(bind=ephemeral_port) -> int:
-    """A port nothing listens on, never the live server's (7391). `bind` is the source of candidates (a case injects
-    one that hands out 7391, which a random ephemeral port almost never is — r1 N2)."""
+def free_port(bind=ephemeral_port, answers=None) -> int:
+    """A port nothing answers on, never the live server's (7391). `bind` is the source of candidates (a case injects
+    one that hands out 7391, which a random ephemeral port almost never is — r1 N2). `answers` is `socket_answers`; a
+    case injects its own, since a machine whose live server is up would hide a 7391 let through."""
     for _ in range(20):
         port = bind()
-        if port != LIVE_PORT:
+        if port != LIVE_PORT and not (answers or socket_answers)(port):
             return port
     raise NotRun("no free port could be found on 127.0.0.1")
 
@@ -2714,6 +2715,44 @@ def need(x):
     return x
 
 
+def judged_as(judge) -> tuple:
+    """(MET, NOT MET, NOT RUN or CANNOT RUN, the reason) of `judge`, a rule's `(ok, text)` over what it read."""
+    got = attempt(judge)
+    if isinstance(got, Failed):
+        word, text = got.word, got.why
+    else:
+        ok, text = got
+        word = "MET" if ok else "NOT MET"
+    return word, text
+
+
+def accept_world(n, world_dir, port, allow, tree, *, iso, load, find_port):
+    """(port, folder, world, tree) an acceptance of wave `n` starts from: refused as wave 1 refuses (`world_refusal`),
+    then ONE world allowing `allow`, and the tree `tree(dst, world)` makes, its page root outside the world's HOME.
+    With no `port` given, the first of `find_port`'s that is free. What cannot be had is a NotRun or an OSError."""
+    iso = load() if iso is None else iso
+    try:
+        port = free_port(find_port or port_finder) if port is None else port
+        wd = world_refusal(world_dir, port, iso)
+        try:
+            world = iso.build_world(wd / "world", list(allow))
+            reasons = iso.preflight(world, port)
+            if reasons:
+                raise NotRun("the world's preflight refused it: " + "; ".join(reasons))
+            tree = tree(wd / "tree", world)
+            root, home = Path(os.path.realpath(tree / PAGE_ROOT)), Path(os.path.realpath(world.home))
+            if root.is_relative_to(home) or home.is_relative_to(root):
+                raise NotRun(f"the world's HOME {home} and its page root {root} are not disjoint")
+        except BaseException:       # no acceptance follows, so nothing else would remove a HOME, a part-built world's too
+            shutil.rmtree(wd / "world" / "home", ignore_errors=True)
+            raise
+    except NotRun:
+        raise
+    except getattr(iso, "CannotRun", NotRun) as e:
+        raise NotRun(f"the wave-{n} world cannot be built: {e}") from e
+    return port, wd, world, tree
+
+
 def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
                  others=WAVE2_OTHERS, tree=None, src=REPO, ps="ps", judged=None) -> Accepted:
     """Wave 2's acceptance run (plan Task 15, the spec's done items 1-7): refused as wave 1 refuses (`world_refusal`);
@@ -2728,34 +2767,18 @@ def accept_wave2(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     verdicts, lines = {}, ([] if judged is None else judged)
 
     def item(n, judge):
-        got = attempt(judge)
-        if isinstance(got, Failed):
-            word, text = got.word, got.why
-        else:
-            ok, text = got
-            word = "MET" if ok else "NOT MET"
+        word, text = judged_as(judge)
         verdicts[n] = word
         lines.append((n, f"ITEM {n} {WAVE2_ITEMS[n]}: {word} — {text}"))
     try:
-        iso = load() if iso is None else iso
-        port = (find_port or port_finder)() if port is None else port
-        wd = world_refusal(world_dir, port, iso)
-        world = iso.build_world(wd / "world", list(WAVE2_ALLOW))
-        reasons = iso.preflight(world, port)
-        if reasons:
-            raise NotRun("the world's preflight refused it: " + "; ".join(reasons))
-        tree = (tree or (lambda dst, _w: wave_tree(2, src, dst, files={
-            BACKLOG: (src / TEMPLATE).read_text(encoding="utf-8")})))(wd / "tree", world)
-        root, home = Path(os.path.realpath(tree / PAGE_ROOT)), Path(os.path.realpath(world.home))
-        if root.is_relative_to(home) or home.is_relative_to(root):
-            raise NotRun(f"the world's HOME {home} and its page root {root} are not disjoint")
+        port, wd, world, tree = accept_world(2, world_dir, port, WAVE2_ALLOW, tree or (lambda dst, _w: wave_tree(
+            2, src, dst, files={BACKLOG: (src / TEMPLATE).read_text(encoding="utf-8")})),
+            iso=iso, load=load, find_port=find_port)
         serve = world_served(world, tree, find_port=lambda: port, ps=ps)
     except NotRun as e:
         return Accepted(2, [_printable(f"CANNOT RUN: {e}")], [])
     except OSError as e:        # r1 CL-3: as wave 1's `acceptance` takes it
         return Accepted(2, [_printable(f"CANNOT RUN: {type(e).__name__}: {e}")], [])
-    except getattr(iso, "CannotRun", NotRun) as e:
-        return Accepted(2, [_printable(f"CANNOT RUN: the wave-2 world cannot be built: {e}")], [])
     # Each observation is a value carrying its own NOT RUN (§3.2): an item `need`s what it reads, so a generator that
     # did not finish is items 2, 3 AND 7 NOT RUN (r1 CX-5, r3 CL-2), a page that could not be served items 7 and 3,
     # a scratch that could not be made items 1, 4, 5 and 6 (r2 CX-4) — each named, never a traceback.
@@ -3218,9 +3241,10 @@ def wrote_path(out: str, want: str) -> "str | None":
     return m and m.group(1)
 
 
-def first_page(world, tree) -> dict:
-    """One build by the generator's own default, and what P2 (a)-(c) and P6 read of it."""
-    rc, out = w3_child(world, tree, [FEATURES_GEN])
+def first_page(world, tree, run=w3_child) -> dict:
+    """One build by the generator's own default, and what P2 (a)-(c) and P6 read of it. `run`, here and in the
+    functions below, runs the world's generators: `w3_child`, or a case's stand-in."""
+    rc, out = run(world, tree, [FEATURES_GEN])
     root = tree / PAGE_ROOT
     want = str(root / f"{FEATURES_SLUG}.html")
     return {"rc": rc, "out": out, "said": wrote_path(out, want), "want": want,
@@ -3248,13 +3272,18 @@ def w3_first_page_rule(obs):
     return not said, "; ".join(said) or f"{obs['want']}: {len(obs['nodes'])} node headings, nothing under <HOME>/explainers"
 
 
+def with_input(page, tree) -> dict:
+    """`page`, a `first_page` of `tree`, with the two texts it was built from: what P6 reads."""
+    return {**page, "tree": _read(tree / FEATURES), "backlog": _read(tree / BACKLOG)}
+
+
 def w3_first(ctx, which="first") -> dict:
     """The first page of P2 to P6, built once a run in each of P6 (f)'s two worlds; the readers change nothing."""
     key = f"w3-page-{which}"
     if key not in ctx.cache:
         files = None if which == "first" else {FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG}
         world, tree = wave3_world(ctx, which, files=files)
-        ctx.cache[key] = {**first_page(world, tree), "tree": _read(tree / FEATURES), "backlog": _read(tree / BACKLOG)}
+        ctx.cache[key] = with_input(first_page(world, tree), tree)
     return ctx.cache[key]
 
 
@@ -3315,15 +3344,20 @@ def w3_no_tree_rule(obs):
 
 def fetch_w3_no_tree(ctx):
     world, tree = wave3_world(ctx, "notree", files={BACKLOG: _read(ctx.src / TEMPLATE)})
+    return no_tree_seen(world, tree)
+
+
+def no_tree_seen(world, tree, run=w3_child):
+    """The refusal in a tree with no features file, the copy command it prints, run, and the first page after it."""
     if (tree / FEATURES).exists():
         raise NotRun(f"the wave-3 tree carries {FEATURES}")
-    rc, out = w3_child(world, tree, [FEATURES_GEN])
+    rc, out = run(world, tree, [FEATURES_GEN])
     obs = {"rc": rc, "out": out, "missing": str(tree / FEATURES), "files": _files_under(tree / PAGE_ROOT),
            "want": w3_copy_want(tree)}
     copies = [c.strip() for c in W3_COPY.findall(out)]
     if copies == [obs["want"]]:            # the only text ever handed to a shell: the command worked out here
         obs["copied"] = _child(world.bindir / "sh", ["-c", copies[0]], tree, world.env, 60, " in the wave-3 world")
-        obs["after"] = first_page(world, tree)
+        obs["after"] = first_page(world, tree, run)
     return obs
 
 
@@ -3345,17 +3379,24 @@ def w3_tray_rule(obs):
 
 
 def fetch_w3_tray(ctx, node=shutil.which, jsdom=_jsdom_present):
+    def can_drive():
+        if node("node") is None or not jsdom(ctx.src):
+            raise NotRun("node or node_modules/jsdom is not installed: the tray is driven in jsdom")
     world, tree = wave3_world(ctx, "tray")
-    page = first_page(world, tree)
+    return tray_seen(first_page(world, tree), tree, world_served(world, tree),
+                     functools.partial(tray_drive, src=ctx.src), can_drive=can_drive)
+
+
+def tray_seen(page, tree, serve, drive, can_drive=lambda: None):
+    """`page` (`first_page`'s) as `serve` serves it, its tray driven by `drive`, and what `questions.md` then holds.
+    `can_drive` raises, before a server starts, when the driver cannot run."""
     obs = {"gen": (page["rc"], page["out"]), "qbox": 'id="qbox"' in page["html"]}
     if page["rc"] != 0 or not obs["qbox"]:
         return obs
-    if node("node") is None or not jsdom(ctx.src):
-        raise NotRun("node or node_modules/jsdom is not installed: the tray is driven in jsdom")
+    can_drive()
     marker = f"w3-tray-{os.urandom(8).hex()}"
     root = tree / PAGE_ROOT
-    got = serve_and_drive(world_served(world, tree), root, functools.partial(tray_drive, src=ctx.src), marker,
-                          slug=FEATURES_SLUG)
+    got = serve_and_drive(serve, root, drive, marker, slug=FEATURES_SLUG)
     if got["start"][0] != 0:
         raise NotRun(f"the wave-1 server did not start: {_w3_said(*got['start'])}")
     return {**obs, **got, "marker": marker, "questions": _read(root / "questions.md")}
@@ -3376,12 +3417,16 @@ def w3_refresh_rule(obs):
 
 def fetch_w3_refresh(ctx):
     world, tree = wave3_world(ctx, "refresh")
-    page = first_page(world, tree)
+    return refresh_seen(first_page(world, tree), tree, world_served(world, tree))
+
+
+def refresh_seen(page, tree, serve):
+    """`page` (`first_page`'s) as `serve` serves it, and what Refresh answers and leaves."""
     if page["rc"] != 0:
         return {"gen": (page["rc"], page["out"])}
     root, at = tree / PAGE_ROOT, Path(page["want"])
     before = at.read_bytes()
-    with world_served(world, tree) as st:
+    with serve as st:
         if st.rc != 0:
             raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
         status, text = request(st.port, "POST", "/regenerate", {"page": FEATURES_SLUG})
@@ -3483,26 +3528,45 @@ def follow_links(port: int, html_text: str) -> dict:
 
 def fetch_w3_links(ctx):
     world, tree = wave3_world(ctx, "links")
+    away = Path(tempfile.mkdtemp(prefix="w3-away-", dir=ctx.scratch)).resolve()
+    page = first_page(world, tree)
+    return links_seen(page, first_followed(page, world_served(world, tree)), world, tree, world_served(world, tree), away)
+
+
+def first_followed(page, serve) -> dict:
+    """What `serve` answers to each link of `page` (`follow_links`), read before anything else writes in the page root.
+    A page that was not built has no links: no server is started (r3 CX-1)."""
+    if page["rc"] != 0 or not page["html"]:
+        return {}
+    with serve as st:
+        if st.rc != 0:
+            raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
+        return follow_links(st.port, page["html"])
+
+
+def links_seen(first, followed, world, tree, serve, away, run=w3_child):
+    """P5's five builds in one tree: `first`, the page `first_page` built, with what its links answered (`followed`,
+    `first_followed`'s), and four more made here. The second and third are followed on the server `serve`; the last two
+    write in `away`."""
     root = tree / PAGE_ROOT
-    builds: dict = {}
+    builds: dict = {"first": {"rc": first["rc"], "out": first["out"], "html": first["html"], "answers": followed}}
     obs = {"root": str(root), "nodes": tree_nodes(_read(tree / FEATURES)), "builds": builds,
            "rows": due_rows(_read(tree / FEATURES), _read(tree / BACKLOG))}
     if not obs["rows"]:
         raise NotRun("the world's backlog has no open row under a node: no row to look for")
 
     def build(name, port=None, extra=(), at=root / f"{FEATURES_SLUG}.html"):
-        rc, out = w3_child(world, tree, [FEATURES_GEN, *extra])
+        rc, out = run(world, tree, [FEATURES_GEN, *extra])
         text = _read(at)
         builds[name] = {"rc": rc, "out": out, "html": text, "answers": {} if port is None else follow_links(port, text)}
         return rc == 0 and bool(text)
 
-    if not build("first"):
+    if first["rc"] != 0 or not first["html"]:
         return obs
-    with world_served(world, tree) as st:
+    with serve as st:
         if st.rc != 0:
             raise NotRun(f"the wave-1 server did not start: {_w3_said(st.rc, st.out)}")
-        builds["first"]["answers"] = follow_links(st.port, builds["first"]["html"])
-        rc, out = w3_child(world, tree, [GENERATOR])
+        rc, out = run(world, tree, [GENERATOR])
         if rc != 0:
             raise NotRun(f"the backlog page the second build needs was not built: {_w3_said(rc, out)}")
         for v in ("goals", "goal-tree"):
@@ -3512,7 +3576,6 @@ def fetch_w3_links(ctx):
         (root / "goals.html").unlink()
         if not build("third", st.port):
             return obs
-    away = Path(tempfile.mkdtemp(prefix="w3-away-", dir=ctx.scratch)).resolve()
     for flag, name in (("--out", "x.html"), ("--fragment-only", "y.html")):
         build(flag, extra=(flag, str(away / name)), at=away / name)
     return obs
@@ -3553,11 +3616,16 @@ def w3_words_rule(obs):
     return not said, "; ".join(said) or "two worlds, each page only its own words and the page's"
 
 
-def fetch_w3_words(ctx):
-    slugs = [s for s in tree_nodes(_read(ctx.src / FEATURES)) if s not in ("goals", "goal-tree")]
+def own_slugs(src) -> list:
+    """The nodes of this repository's own feature tree, less two that are also the names of pages."""
+    slugs = [s for s in tree_nodes(_read(src / FEATURES)) if s not in ("goals", "goal-tree")]
     if not slugs:
         raise NotRun(f"no slug read in this repository's {FEATURES}")
-    return {"worlds": [w3_first(ctx, "first"), w3_first(ctx, "second")], "slugs": slugs}
+    return slugs
+
+
+def fetch_w3_words(ctx):
+    return {"slugs": own_slugs(ctx.src), "worlds": [w3_first(ctx, "first"), w3_first(ctx, "second")]}
 
 
 def input_texts(tree: str, backlog: str) -> list:
@@ -3940,9 +4008,75 @@ W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipp
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
 
 
+def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
+                 judged=None, src=REPO) -> Accepted:
+    """Wave 3's acceptance: the features page met as a new project meets it, in one world and in this order. Each step is
+    a target's own rule over what the step read: with a backlog and no feature tree, the refusal, its copy command and
+    the first page; that page's words, beside a second project's; its tray; its Refresh; and its links, then those of
+    the pages built as the other pages come and go. No step builds the first page again, so what is judged is what a new
+    reader gets (r1 CX-1, CL-1); its links are followed as soon as it is built, before a step can add a file they would
+    find (r2 CX-1). The subset's own server serves it on `port`, once for each step that needs it.
+
+    One `STEP n <target>: MET|NOT MET|CANNOT RUN — <what it read>` line a step. The run stops at the first step that is
+    not MET: rc 1 when that is NOT MET, 2 when it is CANNOT RUN, which is any step that could not read its subject. The
+    server is part of the subject: one that starts and then gives a request no answer is NOT MET, as in waves 1 and 2.
+    Accepted, rc 0, only when every step is MET; then the held words are printed too, for a person to read (P6 (g)). The
+    world's HOME is removed at the end; the folder the caller named stays. `judged` is wave 2's. `gen` (`w3_child`'s
+    arguments and answer) and `drive` are a case's stand-ins, and `src` its own repository to take the subset from."""
+    run, drive, lines = gen or w3_child, drive or tray_drive, [] if judged is None else judged
+    ready = attempt(lambda: accept_world(
+        3, world_dir, port, WAVE3_ALLOW, lambda dst, _w: wave_tree(3, src, dst, files={BACKLOG: _read(src / TEMPLATE)}),
+        iso=iso, load=load, find_port=find_port))
+    if isinstance(ready, Failed):
+        return Accepted(2, [_printable(f"CANNOT RUN: {ready.why}")], [])
+    port, wd, world, tree = ready
+    seen = {}
+
+    def serve():
+        return world_served(world, tree, find_port=lambda: port)
+
+    def no_tree():
+        seen.update(no_tree_seen(world, tree, run))
+        met, said = w3_no_tree_rule(seen)
+        if met:
+            seen["followed"] = attempt(lambda: first_followed(seen["after"], serve()))      # the links step reads it
+        return met, said
+
+    def links():
+        (wd / "away").mkdir()
+        return w3_links_rule(links_seen(seen["after"], need(seen["followed"]), world, tree, serve(), wd / "away", run))
+
+    def words():
+        other = wave_tree(3, src, wd / "second-tree", files={FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG})
+        return w3_words_rule({"slugs": own_slugs(REPO), "worlds": [
+            with_input(seen["after"], tree), with_input(first_page(world, other, run), other)]})
+    steps = (("w3-no-tree-refusal", no_tree), ("w3-own-words", words),
+             ("w3-tray-on-first-page", lambda: w3_tray_rule(tray_seen(seen["after"], tree, serve(), drive))),
+             ("w3-no-runner-refresh", lambda: w3_refresh_rule(refresh_seen(seen["after"], tree, serve()))),
+             ("w3-links-present-only", links))
+    try:
+        for n, (name, judge) in enumerate(steps, 1):
+            word, text = judged_as(judge)
+            word = "CANNOT RUN" if word == "NOT RUN" else word
+            lines.append((n, f"STEP {n} {name}: {word} — {text}"))
+            if word != "MET":
+                break
+    finally:
+        shutil.rmtree(world.home)      # one that cannot be removed is said, by `accept_main`'s seam: CANNOT RUN
+    said = [ln for _, ln in lines]
+    if word != "MET":
+        rc = 1 if word == "NOT MET" else 2
+        said.append(f"acceptance: rc {rc} — {word}: step {n}; the run stopped there")
+    else:
+        rc = 0
+        said += [f"FOR A PERSON TO READ: the {len(WAVE3_HELD_WORDS)} pieces of its own text the page may show (P6 (g)). "
+                 f"Each must be true on the page of a project that has nothing yet.", *(f"  {w}" for w in WAVE3_HELD_WORDS),
+                 "acceptance: rc 0 — accepted: every step MET"]
+    return Accepted(rc, [_printable(ln) for ln in said], [])
+
+
 def _accept_wave3(world_dir, port, judged=None) -> Accepted:
-    """Wave 3's acceptance run is Task 5's. Until then it says so, rc 2: never a pass, never wave 2's items."""
-    return Accepted(2, ["CANNOT RUN: wave 3's acceptance run is not built yet (its plan's Task 5)"], [])
+    return accept_wave3(world_dir, port, judged=judged)
 
 
 WAVES: dict[int, Wave] = {
@@ -4927,19 +5061,63 @@ def _standin_serve(root: Path, status=200, alter=False, port=0):
         srv.server_close()
 
 
-def _standin_drive(sentnote=SENT_FULL, post=True, polls=(), calls=None):
+def _standin_drive(sentnote=SENT_FULL, post=True, polls=(), calls=None, slug=PAGE_SLUG):
     """A case's stand-in for `tray_drive`: records each call, POSTs the marker to `/questions` the way the page's own
-    `send` does (when `post`), and returns the driver's object with `sentnote` and the given poll requests."""
+    `send` on the page `slug` does (when `post`), and returns the driver's object with `sentnote` and the given poll requests."""
     def drive(url, marker):
         if calls is not None:
             calls.append((url, marker))
         port = urllib.parse.urlsplit(url).port
         posts = [{"url": f"http://127.0.0.1:{port}{p}", "method": m, "body": None} for m, p in polls]
         if post:
-            request(port, "POST", "/questions", {"doc": f"{PAGE_SLUG}.html", "text": marker})
+            request(port, "POST", "/questions", {"doc": f"{slug}.html", "text": marker})
             posts.append({"url": f"http://127.0.0.1:{port}/questions", "method": "POST", "body": marker})
         return {"qbox": True, "posts": posts, "sentnote": sentnote, "error": None}
     return drive
+
+
+class StandinIso:
+    """A case's stand-in for `mkt_isolate`: a world of a HOME and a bin with this python3 and `sh`, no sandbox."""
+    class CannotRun(Exception):
+        pass
+    ALWAYS = []
+
+    @staticmethod
+    def port_reason(port):
+        return None
+
+    @staticmethod
+    def build_world(root, allow):
+        (root / "home").mkdir(parents=True)
+        (root / "bin").mkdir()
+        os.symlink(sys.executable, root / "bin" / "python3")
+        os.symlink("/bin/sh", root / "bin" / "sh")
+        return types.SimpleNamespace(root=root, home=root / "home", bindir=root / "bin",
+                                     env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
+                                          "LANG": "C.UTF-8"})
+
+    @staticmethod
+    def preflight(world, port):
+        return []
+
+
+class RefusingStandinIso(StandinIso):
+    @staticmethod
+    def build_world(root, allow):
+        raise StandinIso.CannotRun("no sandbox here")
+
+
+class PartStandinIso(StandinIso):
+    @staticmethod
+    def build_world(root, allow):
+        StandinIso.build_world(root, allow)
+        raise OSError("disk full")
+
+
+class UnreadyStandinIso(StandinIso):
+    @staticmethod
+    def preflight(world, port):
+        return ["no python3"]
 
 
 # A `--world` inside this repository that nothing can make: its parent is this FILE. A mutant that skips the refusal, or
@@ -5562,27 +5740,7 @@ def _tray_accept_cases(case):
              "NotRun naming it, before anything starts",
              world_served_reads, (True, None, "NotRun", "no free port"))
 
-        class Iso:
-            class CannotRun(Exception):
-                pass
-            ALWAYS = []
-
-            @staticmethod
-            def port_reason(port):
-                return None
-
-            @staticmethod
-            def build_world(root, allow):
-                (root / "home").mkdir(parents=True)
-                (root / "bin").mkdir()
-                os.symlink(sys.executable, root / "bin" / "python3")
-                return types.SimpleNamespace(root=root, home=root / "home", bindir=root / "bin",
-                                             env={"HOME": str(root / "home"), "PATH": os.environ.get("PATH", ""),
-                                                  "LANG": "C.UTF-8"})
-
-            @staticmethod
-            def preflight(world, port):
-                return []
+        Iso = StandinIso
 
         def stub_tree(server=True, under_home=False):
             def build(dst, world):
@@ -5732,16 +5890,12 @@ def _tray_accept_cases(case):
                                                                find_port=lambda: _not_run("no free port")))),
              ((2, [f"CANNOT RUN: no server file: the world's tree has no {SERVER}"]), (2, ["CANNOT RUN: no free port"])))
 
-        class RefusingIso(Iso):
-            @staticmethod
-            def build_world(root, allow):
-                raise Iso.CannotRun("no sandbox here")
         case("accept_wave2 (fixture variation): it builds its world with the isolation it is HANDED, and loads one by "
              "`load` only when handed none — a handed iso, and a loaded one, whose world cannot be built are each "
              "CANNOT RUN, rc 2, naming why",
              lambda: [(lambda g: (g.rc, g.lines))(g) for g in (
-                 accept_wave2(d / "iso-handed", iso=RefusingIso(), tree=stub_tree()),
-                 accept_wave2(d / "iso-loaded", load=RefusingIso, tree=stub_tree()))],
+                 accept_wave2(d / "iso-handed", iso=RefusingStandinIso(), tree=stub_tree()),
+                 accept_wave2(d / "iso-loaded", load=RefusingStandinIso, tree=stub_tree()))],
              [(2, ["CANNOT RUN: the wave-2 world cannot be built: no sandbox here"])] * 2)
         case("accept_wave2 (fixture variation): the default tree is built from the `src` it is handed — a src with no "
              "shipped template is CANNOT RUN, rc 2, naming that src's template",
@@ -6616,9 +6770,9 @@ def _self_test_body() -> int:
         case("free_port: never the live server's port, and bindable", lambda: (lambda p: p != LIVE_PORT and p > 0)(
             free_port()), True)
         case("free_port: r1 N2 — a candidate that IS the live port is passed over for the next one",
-             lambda: free_port(iter([LIVE_PORT, 50123]).__next__), 50123)
+             lambda: free_port(iter([LIVE_PORT, 50123]).__next__, answers=lambda port: False), 50123)
         case("free_port: r1 N2 — a binder that only ever hands out the live port is NOT RUN, never 7391",
-             lambda: free_port(lambda: LIVE_PORT), "RAISED NotRun: no free port could be found on 127.0.0.1")
+             lambda: free_port(lambda: LIVE_PORT, answers=lambda port: False), "RAISED NotRun: no free port could be found on 127.0.0.1")
         # --- the acceptance run (plan Task 11): the stub world, then the small world -------------------------------
         iso_real = _mkt_isolate()
         base = sys.base_prefix
@@ -7774,19 +7928,19 @@ sock.serve_forever()
 
 
 def _self_test_w3_page(nodes=("site", "alpha-node"), rows=((1, "Sketch the welcome screen"),), views=(), toc=True, extra="",
-             shared=(),
+             shared=(), more=(),
              built="<strong>Built 2026-12-25T21:44.</strong> Run <code>python3 scripts/gen-features-page.py</code>.",
              legend="Tree: <code>docs/features.md</code>") -> str:
     """A stand-in features page in the generator's markup; `views` are the other pages it links to; `rows`
-    are drawn under the first node, `shared` under the second."""
+    are drawn under the first node, `shared` under the second, each of `more` under the next."""
     def word(v, n):
         return f'<a href="/{v}#goal-{n}">{v}</a>' if v in views else v
     lines = ["".join(f'<div class="frag">' + (f'<a href="/backlog-table#i{n}">#{n}</a>' if "backlog-table" in views else f"#{n}")
-                     + f" · {t}</div>" for n, t in under) for under in (rows, shared)]
+                     + f" · {t}</div>" for n, t in under) for under in (rows, shared, *more)]
     return ("<!doctype html><head><title>unshown title</title></head><body><style>.unshown{}</style>"
             + "".join(f'<a href="#goal-{n}">{n}</a>' for n in nodes if toc)
             + "".join(f'<details class="node" id="goal-{n}"><summary class="nhead"><span class="slug">{n}</span> '
-                      f'{word("goals", n)} {word("goal-tree", n)}</summary>{lines[i] if i < 2 else ""}</details>'
+                      f'{word("goals", n)} {word("goal-tree", n)}</summary>{lines[i] if i < len(lines) else ""}</details>'
                       for i, n in enumerate(nodes)) + f'<p class="built">{built}</p><p class="legend">{legend}</p>{extra}</body>')
 
 
@@ -7990,6 +8144,20 @@ def _self_test_wave3(case):
                       "https://", "ok"))), answers)], dead_links(ShownPage('<a href="/ok"></a>'), {"/ok": (500, None)})),
          ([], ["(empty)", "None", "#b", "/features#x", "/gone", "/unasked", "//example.com", "http://example.com",
                "https://", "ok"], ["/ok — answered 500"]))
+
+    down = contextlib.nullcontext      # a server that does not start is one `Started` of rc 1; reading its port would raise
+
+    def followed_down():
+        try:
+            return first_followed({"rc": 0, "out": "x", "html": "<p>x"}, down(Started(0, 1, "down")))
+        except NotRun as e:
+            return str(e)
+    case("explain wave 3 P5: a first page that was not built has no links to follow and starts no server; one that was "
+         "built, behind a server that cannot start, is not read",
+         lambda: (first_followed({"rc": 1, "out": "x", "html": "<p>"}, down(Started(0, 1, "no server"))),
+                  first_followed({"rc": 0, "out": "x", "html": ""}, down(Started(0, 1, "none"))),
+                  followed_down()),
+         ({}, {}, f"the wave-1 server did not start: {_w3_said(1, 'down')}"))
 
     # ---- P6
     def world(name, rows, **kw):
@@ -8263,20 +8431,22 @@ def _self_test_wave3(case):
              ("own, docs a symlink", "tree/docs/explainers", "tree", ["docs_real"]),
              ("elsewhere, a symlink", "lnk", "tree", ["lnk", "real"])])
 
+    # ---- the acceptance run
+    _w3_accept_cases(case)
+
     # ---- the wave and its pins
     def said_by(*argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = main(list(argv), REPO)
         return rc, (out.getvalue() + err.getvalue()).strip()
-    case("explain wave 3: WAVES holds wave 3, its subset and eighteen targets, every one of them required; its acceptance is "
-         "rc 2 CANNOT RUN until Task 5; an unknown --require id is rc 2 naming it, and nothing runs",
+    case("explain wave 3: WAVES holds wave 3, its subset and eighteen targets, every one of them required; an unknown "
+         "--require id is rc 2 naming it, and nothing runs",
          lambda: (WAVES[3].subset, len(WAVES[3].targets), len({t.id for t in WAVES[3].targets}),
                   set(WAVE3_REQUIRED) ^ {t.id for t in WAVES[3].targets},
-                  (lambda g: (g[0], g[1].startswith("CANNOT RUN: ")))(said_by("--wave", "3", "--acceptance", "--world", "/nowhere")),
                   (lambda g: (g[0], g[1].startswith("CANNOT RUN: "), "w3-nope" in g[1]))(
                       said_by("--wave", "3", "--run", "--require", "w3-closure,w3-nope"))),
-         ("explain-wave-3", 18, 18, set(), (2, True), (2, True, True)))
+         ("explain-wave-3", 18, 18, set(), (2, True, True)))
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     off = lambda cmd: re.sub(rf"^( *)run: {re.escape(cmd)}$",  # noqa: E731
                              lambda m: f'{m[1]}run: "true"\n{m[1]}# run: {cmd}', ci, flags=re.M)
@@ -8301,6 +8471,167 @@ def _self_test_wave3(case):
                    step_excused(f"    steps:\n      - run: {cmd}\n      - run: x\n        continue-on-error: true\n", "x")]
                   for cmd in (W3_1, W3_2)],
          [[[], ["continue-on-error"], ["if"], [], ["continue-on-error"], ["if"], [], [], ["if"], ["continue-on-error"]]] * 2)
+
+
+def _standin_w3_gen(extra="", refusal="", first=lambda html: html):
+    """A case's stand-in for `w3_child`: the features page of the tree's own nodes and rows, the backlog page, and with
+    no feature tree the refusal and its copy command. `extra` is added to each features page, `refusal` to the refusal;
+    `first` changes the features page of a page root that has none, and no later one."""
+    def gen(world, tree, argv):
+        root = tree / PAGE_ROOT
+        root.mkdir(parents=True, exist_ok=True)
+        backlog = _read(tree / BACKLOG)
+        if argv[0] == GENERATOR:
+            (root / f"{PAGE_SLUG}.html").write_text("".join(f'<p id="i{n}">{n}</p>' for n in open_rows(backlog)))
+            return 0, f"wrote {root / PAGE_SLUG}.html"
+        if not (tree / FEATURES).is_file():
+            return 2, f"CANNOT RUN — {tree / FEATURES} is missing.\n{w3_copy_want(tree)}\n{refusal}"
+        text = _read(tree / FEATURES)
+        nodes, due = tree_nodes(text), due_rows(text, backlog)
+        views = W3_VIEWS if len(argv) > 1 else [v for v in W3_VIEWS if (root / f"{v}.html").is_file()]
+        under = [[(n, t.partition(" · ")[2]) for at, n, t in due if at == f"goal-{node}"] for node in nodes]
+        at = Path(argv[2]) if len(argv) > 1 else root / f"{FEATURES_SLUG}.html"
+        html = _self_test_w3_page(nodes=nodes, rows=under[0], shared=under[1], more=under[2:], views=views,
+                                  extra=f'<p id="qbox"></p>{extra}')
+        at.write_text(html if (root / f"{FEATURES_SLUG}.html").exists() else first(html))
+        gone = [v for v in W3_VIEWS if v not in views]
+        return 0, f"wrote {at}\n" + (f"not linked, no such page in {root}: {', '.join(gone)}\n" if gone else "")
+    return gen
+
+
+def _w3_accept_cases(case):
+    """Explain wave 3, plan Task 5 (A1-A5): the acceptance over stand-ins for the generator and the tray's driver, in
+    the real subset's tree, behind its real server. The runs share nothing, so they run at once."""
+    from concurrent.futures import ThreadPoolExecutor
+    names = ("w3-no-tree-refusal", "w3-own-words", "w3-tray-on-first-page", "w3-no-runner-refresh", "w3-links-present-only")
+    drive = _standin_drive(slug="features")
+
+    def left_behind(url, marker):
+        """The driver, on a server whose page root holds a failed rebuild by the time Refresh is asked."""
+        root = d / "refresh-fails" / "tree" / PAGE_ROOT
+        (root / "features.regen-failed").write_text("x")
+        return drive(url, marker)
+
+    def grows(url, marker):
+        """The driver, on a server whose page root gets, by then, the page that the first page linked to."""
+        (d / "root-grows" / "tree" / PAGE_ROOT / "foo.html").write_text("x")
+        return drive(url, marker)
+
+    def stopped(url, marker):
+        raise KeyboardInterrupt
+
+    def interrupted():
+        try:
+            return accept(d / "interrupted", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(), drive=stopped)
+        except KeyboardInterrupt:
+            return Accepted(130, ["interrupted"], [])
+
+    with tempfile.TemporaryDirectory(prefix="w3-accept-") as tmp, contextlib.ExitStack() as held:
+        d = Path(tmp).resolve()
+        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")))
+        busy_port = held.enter_context(_standin_serve(d)).port
+        full = d / "full"
+        full.mkdir()
+        (full / "x").write_text("x")
+        asked, free = [], free_port()
+
+        def finder():
+            asked.append((busy_port, LIVE_PORT, free)[len(asked)])
+            return asked[-1]
+        urls, judged, ports = [], [], [free]
+
+        def own():
+            ports.append(free_port())
+            return ports[-1]
+        runs = {
+            "good": lambda: accept(d / "good", iso=StandinIso(), find_port=finder, gen=_standin_w3_gen(),
+                                         drive=_standin_drive(calls=urls, slug="features")),
+            "refusal": lambda: accept(d / "refusal-fails", iso=StandinIso(), drive=drive,
+                                            gen=_standin_w3_gen(refusal="cp a b\n")),
+            "links": lambda: accept(d / "links-fail", iso=StandinIso(), drive=drive,
+                                          gen=_standin_w3_gen(extra='<a href="/goals">goals</a>')),
+            "words": lambda: accept(d / "words-fail", iso=StandinIso(), drive=drive,
+                                          gen=_standin_w3_gen(extra="<p>The self-test counts them.</p>")),
+            "first links": lambda: accept(
+                d / "first-links", iso=StandinIso(), drive=drive,
+                gen=_standin_w3_gen(first=lambda html: html + '<a href="/goals">goals</a>')),
+            "root grows": lambda: accept(
+                d / "root-grows", iso=StandinIso(), drive=grows,
+                gen=_standin_w3_gen(first=lambda html: html + '<a href="/foo">foo</a>')),
+            "first tray": lambda: accept(
+                d / "first-tray", iso=StandinIso(), drive=drive,
+                gen=_standin_w3_gen(first=lambda html: html.replace('id="qbox"', ""))),
+            "interrupted": interrupted,
+            "part world": lambda: accept(d / "part-world", iso=PartStandinIso(), gen=_standin_w3_gen(), drive=drive),
+            "tray": lambda: accept(d / "tray-fails", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(), judged=judged,
+                                         drive=_standin_drive(post=False, slug="features")),
+            "refresh": lambda: accept(d / "refresh-fails", iso=StandinIso(), gen=_standin_w3_gen(), drive=left_behind),
+            "no driver": lambda: accept(d / "no-driver", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(),
+                                              drive=lambda url, marker: _not_run("node is not installed")),
+            "no world": lambda: accept(d / "no-world", load=RefusingStandinIso, gen=_standin_w3_gen(), drive=drive),
+            "refused": lambda: accept(d / "refused", iso=UnreadyStandinIso(), gen=_standin_w3_gen(), drive=drive),
+            "not empty": lambda: accept(full, port=free, iso=StandinIso(), gen=_standin_w3_gen(), drive=drive)}
+
+        def safely(run):
+            try:
+                return run()
+            except Exception as e:  # noqa: BLE001 — a crash is a red case naming it, never the suite's end
+                return Accepted(_raised(e), [_raised(e)], [])
+        with ThreadPoolExecutor(len(runs)) as pool:
+            got = dict(zip(runs, pool.map(safely, runs.values())))
+
+        def ended(name):
+            """(rc, the steps the output names, the verdict of the last one, whether it says accepted)."""
+            g = got[name]
+            steps = [ln for ln in g.lines if ln.startswith("STEP ")]
+            return (g.rc, [n for n in names if any(n in ln for ln in g.lines)],
+                    steps[-1].split(": ")[1].split(" — ")[0] if steps else g.lines[-1],
+                    any("accepted" in ln for ln in g.lines))
+        good = got["good"]
+        case("explain wave 3: the acceptance over a generator and a driver that meet every step is rc 0, names each step MET "
+             "with what it read, prints every held word for a person, and ends in the accepted line",
+             lambda: (ended("good"), [ln.split(" — ")[0] for ln in good.lines[:5]], good.lines[-1],
+                      [w for w in WAVE3_HELD_WORDS if not any(w in ln for ln in good.lines[5:-1])]),
+             ((0, list(names), "MET", True), [f"STEP {i} {n}: MET" for i, n in enumerate(names, 1)],
+              "acceptance: rc 0 — accepted: every step MET", []))
+        case("explain wave 3 P3: a refusal that prints two copy commands ends the acceptance there, not accepted, rc 1",
+             lambda: ended("refusal"), (1, [*names[:1]], "NOT MET", False))
+        case("explain wave 3 P5: a page that links to a page that is not there ends the acceptance there, not accepted, rc 1",
+             lambda: ended("links"), (1, [*names], "NOT MET", False))
+        case("explain wave 3 P5: a link to a page that is not there, on the first page alone, ends the acceptance, rc 1",
+             lambda: ended("first links"), (1, [*names], "NOT MET", False))
+        case("explain wave 3 P5: a link of the first page that is dead when it is built, its page there once the tray's step has "
+             "run, ends the acceptance at the links, rc 1",
+             lambda: (ended("root grows"), "/foo" in got["root grows"].lines[4]), ((1, [*names], "NOT MET", False), True))
+        case("explain wave 3 P4: a first page without the tray, every later one with it, ends the acceptance there, rc 1",
+             lambda: ended("first tray"), (1, [*names[:3]], "NOT MET", False))
+        case("explain wave 3 P6: a page that speaks of a self-test ends the acceptance there, not accepted, rc 1",
+             lambda: ended("words"), (1, [*names[:2]], "NOT MET", False))
+        case("explain wave 3 P4: a tray that sends nothing ends the acceptance there, not accepted, rc 1, and each "
+             "step's line was handed on as it was judged",
+             lambda: (ended("tray"), [n for n, _ in judged]), ((1, [*names[:3]], "NOT MET", False), [1, 2, 3]))
+        case("explain wave 3 P4: a failed rebuild left by Refresh ends the acceptance there, not accepted, rc 1",
+             lambda: ended("refresh"), (1, [*names[:4]], "NOT MET", False))
+        case("explain wave 3 P4: a driver that cannot run is CANNOT RUN at the tray's step, naming why, rc 2, and never accepted; "
+             "so is a world that cannot be built, before any step",
+             lambda: (ended("no driver"), "node is not installed" in "".join(got["no driver"].lines), ended("no world")),
+             ((2, [*names[:3]], "CANNOT RUN", False), True,
+              (2, [], "CANNOT RUN: the wave-3 world cannot be built: no sandbox here", False)))
+        case("explain wave 3: a --world that is not empty is refused, rc 2, and keeps just what it held",
+             lambda: (got["not empty"].rc, got["not empty"].lines, sorted(p.name for p in full.iterdir())),
+             (2, [f"CANNOT RUN: --world {full} is not an empty directory"], ["x"]))
+        case("explain wave 3: with the first port taken and the second the live server's, the acceptance asks for another and "
+             "serves on that one",
+             lambda: (asked, sorted({urllib.parse.urlsplit(u).port for u, _ in urls})),
+             ([busy_port, LIVE_PORT, free], [free]))
+        case("explain wave 3: accepted, not met, not run or interrupted, the acceptance leaves no server on its port and no "
+             "HOME, while the folder the caller named stays; nor does a world refused or only partly built leave a HOME",
+             lambda: (len(ports), [p for p in ports if socket_answers(p)], got["interrupted"].rc,
+                      got["refused"].lines, got["part world"].lines, [
+                 ((p / "world").is_dir(), (p / "world" / "home").exists()) for p in
+                 (d / "good", d / "tray-fails", d / "no-driver", d / "interrupted", d / "refused", d / "part-world")]),
+             (4, [], 130, ["CANNOT RUN: the world's preflight refused it: no python3"],
+              ["CANNOT RUN: OSError: disk full"], [(True, False)] * 6))
 
 
 def _nine_made():
