@@ -2552,9 +2552,9 @@ def shard_refusal(index: int, total: int, muts: list, costs: "dict | None") -> s
 # those. The plan and every shard call `select_pool` below, so there is ONE selection rule; the pool's digest
 # travels from the plan to each shard, which refuses to run over any other pool.
 # ⛔ THE MOST SHARDS A SWEEP STARTS, WRITTEN HERE AND NOWHERE ELSE: the plan sizes its list by it, `sweep-costs.py --fit`
-# prices the timeout at it, and `ci-capacity.py`'s self-test derives the heavy jobs of a run from it. Why 120: ci.yml, the
+# prices the timeout at it, and `ci-capacity.py`'s self-test derives the heavy jobs of a run from it. Why 132: ci.yml, the
 # comment above the sweep's matrix.
-SHARD_CEILING = 120
+SHARD_CEILING = 132
 MATRIX_MOST = 256   # GitHub starts no more jobs than this from one matrix
 # The predicted slowest shard a pull request's plan aims for. MEASURED on three pull request runs of 120 shards
 # (2026-12-25/26): at most 20 jobs ran at once, so shards past 20 queue, each with about 35 s outside its sweep step;
@@ -10189,8 +10189,8 @@ def _self_test_body() -> int:
     # ── backlog #978 (owner 12-16, option A): a DATA path selects only the targets whose self-test OPENS it ─────
     # Six targets NAME the file in prose (over half: rule 7 calls it SHARED), r1 OPENS it by a literal, r2 walks
     # `docs`, q quotes `docs`. The declaration: r1 and r2 read it; the pin holds r1, r2 and q (backlog #1087 r1 CL-1).
-    # They name scripts/NOTES.md too, which nothing opens: without a declaration only rule 7 stands between it and an empty
-    # selection, while docs/features.md is also held by the quoters of `docs` (PR #810, shard 30).
+    # They name scripts/NOTES.md too, which nothing opens: without a declaration the names alone select these six, and rule 7
+    # makes that the whole manifest, while docs/features.md is also held by the quoters of `docs` (PR #810, shard 30).
     _DS = {f"scripts/check-n{i}.py": "# the rows of docs/backlog.md, see docs/features.md and scripts/NOTES.md\n"
            for i in range(6)}
     _DS.update({"scripts/check-r1.py": "B = ROOT / 'docs' / 'backlog.md'\n",
