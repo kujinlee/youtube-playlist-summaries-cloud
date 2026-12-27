@@ -218,8 +218,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    except (tokenize.TokenError, IndentationError, SyntaxError):\n        return [why for rx, why in HOME_ESCAPES if rx.search(src)]",
-        "    except (tokenize.TokenError, IndentationError, SyntaxError):\n        return []"
+        "    except (tokenize.TokenError, IndentationError, SyntaxError, UnicodeError, SystemError):\n        return [why for rx, why in HOME_ESCAPES if rx.search(src)]",
+        "    except (tokenize.TokenError, IndentationError, SyntaxError, UnicodeError, SystemError):\n        return []"
       ]
     ],
     "expect": "source that will not tokenise is scanned raw, exempting nothing"
@@ -5696,5 +5696,35 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["    drift += home_escape_problems(muts, _read)\n", ""]],
     "expect": "a target reaching the home by a route $HOME does not govern is refused"
+  },
+  {
+    "name": "backlog #1065 r1: --anchors scans only the FIRST entry for a home path",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["home_escape_problems(muts, _read)\n    bad += [f", "home_escape_problems(muts[:1], _read)\n    bad += [f"]],
+    "expect": ["⭐ #1065 r1 CL-4: a home path only in a LATER manifest's target is refused, naming that target and no other", "⭐ #1065 r1 CL-4: ...and so is one only in the replacement text of a LATER manifest's last entry"]
+  },
+  {
+    "name": "backlog #1065 r1: a UnicodeError from the tokeniser is not caught, so a lone surrogate crashes the scan",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["SyntaxError, UnicodeError, SystemError):", "SyntaxError, SystemError):"]],
+    "expect": "⭐ #1065 r1: text the tokeniser refuses with a UnicodeError is scanned raw too: a route is flagged, plain text is not"
+  },
+  {
+    "name": "backlog #1065 r1: a SystemError from the tokeniser is not caught, so a NUL crashes the scan on Python 3.12",
+    "file": "scripts/check-plan-code.py",
+    "edits": [[", UnicodeError, SystemError):", ", UnicodeError):"]],
+    "expect": "⭐ #1065 r1: ...and with a SystemError, which is what Python 3.12 raises over a NUL"
+  },
+  {
+    "name": "backlog #1065 r1: a replacement that is not text is skipped by the home-path scan without a line",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["            if not isinstance(repl, str):\n                out.append(", "            if not isinstance(repl, str):\n                str("]],
+    "expect": "⭐ #1065 r1 CX-1: a REPLACEMENT that is not text -> rc 1, its home paths NOT CHECKED, the other problems printed"
+  },
+  {
+    "name": "backlog #1065 r1: an edit that is not a pair of texts is left unresolved without a line",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["else 1\n                out.append(", "else 1\n                str("]],
+    "expect": "⭐ #1065 r1 CX-1: an edit that is not two texts is named as NOT RESOLVED, a find-text that is a number included"
   }
 ]

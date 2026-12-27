@@ -67,7 +67,7 @@ if [ -f "$here/scripts/check-plan-code.py" ]; then
     exit 1
   fi
   python3 "$here/scripts/check-plan-code.py" --anchors "$top" </dev/null >&2 || {
-    echo "pre-push: REFUSED — the mutation anchors in $top did not all resolve exactly once (backlog #790); re-bind them, or see the CANNOT RUN above." >&2
+    echo "pre-push: REFUSED — check-plan-code.py --anchors did not pass over $top (backlog #790); fix each problem it names above, or see its CANNOT RUN." >&2
     exit 1
   }
 else

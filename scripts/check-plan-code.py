@@ -3,8 +3,8 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 744 cases
+    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors and home paths, no suite run (#790)
+    python3 scripts/check-plan-code.py --self-test          # 753 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -1554,11 +1554,12 @@ def home_escapes(src: str) -> list[str]:
     cannot be exempted at all, by anyone, with any comment.
 
     A file that will not tokenise is scanned RAW with no exemptions honoured: unparseable
-    is a reason to be stricter, never a reason to pass.
+    is a reason to be stricter, never a reason to pass. From Python 3.12 the tokeniser also
+    raises UnicodeError (a lone surrogate) and, on 3.12, SystemError (a NUL): same rule.
     """
     try:
         toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
-    except (tokenize.TokenError, IndentationError, SyntaxError):
+    except (tokenize.TokenError, IndentationError, SyntaxError, UnicodeError, SystemError):
         return [why for rx, why in HOME_ESCAPES if rx.search(src)]
     full: dict[int, str] = {}
     blanked: dict[int, str] = {}
@@ -2801,6 +2802,12 @@ def anchor_problems(muts: list[dict], read) -> list[str]:
         if src is None:
             continue                     # an unknown target is refused by its own rule, not here
         for find, repl in m.get("edits", []):
+            if not (isinstance(find, str) and isinstance(repl, str)):
+                n = src.count(find) if isinstance(find, str) else 1
+                out.append(f"mutation {name!r} ({fname}): an edit is not a pair of texts ({type(find).__name__}, "
+                           f"{type(repl).__name__}), so it and any edit after it were NOT RESOLVED"
+                           + ("; its anchor NOT FOUND" if n == 0 else ""))
+                break
             n = src.count(find)
             if n != 1:
                 out.append(f"mutation {name!r} ({fname}): " + (
@@ -2817,7 +2824,8 @@ def home_escape_problems(muts: list[dict], read) -> list[str]:
     replacement text, one line per problem. The ONE copy of the rule's two scans and their messages: `--mutate`'s
     load step and `--anchors` both call it (backlog #1065: only the sweep did, so a slip cost a whole CI run).
 
-    A target `read` returns None for is SKIPPED here, so each caller must refuse an unreadable one itself.
+    A target `read` returns None for is SKIPPED here, so each caller must refuse an unreadable one itself. A
+    replacement that is not text (`load_manifests` accepts one) is a problem line, never a crash or a pass.
     """
     out = []
     for target in sorted({m["file"] for m in muts}):
@@ -2835,6 +2843,10 @@ def home_escape_problems(muts: list[dict], read) -> list[str]:
     # half an hour earlier: correcting a premise is not the same as covering the branch.
     for m in muts:
         for _find, repl in m.get("edits", []):
+            if not isinstance(repl, str):
+                out.append(f"mutation {m.get('name', '?')!r}: its REPLACEMENT is not text but "
+                           f"{type(repl).__name__}, so its home paths were NOT CHECKED")
+                continue
             for why in home_escapes(repl):
                 out.append(f"mutation {m.get('name', '?')!r}: {why}. Its REPLACEMENT "
                            f"text is scanned as well as its target, because the "
@@ -2849,7 +2861,7 @@ def anchors_main(root: pathlib.Path) -> int:
     No control run, no suite, no local-duration refusal — so it costs seconds and can sit in the fold
     gate list and in `.githooks/pre-push`, where `--mutate` (which reaches the same pass only after staging a
     tree) cannot. One line per unresolved anchor, prefixed by its manifest, and one per home path, naming its
-    target or its mutation; rc 0 every anchor resolves exactly once and no home path is hardcoded, rc 1 otherwise
+    target or its mutation, or saying a replacement that is not text was NOT CHECKED; rc 0 every anchor resolves exactly once and no home path is hardcoded, rc 1 otherwise
     (or a manifest `load_manifests` refuses, or a target cannot be read or decoded), rc 2 CANNOT RUN: no manifest
     directory, no manifest in it, or one that cannot be read. A resolve over nothing is never a pass.
 
@@ -5786,6 +5798,26 @@ def _self_test_body() -> int:
          bool(home_escapes(_EX + "  # not-a-home-escape: I promise it is fine")), True)
     case("source that will not tokenise is scanned raw, exempting nothing",
          bool(home_escapes("def (((\n" + _EX + "  # not-a-home-escape: x")), True)
+    # backlog #1065 r1 (CX-1): what tokenising RAISES, measured on 3.9, 3.10, 3.12 and 3.14 with random text. 3.9 and
+    # 3.10 raise only the three classes named first; 3.12 and 3.14 also UnicodeEncodeError (a lone surrogate) and
+    # UnicodeDecodeError, and 3.12 SystemError (a NUL). So it depends on the Python: a stand-in raises each class.
+    def _raw_scan(_exc):
+        _real = tokenize.generate_tokens
+
+        def _raises(_readline):
+            raise _exc
+        tokenize.generate_tokens = _raises
+        try:
+            return [bool(home_escapes(_t)) for _t in (_EX + "  # not-a-home-escape: x", "x = 1")]
+        except Exception as _e:  # the crash this case is about, reported as a value
+            return type(_e).__name__
+        finally:
+            tokenize.generate_tokens = _real
+    case("⭐ #1065 r1: text the tokeniser refuses with a UnicodeError is scanned raw too: a route is flagged, plain text is not",
+         [_raw_scan(_x) for _x in (UnicodeEncodeError("utf-8", "\ud800", 0, 1, "stub"),
+                                   UnicodeDecodeError("utf-8", b"\xd9", 0, 1, "stub"))], [[True, False]] * 2)
+    case("⭐ #1065 r1: ...and with a SystemError, which is what Python 3.12 raises over a NUL",
+         _raw_scan(SystemError("stub")), [True, False])
 
     # ⟲ Backlog #74. The redirect applies to the PLAN path too, and `check()` must create the
     # directory or a plan suite that writes to `Path.home()` dies on FileNotFoundError where it
@@ -11219,14 +11251,20 @@ def _self_test_body() -> int:
 
     # ── backlog #1065: `--anchors` applies the sweep's own home-path rule (`home_escape_problems`) ──
     # Every anchor in these worlds resolves, so only the home-path rule can make a run red.
-    def _home_run(_am, _repl="return 2", _raw=None):
+    # `an` is the LATER manifest, and `_late` is the replacement text of its last entry. A crash is a value here.
+    def _home_run(_am, _repl="return 2", _raw=None, _an="def g():\n    return 1\n", _late="def g(x=4)", _edits=None):
         with tempfile.TemporaryDirectory() as _td:
-            _ents = [{"name": "am returns two", "file": "scripts/am.py", "edits": [["return 1", _repl]], "expect": "x"}]
-            _r = _anchors_world(_td, {"am": _am, "an": "def g():\n    return 1\n"},
-                                {"am": _ents, "an": _anc_entry("an", "an returns two", "return 1")})
+            _ents = [{"name": "am returns two", "file": "scripts/am.py", "edits": _edits or [["return 1", _repl]],
+                      "expect": "x"}]
+            _last = {"name": "an, last entry", "file": "scripts/an.py", "edits": [["def g()", _late]], "expect": "x"}
+            _r = _anchors_world(_td, {"am": _am, "an": _an},
+                                {"am": _ents, "an": _anc_entry("an", "an returns two", "return 1") + [_last]})
             if _raw is not None:
                 (_r / "scripts" / "am.py").write_bytes(_raw)
-            return _anchors_run(lambda: main(["--anchors", str(_r)]))
+            try:
+                return _anchors_run(lambda: main(["--anchors", str(_r)]))
+            except Exception as _exc:
+                return type(_exc).__name__, ""
     _clean = "def f():\n    return 1\n"
     _homed = _clean + "P = '/Users/someone/x.html'"  # not-a-home-escape: fixture written into a temp tree
     _rc, _out = _home_run(_homed + "\n")
@@ -11244,6 +11282,37 @@ def _self_test_body() -> int:
     _rc, _out = _home_run(_clean, _raw=b"def f():\n    return 1\n# \xff\n")
     case("#1065: --anchors over a target it cannot read says its home paths were NOT CHECKED, rc 1",
          (_rc, "home paths were NOT CHECKED" in _out, "no home path is hardcoded" in _out), (1, True, False))
+    _rc, _out = _home_run(_clean, _an="def g():\n    return 1\nQ = '/Users/someone/z.html'\n")  # not-a-home-escape: fixture
+    case("⭐ #1065 r1 CL-4: a home path only in a LATER manifest's target is refused, naming that target and no other",
+         (_rc, "scripts/an.py: a hardcoded absolute home path" in _out, "scripts/am.py" in _out), (1, True, False))
+    _late_home = "def g(p='/home/someone/w.html')"  # not-a-home-escape: fixture: a later MUTATION carries it
+    _rc, _out = _home_run(_clean, _late=_late_home)
+    case("⭐ #1065 r1 CL-4: ...and so is one only in the replacement text of a LATER manifest's last entry",
+         (_rc, "mutation 'an, last entry': a hardcoded absolute home path" in _out, "am returns two" in _out,
+          "an returns two" in _out), (1, True, False, False))
+
+    # CX-1 / CL-3: a shape `load_manifests` accepts and the scans cannot take is a problem LINE, never a traceback,
+    # and the problem of a later entry (`_late_home`) is still printed.
+    def _odd(_edits, *_words):
+        _rc, _out = _home_run(_clean, _late=_late_home, _edits=_edits)
+        return (_rc, [_w in _out for _w in _words], "mutation 'an, last entry': a hardcoded" in _out)
+    _unchecked = "mutation 'am returns two': its REPLACEMENT is not text"
+    case("⭐ #1065 r1 CX-1: a REPLACEMENT that is not text -> rc 1, its home paths NOT CHECKED, the other problems printed",
+         [_odd([["missing", 42]], "anchor NOT FOUND", _unchecked, "home paths were NOT CHECKED"),
+          _odd([["return 1", 42]], _unchecked, "home paths were NOT CHECKED"),
+          _odd([["return 1", None]], _unchecked, "home paths were NOT CHECKED"),
+          _odd([["return 1", ["return 2"]]], _unchecked, "home paths were NOT CHECKED")],
+         [(1, [True] * 3, True)] + [(1, [True] * 2, True)] * 3)
+    _untexted = "mutation 'am returns two' (scripts/am.py): an edit is not a pair of texts"
+    case("⭐ #1065 r1 CX-1: an edit that is not two texts is named as NOT RESOLVED, a find-text that is a number included",
+         [_odd([[42, "return 2"]], _untexted), _odd([["return 1", 42]], _untexted)], [(1, [True], True)] * 2)
+    # a lone surrogate reaches a replacement text through JSON's escape for it; a NUL reaches a target as a byte.
+    _rc, _out = _home_run(_clean, "return '/home/someone/\ud800'")  # not-a-home-escape: fixture
+    case("⭐ #1065 r1 CX-1: a replacement holding a lone surrogate is scanned: refused with a home path, passed without",
+         (_rc, "mutation 'am returns two': a hardcoded" in _out, _home_run(_clean, "return '\ud800'")[0]), (1, True, 0))
+    _rc, _out = _home_run(_clean, _raw=(_homed + "\n# \0\n").encode())
+    case("#1065 r1 CX-1: a target holding a NUL and a home path is refused, naming it",
+         (_rc, "scripts/am.py: a hardcoded absolute home path" in _out), (1, True))
 
     # ── r1 X-M3, CI side: W-1 read STRUCTURALLY (`anchors_ci_problems`, gates-for-pr's reader), the real file and
     # one fixture per clause. Each fixture is the real file with ONE change; a change that no longer applies
@@ -11615,8 +11684,18 @@ def _self_test_body() -> int:
         _h1_copy = _push790(_td / "h1" / "wt", "h1b")
         case("⭐ #790 r3 X3-H1: two `.git` files naming ONE git dir — a push from the moved tree (anchor unbound) is "
              "BLOCKED, reading that tree; a push from the copy (anchors resolve) goes",
-             (_h1_moved[0] != 0, "did not all resolve" in _h1_moved[1], "wt2" in _h1_moved[1], _h1_copy[0]),
+             (_h1_moved[0] != 0, "anchor NOT FOUND" in _h1_moved[1],
+              any("REFUSED" in _l and "wt2" in _l for _l in _h1_moved[1].splitlines()), _h1_copy[0]),
              (True, True, True, 0))
+        # backlog #1065 r1 (CL-1): the anchor resolves and only a home path is wrong.
+        _hp = _commit_world(_td / "hp", "return 1")
+        with open(_hp / "scripts" / "am.py", "a", encoding="utf-8") as _fh:
+            _fh.write("P = '/Users/someone/x.html'\n")  # not-a-home-escape: fixture written into a temp tree
+        _hp_rc, _hp_out = _push790(_hp, "hp")
+        _said = [_l for _l in _hp_out.splitlines() if _l.startswith("pre-push: REFUSED")]
+        case("⭐ #1065 r1 CL-1: a push refused for a home path only is refused by a line that does not blame the anchors",
+             (_hp_rc != 0, "a hardcoded absolute home path" in _hp_out, len(_said), "resolve" in "".join(_said)),
+             (True, True, 1, False))
         # X3-M3: `git init --separate-git-dir` — the git dir has no `gitdir` file and is not named `.git`.
         _sep = _commit_world(_td / "m3", "return 1", "--separate-git-dir", str(_td / "m3" / "sep.gitdir"))
         _m3 = _push790(_sep, "m3")
@@ -11684,8 +11763,10 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
     # ⚠ DERIVED from `SHARD_FLAGS`, never typed twice — round 7 H1. The dict is the single
     # declaration; this loop and the mode check in `main` are its only two readers.
     ap.add_argument("--anchors", metavar="ROOT", nargs="?", const=".",
-                    help="Resolve every mutation anchor in ROOT/scripts/mutations (default ROOT: .) and run "
-                         "nothing else: rc 0 all resolve once, 1 any does not, 2 CANNOT RUN (backlog #790).")
+                    help="Resolve every mutation anchor in ROOT/scripts/mutations (default ROOT: .), look for a "
+                         "hardcoded home path in every target and replacement text, and run no suite: rc 0 every "
+                         "anchor resolves once and no home path is hardcoded, 1 otherwise, 2 CANNOT RUN "
+                         "(backlog #790, backlog #1065).")
     ap.add_argument("--only", metavar="SCRIPT", action="append",
                     help="With --mutate: run only the mutations targeting SCRIPT, written as the "
                          "manifest's `file` (e.g. scripts/check-x.py; repeatable). "
