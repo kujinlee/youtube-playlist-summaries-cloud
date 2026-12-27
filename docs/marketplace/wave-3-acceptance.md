@@ -17,9 +17,9 @@ and pasted by a script, never typed.
 
 **What this run does not show:**
 
-- **No person has read the held words yet (P6 (g)).** The command prints the 45 pieces of its own text the page may show
-  and cannot judge whether they are true. The owner is asked in `docs/asks/2026-12-27-wave-3-page-words.md`; the answer
-  there says who read them and when.
+- **Whether the held words are true (P6 (g)).** The command prints the 45 pieces of its own text the page may show and
+  cannot judge them, so a person did: the owner accepted them on 2026-12-27, after this run. The question and the answer
+  are in `docs/asks/2026-12-27-wave-3-page-words.md`.
 - **The coordinating session, a model and not a person, opened the page this run built and found one fault** the
   steps do not judge: the template's own heading "How a node is written" is drawn as a trunk, with a row of zeros in the
   first table and an empty section (backlog #1091, fixed after this run). It is the project's text and not the page's, so it is not in the
