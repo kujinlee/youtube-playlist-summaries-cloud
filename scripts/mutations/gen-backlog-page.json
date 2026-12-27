@@ -1680,7 +1680,7 @@
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "                composed = _compose(frag_path, out, \"--source\", str(seed))\n",
+        "                composed = _compose(frag_path, out, *source)\n",
         "                pass\n"
       ]
     ],
@@ -1728,7 +1728,7 @@
     ]
   },
   {
-    "name": "explain wave 2 Task 12 r1 CL-M1: loading the composer for its seed names catches only ImportError — a composer raising at import kills the generator",
+    "name": "explain wave 2 Task 12 r1 CL-M1: loading the composer for its seed retry catches only ImportError — a composer raising at import kills the generator",
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
@@ -1742,11 +1742,11 @@
     ]
   },
   {
-    "name": "explain wave 2 Task 12 r3 LOW-1: the end-to-end harness drops its `_seed_names` stub — the seed retry succeeds and the harness silently takes the tray arm its comments deny",
+    "name": "explain wave 2 Task 12 r3 LOW-1: the end-to-end harness drops its `_seed_retry` stub — the seed retry succeeds and the harness silently takes the tray arm its comments deny",
     "file": "scripts/gen-backlog-page.py",
     "edits": [
       [
-        "                globals()[\"_seed_names\"] = lambda: None\n",
+        "                globals()[\"_seed_retry\"] = lambda rc, output: ([], \"\")\n",
         "                pass\n"
       ]
     ],
@@ -1826,5 +1826,16 @@
   {"name": "backlog #1045: a batch answer of any object type is taken for the file", "file": "scripts/gen-backlog-page.py", "edits": [["if whole and head[1] == b\"blob\" else None, whole", "if whole else None, whole"]], "expect": ["backlog #1045: a commit with a directory at the path is not read as the file — that version alone is asked of `git show`"]},
   {"name": "backlog #1045: the working copy is added even when it equals the last commit", "file": "scripts/gen-backlog-page.py", "edits": [["    if last is not None and last != working_text:\n", "    if last is not None:\n"]], "expect": ["backlog #1045: a working copy equal to the last commit adds no version of its own"]},
   {"name": "backlog #1045: a batch answer is taken without checking which object it names", "file": "scripts/gen-backlog-page.py", "edits": [["    if said != name:\n", "    if False:\n"]], "expect": ["backlog #1045: an answer that names another object is no version's, and every version stays with its own commit"]},
-  {"name": "backlog #1045: the batch is no longer read after a missing answer for the object asked for", "file": "scripts/gen-backlog-page.py", "edits": [["answer == b\"missing\\n\"\n", "False\n"]], "expect": ["backlog #1045: a commit that deleted the file is skipped, so the version before it is the one compared"]}
+  {"name": "backlog #1045: the batch is no longer read after a missing answer for the object asked for", "file": "scripts/gen-backlog-page.py", "edits": [["answer == b\"missing\\n\"\n", "False\n"]], "expect": ["backlog #1045: a commit that deleted the file is skipped, so the version before it is the one compared"]},
+  {
+    "name": "explain wave 3 cut K: the seed retry is asked as if every failure had named the seed remedy",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "        return _brief_compose().seed_retry(rc, output, REPO)\n",
+        "        return _brief_compose().seed_retry(rc, _brief_compose().SEED_REMEDY, REPO)\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut K: a composer that fails without naming the seed remedy is run once, though the seed page is there, and the page is written without its tray, rc 0"
+  }
 ]

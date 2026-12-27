@@ -2983,11 +2983,11 @@
     "file": "scripts/check-explain-waves.py",
     "edits": [
       [
-        "    if copies != [W3_COPY_WANT]:\n",
-        "    if W3_COPY_WANT not in copies:\n"
+        "    if copies != [obs[\"want\"]]:\n",
+        "    if obs[\"want\"] not in copies:\n"
       ]
     ],
-    "expect": "explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, one naming another file, one that fails, or one after which no page is built"
+    "expect": "explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, one naming another file, one with anything else on its line, one that fails, or one after which no page is built"
   },
   {
     "name": "explain wave 3 P4: the marker may be in questions.md twice",
@@ -3109,6 +3109,28 @@
       ]
     ],
     "expect": "explain wave 3 r1 CL-7: a child ended by a signal is NOT RUN naming it, through each of the three waves' helpers; an exit code of its own, 0 or not, is an answer"
+  },
+  {
+    "name": "wave 3 r4 CL-2: a list of case names is kept as one entry",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "([m[\"expect\"]] if isinstance(m[\"expect\"], str) else m[\"expect\"])",
+        "[m[\"expect\"]]"
+      ]
+    ],
+    "expect": "explain wave 3 P7: a mutation that names its case in a string gives one name, one that names several in a list gives each, so the rule reads names only"
+  },
+  {
+    "name": "wave 3 r4 CL-3: the stand-in composer leaves no fragment beside its page",
+    "file": "scripts/check-explain-waves.py",
+    "edits": [
+      [
+        "        out.with_name(out.stem + \".fragment.html\").write_text(\"<p>no tray here</p>\")\n",
+        ""
+      ]
+    ],
+    "expect": "explain wave 3 P8: the stand-in composer leaves the fragment beside the page as the real one does, and neither when it writes nothing, so a page without the tray is refused for its tray and not for a missing file"
   },
   {
     "name": "wave 1 suite rule: a passing case's own line is searched for the refused words",

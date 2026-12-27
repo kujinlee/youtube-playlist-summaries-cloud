@@ -1172,8 +1172,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "    if args.out is None:                        # made",
-    "    if False:                        # made"
+    "        page.parent.mkdir(parents=True, exist_ok=True)\n",
+    ""
    ]
   ],
   "expect": "explain wave 3 cut J: the project's own docs/explainers, missing, is made once the page has rendered; a build refused before that makes nothing"
@@ -1194,11 +1194,11 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "            capture_output=True, text=True)\n    if r.returncode != 0 or",
-    "            cwd=ROOT, capture_output=True, text=True)\n    if r.returncode != 0 or"
+    "        env=env, capture_output=True, text=True)\n",
+    "        cwd=ROOT, env=os.environ, capture_output=True, text=True)\n"
    ]
   ],
-  "expect": "explain wave 3 cut J: a relative EXPLAINER_SERVE_ROOT is the caller's folder for the composer too, so the page lands where the run says and not in the generator's own project"
+  "expect": "explain wave 3 cut K: a relative root, used from a subfolder that holds an older page, has that page rebuilt with its tray"
  },
  {
   "name": "explain wave 3 cut J: a page whose wiring check fails is built anyway",
@@ -1210,5 +1210,185 @@
    ]
   ],
   "expect": "explain wave 3 cut J: a page whose wiring check fails is not written, and the missing docs/explainers is not made"
+ },
+ {
+  "name": "explain wave 3 cut K: the generator's copy of the tray markers lacks one",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "TRAY_MARKERS = ('id=\"tray\"', 'id=\"qbox\"', \"/questions\")",
+    "TRAY_MARKERS = ('id=\"tray\"', \"/questions\")"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: this file's copy of the tray markers is the composer's, and a page is read as having its tray only with all of them; an output that is there and cannot be read counts as having it"
+ },
+ {
+  "name": "explain wave 3 cut K: a page that cannot be read may lose its tray",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    except (OSError, UnicodeDecodeError):\n        return True\n",
+    "    except UnicodeDecodeError:\n        return True\n    except OSError:\n        return False\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: this file's copy of the tray markers is the composer's, and a page is read as having its tray only with all of them; an output that is there and cannot be read counts as having it"
+ },
+ {
+  "name": "explain wave 3 cut K: a page that has its tray is replaced by one without",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            kept = _keeps_tray(page)\n",
+    "            kept = False\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a page that has its tray is kept, byte for byte, when no tray can be lifted: FAILED and why, exit 1"
+ },
+ {
+  "name": "explain wave 3 cut K: the old page is a source of its own tray",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    ", \"--exclude\", str(page),\n",
+    ",\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a page that has its tray is kept, byte for byte, when no tray can be lifted: FAILED and why, exit 1"
+ },
+ {
+  "name": "explain wave 3 cut K: a passing composer's page is not looked at for its tray",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        elif not _has_tray(built.read_text(encoding=\"utf-8\", errors=\"replace\")):\n",
+    "        elif False:\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a composer that passes and writes a page without a tray does not cost a page its tray, though the seed page and another page with a tray are there"
+ },
+ {
+  "name": "explain wave 3 cut K: the page is renamed before its fragment",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "                os.replace(private / name, page.with_name(name))\n                os.replace(built, page)\n",
+    "                os.replace(built, page)\n                os.replace(private / name, page.with_name(name))\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a rename that fails, the fragment's or the page's, leaves the old page with its tray and no private folder: FAILED, exit 1; the private folder was in the page's own folder"
+ },
+ {
+  "name": "explain wave 3 cut K: the private folder is left behind",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            shutil.rmtree(private, ignore_errors=True)\n",
+    "            pass\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a rename that fails, the fragment's or the page's, leaves the old page with its tray and no private folder: FAILED, exit 1; the private folder was in the page's own folder"
+ },
+ {
+  "name": "explain wave 3 cut K: the private folder is in the system's temporary folder",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "mkdtemp(prefix=\".features-\", dir=page.parent)",
+    "mkdtemp(prefix=\".features-\")"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a rename that fails, the fragment's or the page's, leaves the old page with its tray and no private folder: FAILED, exit 1; the private folder was in the page's own folder"
+ },
+ {
+  "name": "explain wave 3 cut K: a composer that raises on import takes the build with it",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    except (Exception, SystemExit) as exc:      # noqa: BLE001 - reported with the page's own outcome\n",
+    "    except ImportError as exc:\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: with no composer, one that raises on import, or one without seed_retry, a first page is written without its tray, exit 0; the last two name the exception"
+ },
+ {
+  "name": "explain wave 3 cut K: the page speaks of a refresh hook whose script is missing",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    " and (root / \".claude/hooks/regen-features-page.sh\").is_file()",
+    ""
+   ]
+  ],
+  "expect": "explain wave 3 cut K: the page speaks of its refresh hook only where the settings name it and its script is there; everywhere else it gives its build time and the command. No page names a checker or the self-test"
+ },
+ {
+  "name": "explain wave 3 cut K: a refused build does not say which template to copy",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "Treat this as NOT RUN.\\n{_copy_command(template, p)}\"",
+    "Treat this as NOT RUN.\""
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a missing docs/features.md, or a missing docs/backlog.md, is refused with the one command that copies its template; that command run, the page builds"
+ },
+ {
+  "name": "explain wave 3 cut K: the old page is read for its tray before the compose and not again",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        ran, note = _compose(content, built, page), \"\"\n",
+    "        early = _keeps_tray(page)\n        ran, note = _compose(content, built, page), \"\"\n"
+   ],
+   [
+    "            if kept:\n",
+    "            if early:\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a page with its tray that another run puts there during the build is kept when this build has no tray: FAILED, exit 1"
+ },
+ {
+  "name": "explain wave 3 cut K: the copy command holds only at the project's top",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "cp {shlex.quote(str(ROOT / template))} ",
+    "cp {template} "
+   ]
+  ],
+  "expect": "explain wave 3 cut K: with no docs folder the printed command makes it; each printed command works as printed from a subfolder of a project whose path holds a space, and the page builds"
+ },
+ {
+  "name": "explain wave 3 cut K: a page that is not UTF-8 is taken as seen to have no tray",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        return _has_tray(page.read_text(encoding=\"utf-8\"))\n",
+    "        return _has_tray(page.read_text(encoding=\"utf-8\", errors=\"replace\"))\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a page that is not UTF-8 was not seen to have no tray, so it is kept, byte for byte, when no tray can be lifted"
+ },
+ {
+  "name": "explain wave 3 cut K: a page's folder that cannot be made ends in a traceback",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    private = None\n    try:\n",
+    "    private = None\n    page.parent.mkdir(parents=True, exist_ok=True)\n    try:\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: an output folder that cannot be made, a file standing there, ends in one FAILED line and exit 1"
+ },
+ {
+  "name": "explain wave 3 cut K: a ~ in --out or --fragment-only is a folder of that name",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    return pathlib.Path(os.path.expanduser(text))\n",
+    "    return pathlib.Path(text)\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut K: a ~ that no shell expanded is the home folder in --out, as for the backlog generator, and in --fragment-only; the path a run names is the one it wrote"
  }
 ]

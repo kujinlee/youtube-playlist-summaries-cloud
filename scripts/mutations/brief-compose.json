@@ -2708,5 +2708,27 @@
       ]
     ],
     "expect": "backlog #1069: every page carries the floor for a marked element, once, after the fragment's own rules"
+  },
+  {
+    "name": "explain wave 3 cut K: seed_retry answers a failure that did not name the seed remedy",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if rc == 0 or SEED_REMEDY not in output:\n",
+        "    if rc == 0:\n"
+      ]
+    ],
+    "expect": "explain wave 3 cut K: seed_retry gives one retry's arguments only for a failed run that named the seed remedy while the seed page is there; a missing seed page is a note, and a passing run or another fault is neither"
+  },
+  {
+    "name": "explain wave 3 cut K: seed_retry names a seed page that is not there",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if not seed.is_file():\n        return [], f\"   (the seed",
+        "    if False:\n        return [], f\"   (the seed"
+      ]
+    ],
+    "expect": "explain wave 3 cut K: seed_retry gives one retry's arguments only for a failed run that named the seed remedy while the seed page is there; a missing seed page is a note, and a passing run or another fault is neither"
   }
 ]

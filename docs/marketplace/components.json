@@ -180,7 +180,8 @@
       "phase": "1",
       "package": "comprehensibility",
       "files": [
-        "scripts/gen-features-page.py"
+        "scripts/gen-features-page.py",
+        "scripts/features-template.md"
       ]
     },
     {

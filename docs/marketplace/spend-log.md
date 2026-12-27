@@ -377,8 +377,8 @@ plan applies the ratio.
 ## Wave 3 (features page)
 
 Plan `docs/superpowers/plans/2026-12-25-explain-plugin-wave-3-page.md`, Tasks 1–6; same rules as wave 2's section. Times
-are read from the harness records, not typed live. The coordinator wrote the round 2 and round 3 folds of Task 1
-and the round 1 fold of Task 2 itself, so they have no agent run and no line.
+are read from the harness records, not typed live. The coordinator wrote the round 2 and round 3 folds of Task 1,
+the round 1 fold of Task 2 and the round 2 fold of Task 3 itself, so they have no agent run and no line.
 
 Coordinating session: `913c51d8-3c5d-4598-ac38-2d4251e38347`.
 
@@ -396,3 +396,9 @@ Coordinating session: `913c51d8-3c5d-4598-ac38-2d4251e38347`.
 | Task 2 r1 review, Claude | 2 | review | `areview-w3-t2-r1-0ab62a61dc9fadaf` | 2026-12-26 03:14 | 2026-12-26 03:28 | features page |
 | Task 2 r1 review, Codex | 2 | review | `explain-w3-task2-r1-codex` | 2026-12-26 03:14 | 2026-12-26 03:21 | features page |
 | Task 2 r2 review, Codex | 2 | review | `explain-w3-task2-r2-codex` | 2026-12-26 03:34 | 2026-12-26 03:37 | features page |
+| Task 3 build | 3 | build | `abuild-w3-t3-9abb8fadefddac4c` | 2026-12-26 03:40 | 2026-12-26 04:46 | features page |
+| Task 3 r1 review, Claude | 3 | review | `areview-w3-t3-r1-21751f3f508b8f9a` | 2026-12-26 04:47 | 2026-12-26 05:06 | features page |
+| Task 3 r1 review, Codex | 3 | review | `explain-w3-task3-r1-codex` | 2026-12-26 04:47 | 2026-12-26 04:51 | features page |
+| Task 3 r1 fold | 3 | fold | `afold-w3-t3-r1-71c6a4bceb383dd1` | 2026-12-26 05:09 | 2026-12-26 05:39 | features page |
+| Task 3 r2 review, Codex | 3 | review | `explain-w3-task3-r2-codex` | 2026-12-26 05:39 | 2026-12-26 05:43 | features page |
+| Task 3 r3 review, Codex | 3 | review | `explain-w3-task3-r3-codex` | 2026-12-26 05:50 | 2026-12-26 05:54 | features page |

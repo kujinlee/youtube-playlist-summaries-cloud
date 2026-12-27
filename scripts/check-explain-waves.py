@@ -2,7 +2,7 @@
 """The explain-plugin waves' targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B), one
 instrument parameterised by wave (wave-2 plan Task 5, spec §8 Q8-A). Every `--run` and `--acceptance` names its wave.
 
-    python3 scripts/check-explain-waves.py --self-test  # 354 cases, every wave's
+    python3 scripts/check-explain-waves.py --self-test  # 356 cases, every wave's
     python3 scripts/check-explain-waves.py --wave N --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-waves.py --wave N --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -22,6 +22,7 @@ import json
 import os
 import re
 import selectors
+import shlex
 import shutil
 import signal
 import socket
@@ -3250,8 +3251,12 @@ def fetch_w3_out(ctx):
     return obs
 
 
-W3_COPY = re.compile(r"\bcp [^\n`]+")
-W3_COPY_WANT = f"cp {FEATURES_TEMPLATE} {FEATURES}"
+W3_COPY = re.compile(r"^.*\bcp .+$", re.M)      # the whole printed line: a user pastes all of it
+
+
+def w3_copy_want(tree):
+    """The one copy command the refusal prints in `tree`, whose docs folder is there: whole paths, quoted for a shell."""
+    return shlex.join(["cp", f"{tree}/{FEATURES_TEMPLATE}", f"{tree}/{FEATURES}"])
 
 
 def w3_no_tree_rule(obs):
@@ -3263,8 +3268,8 @@ def w3_no_tree_rule(obs):
     said += [] if any(ln.startswith(line) for ln in obs["out"].splitlines()) else [f"no line `{line}`"]
     said += [f"files in the page root: {_few(obs['files'])}"] if obs["files"] else []
     copies = [c.strip() for c in W3_COPY.findall(obs["out"])]
-    if copies != [W3_COPY_WANT]:
-        said.append(f"copy commands: {_few(copies) or 'none'}; want one, `{W3_COPY_WANT}`")
+    if copies != [obs["want"]]:
+        said.append(f"copy commands: {_few(copies) or 'none'}; want one, `{obs['want']}`")
     elif obs["copied"][0] != 0:
         said.append(f"`{copies[0]}` fails: {_w3_said(*obs['copied'])}")
     else:
@@ -3277,9 +3282,10 @@ def fetch_w3_no_tree(ctx):
     if (tree / FEATURES).exists():
         raise NotRun(f"the wave-3 tree carries {FEATURES}")
     rc, out = w3_child(world, tree, [FEATURES_GEN])
-    obs = {"rc": rc, "out": out, "missing": str(tree / FEATURES), "files": _files_under(tree / PAGE_ROOT)}
+    obs = {"rc": rc, "out": out, "missing": str(tree / FEATURES), "files": _files_under(tree / PAGE_ROOT),
+           "want": w3_copy_want(tree)}
     copies = [c.strip() for c in W3_COPY.findall(out)]
-    if copies == [W3_COPY_WANT]:            # the only text ever handed to a shell: the plan's own command, as printed
+    if copies == [obs["want"]]:            # the only text ever handed to a shell: the command worked out here
         obs["copied"] = _child(world.bindir / "sh", ["-c", copies[0]], tree, world.env, 60, " in the wave-3 world")
         obs["after"] = first_page(world, tree)
     return obs
@@ -3738,6 +3744,11 @@ def w3_mutations_rule(obs):
 W3_OK_LINE = re.compile(r"^  ok     (.+)$", re.M)
 
 
+def expect_names(entries) -> list:
+    """Every case name the entries' `expect` fields hold: a string gives one, a list gives each (r4 CL-2)."""
+    return [n for m in entries for n in ([m["expect"]] if isinstance(m["expect"], str) else m["expect"])]
+
+
 def fetch_w3_mutations(ctx, present=wave3_base_present):
     need_base(ctx, present)
 
@@ -3751,7 +3762,7 @@ def fetch_w3_mutations(ctx, present=wave3_base_present):
     for rel in (*WAVE3_BASE_COUNTS, W3_INSTRUMENT):
         old = [json.dumps(m, sort_keys=True) for m in json.loads(at_base(manifest(rel)) or "[]")]
         now = json.loads((ctx.src / manifest(rel)).read_text(encoding="utf-8"))
-        obs["new"][rel] = [m["expect"] for m in now if json.dumps(m, sort_keys=True) not in old]
+        obs["new"][rel] = expect_names(m for m in now if json.dumps(m, sort_keys=True) not in old)
         obs["counts"][rel] = (len(old), len(now))
         obs["base"][rel] = at_base(rel)
         obs["ok"][rel] = set(W3_OK_LINE.findall(suites.get(rel, (0, ""))[1]))
@@ -3779,7 +3790,9 @@ RC, WRITES, MARKER = @RC@, @WRITES@, @MARKER@
 if __name__ == "__main__":
     _p.Path(MARKER).write_text("run")
     if WRITES:
-        _p.Path(sys.argv[sys.argv.index("--out") + 1]).write_text("<!doctype html><title>x</title><p>no tray here</p>")
+        out = _p.Path(sys.argv[sys.argv.index("--out") + 1])
+        out.write_text("<!doctype html><title>x</title><p>no tray here</p>")
+        out.with_name(out.stem + ".fragment.html").write_text("<p>no tray here</p>")
     sys.exit(RC)
 '''
 
@@ -3881,7 +3894,9 @@ WAVE3_TARGETS: list = [
 # W3-2's `--require` list, the ONE place it is written: ci.yml's step is compared with it (`pin_red`). Each later task
 # adds the targets its cut turns MET; until then a MET one outside the list exits 1 (the ratchet).
 WAVE3_REQUIRED = ("w3-closure", "w3-closure-generator", "w3-print-out", "w3-suites-fresh", "w3-checkers-here",
-                  "w3-home-page-unchanged")
+                  "w3-home-page-unchanged", "w3-template-shipped", "w3-root-settings", "w3-page-under-project-root",
+                  "w3-out-flags", "w3-no-tree-refusal", "w3-tray-on-first-page", "w3-no-runner-refresh",
+                  "w3-own-words", "w3-keeps-tray-page")
 W3_1 = ("python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json "
         "docs/marketplace/components.json --subset " + WAVE3)
 W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".join(WAVE3_REQUIRED)
@@ -7831,16 +7846,21 @@ def _self_test_wave3(case):
              for k, v in (("rc", 1), ("html", ""), ("root", ["features.html"]), ("home", ["features.html"]))}), READS)
 
     # ---- P3
-    said = f"CANNOT RUN — /t/{FEATURES} is missing.\n  Start one: {W3_COPY_WANT}\n"
-    refused = {"rc": 2, "out": said, "missing": f"/t/{FEATURES}", "files": [], "copied": (0, ""), "after": first}
+    copy = "cp '/a t/scripts/features-template.md' '/a t/docs/features.md'"
+    said = f"CANNOT RUN — /a t/{FEATURES} is missing.\n{copy}\n"
+    refused = {"rc": 2, "out": said, "missing": f"/a t/{FEATURES}", "want": w3_copy_want("/a t"),
+               "files": [], "copied": (0, ""), "after": first}
     case("explain wave 3 P3: w3-no-tree-refusal is MET on exit 2, the line naming the file and one copy command that leads to "
          "the page, and NOT MET on another code, no such line, a file in the page root, no copy command, two of them, "
-         "one naming another file, one that fails, or one after which no page is built",
+         "one naming another file, one with anything else on its line, one that fails, or one after which no page is built",
          lambda: _stay_met(w3_no_tree_rule, refused, {
-             "exit 1": {**refused, "rc": 1}, "no line": {**refused, "out": f"  Start one: {W3_COPY_WANT}"},
+             "exit 1": {**refused, "rc": 1}, "no line": {**refused, "out": copy},
              "a file": {**refused, "files": ["features.html"]}, "no copy": {**refused, "out": said.splitlines()[0]},
-             "two": {**refused, "out": said + f"or: {W3_COPY_WANT}\n"},
+             "two": {**refused, "out": said + copy},
+             "words before it": {**refused, "out": said.replace(copy, f"false && {copy}")},
+             "words after it": {**refused, "out": said.replace(copy, f"{copy}` ")},
              "another": {**refused, "out": said.replace(FEATURES_TEMPLATE, TEMPLATE)},
+             "another tree": {**refused, "want": w3_copy_want("/t")},
              "fails": {**refused, "copied": (1, "no such file")}, "no page": {**refused, "after": {**first, "rc": 1}}}), READS)
 
     # ---- P4
@@ -8087,6 +8107,29 @@ def _self_test_wave3(case):
          "reason with a `;` of its own",
          lambda: [w3_keeps_rule(kept_at("/t/my pages/features.html"))[0], w3_keeps_rule(kept_at("/t/x;features.html"))[0]],
          [True, True])
+
+    def stand_in_leaves():
+        """Per run of two stand-ins, one that writes and exits 0 and one that writes nothing and exits 3: the files in
+        the page's folder, whether it left its marker, and its exit code."""
+        with tempfile.TemporaryDirectory(prefix="w3-stand-in-") as d:
+            writing, silent = (Path(d).resolve() / name / "tree" for name in ("writing", "silent"))
+            for tree in (writing, silent):
+                (tree / "scripts").mkdir(parents=True)
+                (tree / "pages").mkdir()
+                (tree / "scripts/brief-compose.py").write_text("X = 1\n")
+            left = []
+            for tree, marker in ((writing, stand_in_composer(writing, 0, True)),
+                                 (silent, stand_in_composer(silent, 3, False))):
+                ran = subprocess.run([sys.executable, str(tree / "scripts/brief-compose.py"), "--out",
+                                      str(tree / "pages/x.html")], env=_env(tree), capture_output=True)
+                left.append((sorted(p.name for p in (tree / "pages").iterdir()), marker.is_file(), ran.returncode))
+            return left
+    case("explain wave 3 P8: the stand-in composer leaves the fragment beside the page as the real one does, and neither when it "
+         "writes nothing, so a page without the tray is refused for its tray and not for a missing file",
+         stand_in_leaves, [(["x.fragment.html", "x.html"], True, 0), ([], True, 3)])
+    case("explain wave 3 P7: a mutation that names its case in a string gives one name, one that names several in a list gives "
+         "each, so the rule reads names only",
+         lambda: [expect_names([{"expect": "a b"}, {"expect": ["c", "d"]}]), expect_names([])], [["a b", "c", "d"], []])
 
     # ---- a child that could not be observed
     def child(call, code, **kw):
