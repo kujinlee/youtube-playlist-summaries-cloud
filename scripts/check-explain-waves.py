@@ -4009,7 +4009,7 @@ W3_2 = "python3 scripts/check-explain-waves.py --wave 3 --run --require " + ",".
 
 
 def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port=None, drive=None, gen=None,
-                 judged=None) -> Accepted:
+                 judged=None, src=REPO) -> Accepted:
     """Wave 3's acceptance: the features page met as a new project meets it, in one world and in this order. Each step is
     a target's own rule over what the step read: with a backlog and no feature tree, the refusal, its copy command and
     the first page; that page's words, beside a second project's; its tray; its Refresh; and its links, then those of
@@ -4022,10 +4022,10 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
     server is part of the subject: one that starts and then gives a request no answer is NOT MET, as in waves 1 and 2.
     Accepted, rc 0, only when every step is MET; then the held words are printed too, for a person to read (P6 (g)). The
     world's HOME is removed at the end; the folder the caller named stays. `judged` is wave 2's. `gen` (`w3_child`'s
-    arguments and answer) and `drive` are a case's stand-ins."""
+    arguments and answer) and `drive` are a case's stand-ins, and `src` its own repository to take the subset from."""
     run, drive, lines = gen or w3_child, drive or tray_drive, [] if judged is None else judged
     ready = attempt(lambda: accept_world(
-        3, world_dir, port, WAVE3_ALLOW, lambda dst, _w: wave_tree(3, REPO, dst, files={BACKLOG: _read(REPO / TEMPLATE)}),
+        3, world_dir, port, WAVE3_ALLOW, lambda dst, _w: wave_tree(3, src, dst, files={BACKLOG: _read(src / TEMPLATE)}),
         iso=iso, load=load, find_port=find_port))
     if isinstance(ready, Failed):
         return Accepted(2, [_printable(f"CANNOT RUN: {ready.why}")], [])
@@ -4047,7 +4047,7 @@ def accept_wave3(world_dir, port=None, *, iso=None, load=_mkt_isolate, find_port
         return w3_links_rule(links_seen(seen["after"], need(seen["followed"]), world, tree, serve(), wd / "away", run))
 
     def words():
-        other = wave_tree(3, REPO, wd / "second-tree", files={FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG})
+        other = wave_tree(3, src, wd / "second-tree", files={FEATURES: W3_SECOND_TREE, BACKLOG: W3_SECOND_BACKLOG})
         return w3_words_rule({"slugs": own_slugs(REPO), "worlds": [
             with_input(seen["after"], tree), with_input(first_page(world, other, run), other)]})
     steps = (("w3-no-tree-refusal", no_tree), ("w3-own-words", words),
@@ -8522,12 +8522,13 @@ def _w3_accept_cases(case):
 
     def interrupted():
         try:
-            return accept_wave3(d / "interrupted", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(), drive=stopped)
+            return accept(d / "interrupted", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(), drive=stopped)
         except KeyboardInterrupt:
             return Accepted(130, ["interrupted"], [])
 
     with tempfile.TemporaryDirectory(prefix="w3-accept-") as tmp, contextlib.ExitStack() as held:
         d = Path(tmp).resolve()
+        accept = functools.partial(accept_wave3, src=_commit(_map_files(d / "src")))
         busy_port = held.enter_context(_standin_serve(d)).port
         full = d / "full"
         full.mkdir()
@@ -8543,33 +8544,33 @@ def _w3_accept_cases(case):
             ports.append(free_port())
             return ports[-1]
         runs = {
-            "good": lambda: accept_wave3(d / "good", iso=StandinIso(), find_port=finder, gen=_standin_w3_gen(),
+            "good": lambda: accept(d / "good", iso=StandinIso(), find_port=finder, gen=_standin_w3_gen(),
                                          drive=_standin_drive(calls=urls, slug="features")),
-            "refusal": lambda: accept_wave3(d / "refusal-fails", iso=StandinIso(), drive=drive,
+            "refusal": lambda: accept(d / "refusal-fails", iso=StandinIso(), drive=drive,
                                             gen=_standin_w3_gen(refusal="cp a b\n")),
-            "links": lambda: accept_wave3(d / "links-fail", iso=StandinIso(), drive=drive,
+            "links": lambda: accept(d / "links-fail", iso=StandinIso(), drive=drive,
                                           gen=_standin_w3_gen(extra='<a href="/goals">goals</a>')),
-            "words": lambda: accept_wave3(d / "words-fail", iso=StandinIso(), drive=drive,
+            "words": lambda: accept(d / "words-fail", iso=StandinIso(), drive=drive,
                                           gen=_standin_w3_gen(extra="<p>The self-test counts them.</p>")),
-            "first links": lambda: accept_wave3(
+            "first links": lambda: accept(
                 d / "first-links", iso=StandinIso(), drive=drive,
                 gen=_standin_w3_gen(first=lambda html: html + '<a href="/goals">goals</a>')),
-            "root grows": lambda: accept_wave3(
+            "root grows": lambda: accept(
                 d / "root-grows", iso=StandinIso(), drive=grows,
                 gen=_standin_w3_gen(first=lambda html: html + '<a href="/foo">foo</a>')),
-            "first tray": lambda: accept_wave3(
+            "first tray": lambda: accept(
                 d / "first-tray", iso=StandinIso(), drive=drive,
                 gen=_standin_w3_gen(first=lambda html: html.replace('id="qbox"', ""))),
             "interrupted": interrupted,
-            "part world": lambda: accept_wave3(d / "part-world", iso=PartStandinIso(), gen=_standin_w3_gen(), drive=drive),
-            "tray": lambda: accept_wave3(d / "tray-fails", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(), judged=judged,
+            "part world": lambda: accept(d / "part-world", iso=PartStandinIso(), gen=_standin_w3_gen(), drive=drive),
+            "tray": lambda: accept(d / "tray-fails", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(), judged=judged,
                                          drive=_standin_drive(post=False, slug="features")),
-            "refresh": lambda: accept_wave3(d / "refresh-fails", iso=StandinIso(), gen=_standin_w3_gen(), drive=left_behind),
-            "no driver": lambda: accept_wave3(d / "no-driver", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(),
+            "refresh": lambda: accept(d / "refresh-fails", iso=StandinIso(), gen=_standin_w3_gen(), drive=left_behind),
+            "no driver": lambda: accept(d / "no-driver", iso=StandinIso(), find_port=own, gen=_standin_w3_gen(),
                                               drive=lambda url, marker: _not_run("node is not installed")),
-            "no world": lambda: accept_wave3(d / "no-world", load=RefusingStandinIso, gen=_standin_w3_gen(), drive=drive),
-            "refused": lambda: accept_wave3(d / "refused", iso=UnreadyStandinIso(), gen=_standin_w3_gen(), drive=drive),
-            "not empty": lambda: accept_wave3(full, port=free, iso=StandinIso(), gen=_standin_w3_gen(), drive=drive)}
+            "no world": lambda: accept(d / "no-world", load=RefusingStandinIso, gen=_standin_w3_gen(), drive=drive),
+            "refused": lambda: accept(d / "refused", iso=UnreadyStandinIso(), gen=_standin_w3_gen(), drive=drive),
+            "not empty": lambda: accept(full, port=free, iso=StandinIso(), gen=_standin_w3_gen(), drive=drive)}
 
         def safely(run):
             try:
