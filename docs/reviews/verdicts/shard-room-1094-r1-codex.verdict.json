@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2316 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-27T15:32:04Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8cab979c39fe52e5123282cfe6164a017c40ede7",
+  "intrusions": [],
+  "loosening_answers": {
+    "81e6f1c1c230": "not a loosening",
+    "8615f10d0645": "not a loosening",
+    "aa4a6b87d120": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-shard-room-1094-r1-codex.txt",
+  "reason": "2316 chars",
+  "refused": false,
+  "review": "shard-room-1094-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-27T15:25:57Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/shard-room-1094"
+}
