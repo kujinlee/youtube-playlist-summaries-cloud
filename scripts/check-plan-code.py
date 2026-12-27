@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 738 cases
+    python3 scripts/check-plan-code.py --self-test          # 739 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -651,7 +651,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # self-test case goes red until the declaration is re-measured.
 # ⚠ BOUND — the pin tracks QUOTED LITERALS, not READERS (r1 XM1 + CL1, FILED, not fixed). It cannot see:
 #   - a target that ALREADY quotes the name (15 of the 20 holders are not readers) STARTING to open it;
-#   - a NEW target that walks `docs/`, or builds the path without a quoted literal (an f-string);
+#   - a NEW target that builds the path without quoting `docs` (an f-string). One that walks `docs/` is seen since
+#     backlog #1087 r1 CL-1: a FILE key holds the quoters of its top-level directory too, as the other two kinds do;
 #   (⟳ backlog #980 r3 R3-CX-H1: a module a target IMPORTS quoting it is no longer unseen — a target holds when any
 #   module of its import closure does, or that closure cannot be resolved (`_reaching`). Pin 19 -> 60; the 41 added
 #   were in the #978 audit of every target, and the 2026-12-17 re-audit on the r3 fold finds the same 5 openers.)
@@ -670,8 +671,8 @@ DEPENDENCY_MANIFESTS = frozenset({"package.json", "package-lock.json"})
 # opens of the live backlog.md in its suite (control: check-features, 37).
 # ⟳ 2026-12-25, 65 -> 66: check-plan-gate-marker.py, a new target, joins as a HOLDER here and under `docs/explainers/`
 # (121 -> 122). The same audit saw 0 opens of the live backlog.md and of the live pages in its suite.
-# backlog #1087: the two pins that several keys share, each written once. A key whose holders differ adds its own.
-# Every target whose import closure quotes `docs` (or cannot be resolved): the pin of every DIRECTORY and TREE key.
+# backlog #1087: the pin of EVERY key, written once: each target whose import closure quotes `docs` (or cannot be
+# resolved). r1 CL-1: a file key held only the quoters of its own name, so a new target walking `docs/` moved no pin.
 DOCS_HOLDERS = frozenset({
     "scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backfill-work-lines.py",
     "scripts/backlog_status.py", "scripts/backlog_vocab.py", "scripts/batch-ci.py", "scripts/begin-plan.py",
@@ -713,37 +714,12 @@ DOCS_HOLDERS = frozenset({
     "scripts/session-state.py", "scripts/start-full-sweep.py", "scripts/strace_reads.py", "scripts/suite_parts.py",
     "scripts/suite_stop.py", "scripts/sweep-costs.py", "scripts/sweep-red-alert.py", "scripts/transcript_browser.py",
     "scripts/with-db.py"})
-# Every target whose import closure cannot be resolved (`_loads_unresolved`): it may reach any quoted name, so it
-# holds EVERY file key. Measured 2026-12-27: these 58, and no other target quotes the spend log or the goal threads.
-NAMED_FILE_HOLDERS = frozenset({
-    "scripts/agent-watchdog.py", "scripts/ask_answerer.py", "scripts/backlog_status.py", "scripts/batch-ci.py",
-    "scripts/bounded_read.py", "scripts/brief-compose.py", "scripts/check-anchors.py",
-    "scripts/check-backlog-closure.py", "scripts/check-banner-armed.py", "scripts/check-ci-watched.py",
-    "scripts/check-closing-table.py", "scripts/check-decision-scheme.py", "scripts/check-explain-waves.py",
-    "scripts/check-explainer-inventory.py", "scripts/check-features.py", "scripts/check-fixture-git-isolation.py",
-    "scripts/check-fixture-variation.py", "scripts/check-goal-status.py", "scripts/check-group-claims.py",
-    "scripts/check-handoff-path.py", "scripts/check-idle-stop.py", "scripts/check-inventory.py",
-    "scripts/check-main-drivable.py", "scripts/check-merge-ready.py", "scripts/check-page-links.py",
-    "scripts/check-page-types.py", "scripts/check-plan-gate-marker.py", "scripts/check-publishability.py",
-    "scripts/check-reference-namespace.py", "scripts/check-retired-references.py",
-    "scripts/check-review-decision.py", "scripts/check-review-recorded.py", "scripts/check-review-rounds.py",
-    "scripts/check-selftest-counts.py", "scripts/check-shipping-sets.py", "scripts/check-spend-log.py",
-    "scripts/check-stalled-work.py", "scripts/check-theme-token-coverage.py",
-    "scripts/check-transcript-references.py", "scripts/check-unlinked-keys.py", "scripts/ci-capacity.py",
-    "scripts/codex-review.py", "scripts/compaction-state.py", "scripts/explainer-serve.py",
-    "scripts/gates-for-pr.py", "scripts/gen-backlog-page.py", "scripts/gen-features-page.py",
-    "scripts/gen-goals-page.py", "scripts/gen-status-ask-page.py", "scripts/goal-tree.py", "scripts/mkt_isolate.py",
-    "scripts/mkt_stage.py", "scripts/page_markup.py", "scripts/pre-ci-gates.py", "scripts/prune-merged-worktrees.py",
-    "scripts/record-review-verdict.py", "scripts/regen-pages.py", "scripts/session-state.py"})
 DATA_PATHS = {
     "docs/backlog.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py",
                    "scripts/check-page-types.py", "scripts/gen-backlog-page.py",
                    "scripts/gen-features-page.py"}),
-        NAMED_FILE_HOLDERS | {"scripts/backfill-work-lines.py", "scripts/begin-plan.py",
-                              "scripts/check-compaction-boundary.py", "scripts/check-doc-citations.py",
-                              "scripts/check-docs.py", "scripts/check-plan-leak.py",
-                              "scripts/check-plan-progress.py", "scripts/mkt_seed_repo.py"},
+        DOCS_HOLDERS,
     ),
     # ── backlog #980: a DIRECTORY key (ending `/`) declares the DATED pages directly in it (`DATED_PAGE`) ──────
     # Measured 2026-12-16 on 073c40b33: a diff of one new dated page and its fragment selected 74 of 118, every
@@ -785,10 +761,11 @@ DATA_PATHS = {
     # with another hook gave the same lists, and no suite went red with the files it does not read deleted. The control
     # was seen on reviews, asks and the three single files; it does not touch plans or specs, so those two lists rest
     # on the two audits and the deletion run. A target doing ANY of the three is a READER, so these lists are wider
-    # than #978's and #980's openers. Before: one review file selected 78 manifests, a documents-only diff 93 of 126.
+    # than #978's and #980's openers. Before: one review file selected 78 manifests of 126.
     #   - NOT listed: this script. Its suite copies these files into the tree it stages, so the audit saw it open them,
-    #     but its outcome does not depend on them: 738 of 738 with the 7,505 files' text replaced by one word, and with
-    #     the real text (2026-12-27, macOS, two staged trees).
+    #     but its outcome does not depend on their TEXT: 738 of 738 with the 7,505 files' text replaced by one word, and
+    #     with the real text (2026-12-27, macOS, two staged trees). It does depend on their KIND: a dangling link under
+    #     `docs/reviews/` reds it, and ci.yml runs this self-test on every pull request, so that is not silent.
     #   - a target that only NAMES a file of a tree is not selected, unlike #980's: the audit covered every file in it.
     #   - left out: `docs/memory/` (no merge of the last 120 touched it) and undated pages of `docs/explainers/`.
     # ⚠ The BOUND above holds for these keys too: a target ALREADY in the pin that starts reading does not move it
@@ -819,20 +796,16 @@ DATA_PATHS = {
     ),
     "docs/marketplace/spend-log.md": (
         frozenset({"scripts/check-canonical-source.py"}),
-        NAMED_FILE_HOLDERS,
+        DOCS_HOLDERS,
     ),
     "docs/roadmap-to-launch.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-explain-waves.py"}),
-        NAMED_FILE_HOLDERS | {"scripts/backfill-work-lines.py", "scripts/begin-plan.py",
-                              "scripts/check-compaction-boundary.py", "scripts/check-docs.py",
-                              "scripts/check-gate-falsifiability.py", "scripts/check-plan-progress.py",
-                              "scripts/check-roadmap-consistency.py", "scripts/check-test-counts.py",
-                              "scripts/mkt_seed_repo.py"},
+        DOCS_HOLDERS,
     ),
     "docs/goal-threads.md": (
         frozenset({"scripts/check-canonical-source.py", "scripts/check-features.py", "scripts/gen-goals-page.py",
                    "scripts/goal-tree.py", "scripts/regen-pages.py"}),
-        NAMED_FILE_HOLDERS,
+        DOCS_HOLDERS,
     ),
 }
 # backlog #980: the file name a DIRECTORY key of `DATA_PATHS` declares — a dated page or its `.fragment.html`.
@@ -1146,17 +1119,18 @@ def _data_literal_holders(path: str, readers: dict, modules: "dict | None" = Non
     reads the pages, quoting nothing itself, flips the declaration stale. ⚠ BOUND, kept: a target ALREADY in the
     pin that starts reading (a walker widening its glob, a quoter starting to open, a helper it imports doing either)
     does not move it — the nightly FULL sweep catches it; the committed re-measure is backlog #979.
-    backlog #1087: a TREE key's (`docs/reviews/**`) holders are its directory's."""
+    backlog #1087: a TREE key's (`docs/reviews/**`) holders are its directory's. r1 CL-1: a FILE key in a directory
+    holds the quoters and walkers of the TOP-LEVEL directory too, so a new walker of `docs/` makes it stale."""
     path = path.removesuffix("**")
     mods = {**(modules or {}), **readers}
+    top, inside, _ = path.partition("/")
+    held = frozenset(m for m, s in mods.items() if inside and (_quotes_dir(s, top) or _walks_dir(s, top)))
     if path.endswith("/"):
-        top = path.split("/", 1)[0]
-        held = frozenset(m for m, s in mods.items()
-                         if _quotes_dir(s, path[:-1]) or _quotes_dir(s, top) or _walks_dir(s, top))
+        held |= frozenset(m for m, s in mods.items() if _quotes_dir(s, path[:-1]))
     else:
         base = path.rsplit("/", 1)[-1]
         keys = {f'"{path}"', f"'{path}'", f'"{base}"', f"'{base}'"}
-        held = frozenset(m for m, s in mods.items() if any(k in s for k in keys))
+        held |= frozenset(m for m, s in mods.items() if any(k in s for k in keys))
     return _reaching(held, readers, mods)
 
 
@@ -10214,14 +10188,15 @@ def _self_test_body() -> int:
           "9 of 41" in _slog[0], "nightly" in _slog[0]), (True, True, True, True))
     # ── backlog #978 (owner 12-16, option A): a DATA path selects only the targets whose self-test OPENS it ─────
     # Six targets NAME the file in prose (over half: rule 7 calls it SHARED), r1 OPENS it by a literal, r2 walks
-    # `docs`, q quotes `docs`. The declaration: r1 and r2 read it; r1 is the one literal holder.
+    # `docs`, q quotes `docs`. The declaration: r1 and r2 read it; the pin holds r1, r2 and q (backlog #1087 r1 CL-1).
     _DS = {f"scripts/check-n{i}.py": "# the rows of docs/backlog.md, see docs/features.md\n" for i in range(6)}
     _DS.update({"scripts/check-r1.py": "B = ROOT / 'docs' / 'backlog.md'\n",
                 "scripts/check-r2.py": "for p in (ROOT / 'docs').rglob('*.md'): pass\n",
                 "scripts/check-q.py": "D = ROOT / 'docs'\n", "scripts/check-s.py": "import fixture_lib\n",
                 "scripts/fixture_lib.py": "", "scripts/check-plan-code.py": ""})
     _DR = frozenset({"scripts/check-r1.py", "scripts/check-r2.py"})
-    _DD = {"docs/backlog.md": (_DR, frozenset({"scripts/check-r1.py"}))}
+    _DP = _DR | {"scripts/check-q.py"}
+    _DD = {"docs/backlog.md": (_DR, _DP)}
 
     def _dsel(changed, key=None, data=_DD, src=_DS):
         return select_manifests("pull_request", changed, "w", src, _H, sample_key=key, data=data)
@@ -10234,8 +10209,7 @@ def _self_test_body() -> int:
          "undeclared",
          [_dsel(["docs/features.md"])[0], _dsel(["docs/backlog.md"], data={})[0]], [None, None])
     _stale = [_dsel(["docs/backlog.md"], src=dict(_DS, **{"scripts/check-t.py": "X = 'docs/backlog.md'\n"})),
-              _dsel(["docs/backlog.md"], data={"docs/backlog.md": (_DR | {"scripts/check-gone.py"},
-                                                                    frozenset({"scripts/check-r1.py"}))})]
+              _dsel(["docs/backlog.md"], data={"docs/backlog.md": (_DR | {"scripts/check-gone.py"}, _DP)})]
     case("⛔ #978: a STALE declaration fails SAFE and LOUD — a new literal holder, or a declared reader gone, "
          "and the ordinary rules apply (SHARED: the WHOLE manifest), the log saying it is stale",
          [(s[0], any(l.startswith("stale: the DATA declaration of docs/backlog.md") for l in s[1])) for s in _stale],
@@ -10266,7 +10240,7 @@ def _self_test_body() -> int:
                                               "opens it are selected (backlog #978)"])
     case("#978: a holder is a QUOTED literal of the path or its file name — prose naming it is not one",
          _data_literal_holders("docs/backlog.md", {"a": "'docs/backlog.md'", "b": '"backlog.md"', "c": "docs/backlog.md",
-                                                   "d": "# backlog.md", "e": "'docs/backlog.mdx'"}),
+                                                   "d": "# backlog.md", "e": "'backlog.mdx'"}),
          frozenset({"a", "b"}))
     # ── backlog #980: a DIRECTORY key declares the DATED pages directly in it (`DATED_PAGE`) ───────────────────────
     # Six targets quote `docs` (rule 7's directory-above-the-path quote selects them all, over half: SHARED), e1
@@ -10566,11 +10540,20 @@ def _self_test_body() -> int:
             "check-canonical-source check-features gen-goals-page goal-tree regen-pages"}
     _r1087 = {p: frozenset(f"scripts/{t}.py" for t in v.split()) for p, v in _R1087.items()}
     case("⭐ #1087 on the real tree: each record file selects EXACTLY the readers the audit measured — one review file "
-         "selected 77 manifests before",
+         "selected 78 manifests before",
          [(p, sorted((_rsel(p) or set()) ^ _r1087[p])) for p in _r1087], [(p, []) for p in _r1087])
     case("⭐ #1087 on the real tree: a documents-only diff selects the UNION of those readers and the backlog's",
          select_manifests("pull_request", ["docs/backlog.md", *_r1087], "w", _rs, _rh, modules=_rm)[0],
          frozenset().union(DATA_PATHS["docs/backlog.md"][0], *_r1087.values()))
+    # r1 CL-1: a new target that WALKS `docs/` and names no file must not be left out of a file key without a word.
+    _rw = dict(_rs, **{"scripts/check-zz.py": "for p in (ROOT / 'docs').rglob('*.md'): p.read_text()\n"})
+    _rf = [k for k in DATA_PATHS if not k.endswith(("/", "/**"))]
+    _rws = [[select_manifests("pull_request", [f], "w", src, _rh, modules=_rm) for src in (_rs, _rw)] for f in _rf]
+    case("⛔ #1087 r1 on the real tree: a NEW target that walks `docs/` makes every single-FILE key stale, and it is "
+         "selected; without it each key is current",
+         (len(_rf), [[(any(l.startswith("stale:") for l in log), sel is None or "scripts/check-zz.py" in sel)
+                      for sel, log in pair] for pair in _rws]),
+         (4, [[(False, False), (True, True)]] * 4))
     _r498 = _rsel("scripts/agent-watchdog.py")
     case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
          "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
@@ -11057,7 +11040,7 @@ def _self_test_body() -> int:
         # `sampled_root`'s own return — the subdirectories it always keeps made "the directory is non-empty" true with
         # no file kept at all (`per_dir=0` survived). Independently: min(2, files) per real `docs/reviews` directory.
         _want = 0
-        for _d, _ds, _fs in os.walk(_repo / STAGE_SAMPLED):
+        for _d, _ds, _fs in os.walk(_repo / STAGE_SAMPLED, followlinks=True):   # as `sampled_root` does (#1087 r1 CX-1)
             _ds[:] = [x for x in _ds if x != "__pycache__"]
             _want += min(2, len([x for x in _fs if x != "__pycache__"]))
         _kept = sorted(q for q in (_dest / STAGE_SAMPLED).rglob("*") if q.is_file() and not q.is_symlink())
