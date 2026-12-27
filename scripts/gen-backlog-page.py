@@ -5383,7 +5383,7 @@ def _self_test_body() -> int:
     case("backlog #1085: a ~ that no shell expanded is the home folder in --out: the page is written there, the run "
          "names it there, and no folder named ~ is made where the command ran",
          lambda: (lambda w: (w["rc"], w["wrote"], w["made"]))(_root_run(None, ("--out=~/y.html",)))
-         == (0, "<w>/home/y.html", ["home/y.html"]))
+         == (0, "<w>/home/y.html", ["home/y.html"]))  # not-a-home-escape: a path in the case's own temporary folder
     case("explain wave 2 Task 11 behaviour 6, the generator's half: --print-out prints the path a run with no --out "
          "writes — under EXPLAINER_SERVE_ROOT when set, under <HOME>/explainers when not — and writes nothing",
          lambda: [(lambda p: (p["rc"], p["out"].strip(), p["made"]))(_root_run(s, ("--print-out",), prep=m))
