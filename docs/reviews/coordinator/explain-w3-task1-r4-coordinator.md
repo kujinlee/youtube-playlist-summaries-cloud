@@ -2,7 +2,7 @@
 
 ```yaml
 round: 4
-fixes_nontrivial: true
+fixes_nontrivial: false
 subject: explain-w3-task1
 halves:
   codex: ran

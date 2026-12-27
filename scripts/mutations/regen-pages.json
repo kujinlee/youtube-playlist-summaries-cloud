@@ -696,5 +696,16 @@
       ]
     ],
     "expect": "backlog #946: with no scratch file to read, the start is the system clock's, never a crash"
+  },
+  {
+    "name": "explain wave 3 cut J: a failed features rebuild is marked in the home folder, away from its page",
+    "file": "scripts/regen-pages.py",
+    "edits": [
+      [
+        "        page = pages_dir / f\"{r['page']}.html\" if pages_dir is not None else",
+        "        page = pages_dir / f\"{r['page']}.html\" if pages_dir is not None else srv.GENERATED_DIR / \"features.html\" if r[\"page\"] == \"features\" else"
+      ]
+    ],
+    "expect": "explain wave 3 cut J: a failed features rebuild leaves its marker beside the page under the served root, a passing one takes it away, and GENERATED_DIR is untouched"
   }
 ]

@@ -3,7 +3,7 @@
 
     python3 scripts/gen-backlog-page.py          # → <EXPLAINER_SERVE_ROOT, else ~/explainers>/backlog-table.html
     python3 scripts/gen-backlog-page.py --print-out  # the path a run with no --out writes, and nothing else
-    python3 scripts/gen-backlog-page.py --self-test  # 351 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 353 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -3457,7 +3457,7 @@ def _self_test_body() -> int:
             out = pathlib.Path(tmp) / "page.html"
             saved_data = globals()["DATA"]
             saved_backlog, saved_hist = globals()["BACKLOG"], globals()["attach_history"]
-            saved_seed = globals()["_seed_names"]
+            saved_seed = globals()["_seed_retry"]
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
             saved_serve = os.environ.get("EXPLAINER_SERVE_ROOT")
             saved_repo = page_markup.REPO      # `main` sets it (backlog #470); later cases expect None
@@ -3472,7 +3472,7 @@ def _self_test_body() -> int:
                 # the stub `main` re-ran the composer with the seed page over this full-size page, a second compose
                 # that took the suite from ~65 s to ~129 s and that no case here asserts on (the retry is behaviour
                 # 8-10's subject, in a small world).
-                globals()["_seed_names"] = lambda: None
+                globals()["_seed_retry"] = lambda rc, output: ([], "")
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
                 # ⚠ HOME REDIRECTED (r4 L-7). Without it, WHICH of `main`'s two success arms this
                 # exercises is decided by whether the developer happens to have `~/explainers/` —
@@ -3494,7 +3494,7 @@ def _self_test_body() -> int:
                 globals()["BACKLOG"] = saved_backlog
                 globals()["DATA"] = saved_data
                 globals()["attach_history"] = saved_hist
-                globals()["_seed_names"] = saved_seed
+                globals()["_seed_retry"] = saved_seed
                 sys.argv = saved_argv
                 page_markup.use_repo(saved_repo)
                 page_markup.use_rows(saved_rows)
@@ -3509,7 +3509,7 @@ def _self_test_body() -> int:
             _e2e_cache[0] = buf.getvalue(), (out.read_text() if out.exists() else "")
             return _e2e_cache[0]
 
-    # r3 LOW-1: the no-Ask-tray arm the comments above name is ASSERTED, not only claimed. Before the `_seed_names`
+    # r3 LOW-1: the no-Ask-tray arm the comments above name is ASSERTED, not only claimed. Before the `_seed_retry`
     # stub this harness silently took the tray arm (the seed retry succeeded) and no case went red.
     case("main RUN end to end takes the no-Ask-tray arm (one compose, it refuses)",
          lambda: "WITHOUT the Ask tray" in _main_end_to_end()[0])
@@ -5140,7 +5140,7 @@ def _self_test_body() -> int:
             data, out = pathlib.Path(tmp) / "backlog-page.json", pathlib.Path(tmp) / "page.html"
             if write is not None:
                 write(data)
-            saved = {k: globals()[k] for k in ("DATA", "BACKLOG", "attach_history", "_seed_names")}
+            saved = {k: globals()[k] for k in ("DATA", "BACKLOG", "attach_history", "_seed_retry")}
             saved_argv, saved_home = sys.argv, os.environ.get("HOME")
             saved_serve = os.environ.get("EXPLAINER_SERVE_ROOT")
             saved_repo, saved_rows = page_markup.REPO, page_markup.ROWS
@@ -5151,7 +5151,7 @@ def _self_test_body() -> int:
                     (pathlib.Path(tmp) / "backlog.md").write_text(SAMPLE, encoding="utf-8")
                     globals()["BACKLOG"] = pathlib.Path(tmp) / "backlog.md"
                 globals()["attach_history"] = lambda rows, text: None
-                globals()["_seed_names"] = lambda: None   # the no-tray arm, one compose: see `_main_end_to_end`
+                globals()["_seed_retry"] = lambda rc, output: ([], "")   # the no-tray arm, one compose: see `_main_end_to_end`
                 sys.argv = ["gen-backlog-page.py", "--out", str(out)]
                 os.environ["HOME"] = tmp
                 os.environ.pop("EXPLAINER_SERVE_ROOT", None)   # r3 LOW-2: see `_main_end_to_end`
@@ -5493,6 +5493,9 @@ def _self_test_body() -> int:
     _STAND_IN = ("import pathlib, sys\n"
                  "SEED_PAGE = '.agents/skills/explain-topic/seed-page.html'\n"
                  "SEED_REMEDY = f'--source {SEED_PAGE}'\n"
+                 "def seed_retry(rc, output, repo):\n"
+                 "    seed = repo / SEED_PAGE\n"
+                 "    return (['--source', str(seed)], '') if rc and SEED_REMEDY in output and seed.is_file() else ([], '')\n"
                  "if __name__ == '__main__':\n"
                  "    log = pathlib.Path(__file__).resolve().parent.parent / 'composer.log'\n"
                  "    with log.open('a') as f:\n"
@@ -5546,8 +5549,8 @@ def _self_test_body() -> int:
          == ((2, 1, False, []), False))
 
     # ─── Task 12 r1 (CL-M1): a composer that will not LOAD in-process never kills the generator ───────────────────────
-    # The seed retry reads SEED_REMEDY and SEED_PAGE out of the composer, loaded in this process. A composer that raises
-    # at import, or lacks either name, must leave the page trayless with the warning, rc 0 — never a top-level Traceback.
+    # The seed retry asks `seed_retry` of the composer, loaded in this process. A composer that raises
+    # at import, or lacks that function, must leave the page trayless with the warning, rc 0 — never a top-level Traceback.
     def _composer(src: str):
         return lambda root: (root / "scripts" / "brief-compose.py").write_text(src, encoding="utf-8")
 
@@ -5567,6 +5570,48 @@ def _self_test_body() -> int:
                                                     "    print('no tray here', file=sys.stderr)\n"
                                                     "    sys.exit(1)\n")))
          == (0, "<w>/p.html", True, (False, False, False), False))
+
+    # A stand-in composer that answers as the real one does (copied beside it), logs each call, and fails for a reason
+    # that is not the missing tray source.
+    def _other_fault(root):
+        (root / "scripts/brief-compose.py").rename(root / "scripts/composer-real.py")
+        (root / "scripts/brief-compose.py").write_text(
+            "import importlib.util, pathlib, sys\n"
+            "here = pathlib.Path(__file__).resolve().parent\n"
+            "spec = importlib.util.spec_from_file_location('composer_real', here / 'composer-real.py')\n"
+            "real = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(real)\n"
+            "served_root, has_tray = real.served_root, real.has_tray\n"
+            "seed_retry = getattr(real, 'seed_retry', None)\n"
+            "SEED_PAGE, SEED_REMEDY = real.SEED_PAGE, real.SEED_REMEDY\n"
+            "if __name__ == '__main__':\n"
+            "    print('the composer has another fault', file=sys.stderr)\n"
+            "    with (here.parent / 'calls').open('a') as f:\n"
+            "        f.write('called\\n')\n"
+            "    print('calls so far:', (here.parent / 'calls').read_text().count('called'), file=sys.stderr)\n"
+            "    sys.exit(1)\n", encoding="utf-8")
+
+    case("explain wave 3 cut K: a composer that fails without naming the seed remedy is run once, though the seed page "
+         "is there, and the page is written without its tray, rc 0",
+         lambda: (lambda w: (_trayless(w), "calls so far: 1" in w["out"], "calls so far: 2" in w["out"]))(
+             _root_run(None, ("--out", "<w>/p.html"), prep=_then(_staged(_tpl_rel, _seed_rel), _other_fault)))
+         == ((0, "<w>/p.html", True, (False, False, False), False), True, False))
+
+    # The three trees `_seed_retry` must survive. The note is read from what the run printed.
+    def _retry_note(prep) -> tuple:
+        w = _root_run(None, ("--out", "<w>/p.html"), prep=prep)
+        return _trayless(w), re.findall(r"^   \((no first-page retry: .*)\)$", w["out"], re.M)
+
+    case("explain wave 3 cut K: the backlog page with no composer, one that raises on import, and one without "
+         "seed_retry: each is written without its tray, rc 0, and the last two name the exception",
+         lambda: [(lambda t, note: (t[0], t[2], t[4], [("would not load, or lacks seed_retry" in n, n.count("("), kind in n)
+                                                       for n in note]))(*_retry_note(prep))
+                  for prep, kind in ((lambda root: (root / "scripts/brief-compose.py").unlink(), "-"),
+                                     (_composer("raise RuntimeError('broken at import')\n"),
+                                      "(RuntimeError: broken at import)"),
+                                     (_composer("import sys\nif __name__ == '__main__':\n    sys.exit(1)\n"),
+                                      "(AttributeError: "))]
+         == [(0, True, False, []), (0, True, False, [(True, 1, True)]), (0, True, False, [(True, 1, True)])])
 
     case("explain wave 2 Task 12: TEMPLATE is the file beside this script and REFUSED_NO_BACKLOG is 2",
          lambda: (TEMPLATE == pathlib.Path(__file__).with_name("backlog-template.md"), REFUSED_NO_BACKLOG)
@@ -5708,18 +5753,17 @@ def read_backlog() -> tuple[str | None, str | None]:
                   "nothing was written.")
 
 
-def _seed_names() -> tuple[str, str] | str | None:
-    """The composer's (SEED_REMEDY, SEED_PAGE), for the first-page retry (explain wave 2 Task 12) — None when this tree
-    has no composer, and a one-line reason when it has one that will not load in this process or lacks either name
-    (r1 CL-M1). Loaded ONCE per call: an import that raised is not cached, so a second read would execute it again."""
+def _seed_retry(rc: int, output: str) -> tuple[list[str], str]:
+    """`brief-compose.seed_retry` for a compose that ended `rc` and printed `output`: (one retry's arguments, a note).
+    ([], "") when this tree has no composer, and a note alone when it has one that will not load in this process or
+    lacks the function. The guard is here, not there: a file that will not load cannot guard its own load."""
     if not (REPO / "scripts/brief-compose.py").is_file():
-        return None
+        return [], ""
     try:
-        bc = _brief_compose()
-        return bc.SEED_REMEDY, bc.SEED_PAGE
+        return _brief_compose().seed_retry(rc, output, REPO)
     except (Exception, SystemExit) as exc:                         # noqa: BLE001 - reported on the trayless path
-        return (f"scripts/brief-compose.py would not load, or lacks SEED_REMEDY or SEED_PAGE "
-                f"({exc.__class__.__name__}: {' '.join(str(exc).split())})")
+        return [], (f"   (no first-page retry: scripts/brief-compose.py would not load, or lacks seed_retry "
+                    f"({exc.__class__.__name__}: {' '.join(str(exc).split())}))")
 
 
 def _compose(fragment_path: str, out: pathlib.Path, *source: str) -> subprocess.CompletedProcess:
@@ -5837,22 +5881,15 @@ def main() -> int:
     seed_note = ""
     try:
         composed = _compose(frag_path, out)
-        # explain wave 2 Task 12: a FIRST page has no page to lift a tray from, and the composer says so by naming its
-        # seed remedy. Take it, ONCE, with the seed page this tree ships; absent, say so and go trayless. A tree with no
-        # composer at all (`--out` never loads it) has no remedy to read, and goes trayless as before.
-        # r1 CL-M1: the remedy is read by LOADING the composer in this process, ONCE, and a composer that will not load
-        # (it raises at import, or lacks either name) is the same trayless outcome with its reason — never a traceback
-        # that takes the page with it: the composer's failure is exactly what this branch exists to survive.
-        seed_names = _seed_names() if composed.returncode != 0 else None
-        if isinstance(seed_names, str):
-            seed_note = f"   (no first-page retry: {seed_names})"
-        elif seed_names is not None and seed_names[0] in composed.stderr + composed.stdout:
-            seed = REPO / seed_names[1]
-            if seed.is_file():
-                composed = _compose(frag_path, out, "--source", str(seed))
-                seed_note = f"   (re-run once with --source {seed}; that failed too)"
-            else:
-                seed_note = f"   (the seed page {seed} is not in this tree, so no first-page retry was made)"
+        # explain wave 2 Task 12: a FIRST page has no page to lift a tray from. The composer's `seed_retry` says whether
+        # this failure is that one, and with what arguments to run once more. With no retry to make the page goes
+        # trayless, and says why where there is a reason. Asked only of a failed run: a composer that will not load is
+        # then the trayless outcome too, never a traceback that takes the page with it.
+        if composed.returncode != 0:
+            source, seed_note = _seed_retry(composed.returncode, composed.stderr + composed.stdout)
+            if source:
+                composed = _compose(frag_path, out, *source)
+                seed_note = f"   (re-run once with {' '.join(source)}; that failed too)"
     finally:
         pathlib.Path(frag_path).unlink(missing_ok=True)
 

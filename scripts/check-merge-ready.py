@@ -294,10 +294,11 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     # request. ⚠ NOT A PR-ONLY GATE: the step runs on EVERY event; on a push or the schedule it runs
     # the WHOLE manifest. Two `EVENT:` env lines because the alert step reads the event too.
     ("ci.yml", 'if [ "$EVENT" = "pull_request" ]; then'):
-        (1, "backlog #330's shard step: collects the PR diff for the selector; the step itself "
-            "runs on every event, and gates nothing"),
+        (1, "backlog #330's changed-files step (the plan job's, which each shard repeats by YAML alias since backlog "
+            "#1071): collects the PR diff for the selector; it runs on every event, and gates nothing"),
     ("ci.yml", "EVENT: ${{ github.event_name }}"):
-        (2, "the event handed to the sweep's selector and to the sweep-red alert — gates no step"),
+        # ⟳ 2026-12-25, backlog #1071: 2 -> 4. The plan job's changed-files step and its plan step read the event too.
+        (4, "the event handed to the sweep's plan, to its selector and to the sweep-red alert — gates no step"),
     # ⟳ backlog #619 R1 (2026-11-13): the sweep-red alert, its record download and each shard's record upload no
     # longer skip a pull request — on a PR they VALIDATE the records and file nothing (architecture review
     # 2026-11-13, #629 (c)) — so their two `!= 'pull_request'` mentions are gone, not moved.
@@ -364,7 +365,8 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     ("ci.yml", "group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"):
         (1, "a concurrency KEY, not a condition — the nightly dispatch and a master push queue apart; it gates nothing"),
     ("ci.yml", "if: (github.event_name == 'workflow_dispatch') == (github.ref == 'refs/heads/master')"):
-        (1, "the sweep matrix skips a MASTER push and a dispatch off master — true on every pull request, so "
+        # ⟳ 2026-12-25, backlog #1071: 1 -> 2, the matrix and the job that plans its shards, which run on the same events.
+        (2, "the sweep matrix and its plan job skip a MASTER push and a dispatch off master — true on every pull request, so "
             "it is not pull-request-only and this script has no step to invoke for it"),
     ("ci.yml", "if: always() && (github.event_name == 'workflow_dispatch' || github.ref != 'refs/heads/master')"):
         (1, "the sweep's aggregate job, skipped on a master push — true on every pull request, so not pull-request-only"),
@@ -372,7 +374,8 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
         (1, "the nightly dispatch's sweep runs 12 shards at a time to leave runners for PR CI — every other event is "
             "uncapped (256 is the matrix maximum); it gates nothing"),
     ("ci.yml", "SAMPLE_KEY: ${{ github.event.pull_request.head.sha }}"):
-        (1, "the head SHA handed to the sweep's sampler (empty off a pull request) — gates no step"),
+        # ⟳ 2026-12-25, backlog #1071: 1 -> 2, the plan job and each shard, which must draw the same sample.
+        (2, "the head SHA handed to the sweep's sampler (empty off a pull request) — gates no step"),
     # ⟳ 2026-11-15, backlog #651 Phase 6 redesign: the full-sweep-green marker is written and uploaded ONLY by
     # a first-attempt dispatched run on master. Never true on a pull request, so it gates no merge.
     ("ci.yml", "if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && "

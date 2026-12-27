@@ -377,8 +377,8 @@ plan applies the ratio.
 ## Wave 3 (features page)
 
 Plan `docs/superpowers/plans/2026-12-25-explain-plugin-wave-3-page.md`, Tasks 1–6; same rules as wave 2's section. Times
-are read from the harness records, not typed live. The coordinator wrote the round 2 and round 3 folds of Task 1
-itself, so they have no agent run and no line.
+are read from the harness records, not typed live. The coordinator wrote the round 2 and round 3 folds of Task 1,
+the round 1 fold of Task 2, the round 2 fold of Task 3 and all three folds of Tasks 4 and 5 itself, so they have no agent run and no line.
 
 Coordinating session: `913c51d8-3c5d-4598-ac38-2d4251e38347`.
 
@@ -392,3 +392,25 @@ Coordinating session: `913c51d8-3c5d-4598-ac38-2d4251e38347`.
 | Task 1 r3 review, Codex | 1 | review | `explain-w3-task1-r3-codex` | 2026-12-25 23:57 | 2026-12-25 23:58 | features page |
 | Task 1 Phase 6 review | 1 | review | `aarch-w3-text-c79058d4c92bb908` | 2026-12-25 23:59 | 2026-12-26 00:05 | features page |
 | Task 1 r4 review, Codex | 1 | review | `explain-w3-task1-r4-codex` | 2026-12-26 00:13 | 2026-12-26 00:15 | features page |
+| Task 2 build | 2 | build | `abuild-w3-t2-2992931e6c60573b` | 2026-12-26 02:29 | 2026-12-26 03:13 | features page |
+| Task 2 r1 review, Claude | 2 | review | `areview-w3-t2-r1-0ab62a61dc9fadaf` | 2026-12-26 03:14 | 2026-12-26 03:28 | features page |
+| Task 2 r1 review, Codex | 2 | review | `explain-w3-task2-r1-codex` | 2026-12-26 03:14 | 2026-12-26 03:21 | features page |
+| Task 2 r2 review, Codex | 2 | review | `explain-w3-task2-r2-codex` | 2026-12-26 03:34 | 2026-12-26 03:37 | features page |
+| Task 3 build | 3 | build | `abuild-w3-t3-9abb8fadefddac4c` | 2026-12-26 03:40 | 2026-12-26 04:46 | features page |
+| Task 3 r1 review, Claude | 3 | review | `areview-w3-t3-r1-21751f3f508b8f9a` | 2026-12-26 04:47 | 2026-12-26 05:06 | features page |
+| Task 3 r1 review, Codex | 3 | review | `explain-w3-task3-r1-codex` | 2026-12-26 04:47 | 2026-12-26 04:51 | features page |
+| Task 3 r1 fold | 3 | fold | `afold-w3-t3-r1-71c6a4bceb383dd1` | 2026-12-26 05:09 | 2026-12-26 05:39 | features page |
+| Task 3 r2 review, Codex | 3 | review | `explain-w3-task3-r2-codex` | 2026-12-26 05:39 | 2026-12-26 05:43 | features page |
+| Task 3 r3 review, Codex | 3 | review | `explain-w3-task3-r3-codex` | 2026-12-26 05:50 | 2026-12-26 05:54 | features page |
+| Task 4 build | 4 | build | `abuild-w3-t4-eb3720e726fa05a8` | 2026-12-26 05:57 | 2026-12-26 06:48 | features page |
+| Task 4 r1 review, Claude | 4 | review | `areview-w3-t4-r1-2b5bd60097dd3f90` | 2026-12-26 06:50 | 2026-12-26 07:04 | features page |
+| Task 4 r1 review, Codex | 4 | review | `explain-w3-task4-r1-codex` | 2026-12-26 06:50 | 2026-12-26 07:04 | features page |
+| Task 4 r2 review, Codex | 4 | review | `explain-w3-task4-r2-codex` | 2026-12-26 07:16 | 2026-12-26 07:20 | features page |
+| Task 4 r3 review, Codex | 4 | review | `explain-w3-task4-r3-codex` | 2026-12-26 07:24 | 2026-12-26 07:27 | features page |
+| Task 5 build | 5 | build | `abuild-w3-t5-c9aeaaddea318c68` | 2026-12-26 07:32 | 2026-12-26 08:23 | features page |
+| Task 5 r1 review, Claude | 5 | review | `areview-w3-t5-r1-614b39fb7641a2d2` | 2026-12-26 08:23 | 2026-12-26 08:30 | features page |
+| Task 5 r1 review, Codex | 5 | review | `explain-w3-task5-r1-codex` | 2026-12-26 08:23 | 2026-12-26 08:26 | features page |
+| Task 5 r2 review, Codex | 5 | review | `explain-w3-task5-r2-codex` | 2026-12-26 08:49 | 2026-12-26 08:52 | features page |
+| Task 5 r3 review, Codex | 5 | review | `explain-w3-task5-r3-codex` | 2026-12-26 09:07 | 2026-12-26 09:09 | features page |
+| Task 5 architecture review | 5 | review | `aarch-w3-t5-1c8ae31e1c472958` | 2026-12-26 09:10 | 2026-12-26 09:24 | features page |
+| Task 5 r4 review, Codex | 5 | review | `explain-w3-task5-r4-codex` | 2026-12-26 09:41 | 2026-12-26 09:43 | features page |
