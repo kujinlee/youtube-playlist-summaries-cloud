@@ -13,7 +13,7 @@
 recommended answer: Q1 A, Q2 A, Q5b A; the ask is `docs/asks/2026-12-24-explain-wave-3-checkers-spec.md`). Phase 2:
 dual adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c) before any task is
 dispatched. Gate G0 was re-run on `789b5359f` on 2026-12-27, and the spec's facts and this plan's numbers were
-corrected from it. One review round has run and its findings are corrected here; not converged. Nothing is built. **Of
+corrected from it. Two review rounds have run and their findings are corrected here; not converged. Nothing is built. **Of
 the four points that would change the spec, three are settled; point 2, the base commit, is open** (*Points that would
 change the spec*).
 
@@ -63,8 +63,10 @@ shipping sets, references, spend log (section *Wave 3*), ports and pages. What d
 - **Out of scope** (spec §2): the page; the goal tree and its pages (wave 4); making the `check-anchors` audit
   configurable (Q1 A: a plain run of `check-anchors.py` in a new project is not claimed to work); any other reader
   of the goal-tree files.
-- **Here, nothing a person sees changes** except one thing the owner approved (Q2 A): with both goal-tree files
-  gone, plain `python3 scripts/check-features.py` exits 0 and says `no goal tree`. Pin W3-3 is what still refuses.
+- **Here, no command but the suites prints or exits differently,** except one thing the owner approved (Q2 A): with
+  both goal-tree files gone, plain `python3 scripts/check-features.py` exits 0 and says `no goal tree`. Pin W3-3 is what
+  still refuses. The three suites (`--self-test`) do print differently: a line `  ok     <name>` for each passed case,
+  which cut N asks for, and the line for a case not run.
 - **One NOT RUN mechanism.** A suite reports a case as not run only through `fixture_git.not_run`, and its exit
   code comes from `fixture_git.suite_rc`. No suite gets a second mechanism. Inside this repository
   (`fixture_git.is_source_repository`) a missing real file is a failure, never NOT RUN.
@@ -166,8 +168,12 @@ follows Task 2. Every one of Tasks 1 to 6 edits `scripts/check-explain-waves.py`
 (`expected_mutations.py`, `sweep-growth.jsonl`, the spend log), so each merges `master` in before its pull request
 opens. Tasks 3, 4 and 5 each write only their own suite's entry of `W3_SUITE_LISTS`. Four places do overlap: W3-2's
 one line in `ci.yml` with `WAVE3_REQUIRED`, the literal set of targets not yet required (Task 1), cut N's scripts in
-`WAVE3_CUTS`, and the instrument's docstring count. The second to merge takes `master`'s value and adds its own ids to
-it; the set and the cut's scripts are written one to a line.
+`WAVE3_CUTS`, and the instrument's docstring count. The second to merge starts from `master`'s value of each, then:
+adds its own two ids to `WAVE3_REQUIRED` and W3-2's line, and its script to the cut; **takes the same two ids out of**
+`W3_NOT_YET_REQUIRED`; and writes the docstring count its own suite then prints. The set and the cut's scripts are
+written one to a line. Example: Task 3 merges first and moves the two `check-anchors.py` ids; Task 5 then merges
+`master` in, keeps those two required, and moves the two `gen-features-page.py` ids. Neither pair is in
+`W3_NOT_YET_REQUIRED` afterwards, and Task 1's case, which holds that set equal to the ids not required, stays green.
 
 **Against the page plan.** As the spec is written (its §2, *Staging*, and C4 (a)), every task here merges after the
 page build's last merge, page Task 6's. That task writes documents only, so on file grounds a task here could be built
