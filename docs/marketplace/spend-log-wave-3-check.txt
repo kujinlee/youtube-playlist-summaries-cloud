@@ -1,0 +1,61 @@
+spend log `## Wave 3 (features page)`: 42 run lines
+  measured         75.3 min  [component work]  Task 1 build  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-abuild-w3-t1-afdd48c0c2e3962f — (description withheld: --no-descriptions)
+  measured         16.2 min  [component work]  Task 1 r1 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-arev-w3t1-r1-a960ca098ca4d1aa — (description withheld: --no-descriptions)
+  measured          3.2 min  [component work]  Task 1 r1 review, Codex  ← verdict explain-w3-task1-r1-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         43.5 min  [component work]  Task 1 r1 fold  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-afold-w3t1-r1-8333f66bf8663b34 — (description withheld: --no-descriptions)
+  measured          2.8 min  [component work]  Task 1 r2 review, Codex  ← verdict explain-w3-task1-r2-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          1.7 min  [component work]  Task 1 r3 review, Codex  ← verdict explain-w3-task1-r3-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          6.1 min  [component work]  Task 1 Phase 6 review  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-aarch-w3-text-c79058d4c92bb908 — (description withheld: --no-descriptions)
+  measured          2.1 min  [component work]  Task 1 r4 review, Codex  ← verdict explain-w3-task1-r4-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         44.3 min  [cuts J, K, M]  Task 2 build  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-abuild-w3-t2-2992931e6c60573b — (description withheld: --no-descriptions)
+  measured         14.4 min  [cuts J, K, M]  Task 2 r1 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-areview-w3-t2-r1-0ab62a61dc9fadaf — (description withheld: --no-descriptions)
+  measured          7.2 min  [cuts J, K, M]  Task 2 r1 review, Codex  ← verdict explain-w3-task2-r1-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          3.1 min  [cuts J, K, M]  Task 2 r2 review, Codex  ← verdict explain-w3-task2-r2-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         65.8 min  [cuts J, K, M]  Task 3 build  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-abuild-w3-t3-9abb8fadefddac4c — (description withheld: --no-descriptions)
+  measured         19.0 min  [cuts J, K, M]  Task 3 r1 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-areview-w3-t3-r1-21751f3f508b8f9a — (description withheld: --no-descriptions)
+  measured          3.7 min  [cuts J, K, M]  Task 3 r1 review, Codex  ← verdict explain-w3-task3-r1-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         29.7 min  [cuts J, K, M]  Task 3 r1 fold  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-afold-w3-t3-r1-71c6a4bceb383dd1 — (description withheld: --no-descriptions)
+  measured          3.4 min  [cuts J, K, M]  Task 3 r2 review, Codex  ← verdict explain-w3-task3-r2-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          4.0 min  [cuts J, K, M]  Task 3 r3 review, Codex  ← verdict explain-w3-task3-r3-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         51.3 min  [cuts J, K, M]  Task 4 build  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-abuild-w3-t4-eb3720e726fa05a8 — (description withheld: --no-descriptions)
+  measured         13.9 min  [cuts J, K, M]  Task 4 r1 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-areview-w3-t4-r1-2b5bd60097dd3f90 — (description withheld: --no-descriptions)
+  measured         13.8 min  [cuts J, K, M]  Task 4 r1 review, Codex  ← verdict explain-w3-task4-r1-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          4.0 min  [cuts J, K, M]  Task 4 r2 review, Codex  ← verdict explain-w3-task4-r2-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          3.8 min  [cuts J, K, M]  Task 4 r3 review, Codex  ← verdict explain-w3-task4-r3-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         50.6 min  [component work]  Task 5 build  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-abuild-w3-t5-c9aeaaddea318c68 — (description withheld: --no-descriptions)
+  measured          7.1 min  [component work]  Task 5 r1 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-areview-w3-t5-r1-614b39fb7641a2d2 — (description withheld: --no-descriptions)
+  measured          2.7 min  [component work]  Task 5 r1 review, Codex  ← verdict explain-w3-task5-r1-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          2.5 min  [component work]  Task 5 r2 review, Codex  ← verdict explain-w3-task5-r2-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          2.3 min  [component work]  Task 5 r3 review, Codex  ← verdict explain-w3-task5-r3-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         14.3 min  [component work]  Task 5 architecture review  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-aarch-w3-t5-1c8ae31e1c472958 — (description withheld: --no-descriptions)
+  measured          2.2 min  [component work]  Task 5 r4 review, Codex  ← verdict explain-w3-task5-r4-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         14.7 min  [cuts J, K, M]  Task 2 r3 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-areview-w3-t2-r3-028b9a920f5cc13e — (description withheld: --no-descriptions)
+  measured          2.1 min  [cuts J, K, M]  Task 2 r4 review, Codex  ← verdict explain-w3-task2-r4-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         30.0 min  [cuts J, K, M]  Task 3 r4 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-areview-w3-t3-r4-bdab744e3dba20ad — (description withheld: --no-descriptions)
+  measured         10.2 min  [cuts J, K, M]  Task 3 r5 review, Codex  ← verdict explain-w3-task3-r5-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          5.1 min  [cuts J, K, M]  Task 3 r6 review, Codex  ← verdict explain-w3-task3-r6-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          2.9 min  [cuts J, K, M]  Task 4 r4 review, Claude, interrupted  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-a166fed1c1cce20de — (description withheld: --no-descriptions)
+  measured         18.2 min  [cuts J, K, M]  Task 4 r4 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-a39388f75221e93f2 — (description withheld: --no-descriptions)
+  measured         14.9 min  [cuts J, K, M]  Task 4 r5 review, Codex  ← verdict explain-w3-task4-r5-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          2.6 min  [cuts J, K, M]  Task 4 r6 review, Codex  ← verdict explain-w3-task4-r6-codex.verdict.json — (description withheld: --no-descriptions)
+  measured          5.5 min  [cuts J, K, M]  Task 4 r7 review, Codex  ← verdict explain-w3-task4-r7-codex.verdict.json — (description withheld: --no-descriptions)
+  measured         28.5 min  [component work]  Task 5 r5 review, Claude  ← transcript 913c51d8-3c5d-4598-ac38-2d4251e38347/agent-aw3t5-r5-claude-1723eff7fc742a3b — (description withheld: --no-descriptions)
+  measured          4.4 min  [component work]  Task 5 r6 review, Codex  ← verdict explain-w3-task5-r6-codex.verdict.json — (description withheld: --no-descriptions)
+
+rows (measured and reconstructed minutes apart):
+  component work: measured 265.5 min (17 runs), reconstructed 0.0 min (0 runs) — graded measured
+  cuts J, K, M: measured 387.6 min (25 runs), reconstructed 0.0 min (0 runs) — graded measured
+
+unlisted runs in sessions 913c51d8 inside the window (a listing, not a check): 7
+  913c51d8/agent-aarch-shards-1071-5310408846cb6e3a  12-26 07:57Z → 12-26 08:03Z  6.0 min  — (description withheld: --no-descriptions)
+  913c51d8/agent-abuild-1071-18d8bf145833e357  12-26 05:27Z → 12-26 06:55Z  88.2 min  — (description withheld: --no-descriptions)
+  913c51d8/agent-abuild-shards-r3-e25ada0bf304a9b7  12-26 08:05Z → 12-26 08:33Z  28.0 min  — (description withheld: --no-descriptions)
+  913c51d8/agent-afold-shards-r1-10ac07876f6080d3  12-26 07:17Z → 12-26 07:43Z  26.3 min  — (description withheld: --no-descriptions)
+  913c51d8/agent-aplan-823-s2-37a26672fc51f556  12-26 10:29Z → 12-26 10:46Z  17.2 min  — (description withheld: --no-descriptions)
+  913c51d8/agent-aplan-w3-checkers-e6c04731ede11977  12-26 10:48Z → 12-26 11:13Z  25.3 min  — (description withheld: --no-descriptions)
+  913c51d8/agent-arev-shards-r1-eb68dec39c2d5819  12-26 06:56Z → 12-26 07:16Z  20.0 min  — (description withheld: --no-descriptions)
+
+coordinator row (estimated, never added to a ratio):
+  913c51d8: 318 min attributed, from 430 attributed records; 0 dropped (record unreadable, or its timestamp missing, unparsable or zoneless — not placed)
+
+0 refusals; rc 0

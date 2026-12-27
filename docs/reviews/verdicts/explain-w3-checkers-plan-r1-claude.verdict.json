@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w3-checkers-plan-r1-claude.md": "100644 f4b1bc957ef336c7fbbae160b97f53b17b741392",
+    "docs/reviews/codex/explain-w3-checkers-plan-r1-codex.md": "100644 6e9900ae26a33eabf720bffde91fdd6b83d8b45d",
+    "docs/reviews/verdicts/explain-w3-checkers-plan-r1-codex.verdict.json": "100644 bfe1b43fbffd7130bcf5a348c99d3834563057ff"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0248a0ff37cc7c5bb26c2ad47fc491911e1e1f68",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 10724 chars, names 0248a0ff37cc",
+  "refused": false,
+  "review": "explain-w3-checkers-plan-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w3-checkers",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

@@ -377,40 +377,76 @@ plan applies the ratio.
 ## Wave 3 (features page)
 
 Plan `docs/superpowers/plans/2026-12-25-explain-plugin-wave-3-page.md`, Tasks 1–6; same rules as wave 2's section. Times
-are read from the harness records, not typed live. The coordinator wrote the round 2 and round 3 folds of Task 1,
-the round 1 fold of Task 2, the round 2 fold of Task 3 and all three folds of Tasks 4 and 5 itself, so they have no agent run and no line.
+are read from the harness records, not typed live. Two folds had an agent:
+round 1 of Task 1 and round 1 of Task 3. The coordinator wrote every other fold itself, so those have no agent run and
+no line. Row is the plan's pricing row: `cuts J, K, M` (Tasks 2–4) or `component work` (Tasks 1, 5 and 6). Task 6
+had no agent run.
 
-Coordinating session: `913c51d8-3c5d-4598-ac38-2d4251e38347`.
+Coordinating sessions: `913c51d8-3c5d-4598-ac38-2d4251e38347`.
 
 | Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
 |---|---|---|---|---|---|---|
-| Task 1 build | 1 | build | `abuild-w3-t1-afdd48c0c2e3962f` | 2026-12-25 21:27 | 2026-12-25 22:42 | features page |
-| Task 1 r1 review, Claude | 1 | review | `arev-w3t1-r1-a960ca098ca4d1aa` | 2026-12-25 22:43 | 2026-12-25 22:59 | features page |
-| Task 1 r1 review, Codex | 1 | review | `explain-w3-task1-r1-codex` | 2026-12-25 22:43 | 2026-12-25 22:46 | features page |
-| Task 1 r1 fold | 1 | fold | `afold-w3t1-r1-8333f66bf8663b34` | 2026-12-25 23:01 | 2026-12-25 23:45 | features page |
-| Task 1 r2 review, Codex | 1 | review | `explain-w3-task1-r2-codex` | 2026-12-25 23:46 | 2026-12-25 23:49 | features page |
-| Task 1 r3 review, Codex | 1 | review | `explain-w3-task1-r3-codex` | 2026-12-25 23:57 | 2026-12-25 23:58 | features page |
-| Task 1 Phase 6 review | 1 | review | `aarch-w3-text-c79058d4c92bb908` | 2026-12-25 23:59 | 2026-12-26 00:05 | features page |
-| Task 1 r4 review, Codex | 1 | review | `explain-w3-task1-r4-codex` | 2026-12-26 00:13 | 2026-12-26 00:15 | features page |
-| Task 2 build | 2 | build | `abuild-w3-t2-2992931e6c60573b` | 2026-12-26 02:29 | 2026-12-26 03:13 | features page |
-| Task 2 r1 review, Claude | 2 | review | `areview-w3-t2-r1-0ab62a61dc9fadaf` | 2026-12-26 03:14 | 2026-12-26 03:28 | features page |
-| Task 2 r1 review, Codex | 2 | review | `explain-w3-task2-r1-codex` | 2026-12-26 03:14 | 2026-12-26 03:21 | features page |
-| Task 2 r2 review, Codex | 2 | review | `explain-w3-task2-r2-codex` | 2026-12-26 03:34 | 2026-12-26 03:37 | features page |
-| Task 3 build | 3 | build | `abuild-w3-t3-9abb8fadefddac4c` | 2026-12-26 03:40 | 2026-12-26 04:46 | features page |
-| Task 3 r1 review, Claude | 3 | review | `areview-w3-t3-r1-21751f3f508b8f9a` | 2026-12-26 04:47 | 2026-12-26 05:06 | features page |
-| Task 3 r1 review, Codex | 3 | review | `explain-w3-task3-r1-codex` | 2026-12-26 04:47 | 2026-12-26 04:51 | features page |
-| Task 3 r1 fold | 3 | fold | `afold-w3-t3-r1-71c6a4bceb383dd1` | 2026-12-26 05:09 | 2026-12-26 05:39 | features page |
-| Task 3 r2 review, Codex | 3 | review | `explain-w3-task3-r2-codex` | 2026-12-26 05:39 | 2026-12-26 05:43 | features page |
-| Task 3 r3 review, Codex | 3 | review | `explain-w3-task3-r3-codex` | 2026-12-26 05:50 | 2026-12-26 05:54 | features page |
-| Task 4 build | 4 | build | `abuild-w3-t4-eb3720e726fa05a8` | 2026-12-26 05:57 | 2026-12-26 06:48 | features page |
-| Task 4 r1 review, Claude | 4 | review | `areview-w3-t4-r1-2b5bd60097dd3f90` | 2026-12-26 06:50 | 2026-12-26 07:04 | features page |
-| Task 4 r1 review, Codex | 4 | review | `explain-w3-task4-r1-codex` | 2026-12-26 06:50 | 2026-12-26 07:04 | features page |
-| Task 4 r2 review, Codex | 4 | review | `explain-w3-task4-r2-codex` | 2026-12-26 07:16 | 2026-12-26 07:20 | features page |
-| Task 4 r3 review, Codex | 4 | review | `explain-w3-task4-r3-codex` | 2026-12-26 07:24 | 2026-12-26 07:27 | features page |
-| Task 5 build | 5 | build | `abuild-w3-t5-c9aeaaddea318c68` | 2026-12-26 07:32 | 2026-12-26 08:23 | features page |
-| Task 5 r1 review, Claude | 5 | review | `areview-w3-t5-r1-614b39fb7641a2d2` | 2026-12-26 08:23 | 2026-12-26 08:30 | features page |
-| Task 5 r1 review, Codex | 5 | review | `explain-w3-task5-r1-codex` | 2026-12-26 08:23 | 2026-12-26 08:26 | features page |
-| Task 5 r2 review, Codex | 5 | review | `explain-w3-task5-r2-codex` | 2026-12-26 08:49 | 2026-12-26 08:52 | features page |
-| Task 5 r3 review, Codex | 5 | review | `explain-w3-task5-r3-codex` | 2026-12-26 09:07 | 2026-12-26 09:09 | features page |
-| Task 5 architecture review | 5 | review | `aarch-w3-t5-1c8ae31e1c472958` | 2026-12-26 09:10 | 2026-12-26 09:24 | features page |
-| Task 5 r4 review, Codex | 5 | review | `explain-w3-task5-r4-codex` | 2026-12-26 09:41 | 2026-12-26 09:43 | features page |
+| Task 1 build | 1 | build | `abuild-w3-t1-afdd48c0c2e3962f` | 2026-12-25 21:27 | 2026-12-25 22:42 | component work |
+| Task 1 r1 review, Claude | 1 | review | `arev-w3t1-r1-a960ca098ca4d1aa` | 2026-12-25 22:43 | 2026-12-25 22:59 | component work |
+| Task 1 r1 review, Codex | 1 | review | `explain-w3-task1-r1-codex` | 2026-12-25 22:43 | 2026-12-25 22:46 | component work |
+| Task 1 r1 fold | 1 | fold | `afold-w3t1-r1-8333f66bf8663b34` | 2026-12-25 23:01 | 2026-12-25 23:45 | component work |
+| Task 1 r2 review, Codex | 1 | review | `explain-w3-task1-r2-codex` | 2026-12-25 23:46 | 2026-12-25 23:49 | component work |
+| Task 1 r3 review, Codex | 1 | review | `explain-w3-task1-r3-codex` | 2026-12-25 23:57 | 2026-12-25 23:58 | component work |
+| Task 1 Phase 6 review | 1 | review | `aarch-w3-text-c79058d4c92bb908` | 2026-12-25 23:59 | 2026-12-26 00:05 | component work |
+| Task 1 r4 review, Codex | 1 | review | `explain-w3-task1-r4-codex` | 2026-12-26 00:13 | 2026-12-26 00:15 | component work |
+| Task 2 build | 2 | build | `abuild-w3-t2-2992931e6c60573b` | 2026-12-26 02:29 | 2026-12-26 03:13 | cuts J, K, M |
+| Task 2 r1 review, Claude | 2 | review | `areview-w3-t2-r1-0ab62a61dc9fadaf` | 2026-12-26 03:14 | 2026-12-26 03:28 | cuts J, K, M |
+| Task 2 r1 review, Codex | 2 | review | `explain-w3-task2-r1-codex` | 2026-12-26 03:14 | 2026-12-26 03:21 | cuts J, K, M |
+| Task 2 r2 review, Codex | 2 | review | `explain-w3-task2-r2-codex` | 2026-12-26 03:34 | 2026-12-26 03:37 | cuts J, K, M |
+| Task 3 build | 3 | build | `abuild-w3-t3-9abb8fadefddac4c` | 2026-12-26 03:40 | 2026-12-26 04:46 | cuts J, K, M |
+| Task 3 r1 review, Claude | 3 | review | `areview-w3-t3-r1-21751f3f508b8f9a` | 2026-12-26 04:47 | 2026-12-26 05:06 | cuts J, K, M |
+| Task 3 r1 review, Codex | 3 | review | `explain-w3-task3-r1-codex` | 2026-12-26 04:47 | 2026-12-26 04:51 | cuts J, K, M |
+| Task 3 r1 fold | 3 | fold | `afold-w3-t3-r1-71c6a4bceb383dd1` | 2026-12-26 05:09 | 2026-12-26 05:39 | cuts J, K, M |
+| Task 3 r2 review, Codex | 3 | review | `explain-w3-task3-r2-codex` | 2026-12-26 05:39 | 2026-12-26 05:43 | cuts J, K, M |
+| Task 3 r3 review, Codex | 3 | review | `explain-w3-task3-r3-codex` | 2026-12-26 05:50 | 2026-12-26 05:54 | cuts J, K, M |
+| Task 4 build | 4 | build | `abuild-w3-t4-eb3720e726fa05a8` | 2026-12-26 05:57 | 2026-12-26 06:48 | cuts J, K, M |
+| Task 4 r1 review, Claude | 4 | review | `areview-w3-t4-r1-2b5bd60097dd3f90` | 2026-12-26 06:50 | 2026-12-26 07:04 | cuts J, K, M |
+| Task 4 r1 review, Codex | 4 | review | `explain-w3-task4-r1-codex` | 2026-12-26 06:50 | 2026-12-26 07:04 | cuts J, K, M |
+| Task 4 r2 review, Codex | 4 | review | `explain-w3-task4-r2-codex` | 2026-12-26 07:16 | 2026-12-26 07:20 | cuts J, K, M |
+| Task 4 r3 review, Codex | 4 | review | `explain-w3-task4-r3-codex` | 2026-12-26 07:24 | 2026-12-26 07:27 | cuts J, K, M |
+| Task 5 build | 5 | build | `abuild-w3-t5-c9aeaaddea318c68` | 2026-12-26 07:32 | 2026-12-26 08:23 | component work |
+| Task 5 r1 review, Claude | 5 | review | `areview-w3-t5-r1-614b39fb7641a2d2` | 2026-12-26 08:23 | 2026-12-26 08:30 | component work |
+| Task 5 r1 review, Codex | 5 | review | `explain-w3-task5-r1-codex` | 2026-12-26 08:23 | 2026-12-26 08:26 | component work |
+| Task 5 r2 review, Codex | 5 | review | `explain-w3-task5-r2-codex` | 2026-12-26 08:49 | 2026-12-26 08:52 | component work |
+| Task 5 r3 review, Codex | 5 | review | `explain-w3-task5-r3-codex` | 2026-12-26 09:07 | 2026-12-26 09:09 | component work |
+| Task 5 architecture review | 5 | review | `aarch-w3-t5-1c8ae31e1c472958` | 2026-12-26 09:10 | 2026-12-26 09:24 | component work |
+| Task 5 r4 review, Codex | 5 | review | `explain-w3-task5-r4-codex` | 2026-12-26 09:41 | 2026-12-26 09:43 | component work |
+| Task 2 r3 review, Claude | 2 | review | `areview-w3-t2-r3-028b9a920f5cc13e` | 2026-12-26 10:08 | 2026-12-26 10:23 | cuts J, K, M |
+| Task 2 r4 review, Codex | 2 | review | `explain-w3-task2-r4-codex` | 2026-12-26 13:36 | 2026-12-26 13:38 | cuts J, K, M |
+| Task 3 r4 review, Claude | 3 | review | `areview-w3-t3-r4-bdab744e3dba20ad` | 2026-12-26 12:54 | 2026-12-26 13:24 | cuts J, K, M |
+| Task 3 r5 review, Codex | 3 | review | `explain-w3-task3-r5-codex` | 2026-12-26 13:52 | 2026-12-26 14:02 | cuts J, K, M |
+| Task 3 r6 review, Codex | 3 | review | `explain-w3-task3-r6-codex` | 2026-12-26 14:23 | 2026-12-26 14:28 | cuts J, K, M |
+| Task 4 r4 review, Claude, interrupted | 4 | review | `a166fed1c1cce20de` | 2026-12-26 14:17 | 2026-12-26 14:19 | cuts J, K, M |
+| Task 4 r4 review, Claude | 4 | review | `a39388f75221e93f2` | 2026-12-26 14:23 | 2026-12-26 14:41 | cuts J, K, M |
+| Task 4 r5 review, Codex | 4 | review | `explain-w3-task4-r5-codex` | 2026-12-26 14:51 | 2026-12-26 15:06 | cuts J, K, M |
+| Task 4 r6 review, Codex | 4 | review | `explain-w3-task4-r6-codex` | 2026-12-26 15:23 | 2026-12-26 15:26 | cuts J, K, M |
+| Task 4 r7 review, Codex | 4 | review | `explain-w3-task4-r7-codex` | 2026-12-26 21:31 | 2026-12-26 21:36 | cuts J, K, M |
+| Task 5 r5 review, Claude | 5 | review | `aw3t5-r5-claude-1723eff7fc742a3b` | 2026-12-26 15:25 | 2026-12-26 15:53 | component work |
+| Task 5 r6 review, Codex | 5 | review | `explain-w3-task5-r6-codex` | 2026-12-26 21:37 | 2026-12-26 21:41 | component work |
+
+| Row | Tasks | Runs | Measured minutes | Reconstructed minutes | Review rounds | Elapsed (labelled, not used) |
+|---|---|---|---|---|---|---|
+| Cuts J, K, M | 2–4 | 25 | 387.6 (25 runs) | 0 | 17 | 12-26 02:29 → 12-26 21:36 |
+| Wave 3 component work | 1, 5, 6 | 17 | 265.5 (17 runs) | 0 | 10 | 12-25 21:27 → 12-26 21:41 |
+| Coordinator time, `estimated` | the wave | — | — | — | — | 318 minutes attributed; in no ratio |
+
+The minutes are the checker's (`docs/marketplace/spend-log-wave-3-check.txt`, its whole output). Idle gaps inside a run
+were not looked for.
+
+**The two calibration rows of plan Task 6**, beside the 2.11 the plan used:
+
+| Ratio | Measured | Priced by the plan | Result | Grade |
+|---|---|---|---|---|
+| Wave 3, cuts only | 387.6 min | 8.0 h = 480 min | **0.81** | `measured` |
+| Wave 3, component work only | 265.5 min | 6.5 h = 390 min | **0.68** | `measured` |
+| The ratio the plan used: pooled, waves 1 and 2 | 3963.4 min | 1,875 min | 2.11 | `reconstructed` |
+
+**These ratios are not like wave 2's, so read them as a lower bound.** They count agent runs, and in this wave the
+coordinator wrote most of the folds: wave 2's section lists 54 fold runs, this one two. With the estimated 318
+coordinator minutes added, the wave is 971.1 minutes over 870 priced, or 1.12. That figure mixes an estimate into a measurement and is no
+calibration row. The checkers plan keeps the 2.11 it was approved with.
