@@ -13,7 +13,7 @@
 recommended answer: Q1 A, Q2 A, Q5b A; the ask is `docs/asks/2026-12-24-explain-wave-3-checkers-spec.md`). Phase 2:
 dual adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c) before any task is
 dispatched. Gate G0 was re-run on `789b5359f` on 2026-12-27, and the spec's facts and this plan's numbers were
-corrected from it. Three review rounds have run and the third round's findings are corrected here; not converged.
+corrected from it. Four review rounds have run; the fourth converged, and its four small corrections of wording are in.
 The paragraph on tasks built side by side went wrong in two rounds running, so it was restructured after a design
 review (`docs/reviews/architecture-review-2026-12-27-wave-3-checkers-parallel-merge.md`). Nothing is built. **Of
 the four points that would change the spec, three are settled; point 2, the base commit, is open** (*Points that would
@@ -83,7 +83,7 @@ shipping sets, references, spend log (section *Wave 3*), ports and pages. What d
 - **Mutations run locally only where they are short.** One local command is allowed: `python3
   scripts/check-plan-code.py --mutate . --only scripts/check-anchors.py`, about 4 s. `--only` runs all of a script's
   entries, and for the other three that is too long (seconds a suite × entries and one more): `check-features.py`
-  541 s today and past the harness's own 600 s refusal with this plan's entries, `gen-features-page.py` about
+  541 s today and close to the harness's own 600 s refusal with this plan's entries, `gen-features-page.py` about
   1,800 s, the instrument over 8,000 s. For those three, CI's shards on the draft pull request are the evidence for
   the whole list. Before the push the builder shows each new or re-bound entry by hand: its edit applied in a scratch
   copy, that one suite run, and the `[FAIL] <name>` line of the case its `expect` names.
@@ -92,7 +92,7 @@ shipping sets, references, spend log (section *Wave 3*), ports and pages. What d
   value has one adjacent negative.
 - **Counts move with cases** (backlog #1077). A new or removed case moves the suite's count in its own docstring
   (`scripts/check-selftest-counts.py` reads it) and a new function or parameter moves the list
-  `scripts/check-fixture-variation.py` holds for the file. This is for four files: the three scripts and the
+  `scripts/check-fixture-variation.py` holds for the file (nothing is red when the new key is left out). This is for four files: the three scripts and the
   instrument, `scripts/check-explain-waves.py`, to which every one of Tasks 1 to 6 adds or changes cases.
 - **Lines are read by their prefix.** A rule never searches a suite's output for a word: six case names of
   `check-features.py` and four of `check-anchors.py` hold `not run`, `skip` or `traceback` (measured), so the word
@@ -177,18 +177,20 @@ is the one place that says what the task moves, and it is written to be done on 
 (`docs/reviews/architecture-review-2026-12-27-wave-3-checkers-parallel-merge.md`). A task that merges after another:
 
 1. merges `master` in;
-2. in each place of the table, takes `master`'s value whole and drops its own side of the conflict;
-3. does its own **Register** step again, on that value;
+2. in each place of the table but the append-only one, takes `master`'s value whole and drops its own side of the
+   conflict; in the append-only one keeps both sides;
+3. does its own **Register** step again, on that value. The growth line is kept, so it is not written a second time:
+   its seconds are corrected if they moved (a doubled line doubles the allowance and nothing is red);
 4. runs the instrument's suite and the checks of *Before every push*, and reads `T` from a CI run of the merged tree.
 
 | Shared place | What is red when the merge got it wrong |
 |---|---|
-| `WAVE3_REQUIRED`, and W3-2's line in `ci.yml` | the case of pin W3-2, which compares the whole command; Task 1's case that counts the targets |
+| `WAVE3_REQUIRED`, and W3-2's line in `ci.yml` | the case of pin W3-2, which compares the whole command; Task 1's case that counts the targets. ⚠ Ids missing from all three places alike, this row's two and the next row's, can leave these cases green: then only CI's W3-2 step is red, since it refuses a target that is met and not required |
 | `W3_NOT_YET_REQUIRED` | Task 1's case: the set must equal the ids not required |
 | `WAVE3_CUTS` | a script with no new entry: `w3-mutations-grew`. ⚠ A script DROPPED from a cut is red nowhere until Task 6, whose case A8 holds each cut's scripts |
 | the instrument's docstring count | `scripts/check-selftest-counts.py`. The number is the one the merged suite prints, which is neither branch's |
 | the exact counts in `scripts/mutations/expected_mutations.py` | `scripts/check-plan-code.py`, and the pin half of `w3-mutations-grew`. The number is the merged list's length |
-| the instrument's list in `scripts/check-fixture-variation.py` | that script |
+| the instrument's list in `scripts/check-fixture-variation.py` | that script, only for a key the source no longer has. ⚠ A dropped key is red nowhere: the merged list is compared with `master`'s and the branch's by hand |
 | W3-2's `timeout-minutes` | nothing. It is set from `T` of the merged tree's run, by the rule under *Wiring pins* |
 | `scripts/sweep-growth.jsonl`, the spend log | append-only: both branches' lines are kept. `scripts/check-sweep-growth.py` reads the first |
 
