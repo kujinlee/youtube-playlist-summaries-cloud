@@ -7,7 +7,7 @@ subject: record-paths-1087
 halves:
   codex: ran
   claude: alternation
-findings:
+findings: []
 ```
 
 REVIEW GAP: claude — alternation
