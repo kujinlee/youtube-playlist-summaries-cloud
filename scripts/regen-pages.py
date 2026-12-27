@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 170 cases
+    python3 scripts/regen-pages.py --self-test             # 172 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -620,9 +620,9 @@ def mark_pages(results: list[dict], pages_dir: pathlib.Path | None = None, since
     """backlog #493: leave the server's failed-rebuild marker beside every page that was NOT rebuilt, and remove it
     beside every page that was, so `/_stale` raises a banner on the stale page itself without the failing generator
     running again. ⟳ fix-493 r1 (Codex M1, Claude L6): "beside the page" means beside the file the GENERATOR writes —
-    the server's `generated_page`. ⟳ explain wave 2 Task 11 r1 (Codex CX-M2, Claude L4): that is GENERATED_DIR (the
-    hard-coded DEFAULT_OUT directory) for every generator but gen-backlog-page, which writes under the SERVED root
-    (`SERVED_ROOT_PAGES`) — so its marker goes beside the served page, where `/_stale` reads. `pages_dir` replaces
+    the server's `generated_page`. That is GENERATED_DIR (the hard-coded DEFAULT_OUT directory) for the goals and
+    goal-tree generators; gen-backlog-page and gen-features-page write under the SERVED root (`SERVED_ROOT_PAGES`),
+    so their marker goes beside the served page, where `/_stale` reads. `pages_dir` replaces
     both (the suite). `since_ns`: back-date each failure marker — for a caller that no longer holds the tree lock (see
     `mark_failed`). ⛔ Inside this suite, the real directories are REFUSED — GENERATED_DIR's and the served root's
     as this process found them: a case that forgets `pages_dir` is told so, never writes beside the owner's pages
@@ -839,6 +839,8 @@ def _self_test_cases() -> int:
         if got != want:
             failures += 1
             print(f"  [FAIL] {name}\n    got:  {got!r}\n    want: {want!r}")
+        else:      # read by `check-explain-waves.py` (`w3-mutations-grew`): the case a new mutation names must be printed
+            print(f"  ok     {name}")
 
     table = {"backlog-table": "gen-backlog-page.py", "goal-tree": "goal-tree.py", "goals": "gen-goals-page.py"}
     _SHA = "ab" * 20
@@ -1171,15 +1173,29 @@ def _self_test_cases() -> int:
     case("⛔ explain wave 2 Task 11 r1 (Codex CX-M2): backlog-table's marker is written beside its page under the "
          "served ROOT, so the served page reads FAILED; GENERATED_DIR is untouched",
          (_t11_failed, sorted(p.name for p in _gd2.iterdir())), (True, []))
+    # The features page is written under the served root too, so its marker goes there; a passing rebuild takes it away.
+    _gd3, _rd3 = pathlib.Path(tempfile.mkdtemp()), pathlib.Path(tempfile.mkdtemp())
+    (_rd3 / "features.html").write_text("<p>old</p>")
+    try:
+        _srv.GENERATED_DIR, _srv.ROOT = _gd3, _rd3
+        mark_pages([{"page": "features", "rc": 1, "tail": "boom"}])
+        _j_failed = sorted(p.name for p in _rd3.iterdir())
+        mark_pages([{"page": "features", "rc": 0, "tail": ""}])
+        _j_passed = sorted(p.name for p in _rd3.iterdir())
+    finally:
+        _srv.GENERATED_DIR, _srv.ROOT = _saved_dirs
+    case("explain wave 3 cut J: a failed features rebuild leaves its marker beside the page under the served root, a "
+         "passing one takes it away, and GENERATED_DIR is untouched",
+         (_j_failed, _j_passed, sorted(p.name for p in _gd3.iterdir())),
+         (["features.html", "features.html.regen-failed"], ["features.html"], []))
 
     # ⛔ ...and the rule's premise, from an INDEPENDENT literal: every generator's default destination, and the
     # server's GENERATED_DIR, are `pathlib.Path.home() / "explainers"` — if a generator moves its output, the marker
     # would be written beside a page nothing serves, and this goes red.
-    # ⟳ explain wave 2 Task 11: gen-backlog-page has no DEFAULT_OUT any more — its destination is `default_out()`,
-    # brief-compose's `served_root`, read when it runs. So it is ASKED (`--print-out`, EXPLAINER_SERVE_ROOT removed,
-    # this process's HOME), and must answer the same literal. ⟳ Task 11 r1 (Codex CX-M2): with EXPLAINER_SERVE_ROOT SET
-    # it writes under that root, and the server's `generated_page` (SERVED_ROOT_PAGES) says so — held by the next case,
-    # which asks it with the variable set.
+    # gen-backlog-page and gen-features-page have no DEFAULT_OUT — their destination is `default_out()`, brief-compose's
+    # `served_root`, read when they run. So each is ASKED (`--print-out`, EXPLAINER_SERVE_ROOT removed, this process's
+    # HOME), and must answer the same literal. With EXPLAINER_SERVE_ROOT SET they write under that root, and the
+    # server's `generated_page` (SERVED_ROOT_PAGES) says so — held by the next two cases, which ask with it set.
     def _assigned(path, name):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         return [ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
@@ -1189,14 +1205,14 @@ def _self_test_cases() -> int:
         r = subprocess.run([sys.executable, str(SCRIPTS / script), "--print-out"], capture_output=True, text=True,
                            timeout=60, env={k: v for k, v in os.environ.items() if k != "EXPLAINER_SERVE_ROOT"})
         return [r.stdout.strip() if r.returncode == 0 else f"rc {r.returncode}: {r.stderr.strip()[-200:]}"]
-    _home_lit = str(pathlib.Path.home() / "explainers" / "backlog-table.html")
+    _home_lit = {pg: [str(pathlib.Path.home() / "explainers" / f"{pg}.html")] for pg in ("backlog-table", "features")}
     case("⛔ fix-493 r1 (Codex M1): every generator writes its page into the directory the markers go to — each "
-         "DEFAULT_OUT is `pathlib.Path.home() / 'explainers' / '<page>.html'` (gen-backlog-page, which has none since "
-         "explain wave 2 Task 11, answers that path to --print-out with EXPLAINER_SERVE_ROOT unset), and so is the "
-         "server's GENERATED_DIR",
+         "DEFAULT_OUT is `pathlib.Path.home() / 'explainers' / '<page>.html'` (gen-backlog-page and "
+         "gen-features-page, which have none, answer that path to --print-out with EXPLAINER_SERVE_ROOT unset), and so "
+         "is the server's GENERATED_DIR",
          ({pg: (_assigned(SCRIPTS / sc, "DEFAULT_OUT") or _asked_default(sc)) for pg, sc in sorted(REGENERABLE.items())},
           _assigned(SCRIPTS / "explainer-serve.py", "GENERATED_DIR")),
-         ({pg: [_home_lit] if pg == "backlog-table" else [f"pathlib.Path.home() / 'explainers' / '{pg}.html'"]
+         ({pg: _home_lit[pg] if pg in _home_lit else [f"pathlib.Path.home() / 'explainers' / '{pg}.html'"]
            for pg in sorted(REGENERABLE)},
           ["pathlib.Path.home() / 'explainers'"]))
     # ⛔ explain wave 2 Task 11 r1 (Codex CX-M2): the marker writer's answer and the generator's own, with the variable
@@ -1216,6 +1232,18 @@ def _self_test_cases() -> int:
          "backlog-table and gen-backlog-page --print-out name the SAME file, under that root",
          (_t11_gen.returncode, _t11_gen.stdout.strip(), _t11_marker_page),
          (0, str(_t11_root / "backlog-table.html"), str(_t11_root / "backlog-table.html")))
+    _j_gen = subprocess.run([sys.executable, str(SCRIPTS / "gen-features-page.py"), "--print-out"],
+                            capture_output=True, text=True, timeout=60,
+                            env={**os.environ, "EXPLAINER_SERVE_ROOT": str(_t11_root)})
+    try:
+        _srv.ROOT = _t11_root
+        _j_marker_page = str(_srv.generated_page("features"))
+    finally:
+        _srv.ROOT = _saved_root
+    case("explain wave 3 cut J: with EXPLAINER_SERVE_ROOT set, the server's generated_page for features and "
+         "gen-features-page --print-out name the SAME file, under that root",
+         (_j_gen.returncode, _j_gen.stdout.strip(), _j_marker_page),
+         (0, str(_t11_root / "features.html"), str(_t11_root / "features.html")))
 
     # ⛔ fix-493 r1 (Claude L4): a self-test call that names no `pages_dir` is REFUSED beside the real pages — said,
     # and nothing is written there. The "real" directory is itself a scratch dir for the case, so a mutant that drops

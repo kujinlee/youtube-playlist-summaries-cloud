@@ -1276,5 +1276,16 @@
       ]
     ],
     "expect": "#748 request_stop keeps the deadline it is given: a silent listener is 'no answer' within it, at two deadlines"
+  },
+  {
+    "name": "explain wave 3 cut J: the server looks for the features page in the home folder again",
+    "file": "scripts/explainer-serve.py",
+    "edits": [
+      [
+        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\", \"features\"})",
+        "SERVED_ROOT_PAGES = frozenset({\"backlog-table\"})"
+      ]
+    ],
+    "expect": "explain wave 3 cut J: generated_page names the features page under the served root, at two roots, while the goals page still answers GENERATED_DIR"
   }
 ]

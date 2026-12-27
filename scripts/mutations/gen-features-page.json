@@ -1133,5 +1133,82 @@
    ]
   ],
   "expect": "a feature's open gaps are the rows that are not done"
+ },
+ {
+  "name": "explain wave 3 cut J: the page goes to the home folder whatever EXPLAINER_SERVE_ROOT names",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    return _load(\"brief-compose\").served_root() / \"features.html\"\n",
+    "    return pathlib.Path.home() / \"explainers\" / \"features.html\"\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut J: with EXPLAINER_SERVE_ROOT set, the page is written under it, with its tray and the tree's node, and nothing is made under the home folder"
+ },
+ {
+  "name": "explain wave 3 cut J: --print-out goes on and builds the page",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        print(out)\n        return 0\n",
+    "        print(out)\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut J: --print-out answers as the backlog generator does in each of the nine settings of EXPLAINER_SERVE_ROOT — the path with the file name exchanged, or the same refusal — and makes nothing"
+ },
+ {
+  "name": "explain wave 3 cut J: the root is made before the page has rendered",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            out = default_out()\n",
+    "            out = default_out()\n            out.parent.mkdir(parents=True, exist_ok=True)\n"
+   ]
+  ],
+  "expect": "explain wave 3 cut J: the project's own docs/explainers, missing, is made once the page has rendered; a build refused before that makes nothing"
+ },
+ {
+  "name": "explain wave 3 cut J: a missing root is never made",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if args.out is None:                        # made",
+    "    if False:                        # made"
+   ]
+  ],
+  "expect": "explain wave 3 cut J: the project's own docs/explainers, missing, is made once the page has rendered; a build refused before that makes nothing"
+ },
+ {
+  "name": "explain wave 3 cut J: --fragment-only asks for the root it does not write to",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "(args.print_out or not args.fragment_only)",
+    "True"
+   ]
+  ],
+  "expect": "explain wave 3 cut J: --out and --fragment-only write where they are told and nothing in the root, and --fragment-only never asks for the root, so a missing one does not stop it"
+ },
+ {
+  "name": "explain wave 3 cut J: the composer runs from the generator's own project, whatever folder the run started in",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            capture_output=True, text=True)\n    if r.returncode != 0 or",
+    "            cwd=ROOT, capture_output=True, text=True)\n    if r.returncode != 0 or"
+   ]
+  ],
+  "expect": "explain wave 3 cut J: a relative EXPLAINER_SERVE_ROOT is the caller's folder for the composer too, so the page lands where the run says and not in the generator's own project"
+ },
+ {
+  "name": "explain wave 3 cut J: a page whose wiring check fails is built anyway",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    page_chrome.assert_wired(fragment, \"gen-features-page.py\")\n",
+    ""
+   ]
+  ],
+  "expect": "explain wave 3 cut J: a page whose wiring check fails is not written, and the missing docs/explainers is not made"
  }
 ]
