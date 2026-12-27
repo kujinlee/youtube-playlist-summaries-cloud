@@ -5,7 +5,7 @@
                                                       #    EXPLAINER_SERVE_ROOT when set, else ~/explainers
     python3 scripts/gen-features-page.py --print-out  # that path, on stdout; builds and writes nothing
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 126 cases
+    python3 scripts/gen-features-page.py --self-test  # 127 cases
 
 WHY THIS EXISTS
 ---------------
@@ -1997,6 +1997,9 @@ def _cut_k_cases(check) -> None:
           "other's, and none of the node names listed here from the project the generator was written in",
           [([w for w in words[i] if w not in seen(pages[i], words[i]) and w not in ("onboarding", "piloting")],
             seen(pages[i], words[1 - i]), seen(pages[i], _HOME_NODES)) for i in (0, 1)], [([], [], [])] * 2)
+    check("backlog #1091: the page built from the untouched shipped template has one trunk, its example's: the "
+          "template's own instructions are not drawn as a group of features",
+          [name for _, name, *_ in (rendered_tally(pages[0]) or {"rows": []})["rows"]], ["READER SITE"])
     hooks = []
     for settings, script in ((_HOOK_SETTINGS, True), ('{"hooks": {}}', True), (_HOOK_SETTINGS, False),
                              (_HOOK_SETTINGS + "}", True), (None, True)):
@@ -2198,7 +2201,7 @@ def _self_test_cut_m(check) -> None:
     check("explain wave 3 cut M: with the page root unset and the three pages in the owner's folder, the page's links are "
           "all of the links written out here",
           sorted(set(hrefs(three["page"]))),
-          sorted(["#trunk_how-a-node-is-written", "#trunk_reader-site", "/features#goal-welcome-screen",
+          sorted(["#trunk_reader-site", "/features#goal-welcome-screen",
                   *(f"/backlog-table#i{n}" for n in (1, 2, 3, 4)),
                   *(f"{view}#goal-{n}" for view in ("", "/goals", "/goal-tree") for n in nodes)]))
     built = {name: linked(p) for name, p in together["html"].items()}

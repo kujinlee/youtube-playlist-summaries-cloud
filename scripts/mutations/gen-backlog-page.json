@@ -1837,5 +1837,16 @@
       ]
     ],
     "expect": "explain wave 3 cut K: a composer that fails without naming the seed remedy is run once, though the seed page is there, and the page is written without its tray, rc 0"
+  },
+  {
+    "name": "backlog #1085: a ~ in --out is a folder of that name",
+    "file": "scripts/gen-backlog-page.py",
+    "edits": [
+      [
+        "    return pathlib.Path(os.path.expanduser(text))\n",
+        "    return pathlib.Path(text)\n"
+      ]
+    ],
+    "expect": "backlog #1085: a ~ that no shell expanded is the home folder in --out: the page is written there, the run names it there, and no folder named ~ is made where the command ran"
   }
 ]

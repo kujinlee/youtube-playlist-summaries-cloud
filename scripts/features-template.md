@@ -4,7 +4,7 @@ Copy this file to `docs/features.md` in your project, replace the example nodes,
 `scripts/gen-features-page.py` renders it as one page, `features.html`: a card for each node, with its
 open backlog rows, its decisions and the changes that named it.
 
-## How a node is written
+**How a node is written**
 
 - **A trunk** is a second-level heading in capitals. It groups nodes. Give it a slug and one sentence
   that says what the group is for.
