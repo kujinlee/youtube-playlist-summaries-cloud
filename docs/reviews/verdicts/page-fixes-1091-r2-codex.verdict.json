@@ -1,0 +1,22 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1581 chars"
+  ],
+  "dirty": {},
+  "effort": "high",
+  "ended_at": "2026-12-27T13:38:07Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "197fe7281118dcb8e8f8e8eb76dd7e0dcb8dc28a",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/642214957085/scratchpad/prompt-page-fixes-1091-r2-codex.txt",
+  "reason": "1581 chars",
+  "refused": false,
+  "review": "page-fixes-1091-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-27T13:34:05Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/page-fixes-1091"
+}
