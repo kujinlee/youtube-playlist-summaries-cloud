@@ -7,7 +7,7 @@ subject: page-fixes-1091
 halves:
   codex: ran
   claude: alternation
-findings:
+findings: []
 ```
 
 REVIEW GAP: claude — alternation
